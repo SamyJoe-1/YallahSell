@@ -1,0 +1,153 @@
+The Show Order page:-
+we've table includes:
+SKU | Product | unit_price [optional] | Qty | Total [optional] | Type
+
+we've also Invoice:
+Order ID | Type[drop/cold] | Primary Cost | Final Price | Marketer Profit | Clickshare Profit | Trader Profit
+
+Order Information:
+Name | Phone | Country | City | Area | Lat/Long | National Address | Address | Note | Extra Custom Details
+
+Calls Section:
+3 Types of calls => Call | Whatsapp | Email
+3 Status of calls => No Answer | Answered | Sent
+Note [optional]
+since we went the first call so its gonna be from processing => "No Answer" or "Pending" by default
+
+Status Flow:-
+Processing => new order or any received new order
+Pending => by default from first call we move to "No Answer" or "Pending" or manual
+No Answer => in case the last call was "No Answer" + status is "processing" or "pending" by default or manually we could make it
+Cancelled => we can move to cancelled from "WFD" or "Pending" or "No Answer"
+Confirmed => only we can move it from "Pending" and it means confirmed address
+WFD => only from "Confirmed" and it means its packing and ready to go outside the warehouse
+DIP => only from "WFD" and it means its out for delivery now
+Returned => only from "DIP" and it means the customer refused to receive
+Delivered => only from "DIP" and it means customer received the order
+Refunded => only from "Delivered " in case of issues at delivered product
+
+Client History:-
+we show here all previous orders of this client with its items shortly
+
+Activity logs:-
+any single action happens on this order logged by the executer and includes in details what changed like from x to y by z in section b literally the same of current logic
+
+Sales Overview:-
+the badge [marketer/trader] means only that person can see it but admin all the time sees all of them
+Primary Profit [marketer] => the original profit for order in first picture of it
+Revenue Lift [marketer] => the total profit - original profit and in % also
+Total Profit [marketer] => the total profit direclty
+Profit [trader] => Total profit of Trader
+Clickshare Profit => Total profit of clickshare
+Primary Price [marketer] => total primary price for order in original picture
+Up/Cross Sell [marketer] => total final price - total primary price
+Final price [markter/trader] => the total final price includes the up/cross + the primary
+
+as a UI i expect to see the first full row for products table
+then we've the client information + extra details takes 8/12 and 4/12 for the order invoice
+then status flow 7/12 and for the call section 5/12
+and for client history and then new line and section "sales overview" we do both into 7/12 and for activity logs we do 5/12
+________
+now here is the order page show for the service the prev one was "drop" or "cold" so:
+everything the same only those parts are diff
+product table the price per piece for cross/up is a must and we've diff permissions in case we have for this product up-sell price or >0 so we have that option if not then dont suggest it and same for cross sell does it has cross sell products + the cross sell price itself >0 then we suggest it 
+for client information same of drop/cold but diff we just add new column "reference"
+and for the order entire section order invoice we cancel
+and in some where we add or set the type of  this order "call_center" or "logistic" or "full_operation"
+and for sales overview we had this list instead:-
+Primary => total primary price
+Up-Sell => up-sell total price
+Cross-Sell => cross-sell total price
+Free-Gift => total items free-gift
+Revenue Lift number and % => Final Price - Primary price
+Final Price => Final price is primary + Revenue Lift
+and we've new section "Invoice Records" we show here records of all fees or expenses applied on this order based on fees settings and we put new row for VAT 15% and then total to be paid + VAT we calculated
+and for the status flow abit diff
+so lets deal its literally the same 100% execluding the "Refund" status beside we've here two types we've call_center and logistic so if its "call_center" its end up at "Confirmed" and start at "processing" and in case its "logistic" so start with "WFD" and end up at "Delivered/Returned" but we've mainly status of closed this one if exist it means the order Service:-
+Call Center only:-
+Processing => Pending | No Answer
+Pending => Cancelled | Confirmed
+
+Logistic only:-
+WFD => DIP | Cancelled
+DIP => Delivered | Returned
+Delivered => Refunded
+
+Full Operation:-
+Processing => Delivered | Returned | Cancelled
+
+We've two buttons:-
+Back to pending => reject all transactions + restore stock + set status "pending" we only can do it in case of Processing => Confirmed otherwise its foribidden
+Rest Order => reset the status to processing + remove all logs + remove all transactions + restore stock
+and here is the UI Handling:-
+row [1] => All Products
+row [2] => Client Information + Extra Details
+row [3] => Status Management (7/12) and Call Section (5/12)
+row [4] => Invoice Records then new line and sales overview (6/12) and activity logs in (6/12)
+_____
+how to calculate the profit in Drop-shipping
+We got an order in Drop-shipping:
+Total Amount => 500 Riyal
+Final Price => 500 Riyal
+Products:-
+1 => Blue Laverne:
+stock: x5
+price: unknown
+type: primary
+_____
+Calculation:-
+Blue Laverne has System Price with [60 Riyal] and he ordered x5 stock
+Total System Price => 60 Riyal x 5 = 300 Riyal
+VAT => 300 Riyal x 15% = 45 Riyal
+Fees => 40 Riyal [Delivery] + 20 Riyal [Operation] = 60Riyal
+Total Expenses => 300 Riyal + 45 Riyal + 60 Riyal = 405 Riyal
+Total Amount => 500 Riyal
+Marketer Profit => 500 Riyal - 405 Riyal = 95 Riyal
+Clickshare profit => 6.42[12%] x 5 = 32.14 Riyal
+VAT => 45 Riyal
+Operation => 20 Riyal
+Delivery => 40 Riyal
+___ __ ___ __ ___ __ ___ __ ___ __ ___ __ ___ __ ___ __ ___ __ ___
+We got an order in Drop-shipping:
+Total Amount => 500 Riyal
+Final Price => 800 Riyal
+Products:-
+1 => Blue Laverne:
+stock: x5
+price: unknown
+type: primary
+2 => Blue Laverne:
+stock: x3
+price: unknown
+type: up-sell
+3 => Wild Colt:
+stock: x1
+price: unknown
+type: cross-sell
+_____
+Calculation:-
+Blue Laverne has System Price with [60 Riyal] and he ordered x5 + x3 stock
+ Wild Colt has System Price with [40 Riyal] and he ordered x1 stock
+ System Price [1] => 60 Riyal x 8 = 480 Riyal
+ System Price [2] => 40 Riyal x 1 = 40 Riyal
+ Total System Price => 480 Riyal + 40 Riyal = 520 Riyal
+ VAT => 520 x 15% = 78 Riyal
+ Fees => 40 Riyal [Delivery] + 20 Riyal [Operation] = 60 Riyal
+ Total Expenses => 520 Riyal + 78 Riyal + 60 Riyal = 658 Riyal
+ Final Price => 800 Riyal
+ Marketer Profit (primary) => 95 Riyal
+ Total Profit => 800 Riyal - 658 Riyal = 142 Riyal
+ Revenue => 142 Riyal - 95 Riyal = 47 Riyal
+ Marketer Profit (revenue) => 47 Riyal / 2 = 23.5 Riyal
+ Marketer Profit => 23.5 Riyal + 95 Riyal = 118.5 Riyal
+ Clickshare profit => (6.42[12%] x 8) + (4.28[12%] x 1) + 23.5 [Rev] = 79.14 Riyal
+ VAT => 78 Riyal
+ Operation => 20 Riyal
+ Delivery => 40 Riyal
+________
+now lets head to the cold sales actually its 100% same of drop-shipping the diff here its non-marketer so full profit goes to clickshare we dont have markterers
+________
+now lets head to the service actually its easier
+we just array sum all trader_price if exsit for all products and qty of this order and keep it in "total trader price" now we catch the "final_price" already provided and also "total_fees" already calculatred sincewe finish the order so we'll do
+Merchant Profit => final price  - total fees - total trader price
+Clickshare Profit => total fees

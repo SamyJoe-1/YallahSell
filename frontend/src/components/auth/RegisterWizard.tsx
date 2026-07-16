@@ -1,0 +1,357 @@
+"use client";
+
+import * as React from "react";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
+import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Textarea } from "@/components/ui/Textarea";
+import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { Alert } from "@/components/ui/Alert";
+import { Select, type SelectOption } from "@/components/ui/Select";
+import { FileDropzone } from "@/components/ui/FileDropzone";
+import { Stepper } from "@/components/ui/Stepper";
+import { OtpInput } from "@/components/ui/OtpInput";
+import { COUNTRIES } from "@/lib/countries";
+import {
+  register,
+  saveAdditionalInfo,
+  saveIdentity,
+  verifyEmail,
+  resendEmailOtp,
+} from "@/lib/api/auth";
+import { GraphQLError } from "@/lib/graphql";
+
+const STEPS = [
+  { label: "Account" },
+  { label: "Business" },
+  { label: "Verification" },
+  { label: "Confirm" },
+];
+
+const countryOptions: SelectOption[] = COUNTRIES.map((c) => ({
+  value: c.code,
+  label: `${c.name} (${c.dial})`,
+}));
+const experienceOptions: SelectOption[] = [
+  { value: "none", label: "Just starting out" },
+  { value: "lt_1", label: "Less than 1 year" },
+  { value: "1_3", label: "1–3 years" },
+  { value: "3_5", label: "3–5 years" },
+  { value: "gt_5", label: "5+ years" },
+];
+const idTypeOptions: SelectOption[] = [
+  { value: "personal_id", label: "National / Personal ID" },
+  { value: "passport", label: "Passport" },
+  { value: "driving_license", label: "Driving license" },
+  { value: "other", label: "Other" },
+];
+
+const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+const EMAIL_RULE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const variants = {
+  enter: (dir: number) => ({ x: dir > 0 ? 64 : -64, opacity: 0, scale: 0.97 }),
+  center: { x: 0, opacity: 1, scale: 1 },
+  exit: (dir: number) => ({ x: dir > 0 ? -64 : 64, opacity: 0, scale: 0.97 }),
+};
+
+export function RegisterWizard() {
+  const router = useAppRouter();
+  const [[step, dir], setStep] = React.useState<[number, number]>([0, 0]);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [fieldErr, setFieldErr] = React.useState<Record<string, string>>({});
+  const [regToken, setRegToken] = React.useState<string | null>(null);
+
+  // Step 1
+  const [firstName, setFirstName] = React.useState("");
+  const [lastName, setLastName] = React.useState("");
+  const [country, setCountry] = React.useState<SelectOption | null>(null);
+  const [phone, setPhone] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [showPw, setShowPw] = React.useState(false);
+  const [terms, setTerms] = React.useState(false);
+  // Step 2
+  const [storeName, setStoreName] = React.useState("");
+  const [experience, setExperience] = React.useState<SelectOption | null>(null);
+  const [concern, setConcern] = React.useState("");
+  // Step 3
+  const [idType, setIdType] = React.useState<SelectOption>(idTypeOptions[0]);
+  const [frontDoc, setFrontDoc] = React.useState<string | null>(null);
+  const [backDoc, setBackDoc] = React.useState<string | null>(null);
+  // Step 4
+  const [code, setCode] = React.useState("");
+  const [resent, setResent] = React.useState(false);
+
+  const go = (to: number, direction: number) => {
+    setError(null);
+    setFieldErr({});
+    setStep([to, direction]);
+  };
+
+  const apiError = (err: unknown) =>
+    setError(err instanceof GraphQLError ? err.message : "Something went wrong.");
+
+  // ── Step 1: create the (draft) account ──
+  const submitStep1 = async () => {
+    const fe: Record<string, string> = {};
+    if (!firstName.trim()) fe.firstName = "Required";
+    if (!lastName.trim()) fe.lastName = "Required";
+    if (!country) fe.country = "Select your country";
+    if (!phone.trim() || !/^\+?[0-9]{6,20}$/.test(phone.trim())) fe.phone = "Enter a valid phone";
+    if (!EMAIL_RULE.test(email.trim())) fe.email = "Enter a valid email";
+    if (!PASSWORD_RULE.test(password))
+      fe.password = "8+ chars with upper, lower and a number";
+    if (!terms) fe.terms = "You must accept the Terms to continue";
+    setFieldErr(fe);
+    if (Object.keys(fe).length) return;
+
+    setLoading(true);
+    try {
+      const res = await register({
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        countryCode: country!.value,
+        phone: phone.trim(),
+        email: email.trim(),
+        password,
+        acceptTerms: terms,
+      });
+      setRegToken(res.registrationToken);
+      go(1, 1);
+    } catch (err) {
+      apiError(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Step 2: optional business info ──
+  const submitStep2 = async () => {
+    if (!regToken) return go(2, 1);
+    setLoading(true);
+    try {
+      if (storeName || experience || concern) {
+        await saveAdditionalInfo({
+          registrationToken: regToken,
+          storeName: storeName || undefined,
+          dropshippingExperience: experience?.value,
+          mainConcern: concern || undefined,
+        });
+      }
+      go(2, 1);
+    } catch (err) {
+      apiError(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Step 3: optional KYC ──
+  const submitStep3 = async () => {
+    if (!regToken) return go(3, 1);
+    setLoading(true);
+    try {
+      if (frontDoc) {
+        await saveIdentity({
+          registrationToken: regToken,
+          type: idType.value,
+          frontBase64: frontDoc,
+          backBase64: backDoc ?? undefined,
+        });
+      }
+      go(3, 1);
+    } catch (err) {
+      apiError(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // ── Step 4: verify email + finish ──
+  const submitStep4 = async (value?: string) => {
+    if (!regToken) return;
+    setLoading(true);
+    setError(null);
+    try {
+      await verifyEmail(regToken, value ?? code);
+      router.push("/dashboard");
+    } catch (err) {
+      apiError(err);
+      setLoading(false);
+    }
+  };
+
+  const resend = async () => {
+    if (!regToken) return;
+    try {
+      await resendEmailOtp(regToken);
+      setResent(true);
+      setTimeout(() => setResent(false), 4000);
+    } catch (err) {
+      apiError(err);
+    }
+  };
+
+  return (
+    <Card className="overflow-hidden">
+      <CardBody className="space-y-6">
+        <div>
+          <CardTitle>Create your account</CardTitle>
+          <CardDescription>Join Clickshare — it takes a couple of minutes.</CardDescription>
+        </div>
+
+        <Stepper steps={STEPS} current={step} />
+
+        {error && <Alert tone="error">{error}</Alert>}
+
+        <div className="relative">
+          <AnimatePresence mode="wait" custom={dir} initial={false}>
+            <motion.div
+              key={step}
+              custom={dir}
+              variants={variants}
+              initial="enter"
+              animate="center"
+              exit="exit"
+              transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
+            >
+              {step === 0 && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3">
+                    <Input label="First name" value={firstName} onChange={(e) => setFirstName(e.target.value)} error={fieldErr.firstName} />
+                    <Input label="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} error={fieldErr.lastName} />
+                  </div>
+                  <Select
+                    label="Country"
+                    options={countryOptions}
+                    value={country}
+                    onChange={(v) => setCountry(v as SelectOption | null)}
+                    placeholder="Select your country"
+                    isSearchable
+                    error={fieldErr.country}
+                  />
+                  <Input label="Phone" placeholder="+212600000000" value={phone} onChange={(e) => setPhone(e.target.value)} error={fieldErr.phone} />
+                  <Input label="Email" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} error={fieldErr.email} />
+                  <Input
+                    label="Password"
+                    type={showPw ? "text" : "password"}
+                    placeholder="••••••••"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    error={fieldErr.password}
+                    rightSlot={
+                      <button type="button" onClick={() => setShowPw((s) => !s)} className="px-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)]">
+                        {showPw ? "Hide" : "Show"}
+                      </button>
+                    }
+                  />
+                  <Checkbox
+                    checked={terms}
+                    onChange={(e) => setTerms(e.target.checked)}
+                    error={fieldErr.terms}
+                    label={
+                      <>
+                        I have read and agree to Clickshare&apos;s{" "}
+                        <Link href="/terms" className="font-medium text-primary-600 hover:underline dark:text-primary-300">Terms of Service</Link> and{" "}
+                        <Link href="/privacy" className="font-medium text-primary-600 hover:underline dark:text-primary-300">Privacy Policy</Link>.
+                      </>
+                    }
+                  />
+                </div>
+              )}
+
+              {step === 1 && (
+                <div className="space-y-4">
+                  <Input label="Store name" placeholder="Optional" value={storeName} onChange={(e) => setStoreName(e.target.value)} />
+                  <Select
+                    label="Years of experience in drop-shipping"
+                    options={experienceOptions}
+                    value={experience}
+                    onChange={(v) => setExperience(v as SelectOption | null)}
+                    placeholder="Select"
+                    isClearable
+                  />
+                  <Textarea label="What concerns you the most / your main problem?" placeholder="Optional — tell us how we can help" value={concern} onChange={(e) => setConcern(e.target.value)} />
+                  <p className="text-xs text-[var(--text-muted)]">This step is optional — you can skip it.</p>
+                </div>
+              )}
+
+              {step === 2 && (
+                <div className="space-y-4">
+                  <Select label="Document type" options={idTypeOptions} value={idType} onChange={(v) => setIdType(v as SelectOption)} isSearchable={false} />
+                  <FileDropzone label="Front of document" value={frontDoc} onChange={(d) => setFrontDoc(d)} />
+                  <FileDropzone label="Back of document (optional)" value={backDoc} onChange={(d) => setBackDoc(d)} />
+                  <p className="text-xs text-[var(--text-muted)]">This step is optional — you can skip and verify later.</p>
+                </div>
+              )}
+
+              {step === 3 && (
+                <div className="space-y-5">
+                  <div className="text-center">
+                    <p className="text-sm text-[var(--text-muted)]">
+                      We sent a 6-digit code to <span className="font-medium text-[var(--text)]">{email}</span>.
+                      Enter it to activate your account.
+                    </p>
+                  </div>
+                  <OtpInput value={code} onChange={setCode} onComplete={(v) => submitStep4(v)} error={!!error} />
+                  {resent && <Alert tone="success">A new code has been sent.</Alert>}
+                  <p className="text-center text-sm text-[var(--text-muted)]">
+                    Didn&apos;t get it?{" "}
+                    <button type="button" onClick={resend} className="font-medium text-primary-600 hover:underline dark:text-primary-300">Resend code</button>
+                  </p>
+                </div>
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+
+        {/* Footer navigation */}
+        <div className="flex items-center gap-3 pt-1">
+          {step > 0 && step < 3 && (
+            <Button variant="ghost" onClick={() => go(step - 1, -1)} disabled={loading}>
+              ← Back
+            </Button>
+          )}
+          <div className="flex-1" />
+          {(step === 1 || step === 2) && (
+            <Button variant="text" onClick={() => go(step + 1, 1)} disabled={loading}>
+              Skip
+            </Button>
+          )}
+          {step === 0 && (
+            <Button onClick={submitStep1} loading={loading} fullWidth>
+              Create account
+            </Button>
+          )}
+          {step === 1 && (
+            <Button onClick={submitStep2} loading={loading}>
+              Continue
+            </Button>
+          )}
+          {step === 2 && (
+            <Button onClick={submitStep3} loading={loading}>
+              Continue
+            </Button>
+          )}
+          {step === 3 && (
+            <Button onClick={() => submitStep4()} loading={loading} disabled={code.length < 6} fullWidth>
+              Verify &amp; finish
+            </Button>
+          )}
+        </div>
+
+        {step === 0 && (
+          <p className="text-center text-sm text-[var(--text-muted)]">
+            Already have an account?{" "}
+            <Link href="/login" className="font-semibold text-primary-600 hover:underline dark:text-primary-300">Sign in</Link>
+          </p>
+        )}
+      </CardBody>
+    </Card>
+  );
+}

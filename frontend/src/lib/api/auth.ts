@@ -1,0 +1,179 @@
+import { gql } from "../graphql";
+import { authStore, type Tokens } from "../auth-store";
+
+export interface AuthUser {
+  id: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  emailVerified: boolean;
+  phone?: string | null;
+  countryCode?: string | null;
+  status: string;
+  twoFactorEmail: boolean;
+  roleKey?: string | null;
+  permissions: string[];
+  createdAt: string;
+}
+export interface AuthPayload {
+  user: AuthUser;
+  tokens: Tokens;
+}
+export interface LoginResult {
+  status: "AUTHENTICATED" | "OTP_REQUIRED";
+  payload?: AuthPayload;
+  challengeToken?: string;
+  otpTarget?: string;
+}
+export interface RegisterResult {
+  userId: string;
+  email: string;
+  registrationToken: string;
+  nextStep: string;
+}
+
+const USER_FIELDS = `
+  id firstName lastName email emailVerified phone countryCode status
+  twoFactorEmail roleKey permissions createdAt`;
+const PAYLOAD_FIELDS = `user { ${USER_FIELDS} } tokens { accessToken refreshToken accessExpiresIn refreshExpiresAt }`;
+
+export async function login(identifier: string, password: string): Promise<LoginResult> {
+  const { login } = await gql<{ login: LoginResult }>(
+    `mutation Login($input: LoginInput!){ login(input:$input){ status challengeToken otpTarget payload { ${PAYLOAD_FIELDS} } } }`,
+    { input: { identifier, password } },
+  );
+  if (login.status === "AUTHENTICATED" && login.payload) authStore.set(login.payload.tokens);
+  return login;
+}
+
+export async function verifyLoginOtp(challengeToken: string, code: string): Promise<AuthPayload> {
+  const { verifyLoginOtp } = await gql<{ verifyLoginOtp: LoginResult }>(
+    `mutation VerifyLoginOtp($input: VerifyLoginOtpInput!){ verifyLoginOtp(input:$input){ status payload { ${PAYLOAD_FIELDS} } } }`,
+    { input: { challengeToken, code } },
+  );
+  if (!verifyLoginOtp.payload) throw new Error("No payload");
+  authStore.set(verifyLoginOtp.payload.tokens);
+  return verifyLoginOtp.payload;
+}
+
+export interface RegisterInput {
+  firstName: string;
+  lastName: string;
+  countryCode?: string;
+  phone?: string;
+  email: string;
+  password: string;
+  acceptTerms: boolean;
+}
+export async function register(input: RegisterInput): Promise<RegisterResult> {
+  const { register } = await gql<{ register: RegisterResult }>(
+    `mutation Register($input: RegisterInput!){ register(input:$input){ userId email registrationToken nextStep } }`,
+    { input },
+  );
+  return register;
+}
+
+export async function saveAdditionalInfo(input: {
+  registrationToken: string;
+  storeName?: string;
+  dropshippingExperience?: string;
+  mainConcern?: string;
+}): Promise<void> {
+  await gql(
+    `mutation AddInfo($input: AdditionalInfoInput!){ registerAdditionalInfo(input:$input){ ok } }`,
+    { input },
+  );
+}
+
+export async function saveIdentity(input: {
+  registrationToken: string;
+  type: string;
+  frontBase64: string;
+  backBase64?: string;
+  selfieBase64?: string;
+}): Promise<void> {
+  await gql(
+    `mutation Identity($input: IdentityInput!){ registerIdentity(input:$input){ ok } }`,
+    { input },
+  );
+}
+
+export async function resendEmailOtp(registrationToken: string): Promise<void> {
+  await gql(
+    `mutation Resend($input: ResendEmailOtpInput!){ resendEmailOtp(input:$input){ ok } }`,
+    { input: { registrationToken } },
+  );
+}
+
+export async function verifyEmail(registrationToken: string, code: string): Promise<AuthPayload> {
+  const { verifyEmail } = await gql<{ verifyEmail: AuthPayload }>(
+    `mutation VerifyEmail($input: VerifyEmailInput!){ verifyEmail(input:$input){ ${PAYLOAD_FIELDS} } }`,
+    { input: { registrationToken, code } },
+  );
+  authStore.set(verifyEmail.tokens);
+  return verifyEmail;
+}
+
+export async function loginWithGoogle(idToken: string): Promise<AuthPayload> {
+  const { loginWithGoogle } = await gql<{ loginWithGoogle: AuthPayload }>(
+    `mutation Google($input: GoogleLoginInput!){ loginWithGoogle(input:$input){ ${PAYLOAD_FIELDS} } }`,
+    { input: { idToken } },
+  );
+  authStore.set(loginWithGoogle.tokens);
+  return loginWithGoogle;
+}
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await gql(
+    `mutation RequestPasswordReset($input: RequestPasswordResetInput!){ requestPasswordReset(input:$input){ ok } }`,
+    { input: { email } },
+  );
+}
+
+/** Step 2 — verify the emailed code; returns a short-lived reset token. */
+export async function verifyPasswordResetCode(
+  email: string,
+  code: string,
+): Promise<string> {
+  const { verifyPasswordResetCode } = await gql<{
+    verifyPasswordResetCode: { resetToken: string };
+  }>(
+    `mutation VerifyPasswordResetCode($input: VerifyPasswordResetCodeInput!){ verifyPasswordResetCode(input:$input){ resetToken } }`,
+    { input: { email, code } },
+  );
+  return verifyPasswordResetCode.resetToken;
+}
+
+/** Step 3 — set the new password using the token from step 2. */
+export async function resetPassword(
+  resetToken: string,
+  newPassword: string,
+): Promise<void> {
+  await gql(
+    `mutation ResetPassword($input: ResetPasswordInput!){ resetPassword(input:$input){ ok } }`,
+    { input: { resetToken, newPassword } },
+  );
+}
+
+export async function me(): Promise<AuthUser> {
+  const { me } = await gql<{ me: AuthUser }>(
+    `query Me { me { ${USER_FIELDS} } }`,
+    {},
+    { auth: true },
+  );
+  return me;
+}
+
+export async function logout(): Promise<void> {
+  const refreshToken = authStore.refresh;
+  if (refreshToken) {
+    try {
+      await gql(`mutation Logout($input: LogoutInput!){ logout(input:$input){ ok } }`, {
+        input: { refreshToken },
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+  authStore.clear();
+}

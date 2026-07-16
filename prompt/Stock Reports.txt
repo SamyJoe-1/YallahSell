@@ -1,0 +1,41 @@
+Drop-Shipping/Cold:-
+There is no virtual stock at all the stock is sticked to the actual stock we've
+so the stock deduct happens only in case of moving to "WFD" and we had to update column somehow clarify that we deducted or not from stock so we know when something happens how to restore the stock again
+Service:-
+we deduct or do things related to stock overall in case we've order has type of "full-operation" it means if its "call_center' or "logistic" only so we ignore entirely the part of stock 
+______
+Reports part:-
+Drop/Cold:-
+Filter [General]:-
+Date => today | yesterday | this weak | this month | this year | custom datetime range
+Marketer
+Trader
+Status
+Products
+Country
+SKUs
+Orders IDs
+______
+Stock History
+Date | Order ID | Current Status | Product | SKU | Account | Trader | Available
+
+Filter + with [search box | stock level]
+Products Overview
+ID | Trader | Product | SKU | Stock
+____
+Service:-
+Filter [General]:-
+Date => today | yesterday | this weak | this month | this year | custom datetime range
+Account
+Status
+Products
+Country
+SKUs
+Orders IDs
+______
+Stock History
+Date | Order ID | Current Status | Product | SKU | Account | Amount | Available
+
+Filter + with [search box | stock level]
+Products Overview
+ID | Account | Product | SKU | Stock

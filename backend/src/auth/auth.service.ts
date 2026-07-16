@@ -1,0 +1,545 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  AuthEvent,
+  OtpPurpose,
+  Prisma,
+  User,
+  UserStatus,
+} from '@prisma/client';
+import * as argon2 from 'argon2';
+import { promises as fs } from 'node:fs';
+import * as path from 'node:path';
+import { PrismaService } from '../prisma/prisma.service';
+import { OtpService } from '../otp/otp.service';
+import { AuthzService } from '../authz/authz.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { TokenService, RequestMeta } from './token.service';
+import { GoogleService } from './google.service';
+import { AppException } from '../common/errors/app.exception';
+import { ErrorCode } from '../common/errors/error-codes';
+import {
+  AdditionalInfoInput,
+  GoogleLoginInput,
+  IdentityInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+  VerifyEmailInput,
+  VerifyLoginOtpInput,
+} from './dto/auth.inputs';
+import {
+  AuthPayload,
+  AuthUser,
+  LoginResult,
+  RegisterResult,
+  SessionModel,
+} from './models/auth.models';
+
+const REG_TOKEN_PURPOSE = 'registration';
+const LOGIN_2FA_PURPOSE = 'login_2fa';
+const DEFAULT_USER_ROLE_KEY = 'merchant';
+const MAX_KYC_BYTES = 8 * 1024 * 1024;
+
+type UserWithRole = Prisma.UserGetPayload<{ include: { role: true } }>;
+
+@Injectable()
+export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tokens: TokenService,
+    private readonly otp: OtpService,
+    private readonly authz: AuthzService,
+    private readonly notifications: NotificationsService,
+    private readonly google: GoogleService,
+    private readonly config: ConfigService,
+  ) {}
+
+  // ── helpers ────────────────────────────────────────────────────────────────
+
+  private maskEmail(email: string): string {
+    const [name, domain] = email.split('@');
+    const head = name.slice(0, 2);
+    return `${head}${'*'.repeat(Math.max(1, name.length - 2))}@${domain}`;
+  }
+
+  private async mapUser(
+    user: UserWithRole,
+    permissions?: string[],
+  ): Promise<AuthUser> {
+    const perms =
+      permissions ?? [...(await this.authz.getEffectivePermissions(user.id))];
+    return {
+      id: user.id.toString(),
+      firstName: user.firstName,
+      lastName: user.lastName,
+      email: user.email,
+      emailVerified: !!user.emailVerifiedAt,
+      phone: user.phone ?? undefined,
+      countryCode: user.countryCode ?? undefined,
+      status: user.status,
+      twoFactorEmail: user.twoFactorEmail,
+      avatar: user.avatar ?? undefined,
+      roleKey: user.role?.key,
+      permissions: perms,
+      createdAt: user.createdAt,
+    };
+  }
+
+  private async log(
+    userId: bigint | null,
+    event: AuthEvent,
+    meta: RequestMeta,
+    extra?: Record<string, unknown>,
+  ): Promise<void> {
+    await this.prisma.authLog.create({
+      data: {
+        userId,
+        event,
+        ip: meta.ip ?? null,
+        userAgent: meta.userAgent?.slice(0, 512) ?? null,
+        meta: extra ? (extra as object) : undefined,
+      },
+    });
+  }
+
+  private async defaultRoleId(): Promise<bigint | null> {
+    const role = await this.prisma.role.findUnique({
+      where: { key: DEFAULT_USER_ROLE_KEY },
+      select: { id: true },
+    });
+    return role?.id ?? null;
+  }
+
+  private async finalizeLogin(
+    user: UserWithRole,
+    meta: RequestMeta,
+  ): Promise<AuthPayload> {
+    const isNew = await this.tokens.isNewDevice(user.id, meta);
+    const issued = await this.tokens.issueSession(user.id, user.roleId, meta);
+    await this.log(user.id, AuthEvent.login, meta);
+    if (isNew) {
+      await this.log(user.id, AuthEvent.new_device, meta);
+      await this.notifications.newDeviceLogin(user.id, meta.ip, meta.userAgent);
+    }
+    return {
+      user: await this.mapUser(user),
+      tokens: {
+        accessToken: issued.accessToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresIn: issued.accessExpiresIn,
+        refreshExpiresAt: issued.refreshExpiresAt,
+      },
+    };
+  }
+
+  private mimeExt(mime: string): string {
+    return (
+      { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' }[
+        mime
+      ] ?? 'bin'
+    );
+  }
+
+  private async saveKycFile(
+    userId: bigint,
+    kind: string,
+    base64: string,
+  ): Promise<string> {
+    const match = /^data:(.+?);base64,(.*)$/s.exec(base64);
+    const mime = match ? match[1] : 'application/octet-stream';
+    const data = match ? match[2] : base64;
+    const buf = Buffer.from(data, 'base64');
+    if (buf.length === 0)
+      throw AppException.validation('Uploaded document is empty.');
+    if (buf.length > MAX_KYC_BYTES)
+      throw AppException.validation('Document too large (max 8MB).');
+    const rel = path.posix.join('uploads', 'kyc', userId.toString());
+    const dir = path.join(process.cwd(), rel);
+    await fs.mkdir(dir, { recursive: true });
+    const filename = `${kind}-${Date.now()}.${this.mimeExt(mime)}`;
+    await fs.writeFile(path.join(dir, filename), buf);
+    return path.posix.join(rel, filename);
+  }
+
+  // ── registration (4 steps) ──────────────────────────────────────────────────
+
+  async register(input: RegisterInput, meta: RequestMeta): Promise<RegisterResult> {
+    if (!input.acceptTerms)
+      throw AppException.validation('You must accept the Terms and Privacy Policy.');
+
+    const email = input.email.trim().toLowerCase();
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw AppException.conflict(
+        'An account with this email already exists.',
+        { field: 'email' },
+      );
+    }
+
+    const passwordHash = await argon2.hash(input.password);
+    const roleId = await this.defaultRoleId();
+
+    const user = await this.prisma.user.create({
+      data: {
+        firstName: input.firstName.trim(),
+        lastName: input.lastName.trim(),
+        email,
+        phone: input.phone ?? null,
+        countryCode: input.countryCode?.toUpperCase() ?? null,
+        password: passwordHash,
+        status: UserStatus.draft,
+        twoFactorEmail: true,
+        roleId,
+      },
+    });
+
+    await this.log(user.id, AuthEvent.register, meta);
+    await this.otp.issue(email, OtpPurpose.email_verify, user.id);
+    const registrationToken = await this.tokens.signPurposeToken(
+      user.id,
+      REG_TOKEN_PURPOSE,
+      '2h',
+    );
+
+    return {
+      userId: user.id.toString(),
+      email,
+      registrationToken,
+      nextStep: 'additional_info',
+    };
+  }
+
+  async saveAdditionalInfo(input: AdditionalInfoInput): Promise<void> {
+    const userId = await this.tokens.verifyPurposeToken(
+      input.registrationToken,
+      REG_TOKEN_PURPOSE,
+    );
+    await this.prisma.userProfile.upsert({
+      where: { userId },
+      create: {
+        userId,
+        storeName: input.storeName ?? null,
+        dropshippingExperience: input.dropshippingExperience ?? null,
+        mainConcern: input.mainConcern ?? null,
+      },
+      update: {
+        storeName: input.storeName ?? null,
+        dropshippingExperience: input.dropshippingExperience ?? null,
+        mainConcern: input.mainConcern ?? null,
+      },
+    });
+  }
+
+  async saveIdentity(input: IdentityInput): Promise<void> {
+    const userId = await this.tokens.verifyPurposeToken(
+      input.registrationToken,
+      REG_TOKEN_PURPOSE,
+    );
+    const frontPath = await this.saveKycFile(userId, 'front', input.frontBase64);
+    const backPath = input.backBase64
+      ? await this.saveKycFile(userId, 'back', input.backBase64)
+      : null;
+    const selfiePath = input.selfieBase64
+      ? await this.saveKycFile(userId, 'selfie', input.selfieBase64)
+      : null;
+
+    await this.prisma.userIdentity.create({
+      data: { userId, type: input.type, frontPath, backPath, selfiePath },
+    });
+  }
+
+  async resendEmailOtp(registrationToken: string): Promise<void> {
+    const userId = await this.tokens.verifyPurposeToken(
+      registrationToken,
+      REG_TOKEN_PURPOSE,
+    );
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    await this.otp.issue(user.email, OtpPurpose.email_verify, userId);
+  }
+
+  async verifyEmail(
+    input: VerifyEmailInput,
+    meta: RequestMeta,
+  ): Promise<AuthPayload> {
+    const userId = await this.tokens.verifyPurposeToken(
+      input.registrationToken,
+      REG_TOKEN_PURPOSE,
+    );
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { role: true },
+    });
+
+    await this.otp.verify(user.email, OtpPurpose.email_verify, input.code);
+    const verified = await this.prisma.user.update({
+      where: { id: userId },
+      data: { emailVerifiedAt: new Date(), status: UserStatus.active },
+      include: { role: true },
+    });
+    await this.log(userId, AuthEvent.otp_verified, meta);
+    return this.finalizeLogin(verified, meta);
+  }
+
+  // ── login (+ email OTP 2FA) ──────────────────────────────────────────────────
+
+  private async findByIdentifier(identifier: string): Promise<UserWithRole | null> {
+    const id = identifier.trim();
+    return this.prisma.user.findFirst({
+      where: {
+        deletedAt: null,
+        OR: [{ email: id.toLowerCase() }, { phone: id }],
+      },
+      include: { role: true },
+    });
+  }
+
+  async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
+    const user = await this.findByIdentifier(input.identifier);
+    // Uniform failure to avoid user enumeration.
+    if (!user || !user.password) {
+      await this.log(null, AuthEvent.login_failed, meta, {
+        identifier: input.identifier,
+      });
+      throw new AppException(
+        ErrorCode.INVALID_CREDENTIALS,
+        'Invalid email or password.',
+      );
+    }
+
+    const ok = await argon2.verify(user.password, input.password);
+    if (!ok) {
+      await this.log(user.id, AuthEvent.login_failed, meta);
+      throw new AppException(
+        ErrorCode.INVALID_CREDENTIALS,
+        'Invalid email or password.',
+      );
+    }
+
+    if (user.status === UserStatus.suspended || user.status === UserStatus.banned) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'This account is not allowed to sign in. Contact support.',
+      );
+    }
+
+    if (user.twoFactorEmail) {
+      await this.otp.issue(user.email, OtpPurpose.login_2fa, user.id);
+      await this.log(user.id, AuthEvent.otp_sent, meta);
+      const challengeToken = await this.tokens.signPurposeToken(
+        user.id,
+        LOGIN_2FA_PURPOSE,
+        '10m',
+      );
+      return {
+        status: 'OTP_REQUIRED',
+        challengeToken,
+        otpTarget: this.maskEmail(user.email),
+      };
+    }
+
+    return { status: 'AUTHENTICATED', payload: await this.finalizeLogin(user, meta) };
+  }
+
+  async verifyLoginOtp(
+    input: VerifyLoginOtpInput,
+    meta: RequestMeta,
+  ): Promise<LoginResult> {
+    const userId = await this.tokens.verifyPurposeToken(
+      input.challengeToken,
+      LOGIN_2FA_PURPOSE,
+    );
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { role: true },
+    });
+    await this.otp.verify(user.email, OtpPurpose.login_2fa, input.code);
+    return { status: 'AUTHENTICATED', payload: await this.finalizeLogin(user, meta) };
+  }
+
+  // ── Google ───────────────────────────────────────────────────────────────────
+
+  async loginWithGoogle(
+    input: GoogleLoginInput,
+    meta: RequestMeta,
+  ): Promise<AuthPayload> {
+    const profile = await this.google.verify(input.idToken);
+    const email = profile.email.trim().toLowerCase();
+
+    const link = await this.prisma.userOAuth.findUnique({
+      where: {
+        provider_providerUserId: {
+          provider: 'google',
+          providerUserId: profile.providerUserId,
+        },
+      },
+      include: { user: { include: { role: true } } },
+    });
+    if (link) return this.finalizeLogin(link.user, meta);
+
+    const byEmail = await this.prisma.user.findUnique({
+      where: { email },
+      include: { role: true },
+    });
+    if (byEmail) {
+      await this.prisma.userOAuth.create({
+        data: {
+          userId: byEmail.id,
+          provider: 'google',
+          providerUserId: profile.providerUserId,
+          email,
+        },
+      });
+      return this.finalizeLogin(byEmail, meta);
+    }
+
+    // New user via Google → email already verified, skip email OTP step.
+    const roleId = await this.defaultRoleId();
+    const created = await this.prisma.user.create({
+      data: {
+        firstName: profile.firstName || 'Clickshare',
+        lastName: profile.lastName || 'User',
+        email,
+        emailVerifiedAt: new Date(),
+        status: UserStatus.active,
+        twoFactorEmail: true,
+        roleId,
+        oauthAccounts: {
+          create: {
+            provider: 'google',
+            providerUserId: profile.providerUserId,
+            email,
+          },
+        },
+      },
+      include: { role: true },
+    });
+    await this.log(created.id, AuthEvent.register, meta, { via: 'google' });
+    return this.finalizeLogin(created, meta);
+  }
+
+  // ── tokens / sessions ─────────────────────────────────────────────────────────
+
+  async refresh(refreshToken: string, meta: RequestMeta) {
+    const issued = await this.tokens.rotate(refreshToken, meta);
+    await this.log(null, AuthEvent.token_refresh, meta, {
+      sessionId: issued.sessionId,
+    });
+    return {
+      accessToken: issued.accessToken,
+      refreshToken: issued.refreshToken,
+      accessExpiresIn: issued.accessExpiresIn,
+      refreshExpiresAt: issued.refreshExpiresAt,
+    };
+  }
+
+  async logout(refreshToken: string, meta: RequestMeta): Promise<void> {
+    await this.tokens.revokeByRawToken(refreshToken);
+    await this.log(null, AuthEvent.logout, meta);
+  }
+
+  async logoutAll(userId: bigint, meta: RequestMeta): Promise<void> {
+    await this.tokens.revokeAllForUser(userId);
+    await this.log(userId, AuthEvent.logout, meta, { scope: 'all' });
+  }
+
+  // ── password reset ─────────────────────────────────────────────────────────
+
+  /**
+   * Step 1 — request a reset code. Resolves OK for any well-formed email so
+   * account existence is never leaked; the OTP is only actually issued (and
+   * emailed) when a matching, non-banned account exists.
+   */
+  async requestPasswordReset(email: string, meta: RequestMeta): Promise<void> {
+    const normalized = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email: normalized } });
+    if (!user || user.deletedAt || user.status === UserStatus.banned) return;
+
+    await this.otp.issue(normalized, OtpPurpose.password_reset, user.id);
+    await this.log(user.id, AuthEvent.otp_sent, meta, { purpose: 'password_reset' });
+  }
+
+  /**
+   * Step 2 — verify the emailed code (its own screen). Consumes the OTP and
+   * returns a short-lived `password_reset` purpose token that the set-password
+   * step must present. This keeps the code entry and the new-password form on
+   * separate steps while making step 3 unreachable without passing step 2.
+   */
+  async verifyPasswordResetCode(
+    email: string,
+    code: string,
+    meta: RequestMeta,
+  ): Promise<{ resetToken: string }> {
+    const normalized = email.trim().toLowerCase();
+    const user = await this.prisma.user.findUnique({ where: { email: normalized } });
+    if (!user || user.deletedAt || user.status === UserStatus.banned) {
+      // Same error as a wrong code — no account enumeration on this path either.
+      throw new AppException(ErrorCode.OTP_INVALID, 'Incorrect code.');
+    }
+
+    await this.otp.verify(normalized, OtpPurpose.password_reset, code);
+    const resetToken = await this.tokens.signPurposeToken(
+      user.id,
+      'password_reset',
+      '15m',
+    );
+    await this.log(user.id, AuthEvent.otp_verified, meta, { purpose: 'password_reset' });
+    return { resetToken };
+  }
+
+  /**
+   * Step 3 — set the new password using the token from step 2. Every existing
+   * session is revoked: a password reset must kill any stolen session.
+   */
+  async resetPassword(input: ResetPasswordInput, meta: RequestMeta): Promise<void> {
+    const userId = await this.tokens.verifyPurposeToken(
+      input.resetToken,
+      'password_reset',
+    );
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: await argon2.hash(input.newPassword) },
+    });
+    await this.tokens.revokeAllForUser(userId);
+    await this.log(userId, AuthEvent.password_changed, meta, { via: 'password_reset' });
+  }
+
+  async me(userId: bigint): Promise<AuthUser> {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: { role: true },
+    });
+    return this.mapUser(user);
+  }
+
+  async listSessions(userId: bigint): Promise<SessionModel[]> {
+    const sessions = await this.prisma.userSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
+      orderBy: { lastUsedAt: 'desc' },
+    });
+    return sessions.map((s) => ({
+      id: s.id,
+      ip: s.ip ?? undefined,
+      userAgent: s.userAgent ?? undefined,
+      deviceLabel: s.deviceLabel ?? undefined,
+      current: false,
+      lastUsedAt: s.lastUsedAt,
+      createdAt: s.createdAt,
+      expiresAt: s.expiresAt,
+    }));
+  }
+
+  async revokeSession(userId: bigint, sessionId: string): Promise<void> {
+    const session = await this.prisma.userSession.findUnique({
+      where: { id: sessionId },
+    });
+    if (!session || session.userId !== userId) throw AppException.notFound('Session not found');
+    await this.prisma.userSession.update({
+      where: { id: sessionId },
+      data: { revokedAt: new Date() },
+    });
+  }
+}

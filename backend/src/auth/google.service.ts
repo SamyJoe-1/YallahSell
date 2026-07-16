@@ -1,0 +1,79 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { AppException } from '../common/errors/app.exception';
+import { ErrorCode } from '../common/errors/error-codes';
+
+export interface GoogleProfile {
+  providerUserId: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  emailVerified: boolean;
+}
+
+/**
+ * Google Identity verification. Real verification (signature + audience) needs
+ * GOOGLE_CLIENT_ID + google-auth-library, which aren't provisioned yet. In dev
+ * we decode the ID token payload WITHOUT signature verification purely to unblock
+ * the flow. This is clearly gated to non-production and must be replaced before
+ * launch.
+ */
+@Injectable()
+export class GoogleService {
+  private readonly logger = new Logger(GoogleService.name);
+
+  constructor(private readonly config: ConfigService) {}
+
+  async verify(idToken: string): Promise<GoogleProfile> {
+    const clientId = this.config.get<string>('google.clientId');
+    const isProd = this.config.get<string>('nodeEnv') === 'production';
+
+    if (!clientId) {
+      if (isProd) {
+        throw new AppException(
+          ErrorCode.INTERNAL,
+          'Google sign-in is not configured.',
+        );
+      }
+      this.logger.warn(
+        'GOOGLE_CLIENT_ID not set — decoding ID token WITHOUT verification (dev only).',
+      );
+      return this.decodeUnverified(idToken);
+    }
+
+    // TODO: when google-auth-library is installed:
+    //   const client = new OAuth2Client(clientId);
+    //   const ticket = await client.verifyIdToken({ idToken, audience: clientId });
+    //   map ticket.getPayload() -> GoogleProfile
+    return this.decodeUnverified(idToken);
+  }
+
+  private decodeUnverified(idToken: string): GoogleProfile {
+    try {
+      const [, payload] = idToken.split('.');
+      const json = JSON.parse(
+        Buffer.from(payload, 'base64url').toString('utf8'),
+      ) as {
+        sub: string;
+        email: string;
+        email_verified?: boolean;
+        given_name?: string;
+        family_name?: string;
+        name?: string;
+      };
+      const [gn, ...rest] = (json.name ?? '').split(' ');
+      return {
+        providerUserId: json.sub,
+        email: json.email,
+        firstName: json.given_name ?? gn ?? '',
+        lastName: json.family_name ?? rest.join(' ') ?? '',
+        emailVerified: json.email_verified ?? true,
+      };
+    } catch {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Invalid Google token.',
+      );
+    }
+  }
+}

@@ -1,0 +1,46 @@
+import * as React from "react";
+import { Logo } from "@/components/ui/Logo";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+
+/**
+ * Shared chrome for every auth screen: ambient spotlight background, logo
+ * top-left, light/dark toggle top-right, a bottom skyline so the page feels
+ * like a contained surface, and the form card centered in the viewport.
+ */
+export function AuthShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="cs-spotlight relative flex min-h-dvh flex-col">
+      <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
+        <Logo />
+        <ThemeToggle />
+      </header>
+
+      <main className="relative z-10 flex flex-1 items-center justify-center px-4 py-8">
+        <div className="w-full max-w-md">{children}</div>
+      </main>
+
+      {/* Bottom skyline — static shapes anchoring the layout. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-40 overflow-hidden"
+      >
+        <svg
+          className="absolute bottom-0 h-full w-full text-primary-600/10 dark:text-primary-300/10"
+          viewBox="0 0 1440 200"
+          preserveAspectRatio="none"
+          fill="currentColor"
+        >
+          <path d="M0 200V120c80-10 120 20 200 20s140-40 240-40 160 30 260 30 180-40 300-40 240 40 440 20v90H0Z" />
+        </svg>
+        <svg
+          className="absolute bottom-0 h-3/4 w-full text-primary-700/10 dark:text-primary-400/10"
+          viewBox="0 0 1440 200"
+          preserveAspectRatio="none"
+          fill="currentColor"
+        >
+          <path d="M0 200V150c120 15 200-25 340-25s220 35 380 35 220-30 360-30 260 25 360 15v80H0Z" />
+        </svg>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,126 @@
+import { Field, InputType } from '@nestjs/graphql';
+import { IdentityType } from '@prisma/client';
+import {
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+
+const PASSWORD_RULE =
+  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/; // 8+, upper, lower, digit
+
+@InputType()
+export class RegisterInput {
+  @Field() @IsString() @IsNotEmpty() @MaxLength(120) firstName!: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(120) lastName!: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^[A-Za-z]{2}$/, { message: 'countryCode must be ISO-3166 alpha-2' })
+  countryCode?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @Matches(/^\+?[0-9]{6,20}$/, { message: 'phone must be a valid number' })
+  phone?: string;
+
+  @Field() @IsEmail() @MaxLength(191) email!: string;
+
+  @Field()
+  @Matches(PASSWORD_RULE, {
+    message:
+      'Password must be at least 8 characters and include upper, lower and a number.',
+  })
+  password!: string;
+
+  @Field() @IsBoolean() acceptTerms!: boolean;
+}
+
+@InputType()
+export class AdditionalInfoInput {
+  @Field() @IsString() @IsNotEmpty() registrationToken!: string;
+  @Field({ nullable: true }) @IsOptional() @MaxLength(191) storeName?: string;
+  @Field({ nullable: true }) @IsOptional() @MaxLength(40)
+  dropshippingExperience?: string;
+  @Field({ nullable: true }) @IsOptional() @MaxLength(2000) mainConcern?: string;
+}
+
+@InputType()
+export class IdentityInput {
+  @Field() @IsString() @IsNotEmpty() registrationToken!: string;
+  @Field(() => IdentityType) @IsEnum(IdentityType) type!: IdentityType;
+  // Documents arrive as base64 data (GraphQL-only, no REST upload endpoint).
+  @Field() @IsString() @IsNotEmpty() frontBase64!: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() backBase64?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() selfieBase64?: string;
+}
+
+@InputType()
+export class VerifyEmailInput {
+  @Field() @IsString() @IsNotEmpty() registrationToken!: string;
+  @Field() @IsString() @Length(4, 8) code!: string;
+}
+
+@InputType()
+export class ResendEmailOtpInput {
+  @Field() @IsString() @IsNotEmpty() registrationToken!: string;
+}
+
+@InputType()
+export class LoginInput {
+  // email or phone
+  @Field() @IsString() @IsNotEmpty() identifier!: string;
+  @Field() @IsString() @MinLength(1) password!: string;
+}
+
+@InputType()
+export class VerifyLoginOtpInput {
+  @Field() @IsString() @IsNotEmpty() challengeToken!: string;
+  @Field() @IsString() @Length(4, 8) code!: string;
+}
+
+@InputType()
+export class GoogleLoginInput {
+  @Field() @IsString() @IsNotEmpty() idToken!: string;
+}
+
+@InputType()
+export class RequestPasswordResetInput {
+  @Field() @IsEmail() @MaxLength(191) email!: string;
+}
+
+@InputType()
+export class VerifyPasswordResetCodeInput {
+  @Field() @IsEmail() @MaxLength(191) email!: string;
+  @Field() @IsString() @Length(4, 8) code!: string;
+}
+
+@InputType()
+export class ResetPasswordInput {
+  // Proof that the OTP step was passed (short-lived purpose token).
+  @Field() @IsString() @IsNotEmpty() resetToken!: string;
+
+  @Field()
+  @Matches(PASSWORD_RULE, {
+    message:
+      'Password must be at least 8 characters and include upper, lower and a number.',
+  })
+  newPassword!: string;
+}
+
+@InputType()
+export class RefreshInput {
+  @Field() @IsString() @IsNotEmpty() refreshToken!: string;
+}
+
+@InputType()
+export class LogoutInput {
+  @Field() @IsString() @IsNotEmpty() refreshToken!: string;
+}

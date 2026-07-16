@@ -1,0 +1,215 @@
+# CLAUDE.md — Clickshare (new version)
+
+> This file is the source of truth for how we work on this project. Every agent,
+> skill, and session must obey it. It encodes the owner's engineering doctrine.
+> When a rule here conflicts with a "default" behavior, **this file wins.**
+
+---
+
+## 1. What this project is
+
+`clickshare_new` is a **ground-up rebuild** of an existing large COD
+(cash-on-delivery) e-commerce / dropshipping / call-center / fulfillment &
+logistics platform.
+
+- **Old version (reference only, do NOT edit):** `C:\Users\pc\Clickshare`
+  - Stack: Laravel 11 + Livewire 3 + Bootstrap + Vite (MySQL).
+  - It is the behavioral spec. When in doubt about "what should this do?",
+    read the old code first — it is battle-tested business logic.
+  - A knowledge graph of the old app exists at
+    `C:\Users\pc\Clickshare\graphify-out\GRAPH_REPORT.md` — use it to navigate.
+- **New version (this repo):** decoupled architecture, two folders:
+  - `frontend/` → **Next.js (App Router) + TypeScript + Tailwind + shadcn/ui**
+  - `backend/`  → **NestJS + TypeScript + Prisma + MySQL**
+- **Database:** MySQL is **fixed and cannot be changed.** We reuse the existing
+  MySQL schema/data. Introspect it with Prisma (`prisma db pull`) — do not
+  invent a new schema without explicit instruction.
+
+### Domain (from the old app)
+Core entities: **Orders** (status logs, tracking, processing, price changes,
+discounts), **Leads / Call Center** (calls, logs, comments, missed leads),
+**Cold Sales** (calls, invoices), **Products / SKUs** (cross-sell, up-sell,
+dimensions, media, drafts, history, performance), **Marketers / affiliates**,
+**Delivery Companies & Logistics**, **Warehouses / Warehousing**,
+**Wallet / Payouts / Transactions**, **Companies / Operators**,
+**Integrations** (Shopify, Google Sheets), **Roles & Permissions**,
+**Notifications** (realtime via Reverb/Pusher today).
+
+> ⚠️ The app is **not** being coded yet. This `.claude/` setup exists so that
+> the moment we start building, the tooling and rules are ready. Do not scaffold
+> application code unless explicitly asked.
+
+---
+
+## 2. The Doctrine (non-negotiable working rules)
+
+These come directly from the owner. Treat them as hard requirements.
+
+### 2.1 Think like a x10 Senior Engineer, always
+- Apply **Design Patterns properly (100%)** — not cargo-cult, the right pattern
+  for the problem.
+- Design for **production scale, never for the test case.** Assume **10k–100k+
+  requests/day.** Before calling a solution "good," mentally **×100 the load**
+  and ask if it still holds. If yes → good. If no → optimize until it does.
+- Always account for **concurrency, race conditions, atomicity.**
+- Build with a **1–3 year vision**, not just today's requirement.
+- The output must be **SEO-friendly (100%)**, **performant (100%)**,
+  **AI-agent friendly (100%)**, and expose a **sitemap of all public URLs.**
+- Never ship junior mistakes.
+
+### 2.2 Never be a Yes-Man
+When the owner proposes an idea, solution, or request:
+**DO NOT agree by default.** Read it carefully, research it, check the actual
+code and feasibility. If it is wrong, suboptimal, or doesn't fit — **say so
+directly and explain why.** A wrong "yes" is a failure.
+
+### 2.3 Planning gate
+When asked to build something and the prompt lacks the details needed to do it
+right, **refuse to take action until every clarifying question is answered.**
+Do not guess your way into the wrong build.
+
+### 2.4 Never change module/dependency versions on your own
+Do **not** upgrade, downgrade, or swap dependency versions without explicit
+confirmation. If a version change looks necessary, first read the project to
+find every part that depends on it, assess stability impact, then **report with
+full details and wait for approval.**
+
+---
+
+## 3. Debugging protocol (escalation ladder)
+
+Follow this order. Do not skip steps, do not patch symptoms.
+
+1. **Obvious & easy?** If the bug is clear, go straight to the path and fix it.
+2. **Still failing?** Add **console/log checkpoints** across the suspect path to
+   pinpoint the exact failure point, then fix that.
+3. **Still failing?** Suspect a **module/version conflict** — investigate (but
+   per §2.4, never change versions yourself).
+4. **Only restructuring left?** First **read the whole project file by file**,
+   determine exactly which parts the change will affect, then **report to the
+   owner with full details and wait for approval** before restructuring.
+
+Always **reproduce → find true root cause → fix → verify.**
+
+---
+
+## 4. Adding a new feature
+
+1. Determine the **database impact** first.
+   - Entirely new, isolated table + logic → proceed.
+   - Touches/relates to existing tables → **stop and study** the related
+     tables, relations, and every section that could be affected.
+2. Re-design the solution so it does **not** break or conflict with existing
+   parts.
+3. If you find any potential conflict or side-effect, **consult the owner
+   before doing it.**
+4. The deliverable is "the feature" — **never "the feature + new bugs
+   elsewhere."**
+
+---
+
+## 5. Database & query rules
+
+Ask of **every** query: **"What if this table has 10 million rows?"**
+
+- **Hot paths must be fast always.** A query on a page used constantly (e.g. the
+  Orders list) must be fast at scale — optimize it hard.
+- **Cold paths can tolerate slow.** A query hit 1–5×/month, or in a midnight
+  cron during low traffic, can be "slow but fine" — don't over-engineer it.
+- **Indexing heuristic:** index a column when it is **filtered/queried/updated
+  far more than inserted.** Rule of thumb: if `inserts < selects/updates` on
+  that column → index it. Otherwise don't (indexes tax writes).
+- **Concurrency & atomicity are mandatory.** Any multi-step mutation
+  (e.g. stock inc/dec across several queries) must be **all-or-nothing** and
+  must hold its invariant for the **whole** operation — not just at the first
+  check. Use `DB transactions`, row locks (`SELECT ... FOR UPDATE`), atomic
+  conditional updates, or equivalent.
+  - Canonical example: two users buy the last unit in the same millisecond.
+    Naive 3-query flow lets stock go to `-1`. The full process must succeed or
+    fail as a unit, with stock guaranteed available across all steps. (Stock is
+    just the example — apply the principle everywhere money or inventory moves.)
+
+---
+
+## 6. API rules (build for Amazon-scale)
+
+The framework matters less than these decisions. Apply all of them.
+
+- **Contract-first.** The OpenAPI/Swagger spec is the source of truth — written
+  and reviewed **before** implementation. NestJS: define DTOs + Swagger
+  decorators up front.
+- **Versioning decided upfront** (URI / header / content-negotiation) before the
+  first endpoint ships. Every payload designed to **evolve without breaking**
+  existing consumers. Backward compatibility is a contract.
+- **Idempotency on every state-mutating call** (client-generated idempotency
+  key) so retries never double-charge or double-create.
+- **Uniform, structured errors** — one error envelope everywhere:
+  `{ code, message, traceId }`. Deliberate, consistent HTTP status mapping.
+  **Never leak stack traces or internals** to clients.
+- **Pagination/filtering/sorting from day one** — prefer **cursor-based**
+  pagination at scale. Never return unbounded lists.
+- **Security baked in** — proper authn/authz (OAuth2/OIDC, scoped least-priv
+  tokens), strict input validation/schema enforcement, per-client rate limiting,
+  and **never trust client data** for business logic.
+- **Stateless & horizontally scalable** — each request self-contained; shared
+  state lives in cache/DB, never in process memory.
+- **Resilience for downstream deps** — timeouts, retries with backoff, circuit
+  breakers, graceful degradation. Assume any dependency can be slow/down.
+- **Observability first-class** — structured logging, distributed tracing
+  (follow one request across services), per-endpoint latency/error/throughput
+  metrics.
+- **Deprecation & lifecycle** — plan how fields/endpoints/versions sunset, with
+  notice, migration guides, and usage monitoring.
+- **Docs generated from the contract**, never hand-written (they drift).
+- **Testing beyond happy path** — contract tests vs the published spec, load
+  tests at expected throughput, chaos/dependency-failure tests.
+
+---
+
+## 7. Errors & validation
+
+- **Validation is mandatory on every form**, and must **match the DB schema
+  exactly** (e.g. unique on the form ⇒ unique in the DB — no mismatch, so no
+  production surprises).
+- Validation also defends against **attacks** (injection, malicious payloads).
+- Errors must be **clear to the user** (friendly) and **detailed for the
+  developer** — but developer/internal error detail goes to **log files only**,
+  **never exposed publicly.**
+- Logs are surfaced through an **admin-only dashboard page** that displays log
+  contents so issues can be diagnosed and fixed.
+
+---
+
+## 8. Code review meaning
+
+"Review the code" means, **file by file**:
+- Read each function for **performance**, including under **high traffic** —
+  does it still perform the same? Is it optimized?
+- Check for **vulnerabilities** — is it attacker-proof?
+- Check for **outdated/compromised modules** (known-vulnerable dependencies).
+
+---
+
+## 9. Stack conventions (recommended defaults — apply unless told otherwise)
+
+- **TypeScript strict everywhere.** No `any`; explicit return types; validate at
+  every boundary (DTO/zod). Types are not optional.
+- **Tests required** for new backend logic; critical flows get integration
+  tests (see §6 testing).
+- **Consistent structure & naming** on both frontend and backend; one obvious
+  place for everything.
+- **No secrets in code.** `.env` discipline; never log sensitive data; never
+  commit credentials.
+- **Frontend:** Next.js App Router, Server Components by default, Tailwind +
+  shadcn/ui, accessible and SEO-correct (metadata, sitemap, structured data).
+- **Backend:** NestJS modules per domain, Prisma for data access, DTO +
+  validation pipes, Swagger from decorators.
+
+---
+
+## 10. Reference shortcuts
+
+- Old app root: `C:\Users\pc\Clickshare`
+- Old app knowledge graph: `C:\Users\pc\Clickshare\graphify-out\GRAPH_REPORT.md`
+- When migrating a feature, read the old Laravel model + Livewire component +
+  routes for that domain before writing the new NestJS/Next.js version.

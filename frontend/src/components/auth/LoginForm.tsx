@@ -1,0 +1,163 @@
+"use client";
+
+import * as React from "react";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import Link from "next/link";
+import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
+import { Input } from "@/components/ui/Input";
+import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
+import { Alert } from "@/components/ui/Alert";
+import { OtpInput } from "@/components/ui/OtpInput";
+import { login, verifyLoginOtp } from "@/lib/api/auth";
+import { GraphQLError } from "@/lib/graphql";
+
+export function LoginForm() {
+  const router = useAppRouter();
+  const [identifier, setIdentifier] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [showPw, setShowPw] = React.useState(false);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  // 2FA step
+  const [challenge, setChallenge] = React.useState<{ token: string; target?: string } | null>(null);
+  const [code, setCode] = React.useState("");
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await login(identifier.trim(), password);
+      if (res.status === "OTP_REQUIRED" && res.challengeToken) {
+        setChallenge({ token: res.challengeToken, target: res.otpTarget });
+      } else {
+        router.push("/dashboard");
+      }
+    } catch (err) {
+      setError(err instanceof GraphQLError ? err.message : "Something went wrong.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const onVerify = async (value?: string) => {
+    if (!challenge) return;
+    setError(null);
+    setLoading(true);
+    try {
+      await verifyLoginOtp(challenge.token, value ?? code);
+      router.push("/dashboard");
+    } catch (err) {
+      setError(err instanceof GraphQLError ? err.message : "Invalid code.");
+      setLoading(false);
+    }
+  };
+
+  if (challenge) {
+    return (
+      <Card>
+        <CardBody className="space-y-5">
+          <div>
+            <CardTitle>Verify it&apos;s you</CardTitle>
+            <CardDescription>
+              We sent a 6-digit code to {challenge.target ?? "your email"}.
+            </CardDescription>
+          </div>
+          {error && <Alert tone="error">{error}</Alert>}
+          <OtpInput value={code} onChange={setCode} onComplete={(v) => onVerify(v)} error={!!error} />
+          <Button fullWidth loading={loading} onClick={() => onVerify()} disabled={code.length < 6}>
+            Verify &amp; sign in
+          </Button>
+          <button
+            type="button"
+            onClick={() => { setChallenge(null); setCode(""); setError(null); }}
+            className="w-full text-center text-sm text-[var(--text-muted)] hover:text-[var(--text)]"
+          >
+            ← Back to sign in
+          </button>
+        </CardBody>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardBody className="space-y-5">
+        <div>
+          <CardTitle>Welcome back</CardTitle>
+          <CardDescription>Sign in to your Clickshare account.</CardDescription>
+        </div>
+
+        {error && <Alert tone="error">{error}</Alert>}
+
+        <form onSubmit={onSubmit} className="space-y-4">
+          <Input
+            label="Email or phone"
+            placeholder="you@example.com"
+            autoComplete="username"
+            value={identifier}
+            onChange={(e) => setIdentifier(e.target.value)}
+            required
+          />
+          <Input
+            label="Password"
+            type={showPw ? "text" : "password"}
+            placeholder="••••••••"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            rightSlot={
+              <button
+                type="button"
+                onClick={() => setShowPw((s) => !s)}
+                className="px-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+              >
+                {showPw ? "Hide" : "Show"}
+              </button>
+            }
+          />
+          <div className="flex items-center justify-between">
+            <Checkbox label="Remember me" defaultChecked />
+            <Link href="/forgot-password" className="text-sm font-medium text-primary-600 hover:underline dark:text-primary-300">
+              Forgot password?
+            </Link>
+          </div>
+          <Button type="submit" fullWidth loading={loading}>
+            Sign in
+          </Button>
+        </form>
+
+        <div className="flex items-center gap-3 text-xs text-[var(--text-muted)]">
+          <span className="h-px flex-1 bg-[var(--border)]" />
+          OR
+          <span className="h-px flex-1 bg-[var(--border)]" />
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          fullWidth
+          onClick={() => setError("Google sign-in isn't configured yet (no client ID).")}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
+            <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9Z" />
+            <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.7-5H1.3v3.1A12 12 0 0 0 12 24Z" />
+            <path fill="#FBBC05" d="M5.3 14.3a7.2 7.2 0 0 1 0-4.6V6.6H1.3a12 12 0 0 0 0 10.8l4-3.1Z" />
+            <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.3 6.6l4 3.1c.9-2.9 3.6-4.9 6.7-4.9Z" />
+          </svg>
+          Continue with Google
+        </Button>
+
+        <p className="text-center text-sm text-[var(--text-muted)]">
+          New to Clickshare?{" "}
+          <Link href="/register" className="font-semibold text-primary-600 hover:underline dark:text-primary-300">
+            Create an account
+          </Link>
+        </p>
+      </CardBody>
+    </Card>
+  );
+}

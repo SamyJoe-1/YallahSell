@@ -1,0 +1,308 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Clickshare v2 — Auth & Authorization schema (designed from scratch)
+// Scope: login / register / RBAC + ABAC / sessions / OTP / KYC / notifications
+// DB: MySQL (clickshare-v2). Everything below is greenfield for this slice.
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ── Enums ────────────────────────────────────────────────────────────────────
+
+enum UserStatus {
+  draft // registered but email not verified yet ("drafted")
+  active
+  suspended
+  banned
+}
+
+enum RoleScope {
+  admin // admin-side dashboard
+  user // seller/user-side dashboard
+}
+
+enum PermissionEffect {
+  allow
+  deny
+}
+
+enum OAuthProvider {
+  google
+  microsoft
+}
+
+enum IdentityType {
+  personal_id
+  passport
+  driving_license
+  other
+}
+
+enum IdentityStatus {
+  pending
+  approved
+  rejected
+}
+
+enum OtpPurpose {
+  login_2fa
+  email_verify
+  phone_verify
+  password_reset
+}
+
+enum AuthEvent {
+  login
+  logout
+  login_failed
+  otp_sent
+  otp_verified
+  new_device
+  password_changed
+  token_refresh
+  register
+}
+
+// ── Core identity ────────────────────────────────────────────────────────────
+
+model User {
+  id              BigInt     @id @default(autoincrement())
+  firstName       String     @map("first_name") @db.VarChar(120)
+  lastName        String     @map("last_name") @db.VarChar(120)
+  email           String     @unique @db.VarChar(191)
+  emailVerifiedAt DateTime?  @map("email_verified_at")
+  phone           String?    @db.VarChar(32)
+  phoneVerifiedAt DateTime?  @map("phone_verified_at")
+  countryCode     String?    @map("country_code") @db.Char(2) // ISO-3166 alpha-2
+  password        String?    @db.VarChar(255) // argon2 hash; null for OAuth-only users
+  status          UserStatus @default(draft)
+  twoFactorEmail  Boolean    @default(true) @map("two_factor_email") // 2FA on by default
+  avatar          String?    @db.VarChar(255)
+  roleId          BigInt?    @map("role_id")
+  createdAt       DateTime   @default(now()) @map("created_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+  deletedAt       DateTime?  @map("deleted_at")
+
+  role            Role?            @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  profile         UserProfile?
+  identities      UserIdentity[]
+  oauthAccounts   UserOAuth[]
+  permissions     UserPermission[]
+  sessions        UserSession[]
+  otpCodes        OtpCode[]
+  authLogs        AuthLog[]
+  notifications   Notification[]
+
+  @@index([roleId])
+  @@index([status])
+  @@index([phone])
+  @@map("users")
+}
+
+// ── RBAC ─────────────────────────────────────────────────────────────────────
+
+model Role {
+  id          BigInt    @id @default(autoincrement())
+  name        String    @db.VarChar(120)
+  key         String    @unique @db.VarChar(120) // machine key e.g. "seller", "super-admin"
+  scope       RoleScope @default(user)
+  description String?   @db.VarChar(255)
+  isSystem    Boolean   @default(false) @map("is_system") // protect built-ins from deletion
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  users       User[]
+  permissions RolePermission[]
+
+  @@index([scope])
+  @@map("roles")
+}
+
+model Permission {
+  id          BigInt   @id @default(autoincrement())
+  key         String   @unique @db.VarChar(150) // e.g. "orders.view"
+  group       String   @db.VarChar(80) // e.g. "orders"
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  roles RolePermission[]
+  users UserPermission[]
+
+  @@index([group])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       BigInt @map("role_id")
+  permissionId BigInt @map("permission_id")
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+// ── ABAC: per-user permission overrides (allow OR deny, without touching role) ─
+model UserPermission {
+  id           BigInt           @id @default(autoincrement())
+  userId       BigInt           @map("user_id")
+  permissionId BigInt           @map("permission_id")
+  effect       PermissionEffect @default(allow)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permissionId])
+  @@index([userId])
+  @@map("user_permissions")
+}
+
+// ── Register Step 2: optional additional info ────────────────────────────────
+model UserProfile {
+  id                     BigInt   @id @default(autoincrement())
+  userId                 BigInt   @unique @map("user_id")
+  storeName              String?  @map("store_name") @db.VarChar(191)
+  dropshippingExperience String?  @map("dropshipping_experience") @db.VarChar(40) // selected option (e.g. "1_3")
+  mainConcern            String?  @map("main_concern") @db.Text
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+// ── Register Step 3: KYC documents ───────────────────────────────────────────
+model UserIdentity {
+  id         BigInt         @id @default(autoincrement())
+  userId     BigInt         @map("user_id")
+  type       IdentityType   @default(personal_id)
+  status     IdentityStatus @default(pending)
+  frontPath  String?        @map("front_path") @db.VarChar(255)
+  backPath   String?        @map("back_path") @db.VarChar(255)
+  selfiePath String?        @map("selfie_path") @db.VarChar(255)
+  createdAt  DateTime       @default(now()) @map("created_at")
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("user_identities")
+}
+
+// ── Social / OAuth linkage (Google register, Microsoft later) ────────────────
+model UserOAuth {
+  id             BigInt        @id @default(autoincrement())
+  userId         BigInt        @map("user_id")
+  provider       OAuthProvider
+  providerUserId String        @map("provider_user_id") @db.VarChar(191)
+  email          String?       @db.VarChar(191)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId])
+  @@map("user_oauth")
+}
+
+// ── Sessions / refresh-token registry (device tracking + revoke) ─────────────
+// Access token = stateless JWT (15m). Refresh token = stateful row here (30d).
+model UserSession {
+  id               String    @id @default(uuid())
+  userId           BigInt    @map("user_id")
+  refreshTokenHash String    @map("refresh_token_hash") @db.VarChar(255) // sha-256 of the raw refresh token
+  userAgent        String?   @map("user_agent") @db.VarChar(512)
+  ip               String?   @db.VarChar(64)
+  deviceLabel      String?   @map("device_label") @db.VarChar(191)
+  lastUsedAt       DateTime  @default(now()) @map("last_used_at")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([refreshTokenHash])
+  @@map("user_sessions")
+}
+
+// ── OTP (email 2FA + email/phone verification + password reset) ──────────────
+// Adapter-backed: DB now, Redis-swappable later. Codes are hashed, never raw.
+model OtpCode {
+  id        BigInt     @id @default(autoincrement())
+  userId    BigInt?    @map("user_id")
+  target    String     @db.VarChar(191) // email or phone the code was sent to
+  purpose   OtpPurpose
+  codeHash  String     @map("code_hash") @db.VarChar(255)
+  attempts  Int        @default(0)
+  expiresAt DateTime   @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt DateTime   @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([target, purpose])
+  @@index([expiresAt])
+  @@map("otp_codes")
+}
+
+// ── Auth activity log (security settings page + audit) ───────────────────────
+model AuthLog {
+  id        BigInt    @id @default(autoincrement())
+  userId    BigInt?   @map("user_id")
+  event     AuthEvent
+  ip        String?   @db.VarChar(64)
+  userAgent String?   @map("user_agent") @db.VarChar(512)
+  location  String?   @db.VarChar(191)
+  meta      Json?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("auth_logs")
+}
+
+// ── Platform config (super-admin managed; read on every request via cache) ───
+// Key-value store so new flags never need a migration. Values are JSON to
+// stay type-flexible (booleans today, objects/numbers later).
+model AppSetting {
+  id          BigInt   @id @default(autoincrement())
+  key         String   @unique @db.VarChar(120) // e.g. "debug_mode"
+  value       Json
+  description String?  @db.VarChar(255)
+  updatedById BigInt?  @map("updated_by_id") // audit: last super-admin who changed it
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
+}
+
+// ── Notifications (new-device login etc.; Kafka-fed later) ────────────────────
+model Notification {
+  id        String    @id @default(uuid())
+  userId    BigInt    @map("user_id")
+  type      String    @db.VarChar(80)
+  title     String    @db.VarChar(191)
+  body      String?   @db.Text
+  data      Json?
+  readAt    DateTime? @map("read_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}

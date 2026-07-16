@@ -1,0 +1,185 @@
+import { UseGuards } from '@nestjs/common';
+import { Args, Context, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { AuthService } from './auth.service';
+import { GqlAuthGuard } from './guards/gql-auth.guard';
+import { CurrentUser, requestMeta } from './decorators/current-user.decorator';
+import type { AuthContextUser } from './auth.types';
+import {
+  AdditionalInfoInput,
+  GoogleLoginInput,
+  IdentityInput,
+  LoginInput,
+  LogoutInput,
+  RefreshInput,
+  RegisterInput,
+  RequestPasswordResetInput,
+  ResendEmailOtpInput,
+  ResetPasswordInput,
+  VerifyPasswordResetCodeInput,
+  VerifyEmailInput,
+  VerifyLoginOtpInput,
+} from './dto/auth.inputs';
+import {
+  AuthPayload,
+  AuthTokens,
+  AuthUser,
+  LoginResult,
+  OkResult,
+  PasswordResetToken,
+  RegisterResult,
+  SessionModel,
+} from './models/auth.models';
+
+const ok = (message?: string): OkResult => ({ ok: true, message });
+
+@Resolver()
+export class AuthResolver {
+  constructor(private readonly auth: AuthService) {}
+
+  // ── registration ──
+  @Mutation(() => RegisterResult)
+  register(
+    @Args('input') input: RegisterInput,
+    @Context() ctx: { req: any },
+  ): Promise<RegisterResult> {
+    return this.auth.register(input, requestMeta(ctx.req));
+  }
+
+  @Mutation(() => OkResult)
+  async registerAdditionalInfo(
+    @Args('input') input: AdditionalInfoInput,
+  ): Promise<OkResult> {
+    await this.auth.saveAdditionalInfo(input);
+    return ok('Saved.');
+  }
+
+  @Mutation(() => OkResult)
+  async registerIdentity(
+    @Args('input') input: IdentityInput,
+  ): Promise<OkResult> {
+    await this.auth.saveIdentity(input);
+    return ok('Documents uploaded.');
+  }
+
+  @Mutation(() => OkResult)
+  async resendEmailOtp(
+    @Args('input') input: ResendEmailOtpInput,
+  ): Promise<OkResult> {
+    await this.auth.resendEmailOtp(input.registrationToken);
+    return ok('A new code has been sent.');
+  }
+
+  @Mutation(() => AuthPayload)
+  verifyEmail(
+    @Args('input') input: VerifyEmailInput,
+    @Context() ctx: { req: any },
+  ): Promise<AuthPayload> {
+    return this.auth.verifyEmail(input, requestMeta(ctx.req));
+  }
+
+  // ── login ──
+  @Mutation(() => LoginResult)
+  login(
+    @Args('input') input: LoginInput,
+    @Context() ctx: { req: any },
+  ): Promise<LoginResult> {
+    return this.auth.login(input, requestMeta(ctx.req));
+  }
+
+  @Mutation(() => LoginResult)
+  verifyLoginOtp(
+    @Args('input') input: VerifyLoginOtpInput,
+    @Context() ctx: { req: any },
+  ): Promise<LoginResult> {
+    return this.auth.verifyLoginOtp(input, requestMeta(ctx.req));
+  }
+
+  @Mutation(() => AuthPayload)
+  loginWithGoogle(
+    @Args('input') input: GoogleLoginInput,
+    @Context() ctx: { req: any },
+  ): Promise<AuthPayload> {
+    return this.auth.loginWithGoogle(input, requestMeta(ctx.req));
+  }
+
+  // ── password reset ──
+  @Mutation(() => OkResult)
+  async requestPasswordReset(
+    @Args('input') input: RequestPasswordResetInput,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.requestPasswordReset(input.email, requestMeta(ctx.req));
+    return ok('If an account exists for that email, a reset code has been sent.');
+  }
+
+  @Mutation(() => PasswordResetToken)
+  verifyPasswordResetCode(
+    @Args('input') input: VerifyPasswordResetCodeInput,
+    @Context() ctx: { req: any },
+  ): Promise<PasswordResetToken> {
+    return this.auth.verifyPasswordResetCode(
+      input.email,
+      input.code,
+      requestMeta(ctx.req),
+    );
+  }
+
+  @Mutation(() => OkResult)
+  async resetPassword(
+    @Args('input') input: ResetPasswordInput,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.resetPassword(input, requestMeta(ctx.req));
+    return ok('Password updated. You can sign in now.');
+  }
+
+  // ── tokens / sessions ──
+  @Mutation(() => AuthTokens)
+  refreshToken(
+    @Args('input') input: RefreshInput,
+    @Context() ctx: { req: any },
+  ): Promise<AuthTokens> {
+    return this.auth.refresh(input.refreshToken, requestMeta(ctx.req));
+  }
+
+  @Mutation(() => OkResult)
+  async logout(
+    @Args('input') input: LogoutInput,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.logout(input.refreshToken, requestMeta(ctx.req));
+    return ok('Signed out.');
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async logoutAll(
+    @CurrentUser() user: AuthContextUser,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.logoutAll(user.id, requestMeta(ctx.req));
+    return ok('Signed out of all devices.');
+  }
+
+  @Query(() => AuthUser)
+  @UseGuards(GqlAuthGuard)
+  me(@CurrentUser() user: AuthContextUser): Promise<AuthUser> {
+    return this.auth.me(user.id);
+  }
+
+  @Query(() => [SessionModel])
+  @UseGuards(GqlAuthGuard)
+  mySessions(@CurrentUser() user: AuthContextUser): Promise<SessionModel[]> {
+    return this.auth.listSessions(user.id);
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async revokeSession(
+    @CurrentUser() user: AuthContextUser,
+    @Args('sessionId') sessionId: string,
+  ): Promise<OkResult> {
+    await this.auth.revokeSession(user.id, sessionId);
+    return ok('Session revoked.');
+  }
+}

@@ -1,0 +1,116 @@
+import 'dotenv/config';
+import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import pkg from '@prisma/client';
+import argon2 from 'argon2';
+
+const { PrismaClient } = pkg;
+const url = new URL(process.env.DATABASE_URL);
+const adapter = new PrismaMariaDb({
+  host: url.hostname === 'localhost' ? '127.0.0.1' : url.hostname,
+  port: Number(url.port || 3306),
+  user: decodeURIComponent(url.username),
+  password: decodeURIComponent(url.password),
+  database: decodeURIComponent(url.pathname.replace(/^\//, '')),
+});
+const prisma = new PrismaClient({ adapter });
+
+const PERMISSIONS = [
+  ['dashboard.view', 'dashboard'],
+  ['orders.view', 'orders'], ['orders.manage', 'orders'],
+  ['products.view', 'products'], ['products.manage', 'products'],
+  ['leads.view', 'leads'], ['leads.manage', 'leads'],
+  ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
+  ['users.view', 'users'], ['users.manage', 'users'],
+  ['roles.view', 'roles'], ['roles.manage', 'roles'],
+  ['settings.manage', 'settings'],
+  ['profile.manage', 'profile'],
+  ['logs.view', 'logs'],
+];
+
+const SELLER_PERMS = [
+  'dashboard.view', 'orders.view', 'products.view', 'wallet.view', 'profile.manage',
+];
+
+async function main() {
+  // Permissions
+  const permByKey = {};
+  for (const [key, group] of PERMISSIONS) {
+    permByKey[key] = await prisma.permission.upsert({
+      where: { key }, update: { group }, create: { key, group },
+    });
+  }
+
+  // Roles
+  const superAdmin = await prisma.role.upsert({
+    where: { key: 'super-admin' },
+    update: {},
+    create: { key: 'super-admin', name: 'Super Admin', scope: 'admin', isSystem: true, description: 'Full access' },
+  });
+  // "Merchant" is the role every platform signup gets. It used to be keyed
+  // "seller" — rename in place so existing users keep their role link.
+  const legacySeller = await prisma.role.findUnique({ where: { key: 'seller' } });
+  const merchant = legacySeller
+    ? await prisma.role.update({
+        where: { id: legacySeller.id },
+        data: { key: 'merchant', name: 'Merchant', description: 'Standard merchant account' },
+      })
+    : await prisma.role.upsert({
+        where: { key: 'merchant' },
+        update: {},
+        create: { key: 'merchant', name: 'Merchant', scope: 'user', isSystem: true, description: 'Standard merchant account' },
+      });
+
+  // Role -> permission links
+  const linkRolePerms = async (roleId, keys) => {
+    for (const k of keys) {
+      const permissionId = permByKey[k].id;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId, permissionId } },
+        update: {},
+        create: { roleId, permissionId },
+      });
+    }
+  };
+  await linkRolePerms(superAdmin.id, PERMISSIONS.map(([k]) => k));
+  await linkRolePerms(merchant.id, SELLER_PERMS);
+
+  // Platform settings (super-admin managed). Never clobber existing values.
+  const SETTINGS = [
+    ['debug_mode', false, 'When ON, API errors include full developer detail (original message, stack, path) and the frontend renders the detailed error view.'],
+    ['diagnostics_mode', false, 'When ON, the frontend console prints performance & status telemetry (per-query timings, token lifetimes, JS failures) and the API attaches per-request timing extensions.'],
+  ];
+  for (const [key, value, description] of SETTINGS) {
+    await prisma.appSetting.upsert({
+      where: { key }, update: {}, create: { key, value, description },
+    });
+  }
+
+  // Demo accounts (2FA off for easy testing; toggle in account settings later)
+  const mkUser = async (email, first, last, roleId, password) => {
+    const hash = await argon2.hash(password);
+    return prisma.user.upsert({
+      where: { email },
+      update: { roleId, status: 'active', emailVerifiedAt: new Date() },
+      create: {
+        firstName: first, lastName: last, email, password: hash,
+        status: 'active', emailVerifiedAt: new Date(), twoFactorEmail: false,
+        countryCode: 'MA', roleId,
+      },
+    });
+  };
+  await mkUser('admin@clickshare.store', 'Admin', 'User', superAdmin.id, 'Admin@12345');
+  await mkUser('seller@clickshare.store', 'Demo', 'Seller', merchant.id, 'Seller@12345');
+
+  const counts = {
+    permissions: await prisma.permission.count(),
+    roles: await prisma.role.count(),
+    users: await prisma.user.count(),
+  };
+  console.log('Seed complete:', counts);
+  console.log('Login: admin@clickshare.store / Admin@12345  (super-admin, 2FA off)');
+  console.log('Login: seller@clickshare.store / Seller@12345 (seller, 2FA off)');
+}
+
+main()
+  .catch((e) => { console.error(e); process.exit(1); })
+  .finally(() => prisma.$disconnect());

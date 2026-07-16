@@ -1,0 +1,174 @@
+@import "tailwindcss";
+
+/* Manual dark mode via a `.dark` class on <html> (toggle, top-right). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Clickshare design tokens — the single source of truth, lifted 1:1 from the
+  UI Guidelines. Primary #2b658a (600), Accent #ffb642 (400), cool-slate
+  neutrals, Sora / Manrope / JetBrains Mono. Nothing in the app should hardcode
+  a colour — always reference these tokens.
+*/
+@theme {
+  /* Brand — Clickshare Blue (hue ~203) */
+  --color-primary-50: #eef6fb;
+  --color-primary-100: #d6e8f4;
+  --color-primary-200: #b0d2e8;
+  --color-primary-300: #90c4de;
+  --color-primary-400: #5fa3c9;
+  --color-primary-500: #3a88b0;
+  --color-primary-600: #2b658a;
+  --color-primary-700: #255578;
+  --color-primary-800: #22485f;
+  --color-primary-900: #203d50;
+  --color-primary-950: #152836;
+
+  /* Brand — Clickshare Amber (hue ~37) */
+  --color-accent-50: #fff8eb;
+  --color-accent-100: #ffedc7;
+  --color-accent-200: #ffdd94;
+  --color-accent-300: #ffca61;
+  --color-accent-400: #ffb642;
+  --color-accent-500: #fa9c1b;
+  --color-accent-600: #de7d0e;
+  --color-accent-700: #b85f0c;
+  --color-accent-800: #934a11;
+  --color-accent-900: #7a3e12;
+  --color-accent-950: #461f06;
+
+  /* Neutral — cool slate */
+  --color-neutral-0: #ffffff;
+  --color-neutral-50: #f7f9fb;
+  --color-neutral-100: #eef2f6;
+  --color-neutral-200: #e2e8f0;
+  --color-neutral-300: #cbd5e1;
+  --color-neutral-400: #94a3b8;
+  --color-neutral-500: #64748b;
+  --color-neutral-600: #475569;
+  --color-neutral-700: #334155;
+  --color-neutral-800: #1e293b;
+  --color-neutral-900: #0f172a;
+  --color-neutral-950: #020617;
+
+  /* Status system (soft foundations) */
+  --color-success: #16a34a;
+  --color-info: #0ea5e9;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+
+  /* Fonts (wired to next/font CSS variables in layout.tsx) */
+  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sora), var(--font-manrope), sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  /* Radius scale */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+  --shadow-xl: 0 24px 60px rgba(15, 23, 42, 0.18);
+  --shadow-glow: 0 0 0 1px rgba(43, 101, 138, 0.15), 0 12px 40px rgba(43, 101, 138, 0.25);
+}
+
+/* Semantic surface tokens — flip with the theme. */
+:root {
+  --bg: var(--color-neutral-50);
+  --surface: var(--color-neutral-0);
+  --surface-muted: var(--color-neutral-100);
+  --border: var(--color-neutral-200);
+  --text: var(--color-neutral-900);
+  --text-muted: var(--color-neutral-500);
+  --ring: var(--color-primary-500);
+}
+
+.dark {
+  --bg: #0a0f16;
+  --surface: #111a24;
+  --surface-muted: #16222f;
+  --border: #22303f;
+  --text: #e6edf3;
+  --text-muted: #93a4b5;
+  --ring: var(--color-primary-400);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-ring: var(--ring);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+  }
+}
+
+/*
+  Navigation loader overlay — mounts instantly (to block input) but only
+  fades in after a short delay, so fast prefetched navigations never flash it.
+*/
+.cs-nav-overlay {
+  animation: cs-nav-fade-in 200ms ease 150ms both;
+}
+@keyframes cs-nav-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-nav-overlay {
+    animation-duration: 1ms;
+  }
+}
+
+/*
+  Ambient "spotlight" background — big blurred brand-coloured circles, like
+  lights pointed at random spots on a dark surface, per the UI/UX brief.
+*/
+@utility cs-spotlight {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+.cs-spotlight::before {
+  content: "";
+  position: absolute;
+  inset: -20% -10%;
+  z-index: -1;
+  background:
+    radial-gradient(38rem 38rem at 12% 18%, rgba(58, 136, 176, 0.28), transparent 60%),
+    radial-gradient(34rem 34rem at 88% 12%, rgba(255, 182, 66, 0.22), transparent 60%),
+    radial-gradient(40rem 40rem at 78% 88%, rgba(43, 101, 138, 0.30), transparent 62%),
+    radial-gradient(30rem 30rem at 25% 92%, rgba(144, 196, 222, 0.20), transparent 60%);
+  filter: blur(8px);
+}
+.dark .cs-spotlight::before {
+  background:
+    radial-gradient(38rem 38rem at 12% 18%, rgba(58, 136, 176, 0.30), transparent 60%),
+    radial-gradient(34rem 34rem at 88% 12%, rgba(255, 182, 66, 0.16), transparent 60%),
+    radial-gradient(40rem 40rem at 78% 88%, rgba(43, 101, 138, 0.42), transparent 62%),
+    radial-gradient(30rem 30rem at 25% 92%, rgba(37, 85, 120, 0.35), transparent 60%);
+}

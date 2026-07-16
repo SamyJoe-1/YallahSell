@@ -1,0 +1,192 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+input AdditionalInfoInput {
+  dropshippingExperience: String
+  mainConcern: String
+  registrationToken: String!
+  storeName: String
+}
+
+type AppSettingModel {
+  description: String
+  id: ID!
+  key: String!
+  updatedAt: DateTime!
+  updatedById: String
+  value: String!
+}
+
+type AuthPayload {
+  tokens: AuthTokens!
+  user: AuthUser!
+}
+
+type AuthTokens {
+  accessExpiresIn: String!
+  accessToken: String!
+  refreshExpiresAt: DateTime
+  refreshToken: String!
+}
+
+type AuthUser {
+  avatar: String
+  countryCode: String
+  createdAt: DateTime!
+  email: String!
+  emailVerified: Boolean!
+  firstName: String!
+  id: ID!
+  lastName: String!
+  permissions: [String!]!
+  phone: String
+  roleKey: String
+  status: String!
+  twoFactorEmail: Boolean!
+}
+
+type ClientConfig {
+  debugMode: Boolean!
+  diagnosticsMode: Boolean!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+input GoogleLoginInput {
+  idToken: String!
+}
+
+input IdentityInput {
+  backBase64: String
+  frontBase64: String!
+  registrationToken: String!
+  selfieBase64: String
+  type: IdentityType!
+}
+
+enum IdentityType {
+  driving_license
+  other
+  passport
+  personal_id
+}
+
+input LoginInput {
+  identifier: String!
+  password: String!
+}
+
+type LoginResult {
+  challengeToken: String
+  otpTarget: String
+  payload: AuthPayload
+  status: String!
+}
+
+input LogoutInput {
+  refreshToken: String!
+}
+
+type Mutation {
+  login(input: LoginInput!): LoginResult!
+  loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
+  logout(input: LogoutInput!): OkResult!
+  logoutAll: OkResult!
+  refreshToken(input: RefreshInput!): AuthTokens!
+  register(input: RegisterInput!): RegisterResult!
+  registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
+  registerIdentity(input: IdentityInput!): OkResult!
+  requestPasswordReset(input: RequestPasswordResetInput!): OkResult!
+  resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
+  resetPassword(input: ResetPasswordInput!): OkResult!
+  revokeSession(sessionId: String!): OkResult!
+  updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
+  verifyEmail(input: VerifyEmailInput!): AuthPayload!
+  verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
+  verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
+}
+
+type OkResult {
+  message: String
+  ok: Boolean!
+}
+
+type PasswordResetToken {
+  resetToken: String!
+}
+
+type Query {
+  appSettings: [AppSettingModel!]!
+  clientConfig: ClientConfig!
+  me: AuthUser!
+  mySessions: [SessionModel!]!
+}
+
+input RefreshInput {
+  refreshToken: String!
+}
+
+input RegisterInput {
+  acceptTerms: Boolean!
+  countryCode: String
+  email: String!
+  firstName: String!
+  lastName: String!
+  password: String!
+  phone: String
+}
+
+type RegisterResult {
+  email: String!
+  nextStep: String!
+  registrationToken: String!
+  userId: ID!
+}
+
+input RequestPasswordResetInput {
+  email: String!
+}
+
+input ResendEmailOtpInput {
+  registrationToken: String!
+}
+
+input ResetPasswordInput {
+  newPassword: String!
+  resetToken: String!
+}
+
+type SessionModel {
+  createdAt: DateTime!
+  current: Boolean!
+  deviceLabel: String
+  expiresAt: DateTime!
+  id: ID!
+  ip: String
+  lastUsedAt: DateTime!
+  userAgent: String
+}
+
+input UpdateAppSettingInput {
+  key: String!
+  value: Boolean!
+}
+
+input VerifyEmailInput {
+  code: String!
+  registrationToken: String!
+}
+
+input VerifyLoginOtpInput {
+  challengeToken: String!
+  code: String!
+}
+
+input VerifyPasswordResetCodeInput {
+  code: String!
+  email: String!
+}

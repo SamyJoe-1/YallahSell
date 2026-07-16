@@ -1,0 +1,207 @@
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { createHash, randomBytes } from 'node:crypto';
+import type { StringValue } from 'ms';
+import { PrismaService } from '../prisma/prisma.service';
+import { AppException } from '../common/errors/app.exception';
+import { ErrorCode } from '../common/errors/error-codes';
+
+export interface AccessPayload {
+  sub: string; // userId
+  roleId: string | null;
+  type: 'access';
+}
+
+export interface RequestMeta {
+  ip?: string;
+  userAgent?: string;
+}
+
+export interface IssuedTokens {
+  accessToken: string;
+  refreshToken: string;
+  accessExpiresIn: string;
+  refreshExpiresAt: Date;
+  sessionId: string;
+}
+
+/** Convert "15m" / "30d" / "45s" / "12h" to milliseconds. */
+function durationMs(value: string): number {
+  const m = /^(\d+)([smhd])$/.exec(value.trim());
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return n * { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[m[2] as 's' | 'm' | 'h' | 'd'];
+}
+
+@Injectable()
+export class TokenService {
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  private hashToken(raw: string): string {
+    return createHash('sha256').update(raw).digest('hex');
+  }
+
+  private accessTtl(): string {
+    return this.config.get<string>('jwt.accessTtl') ?? '15m';
+  }
+
+  async signAccess(userId: bigint, roleId: bigint | null): Promise<string> {
+    const payload: AccessPayload = {
+      sub: userId.toString(),
+      roleId: roleId ? roleId.toString() : null,
+      type: 'access',
+    };
+    return this.jwt.signAsync(payload, {
+      secret: this.config.getOrThrow<string>('jwt.accessSecret'),
+      expiresIn: this.accessTtl() as StringValue,
+    });
+  }
+
+  async verifyAccess(token: string): Promise<AccessPayload> {
+    try {
+      return await this.jwt.verifyAsync<AccessPayload>(token, {
+        secret: this.config.getOrThrow<string>('jwt.accessSecret'),
+      });
+    } catch {
+      throw new AppException(ErrorCode.TOKEN_EXPIRED, 'Access token invalid or expired');
+    }
+  }
+
+  /** Short-lived purpose token (registration flow / login 2FA challenge). */
+  async signPurposeToken(
+    userId: bigint,
+    purpose: string,
+    expiresIn = '30m',
+  ): Promise<string> {
+    return this.jwt.signAsync(
+      { sub: userId.toString(), purpose },
+      {
+        secret: this.config.getOrThrow<string>('jwt.accessSecret'),
+        expiresIn: expiresIn as StringValue,
+      },
+    );
+  }
+
+  async verifyPurposeToken(
+    token: string,
+    purpose: string,
+  ): Promise<bigint> {
+    try {
+      const p = await this.jwt.verifyAsync<{ sub: string; purpose: string }>(
+        token,
+        { secret: this.config.getOrThrow<string>('jwt.accessSecret') },
+      );
+      if (p.purpose !== purpose) throw new Error('purpose mismatch');
+      return BigInt(p.sub);
+    } catch {
+      throw new AppException(
+        ErrorCode.SESSION_INVALID,
+        'This link/token is invalid or has expired.',
+      );
+    }
+  }
+
+  /** Creates a session row + returns access & (raw) rotating refresh token. */
+  async issueSession(
+    userId: bigint,
+    roleId: bigint | null,
+    meta: RequestMeta,
+  ): Promise<IssuedTokens> {
+    const rawRefresh = randomBytes(48).toString('hex');
+    const refreshTtl = this.config.get<string>('jwt.refreshTtl') ?? '30d';
+    const session = await this.prisma.userSession.create({
+      data: {
+        userId,
+        refreshTokenHash: this.hashToken(rawRefresh),
+        userAgent: meta.userAgent?.slice(0, 512) ?? null,
+        ip: meta.ip ?? null,
+        expiresAt: new Date(Date.now() + durationMs(refreshTtl)),
+      },
+    });
+    return {
+      accessToken: await this.signAccess(userId, roleId),
+      refreshToken: rawRefresh,
+      accessExpiresIn: this.accessTtl(),
+      refreshExpiresAt: session.expiresAt,
+      sessionId: session.id,
+    };
+  }
+
+  /** Rotates a refresh token: old session revoked, new one issued atomically. */
+  async rotate(rawRefresh: string, meta: RequestMeta): Promise<IssuedTokens> {
+    const hash = this.hashToken(rawRefresh);
+    const session = await this.prisma.userSession.findFirst({
+      where: { refreshTokenHash: hash },
+      include: { user: true },
+    });
+
+    if (
+      !session ||
+      session.revokedAt ||
+      session.expiresAt.getTime() < Date.now()
+    ) {
+      throw new AppException(
+        ErrorCode.SESSION_INVALID,
+        'Session expired. Please sign in again.',
+      );
+    }
+
+    const rawNew = randomBytes(48).toString('hex');
+    const refreshTtl = this.config.get<string>('jwt.refreshTtl') ?? '30d';
+
+    const rotated = await this.prisma.$transaction(async (tx) => {
+      await tx.userSession.update({
+        where: { id: session.id },
+        data: { revokedAt: new Date() },
+      });
+      return tx.userSession.create({
+        data: {
+          userId: session.userId,
+          refreshTokenHash: this.hashToken(rawNew),
+          userAgent: meta.userAgent?.slice(0, 512) ?? session.userAgent,
+          ip: meta.ip ?? session.ip,
+          expiresAt: new Date(Date.now() + durationMs(refreshTtl)),
+        },
+      });
+    });
+
+    return {
+      accessToken: await this.signAccess(session.userId, session.user.roleId),
+      refreshToken: rawNew,
+      accessExpiresIn: this.accessTtl(),
+      refreshExpiresAt: rotated.expiresAt,
+      sessionId: rotated.id,
+    };
+  }
+
+  async revokeByRawToken(rawRefresh: string): Promise<void> {
+    await this.prisma.userSession.updateMany({
+      where: { refreshTokenHash: this.hashToken(rawRefresh), revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  async revokeAllForUser(userId: bigint): Promise<void> {
+    await this.prisma.userSession.updateMany({
+      where: { userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
+  /** True when no active session shares this device signature (=> new device). */
+  async isNewDevice(userId: bigint, meta: RequestMeta): Promise<boolean> {
+    const existing = await this.prisma.userSession.findFirst({
+      where: {
+        userId,
+        revokedAt: null,
+        userAgent: meta.userAgent?.slice(0, 512) ?? undefined,
+      },
+    });
+    return !existing;
+  }
+}
