@@ -17,7 +17,8 @@
 /backups
 prisma/migrations/**/migration.sql.bak
 
-# logs
+# logs (runtime output — perf JSONL logs must never be committed)
+/logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
