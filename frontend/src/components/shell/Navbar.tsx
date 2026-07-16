@@ -1,0 +1,303 @@
+"use client";
+
+import * as React from "react";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/cn";
+import { useI18n, type Locale } from "@/lib/i18n";
+import { breadcrumbFor } from "@/lib/nav";
+import type { AuthUser } from "@/lib/api/auth";
+import { Icon } from "./icons";
+import { GlassDropdown, DropdownItem, DropdownDivider } from "./GlassDropdown";
+import { SearchBox } from "./SearchBox";
+
+/* ── Flags (inline SVG) ─────────────────────────────────────────────── */
+function FlagMA({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size * 0.72} viewBox="0 0 25 18" className="rounded-[3px] shadow-sm" aria-hidden>
+      <rect width="25" height="18" fill="#c1272d" />
+      <path
+        d="M12.5 4.2 14 8.5h4.4l-3.6 2.7 1.4 4.3-3.7-2.6-3.7 2.6 1.4-4.3L6.6 8.5H11Z"
+        fill="none"
+        stroke="#006233"
+        strokeWidth="1.1"
+      />
+    </svg>
+  );
+}
+function FlagUS({ size = 16 }: { size?: number }) {
+  return (
+    <svg width={size} height={size * 0.72} viewBox="0 0 25 18" className="rounded-[3px] shadow-sm" aria-hidden>
+      <rect width="25" height="18" fill="#fff" />
+      {[0, 2, 4, 6, 8, 10, 12].map((y) => (
+        <rect key={y} y={y * 1.385} width="25" height="1.385" fill="#b22234" />
+      ))}
+      <rect width="10" height="7" fill="#3c3b6e" />
+    </svg>
+  );
+}
+
+const LANGS: Array<{ code: Locale; label: string; flag: React.ReactNode }> = [
+  { code: "en", label: "English", flag: <FlagUS /> },
+  { code: "ar", label: "العربية", flag: <FlagMA /> },
+];
+
+/* ── Theme switcher (moved from sidebar to navbar per spec) ─────────── */
+function useTheme() {
+  // Lazy init — the navbar first renders client-side (after the auth check),
+  // so the pre-paint theme class is already on <html>.
+  const [dark, setDark] = React.useState(
+    () => typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
+  );
+  const set = React.useCallback((next: boolean) => {
+    setDark(next);
+    document.documentElement.classList.toggle("dark", next);
+    try {
+      localStorage.setItem("cs-theme", next ? "dark" : "light");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  return { dark, set };
+}
+
+function ThemePill({ dark, onSet }: { dark: boolean; onSet: (dark: boolean) => void }) {
+  const { t } = useI18n();
+  return (
+    <span className="inline-flex gap-0.5 rounded-full bg-[var(--surface-sunken)]/80 p-[3px]">
+      {(
+        [
+          [false, "sun", t("shell.light")],
+          [true, "moon", t("shell.dark")],
+        ] as const
+      ).map(([val, icon, label]) => (
+        <button
+          key={icon}
+          type="button"
+          aria-label={label}
+          onClick={() => onSet(val)}
+          className={cn(
+            "grid h-[30px] w-[30px] place-items-center rounded-full transition-all duration-150",
+            dark === val
+              ? "bg-[var(--surface-card)] text-[var(--brand)] shadow-sm"
+              : "text-[var(--text-faint)] hover:text-[var(--text-muted)]",
+          )}
+        >
+          <Icon name={icon} size={14} strokeWidth={2} />
+        </button>
+      ))}
+    </span>
+  );
+}
+
+/* ── Navbar ─────────────────────────────────────────────────────────── */
+export function Navbar({
+  user,
+  unreadCount,
+  onOpenNotifications,
+  onOpenDrawer,
+  onLogout,
+}: {
+  user: AuthUser | null;
+  unreadCount: number;
+  onOpenNotifications: () => void;
+  onOpenDrawer: () => void;
+  onLogout: () => void;
+}) {
+  const { t, locale, setLocale } = useI18n();
+  const pathname = usePathname();
+  const { dark, set: setTheme } = useTheme();
+  const [langOpen, setLangOpen] = React.useState(false);
+  const [profileOpen, setProfileOpen] = React.useState(false);
+
+  const crumbs = breadcrumbFor(pathname);
+  const lang = LANGS.find((l) => l.code === locale) ?? LANGS[0];
+  const fullName = user ? `${user.firstName} ${user.lastName}`.trim() : "";
+  const initials = fullName
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
+  const squareBtn =
+    "grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--border-default,var(--border))] bg-[var(--surface-card)]/70 text-[var(--text-muted)] shadow-sm transition-all hover:text-[var(--brand)] hover:shadow-md";
+
+  return (
+    <header
+      className="sticky top-0 z-[60] flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-3 sm:gap-3 sm:px-5"
+      style={{
+        height: "var(--navbar-h)",
+        background: "var(--glass-bg-strong)",
+        backdropFilter: "var(--glass-blur)",
+        WebkitBackdropFilter: "var(--glass-blur)",
+      }}
+    >
+      {/* Mobile: drawer opener */}
+      <button
+        type="button"
+        onClick={onOpenDrawer}
+        aria-label={t("shell.openMenu")}
+        className={cn(squareBtn, "lg:hidden")}
+      >
+        <Icon name="menu" size={17} strokeWidth={2} />
+      </button>
+
+      {/* Breadcrumb — start side, desktop only */}
+      <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
+        {crumbs.map((c, i) => {
+          const last = i === crumbs.length - 1;
+          return (
+            <React.Fragment key={c}>
+              <span
+                className={cn(
+                  "truncate text-[13px] font-semibold",
+                  last ? "text-[var(--text-heading)]" : "text-[var(--text-faint)]",
+                )}
+              >
+                {t(c)}
+              </span>
+              {!last && (
+                <span className="text-[var(--text-faint)] rtl:-scale-x-100">
+                  <Icon name="chevronEnd" size={11} strokeWidth={2.5} />
+                </span>
+              )}
+            </React.Fragment>
+          );
+        })}
+      </nav>
+
+      <div className="flex-1" />
+
+      {/* Search — self-hides when squeezed below 100px (container query) */}
+      <div className="cs-search-slot hidden sm:block">
+        <SearchBox />
+      </div>
+
+      {/* Language switcher */}
+      <GlassDropdown
+        open={langOpen}
+        onOpenChange={setLangOpen}
+        trigger={({ toggle }) => (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={t("shell.language")}
+            className="flex h-9 shrink-0 items-center gap-2 rounded-full border border-[var(--border-default,var(--border))] bg-[var(--surface-card)]/70 px-2.5 text-[12.5px] font-bold text-[var(--text-body)] shadow-sm transition-all hover:shadow-md sm:px-3"
+          >
+            {lang.flag}
+            <span className="hidden xl:inline">{lang.label}</span>
+            <span className="hidden text-[var(--text-faint)] xl:inline">
+              <Icon name="chevronDown" size={11} strokeWidth={2.5} />
+            </span>
+          </button>
+        )}
+      >
+        {LANGS.map((l) => (
+          <DropdownItem
+            key={l.code}
+            active={l.code === locale}
+            icon={l.flag}
+            onClick={() => {
+              setLocale(l.code);
+              setLangOpen(false);
+            }}
+          >
+            {l.label}
+          </DropdownItem>
+        ))}
+      </GlassDropdown>
+
+      {/* Notifications */}
+      <button
+        type="button"
+        onClick={onOpenNotifications}
+        aria-label={t("shell.notifications")}
+        className={cn(squareBtn, "relative")}
+      >
+        <Icon name="bell" size={16} strokeWidth={2} />
+        {unreadCount > 0 && (
+          <span className="absolute -end-1 -top-1 grid min-w-[17px] place-items-center rounded-full bg-danger px-1 font-mono text-[9.5px] font-bold leading-[17px] text-white shadow-[0_2px_6px_rgba(224,68,68,.5)]">
+            {unreadCount > 9 ? "9+" : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {/* Theme — desktop only; lives in the profile dropdown on mobile */}
+      <span className="hidden md:inline-flex">
+        <ThemePill dark={dark} onSet={setTheme} />
+      </span>
+
+      {/* Profile pill */}
+      <GlassDropdown
+        open={profileOpen}
+        onOpenChange={setProfileOpen}
+        panelClassName="min-w-56"
+        trigger={({ open, toggle }) => (
+          <button
+            type="button"
+            onClick={toggle}
+            aria-label={t("shell.profile")}
+            className={cn(
+              "flex h-10 shrink-0 items-center gap-2 rounded-full p-1 transition-all",
+              "border border-[var(--glass-border)] shadow-sm",
+              open ? "shadow-md" : "hover:shadow-md",
+            )}
+            style={{
+              background: "var(--glass-bg)",
+              backdropFilter: "var(--glass-blur)",
+              WebkitBackdropFilter: "var(--glass-blur)",
+            }}
+          >
+            <span
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11.5px] font-bold text-white"
+              style={{ background: "var(--brand-grad)" }}
+            >
+              {initials || "…"}
+            </span>
+            <span className="hidden max-w-28 truncate pe-1 text-[12.5px] font-bold text-[var(--text-heading)] sm:block">
+              {fullName || "…"}
+            </span>
+            <span
+              className="hidden pe-1.5 text-[var(--text-faint)] transition-transform duration-200 sm:block"
+              style={{ transform: profileOpen ? "rotate(180deg)" : undefined }}
+            >
+              <Icon name="chevronDown" size={11} strokeWidth={2.5} />
+            </span>
+          </button>
+        )}
+      >
+        <div className="px-3 pb-2 pt-2.5">
+          <p className="truncate text-[13px] font-bold text-[var(--text-heading)]">{fullName}</p>
+          <p className="truncate text-[11px] font-medium text-[var(--text-muted)]">{user?.email}</p>
+        </div>
+        <DropdownDivider />
+        <DropdownItem icon={<Icon name="user" size={14} />} onClick={() => setProfileOpen(false)}>
+          {t("shell.profile")}
+        </DropdownItem>
+        <DropdownItem icon={<Icon name="settings" size={14} />} onClick={() => setProfileOpen(false)}>
+          {t("nav.settings")}
+        </DropdownItem>
+        {/* Mobile-only: theme switch lives here to save navbar space */}
+        <div className="flex items-center justify-between px-3 py-2 md:hidden">
+          <span className="text-[13px] font-semibold text-[var(--text-body)]">{t("shell.theme")}</span>
+          <ThemePill dark={dark} onSet={setTheme} />
+        </div>
+        <DropdownDivider />
+        <DropdownItem
+          tone="danger"
+          icon={
+            <span className="rtl:-scale-x-100">
+              <Icon name="logout" size={14} />
+            </span>
+          }
+          onClick={() => {
+            setProfileOpen(false);
+            onLogout();
+          }}
+        >
+          {t("shell.logout")}
+        </DropdownItem>
+      </GlassDropdown>
+    </header>
+  );
+}

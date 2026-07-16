@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { onNavigationCommit } from "@/lib/perf";
 
 /*
   NavigationLoader — global page-transition overlay for the App Router.
@@ -103,6 +104,8 @@ export function NavigationLoaderProvider({
   // Last committed URL — lets popstate distinguish real traversal from
   // hash-only history entries.
   const committedUrlRef = React.useRef<string | null>(null);
+  // When the in-flight navigation started — SPA nav duration for perf logs.
+  const startedAtRef = React.useRef<number | null>(null);
 
   const end = React.useCallback(() => {
     if (failsafeRef.current) {
@@ -122,10 +125,19 @@ export function NavigationLoaderProvider({
       }
       if (failsafeRef.current) clearTimeout(failsafeRef.current);
       failsafeRef.current = setTimeout(end, FAILSAFE_MS);
+      if (startedAtRef.current === null) startedAtRef.current = performance.now();
       setPending(true);
     },
     [end],
   );
+
+  // Hydration reached — the page is interactive, hide the boot splash that
+  // covered this full document load (refresh / first visit). Hidden via a
+  // class on <html> (like the theme script), NEVER by removing the node —
+  // it's React-managed DOM and manual removal corrupts React's bookkeeping.
+  React.useEffect(() => {
+    document.documentElement.classList.add("cs-booted");
+  }, []);
 
   // Start signal 1 — any internal link click (covers every <Link> and <a>).
   React.useEffect(() => {
@@ -181,6 +193,11 @@ export function NavigationLoaderProvider({
         <NavigationCommitWatcher
           onCommit={(url) => {
             committedUrlRef.current = url;
+            // Perf telemetry: measured SPA navigation, or route bookkeeping
+            // only (ms=null) when this commit is the initial hydration.
+            const started = startedAtRef.current;
+            startedAtRef.current = null;
+            onNavigationCommit(url, started !== null ? performance.now() - started : null);
             end();
           }}
         />

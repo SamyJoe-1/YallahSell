@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Sora, Manrope, JetBrains_Mono } from "next/font/google";
+import { Sora, Manrope, JetBrains_Mono, Tajawal } from "next/font/google";
 import "./globals.css";
 import { DiagnosticsBoot } from "@/components/dev/DiagnosticsBoot";
 import { NavigationLoaderProvider } from "@/components/navigation/NavigationLoader";
@@ -19,6 +19,13 @@ const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
   display: "swap",
 });
+// Arabic UI font — Manrope/Sora carry no Arabic glyphs.
+const tajawal = Tajawal({
+  variable: "--font-tajawal",
+  subsets: ["arabic"],
+  weight: ["400", "500", "700", "800"],
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -33,6 +40,14 @@ export const metadata: Metadata = {
 // Set the theme class before paint to avoid a flash of the wrong theme.
 const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
 
+// Set lang/dir before paint (ar ⇒ rtl) to avoid a layout flip flash.
+const localeInit = `(function(){try{var l=localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}}catch(e){}})();`;
+
+// Failsafe hide of the boot splash (normally NavigationLoaderProvider hides
+// it at hydration — this only fires if hydration never happens). The splash
+// is hidden by class toggle, never removed: it is a React-managed node.
+const bootSplashFailsafe = `setTimeout(function(){document.documentElement.classList.add('cs-booted');},8000);`;
+
 export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
@@ -40,15 +55,30 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sora.variable} ${manrope.variable} ${jetbrains.variable} h-full`}
+      className={`${sora.variable} ${manrope.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
+        <script dangerouslySetInnerHTML={{ __html: localeInit }} />
       </head>
       {/* suppressHydrationWarning: browser extensions (Grammarly & co.) inject
           attributes into <body> before hydration; this silences only that
           attribute diff, never real content mismatches in children. */}
       <body className="min-h-full" suppressHydrationWarning>
+        {/* Boot splash — covers full document loads (refresh / first visit).
+            Server-rendered so it exists before any JS runs; fades in only
+            after 150ms (fast loads never see it); scroll is frozen via CSS
+            while it exists; removed by NavigationLoaderProvider at hydration. */}
+        <div id="cs-boot" role="status" aria-live="polite">
+          <div className="cs-boot-badge">
+            <div className="cs-boot-spinner" />
+          </div>
+          <span className="sr-only">Loading Clickshare…</span>
+        </div>
+        <noscript>
+          <style>{`#cs-boot{display:none}`}</style>
+        </noscript>
+        <script dangerouslySetInnerHTML={{ __html: bootSplashFailsafe }} />
         <DiagnosticsBoot />
         <NavigationLoaderProvider>{children}</NavigationLoaderProvider>
       </body>

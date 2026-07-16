@@ -1,5 +1,6 @@
 import { authStore } from "./auth-store";
 import { diagGqlTiming } from "./diag";
+import { getPerfHeaders } from "./perf";
 import { getRuntimeConfig } from "./runtime-config";
 
 const GRAPHQL_URL =
@@ -60,6 +61,9 @@ async function raw<T>(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      // Perf correlation (x-cs-nav / x-cs-page): lets the backend attribute
+      // this operation to the page & navigation that triggered it.
+      ...getPerfHeaders(),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ query, variables }),

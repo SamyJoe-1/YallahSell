@@ -17,6 +17,10 @@ const FLAG_LABELS: Record<string, { title: string; hint: string }> = {
     title: "Diagnostics Mode",
     hint: "Browser console prints performance & status telemetry: per-query timings, token lifetimes, JS failures. OFF keeps the console clean.",
   },
+  perf_log_mode: {
+    title: "Performance Logging",
+    hint: "Every GraphQL operation (with its SQL queries and timings) and every page load is persisted to hourly log files, browsable on the Performance logs page. Query parameter values are never stored.",
+  },
 };
 
 /**
@@ -47,6 +51,7 @@ export function PlatformSettingsCard() {
       const cfg = { ...getRuntimeConfig() };
       if (setting.key === "debug_mode") cfg.debugMode = next;
       if (setting.key === "diagnostics_mode") cfg.diagnosticsMode = next;
+      if (setting.key === "perf_log_mode") cfg.perfLogMode = next;
       setRuntimeConfig(cfg);
     } catch (e) {
       const msg =

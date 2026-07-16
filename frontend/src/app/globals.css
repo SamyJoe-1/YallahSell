@@ -98,6 +98,264 @@
   --ring: var(--color-primary-400);
 }
 
+/*
+  ── Dashboard shell tokens (from the approved UI prototype) ──────────────
+  Semantic aliases, glass system, elevation, motion and shell dimensions.
+  Light values on :root, dark overrides under `.dark` (project convention).
+*/
+:root {
+  /* Semantic aliases */
+  --surface-page: #f2f5f8;
+  --surface-card: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eef1f5;
+
+  --text-heading: #1d262e;
+  --text-body: #3e4c58;
+  --text-faint: #9aa8b5;
+
+  --border-strong: #c9d2db;
+  --border-subtle: #eef1f5;
+
+  --brand: var(--color-primary-600);
+  --brand-hover: var(--color-primary-700);
+  --brand-soft: var(--color-primary-50);
+  --brand-grad: linear-gradient(135deg, #3a88b0 0%, #2b658a 55%, #22485f 100%);
+  --accent-grad: linear-gradient(135deg, #ffce6b 0%, #ffb642 55%, #fa9c1b 100%);
+  --text-on-brand: #ffffff;
+
+  /* Glass */
+  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg-strong: rgba(255, 255, 255, 0.78);
+  --glass-border: rgba(255, 255, 255, 0.75);
+  --glass-blur: blur(18px) saturate(1.6);
+  --shadow-glass: 0 8px 32px rgba(21, 42, 56, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+
+  --shadow-brand: 0 8px 24px rgba(43, 101, 138, 0.28);
+  --scrim: rgba(18, 25, 32, 0.45);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+
+  /* Shell dimensions */
+  --sidebar-w: 264px;
+  --sidebar-w-collapsed: 76px;
+  --navbar-h: 64px;
+
+  /* Sidebar gradient (light): airy white → cool brand tint */
+  --sidebar-grad: linear-gradient(
+    186deg,
+    #ffffff 0%,
+    #f4f8fb 46%,
+    #e7f0f6 100%
+  );
+  --sidebar-item-shadow: 0 1px 2px rgba(21, 42, 56, 0.18);
+}
+
+.dark {
+  --surface-page: #0e151b;
+  --surface-card: #17212a;
+  --surface-raised: #1d2933;
+  --surface-sunken: #0a0f14;
+
+  --text-heading: #eef3f7;
+  --text-body: #c3cfd9;
+  --text-faint: #64788a;
+
+  --border-strong: #35485a;
+  --border-subtle: #1c2833;
+
+  --brand: #4295c2;
+  --brand-hover: #5ba5c9;
+  --brand-soft: rgba(66, 149, 194, 0.14);
+  --brand-grad: linear-gradient(135deg, #4295c2 0%, #2b658a 60%, #203d50 100%);
+
+  --glass-bg: rgba(23, 33, 42, 0.55);
+  --glass-bg-strong: rgba(23, 33, 42, 0.75);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --glass-blur: blur(18px) saturate(1.4);
+  --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --shadow-brand: 0 8px 24px rgba(66, 149, 194, 0.25);
+  --scrim: rgba(4, 8, 11, 0.6);
+
+  --sidebar-grad: linear-gradient(186deg, #17222c 0%, #121b24 52%, #0d141b 100%);
+  --sidebar-item-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+/* Arabic UI: swap to the Arabic-capable font stack. */
+html[lang="ar"] body {
+  font-family: var(--font-tajawal), var(--font-manrope), system-ui, sans-serif;
+}
+html[lang="ar"] h1,
+html[lang="ar"] h2,
+html[lang="ar"] h3,
+html[lang="ar"] h4 {
+  font-family: var(--font-tajawal), var(--font-sora), sans-serif;
+}
+
+/* ── Dashboard shell recipes ─────────────────────────────────────────── */
+
+/* Glassy floating panel (dropdowns, offcanvas, popovers) */
+.cs-glass {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+/* Sidebar canvas: gradient + cursor-following spotlight (via --mx/--my). */
+.cs-sidebar {
+  background: var(--sidebar-grad);
+  position: relative;
+  isolation: isolate;
+}
+.cs-sidebar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: var(--spot, 0);
+  transition: opacity 480ms var(--ease-out);
+  background: radial-gradient(
+    220px circle at var(--mx, 50%) var(--my, 30%),
+    color-mix(in srgb, var(--brand) 16%, transparent),
+    transparent 70%
+  );
+}
+.cs-sidebar-label {
+  text-shadow: var(--sidebar-item-shadow);
+}
+
+/* Sidebar item hover zoom (origin hugs the reading edge; flips with dir). */
+.cs-side-item {
+  transform-origin: 0% 50%;
+  transition:
+    transform var(--duration-base) var(--ease-spring),
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+[dir="rtl"] .cs-side-item {
+  transform-origin: 100% 50%;
+}
+.cs-side-item:hover {
+  transform: scale(1.045);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-side-item:hover {
+    transform: none;
+  }
+}
+
+/* Collapsible subpages: animated with CSS grid rows. */
+.cs-subpages {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-slow) var(--ease-in-out);
+}
+.cs-subpages[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.cs-subpages > div {
+  overflow: hidden;
+}
+
+/* Offcanvas panel (notifications): slides from the inline-end edge. */
+.cs-offcanvas {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  inset-inline-end: 0;
+  transform: translateX(102%);
+  transition: transform var(--duration-slow) var(--ease-out);
+}
+[dir="rtl"] .cs-offcanvas {
+  transform: translateX(-102%);
+}
+.cs-offcanvas[data-open="true"] {
+  transform: translateX(0);
+}
+
+/* Adaptive search: hides itself entirely when squeezed below 100px. */
+.cs-search-slot {
+  container-type: inline-size;
+  flex: 0 1 220px;
+  min-width: 0;
+}
+@container (max-width: 99px) {
+  .cs-search-box {
+    display: none;
+  }
+}
+
+/* Dropdown open animation */
+@keyframes cs-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.cs-pop {
+  animation: cs-pop-in var(--duration-base) var(--ease-out) both;
+}
+
+/* Floating ambient icons (dashboard body background) */
+.cs-float-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+.cs-float-icon {
+  position: absolute;
+  color: var(--brand);
+  opacity: 0.05;
+  animation: cs-drift var(--dur, 60s) var(--delay, 0s) infinite alternate ease-in-out;
+}
+.dark .cs-float-icon {
+  opacity: 0.06;
+}
+@keyframes cs-drift {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate(var(--dx1, 40px), var(--dy1, -60px)) rotate(8deg);
+  }
+  50% {
+    transform: translate(var(--dx2, -30px), var(--dy2, 50px)) rotate(-6deg);
+  }
+  75% {
+    transform: translate(var(--dx3, 60px), var(--dy3, 30px)) rotate(4deg);
+  }
+  100% {
+    transform: translate(var(--dx4, -50px), var(--dy4, -40px)) rotate(-8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-float-icon {
+    animation: none;
+  }
+}
+
+/* Thin, theme-aware scrollbar for the sidebar nav */
+.cs-scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text-faint) 40%, transparent) transparent;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -120,6 +378,64 @@
   }
   h1, h2, h3, h4 {
     font-family: var(--font-display);
+  }
+}
+
+/*
+  Boot splash — full document loads (refresh / first visit). Pure CSS: it is
+  server-rendered HTML, visible before any JS executes, and removed by
+  NavigationLoaderProvider once React hydrates. Same anti-flash fade-in as
+  the SPA overlay; scrolling frozen for as long as it exists.
+*/
+html:not(.cs-booted):has(#cs-boot) {
+  overflow: hidden;
+}
+/* Hidden via class toggle — the node itself is React-managed and must never
+   be removed manually (breaks React's DOM bookkeeping). */
+html.cs-booted #cs-boot {
+  display: none;
+}
+#cs-boot {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.4);
+  animation: cs-nav-fade-in 200ms ease 150ms both;
+}
+.cs-boot-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 5rem;
+  height: 5rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(4px);
+}
+.cs-boot-spinner {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 9999px;
+  border: 3px solid color-mix(in srgb, var(--color-primary-500) 20%, transparent);
+  border-top-color: var(--color-primary-500);
+  animation: cs-boot-spin 0.8s linear infinite;
+}
+.dark .cs-boot-spinner {
+  border-color: color-mix(in srgb, var(--color-primary-400) 20%, transparent);
+  border-top-color: var(--color-primary-400);
+}
+@keyframes cs-boot-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-boot-spinner {
+    animation-duration: 2.5s;
   }
 }
 

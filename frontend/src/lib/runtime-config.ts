@@ -9,13 +9,18 @@
 export interface ClientRuntimeConfig {
   debugMode: boolean;
   diagnosticsMode: boolean;
+  perfLogMode: boolean;
 }
 
 const GRAPHQL_URL =
   process.env.NEXT_PUBLIC_GRAPHQL_URL ?? "http://localhost:4000/graphql";
 const POLL_MS = 60_000;
 
-let config: ClientRuntimeConfig = { debugMode: false, diagnosticsMode: false };
+let config: ClientRuntimeConfig = {
+  debugMode: false,
+  diagnosticsMode: false,
+  perfLogMode: false,
+};
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 const listeners = new Set<(c: ClientRuntimeConfig) => void>();
 
@@ -24,7 +29,11 @@ export function getRuntimeConfig(): ClientRuntimeConfig {
 }
 
 export function setRuntimeConfig(next: ClientRuntimeConfig): void {
-  if (next.debugMode === config.debugMode && next.diagnosticsMode === config.diagnosticsMode) {
+  if (
+    next.debugMode === config.debugMode &&
+    next.diagnosticsMode === config.diagnosticsMode &&
+    next.perfLogMode === config.perfLogMode
+  ) {
     return;
   }
   config = next;
@@ -42,7 +51,7 @@ export async function refreshRuntimeConfig(): Promise<ClientRuntimeConfig> {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        query: "query ClientConfig { clientConfig { debugMode diagnosticsMode } }",
+        query: "query ClientConfig { clientConfig { debugMode diagnosticsMode perfLogMode } }",
       }),
     });
     const json = (await res.json()) as {
