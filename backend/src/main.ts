@@ -2,6 +2,8 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
+import { runtimeFlags } from './common/runtime-flags';
+import { perfContext, perfLog } from './perf/perf-log';
 
 // BigInt is used for DB ids; make it JSON-safe as a last resort (resolvers map
 // ids to strings, this only guards accidental serialization).
@@ -26,8 +28,21 @@ async function bootstrap() {
     credentials: true,
   });
 
+  // Perf logging: give each GraphQL request its own AsyncLocalStorage store so
+  // the Prisma query hook can attribute SQL to the operation that ran it.
+  // When perf_log_mode is OFF this adds a single boolean check per request.
+  app.use('/graphql', (_req: unknown, _res: unknown, next: () => void) => {
+    if (runtimeFlags.perfLogMode) perfContext.run(next);
+    else next();
+  });
+  app.enableShutdownHooks();
+  process.on('beforeExit', () => void perfLog.flushNow());
+
   const port = config.get<number>('port') ?? 4000;
   await app.listen(port);
-  Logger.log(`🚀 Clickshare API ready at http://localhost:${port}/graphql`, 'Bootstrap');
+  Logger.log(
+    `🚀 Clickshare API ready at http://localhost:${port}/graphql`,
+    'Bootstrap',
+  );
 }
 void bootstrap();

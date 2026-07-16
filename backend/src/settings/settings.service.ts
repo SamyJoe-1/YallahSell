@@ -1,8 +1,17 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import type { AppSetting } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { runtimeFlags } from '../common/runtime-flags';
-import { SETTING_DEFAULTS, SETTING_KEYS, type SettingKey } from './settings.keys';
+import {
+  SETTING_DEFAULTS,
+  SETTING_KEYS,
+  type SettingKey,
+} from './settings.keys';
 
 /**
  * Platform settings store. DB is the source of truth; every instance keeps a
@@ -56,6 +65,7 @@ export class SettingsService implements OnModuleInit, OnModuleDestroy {
       const on = row.value === true;
       if (row.key === 'debug_mode') runtimeFlags.debugMode = on;
       if (row.key === 'diagnostics_mode') runtimeFlags.diagnosticsMode = on;
+      if (row.key === 'perf_log_mode') runtimeFlags.perfLogMode = on;
     }
   }
 
@@ -63,7 +73,11 @@ export class SettingsService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.appSetting.findMany({ orderBy: { key: 'asc' } });
   }
 
-  async update(key: SettingKey, value: boolean, updatedById: bigint): Promise<AppSetting> {
+  async update(
+    key: SettingKey,
+    value: boolean,
+    updatedById: bigint,
+  ): Promise<AppSetting> {
     const row = await this.prisma.appSetting.upsert({
       where: { key },
       update: { value, updatedById },

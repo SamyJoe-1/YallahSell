@@ -62,7 +62,7 @@ export function toGraphQLError(error: unknown): GraphQLError {
   }
 
   // Anything else is unexpected: log with traceId, return an opaque envelope.
-  // eslint-disable-next-line no-console
+
   console.error(`[${traceId}] Unhandled error:`, error);
   return new GraphQLError('Something went wrong. Please try again.', {
     extensions: { code: ErrorCode.INTERNAL, traceId },

@@ -109,7 +109,9 @@ export class AuthResolver {
     @Context() ctx: { req: any },
   ): Promise<OkResult> {
     await this.auth.requestPasswordReset(input.email, requestMeta(ctx.req));
-    return ok('If an account exists for that email, a reset code has been sent.');
+    return ok(
+      'If an account exists for that email, a reset code has been sent.',
+    );
   }
 
   @Mutation(() => PasswordResetToken)

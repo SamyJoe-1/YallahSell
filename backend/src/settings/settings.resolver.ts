@@ -35,6 +35,7 @@ export class SettingsResolver {
     return {
       debugMode: runtimeFlags.debugMode,
       diagnosticsMode: runtimeFlags.diagnosticsMode,
+      perfLogMode: runtimeFlags.perfLogMode,
     };
   }
 

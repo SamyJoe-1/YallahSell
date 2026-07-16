@@ -78,6 +78,7 @@ async function main() {
   const SETTINGS = [
     ['debug_mode', false, 'When ON, API errors include full developer detail (original message, stack, path) and the frontend renders the detailed error view.'],
     ['diagnostics_mode', false, 'When ON, the frontend console prints performance & status telemetry (per-query timings, token lifetimes, JS failures) and the API attaches per-request timing extensions.'],
+    ['perf_log_mode', false, 'When ON, every GraphQL operation (with its SQL queries and timings) and every page load/navigation is persisted to hourly JSONL files for the performance logs page. Query parameter values are never stored.'],
   ];
   for (const [key, value, description] of SETTINGS) {
     await prisma.appSetting.upsert({

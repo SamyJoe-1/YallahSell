@@ -24,9 +24,7 @@ export class MailService {
 
   async send(msg: MailMessage): Promise<void> {
     if (!this.enabled) {
-      this.logger.warn(
-        `[DEV MAIL] to=${msg.to} | ${msg.subject}\n${msg.text}`,
-      );
+      this.logger.warn(`[DEV MAIL] to=${msg.to} | ${msg.subject}\n${msg.text}`);
       return;
     }
     // TODO: wire nodemailer against Hostinger SMTP once provisioned.

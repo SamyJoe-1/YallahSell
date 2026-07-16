@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { perfContext } from '../perf/perf-log';
 
 /**
  * Prisma 7 requires a driver adapter. We build a MariaDB/MySQL adapter from the
@@ -35,10 +36,22 @@ export class PrismaService
         database: decodeURIComponent(url.pathname.replace(/^\//, '')),
         connectionLimit: 10,
       }),
+      // Emit query events for the perf log (SQL text + duration). Parameter
+      // values are available on the event but deliberately never read (§7).
+      log: [{ emit: 'event', level: 'query' }],
     });
   }
 
   async onModuleInit(): Promise<void> {
+    // Feed the perf log: runs in the caller's async context, so queries land
+    // in the AsyncLocalStorage store of the GraphQL request that issued them.
+    // perfContext.recordQuery is a no-op outside a request (background polls).
+    (this as PrismaClient<Prisma.PrismaClientOptions, 'query'>).$on(
+      'query',
+      (e: Prisma.QueryEvent) => {
+        perfContext.recordQuery(e.query, e.duration);
+      },
+    );
     await this.$connect();
     PrismaService.logger.log('Prisma connected (MySQL via MariaDB adapter)');
   }

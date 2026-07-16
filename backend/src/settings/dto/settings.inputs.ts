@@ -5,7 +5,7 @@ import { SETTING_KEYS, type SettingKey } from '../settings.keys';
 @InputType()
 export class UpdateAppSettingInput {
   @Field()
-  @IsIn(SETTING_KEYS as unknown as string[], {
+  @IsIn(SETTING_KEYS, {
     message: 'Unknown setting key',
   })
   key!: SettingKey;

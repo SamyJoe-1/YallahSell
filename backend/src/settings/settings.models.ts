@@ -20,4 +20,5 @@ export class AppSettingModel {
 export class ClientConfig {
   @Field() debugMode!: boolean;
   @Field() diagnosticsMode!: boolean;
+  @Field() perfLogMode!: boolean;
 }

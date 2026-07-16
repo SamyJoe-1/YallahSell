@@ -49,6 +49,7 @@ type AuthUser {
 type ClientConfig {
   debugMode: Boolean!
   diagnosticsMode: Boolean!
+  perfLogMode: Boolean!
 }
 
 """
@@ -96,6 +97,7 @@ type Mutation {
   loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
   logout(input: LogoutInput!): OkResult!
   logoutAll: OkResult!
+  recordPageView(input: RecordPageViewInput!): Boolean!
   refreshToken(input: RefreshInput!): AuthTokens!
   register(input: RegisterInput!): RegisterResult!
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
@@ -119,11 +121,66 @@ type PasswordResetToken {
   resetToken: String!
 }
 
+type PerfLogEntryModel {
+  domReadyMs: Float
+  durationMs: Float
+  errorCode: String
+  fcpMs: Float
+  lcpMs: Float
+  navId: String
+  navType: String
+  op: String
+  page: String
+  queries: [PerfQueryModel!]
+  queryMs: Float
+  serverMs: Float
+  t: String!
+  traceId: String
+  ttfbMs: Float
+  type: String!
+  userId: String
+}
+
+input PerfLogFilterInput {
+  day: String!
+  hour: Int
+  limit: Int
+  minMs: Int
+  navId: String
+  offset: Int
+  route: String
+  type: String
+}
+
+type PerfLogPage {
+  entries: [PerfLogEntryModel!]!
+  total: Int!
+}
+
+type PerfQueryModel {
+  ms: Float!
+  sql: String!
+}
+
 type Query {
   appSettings: [AppSettingModel!]!
   clientConfig: ClientConfig!
   me: AuthUser!
   mySessions: [SessionModel!]!
+  perfLogDays: [String!]!
+  perfLogEntries(input: PerfLogFilterInput!): PerfLogPage!
+  perfLogHours(day: String!): [String!]!
+}
+
+input RecordPageViewInput {
+  domReadyMs: Float
+  durationMs: Float!
+  fcpMs: Float
+  lcpMs: Float
+  navId: String!
+  navType: String!
+  page: String!
+  ttfbMs: Float
 }
 
 input RefreshInput {

@@ -12,9 +12,12 @@ export interface RuntimeFlags {
   debugMode: boolean;
   /** Performance & status telemetry surfaced to the browser console. */
   diagnosticsMode: boolean;
+  /** Persist per-request performance records (operations, queries, page loads) to JSONL files. */
+  perfLogMode: boolean;
 }
 
 export const runtimeFlags: RuntimeFlags = {
   debugMode: false,
   diagnosticsMode: false,
+  perfLogMode: false,
 };

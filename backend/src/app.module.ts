@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import configuration from './config/configuration';
 import { formatGraphqlError } from './common/graphql/format-error';
 import { diagnosticsPlugin } from './common/graphql/diagnostics.plugin';
+import { perfPlugin } from './common/graphql/perf.plugin';
+import { PerfModule } from './perf/perf.module';
 import { SettingsModule } from './settings/settings.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { MailModule } from './mail/mail.module';
@@ -28,7 +30,7 @@ import { AuthModule } from './auth/auth.module';
       introspection: true,
       context: ({ req, res }: { req: unknown; res: unknown }) => ({ req, res }),
       formatError: formatGraphqlError,
-      plugins: [diagnosticsPlugin],
+      plugins: [diagnosticsPlugin, perfPlugin],
     }),
     PrismaModule,
     MailModule,
@@ -37,6 +39,7 @@ import { AuthModule } from './auth/auth.module';
     OtpModule,
     AuthModule,
     SettingsModule,
+    PerfModule,
   ],
 })
 export class AppModule {}

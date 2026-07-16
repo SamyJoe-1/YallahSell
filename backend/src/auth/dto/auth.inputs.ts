@@ -13,8 +13,7 @@ import {
   MinLength,
 } from 'class-validator';
 
-const PASSWORD_RULE =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/; // 8+, upper, lower, digit
+const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/; // 8+, upper, lower, digit
 
 @InputType()
 export class RegisterInput {
@@ -47,9 +46,14 @@ export class RegisterInput {
 export class AdditionalInfoInput {
   @Field() @IsString() @IsNotEmpty() registrationToken!: string;
   @Field({ nullable: true }) @IsOptional() @MaxLength(191) storeName?: string;
-  @Field({ nullable: true }) @IsOptional() @MaxLength(40)
+  @Field({ nullable: true })
+  @IsOptional()
+  @MaxLength(40)
   dropshippingExperience?: string;
-  @Field({ nullable: true }) @IsOptional() @MaxLength(2000) mainConcern?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @MaxLength(2000)
+  mainConcern?: string;
 }
 
 @InputType()

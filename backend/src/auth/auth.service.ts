@@ -69,8 +69,9 @@ export class AuthService {
     user: UserWithRole,
     permissions?: string[],
   ): Promise<AuthUser> {
-    const perms =
-      permissions ?? [...(await this.authz.getEffectivePermissions(user.id))];
+    const perms = permissions ?? [
+      ...(await this.authz.getEffectivePermissions(user.id)),
+    ];
     return {
       id: user.id.toString(),
       firstName: user.firstName,
@@ -137,9 +138,12 @@ export class AuthService {
 
   private mimeExt(mime: string): string {
     return (
-      { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'application/pdf': 'pdf' }[
-        mime
-      ] ?? 'bin'
+      {
+        'image/png': 'png',
+        'image/jpeg': 'jpg',
+        'image/webp': 'webp',
+        'application/pdf': 'pdf',
+      }[mime] ?? 'bin'
     );
   }
 
@@ -166,9 +170,14 @@ export class AuthService {
 
   // ── registration (4 steps) ──────────────────────────────────────────────────
 
-  async register(input: RegisterInput, meta: RequestMeta): Promise<RegisterResult> {
+  async register(
+    input: RegisterInput,
+    meta: RequestMeta,
+  ): Promise<RegisterResult> {
     if (!input.acceptTerms)
-      throw AppException.validation('You must accept the Terms and Privacy Policy.');
+      throw AppException.validation(
+        'You must accept the Terms and Privacy Policy.',
+      );
 
     const email = input.email.trim().toLowerCase();
     const existing = await this.prisma.user.findUnique({ where: { email } });
@@ -238,7 +247,11 @@ export class AuthService {
       input.registrationToken,
       REG_TOKEN_PURPOSE,
     );
-    const frontPath = await this.saveKycFile(userId, 'front', input.frontBase64);
+    const frontPath = await this.saveKycFile(
+      userId,
+      'front',
+      input.frontBase64,
+    );
     const backPath = input.backBase64
       ? await this.saveKycFile(userId, 'back', input.backBase64)
       : null;
@@ -256,7 +269,9 @@ export class AuthService {
       registrationToken,
       REG_TOKEN_PURPOSE,
     );
-    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
     await this.otp.issue(user.email, OtpPurpose.email_verify, userId);
   }
 
@@ -285,7 +300,9 @@ export class AuthService {
 
   // ── login (+ email OTP 2FA) ──────────────────────────────────────────────────
 
-  private async findByIdentifier(identifier: string): Promise<UserWithRole | null> {
+  private async findByIdentifier(
+    identifier: string,
+  ): Promise<UserWithRole | null> {
     const id = identifier.trim();
     return this.prisma.user.findFirst({
       where: {
@@ -318,7 +335,10 @@ export class AuthService {
       );
     }
 
-    if (user.status === UserStatus.suspended || user.status === UserStatus.banned) {
+    if (
+      user.status === UserStatus.suspended ||
+      user.status === UserStatus.banned
+    ) {
       throw new AppException(
         ErrorCode.ACCOUNT_DISABLED,
         'This account is not allowed to sign in. Contact support.',
@@ -340,7 +360,10 @@ export class AuthService {
       };
     }
 
-    return { status: 'AUTHENTICATED', payload: await this.finalizeLogin(user, meta) };
+    return {
+      status: 'AUTHENTICATED',
+      payload: await this.finalizeLogin(user, meta),
+    };
   }
 
   async verifyLoginOtp(
@@ -356,7 +379,10 @@ export class AuthService {
       include: { role: true },
     });
     await this.otp.verify(user.email, OtpPurpose.login_2fa, input.code);
-    return { status: 'AUTHENTICATED', payload: await this.finalizeLogin(user, meta) };
+    return {
+      status: 'AUTHENTICATED',
+      payload: await this.finalizeLogin(user, meta),
+    };
   }
 
   // ── Google ───────────────────────────────────────────────────────────────────
@@ -454,11 +480,15 @@ export class AuthService {
    */
   async requestPasswordReset(email: string, meta: RequestMeta): Promise<void> {
     const normalized = email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email: normalized } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalized },
+    });
     if (!user || user.deletedAt || user.status === UserStatus.banned) return;
 
     await this.otp.issue(normalized, OtpPurpose.password_reset, user.id);
-    await this.log(user.id, AuthEvent.otp_sent, meta, { purpose: 'password_reset' });
+    await this.log(user.id, AuthEvent.otp_sent, meta, {
+      purpose: 'password_reset',
+    });
   }
 
   /**
@@ -473,7 +503,9 @@ export class AuthService {
     meta: RequestMeta,
   ): Promise<{ resetToken: string }> {
     const normalized = email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email: normalized } });
+    const user = await this.prisma.user.findUnique({
+      where: { email: normalized },
+    });
     if (!user || user.deletedAt || user.status === UserStatus.banned) {
       // Same error as a wrong code — no account enumeration on this path either.
       throw new AppException(ErrorCode.OTP_INVALID, 'Incorrect code.');
@@ -485,7 +517,9 @@ export class AuthService {
       'password_reset',
       '15m',
     );
-    await this.log(user.id, AuthEvent.otp_verified, meta, { purpose: 'password_reset' });
+    await this.log(user.id, AuthEvent.otp_verified, meta, {
+      purpose: 'password_reset',
+    });
     return { resetToken };
   }
 
@@ -493,7 +527,10 @@ export class AuthService {
    * Step 3 — set the new password using the token from step 2. Every existing
    * session is revoked: a password reset must kill any stolen session.
    */
-  async resetPassword(input: ResetPasswordInput, meta: RequestMeta): Promise<void> {
+  async resetPassword(
+    input: ResetPasswordInput,
+    meta: RequestMeta,
+  ): Promise<void> {
     const userId = await this.tokens.verifyPurposeToken(
       input.resetToken,
       'password_reset',
@@ -504,7 +541,9 @@ export class AuthService {
       data: { password: await argon2.hash(input.newPassword) },
     });
     await this.tokens.revokeAllForUser(userId);
-    await this.log(userId, AuthEvent.password_changed, meta, { via: 'password_reset' });
+    await this.log(userId, AuthEvent.password_changed, meta, {
+      via: 'password_reset',
+    });
   }
 
   async me(userId: bigint): Promise<AuthUser> {
@@ -536,7 +575,8 @@ export class AuthService {
     const session = await this.prisma.userSession.findUnique({
       where: { id: sessionId },
     });
-    if (!session || session.userId !== userId) throw AppException.notFound('Session not found');
+    if (!session || session.userId !== userId)
+      throw AppException.notFound('Session not found');
     await this.prisma.userSession.update({
       where: { id: sessionId },
       data: { revokedAt: new Date() },

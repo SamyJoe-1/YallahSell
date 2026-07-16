@@ -74,7 +74,11 @@ export function formatGraphqlError(
     return withDebug(
       {
         message: messages[0],
-        extensions: { code: ErrorCode.VALIDATION_ERROR, traceId, details: { messages } },
+        extensions: {
+          code: ErrorCode.VALIDATION_ERROR,
+          traceId,
+          details: { messages },
+        },
       },
       debug,
     );
@@ -92,7 +96,6 @@ export function formatGraphqlError(
     );
   }
 
-  // eslint-disable-next-line no-console
   console.error(`[${traceId}] Unhandled GraphQL error:`, error);
   return withDebug(
     {

@@ -31,7 +31,9 @@ function durationMs(value: string): number {
   const m = /^(\d+)([smhd])$/.exec(value.trim());
   if (!m) return 0;
   const n = Number(m[1]);
-  return n * { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[m[2] as 's' | 'm' | 'h' | 'd'];
+  return (
+    n * { s: 1e3, m: 6e4, h: 36e5, d: 864e5 }[m[2] as 's' | 'm' | 'h' | 'd']
+  );
 }
 
 @Injectable()
@@ -68,7 +70,10 @@ export class TokenService {
         secret: this.config.getOrThrow<string>('jwt.accessSecret'),
       });
     } catch {
-      throw new AppException(ErrorCode.TOKEN_EXPIRED, 'Access token invalid or expired');
+      throw new AppException(
+        ErrorCode.TOKEN_EXPIRED,
+        'Access token invalid or expired',
+      );
     }
   }
 
@@ -87,10 +92,7 @@ export class TokenService {
     );
   }
 
-  async verifyPurposeToken(
-    token: string,
-    purpose: string,
-  ): Promise<bigint> {
+  async verifyPurposeToken(token: string, purpose: string): Promise<bigint> {
     try {
       const p = await this.jwt.verifyAsync<{ sub: string; purpose: string }>(
         token,
