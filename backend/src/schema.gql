@@ -93,6 +93,7 @@ input LogoutInput {
 }
 
 type Mutation {
+  clearPerfLogs: Int!
   login(input: LoginInput!): LoginResult!
   loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
   logout(input: LogoutInput!): OkResult!

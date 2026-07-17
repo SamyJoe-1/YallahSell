@@ -209,6 +209,31 @@ export const perfLog = {
     await flush();
   },
 
+  /**
+   * Wipe ALL perf logs (admin "clear before a fresh test run"). Drops the
+   * in-memory buffer first so a pending flush can't resurrect a file we're
+   * about to delete, then removes every day folder. Returns folders deleted.
+   * Cold, deliberate, permission-gated path — a full rmdir is fine here.
+   */
+  async purgeAll(): Promise<number> {
+    buffer = [];
+    lastCleanupDay = '';
+    let deleted = 0;
+    try {
+      const entries = await readdir(ROOT, { withFileTypes: true });
+      for (const e of entries) {
+        if (e.isDirectory() && DAY_RE.test(e.name)) {
+          await rm(join(ROOT, e.name), { recursive: true, force: true });
+          deleted++;
+        }
+      }
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+    }
+    logger.log(`Perf logs purged: ${deleted} day folder(s) deleted`);
+    return deleted;
+  },
+
   // ------------------------------------------------------------------ read
   // Cold path: admin-only browsing. Bounded by hourly file rotation.
 

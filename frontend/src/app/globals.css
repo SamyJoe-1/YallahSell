@@ -143,8 +143,8 @@
   --duration-slow: 320ms;
 
   /* Shell dimensions */
-  --sidebar-w: 264px;
-  --sidebar-w-collapsed: 76px;
+  --sidebar-w: 250px;
+  --sidebar-w-collapsed: 68px;
   --navbar-h: 64px;
 
   /* Sidebar gradient (light): airy white → cool brand tint */
@@ -286,7 +286,7 @@ html[lang="ar"] h4 {
 /* Adaptive search: hides itself entirely when squeezed below 100px. */
 .cs-search-slot {
   container-type: inline-size;
-  flex: 0 1 220px;
+  flex: 0 1 440px;
   min-width: 0;
 }
 @container (max-width: 99px) {

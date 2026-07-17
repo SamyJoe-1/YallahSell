@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n, type Locale } from "@/lib/i18n";
@@ -9,6 +10,7 @@ import type { AuthUser } from "@/lib/api/auth";
 import { Icon } from "./icons";
 import { GlassDropdown, DropdownItem, DropdownDivider } from "./GlassDropdown";
 import { SearchBox } from "./SearchBox";
+import { BrandLogo } from "./Sidebar";
 
 /* ── Flags (inline SVG) ─────────────────────────────────────────────── */
 function FlagMA({ size = 16 }: { size?: number }) {
@@ -89,6 +91,59 @@ function ThemePill({ dark, onSet }: { dark: boolean; onSet: (dark: boolean) => v
   );
 }
 
+/* ── User ID row (avatar dropdown): "ID:" in brand color + copy-to-clipboard ── */
+function UserIdRow({ id }: { id?: string }) {
+  const [copied, setCopied] = React.useState(false);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
+
+  if (!id) return null;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(id);
+    } catch {
+      // Fallback for non-secure contexts / older browsers.
+      const ta = document.createElement("textarea");
+      ta.value = id;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch {
+        /* ignore */
+      }
+      ta.remove();
+    }
+    setCopied(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1400);
+  };
+
+  return (
+    <div className="mt-0.5 flex items-center gap-1.5">
+      <span className="shrink-0 text-[11px] font-bold text-[var(--brand)]">ID:</span>
+      <span
+        className="min-w-0 flex-1 truncate font-mono text-[11px] font-medium text-[var(--text-muted)]"
+        title={id}
+      >
+        {id}
+      </span>
+      <button
+        type="button"
+        onClick={copy}
+        aria-label={copied ? "User ID copied" : "Copy user ID"}
+        title={copied ? "Copied" : "Copy ID"}
+        className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-[var(--text-faint)] transition-colors hover:bg-[var(--surface-sunken)] hover:text-[var(--brand)]"
+      >
+        <Icon name={copied ? "check" : "copy"} size={13} strokeWidth={2} />
+      </button>
+    </div>
+  );
+}
+
 /* ── Navbar ─────────────────────────────────────────────────────────── */
 export function Navbar({
   user,
@@ -141,6 +196,11 @@ export function Navbar({
       >
         <Icon name="menu" size={17} strokeWidth={2} />
       </button>
+
+      {/* Mobile: brand logo beside the menu icon (sidebar hidden below lg) */}
+      <Link href="/dashboard" aria-label="Clickshare" className="shrink-0 lg:hidden">
+        <BrandLogo collapsed={false} />
+      </Link>
 
       {/* Breadcrumb — start side, desktop only */}
       <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
@@ -268,7 +328,7 @@ export function Navbar({
       >
         <div className="px-3 pb-2 pt-2.5">
           <p className="truncate text-[13px] font-bold text-[var(--text-heading)]">{fullName}</p>
-          <p className="truncate text-[11px] font-medium text-[var(--text-muted)]">{user?.email}</p>
+          <UserIdRow id={user?.id} />
         </div>
         <DropdownDivider />
         <DropdownItem icon={<Icon name="user" size={14} />} onClick={() => setProfileOpen(false)}>

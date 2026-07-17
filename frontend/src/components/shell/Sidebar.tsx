@@ -18,7 +18,7 @@ import { Icon } from "./icons";
  * Brand logo, rendered as a full-width image-style lockup (inline SVG so it
  * stays theme-aware; drop-in replaceable by /public/logo.svg later).
  */
-function BrandLogo({ collapsed }: { collapsed: boolean }) {
+export function BrandLogo({ collapsed }: { collapsed: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-md)] shadow-[var(--shadow-brand)]" style={{ background: "var(--brand-grad)" }}>
@@ -263,36 +263,37 @@ export function Sidebar({
       )}
       style={{ width: isCollapsed ? "var(--sidebar-w-collapsed)" : "var(--sidebar-w)" }}
     >
-      {/* Logo row + collapse toggler */}
-      <div className={cn("flex items-center gap-1 py-4", isCollapsed ? "justify-center px-2" : "ps-4 pe-2")}>
+      {/* Collapse toggler — floats ON the sidebar's edge (never inside the
+          row, so it can't be cropped by the collapsed width). The shell keeps
+          the sidebar column above the navbar so the overhang stays visible. */}
+      {!inDrawer && (
+        <button
+          type="button"
+          onClick={onToggleCollapsed}
+          aria-label={isCollapsed ? t("shell.expand") : t("shell.collapse")}
+          className="absolute -end-3.5 top-6 z-20 grid h-7 w-7 place-items-center rounded-full border border-[var(--border-default,var(--border))] bg-[var(--surface-card)] text-[var(--text-muted)] shadow-md transition-all hover:scale-110 hover:text-[var(--brand)]"
+        >
+          <span
+            className="grid transition-transform duration-300"
+            style={{ transform: isCollapsed ? "none" : "rotate(180deg)" }}
+          >
+            {/* chevron points toward the expand direction; flips in RTL */}
+            <span className="rtl:-scale-x-100">
+              <Icon name="chevronEnd" size={13} strokeWidth={2.5} />
+            </span>
+          </span>
+        </button>
+      )}
+
+      {/* Logo row */}
+      <div className={cn("flex items-center py-4", isCollapsed ? "justify-center px-2" : "px-4")}>
         <Link href="/dashboard" onClick={onNavigate} className="min-w-0 flex-1">
           <BrandLogo collapsed={isCollapsed} />
         </Link>
-        {!inDrawer && (
-          <button
-            type="button"
-            onClick={onToggleCollapsed}
-            aria-label={isCollapsed ? t("shell.expand") : t("shell.collapse")}
-            className={cn(
-              "grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-[var(--border-default,var(--border))] bg-[var(--surface-card)]/70 text-[var(--text-muted)] shadow-sm transition-all hover:text-[var(--brand)]",
-              isCollapsed && "absolute -end-3.5 top-[26px] z-10",
-            )}
-          >
-            <span
-              className="grid transition-transform duration-300"
-              style={{ transform: isCollapsed ? "none" : "rotate(180deg)" }}
-            >
-              {/* chevron points toward the expand direction; flips in RTL */}
-              <span className="rtl:-scale-x-100">
-                <Icon name="chevronEnd" size={13} strokeWidth={2.5} />
-              </span>
-            </span>
-          </button>
-        )}
       </div>
 
       {/* Top: scrollable pages */}
-      <nav className={cn("cs-scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-2", isCollapsed && "px-2.5")}>
+      <nav className={cn("cs-scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-2", isCollapsed && "px-2")}>
         {sections.map((s) => (
           <div key={s.key}>
             {!isCollapsed ? (
@@ -312,7 +313,7 @@ export function Sidebar({
       </nav>
 
       {/* Bottom: always visible + Logout */}
-      <div className={cn("border-t border-[var(--border-subtle)] px-3 py-3", isCollapsed && "px-2.5")}>
+      <div className={cn("border-t border-[var(--border-subtle)] px-3 py-3", isCollapsed && "px-2")}>
         <div className="flex flex-col gap-0.5">
           {bottom.map((e) => (
             <Entry key={e.key} entry={e} collapsed={isCollapsed} badges={badges} onNavigate={onNavigate} />

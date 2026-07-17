@@ -10,6 +10,7 @@ import { perfPlugin } from './common/graphql/perf.plugin';
 import { PerfModule } from './perf/perf.module';
 import { SettingsModule } from './settings/settings.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { CacheModule } from './cache/cache.module';
 import { MailModule } from './mail/mail.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { AuthzModule } from './authz/authz.module';
@@ -33,6 +34,7 @@ import { AuthModule } from './auth/auth.module';
       plugins: [diagnosticsPlugin, perfPlugin],
     }),
     PrismaModule,
+    CacheModule,
     MailModule,
     NotificationsModule,
     AuthzModule,

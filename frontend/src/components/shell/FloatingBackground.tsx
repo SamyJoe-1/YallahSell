@@ -6,8 +6,13 @@ import { Icon, type IconName } from "./icons";
 /**
  * Ambient dashboard backdrop — barely-visible dropshipping/profit icons
  * (analytics, calculator, pen & paper, clients, cart, coins…) drifting
- * slowly between random waypoints. Pure CSS animation (GPU transform only),
+ * between random waypoints. Pure CSS animation (GPU transform only),
  * pointer-events none, stilled under prefers-reduced-motion.
+ *
+ * The layout is randomized **per session, on the client** — every user sees a
+ * different count, order, position and trajectory. It is generated after mount
+ * (never during SSR) so there is no hydration mismatch; the layer is purely
+ * decorative (aria-hidden), so rendering it client-only costs nothing.
  */
 const AMBIENT: IconName[] = [
   "chartUp",
@@ -24,7 +29,12 @@ const AMBIENT: IconName[] = [
   "marketers",
 ];
 
+// How many icons float at once — random within this inclusive range.
+const MIN_ICONS = 8;
+const MAX_ICONS = 12;
+
 interface FloatSpec {
+  key: string;
   name: IconName;
   left: number; // %
   top: number; // %
@@ -35,44 +45,49 @@ interface FloatSpec {
   dy: number[];
 }
 
-/** Deterministic PRNG so server & client render the same layout (no hydration diff). */
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Fisher–Yates shuffle (returns a new array). */
+function shuffle<T>(arr: readonly T[]): T[] {
+  const out = arr.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 function buildSpecs(): FloatSpec[] {
-  const rand = mulberry32(20260716);
-  return AMBIENT.map((name, i) => {
-    const col = i % 4;
-    const row = Math.floor(i / 4);
-    return {
-      name,
-      // jittered grid → spread out, never clumped
-      left: col * 25 + 4 + rand() * 14,
-      top: row * 30 + 6 + rand() * 16,
-      size: 34 + Math.round(rand() * 42),
-      dur: 46 + Math.round(rand() * 50),
-      delay: -Math.round(rand() * 60),
-      dx: Array.from({ length: 4 }, () => Math.round((rand() - 0.5) * 180)),
-      dy: Array.from({ length: 4 }, () => Math.round((rand() - 0.5) * 160)),
-    };
-  });
+  const count =
+    MIN_ICONS + Math.floor(Math.random() * (MAX_ICONS - MIN_ICONS + 1));
+  const picked = shuffle(AMBIENT).slice(0, count);
+
+  return picked.map((name, i) => ({
+    key: `${name}-${i}`,
+    name,
+    // fully random position across the viewport (kept off the extreme edges)
+    left: 2 + Math.random() * 90,
+    top: 4 + Math.random() * 84,
+    size: 30 + Math.round(Math.random() * 44),
+    // faster than before — each icon a different speed within the range
+    dur: 16 + Math.round(Math.random() * 20),
+    delay: -Math.round(Math.random() * 24),
+    // each icon gets its own random set of destinations
+    dx: Array.from({ length: 4 }, () => Math.round((Math.random() - 0.5) * 220)),
+    dy: Array.from({ length: 4 }, () => Math.round((Math.random() - 0.5) * 200)),
+  }));
 }
 
-const SPECS = buildSpecs();
-
 export function FloatingBackground() {
+  // Empty on the server / first paint → random layout fills in after mount.
+  const [specs, setSpecs] = React.useState<FloatSpec[]>([]);
+  React.useEffect(() => {
+    setSpecs(buildSpecs());
+  }, []);
+
   return (
     <div className="cs-float-layer" aria-hidden>
-      {SPECS.map((s) => (
+      {specs.map((s) => (
         <span
-          key={s.name}
+          key={s.key}
           className="cs-float-icon"
           style={
             {

@@ -86,8 +86,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       <div className="flex h-dvh overflow-hidden bg-[var(--surface-page)]">
         <FloatingBackground />
 
-        {/* Desktop sidebar */}
-        <div className="relative z-10 hidden lg:block">
+        {/* Desktop sidebar — above the navbar (z-60) so the edge-floating
+            collapse toggler overhang is never clipped. */}
+        <div className="relative z-[61] hidden lg:block">
           <Sidebar
             permissions={permissions}
             collapsed={collapsed}
@@ -112,7 +113,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             drawerOpen ? "translate-x-0" : "ltr:-translate-x-full rtl:translate-x-full",
           )}
         >
-          <div className="relative h-full shadow-2xl">
+          {/* No external close button — tapping the scrim or any nav link
+              closes the drawer (a floating X used to peek out at the screen
+              edge while the drawer was closed). */}
+          <div className="h-full shadow-2xl">
             <Sidebar
               permissions={permissions}
               collapsed={false}
@@ -122,14 +126,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               onNavigate={() => setDrawerOpen(false)}
               inDrawer
             />
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              aria-label={t("shell.closeMenu")}
-              className="absolute -end-11 top-4 grid h-9 w-9 place-items-center rounded-xl bg-[var(--surface-card)] text-[var(--text-muted)] shadow-lg"
-            >
-              <Icon name="x" size={16} strokeWidth={2.25} />
-            </button>
           </div>
         </div>
 

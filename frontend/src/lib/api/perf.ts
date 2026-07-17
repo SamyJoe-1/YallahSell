@@ -60,6 +60,16 @@ export async function fetchPerfLogHours(day: string): Promise<string[]> {
   return perfLogHours;
 }
 
+/** Wipe all perf logs on the server. Returns day folders removed. */
+export async function clearPerfLogs(): Promise<number> {
+  const { clearPerfLogs } = await gql<{ clearPerfLogs: number }>(
+    `mutation ClearPerfLogs { clearPerfLogs }`,
+    {},
+    { auth: true },
+  );
+  return clearPerfLogs;
+}
+
 export async function fetchPerfLogEntries(
   filter: PerfLogFilter,
 ): Promise<{ entries: PerfLogEntry[]; total: number }> {

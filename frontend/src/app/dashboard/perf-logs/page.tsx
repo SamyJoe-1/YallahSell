@@ -11,6 +11,7 @@ import {
   fetchPerfLogDays,
   fetchPerfLogHours,
   fetchPerfLogEntries,
+  clearPerfLogs,
   type PerfLogEntry,
 } from "@/lib/api/perf";
 import { cn } from "@/lib/cn";
@@ -83,6 +84,7 @@ export default function PerfLogsPage() {
   const [entries, setEntries] = React.useState<PerfLogEntry[]>([]);
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
+  const [clearing, setClearing] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
 
@@ -176,6 +178,32 @@ export default function PerfLogsPage() {
       .finally(() => setLoading(false));
   };
 
+  /** Wipe every log on the server, then reset the view to its empty state. */
+  const clearAll = async () => {
+    if (
+      !window.confirm(
+        "Delete ALL performance logs? This wipes every recorded page view and API operation and cannot be undone.",
+      )
+    )
+      return;
+    setClearing(true);
+    try {
+      await clearPerfLogs();
+      setEntries([]);
+      setTotal(0);
+      setHours([]);
+      setHour("");
+      const d = await fetchPerfLogDays();
+      setDays(d);
+      setDay(d[0] ?? "");
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to clear logs");
+    } finally {
+      setClearing(false);
+    }
+  };
+
   const groups = React.useMemo(() => groupByNavigation(entries), [entries]);
 
   const toggle = (id: string) =>
@@ -202,13 +230,27 @@ export default function PerfLogsPage() {
     <div className="mx-auto max-w-5xl space-y-6">
         <Card>
           <CardBody className="space-y-5">
-            <div>
-              <CardTitle>Performance logs</CardTitle>
-              <CardDescription>
-                Every page view and API operation, with the SQL each one executed and how long
-                every step took. Grouped by navigation — a page view followed by everything that
-                ran on that page. Enable “Performance Logging” in Platform settings to collect.
-              </CardDescription>
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <CardTitle>Performance logs</CardTitle>
+                <CardDescription>
+                  Every page view and API operation, with the SQL each one executed and how long
+                  every step took. Grouped by navigation — a page view followed by everything that
+                  ran on that page. Enable “Performance Logging” in Platform settings to collect.
+                </CardDescription>
+              </div>
+              {canView && (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className="shrink-0"
+                  loading={clearing}
+                  disabled={clearing || loading}
+                  onClick={() => void clearAll()}
+                >
+                  Clear all logs
+                </Button>
+              )}
             </div>
 
             {!canView && (

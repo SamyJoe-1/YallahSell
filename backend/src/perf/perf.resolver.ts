@@ -1,5 +1,5 @@
 import { UseGuards } from '@nestjs/common';
-import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { Permissions } from '../authz/permissions.decorator';
@@ -36,6 +36,17 @@ export class PerfResolver {
       domReadyMs: input.domReadyMs,
     });
     return true;
+  }
+
+  /**
+   * Wipe all perf logs (admin: clear before a fresh test run). Same gate as
+   * viewing them; returns the number of day folders removed.
+   */
+  @Mutation(() => Int)
+  @UseGuards(GqlAuthGuard, PermissionsGuard)
+  @Permissions('logs.view')
+  async clearPerfLogs(): Promise<number> {
+    return perfLog.purgeAll();
   }
 
   /** Days that have perf logs on disk, newest first. */

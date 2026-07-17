@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
 import { OtpService } from '../otp/otp.service';
 import { AuthzService } from '../authz/authz.service';
+import { CacheService } from '../cache/cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TokenService, RequestMeta } from './token.service';
 import { GoogleService } from './google.service';
@@ -55,7 +56,25 @@ export class AuthService {
     private readonly notifications: NotificationsService,
     private readonly google: GoogleService,
     private readonly config: ConfigService,
+    private readonly cache: CacheService,
   ) {}
+
+  private static readonly ME_TTL_SEC = 120;
+
+  /**
+   * me() cache key shares the authz namespace version: a role/permission
+   * edit bumps the version and orphans BOTH the permission sets and every
+   * cached me() snapshot in one atomic INCR (they embed permissions).
+   */
+  private async meKey(userId: bigint): Promise<string> {
+    const v = await this.cache.version('authz');
+    return `auth:v${v}:me:u${userId}`;
+  }
+
+  /** Call after any write to the users row (profile/status/role changes). */
+  private async invalidateMe(userId: bigint): Promise<void> {
+    await this.cache.del(await this.meKey(userId));
+  }
 
   // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -294,6 +313,7 @@ export class AuthService {
       data: { emailVerifiedAt: new Date(), status: UserStatus.active },
       include: { role: true },
     });
+    await this.invalidateMe(userId); // users row changed → drop cached me()
     await this.log(userId, AuthEvent.otp_verified, meta);
     return this.finalizeLogin(verified, meta);
   }
@@ -540,6 +560,7 @@ export class AuthService {
       where: { id: userId },
       data: { password: await argon2.hash(input.newPassword) },
     });
+    await this.invalidateMe(userId); // users row changed → drop cached me()
     await this.tokens.revokeAllForUser(userId);
     await this.log(userId, AuthEvent.password_changed, meta, {
       via: 'password_reset',
@@ -547,11 +568,21 @@ export class AuthService {
   }
 
   async me(userId: bigint): Promise<AuthUser> {
-    const user = await this.prisma.user.findUniqueOrThrow({
-      where: { id: userId },
-      include: { role: true },
-    });
-    return this.mapUser(user);
+    // Cache-first (doctrine): the refresh-spammer costs one Redis GET, zero
+    // SQL. JSON round-trip stringifies Date — revive before returning so the
+    // GraphQL DateTime scalar always receives a Date instance.
+    const cached = await this.cache.getOrLoad(
+      await this.meKey(userId),
+      AuthService.ME_TTL_SEC,
+      async () => {
+        const user = await this.prisma.user.findUniqueOrThrow({
+          where: { id: userId },
+          include: { role: true },
+        });
+        return this.mapUser(user);
+      },
+    );
+    return { ...cached, createdAt: new Date(cached.createdAt) };
   }
 
   async listSessions(userId: bigint): Promise<SessionModel[]> {

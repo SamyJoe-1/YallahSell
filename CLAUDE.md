@@ -129,6 +129,32 @@ Ask of **every** query: **"What if this table has 10 million rows?"**
     fail as a unit, with stock guaranteed available across all steps. (Stock is
     just the example — apply the principle everywhere money or inventory moves.)
 
+### 5.1 Caching doctrine (Redis) — reads NEVER hit MySQL twice for the same thing
+
+**Default for every read is cache-first.** The DB is hit only on cache miss or
+when caching is truly impossible. A user refreshing every second must cost one
+Redis GET, not a query chain. This applies to *everything* — orders, products,
+roles & permissions, user profile — not just "static" data.
+
+- **Read path:** `CacheService.getOrLoad(key, ttl, loader)`
+  (`backend/src/cache/cache.service.ts`) — cache-aside + in-process
+  single-flight (a hot-key miss under 10k concurrent requests = ONE loader
+  call, never a stampede on MySQL).
+- **Write path:** mutate DB (transactionally, per §5), then update or
+  invalidate the cache key(s) in the same flow. Rare/broad invalidation
+  (e.g. a role edit affects all users) uses versioned namespaces
+  (`bumpVersion`) — never wildcard key scans.
+- **Every new resolver/service MUST state its cache policy** (key, TTL,
+  invalidation trigger) — "no cache" requires a reason.
+- **Hard limit:** the cache is never the source of truth for a mutation
+  decision. Stock, wallet balance, idempotency: decide inside the DB
+  transaction (atomic conditional update / row lock), display from cache.
+- **Degradation:** Redis down ⇒ fail fast to DB reads (never hang, never
+  crash), and log it loudly — a silently uncached backend is a capacity cliff.
+- Existing cached slices: effective permissions (`AuthzService`, TTL 5m) and
+  `me()` (TTL 2m) — role/permission mutation endpoints MUST call
+  `invalidateUserPerms`/`invalidateAllPerms` when they are built.
+
 ---
 
 ## 6. API rules (build for Amazon-scale)
