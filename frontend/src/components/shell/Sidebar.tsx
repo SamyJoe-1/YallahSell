@@ -101,36 +101,41 @@ function GroupEntry({
 
   return (
     <div>
-      {/* Header = link to first child (navigates AND expands). */}
-      <Link
-        href={entry.children[0].href}
-        onClick={() => {
-          setOpen(true);
-          onNavigate?.();
-        }}
-        title={collapsed ? t(entry.labelKey) : undefined}
+      {/* Header row: the chevron <button> must be a SIBLING of the <Link>,
+          never nested inside it — a button inside an <a> is invalid HTML,
+          and browsers repair that markup by splitting the anchor, which
+          made clicks on the chevron sometimes hit a dangling half-anchor
+          (long "loading" with no actual navigation) instead of the toggle. */}
+      <div
         className={leafClasses(childActive && collapsed, collapsed)}
         style={childActive && collapsed ? activeStyle : undefined}
       >
-        <span className="flex w-[18px] shrink-0 justify-center">
-          <Icon name={entry.icon} />
-        </span>
-        {!collapsed && (
-          <>
+        <Link
+          href={entry.children[0].href}
+          onClick={() => {
+            setOpen(true);
+            onNavigate?.();
+          }}
+          title={collapsed ? t(entry.labelKey) : undefined}
+          className="flex min-w-0 flex-1 items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        >
+          <span className="flex w-[18px] shrink-0 justify-center">
+            <Icon name={entry.icon} />
+          </span>
+          {!collapsed && (
             <span className="cs-sidebar-label min-w-0 flex-1 truncate text-start">
               {t(entry.labelKey)}
             </span>
+          )}
+        </Link>
+        {!collapsed && (
+          <>
             {badge !== undefined && badge > 0 && <Badge count={badge} active={false} />}
             <button
               type="button"
               aria-label={t(entry.labelKey)}
               aria-expanded={open}
-              onClick={(e) => {
-                // The chevron only toggles — it must not navigate.
-                e.preventDefault();
-                e.stopPropagation();
-                setOpen((o) => !o);
-              }}
+              onClick={() => setOpen((o) => !o)}
               className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[var(--text-faint)] transition-transform duration-200 hover:text-[var(--text-heading)]"
               style={{ transform: open ? "rotate(180deg)" : undefined }}
             >
@@ -138,7 +143,7 @@ function GroupEntry({
             </button>
           </>
         )}
-      </Link>
+      </div>
 
       {!collapsed && (
         <div className="cs-subpages" data-open={open}>
