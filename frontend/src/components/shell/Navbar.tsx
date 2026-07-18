@@ -123,10 +123,10 @@ function UserIdRow({ id }: { id?: string }) {
   };
 
   return (
-    <div className="mt-0.5 flex items-center gap-1.5">
-      <span className="shrink-0 text-[11px] font-bold text-[var(--brand)]">ID:</span>
+    <div className="mt-px flex items-center gap-1.5">
+      <span className="shrink-0 text-xs font-extrabold text-[var(--brand)]">ID:</span>
       <span
-        className="min-w-0 flex-1 truncate font-mono text-[11px] font-medium text-[var(--text-muted)]"
+        className="min-w-0 flex-1 truncate font-mono text-xs font-bold text-[var(--text-muted)]"
         title={id}
       >
         {id}
@@ -326,7 +326,7 @@ export function Navbar({
           </button>
         )}
       >
-        <div className="px-3 pb-2 pt-2.5">
+        <div className="px-3 pb-1.5 pt-2">
           <p className="truncate text-[13px] font-bold text-[var(--text-heading)]">{fullName}</p>
           <UserIdRow id={user?.id} />
         </div>
