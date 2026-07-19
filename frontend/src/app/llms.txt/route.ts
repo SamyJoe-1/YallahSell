@@ -21,6 +21,12 @@ export function GET(): Response {
       return `- [${s.name}](${SITE.url}/services/${slug}): ${s.intro}`;
     }),
     "",
+    "## Pages",
+    "",
+    `- [About us](${SITE.url}/about): ${en.aboutPage.intro}`,
+    `- [FAQ](${SITE.url}/faq): ${en.faqPage.intro}`,
+    `- [Contact us](${SITE.url}/contact): ${en.contactPage.intro}`,
+    "",
     "## Facts",
     "",
     ...en.stats.items.map((s) => `- ${s.value} ${s.label}`),

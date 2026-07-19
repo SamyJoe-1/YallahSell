@@ -1571,19 +1571,23 @@ html[lang="ar"] .mk-title {
   background-image: url("/hero_thumb.jpg");
   background-size: cover;
   background-position: center;
-  /*opacity: 0.6;*/
-  mix-blend-mode: luminosity;
+  /* No blend mode: `luminosity` discarded the photo's own colour and re-tinted
+     it with the brand gradient underneath, which is what made the thumbnail
+     read as a flat blue wash. The photo now shows in full colour. */
 }
 .dark .mk-hero-poster {
-  opacity: 0.46;
+  opacity: 0.88;
 }
+/* Just enough darkening for the play button and rings to stay legible —
+   weighted to the bottom so the top of the frame stays clear. */
 .mk-hero-scrim {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(13, 45, 66, 0.15) 0%,
-    rgba(13, 45, 66, 0.55) 100%
+    rgba(13, 45, 66, 0) 0%,
+    rgba(13, 45, 66, 0.06) 45%,
+    rgba(13, 45, 66, 0.28) 100%
   );
 }
 

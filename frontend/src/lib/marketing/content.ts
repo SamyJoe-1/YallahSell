@@ -45,6 +45,77 @@ export const SERVICE_SLUGS = [
 ] as const;
 export type ServiceSlug = (typeof SERVICE_SLUGS)[number];
 
+export interface PublicRoute {
+  path: string;
+  /** Mirrors the page's own `robots` metadata — keep the two in step. */
+  index: boolean;
+  changeFrequency: "weekly" | "monthly" | "yearly";
+  priority: number;
+  /** Required whenever `index` is false, so exclusions stay deliberate. */
+  noindexReason?: string;
+}
+
+/**
+ * Every public route the site serves — the single source of truth for
+ * `app/sitemap.ts` and `app/llms.txt`. Adding a page here (and nowhere else)
+ * is what puts it in the sitemap, so a new route can't silently go missing.
+ *
+ * `index: false` routes are still real, linked, crawlable pages. They are
+ * withheld from the sitemap because their page metadata sets `noindex`, and
+ * listing a noindex URL in a sitemap is a contradictory signal to crawlers.
+ * Authenticated routes (`/dashboard`, `/login`, …) are not public and live in
+ * the `disallow` list in `app/robots.ts` instead.
+ */
+export const PUBLIC_ROUTES: PublicRoute[] = [
+  { path: "/", index: true, changeFrequency: "weekly", priority: 1 },
+  ...SERVICE_SLUGS.map(
+    (slug): PublicRoute => ({
+      path: `/services/${slug}`,
+      index: true,
+      changeFrequency: "monthly",
+      priority: 0.8,
+    }),
+  ),
+  { path: "/about", index: true, changeFrequency: "monthly", priority: 0.7 },
+  { path: "/faq", index: true, changeFrequency: "monthly", priority: 0.7 },
+  { path: "/contact", index: true, changeFrequency: "yearly", priority: 0.6 },
+  {
+    path: "/products",
+    index: false,
+    changeFrequency: "weekly",
+    priority: 0.5,
+    noindexReason: "Coming soon — no real catalog to index yet.",
+  },
+  {
+    path: "/affiliate",
+    index: false,
+    changeFrequency: "monthly",
+    priority: 0.5,
+    noindexReason: "Coming soon — programme terms not published yet.",
+  },
+  {
+    path: "/academy",
+    index: false,
+    changeFrequency: "monthly",
+    priority: 0.5,
+    noindexReason: "Coming soon — no course content yet.",
+  },
+  {
+    path: "/privacy",
+    index: false,
+    changeFrequency: "yearly",
+    priority: 0.3,
+    noindexReason: "TODO(owner): clause bodies pending legal counsel.",
+  },
+  {
+    path: "/terms",
+    index: false,
+    changeFrequency: "yearly",
+    priority: 0.3,
+    noindexReason: "TODO(owner): clause bodies pending legal counsel.",
+  },
+];
+
 /**
  * GCC coverage strip in the hero. `short` keeps all six chips on one line;
  * the full name still reaches assistive tech via the flag's alt text.
@@ -139,6 +210,49 @@ export interface MarketingContent {
     title: string;
     body: string;
     back: string;
+  };
+  aboutPage: {
+    kicker: string;
+    title: string;
+    intro: string;
+    missionTitle: string;
+    missionBody: string;
+    visionTitle: string;
+    visionBody: string;
+    valuesTitle: string;
+    values: { title: string; body: string }[];
+  };
+  contactPage: {
+    kicker: string;
+    title: string;
+    intro: string;
+    emailLabel: string;
+    phoneLabel: string;
+    whatsappLabel: string;
+    addressLabel: string;
+    hoursLabel: string;
+    hoursValue: string;
+    responseNote: string;
+  };
+  faqPage: {
+    kicker: string;
+    intro: string;
+    stillStuck: string;
+    contactUs: string;
+  };
+  /**
+   * Legal pages. Section bodies are deliberately NOT stored here — the real
+   * clauses must come from the owner's counsel, so both pages render their
+   * headings plus `draftNotice` and stay noindex until the copy lands.
+   */
+  legal: {
+    draftNotice: string;
+    privacyTitle: string;
+    privacyIntro: string;
+    privacySections: string[];
+    termsTitle: string;
+    termsIntro: string;
+    termsSections: string[];
   };
   servicePage: {
     kicker: string;
@@ -297,16 +411,15 @@ const en: MarketingContent = {
     contactTitle: "Contact us",
     location: "Riyadh, Kingdom of Saudi Arabia",
     links: [
-      { label: "Home", href: "/" },
-      { label: "Dropshipping", href: "/services/dropshipping" },
-      { label: "Sourcing", href: "/services/sourcing" },
-      { label: "Warehousing", href: "/services/warehousing" },
-      { label: "Shipping & Logistics", href: "/services/logistics" },
-      { label: "Call Center", href: "/services/call-center" },
-      { label: "B2B Sales", href: "/services/b2b-sales" },
+      { label: "Services", href: "/#services" },
       { label: "Products", href: "/products" },
       { label: "Affiliate Program", href: "/affiliate" },
       { label: "Academy", href: "/academy" },
+      { label: "About us", href: "/about" },
+      { label: "Contact us", href: "/contact" },
+      { label: "FAQ", href: "/faq" },
+      { label: "Privacy Policy", href: "/privacy" },
+      { label: "Terms of Service", href: "/terms" },
     ],
     rights: "All rights reserved.",
   },
@@ -314,6 +427,92 @@ const en: MarketingContent = {
     title: "Coming soon",
     body: "We are building this page right now. Follow us or join the community to be the first to know when it goes live.",
     back: "Back to home",
+  },
+  aboutPage: {
+    kicker: "About ClickShare",
+    title: "One partner between you and every operation your store needs.",
+    intro:
+      "ClickShare is a Saudi platform built on 15 years of e-commerce experience. We bring sourcing, storage, shipping, order confirmation and customer care under one roof, so sellers across the Gulf can grow without building an operations team of their own.",
+    missionTitle: "Our mission",
+    missionBody:
+      "To remove every operational barrier between a seller and their first order — no inventory to buy, no warehouse to rent, no team to hire. You choose the product and set the price; we run everything behind it.",
+    visionTitle: "Our vision",
+    visionBody:
+      "To be the operational backbone of e-commerce across the Gulf — the layer thousands of stores quietly run on, from the first order to nationwide scale.",
+    valuesTitle: "What we stand for",
+    values: [
+      {
+        title: "Everything in-house",
+        body: "Sourcing, warehousing, shipping and support are run by one team under one roof. No intermediaries, and no finger-pointing when something goes wrong.",
+      },
+      {
+        title: "Transparency by default",
+        body: "Live order status, real tracking and clear payouts in your dashboard. You always know where your orders and your money stand.",
+      },
+      {
+        title: "Regional reach",
+        body: "13 warehouses and cash-on-delivery coverage across Saudi Arabia, the UAE, Kuwait, Qatar, Bahrain and Oman.",
+      },
+      {
+        title: "Partnership, not a vendor relationship",
+        body: "We only grow when you do. Our team treats your customers as our own, because your delivery rate is our scorecard too.",
+      },
+    ],
+  },
+  contactPage: {
+    kicker: "Contact us",
+    title: "Talk to a real person.",
+    intro:
+      "Questions about a service, a quote, or getting started? Reach us on whichever channel suits you — our team answers in Arabic and English.",
+    emailLabel: "Email us",
+    phoneLabel: "Call us",
+    whatsappLabel: "WhatsApp",
+    addressLabel: "Head office",
+    hoursLabel: "Support hours",
+    hoursValue: "Technical support 24/7 · Sales team Sunday–Thursday, 9:00–18:00 (AST)",
+    responseNote:
+      "WhatsApp is the fastest route — most messages get a reply within the hour during business days.",
+  },
+  faqPage: {
+    kicker: "Help centre",
+    intro:
+      "The questions sellers ask us most, answered. If yours isn't here, our team is one message away.",
+    stillStuck: "Still have a question?",
+    contactUs: "Contact our team",
+  },
+  legal: {
+    draftNotice:
+      "This section is being finalised with our legal counsel and is not yet in force. For any question about how ClickShare handles your data or your agreement with us, please contact us directly and we will answer in writing.",
+    privacyTitle: "Privacy Policy",
+    privacyIntro:
+      "How ClickShare collects, uses, stores and protects personal data belonging to sellers and their customers across the Gulf.",
+    privacySections: [
+      "Information we collect",
+      "How we use your information",
+      "Cash-on-delivery and payment data",
+      "Sharing with delivery partners and carriers",
+      "Cookies and analytics",
+      "Data retention and storage location",
+      "Your rights under Saudi PDPL",
+      "Security measures",
+      "Changes to this policy",
+      "How to contact us",
+    ],
+    termsTitle: "Terms of Service",
+    termsIntro:
+      "The agreement governing your use of the ClickShare platform, our fulfilment and logistics services, and payouts.",
+    termsSections: [
+      "Acceptance of these terms",
+      "Eligibility and account registration",
+      "Seller obligations and prohibited products",
+      "Orders, pricing and cash on delivery",
+      "Shipping, delivery and returns",
+      "Fees, wallet and payout terms",
+      "Service availability and support",
+      "Limitation of liability",
+      "Suspension and termination",
+      "Governing law and dispute resolution",
+    ],
   },
   servicePage: {
     kicker: "Our services",
@@ -596,16 +795,15 @@ const ar: MarketingContent = {
     contactTitle: "تواصل معنا",
     location: "الرياض، المملكة العربية السعودية",
     links: [
-      { label: "الرئيسية", href: "/" },
-      { label: "دروبشيبينغ", href: "/services/dropshipping" },
-      { label: "التوريد", href: "/services/sourcing" },
-      { label: "التخزين", href: "/services/warehousing" },
-      { label: "الشحن والتوصيل", href: "/services/logistics" },
-      { label: "مركز الاتصال", href: "/services/call-center" },
-      { label: "مبيعات الشركات", href: "/services/b2b-sales" },
+      { label: "خدماتنا", href: "/#services" },
       { label: "المنتجات", href: "/products" },
       { label: "برنامج المسوّقين", href: "/affiliate" },
       { label: "الأكاديمية", href: "/academy" },
+      { label: "من نحن", href: "/about" },
+      { label: "تواصل معنا", href: "/contact" },
+      { label: "الأسئلة الشائعة", href: "/faq" },
+      { label: "سياسة الخصوصية", href: "/privacy" },
+      { label: "شروط الخدمة", href: "/terms" },
     ],
     rights: "جميع الحقوق محفوظة.",
   },
@@ -613,6 +811,92 @@ const ar: MarketingContent = {
     title: "قريبًا",
     body: "نعمل على هذه الصفحة الآن. تابعنا أو انضم إلى مجتمعنا لتكون أول من يعرف عند إطلاقها.",
     back: "العودة للرئيسية",
+  },
+  aboutPage: {
+    kicker: "عن كليك شير",
+    title: "شريك واحد بينك وبين كل عملية يحتاجها متجرك.",
+    intro:
+      "كليك شير منصة سعودية مبنية على خبرة 15 عامًا في التجارة الإلكترونية. نجمع التوريد والتخزين والشحن وتأكيد الطلبات وخدمة العملاء تحت سقف واحد، ليتمكن التجار في الخليج من النمو دون بناء فريق تشغيل خاص بهم.",
+    missionTitle: "رسالتنا",
+    missionBody:
+      "إزالة كل عائق تشغيلي بين التاجر وأول طلب له — لا مخزون تشتريه، ولا مستودع تستأجره، ولا فريق توظفه. أنت تختار المنتج وتحدد السعر، ونحن ندير كل ما خلف ذلك.",
+    visionTitle: "رؤيتنا",
+    visionBody:
+      "أن نكون العمود التشغيلي للتجارة الإلكترونية في الخليج — الطبقة التي تعمل عليها آلاف المتاجر بهدوء، من أول طلب وحتى التوسع على مستوى المنطقة.",
+    valuesTitle: "ما نؤمن به",
+    values: [
+      {
+        title: "كل شيء داخليًا",
+        body: "التوريد والتخزين والشحن والدعم يديرها فريق واحد تحت سقف واحد. بلا وسطاء، وبلا تبادل للاتهامات عند حدوث أي خلل.",
+      },
+      {
+        title: "الشفافية أولًا",
+        body: "حالة الطلب مباشرة، وتتبّع حقيقي، وأرباح واضحة في لوحة التحكم. تعرف دائمًا أين تقف طلباتك وأموالك.",
+      },
+      {
+        title: "تغطية إقليمية",
+        body: "13 مستودعًا وتغطية للدفع عند الاستلام في السعودية والإمارات والكويت وقطر والبحرين وعُمان.",
+      },
+      {
+        title: "شراكة لا علاقة مورّد",
+        body: "لا ننمو إلا بنموّك. فريقنا يتعامل مع عملائك كعملائه، لأن نسبة توصيلك هي مقياس نجاحنا أيضًا.",
+      },
+    ],
+  },
+  contactPage: {
+    kicker: "تواصل معنا",
+    title: "تحدث إلى شخص حقيقي.",
+    intro:
+      "لديك سؤال عن خدمة أو عرض سعر أو كيفية البدء؟ تواصل معنا عبر القناة التي تناسبك — فريقنا يجيب بالعربية والإنجليزية.",
+    emailLabel: "راسلنا بالبريد",
+    phoneLabel: "اتصل بنا",
+    whatsappLabel: "واتساب",
+    addressLabel: "المقر الرئيسي",
+    hoursLabel: "ساعات الدعم",
+    hoursValue: "الدعم الفني على مدار الساعة · فريق المبيعات من الأحد إلى الخميس، 9:00–18:00 (بتوقيت السعودية)",
+    responseNote:
+      "واتساب هو الأسرع — معظم الرسائل تصلها ردود خلال ساعة في أيام العمل.",
+  },
+  faqPage: {
+    kicker: "مركز المساعدة",
+    intro:
+      "أكثر الأسئلة التي يطرحها التجار، مع إجاباتها. وإن لم تجد سؤالك هنا، فريقنا على بعد رسالة واحدة.",
+    stillStuck: "ما زال لديك سؤال؟",
+    contactUs: "تواصل مع فريقنا",
+  },
+  legal: {
+    draftNotice:
+      "يجري إعداد هذا القسم بالتنسيق مع مستشارنا القانوني ولم يدخل حيز التنفيذ بعد. لأي استفسار عن كيفية تعامل كليك شير مع بياناتك أو عن اتفاقيتك معنا، يُرجى التواصل معنا مباشرة وسنجيبك كتابيًا.",
+    privacyTitle: "سياسة الخصوصية",
+    privacyIntro:
+      "كيف تجمع كليك شير البيانات الشخصية للتجار وعملائهم في الخليج وتستخدمها وتخزنها وتحميها.",
+    privacySections: [
+      "المعلومات التي نجمعها",
+      "كيف نستخدم معلوماتك",
+      "بيانات الدفع عند الاستلام",
+      "المشاركة مع شركات الشحن والتوصيل",
+      "ملفات الارتباط والتحليلات",
+      "مدة الاحتفاظ بالبيانات ومكان تخزينها",
+      "حقوقك بموجب نظام حماية البيانات الشخصية السعودي",
+      "إجراءات الأمان",
+      "التعديلات على هذه السياسة",
+      "كيفية التواصل معنا",
+    ],
+    termsTitle: "شروط الخدمة",
+    termsIntro:
+      "الاتفاقية التي تحكم استخدامك لمنصة كليك شير وخدمات التخزين والشحن وصرف الأرباح.",
+    termsSections: [
+      "قبول هذه الشروط",
+      "الأهلية وتسجيل الحساب",
+      "التزامات التاجر والمنتجات المحظورة",
+      "الطلبات والأسعار والدفع عند الاستلام",
+      "الشحن والتوصيل والمرتجعات",
+      "الرسوم والمحفظة وشروط صرف الأرباح",
+      "توفر الخدمة والدعم",
+      "حدود المسؤولية",
+      "الإيقاف وإنهاء الخدمة",
+      "القانون الحاكم وتسوية النزاعات",
+    ],
   },
   servicePage: {
     kicker: "خدماتنا",
