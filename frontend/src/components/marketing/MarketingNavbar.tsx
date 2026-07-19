@@ -1,0 +1,252 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useI18n } from "@/lib/i18n";
+import { MARKETING, SITE } from "@/lib/marketing/content";
+import { Logo } from "@/components/ui/Logo";
+import { Button } from "@/components/ui/Button";
+import { GlassDropdown, DropdownItem } from "@/components/shell/GlassDropdown";
+import {
+  SERVICE_ICONS,
+  ChevronDownIcon,
+  TelegramIcon,
+  MenuIcon,
+  CloseIcon,
+  StoreIcon,
+  AffiliateIcon,
+  AcademyIcon,
+} from "@/components/marketing/icons";
+import { cn } from "@/lib/cn";
+
+/**
+ * Main marketing navbar — sticky. Transparent while the page is at the top
+ * (the utility TopBar is still visible), turns into a glass bar once scrolled.
+ */
+export function MarketingNavbar() {
+  const { locale } = useI18n();
+  const c = MARKETING[locale];
+  const [scrolled, setScrolled] = React.useState(false);
+  const [servicesOpen, setServicesOpen] = React.useState(false);
+  const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [mobileServicesOpen, setMobileServicesOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  // Close the mobile drawer on navigation (any link click inside it).
+  const closeMobile = React.useCallback(() => {
+    setMobileOpen(false);
+    setMobileServicesOpen(false);
+  }, []);
+
+  const centerLinkCls =
+    "rounded-full px-3.5 py-2 text-sm font-semibold text-[var(--text-body)] transition-colors " +
+    "hover:bg-[var(--brand-soft)] hover:text-[var(--brand)] focus-visible:outline-none " +
+    "focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+
+  return (
+    <header
+      className={cn(
+        "sticky top-0 z-[60] transition-shadow duration-300",
+        scrolled ? "cs-glass shadow-md" : "bg-[var(--surface-page)]",
+      )}
+    >
+      <nav aria-label="Main" className="mk-container flex h-[68px] items-center justify-between gap-4">
+        <Link
+          href="/"
+          className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          aria-label={`${SITE.name} — home`}
+        >
+          <Logo />
+        </Link>
+
+        {/* Center links (desktop) */}
+        <div className="hidden items-center gap-1 lg:flex">
+          <GlassDropdown
+            open={servicesOpen}
+            onOpenChange={setServicesOpen}
+            align="start"
+            openOnHover
+            panelClassName="min-w-72 p-2"
+            trigger={({ toggle }) => (
+              <button
+                type="button"
+                onClick={toggle}
+                aria-haspopup="menu"
+                aria-expanded={servicesOpen}
+                className={cn(centerLinkCls, "inline-flex items-center gap-1")}
+              >
+                {c.nav.services}
+                <ChevronDownIcon
+                  className={cn("h-3.5 w-3.5 transition-transform", servicesOpen && "rotate-180")}
+                />
+              </button>
+            )}
+          >
+            {c.services.cards.map((s) => {
+              const Icon = SERVICE_ICONS[s.slug];
+              return (
+                <Link key={s.slug} href={`/services/${s.slug}`} onClick={() => setServicesOpen(false)}>
+                  <DropdownItem icon={<Icon className="h-4 w-4" />}>{s.name}</DropdownItem>
+                </Link>
+              );
+            })}
+          </GlassDropdown>
+
+          <Link href="/products" className={cn(centerLinkCls, "inline-flex items-center gap-1.5")}>
+            <StoreIcon className="h-4 w-4" />
+            {c.nav.products}
+          </Link>
+
+          {/*
+            Affiliate gets a quiet spotlight — an amber underline that sweeps
+            in on hover plus a soft tint. Deliberately not a filled button, so
+            it reads as "notable" without competing with the Start now CTA.
+          */}
+          <Link
+            href="/affiliate"
+            className={cn(centerLinkCls, "mk-nav-featured inline-flex items-center gap-1.5")}
+          >
+            <AffiliateIcon className="h-4 w-4" />
+            {c.nav.affiliate}
+          </Link>
+
+          <Link href="/academy" className={cn(centerLinkCls, "inline-flex items-center gap-1.5")}>
+            <AcademyIcon className="h-4 w-4" />
+            {c.nav.academy}
+          </Link>
+          <a
+            href={SITE.telegram}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(centerLinkCls, "inline-flex items-center gap-1.5")}
+          >
+            <TelegramIcon className="h-4 w-4 text-[#2aabee]" />
+            {c.nav.community}
+          </a>
+        </div>
+
+        {/* Auth pair — fused into one pill; "Start now" is the active half. */}
+        <div className="mk-auth-pill hidden lg:inline-flex">
+          <Link href="/login" className="mk-auth-btn mk-auth-btn-quiet">
+            {c.nav.signIn}
+          </Link>
+          <Link href="/register" className="mk-auth-btn mk-auth-btn-active">
+            {c.nav.startNow}
+          </Link>
+        </div>
+
+        {/* Mobile burger */}
+        <button
+          type="button"
+          onClick={() => setMobileOpen((v) => !v)}
+          aria-expanded={mobileOpen}
+          aria-controls="mk-mobile-menu"
+          aria-label={mobileOpen ? c.nav.closeMenu : c.nav.openMenu}
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-[var(--radius-md)] text-[var(--text-heading)] transition-colors hover:bg-[var(--surface-sunken)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] lg:hidden"
+        >
+          {mobileOpen ? <CloseIcon className="h-5 w-5" /> : <MenuIcon className="h-5 w-5" />}
+        </button>
+      </nav>
+
+      {/*
+        Mobile menu. Always mounted inside a grid-rows 0fr→1fr collapse (the
+        `.mk-acc-panel` pattern) rather than conditionally rendered — a
+        conditional mount pops open with no transition.
+      */}
+      <div
+        id="mk-mobile-menu"
+        className={cn(
+          "mk-acc-panel lg:hidden",
+          mobileOpen && "cs-glass border-t border-[var(--border-subtle)]",
+        )}
+        data-open={mobileOpen}
+        // Always in the DOM now, so the collapsed menu must be removed from
+        // the tab order and hit-testing — otherwise its links stay focusable
+        // behind a zero-height panel.
+        inert={!mobileOpen}
+      >
+        <div>
+          <div className="mk-container flex flex-col gap-1 py-4">
+            <button
+              type="button"
+              onClick={() => setMobileServicesOpen((v) => !v)}
+              aria-expanded={mobileServicesOpen}
+              className="flex items-center justify-between rounded-xl px-3 py-2.5 text-start text-sm font-semibold text-[var(--text-heading)] hover:bg-[var(--surface-sunken)]"
+            >
+              {c.nav.services}
+              <ChevronDownIcon
+                className={cn("h-4 w-4 transition-transform", mobileServicesOpen && "rotate-180")}
+              />
+            </button>
+            <div className="cs-subpages" data-open={mobileServicesOpen}>
+              <div>
+                <ul className="ms-3 flex flex-col gap-0.5 border-s border-[var(--border-subtle)] ps-3">
+                  {c.services.cards.map((s) => (
+                    <li key={s.slug}>
+                      <Link
+                        href={`/services/${s.slug}`}
+                        onClick={closeMobile}
+                        className="block rounded-lg px-3 py-2 text-sm font-medium text-[var(--text-body)] hover:bg-[var(--brand-soft)] hover:text-[var(--brand)]"
+                      >
+                        {s.name}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {(
+              [
+                { href: "/products", label: c.nav.products, Icon: StoreIcon, featured: false },
+                { href: "/affiliate", label: c.nav.affiliate, Icon: AffiliateIcon, featured: true },
+                { href: "/academy", label: c.nav.academy, Icon: AcademyIcon, featured: false },
+              ] as const
+            ).map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={closeMobile}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--text-heading)] hover:bg-[var(--surface-sunken)]",
+                  item.featured && "mk-nav-featured",
+                )}
+              >
+                <item.Icon className="h-4 w-4" />
+                {item.label}
+              </Link>
+            ))}
+            <a
+              href={SITE.telegram}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--text-heading)] hover:bg-[var(--surface-sunken)]"
+            >
+              <TelegramIcon className="h-4 w-4 shrink-0 text-[#2aabee]" />
+              {c.nav.community}
+            </a>
+
+            <div className="mt-3 flex gap-2 border-t border-[var(--border-subtle)] pt-4">
+              <Link href="/login" onClick={closeMobile} className="flex-1">
+                <Button variant="outline" size="md" fullWidth>
+                  {c.nav.signIn}
+                </Button>
+              </Link>
+              <Link href="/register" onClick={closeMobile} className="flex-1">
+                <Button variant="accent" size="md" fullWidth className="font-bold">
+                  {c.nav.startNow}
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+  );
+}

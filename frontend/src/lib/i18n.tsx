@@ -142,6 +142,18 @@ const I18nContext = React.createContext<I18nContextValue | null>(null);
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = React.useState<Locale>(readStoredLocale);
 
+  /*
+    Re-assert lang/dir after hydration. The pre-paint script in the root layout
+    sets them before first paint, but React reconciles <html lang="en"> during
+    hydration and clobbers both — leaving Arabic text laid out LTR on every
+    refresh. This syncs the DOM to the provider's locale, which is the only
+    place that knows the truth.
+  */
+  React.useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = isRtl(locale) ? "rtl" : "ltr";
+  }, [locale]);
+
   const setLocale = React.useCallback((next: Locale) => {
     setLocaleState(next);
     const dir = isRtl(next) ? "rtl" : "ltr";

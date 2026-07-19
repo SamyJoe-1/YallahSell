@@ -9,6 +9,10 @@ import { cn } from "@/lib/cn";
  * end edge so it mirrors automatically in RTL. Closes on outside click and
  * Escape.
  */
+/** Grace period before a hover-opened panel closes, so the cursor can travel
+ *  from the trigger to the panel across the gap without it vanishing. */
+const HOVER_CLOSE_MS = 160;
+
 export function GlassDropdown({
   trigger,
   children,
@@ -16,6 +20,7 @@ export function GlassDropdown({
   onOpenChange,
   panelClassName,
   align = "end",
+  openOnHover = false,
 }: {
   trigger: (props: { open: boolean; toggle: () => void }) => React.ReactNode;
   children: React.ReactNode;
@@ -23,8 +28,41 @@ export function GlassDropdown({
   onOpenChange: (open: boolean) => void;
   panelClassName?: string;
   align?: "start" | "end";
+  /**
+   * Open on pointer hover as well as click. Only honoured for devices that
+   * actually hover — on touch, `pointerenter` fires on tap and would make the
+   * panel open and immediately re-close against the click handler.
+   */
+  openOnHover?: boolean;
 }) {
   const rootRef = React.useRef<HTMLDivElement>(null);
+  const closeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  const canHover = () =>
+    typeof window !== "undefined" &&
+    window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+  const hoverProps = openOnHover
+    ? {
+        onPointerEnter: () => {
+          if (!canHover()) return;
+          if (closeTimer.current) clearTimeout(closeTimer.current);
+          onOpenChange(true);
+        },
+        onPointerLeave: () => {
+          if (!canHover()) return;
+          if (closeTimer.current) clearTimeout(closeTimer.current);
+          closeTimer.current = setTimeout(() => onOpenChange(false), HOVER_CLOSE_MS);
+        },
+      }
+    : {};
 
   React.useEffect(() => {
     if (!open) return;
@@ -43,13 +81,16 @@ export function GlassDropdown({
   }, [open, onOpenChange]);
 
   return (
-    <div ref={rootRef} className="relative inline-flex">
+    <div ref={rootRef} className="relative inline-flex" {...hoverProps}>
       {trigger({ open, toggle: () => onOpenChange(!open) })}
       {open && (
         <div
           role="menu"
           className={cn(
-            "cs-glass cs-pop absolute top-[calc(100%+8px)] z-[70] min-w-44 rounded-2xl p-1.5",
+            "cs-glass cs-pop absolute top-full z-[70] min-w-44 rounded-2xl p-1.5",
+            // Transparent bridge across the trigger→panel gap so hovering
+            // through it never drops the panel.
+            "mt-2 before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']",
             align === "end" ? "end-0" : "start-0",
             panelClassName,
           )}

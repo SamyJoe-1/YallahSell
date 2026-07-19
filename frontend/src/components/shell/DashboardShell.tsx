@@ -9,7 +9,6 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { Sidebar } from "./Sidebar";
 import { Navbar } from "./Navbar";
 import { NotificationsPanel, useNotifications } from "./NotificationsPanel";
-import { FloatingBackground } from "./FloatingBackground";
 import { Icon } from "./icons";
 
 /* ── Session context: one me() call for the whole dashboard ─────────── */
@@ -84,8 +83,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   return (
     <DashboardUserContext.Provider value={user}>
       <div className="flex h-dvh overflow-hidden bg-[var(--surface-page)]">
-        <FloatingBackground />
-
         {/* Desktop sidebar — above the navbar (z-60) so the edge-floating
             collapse toggler overhang is never clipped. */}
         <div className="relative z-[61] hidden lg:block">

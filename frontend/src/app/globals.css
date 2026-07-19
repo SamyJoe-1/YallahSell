@@ -310,46 +310,6 @@ html[lang="ar"] h4 {
   animation: cs-pop-in var(--duration-base) var(--ease-out) both;
 }
 
-/* Floating ambient icons (dashboard body background) */
-.cs-float-layer {
-  position: fixed;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  z-index: 0;
-}
-.cs-float-icon {
-  position: absolute;
-  color: var(--brand);
-  opacity: 0.05;
-  animation: cs-drift var(--dur, 60s) var(--delay, 0s) infinite alternate ease-in-out;
-}
-.dark .cs-float-icon {
-  opacity: 0.06;
-}
-@keyframes cs-drift {
-  0% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-  25% {
-    transform: translate(var(--dx1, 40px), var(--dy1, -60px)) rotate(8deg);
-  }
-  50% {
-    transform: translate(var(--dx2, -30px), var(--dy2, 50px)) rotate(-6deg);
-  }
-  75% {
-    transform: translate(var(--dx3, 60px), var(--dy3, 30px)) rotate(4deg);
-  }
-  100% {
-    transform: translate(var(--dx4, -50px), var(--dy4, -40px)) rotate(-8deg);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cs-float-icon {
-    animation: none;
-  }
-}
-
 /* Thin, theme-aware scrollbar for the sidebar nav */
 .cs-scroll-thin {
   scrollbar-width: thin;
@@ -457,6 +417,1216 @@ html.cs-booted #cs-boot {
 @media (prefers-reduced-motion: reduce) {
   .cs-nav-overlay {
     animation-duration: 1ms;
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   THEME SWITCHER WIDGET
+   (copied 1:1 from the owner's portfolio project per explicit request)
+   ═══════════════════════════════════════════════ */
+
+.theme-switcher-dock {
+  position: fixed;
+  /* Flush to the frame edge (portfolio original). Separation from the social
+     widget, which shares this corner, is handled by z-index on desktop and
+     by re-centring the capsule on mobile — see .mk-socials-dock and the
+     max-width:768px override below. */
+  left: 0;
+  bottom: 30%;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+}
+
+.theme-switcher-glow {
+  position: absolute;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  filter: blur(18px);
+  opacity: 0.45;
+  pointer-events: none;
+  transition: all 0.6s ease;
+}
+.theme-glow-dark {
+  background: radial-gradient(circle, #7c3aed 0%, #4338ca 60%, transparent 100%);
+}
+.theme-glow-light {
+  background: radial-gradient(circle, #fbbf24 0%, #f97316 60%, transparent 100%);
+}
+
+.theme-switcher-capsule {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 0 24px 24px 0;
+  overflow: hidden;
+  cursor: pointer;
+  transition: all 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 4px 4px 24px rgba(0, 0, 0, 0.25);
+  transform: translateX(0);
+}
+.theme-capsule-expanded {
+  width: 116px;
+  height: 50px;
+  border-radius: 0 25px 25px 0;
+  transform: translateX(0);
+}
+
+.theme-capsule-dark {
+  background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #312e81 100%);
+  border: 1px solid rgba(139, 92, 246, 0.3);
+  border-left: none;
+}
+.theme-capsule-light {
+  background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 50%, #93c5fd 100%);
+  border: 1px solid rgba(59, 130, 246, 0.25);
+  border-left: none;
+}
+
+/* ── Scene (stars / clouds) ─────────── */
+
+.theme-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.theme-night-scene {
+  position: absolute;
+  inset: 0;
+}
+
+.theme-star {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  background: #fde68a;
+  border-radius: 50%;
+  animation: twinkle 2s ease-in-out infinite alternate;
+}
+.theme-star-1 { left: 15%; top: 20%; animation-delay: 0s; }
+.theme-star-2 { left: 55%; top: 15%; animation-delay: 0.4s; }
+.theme-star-3 { left: 80%; top: 35%; animation-delay: 0.8s; }
+.theme-star-4 { left: 30%; top: 60%; animation-delay: 0.2s; }
+.theme-star-5 { left: 70%; top: 65%; animation-delay: 0.6s; }
+.theme-star-6 { left: 45%; top: 45%; animation-delay: 1.0s; width: 3px; height: 3px; }
+.theme-star-7 { left: 10%; top: 75%; animation-delay: 1.2s; }
+.theme-star-8 { left: 88%; top: 18%; animation-delay: 0.3s; width: 1.5px; height: 1.5px; }
+
+@keyframes twinkle {
+  0% { opacity: 0.3; transform: scale(0.8); }
+  100% { opacity: 1; transform: scale(1.3); }
+}
+
+.theme-shooting-star {
+  position: absolute;
+  top: 12%;
+  left: 60%;
+  width: 18px;
+  height: 1.5px;
+  background: linear-gradient(90deg, #fde68a, transparent);
+  border-radius: 2px;
+  animation: shoot 4s ease-in-out infinite;
+  opacity: 0;
+}
+
+@keyframes shoot {
+  0%, 85%, 100% { opacity: 0; transform: translate(0, 0) rotate(-35deg); }
+  88% { opacity: 1; }
+  92% { opacity: 1; transform: translate(-30px, 14px) rotate(-35deg); }
+  95% { opacity: 0; transform: translate(-45px, 22px) rotate(-35deg); }
+}
+
+.theme-scene-moon {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 18px;
+  height: 18px;
+  animation: moon-bob 3s ease-in-out infinite alternate;
+}
+
+@keyframes moon-bob {
+  0% { transform: translateY(0) rotate(0deg); }
+  100% { transform: translateY(-2px) rotate(8deg); }
+}
+
+/* ── Day scene ──────────────────────── */
+
+.theme-day-scene {
+  position: absolute;
+  inset: 0;
+}
+
+.theme-scene-sun {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 22px;
+  height: 22px;
+  animation: sun-pulse 3s ease-in-out infinite alternate;
+}
+
+@keyframes sun-pulse {
+  0% { transform: scale(1) rotate(0deg); }
+  100% { transform: scale(1.1) rotate(20deg); }
+}
+
+.scene-sun-ray {
+  animation: ray-pulse 2s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+@keyframes ray-pulse {
+  0% { opacity: 0.5; }
+  100% { opacity: 1; }
+}
+
+.theme-cloud {
+  position: absolute;
+  pointer-events: none;
+}
+.theme-cloud-1 {
+  left: 2px;
+  bottom: 4px;
+  width: 30px;
+  animation: cloud-drift-1 5s ease-in-out infinite alternate;
+}
+.theme-cloud-2 {
+  left: 16px;
+  top: 8px;
+  width: 22px;
+  opacity: 0.6;
+  animation: cloud-drift-2 7s ease-in-out infinite alternate;
+}
+
+@keyframes cloud-drift-1 {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(4px); }
+}
+@keyframes cloud-drift-2 {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-3px); }
+}
+
+/* ── Toggle button ──────────────────── */
+
+.theme-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease 0.1s;
+  z-index: 5;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+.theme-toggle-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.theme-toggle-track {
+  width: 42px;
+  height: 22px;
+  border-radius: 11px;
+  position: relative;
+  transition: background 0.4s ease;
+}
+.theme-track-dark {
+  background: rgba(139, 92, 246, 0.35);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+.theme-track-light {
+  background: rgba(251, 191, 36, 0.35);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.theme-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.theme-thumb-dark {
+  left: 2px;
+  background: linear-gradient(135deg, #7c3aed, #4338ca);
+  box-shadow: 0 0 8px rgba(139, 92, 246, 0.5);
+}
+.theme-thumb-light {
+  left: 22px;
+  background: linear-gradient(135deg, #fbbf24, #f97316);
+  box-shadow: 0 0 8px rgba(251, 191, 36, 0.5);
+}
+
+.theme-thumb-icon {
+  width: 11px;
+  height: 11px;
+}
+
+/* ── Indicator icon (collapsed) ─────── */
+
+.theme-indicator {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 22px;
+  height: 22px;
+  transition: opacity 0.2s ease;
+  z-index: 4;
+  pointer-events: none;
+}
+.theme-indicator-hidden {
+  opacity: 0;
+}
+
+.theme-indicator-icon {
+  width: 100%;
+  height: 100%;
+}
+
+.theme-indicator-moon {
+  filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.5));
+  animation: moon-bob 3s ease-in-out infinite alternate;
+}
+
+.theme-indicator-sun {
+  filter: drop-shadow(0 0 4px rgba(249, 115, 22, 0.5));
+  animation: sun-pulse 3s ease-in-out infinite alternate;
+}
+
+.sun-ray {
+  animation: ray-pulse 2s ease-in-out infinite alternate;
+  transform-origin: center;
+}
+
+/*
+  ── Mobile placement ─────────────────
+  On phones the social widget's arcs can reach the same bottom-left patch the
+  capsule occupies (both are corner-anchored, and there's far less width to
+  offset by). Rather than fight that with z-index alone at small sizes, the
+  capsule moves to bottom-CENTER on mobile — physically clear of the corner,
+  still one thumb-reach away. `left:50%; translateX(-50%)` centers regardless
+  of text direction, consistent with using literal `left` everywhere else
+  here (this widget deliberately doesn't mirror in RTL).
+*/
+@media (max-width: 768px) {
+  .theme-switcher-dock {
+    /* Stays on the left edge; moves to the VERTICAL middle of the screen so
+       it clears the social widget's bottom-left corner. (The portfolio
+       original dropped to bottom:20px, which lands right on top of it.) */
+    bottom: 50%;
+    left: 0;
+    transform: translateY(50%);
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   FLOATING SOCIAL DECK
+   (ported from the e-global project, widened to nine channels)
+   ═══════════════════════════════════════════════ */
+
+/*
+  Corner + layout, per the owner's spec: flush bottom-LEFT corner (same edge
+  as the theme capsule — separated only by z-index, not by offset), and
+  channels arranged as two concentric arcs sweeping out of the trigger
+  (3 close in, 6 further out) rather than a grid — a "ripple" reading, plus a
+  vortex-style open/close: icons spin+shrink into the trigger when closed and
+  spiral out to their ring position when opened.
+
+  Mechanic: every icon is centred exactly on the trigger (position:absolute;
+  top/left:50%) inside a `position:relative` box the trigger also lives in.
+  `--angle`/`--radius` (inline per-icon custom properties, see
+  FloatingSocials.tsx) place its OPEN position via CSS trig — 0deg = due
+  east, 90deg = due north, so the whole sweep points up-and-right into the
+  page instead of off-screen past the corner. Closed state collapses every
+  icon back to translate(0,0) with a multi-turn rotation, which is the spin.
+*/
+.mk-socials-dock {
+  position: fixed;
+  /* Inset 2.5rem rather than hugging the very corner: the arcs sweep past
+     0° and 90° at both ends (see FloatingSocials.tsx — that wide sweep is
+     what keeps the rings tight together), and the extreme icons need this
+     margin to stay on-screen. */
+  bottom: 2.5rem;
+  left: 2.5rem;
+  /* Above the theme capsule (z-index 70): when the arcs sweep near it, the
+     icons must render on top rather than get clipped underneath. */
+  z-index: 90;
+  user-select: none;
+}
+
+.mk-socials-stage {
+  position: relative;
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.mk-social-orbit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  /* Baseline stacking: orbits sit below the trigger (z-index 1). */
+  z-index: 0;
+  transform: translate(-50%, -50%) translate(0, 0) rotate(-760deg) scale(0);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.68s var(--ease-spring) var(--social-delay, 0ms),
+    opacity 0.32s var(--ease-out) var(--social-delay, 0ms);
+}
+[data-open="true"] .mk-social-orbit {
+  transform:
+    translate(-50%, -50%)
+    translate(calc(cos(var(--angle)) * var(--radius)), calc(sin(var(--angle)) * var(--radius) * -1))
+    rotate(0deg)
+    scale(1);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mk-social-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Fixed at every breakpoint: the ring radii in FloatingSocials.tsx are
+     computed against this diameter, so a responsive size would change every
+     gap in the cluster. */
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  color: var(--text-heading);
+  box-shadow: var(--shadow-md);
+  transition:
+    transform var(--duration-base) var(--ease-spring),
+    background var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+/* Lift the hovered orbit above its siblings — otherwise its tooltip renders
+   underneath the neighbouring circles, which overlap it in the arc. */
+.mk-social-orbit:hover,
+.mk-social-orbit:focus-within {
+  z-index: 3;
+}
+[data-open="true"] .mk-social-btn:hover,
+[data-open="true"] .mk-social-btn:focus-visible {
+  background: var(--social-color);
+  border-color: var(--social-color);
+  color: #fff;
+  transform: translateY(-2px) scale(1.12);
+  box-shadow: 0 12px 24px -6px color-mix(in srgb, var(--social-color) 45%, transparent);
+  outline: none;
+}
+
+/* Tooltip — opens toward the screen interior. */
+.mk-social-tip {
+  position: absolute;
+  left: calc(100% + 0.65rem);
+  top: 50%;
+  transform: translateY(-50%) translateX(-0.5rem);
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.65rem;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity var(--duration-slow) var(--ease-out),
+    transform var(--duration-slow) var(--ease-out);
+}
+.mk-social-btn:hover .mk-social-tip,
+.mk-social-btn:focus-visible .mk-social-tip {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+@media (max-width: 480px) {
+  .mk-social-tip {
+    display: none;
+  }
+}
+
+.mk-socials-trigger {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  color: var(--text-on-brand);
+  background: var(--brand-grad);
+  box-shadow: var(--shadow-brand);
+  transition:
+    transform var(--duration-slow) var(--ease-spring),
+    box-shadow var(--duration-base) var(--ease-out),
+    background var(--duration-base) var(--ease-out);
+}
+.mk-socials-trigger:hover {
+  transform: scale(1.08);
+}
+.mk-socials-trigger-open {
+  background: var(--accent-grad);
+  color: var(--color-primary-950);
+  transform: rotate(90deg);
+}
+.mk-socials-trigger-open:hover {
+  transform: rotate(90deg) scale(1.08);
+}
+
+/* Breathing ring that draws the eye while collapsed. */
+.mk-socials-ping {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--brand);
+  opacity: 0.3;
+  transform: scale(1.1);
+  pointer-events: none;
+  animation: mk-socials-ping 2.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes mk-socials-ping {
+  0% { transform: scale(1); opacity: 0.35; }
+  75%, 100% { transform: scale(1.7); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-socials-ping {
+    animation: none;
+  }
+  .mk-social-orbit,
+  .mk-social-btn,
+  .mk-socials-trigger {
+    transition-duration: 1ms;
+  }
+}
+/*
+  Trig-function fallback (pre-2023 engines, all evergreen browsers support
+  this today but this keeps a hard failure from ever making the channels
+  unreachable): if calc(cos()/sin()) fails to parse, the whole `transform`
+  declaration in the open rule is dropped, so icons would sit invisibly
+  stacked on the trigger. Detected via feature query — fall back to a plain
+  stack growing upward from the trigger instead.
+*/
+@supports not (width: calc(sin(1deg) * 1px)) {
+  .mk-socials-stage {
+    position: static;
+    width: auto;
+    height: auto;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .mk-socials-trigger {
+    width: 3rem;
+    height: 3rem;
+  }
+  .mk-social-orbit {
+    position: static;
+    opacity: 1;
+    transform: none;
+    display: none;
+  }
+  [data-open="true"] .mk-social-orbit {
+    display: block;
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   MARKETING SITE RECIPES
+   ═══════════════════════════════════════════════ */
+
+/* Smooth theme flips on the public pages. */
+body {
+  transition: background-color 0.4s ease, color 0.4s ease;
+}
+
+/* Interactive affordance: native <button> defaults to `cursor: default`. */
+button:not(:disabled),
+summary,
+[role="button"]:not([aria-disabled="true"]),
+label[for] {
+  cursor: pointer;
+}
+
+/* In-page anchor jumps glide instead of teleporting, and stop clear of the
+   sticky navbar instead of underneath it. */
+html {
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+[id] {
+  scroll-margin-top: calc(var(--navbar-h) + 1.5rem);
+}
+
+/* Shared section rhythm + typography — one place, many sections. */
+.mk-container {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 76rem;
+  padding-inline: 1.25rem;
+}
+@media (min-width: 640px) {
+  .mk-container {
+    padding-inline: 2rem;
+  }
+}
+
+.mk-section {
+  padding-block: 2.75rem;
+}
+@media (min-width: 1024px) {
+  .mk-section {
+    padding-block: 3.75rem;
+  }
+}
+
+.mk-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--brand) 25%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.35rem 0.9rem;
+}
+html[lang="ar"] .mk-kicker {
+  letter-spacing: 0;
+}
+
+.mk-title {
+  font-family: var(--font-display);
+  color: var(--text-heading);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-size: clamp(1.65rem, 1.2rem + 2.2vw, 2.6rem);
+  line-height: 1.15;
+  text-wrap: balance;
+}
+html[lang="ar"] .mk-title {
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+.mk-sub {
+  color: var(--text-body);
+  font-size: clamp(1rem, 0.95rem + 0.3vw, 1.125rem);
+  line-height: 1.7;
+  max-width: 46rem;
+  text-wrap: pretty;
+}
+
+/* Service / feature card — glass surface with brand hover lift. */
+.mk-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--glass-border);
+  background: color-mix(in srgb, var(--surface-card) 62%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  padding: 1.15rem 1.25rem;
+  box-shadow: var(--shadow-glass);
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    box-shadow var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out);
+}
+.mk-card:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--brand) 35%, transparent);
+  box-shadow: var(--shadow-lg);
+}
+/* The whole card is clickable through the stretched title link. */
+.mk-card:has(.mk-stretch),
+.mk-card:has(.mk-stretch) .mk-card-cta {
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-card:hover {
+    transform: none;
+  }
+}
+
+.mk-card-icon {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  flex-shrink: 0;
+  border-radius: var(--radius-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+/*
+  WhatsApp green, retuned. The stock #25d366 screams against the blue/amber
+  palette and fails contrast with white text; these are deeper emeralds that
+  sit in the same value range as the brand and pass AA per theme.
+*/
+:root {
+  --wa-green: #0b7a4b;
+  --wa-green-hover: #096b41;
+}
+.dark {
+  --wa-green: #0f9d63;
+  --wa-green-hover: #12b070;
+}
+.mk-wa-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  background: var(--wa-green);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.4rem 0.85rem;
+  box-shadow: var(--shadow-xs);
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    transform var(--duration-base) var(--ease-spring);
+}
+.mk-wa-btn:hover {
+  background: var(--wa-green-hover);
+  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-wa-btn:hover {
+    transform: none;
+  }
+}
+
+/*
+  Featured nav item (Affiliate Program). An amber underline sweeps out from
+  the centre on hover and the icon picks up the accent — enough to mark it as
+  special without becoming a second filled button beside the Start now CTA.
+*/
+.mk-nav-featured {
+  position: relative;
+  color: var(--text-heading);
+}
+.mk-nav-featured::after {
+  content: "";
+  position: absolute;
+  left: 0.85rem;
+  right: 0.85rem;
+  bottom: 0.28rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent-grad);
+  transform: scaleX(0);
+  transform-origin: center;
+  transition: transform var(--duration-base) var(--ease-out);
+}
+.mk-nav-featured:hover::after,
+.mk-nav-featured:focus-visible::after {
+  transform: scaleX(1);
+}
+.mk-nav-featured svg {
+  color: var(--color-accent-500);
+  transition: transform var(--duration-base) var(--ease-spring);
+}
+.mk-nav-featured:hover svg {
+  transform: rotate(-12deg) scale(1.12);
+}
+.mk-nav-featured:hover {
+  background: color-mix(in srgb, var(--color-accent-400) 14%, transparent);
+  color: var(--text-heading);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-nav-featured::after,
+  .mk-nav-featured svg {
+    transition: none;
+  }
+}
+
+/*
+  Navbar auth pair, fused into one pill (no extra navbar height).
+  Deliberately sets no `display`: the element composes with Tailwind's
+  `hidden lg:inline-flex`, and unlayered CSS here would out-rank those
+  utilities and force the pill visible on mobile.
+*/
+.mk-auth-pill {
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  border: 1px solid var(--glass-border);
+  background: color-mix(in srgb, var(--surface-card) 60%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  padding: 0.25rem;
+  box-shadow: var(--shadow-xs);
+}
+.mk-auth-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 2.1rem;
+  padding-inline: 0.95rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+.mk-auth-btn-quiet {
+  color: var(--text-body);
+}
+.mk-auth-btn-quiet:hover {
+  background: var(--surface-sunken);
+  color: var(--text-heading);
+}
+.mk-auth-btn-active {
+  background: var(--accent-grad);
+  color: var(--color-primary-950);
+  box-shadow: var(--shadow-xs);
+}
+.mk-auth-btn-active:hover {
+  filter: brightness(1.05);
+}
+
+/* Stretched link: the whole card is clickable, but only the title is the
+   link, so the accessible name stays short. */
+.mk-stretch::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* Card CTA rendered as a button (visual only — the card carries the link). */
+.mk-card-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  align-self: flex-start;
+  margin-top: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--brand) 30%, transparent);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  padding: 0.4rem 0.85rem;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+.mk-card:hover .mk-card-cta {
+  background: var(--brand);
+  color: var(--text-on-brand);
+  border-color: transparent;
+}
+
+/*
+  Scroll-reveal (IntersectionObserver adds .mk-in). Disabled below the tablet
+  breakpoint: on narrow screens sections fill the viewport, so the animation
+  fights the scroll instead of decorating it — and it costs battery.
+*/
+@media (min-width: 768px) {
+  .mk-reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition:
+      opacity 0.6s var(--ease-out),
+      transform 0.6s var(--ease-out);
+    transition-delay: var(--mk-delay, 0ms);
+  }
+  .mk-reveal.mk-in {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
+/* ── Glass widget: the default surface for marketing panels ───────────── */
+.mk-glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+}
+
+/* ── Accordion (FAQ) ──────────────────────────────────────────────────
+   Native <details> cannot transition its height, so the panel is a grid-rows
+   animation (the pattern already used by the dashboard sidebar). */
+.mk-acc-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--duration-slow) var(--ease-in-out);
+}
+.mk-acc-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.mk-acc-panel > div {
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-acc-panel {
+    transition: none;
+  }
+}
+
+/* ── Count-up stat tiles ──────────────────────────────────────────────── */
+.mk-stat-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: var(--radius-lg);
+  padding: 1.25rem 1rem;
+  background: color-mix(in srgb, var(--surface-card) 55%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-glass);
+  transition: transform var(--duration-base) var(--ease-out);
+}
+.mk-stat-tile:hover {
+  transform: translateY(-3px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-stat-tile:hover {
+    transform: none;
+  }
+}
+.mk-stat-value {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  font-size: clamp(1.8rem, 1.3rem + 1.6vw, 2.6rem);
+  color: var(--brand);
+  /* Reserve the widest glyph box so counting never reflows the row. */
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Bento (Why us) ───────────────────────────────────────────────────── */
+.mk-bento-tile {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--glass-border);
+  background: color-mix(in srgb, var(--surface-card) 60%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-glass);
+  padding: 1.35rem;
+  transition:
+    transform var(--duration-base) var(--ease-out),
+    border-color var(--duration-base) var(--ease-out);
+}
+/* Cursor-following brand spotlight (--mx/--my set by the component). */
+.mk-bento-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-slow) var(--ease-out);
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 50%),
+    color-mix(in srgb, var(--brand) 22%, transparent),
+    transparent 72%
+  );
+}
+.mk-bento-tile:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--brand) 40%, transparent);
+}
+.mk-bento-tile:hover::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-bento-tile:hover {
+    transform: none;
+  }
+}
+/* The lead tile: solid brand gradient, white type. */
+.mk-bento-lead {
+  background: var(--brand-grad);
+  border-color: transparent;
+  color: #fff;
+}
+.mk-bento-lead::after {
+  background: radial-gradient(
+    280px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.16),
+    transparent 70%
+  );
+}
+
+/*
+  Closing CTA. First attempt stacked a warm accent linear-gradient UNDER the
+  brand gradient (two different hues layered directly) — mixing blue and
+  orange that way produces a dull, muddy seam where they meet, and in dark
+  mode the whole panel just glowed brighter than everything around it instead
+  of sitting in the page.
+
+  Fixed properly: one clean gradient per theme (--cta-grad, defined with the
+  other semantic tokens below), no colour-on-colour stacking. Depth comes only
+  from WHITE/light radial highlights (like the hero and bento tiles already
+  use) — lightening a colour never produces a muddy hue, only mixing two
+  different hues does. Dark mode gets its own deep navy gradient rather than
+  a darkened copy of the light one, so the panel reads as "the dark end of
+  this page" instead of a bright rectangle sitting on top of it.
+*/
+:root {
+  --cta-grad: var(--brand-grad);
+}
+.dark {
+  --cta-grad: linear-gradient(165deg, #17293b 0%, #101c29 55%, #0a1219 100%);
+}
+
+.mk-cta-panel {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: clamp(2rem, 7vw, 6rem) clamp(2rem, 7vw, 6rem) 0 0;
+  background: var(--cta-grad);
+  color: #fff;
+}
+.mk-cta-panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(30rem 18rem at 12% 0%, rgba(255, 255, 255, 0.14), transparent 65%),
+    radial-gradient(26rem 16rem at 88% 4%, color-mix(in srgb, var(--color-accent-400) 20%, transparent), transparent 68%);
+}
+.dark .mk-cta-panel::after {
+  background:
+    radial-gradient(30rem 18rem at 12% 0%, rgba(66, 149, 194, 0.22), transparent 65%),
+    radial-gradient(26rem 16rem at 88% 4%, color-mix(in srgb, var(--color-accent-400) 14%, transparent), transparent 68%);
+}
+
+/* Footer — colours lifted verbatim from the live clickshare.store footer. */
+.mk-footer {
+  border-top: 4px solid var(--color-accent-400);
+  background: linear-gradient(to bottom right, #2b658a, #1a4a6b, #0d2d42);
+  color: #e6edf3;
+}
+/*
+  Dark mode: the light-mode footer is already dark, so reusing it makes the
+  page end on a flat, unchanged block. Here it drops well below the brand blue
+  into near-black navy — the footer still reads as "the dark base of the page"
+  relative to its own surroundings, and the amber rule does the separating.
+*/
+.dark .mk-footer {
+  border-top-color: var(--color-accent-500);
+  background:
+    radial-gradient(60rem 24rem at 15% 0%, rgba(66, 149, 194, 0.16), transparent 62%),
+    linear-gradient(to bottom right, #12283a 0%, #0c1b28 55%, #060e15 100%);
+  color: #d6e2ec;
+}
+.dark .mk-footer-chip {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.dark .mk-footer-chip:hover {
+  background: rgba(66, 149, 194, 0.16);
+  border-color: rgba(66, 149, 194, 0.3);
+}
+.dark .mk-footer-chip-icon {
+  background: rgba(255, 255, 255, 0.07);
+}
+.dark .mk-footer-social {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #d6e2ec;
+}
+.dark .mk-footer-baseline {
+  background: rgba(0, 0, 0, 0.35);
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+.mk-footer-heading {
+  color: var(--color-accent-400);
+  font-size: 1rem;
+  font-weight: 700;
+  margin-bottom: 0.65rem;
+}
+.mk-footer-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.35rem 0.55rem;
+  min-height: 2.5rem;
+  transition: background var(--duration-base) var(--ease-out);
+}
+.mk-footer-chip:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.mk-footer-chip-icon {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--color-accent-400);
+  flex-shrink: 0;
+}
+/* Copyright rule spans the full window, outside the container. */
+.mk-footer-baseline {
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(0, 0, 0, 0.18);
+  padding-block: 0.6rem;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: rgba(230, 237, 243, 0.72);
+}
+.mk-footer-social {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6edf3;
+  transition:
+    transform var(--duration-base) var(--ease-spring),
+    background var(--duration-base) var(--ease-out),
+    color var(--duration-base) var(--ease-out);
+}
+.mk-footer-social:hover {
+  transform: translateY(-3px) rotate(6deg);
+  background: var(--color-accent-400);
+  color: #152836;
+}
+.mk-footer-link {
+  color: rgba(230, 237, 243, 0.82);
+  transition: color var(--duration-fast) ease, padding-inline-start var(--duration-base) var(--ease-out);
+}
+.mk-footer-link:hover {
+  color: var(--color-accent-400);
+  padding-inline-start: 4px;
+}
+
+/*
+  Hero video facade. Layer order: brand gradient (always there) → the poster
+  image blended into it → a scrim for legibility. The image is a CSS
+  background, so a missing/slow file degrades to the gradient instead of a
+  broken-image box.
+*/
+.mk-hero-poster {
+  position: absolute;
+  inset: 0;
+  background-image: url("/hero_thumb.jpg");
+  background-size: cover;
+  background-position: center;
+  /*opacity: 0.6;*/
+  mix-blend-mode: luminosity;
+}
+.dark .mk-hero-poster {
+  opacity: 0.46;
+}
+.mk-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(13, 45, 66, 0.15) 0%,
+    rgba(13, 45, 66, 0.55) 100%
+  );
+}
+
+/* GCC coverage chips — one unbroken line.
+   Below `sm` there's no label, just the flag, so the pill/glass chrome is
+   dropped entirely — a rounded pill around a single square flag reads as a
+   circle stamped on a square. Only from `sm` up (label visible) does this
+   become an actual pill-shaped chip. */
+.mk-flag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-body);
+}
+@media (min-width: 640px) {
+  .mk-flag-chip {
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: color-mix(in srgb, var(--surface-card) 65%, transparent);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow: var(--shadow-xs);
+    padding: 0.25rem 0.6rem 0.25rem 0.35rem;
+  }
+  [dir="rtl"] .mk-flag-chip {
+    padding: 0.25rem 0.35rem 0.25rem 0.6rem;
+  }
+}
+
+/* Video facade — poster + play button until clicked (perf: no iframe cost). */
+.mk-play-pulse {
+  animation: mk-play-pulse 2.2s ease-in-out infinite;
+}
+@keyframes mk-play-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent-400) 55%, transparent); }
+  50% { box-shadow: 0 0 0 16px transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-play-pulse {
+    animation: none;
   }
 }
 
