@@ -1,4 +1,4 @@
-import { authStore } from "./auth-store";
+import { authStore, type Tokens } from "./auth-store";
 import { diagGqlTiming } from "./diag";
 import { getPerfHeaders } from "./perf";
 import { getRuntimeConfig } from "./runtime-config";
@@ -123,25 +123,57 @@ const REFRESH_MUTATION = `
     refreshToken(input: $input) { accessToken refreshToken accessExpiresIn refreshExpiresAt }
   }`;
 
-async function tryRefresh(): Promise<boolean> {
+/**
+ * In-flight refresh, shared by every caller (single-flight).
+ *
+ * Refresh tokens ROTATE: the API revokes the old session and issues a new one.
+ * So two concurrent refreshes with the same token are not idempotent — the
+ * first wins, the second presents an already-revoked token and gets
+ * SESSION_INVALID. The dashboard fires several authed queries in parallel, so
+ * every time the 15m access token lapsed mid-flight, the losers of that race
+ * wiped the session and bounced the user to /login with a perfectly valid
+ * 30-day refresh token still on the server. That was the "I have to log in
+ * again every day" symptom — not an expiry at all, a race.
+ *
+ * Deduping here means one rotation per lapse, no matter how many requests
+ * discover the expiry at the same moment. (Same single-flight reasoning as
+ * CacheService.getOrLoad on the backend — a hot miss must not stampede.)
+ */
+let refreshInFlight: Promise<boolean> | null = null;
+
+function tryRefresh(): Promise<boolean> {
+  refreshInFlight ??= doRefresh().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
+}
+
+async function doRefresh(): Promise<boolean> {
   const refreshToken = authStore.refresh;
   if (!refreshToken) return false;
+
+  let json: Awaited<ReturnType<typeof raw<{ refreshToken: Tokens }>>>;
   try {
-    const json = await raw<{
-      refreshToken: {
-        accessToken: string;
-        refreshToken: string;
-        accessExpiresIn: string;
-        refreshExpiresAt?: string | null;
-      };
-    }>(REFRESH_MUTATION, { input: { refreshToken } }, null);
-    if (json.data?.refreshToken) {
-      authStore.set(json.data.refreshToken);
-      return true;
-    }
+    json = await raw<{ refreshToken: Tokens }>(
+      REFRESH_MUTATION,
+      { input: { refreshToken } },
+      null,
+    );
   } catch {
-    /* fall through */
+    // Network/transport failure — the session may well still be valid, so keep
+    // the tokens and let the caller surface the error. Clearing here would log
+    // the user out over a flaky connection or a backend restart.
+    return false;
   }
-  authStore.clear();
+
+  if (json.data?.refreshToken) {
+    authStore.set(json.data.refreshToken);
+    return true;
+  }
+
+  // The server answered and rejected the token. Only a definitive verdict on
+  // the session itself justifies destroying it locally.
+  const code = json.errors?.[0]?.extensions?.code;
+  if (code === "SESSION_INVALID" || code === "UNAUTHENTICATED") authStore.clear();
   return false;
 }

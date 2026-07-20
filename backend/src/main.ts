@@ -3,6 +3,7 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { runtimeFlags } from './common/runtime-flags';
+import { AppExceptionFilter } from './common/errors/app-exception.filter';
 import { perfContext, perfLog } from './perf/perf-log';
 
 // BigInt is used for DB ids; make it JSON-safe as a last resort (resolvers map
@@ -22,6 +23,10 @@ async function bootstrap() {
       transform: true,
     }),
   );
+
+  // Claims expected domain errors so Nest stops stack-logging them at ERROR;
+  // the GraphQL formatter still owns the client envelope.
+  app.useGlobalFilters(new AppExceptionFilter());
 
   app.enableCors({
     origin: config.get<string>('frontendOrigin') ?? 'http://localhost:3000',
