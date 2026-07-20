@@ -26,7 +26,7 @@ export interface NavGroup {
   permission?: string;
   badgeKey?: string;
   /** Hitting the group header opens children[0] AND expands the group. */
-  children: Array<Pick<NavLeaf, "key" | "labelKey" | "href">>;
+  children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission">>;
 }
 
 export type NavEntry = NavLeaf | NavGroup;
@@ -164,40 +164,45 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: "roles.view",
         href: "/dashboard/roles",
       },
+      {
+        // Last entry of the sidebar: collapsible "Settings" toggler holding the
+        // former bottom-bar pages (that slot is now the contact widget).
+        key: "settings",
+        labelKey: "nav.settings",
+        icon: "settings",
+        children: [
+          {
+            key: "settings-general",
+            labelKey: "nav.settings",
+            href: "/dashboard/settings",
+            permission: "settings.manage",
+          },
+          {
+            key: "perf-logs",
+            labelKey: "nav.perfLogs",
+            href: "/dashboard/perf-logs",
+            permission: "logs.view",
+          },
+        ],
+      },
     ],
   },
 ];
 
-/** Bottom (always visible) part of the sidebar — Logout renders separately. */
-export const NAV_BOTTOM: NavLeaf[] = [
-  {
-    key: "perf-logs",
-    labelKey: "nav.perfLogs",
-    icon: "logs",
-    permission: "logs.view",
-    href: "/dashboard/perf-logs",
-  },
-  {
-    key: "settings",
-    labelKey: "nav.settings",
-    icon: "settings",
-    permission: "settings.manage",
-    href: "/dashboard/settings",
-  },
-];
-
-/** Filter nav by the user's effective permission set. */
+/**
+ * Filter nav by the user's effective permission set. Groups are filtered at the
+ * child level too, and a group whose children are all denied disappears — so a
+ * toggler never opens onto a 403.
+ */
 export function visibleSections(permissions: string[]): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
   return NAV_SECTIONS.map((s) => ({
     ...s,
-    entries: s.entries.filter((e) => has(e.permission)),
+    entries: s.entries
+      .filter((e) => has(e.permission))
+      .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
+      .filter((e) => !isGroup(e) || e.children.length > 0),
   })).filter((s) => s.entries.length > 0);
-}
-
-export function visibleBottom(permissions: string[]): NavLeaf[] {
-  const has = (p?: string) => !p || permissions.includes(p);
-  return NAV_BOTTOM.filter((e) => has(e.permission));
 }
 
 /** Breadcrumb labels for known routes (grows with real pages). */
@@ -213,7 +218,6 @@ export function breadcrumbFor(pathname: string): MessageKey[] {
       }
     }
   }
-  for (const e of NAV_BOTTOM) all.push({ href: e.href, labelKey: e.labelKey });
   // Longest matching route wins (so /orders/create beats /orders).
   const match = all
     .filter((r) => pathname === r.href || pathname.startsWith(r.href + "/"))

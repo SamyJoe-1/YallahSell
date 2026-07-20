@@ -91,7 +91,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             collapsed={collapsed}
             onToggleCollapsed={toggleCollapsed}
             badges={DEMO_BADGES}
-            onLogout={() => void onLogout()}
           />
         </div>
 
@@ -119,7 +118,6 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               collapsed={false}
               onToggleCollapsed={() => undefined}
               badges={DEMO_BADGES}
-              onLogout={() => void onLogout()}
               onNavigate={() => setDrawerOpen(false)}
               inDrawer
             />

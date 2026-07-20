@@ -5,14 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import {
-  visibleSections,
-  visibleBottom,
-  isGroup,
-  type NavEntry,
-  type NavGroup,
-} from "@/lib/nav";
+import { visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
+import { ContactWidget } from "./ContactWidget";
 
 /**
  * Brand logo, rendered as a full-width image-style lockup (inline SVG so it
@@ -226,7 +221,6 @@ export function Sidebar({
   collapsed,
   onToggleCollapsed,
   badges,
-  onLogout,
   onNavigate,
   inDrawer = false,
 }: {
@@ -235,7 +229,6 @@ export function Sidebar({
   onToggleCollapsed: () => void;
   /** Red unread counters keyed by nav badgeKey. */
   badges: Record<string, number>;
-  onLogout: () => void;
   /** Called after any nav click (mobile drawer closes itself). */
   onNavigate?: () => void;
   inDrawer?: boolean;
@@ -243,7 +236,6 @@ export function Sidebar({
   const { t } = useI18n();
   const asideRef = React.useRef<HTMLElement>(null);
   const sections = React.useMemo(() => visibleSections(permissions), [permissions]);
-  const bottom = React.useMemo(() => visibleBottom(permissions), [permissions]);
   const isCollapsed = collapsed && !inDrawer;
 
   // Cursor-following light: writes CSS vars consumed by .cs-sidebar::after.
@@ -317,28 +309,10 @@ export function Sidebar({
         ))}
       </nav>
 
-      {/* Bottom: always visible + Logout */}
+      {/* Bottom: permanent contact widget (Logout now lives only in the navbar
+          user menu; Settings / Performance logs moved into the nav sections). */}
       <div className={cn("border-t border-[var(--border-subtle)] px-3 py-3", isCollapsed && "px-2")}>
-        <div className="flex flex-col gap-0.5">
-          {bottom.map((e) => (
-            <Entry key={e.key} entry={e} collapsed={isCollapsed} badges={badges} onNavigate={onNavigate} />
-          ))}
-          <button
-            type="button"
-            onClick={onLogout}
-            title={isCollapsed ? t("shell.logout") : undefined}
-            className={cn(
-              itemBase,
-              isCollapsed ? "justify-center px-0 py-[11px]" : "px-3 py-[9px]",
-              "text-danger hover:bg-danger/10",
-            )}
-          >
-            <span className="flex w-[18px] shrink-0 justify-center rtl:-scale-x-100">
-              <Icon name="logout" />
-            </span>
-            {!isCollapsed && <span className="cs-sidebar-label flex-1 text-start">{t("shell.logout")}</span>}
-          </button>
-        </div>
+        <ContactWidget collapsed={isCollapsed} />
       </div>
     </aside>
   );
