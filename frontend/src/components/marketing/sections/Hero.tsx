@@ -84,18 +84,15 @@ export function Hero() {
             flag's alt text).
           */}
           <Reveal delay={320}>
-            <ul className="flex items-center gap-1.5">
+            <ul className="flex items-center gap-2">
               {GULF_COUNTRIES.map((country) => (
-                <li key={country.code} className="mk-flag-chip">
-                  {/* Below `sm` the labels are hidden, so the flags grow into
-                      the freed space; from `sm` up they shrink back so the
-                      labelled row still fits on one line. */}
+                <li key={country.code} className="mk-flag-chip" tabIndex={0}>
                   <GulfFlag
                     code={country.code}
                     label={country[locale]}
-                    className="h-[24px] w-[32px] shrink-0 rounded-[3px] object-cover ring-1 ring-black/10 sm:h-[16px] sm:w-[21px] dark:ring-white/20"
+                    className="h-[27px] w-[39px] shrink-0 rounded-[6px] object-cover"
                   />
-                  <span className="hidden sm:inline">
+                  <span className="mk-flag-tip">
                     {locale === "ar" ? country.shortAr : country.shortEn}
                   </span>
                 </li>

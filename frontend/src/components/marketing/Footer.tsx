@@ -25,8 +25,8 @@ export function Footer() {
         <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr]">
           {/* About + socials */}
           <section aria-label={SITE.name}>
-            <div className="rounded-xl bg-white/95 px-3 py-2 shadow-sm w-fit">
-              <Logo />
+            <div className="rounded-xl border border-white/10 bg-white/8 px-3 py-2 shadow-sm backdrop-blur-sm w-fit">
+              <Logo tone="on-dark" />
             </div>
             <p className="mt-3 max-w-md text-sm leading-relaxed text-white/80">{f.about}</p>
             <h3 className="mk-footer-heading mt-5">{f.followUs}</h3>

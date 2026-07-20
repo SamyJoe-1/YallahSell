@@ -1591,33 +1591,57 @@ html[lang="ar"] .mk-title {
   );
 }
 
-/* GCC coverage chips — one unbroken line.
-   Below `sm` there's no label, just the flag, so the pill/glass chrome is
-   dropped entirely — a rounded pill around a single square flag reads as a
-   circle stamped on a square. Only from `sm` up (label visible) does this
-   become an actual pill-shaped chip. */
+/* GCC coverage chips — one unbroken line of bare flags (no pill/container).
+   Each flag sits dimmed until hovered/focused, where it saturates, lifts,
+   gains a ring, and reveals its country name in a tooltip — the same
+   hover language as the floating socials' `.mk-social-tip`. */
 .mk-flag-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  white-space: nowrap;
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text-body);
+  outline: none;
 }
-@media (min-width: 640px) {
-  .mk-flag-chip {
-    border-radius: 999px;
-    border: 1px solid var(--glass-border);
-    background: color-mix(in srgb, var(--surface-card) 65%, transparent);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
-    box-shadow: var(--shadow-xs);
-    padding: 0.25rem 0.6rem 0.25rem 0.35rem;
-  }
-  [dir="rtl"] .mk-flag-chip {
-    padding: 0.25rem 0.35rem 0.25rem 0.6rem;
-  }
+.mk-flag-chip img {
+  filter: saturate(0.85) brightness(0.9);
+  box-shadow: 0 0 0 0 transparent;
+  transition:
+    filter var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-spring),
+    box-shadow var(--duration-base) var(--ease-out);
+}
+.mk-flag-chip:hover img,
+.mk-flag-chip:focus-visible img {
+  filter: saturate(1) brightness(1);
+  transform: scale(1.28);
+  box-shadow: 0 0 0 2px var(--glass-border), var(--shadow-md);
+}
+
+/* Tooltip — opens upward, same chrome as the social dock's tooltip. */
+.mk-flag-tip {
+  position: absolute;
+  bottom: calc(100% + 0.5rem);
+  left: 50%;
+  transform: translateX(-50%) translateY(0.35rem);
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.65rem;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 5;
+  transition:
+    opacity var(--duration-slow) var(--ease-out),
+    transform var(--duration-slow) var(--ease-out);
+}
+.mk-flag-chip:hover .mk-flag-tip,
+.mk-flag-chip:focus-visible .mk-flag-tip {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }
 
 /* Video facade — poster + play button until clicked (perf: no iframe cost). */

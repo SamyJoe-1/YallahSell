@@ -411,6 +411,7 @@ const en: MarketingContent = {
     contactTitle: "Contact us",
     location: "Riyadh, Kingdom of Saudi Arabia",
     links: [
+      { label: "Home", href: "/" },
       { label: "Services", href: "/#services" },
       { label: "Products", href: "/products" },
       { label: "Affiliate Program", href: "/affiliate" },
@@ -795,6 +796,7 @@ const ar: MarketingContent = {
     contactTitle: "تواصل معنا",
     location: "الرياض، المملكة العربية السعودية",
     links: [
+      { label: "الرئيسية", href: "/" },
       { label: "خدماتنا", href: "/#services" },
       { label: "المنتجات", href: "/products" },
       { label: "برنامج المسوّقين", href: "/affiliate" },
