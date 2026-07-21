@@ -12,11 +12,16 @@
  *    aspect ratio, with the name and a deliberately-rounded product count.
  *  - Collection: 1:1 cover with name + count on a floating chip.
  *
- * Every tile routes to /all-products with the matching filter parameter.
+ * Every tile routes to its CANONICAL landing page (/category/…, /country/…,
+ * /collection/…) rather than the equivalent /all-products?filter= URL. These
+ * tiles are the primary internal link path into those pages: pointing them at
+ * the query-string form would hand the crawler the non-canonical variant of
+ * every page we actually want ranked.
  */
 import Link from "next/link";
 import { SmartImg } from "@/components/ui/SmartImg";
 import { useI18n } from "@/lib/i18n";
+import { categoryPath, countryPath, collectionPath } from "@/lib/facets";
 import {
   formatCount,
   type CategoryTile,
@@ -66,7 +71,7 @@ export function CategoriesSection({ items }: { items: CategoryTile[] }) {
         {items.map((c) => (
           <Link
             key={c.id}
-            href={`/all-products?category=${encodeURIComponent(c.slug)}`}
+            href={categoryPath(c)}
             className="group relative block aspect-square overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {c.image ? (
@@ -136,7 +141,7 @@ export function CountriesSection({ items }: { items: CountryTile[] }) {
           return (
             <Link
               key={c.id}
-              href={`/all-products?country=${encodeURIComponent(c.code)}`}
+              href={countryPath(c)}
               className="group relative block overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] transition-all duration-200 hover:-translate-y-1 hover:border-primary-300 hover:shadow-[var(--shadow-md)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
             >
               {/* Light field: the paintings are on white, so the panel stays
@@ -180,7 +185,7 @@ export function CollectionsSection({ items }: { items: CollectionTile[] }) {
         {items.map((c) => (
           <Link
             key={c.id}
-            href={`/all-products?collection=${encodeURIComponent(c.slug)}`}
+            href={collectionPath(c)}
             className="group relative block aspect-square overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {c.image ? (

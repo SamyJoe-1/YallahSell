@@ -31,6 +31,7 @@ import {
 import { ProductCard } from "@/components/product/ProductCard";
 import { resolveBadge } from "@/lib/badges";
 import { cn } from "@/lib/cn";
+import { facetPath, type FacetType } from "@/lib/facets";
 
 const PAGE_SIZE = 40;
 const VIEW_KEY = "cs-products-view";
@@ -86,9 +87,24 @@ const SORTS: { value: ProductSort; key: string }[] = [
 export function ListingView({
   facets,
   initial,
+  lock,
 }: {
   facets: CatalogFacets;
   initial: ProductConnection;
+  /**
+   * Set on a facet landing page (/category/…, /country/…, /collection/…).
+   *
+   * Those routes carry their facet in the PATH, not the query string, so the
+   * URL-is-the-state model needs one addition: the locked facet is merged into
+   * `selected` (otherwise the client refetch would immediately replace the
+   * server's filtered results with an unfiltered page), and refinements are
+   * written relative to the landing path rather than /all-products (so
+   * /category/perfumes?country=SA stays on its canonical parent instead of
+   * bouncing the visitor out to the generic listing).
+   *
+   * Undefined on /all-products — that page behaves exactly as before.
+   */
+  lock?: { type: FacetType; filterValue: string; slug: string };
 }) {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -107,19 +123,28 @@ export function ListingView({
   const cursors = React.useRef<string[]>([]);
   const seq = React.useRef(0);
 
-  const selected = React.useMemo(
-    () => ({
-      categories: params.getAll("category"),
-      countries: params.getAll("country"),
-      collections: params.getAll("collection"),
+  const selected = React.useMemo(() => {
+    // Union rather than override: a locked facet is an additional constraint,
+    // and de-duped so it cannot be sent twice if it also appears in the query.
+    const withLock = (key: FacetType, values: string[]) =>
+      lock?.type === key
+        ? [...new Set([lock.filterValue, ...values])]
+        : values;
+
+    return {
+      categories: withLock("category", params.getAll("category")),
+      countries: withLock("country", params.getAll("country")),
+      collections: withLock("collection", params.getAll("collection")),
       badges: params.getAll("badge"),
       q: params.get("q") ?? "",
       sort: (params.get("sort") as ProductSort) ?? "DEFAULT",
       minPrice: params.get("min") ? Number(params.get("min")) : undefined,
       maxPrice: params.get("max") ? Number(params.get("max")) : undefined,
-    }),
-    [params],
-  );
+    };
+  }, [params, lock?.type, lock?.filterValue]);
+
+  /** Refinements stay under the landing path when one is locked. */
+  const basePath = lock ? facetPath(lock.type, lock.slug) : "/all-products";
 
   const load = React.useCallback(
     (after: string | undefined, nextPage: number) => {
@@ -174,11 +199,11 @@ export function ListingView({
       const next = new URLSearchParams(params.toString());
       mutate(next);
       const qs = next.toString();
-      router.replace(qs ? `/all-products?${qs}` : "/all-products", {
+      router.replace(qs ? `${basePath}?${qs}` : basePath, {
         scroll: false,
       });
     },
-    [params, router],
+    [params, router, basePath],
   );
 
   const toggleParam = (key: string, value: string) => {

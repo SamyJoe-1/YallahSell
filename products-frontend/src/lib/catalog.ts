@@ -7,6 +7,7 @@
  * revalidate windows here are about saving the network hop, not the database.
  */
 import { GRAPHQL_URL } from "./site";
+import { reportFault } from "./log";
 import type { Locale } from "./i18n";
 
 // ── Types (mirror backend/src/catalog/catalog.models.ts) ─────────────────────
@@ -269,9 +270,14 @@ export async function fetchHome(
     return { data: data.catalogHome, error: null };
   } catch (e) {
     const message = e instanceof Error ? e.message : "Unknown error";
-    // Server-side render: this lands in the Next.js server log, where a
-    // developer will actually see it.
-    console.error(`[catalog] fetchHome failed: ${message}`);
+    // Lands in the Next.js server log AND (best effort) the platform's admin
+    // logs dashboard. Same degradation as before — the shell still renders.
+    reportFault({
+      code: "CATALOG_HOME_UNAVAILABLE",
+      message,
+      route: "/",
+      source: "products-frontend:home",
+    });
     return { data: EMPTY_HOME, error: message };
   }
 }
@@ -296,6 +302,81 @@ export async function fetchFacets(locale: Locale): Promise<CatalogFacets> {
     CATALOG_TAGS.facets,
   );
   return data.catalogFacets;
+}
+
+// ── Non-throwing server variants ─────────────────────────────────────────────
+//
+// The listing page degrades to an empty grid when the catalog is unreachable,
+// and that is the INTENDED visitor experience — a soft "no products" beats an
+// error screen for someone who is not a developer. What was wrong before is
+// that the degradation was SILENT and INDISTINGUISHABLE: a dead backend and a
+// filter that genuinely matches nothing produced the same page, with nothing
+// written anywhere.
+//
+// These wrappers keep the exact same rendered outcome (empty data) while
+// preserving the one bit of information that was being thrown away: WHY it is
+// empty. That bit drives two things and neither is visible to a visitor —
+// a log line, and a `noindex` so a crawler does not record an outage as a
+// legitimately empty catalog page.
+
+export const EMPTY_PRODUCTS: ProductConnection = {
+  items: [],
+  pageInfo: { endCursor: null, hasNextPage: false },
+  totalCount: 0,
+  totalCountRounded: 0,
+};
+
+export const EMPTY_FACETS: CatalogFacets = {
+  categories: [],
+  countries: [],
+  collections: [],
+  badges: [],
+  minPrice: 0,
+  maxPrice: 0,
+};
+
+export interface SafeResult<T> {
+  data: T;
+  /** Non-null ⇒ the emptiness is a FAILURE, not a real empty result. */
+  error: string | null;
+}
+
+/** Never throws. Reports the fault, returns an empty connection. */
+export async function fetchProductsSafe(
+  filter: ProductsFilter,
+  route = "/all-products",
+): Promise<SafeResult<ProductConnection>> {
+  try {
+    return { data: await fetchProducts(filter), error: null };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Unknown error";
+    reportFault({
+      code: "CATALOG_PRODUCTS_UNAVAILABLE",
+      message,
+      route,
+      source: "products-frontend:products",
+    });
+    return { data: EMPTY_PRODUCTS, error: message };
+  }
+}
+
+/** Never throws. Reports the fault, returns empty facets. */
+export async function fetchFacetsSafe(
+  locale: Locale,
+  route = "/all-products",
+): Promise<SafeResult<CatalogFacets>> {
+  try {
+    return { data: await fetchFacets(locale), error: null };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Unknown error";
+    reportFault({
+      code: "CATALOG_FACETS_UNAVAILABLE",
+      message,
+      route,
+      source: "products-frontend:facets",
+    });
+    return { data: EMPTY_FACETS, error: message };
+  }
 }
 
 export async function fetchSuggestions(

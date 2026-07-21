@@ -1,0 +1,239 @@
+/**
+ * Shared implementation behind /category/…, /country/… and /collection/….
+ *
+ * Three routes, one behaviour — the only difference is which facet dimension
+ * the path locks. Triplicating this would guarantee the three pages drift
+ * apart on metadata or error handling, which is exactly the kind of drift that
+ * is invisible until a crawler finds it.
+ *
+ * SEO CONTRACT
+ * ------------
+ *  - Bare landing path (`/category/perfumes`) is the canonical, indexable page.
+ *  - Any refinement on top (`?country=SA`, `?sort=…`, `?q=…`) is a NOINDEX view
+ *    whose canonical points back at the bare landing path. This is the standard
+ *    faceted-navigation defence: it concentrates ranking on ~35 strong pages
+ *    instead of scattering it across thousands of thin near-duplicates, and
+ *    keeps crawl budget on pages that can actually win.
+ *  - An unknown slug is a real 404 (`notFound()` BEFORE any Suspense boundary,
+ *    so Next can still set the status code), never an empty listing that reads
+ *    as "we have no products".
+ *  - A backend failure degrades to the same soft empty state as /all-products
+ *    and is reported + noindexed — an outage must never be recorded by Google
+ *    as a legitimately empty category.
+ */
+import type { Metadata } from "next";
+import { Suspense, cache } from "react";
+import { notFound } from "next/navigation";
+import { fetchFacetsSafe, fetchProductsSafe } from "@/lib/catalog";
+import { RESOLVERS, facetPath, type FacetType } from "@/lib/facets";
+import { SITE } from "@/lib/site";
+import { ListingView } from "@/components/listing/ListingView";
+
+export interface FacetSearchParams {
+  category?: string | string[];
+  country?: string | string[];
+  collection?: string | string[];
+  badge?: string | string[];
+  q?: string;
+  sort?: string;
+  min?: string;
+  max?: string;
+}
+
+const arr = (v?: string | string[]) =>
+  v === undefined ? undefined : Array.isArray(v) ? v : [v];
+
+const SORTS = new Set(["DEFAULT", "NEWEST", "PRICE_ASC", "PRICE_DESC"]);
+
+/** True when anything narrows the page beyond the locked facet itself. */
+export function isRefined(sp: FacetSearchParams): boolean {
+  return Boolean(
+    sp.category ||
+      sp.country ||
+      sp.collection ||
+      sp.badge ||
+      sp.q ||
+      sp.min ||
+      sp.max ||
+      (sp.sort && sp.sort !== "DEFAULT"),
+  );
+}
+
+/**
+ * One load per request, shared by generateMetadata and the page body.
+ * Keyed on primitives — `cache` memoises on argument identity, and the two
+ * entry points are not guaranteed to receive the same objects.
+ */
+export const loadFacet = cache(
+  async (type: FacetType, slug: string, spKey: string) => {
+    const sp = JSON.parse(spKey) as FacetSearchParams;
+    const facets = await fetchFacetsSafe("en", facetPath(type, slug));
+
+    // Facets unreachable ⇒ we cannot tell "unknown slug" from "backend down",
+    // and answering 404 to a valid URL during an outage would ask Google to
+    // drop a real page. Degrade instead: soft empty + noindex, never 404.
+    const resolved = facets.error
+      ? undefined
+      : RESOLVERS[type](facets.data, slug);
+
+    if (!facets.error && !resolved) return { notFound: true as const };
+
+    const sort = SORTS.has(sp.sort ?? "")
+      ? (sp.sort as "DEFAULT" | "NEWEST" | "PRICE_ASC" | "PRICE_DESC")
+      : "DEFAULT";
+
+    const products = await fetchProductsSafe(
+      {
+        locale: "en",
+        categories: type === "category" && resolved
+          ? [resolved.filterValue, ...(arr(sp.category) ?? [])]
+          : arr(sp.category),
+        countries: type === "country" && resolved
+          ? [resolved.filterValue, ...(arr(sp.country) ?? [])]
+          : arr(sp.country),
+        collections: type === "collection" && resolved
+          ? [resolved.filterValue, ...(arr(sp.collection) ?? [])]
+          : arr(sp.collection),
+        badges: arr(sp.badge),
+        q: sp.q || undefined,
+        minPrice: sp.min ? Number(sp.min) : undefined,
+        maxPrice: sp.max ? Number(sp.max) : undefined,
+        sort,
+        limit: 40,
+      },
+      facetPath(type, slug),
+    );
+
+    return {
+      notFound: false as const,
+      facets,
+      products,
+      resolved,
+      degraded: facets.error !== null || products.error !== null,
+      refined: isRefined(sp),
+    };
+  },
+);
+
+export function spKeyOf(sp: FacetSearchParams): string {
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.entries(sp)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+  );
+}
+
+const TITLES: Record<FacetType, (name: string) => string> = {
+  category: (n) => `${n} — Products for Dropshipping & Sourcing`,
+  country: (n) => `Products in ${n} — COD Dropshipping Catalog`,
+  collection: (n) => `${n} — Curated Product Collection`,
+};
+
+const DESCRIPTIONS: Record<FacetType, (name: string, count: number) => string> = {
+  category: (n, c) =>
+    `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the ClickShare catalog — sourced, verified and ready to ship cash on delivery.`,
+  country: (n, c) =>
+    `${c > 0 ? `${c} ` : ""}products available for cash-on-delivery fulfilment in ${n}. Sourced, stocked and ready to ship.`,
+  collection: (n, c) =>
+    `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the ClickShare catalog, ready to ship cash on delivery.`,
+};
+
+export async function facetMetadata(
+  type: FacetType,
+  slug: string,
+  sp: FacetSearchParams,
+): Promise<Metadata> {
+  const result = await loadFacet(type, slug, spKeyOf(sp));
+  if (result.notFound) return { title: "Not found", robots: { index: false } };
+
+  // The RESOLVED slug, not the requested one: /country/sa and
+  // /country/saudi-arabia are the same page, and both must declare the name
+  // form as canonical or the alias becomes a competing duplicate.
+  const canonical = facetPath(type, result.resolved?.slug ?? slug);
+  const name = result.resolved?.name ?? slug;
+  const count = result.resolved?.productsCount ?? 0;
+
+  // Refinements and outages are both noindex; the canonical always points at
+  // the bare landing path so any link equity they attract flows there.
+  const index = !result.refined && !result.degraded;
+
+  return {
+    title: TITLES[type](name),
+    description: DESCRIPTIONS[type](name, count),
+    alternates: { canonical },
+    robots: index ? undefined : { index: false, follow: true },
+    openGraph: {
+      title: TITLES[type](name),
+      description: DESCRIPTIONS[type](name, count),
+      url: `${SITE.url}${canonical}`,
+      type: "website",
+      ...(result.resolved?.image ? { images: [result.resolved.image] } : {}),
+    },
+  };
+}
+
+export async function FacetLanding({
+  type,
+  slug,
+  searchParams,
+}: {
+  type: FacetType;
+  slug: string;
+  searchParams: FacetSearchParams;
+}) {
+  const result = await loadFacet(type, slug, spKeyOf(searchParams));
+
+  // Before any Suspense boundary — once streaming starts Next has committed to
+  // 200 and can no longer send a real 404.
+  if (result.notFound) notFound();
+
+  return (
+    <Suspense fallback={<FacetSkeleton />}>
+      <ListingView
+        facets={result.facets.data}
+        initial={result.products.data}
+        lock={
+          result.resolved
+            ? {
+                type,
+                filterValue: result.resolved.filterValue,
+                slug: result.resolved.slug,
+              }
+            : undefined
+        }
+      />
+    </Suspense>
+  );
+}
+
+/** Same shape as the /all-products skeleton — one visual language. */
+function FacetSkeleton() {
+  return (
+    <div className="mx-auto max-w-7xl px-3 py-5 sm:px-6 sm:py-6" aria-busy="true">
+      <div className="flex gap-8">
+        <div className="hidden w-64 shrink-0 space-y-4 lg:block">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <div
+              key={i}
+              className="h-28 animate-pulse rounded-[var(--radius-md)] bg-[var(--surface-muted)]"
+            />
+          ))}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="mb-4 h-8 w-48 animate-pulse rounded bg-[var(--surface-muted)]" />
+          <div className="mb-5 h-10 w-full animate-pulse rounded-full bg-[var(--surface-muted)]" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div
+                key={i}
+                className="aspect-[3/4] animate-pulse rounded-[var(--radius-lg)] bg-[var(--surface-muted)]"
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

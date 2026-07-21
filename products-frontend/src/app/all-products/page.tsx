@@ -1,18 +1,12 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { Suspense, cache } from "react";
 import {
-  fetchFacets,
-  fetchProducts,
+  fetchFacetsSafe,
+  fetchProductsSafe,
   type ProductSort,
 } from "@/lib/catalog";
 import { ListingView } from "@/components/listing/ListingView";
-
-export const metadata: Metadata = {
-  title: "All Products",
-  description:
-    "Every product in the ClickShare catalog — filter by category, country, collection and price.",
-  alternates: { canonical: "/all-products" },
-};
+import { canonicalForSingleFacet } from "@/lib/facets";
 
 /*
  * Deliberately NOT `export const revalidate`.
@@ -46,27 +40,40 @@ const arr = (v?: string | string[]) =>
 
 const SORTS = new Set(["DEFAULT", "NEWEST", "PRICE_ASC", "PRICE_DESC"]);
 
-export default async function AllProductsPage({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
-  const sp = await searchParams;
+/**
+ * Stable primitive memo key for `load`.
+ *
+ * `cache()` memoises on argument IDENTITY, and generateMetadata and the page
+ * body are not guaranteed to receive the same `searchParams` object. Keying on
+ * a canonical string (sorted keys, so `?a=1&b=2` and `?b=2&a=1` collapse)
+ * makes the hit deterministic instead of accidental.
+ */
+function spKeyOf(sp: SearchParams): string {
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.entries(sp)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    ),
+  );
+}
+
+/**
+ * One load per request, shared by generateMetadata and the page body.
+ *
+ * React's `cache` is load-bearing here, not tidiness: both entry points need
+ * the same result, and without memoisation the failure path would report the
+ * same outage twice per render.
+ */
+const load = cache(async (spKey: string) => {
+  const sp = JSON.parse(spKey) as SearchParams;
   const sort = SORTS.has(sp.sort ?? "") ? (sp.sort as ProductSort) : "DEFAULT";
 
-  // First page server-rendered from the URL filters (crawlable, shareable);
-  // ListingView takes over for refinement. Facets and the first page load in
-  // parallel; a facet failure must not blank the whole listing.
+  // Facets and the first page load in parallel; a facet failure must not blank
+  // the whole listing. Neither call can throw — see fetch*Safe.
   const [facets, initial] = await Promise.all([
-    fetchFacets("en").catch(() => ({
-      categories: [],
-      countries: [],
-      collections: [],
-      badges: [],
-      minPrice: 0,
-      maxPrice: 0,
-    })),
-    fetchProducts({
+    fetchFacetsSafe("en"),
+    fetchProductsSafe({
       locale: "en",
       categories: arr(sp.category),
       countries: arr(sp.country),
@@ -77,13 +84,85 @@ export default async function AllProductsPage({
       maxPrice: sp.max ? Number(sp.max) : undefined,
       sort,
       limit: 40,
-    }).catch(() => ({
-      items: [],
-      pageInfo: { hasNextPage: false },
-      totalCount: 0,
-      totalCountRounded: 0,
-    })),
+    }),
   ]);
+
+  return { facets, initial, degraded: initial.error !== null };
+});
+
+/**
+ * `noindex` ONLY when the catalog was unreachable.
+ *
+ * The visitor still gets the soft "no products" state — that is the right UX
+ * and it is deliberately unchanged. But a 200 OK carrying an empty grid tells
+ * Google "this page legitimately has no products", which is a soft-404 signal
+ * that can deindex a money page over an outage that lasted minutes. A real 503
+ * is not available to us: this route is `force-dynamic` and streams through a
+ * <Suspense> boundary, so Next has already committed to 200 before the fetch
+ * result is known. `noindex` is Next's own documented answer for exactly this
+ * case, and it costs the visitor nothing.
+ *
+ * A genuinely empty filter result stays indexable — that IS the true answer
+ * for that URL.
+ */
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const { degraded, facets } = await load(spKeyOf(sp));
+
+  /*
+   * Canonicalisation against the facet landing pages.
+   *
+   * `/all-products?category=perfumes` and `/category/perfumes` render the same
+   * result set. Left alone they compete with each other for the same query and
+   * split their own ranking. So a single-facet query URL declares the pretty
+   * path as its canonical, and any multi-facet refinement is noindex — the
+   * standard faceted-navigation defence, concentrating authority on the ~35
+   * landing pages in the sitemap instead of scattering it across combinations.
+   */
+  const single = canonicalForSingleFacet(facets.data, {
+    categories: arr(sp.category),
+    countries: arr(sp.country),
+    collections: arr(sp.collection),
+    badges: arr(sp.badge),
+    q: sp.q,
+    minPrice: sp.min ? Number(sp.min) : undefined,
+    maxPrice: sp.max ? Number(sp.max) : undefined,
+    sort: sp.sort,
+  });
+  const refined =
+    !single &&
+    Boolean(
+      sp.category ||
+        sp.country ||
+        sp.collection ||
+        sp.badge ||
+        sp.q ||
+        sp.min ||
+        sp.max ||
+        (sp.sort && sp.sort !== "DEFAULT"),
+    );
+
+  return {
+    title: "All Products",
+    description:
+      "Every product in the ClickShare catalog — filter by category, country, collection and price.",
+    alternates: { canonical: single ?? "/all-products" },
+    ...(degraded || refined
+      ? { robots: { index: false, follow: true } }
+      : {}),
+  };
+}
+
+export default async function AllProductsPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const { facets, initial } = await load(spKeyOf(await searchParams));
 
   /*
    * The Suspense boundary is REQUIRED, not decorative: ListingView calls
@@ -94,7 +173,7 @@ export default async function AllProductsPage({
    */
   return (
     <Suspense fallback={<ListingSkeleton />}>
-      <ListingView facets={facets} initial={initial} />
+      <ListingView facets={facets.data} initial={initial.data} />
     </Suspense>
   );
 }
