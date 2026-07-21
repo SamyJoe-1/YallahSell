@@ -5,6 +5,54 @@ import { AppModule } from './app.module';
 import { runtimeFlags } from './common/runtime-flags';
 import { AppExceptionFilter } from './common/errors/app-exception.filter';
 import { perfContext, perfLog } from './perf/perf-log';
+import { appLog } from './logging/app-log';
+import { logContext } from './logging/log-context';
+import { logStats } from './logging/log-stats';
+
+/**
+ * Last line of defence. An unhandled rejection or uncaught exception is, by
+ * definition, a fault nobody wrote a handler for — the single most valuable
+ * thing to have on disk and the one most likely to vanish into a terminal
+ * nobody was watching. Logged to `infra` and flushed synchronously enough to
+ * survive the exit.
+ *
+ * We do NOT swallow uncaught exceptions: the process state is unknown after
+ * one, and pretending otherwise is how a service ends up serving corrupt data
+ * for hours. It is recorded, then allowed to terminate so the supervisor
+ * restarts it clean.
+ */
+function installProcessGuards(): void {
+  process.on('unhandledRejection', (reason) => {
+    appLog.write({
+      t: new Date().toISOString(),
+      level: 'error',
+      section: 'infra',
+      code: 'UNHANDLED_REJECTION',
+      message: reason instanceof Error ? reason.message : String(reason),
+      origin: 'server',
+      stack:
+        reason instanceof Error
+          ? reason.stack?.split('\n').map((l) => l.trim())
+          : undefined,
+    });
+    void appLog.flushNow();
+  });
+
+  process.on('uncaughtException', (err) => {
+    appLog.write({
+      t: new Date().toISOString(),
+      level: 'error',
+      section: 'infra',
+      code: 'UNCAUGHT_EXCEPTION',
+      message: err.message,
+      origin: 'server',
+      stack: err.stack?.split('\n').map((l) => l.trim()),
+    });
+    void appLog.flushNow();
+    Logger.error(`Uncaught exception — exiting: ${err.message}`, 'Bootstrap');
+    setTimeout(() => process.exit(1), 200).unref();
+  });
+}
 
 // BigInt is used for DB ids; make it JSON-safe as a last resort (resolvers map
 // ids to strings, this only guards accidental serialization).
@@ -13,6 +61,7 @@ import { perfContext, perfLog } from './perf/perf-log';
 };
 
 async function bootstrap() {
+  installProcessGuards();
   const app = await NestFactory.create(AppModule);
   const config = app.get(ConfigService);
 
@@ -38,15 +87,40 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // Perf logging: give each GraphQL request its own AsyncLocalStorage store so
-  // the Prisma query hook can attribute SQL to the operation that ran it.
-  // When perf_log_mode is OFF this adds a single boolean check per request.
-  app.use('/graphql', (_req: unknown, _res: unknown, next: () => void) => {
-    if (runtimeFlags.perfLogMode) perfContext.run(next);
-    else next();
-  });
+  // Per-request context. Two nested stores, deliberately different in cost:
+  //
+  //  - logContext is ALWAYS on. It mints the traceId and carries the operation
+  //    / route / user so every log line, error envelope and stat counter for a
+  //    request share one id. Correlation you can switch off is correlation you
+  //    don't have during the incident that needed it. Cost: one ALS.run + one
+  //    randomUUID (~1µs).
+  //  - perfContext is gated by perf_log_mode, since it accumulates every SQL
+  //    statement of the request — worth paying for only while investigating.
+  app.use(
+    '/graphql',
+    (req: { headers?: Record<string, unknown> }, _res: unknown, next: () => void) => {
+      const rawPage = req?.headers?.['x-cs-page'];
+      const route =
+        typeof rawPage === 'string' ? rawPage.slice(0, 300) : undefined;
+      logContext.run({ route }, () => {
+        if (runtimeFlags.perfLogMode) perfContext.run(next);
+        else next();
+      });
+    },
+  );
   app.enableShutdownHooks();
-  process.on('beforeExit', () => void perfLog.flushNow());
+
+  // Never lose buffered records on a clean exit: both pipelines batch writes,
+  // and the entries most worth keeping are the ones written just before the
+  // process decided to stop.
+  const drain = (): void => {
+    void perfLog.flushNow();
+    void appLog.flushNow();
+    void logStats.flushNow();
+  };
+  process.on('beforeExit', drain);
+  process.on('SIGTERM', drain);
+  process.on('SIGINT', drain);
 
   const port = config.get<number>('port') ?? 4000;
   await app.listen(port);
@@ -55,4 +129,28 @@ async function bootstrap() {
     'Bootstrap',
   );
 }
-void bootstrap();
+/**
+ * Boot failure is FATAL — it must never be merely logged.
+ *
+ * Found the hard way: a second instance started while the first held :4000,
+ * `app.listen` rejected with EADDRINUSE, the unhandledRejection guard dutifully
+ * recorded it to logs/app/infra… and the process stayed alive. A live PID with
+ * no listener is the worst possible outcome: a supervisor sees a running
+ * service, a health check on the port sees nothing, and the deploy looks green
+ * while the API is simply absent. Crash loudly instead, so whatever restarts
+ * us actually restarts us.
+ */
+bootstrap().catch((err: unknown) => {
+  const error = err instanceof Error ? err : new Error(String(err));
+  appLog.write({
+    t: new Date().toISOString(),
+    level: 'error',
+    section: 'infra',
+    code: 'BOOT_FAILED',
+    message: error.message,
+    origin: 'server',
+    stack: error.stack?.split('\n').map((l) => l.trim()),
+  });
+  Logger.error(`Boot failed — exiting: ${error.message}`, 'Bootstrap');
+  void appLog.flushNow().finally(() => process.exit(1));
+});

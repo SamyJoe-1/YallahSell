@@ -9,6 +9,39 @@ input AdditionalInfoInput {
   storeName: String
 }
 
+type AppLogEntryModel {
+  code: String!
+  contextJson: String
+  level: String!
+  message: String!
+  ms: Float
+  op: String
+  origin: String!
+  route: String
+  section: String!
+  stack: [String!]
+  t: String!
+  traceId: String
+  userId: String
+}
+
+input AppLogFilterInput {
+  code: String
+  day: String!
+  hour: Int
+  levels: [String!]
+  limit: Int
+  offset: Int
+  search: String
+  sections: [String!]
+  traceId: String
+}
+
+type AppLogPage {
+  entries: [AppLogEntryModel!]!
+  total: Int!
+}
+
 type AppSettingModel {
   description: String
   id: ID!
@@ -110,6 +143,12 @@ type CategoryTile {
   productsCount: Int!
   productsCountRounded: Int!
   slug: String!
+}
+
+input ClearAppLogsInput {
+  day: String
+  resetStats: Boolean
+  section: String
 }
 
 type ClientConfig {
@@ -220,6 +259,33 @@ enum Locale {
   ru
 }
 
+type LogSectionModel {
+  bytes: Float!
+  description: String!
+  files: Int!
+  id: String!
+  label: String!
+}
+
+type LogStatRow {
+  err: Int!
+  errorRate: Float!
+  key: String!
+  ok: Int!
+}
+
+type LogStatsModel {
+  available: Boolean!
+  day: String!
+  errors: Int!
+  infos: Int!
+  operations: [LogStatRow!]!
+  routes: [LogStatRow!]!
+  sections: [LogStatRow!]!
+  total: LogStatRow!
+  warnings: Int!
+}
+
 input LoginInput {
   identifier: String!
   password: String!
@@ -243,6 +309,7 @@ type Money {
 }
 
 type Mutation {
+  clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
 
   """
@@ -253,6 +320,7 @@ type Mutation {
   loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
   logout(input: LogoutInput!): OkResult!
   logoutAll: OkResult!
+  recordClientError(input: RecordClientErrorInput!): String!
   recordPageView(input: RecordPageViewInput!): Boolean!
   refreshToken(input: RefreshInput!): AuthTokens!
   register(input: RegisterInput!): RegisterResult!
@@ -362,6 +430,11 @@ enum ProductSort {
 }
 
 type Query {
+  appLogDays(section: String): [String!]!
+  appLogEntries(input: AppLogFilterInput!): AppLogPage!
+  appLogHours(day: String!, section: String): [String!]!
+  appLogSections: [LogSectionModel!]!
+  appLogStats(day: String!): LogStatsModel!
   appSettings: [AppSettingModel!]!
 
   """
@@ -386,6 +459,16 @@ type Query {
 
   """Live Redis connection, key count and memory usage."""
   redisStats: RedisStatsModel!
+}
+
+input RecordClientErrorInput {
+  code: String!
+  level: String
+  message: String!
+  route: String
+  source: String
+  stack: [String!]
+  traceId: String
 }
 
 input RecordPageViewInput {

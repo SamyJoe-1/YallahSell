@@ -3,6 +3,8 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useResource } from "@/lib/useResource";
+import { InlineError } from "@/components/feedback/Fallbacks";
 import { Icon, type IconName } from "./icons";
 
 type NotifCategory = "orders" | "products" | "system";
@@ -33,10 +35,36 @@ const TABS: Array<{ key: "all" | NotifCategory; labelKey: MessageKey }> = [
   { key: "system", labelKey: "notif.system" },
 ];
 
+/**
+ * TODO(api): swap this loader for the real feed query. It is deliberately
+ * already shaped as an async resource rather than a plain array, so the
+ * failure path is built and rendered TODAY — the day the API lands, a backend
+ * outage degrades to "couldn't load notifications · Retry" inside the panel
+ * instead of taking the navbar (and therefore every dashboard page) down with
+ * it. Wiring resilience in after the fact never happens.
+ */
+async function loadNotifications(): Promise<Notification[]> {
+  return DEMO_NOTIFICATIONS;
+}
+
 export function useNotifications() {
-  const [items, setItems] = React.useState<Notification[]>(DEMO_NOTIFICATIONS);
+  const feed = useResource(loadNotifications, [], {
+    source: "notifications",
+  });
+  const [items, setItems] = React.useState<Notification[]>([]);
+
+  // Local read/dismiss state layers on top of the fetched feed. Optimistic by
+  // design: marking one read must not wait on a round-trip, and must not fail
+  // visibly if that round-trip is what is broken.
+  React.useEffect(() => {
+    if (feed.data) setItems(feed.data);
+  }, [feed.data]);
+
   return {
     items,
+    loading: feed.loading,
+    error: feed.error,
+    reload: feed.reload,
     unread: items.filter((n) => !n.read).length,
     markRead: (id: string) =>
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n))),
@@ -57,7 +85,8 @@ export function NotificationsPanel({
 }) {
   const { t } = useI18n();
   const [tab, setTab] = React.useState<"all" | NotifCategory>("all");
-  const { items, markRead, readAll, clear, clearAll } = notifications;
+  const { items, markRead, readAll, clear, clearAll, error, loading, reload } =
+    notifications;
   const visible = tab === "all" ? items : items.filter((n) => n.category === tab);
 
   React.useEffect(() => {
@@ -147,7 +176,18 @@ export function NotificationsPanel({
 
         {/* Records */}
         <div className="cs-scroll-thin min-h-0 flex-1 overflow-y-auto px-3 pb-5">
-          {visible.length === 0 && (
+          {/* Degraded feed: the panel opens, the shell is untouched, and the
+              user gets a sentence instead of an empty list that lies about
+              having no notifications. "Nothing here" and "we couldn't ask"
+              are different facts and must never look the same. */}
+          {error && (
+            <InlineError
+              className="mx-1 mt-2"
+              message="We couldn’t load your notifications."
+              onRetry={reload}
+            />
+          )}
+          {!error && !loading && visible.length === 0 && (
             <p className="px-4 py-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
               {t("shell.noNotifications")}
             </p>

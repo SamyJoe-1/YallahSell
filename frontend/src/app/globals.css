@@ -1861,3 +1861,145 @@ html[lang="ar"] .mk-title {
     radial-gradient(40rem 40rem at 78% 88%, rgba(43, 101, 138, 0.42), transparent 62%),
     radial-gradient(30rem 30rem at 25% 92%, rgba(37, 85, 120, 0.35), transparent 60%);
 }
+
+/* ── Feedback: toasts, popups, animated status glyphs ─────────────────── */
+/*
+ * In-house replacement for a toast library. Everything here is one keyframe
+ * set plus two recipes — the alternative was a ~40KB dependency with its own
+ * theming engine to fight over dark mode, RTL and the glass surfaces.
+ *
+ * Directional entrances use `translateX` on a logical axis via the [dir]
+ * selectors, so an Arabic (RTL) user gets the toast sliding in from the same
+ * *visual* edge it docks to, not from across the screen.
+ */
+
+@keyframes cs-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cs-toast {
+  animation: cs-toast-in 320ms var(--ease-spring) both;
+  border-inline-start-style: solid;
+}
+
+@keyframes cs-popup-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes cs-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.cs-popup-scrim {
+  animation: cs-popup-scrim-in 180ms var(--ease-out) both;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+
+.cs-popup {
+  animation: cs-popup-in 300ms var(--ease-spring) both;
+}
+
+/*
+ * Status glyph: the ring sweeps around first, then the mark draws itself.
+ * `stroke-dasharray` is set generously (the longest path is well under 160
+ * units) so a single rule covers every glyph without measuring each path.
+ */
+@keyframes cs-icon-ring-draw {
+  from {
+    stroke-dashoffset: 160;
+    opacity: 0;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes cs-icon-mark-draw {
+  from {
+    stroke-dashoffset: 60;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cs-icon-pop {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.cs-status-icon {
+  animation: cs-icon-pop 380ms var(--ease-spring) both;
+}
+
+.cs-icon-ring {
+  stroke-dasharray: 160;
+  transform-origin: 50% 50%;
+  transform: rotate(-90deg);
+  animation: cs-icon-ring-draw 520ms var(--ease-out) both;
+}
+
+.cs-icon-mark {
+  stroke-dasharray: 60;
+  animation: cs-icon-mark-draw 300ms var(--ease-out) 260ms both;
+}
+
+/* Second stroke of the X trails the first, so it reads as a drawn cross. */
+.cs-icon-mark--2 {
+  animation-delay: 400ms;
+}
+
+/* Dots have no length to draw — they pop instead. */
+.cs-icon-mark--dot {
+  stroke-dasharray: none;
+  stroke-width: 4.2;
+  transform-origin: 50% 50%;
+  animation: cs-icon-pop 260ms var(--ease-spring) 380ms both;
+}
+
+/*
+ * An error notice that spins and sweeps at someone with a vestibular disorder
+ * is a bug, not a flourish. Content still appears — only the motion is cut.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .cs-toast,
+  .cs-popup,
+  .cs-popup-scrim,
+  .cs-status-icon,
+  .cs-icon-ring,
+  .cs-icon-mark,
+  .cs-icon-mark--dot {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+  }
+}

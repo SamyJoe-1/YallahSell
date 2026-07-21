@@ -178,6 +178,12 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "settings.manage",
           },
           {
+            key: "app-logs",
+            labelKey: "nav.appLogs",
+            href: "/dashboard/logs",
+            permission: "logs.view",
+          },
+          {
             key: "perf-logs",
             labelKey: "nav.perfLogs",
             href: "/dashboard/perf-logs",

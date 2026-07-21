@@ -291,6 +291,41 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Apply a batch of hash increments in ONE pipeline, then refresh the key's
+   * TTL. Used by the log stat counters, which aggregate in memory and fold
+   * their deltas in periodically rather than issuing a round-trip per request
+   * (see logging/log-stats.ts for that reasoning).
+   *
+   * Best-effort like every other write here: Redis being away must degrade the
+   * stat cards, never the requests being counted.
+   */
+  async hincrBatch(
+    key: string,
+    deltas: ReadonlyMap<string, number>,
+    ttlSec: number,
+  ): Promise<void> {
+    if (!this.up || !this.redis || deltas.size === 0) return;
+    try {
+      const pipeline = this.redis.pipeline();
+      for (const [field, by] of deltas) pipeline.hincrby(key, field, by);
+      if (ttlSec > 0) pipeline.expire(key, ttlSec);
+      await pipeline.exec();
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  /** Read a whole hash. Returns null when Redis is unavailable (≠ "empty"). */
+  async hgetall(key: string): Promise<Record<string, string> | null> {
+    if (!this.up || !this.redis) return null;
+    try {
+      return await this.redis.hgetall(key);
+    } catch {
+      return null;
+    }
+  }
+
   /** Current namespace version (memoized in-process for 5s). */
   async version(ns: string): Promise<number> {
     const memo = this.verMemo.get(ns);

@@ -7,7 +7,9 @@ import configuration from './config/configuration';
 import { formatGraphqlError } from './common/graphql/format-error';
 import { diagnosticsPlugin } from './common/graphql/diagnostics.plugin';
 import { perfPlugin } from './common/graphql/perf.plugin';
+import { loggingPlugin } from './common/graphql/logging.plugin';
 import { PerfModule } from './perf/perf.module';
+import { LoggingModule } from './logging/logging.module';
 import { SettingsModule } from './settings/settings.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { CacheModule } from './cache/cache.module';
@@ -33,7 +35,9 @@ import { CacheAdminModule } from './cache-admin/cache-admin.module';
       introspection: true,
       context: ({ req, res }: { req: unknown; res: unknown }) => ({ req, res }),
       formatError: formatGraphqlError,
-      plugins: [diagnosticsPlugin, perfPlugin],
+      // loggingPlugin first: it fills the correlation context (operation,
+      // section) that the others and the error formatter read.
+      plugins: [loggingPlugin, diagnosticsPlugin, perfPlugin],
     }),
     PrismaModule,
     CacheModule,
@@ -46,6 +50,7 @@ import { CacheAdminModule } from './cache-admin/cache-admin.module';
     CatalogModule,
     CacheAdminModule,
     PerfModule,
+    LoggingModule,
   ],
 })
 export class AppModule {}

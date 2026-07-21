@@ -1,4 +1,5 @@
 import { authStore, type Tokens } from "./auth-store";
+import { connection, NetworkError } from "./connection";
 import { diagGqlTiming } from "./diag";
 import { getPerfHeaders } from "./perf";
 import { getRuntimeConfig } from "./runtime-config";
@@ -48,6 +49,18 @@ interface RequestOptions {
   retry?: boolean; // internal: prevent infinite refresh loop
 }
 
+/**
+ * Hard ceiling on a single request.
+ *
+ * Without it, a backend that accepts the connection and then stops responding
+ * (the classic half-dead process, or a query stuck on a lock) leaves the
+ * request pending forever — the spinner never resolves, the error boundary
+ * never fires, and the user stares at a loading state with no way out. A
+ * request that hangs is worse than a request that fails, because failure is
+ * something the UI can act on. §6: timeouts on every downstream dependency.
+ */
+const REQUEST_TIMEOUT_MS = 20_000;
+
 async function raw<T>(
   query: string,
   variables: Record<string, unknown>,
@@ -57,18 +70,45 @@ async function raw<T>(
   errors?: Array<{ message: string; extensions?: Record<string, unknown> }>;
   extensions?: { diagnostics?: { operation?: string; serverMs?: number } };
 }> {
-  const res = await fetch(GRAPHQL_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      // Perf correlation (x-cs-nav / x-cs-page): lets the backend attribute
-      // this operation to the page & navigation that triggered it.
-      ...getPerfHeaders(),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ query, variables }),
-  });
-  return res.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    const res = await fetch(GRAPHQL_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        // Perf correlation (x-cs-nav / x-cs-page): lets the backend attribute
+        // this operation to the page & navigation that triggered it.
+        ...getPerfHeaders(),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ query, variables }),
+      signal: controller.signal,
+    });
+
+    // A 5xx/502 from a proxy has no GraphQL body — parsing it as JSON throws a
+    // syntax error that would surface as gibberish. Treat any non-JSON answer
+    // as "the server is not serving", which is what it means.
+    if (!res.ok && res.status >= 500) {
+      connection.reportUnreachable();
+      throw new NetworkError(`Server responded ${res.status}`);
+    }
+    const json = (await res.json()) as Awaited<ReturnType<typeof raw<T>>>;
+    connection.reportReachable();
+    return json;
+  } catch (e) {
+    if (e instanceof NetworkError) throw e;
+    // fetch rejects for DNS/refused/CORS/offline/abort — none of which the
+    // server ever saw.
+    connection.reportUnreachable();
+    throw new NetworkError(
+      (e as Error)?.name === "AbortError"
+        ? "The server took too long to respond"
+        : "Unable to reach the server",
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Execute a GraphQL operation. Throws GraphQLError with the API's { code, traceId }. */

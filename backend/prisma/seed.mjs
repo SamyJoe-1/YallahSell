@@ -25,6 +25,10 @@ const PERMISSIONS = [
   ['settings.manage', 'settings'],
   ['profile.manage', 'profile'],
   ['logs.view', 'logs'],
+  // Reading logs is diagnostic; deleting them destroys the evidence of an
+  // incident. Anyone investigating should be able to look without also being
+  // able to erase what they are looking at.
+  ['logs.manage', 'logs'],
   // Separate from settings.manage on purpose: flushing a namespace on a busy
   // marketplace is a capacity event, so it is granted to whoever runs data
   // fixes without also handing them the debug/telemetry switches.

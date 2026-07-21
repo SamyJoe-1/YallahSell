@@ -1,9 +1,75 @@
 import { HttpException } from '@nestjs/common';
 import type { GraphQLFormattedError } from 'graphql';
-import { randomUUID } from 'node:crypto';
 import { AppException } from '../errors/app.exception';
 import { ErrorCode } from '../errors/error-codes';
 import { runtimeFlags } from '../runtime-flags';
+import { appLog } from '../../logging/app-log';
+import { logContext } from '../../logging/log-context';
+import { resolveSection } from '../../logging/log-sections';
+
+/**
+ * Error codes that are normal control flow, not faults: an expired access
+ * token is a designed step of the refresh cycle, a failed login is a user
+ * typing their password wrong. Writing them to the error log would bury real
+ * incidents under healthy traffic — the same reasoning as the EXPECTED_CODES
+ * list in errors/app-exception.filter.ts, which is why that list is reused
+ * conceptually here but scoped to what belongs ON DISK.
+ *
+ * They are still counted as failures in the stat counters (the client did not
+ * get what it asked for), so the rate cards stay honest.
+ */
+const NOT_WORTH_A_LOG_LINE: ReadonlySet<string> = new Set<string>([
+  ErrorCode.TOKEN_EXPIRED,
+  ErrorCode.UNAUTHENTICATED,
+  ErrorCode.INVALID_CREDENTIALS,
+  ErrorCode.OTP_INVALID,
+  ErrorCode.OTP_EXPIRED,
+  ErrorCode.EMAIL_NOT_VERIFIED,
+  ErrorCode.SESSION_INVALID,
+  ErrorCode.NOT_FOUND,
+]);
+
+/**
+ * Persist the fault to the classified pipeline. `level` reflects blame:
+ * INTERNAL is ours (error); a rejected input or a forbidden action is the
+ * caller's and only ever a warn — otherwise every bot probing the API turns
+ * the error log red and operators stop reading it.
+ */
+function persist(
+  code: string,
+  message: string,
+  traceId: string,
+  error: unknown,
+): void {
+  if (NOT_WORTH_A_LOG_LINE.has(code)) return;
+  const ctx = logContext.get();
+  const isOurFault = code === ErrorCode.INTERNAL;
+  const cause = (error as { originalError?: unknown })?.originalError ?? error;
+  appLog.write({
+    t: new Date().toISOString(),
+    level: isOurFault ? 'error' : 'warn',
+    section: resolveSection({
+      section: ctx?.section,
+      op: ctx?.op,
+      route: ctx?.route,
+    }),
+    code,
+    // The DEVELOPER message goes to the file — including the real one behind
+    // an opaque INTERNAL envelope. That asymmetry is the whole point: the user
+    // sees "something went wrong", the operator sees what actually broke (§7).
+    message: cause instanceof Error ? cause.message : message,
+    traceId,
+    op: ctx?.op,
+    route: ctx?.route,
+    userId: ctx?.userId,
+    origin: 'server',
+    context: { clientMessage: message },
+    stack:
+      isOurFault && cause instanceof Error
+        ? cause.stack?.split('\n').map((l) => l.trim())
+        : undefined,
+  });
+}
 
 /**
  * Debug Mode (super-admin flag): full developer detail attached to the error
@@ -51,11 +117,15 @@ export function formatGraphqlError(
   formatted: GraphQLFormattedError,
   error: unknown,
 ): GraphQLFormattedError {
-  const traceId = randomUUID();
+  // One id per REQUEST, minted on the way in (logging/log-context.ts) — the
+  // reference shown to the user is the same string that stamps every log line
+  // and perf record for that request, so it is actually searchable.
+  const traceId = logContext.traceId();
   const original = (error as { originalError?: unknown })?.originalError;
   const debug = debugDetail(formatted, error, original);
 
   if (original instanceof AppException) {
+    persist(original.code, original.message, traceId, error);
     return withDebug(
       {
         message: original.message,
@@ -71,6 +141,7 @@ export function formatGraphqlError(
     const messages = Array.isArray(res?.message)
       ? res.message
       : [res?.message ?? original.message];
+    persist(ErrorCode.VALIDATION_ERROR, messages[0], traceId, error);
     return withDebug(
       {
         message: messages[0],
@@ -87,6 +158,7 @@ export function formatGraphqlError(
   // GraphQL's own validation/parse errors are safe to surface (no internals).
   const code = formatted.extensions?.code as string | undefined;
   if (code && GQL_SAFE_CODES.has(code)) {
+    persist(ErrorCode.VALIDATION_ERROR, formatted.message, traceId, error);
     return withDebug(
       {
         message: formatted.message,
@@ -96,6 +168,12 @@ export function formatGraphqlError(
     );
   }
 
+  persist(
+    ErrorCode.INTERNAL,
+    'Something went wrong. Please try again.',
+    traceId,
+    error,
+  );
   console.error(`[${traceId}] Unhandled GraphQL error:`, error);
   return withDebug(
     {
