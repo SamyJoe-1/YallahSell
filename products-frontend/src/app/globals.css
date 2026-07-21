@@ -310,10 +310,24 @@ html[lang="ar"] h4 {
   animation: cs-pop-in var(--duration-base) var(--ease-out) both;
 }
 
-/* Thin, theme-aware scrollbar for the sidebar nav */
+/* Thin, theme-aware scrollbar — sidebar nav, filter panels, any inner scroller */
 .cs-scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--text-faint) 40%, transparent) transparent;
+}
+.cs-scroll-thin::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.cs-scroll-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cs-scroll-thin::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--text-faint) 40%, transparent);
+  border-radius: 999px;
+}
+.cs-scroll-thin::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--text-faint) 65%, transparent);
 }
 
 @theme inline {

@@ -237,7 +237,7 @@ export function ListingView({
       <div className="flex gap-8">
         {/* ── Sidebar (desktop) ────────────────────────────────────────────── */}
         <aside className="hidden w-64 shrink-0 lg:block" aria-label={t("listing.filters")}>
-          <div className="sticky top-20 max-h-[calc(100vh-6rem)] space-y-6 overflow-y-auto pe-2">
+          <div className="cs-scroll-thin sticky top-20 max-h-[calc(100vh-6rem)] space-y-6 overflow-y-auto pe-2">
             {filterPanel}
           </div>
         </aside>
@@ -374,7 +374,7 @@ export function ListingView({
                 ✕
               </button>
             </div>
-            <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4">{filterPanel}</div>
+            <div className="cs-scroll-thin flex-1 space-y-6 overflow-y-auto px-4 py-4">{filterPanel}</div>
           </div>
         </div>
       )}
@@ -728,7 +728,7 @@ function FilterGroup({
       <legend className="mb-2 pe-2 text-xs font-bold uppercase tracking-widest text-[var(--text-faint)]">
         {title}
       </legend>
-      <div className="max-h-52 overflow-y-auto">{children}</div>
+      <div className="cs-scroll-thin max-h-52 overflow-y-auto">{children}</div>
     </fieldset>
   );
 }
