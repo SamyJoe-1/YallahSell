@@ -24,6 +24,7 @@ import { useI18n } from "@/lib/i18n";
 import { fetchSuggestions, type SearchSuggestion } from "@/lib/catalog";
 import { cn } from "@/lib/cn";
 import { SearchIcon } from "./Navbar";
+import { SmartImg } from "@/components/ui/SmartImg";
 
 const DEBOUNCE_MS = 100;
 
@@ -264,12 +265,10 @@ export function SearchOverlay({
                       {/* Thumbnail is part of the suggestion, per spec */}
                       <span className="h-11 w-11 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-muted)]">
                         {s.thumbnail ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
+                          <SmartImg
                             src={s.thumbnail}
                             alt=""
                             className="h-full w-full object-cover"
-                            loading="lazy"
                           />
                         ) : null}
                       </span>

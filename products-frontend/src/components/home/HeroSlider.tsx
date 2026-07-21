@@ -40,6 +40,7 @@ import * as React from "react";
 import type { Banner } from "@/lib/catalog";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/cn";
+import { SmartImg } from "@/components/ui/SmartImg";
 
 const AUTO_MS = 6000;
 /** Pointer travel beyond which the gesture is a swipe, not a click. */
@@ -280,14 +281,11 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
                   <source media="(max-width: 640px)" srcSet={b.imageMobile} />
                 )}
                 {img ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <SmartImg
                     src={img}
                     alt={isClone ? "" : (b.alt ?? "")}
-                    draggable={false}
                     className="h-full w-full select-none object-cover"
-                    loading={isFirstReal ? "eager" : "lazy"}
-                    fetchPriority={isFirstReal ? "high" : undefined}
+                    priority={isFirstReal}
                   />
                 ) : (
                   <div className="h-full w-full bg-[image:var(--brand-grad)]" />

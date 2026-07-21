@@ -15,6 +15,7 @@
  * Every tile routes to /all-products with the matching filter parameter.
  */
 import Link from "next/link";
+import { SmartImg } from "@/components/ui/SmartImg";
 import { useI18n } from "@/lib/i18n";
 import {
   formatCount,
@@ -69,12 +70,9 @@ export function CategoriesSection({ items }: { items: CategoryTile[] }) {
             className="group relative block aspect-square overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {c.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <SmartImg
                 src={c.image}
                 alt={c.name}
-                loading="lazy"
-                draggable={false}
                 className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.06]"
               />
             ) : (
@@ -146,12 +144,9 @@ export function CountriesSection({ items }: { items: CountryTile[] }) {
                   a hard white rectangle inside a dark card. */}
               <div className="relative grid aspect-[4/3] place-items-center overflow-hidden bg-white p-2">
                 {art ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <SmartImg
                     src={art}
                     alt=""
-                    loading="lazy"
-                    draggable={false}
                     className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.06]"
                   />
                 ) : (
@@ -189,12 +184,9 @@ export function CollectionsSection({ items }: { items: CollectionTile[] }) {
             className="group relative block aspect-square overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {c.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <SmartImg
                 src={c.image}
                 alt={c.name}
-                loading="lazy"
-                draggable={false}
                 className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.07]"
               />
             ) : (

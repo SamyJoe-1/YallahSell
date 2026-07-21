@@ -2792,3 +2792,73 @@ html[lang="ar"] .mk-title {
     transition: none;
   }
 }
+
+/* ─── Media skeletons ────────────────────────────────────────────────────────
+   Thumbnails, banners, category tiles and country flags all paint through the
+   same two classes, applied by <SmartImg>.
+
+   The shimmer lives on the <img> element's own background rather than on a
+   wrapper, because one call site (HeroSlider) needs the <img> to stay a direct
+   child of <picture> — inserting a wrapper there would break the <source>
+   media switching. Element-level background works everywhere with no extra DOM.
+
+   The page never blocks on images: below-the-fold thumbs are `loading="lazy"`,
+   so they neither delay the load event (no spinning tab) nor compete with the
+   hero for bandwidth, and they resolve top-to-bottom as they enter the
+   viewport — which is exactly the intended reveal order. */
+
+:root {
+  --skeleton-base: var(--surface-sunken);
+  --skeleton-sheen: rgba(255, 255, 255, 0.55);
+}
+.dark {
+  --skeleton-base: #16222f;
+  --skeleton-sheen: rgba(255, 255, 255, 0.07);
+}
+
+.cs-skeleton {
+  background-color: var(--skeleton-base);
+  background-image: linear-gradient(
+    100deg,
+    transparent 25%,
+    var(--skeleton-sheen) 45%,
+    var(--skeleton-sheen) 55%,
+    transparent 75%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: cs-skeleton-sweep 1.5s linear infinite;
+}
+
+@keyframes cs-skeleton-sweep {
+  from {
+    background-position: 140% 0;
+  }
+  to {
+    background-position: -40% 0;
+  }
+}
+
+/* Runs once, when the bytes are fully in — the "it finished" moment. */
+.cs-media-in {
+  animation: cs-media-in 420ms ease-out both;
+}
+
+@keyframes cs-media-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-skeleton {
+    animation: none;
+    background-image: none;
+  }
+  .cs-media-in {
+    animation: none;
+  }
+}

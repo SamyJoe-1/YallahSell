@@ -27,6 +27,7 @@ import { cn } from "@/lib/cn";
 import { formatMoney, type ProductCard as ProductCardData } from "@/lib/catalog";
 import { useI18n } from "@/lib/i18n";
 import { ProductBadge } from "@/lib/badges";
+import { SmartImg } from "@/components/ui/SmartImg";
 
 export type CardVariant = "default" | "limited" | "list";
 
@@ -69,12 +70,9 @@ function Thumb({
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
+    <SmartImg
       src={src}
       alt={alt}
-      loading="lazy"
-      draggable={false}
       className={cn(
         "h-full w-full object-cover transition-transform duration-300",
         className,
