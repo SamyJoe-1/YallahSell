@@ -162,6 +162,20 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     await this.cache.bumpVersion(CatalogService.NS);
   }
 
+  /**
+   * Rebuild and republish the homepage documents NOW, awaited.
+   *
+   * The cache-admin flush calls this between clearing Redis and revalidating
+   * the storefront: without it, the first post-flush visitor (or the Next
+   * regeneration we are about to trigger) pays the full rebuild against MySQL.
+   * With it, the hot key is already warm before anything can ask for it, so a
+   * flush costs one rebuild on the operator's request instead of one on the
+   * critical path of whoever happened to browse next.
+   */
+  async rewarm(): Promise<void> {
+    await this.warmAll('admin-flush');
+  }
+
   // ───────────────────────────────────────────────────────────────────────────
   // Homepage
   // ───────────────────────────────────────────────────────────────────────────

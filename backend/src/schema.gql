@@ -66,6 +66,33 @@ type Banner {
   isExternal: Boolean!
 }
 
+"""One flushable cache group, rendered from the backend cache registry."""
+type CacheGroupModel {
+  """Group ids also flushed when this one is flushed."""
+  cascades: [String!]!
+
+  """True when the count walk was cut short and undercounts."""
+  countTruncated: Boolean!
+  description: String!
+  id: String!
+
+  """low | medium | high"""
+  impact: String!
+
+  """Whether this group accepts a specific item id."""
+  itemAddressable: Boolean!
+
+  """Live key count via SCAN; null when Redis is down."""
+  keyCount: Int
+  label: String!
+
+  """Storefront cache tags revalidated."""
+  nextTags: [String!]!
+
+  """version | pattern | noop"""
+  strategy: String!
+}
+
 type CatalogFacets {
   badges: [BadgeFacet!]!
   categories: [CategoryTile!]!
@@ -114,6 +141,51 @@ type CountryTile {
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
+
+input FlushCacheInput {
+  """
+  Optional item id (e.g. a product or user id) for item-addressable groups.
+  """
+  itemId: String
+
+  """
+  Cache group id from `cacheGroups` (e.g. "catalog", "catalog.home", "user").
+  """
+  target: String!
+}
+
+"""
+Dry run: exactly what a flush would touch, so the blast radius is visible before it fires.
+"""
+type FlushPlanModel {
+  itemId: String
+  nextTags: [String!]!
+  rewarm: Boolean!
+  steps: [FlushPlanStepModel!]!
+  target: String!
+  warnings: [String!]!
+}
+
+type FlushPlanStepModel {
+  action: String!
+  groupId: String!
+  keys: [String!]!
+  label: String!
+  patterns: [String!]!
+}
+
+type FlushResultModel {
+  durationMs: Int!
+  groupsFlushed: [String!]!
+  itemId: String
+  keysDeleted: Int!
+  ok: Boolean!
+  rewarmed: Boolean!
+  storefront: String!
+  target: String!
+  versionsBumped: [String!]!
+  warnings: [String!]!
+}
 
 input GoogleLoginInput {
   idToken: String!
@@ -172,6 +244,11 @@ type Money {
 
 type Mutation {
   clearPerfLogs: Int!
+
+  """
+  Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
+  """
+  flushCache(input: FlushCacheInput!): FlushResultModel!
   login(input: LoginInput!): LoginResult!
   loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
   logout(input: LogoutInput!): OkResult!
@@ -286,6 +363,16 @@ enum ProductSort {
 
 type Query {
   appSettings: [AppSettingModel!]!
+
+  """
+  Dry run — resolves the full blast radius (cascades, patterns, storefront tags) without flushing anything.
+  """
+  cacheFlushPlan(input: FlushCacheInput!): FlushPlanModel!
+
+  """
+  Every flushable cache group with its live key count. Rendered from the backend registry, so it can never drift from what is actually cached.
+  """
+  cacheGroups: [CacheGroupModel!]!
   catalogFacets(locale: Locale! = en): CatalogFacets!
   catalogHome(locale: Locale! = en): HomePage!
   catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
@@ -296,6 +383,9 @@ type Query {
   perfLogDays: [String!]!
   perfLogEntries(input: PerfLogFilterInput!): PerfLogPage!
   perfLogHours(day: String!): [String!]!
+
+  """Live Redis connection, key count and memory usage."""
+  redisStats: RedisStatsModel!
 }
 
 input RecordPageViewInput {
@@ -307,6 +397,17 @@ input RecordPageViewInput {
   navType: String!
   page: String!
   ttfbMs: Float
+}
+
+type RedisStatsModel {
+  """Total keys in the database (DBSIZE)."""
+  totalKeys: Int!
+
+  """Whether Redis is reachable right now."""
+  up: Boolean!
+
+  """Human-readable memory usage."""
+  usedMemory: String!
 }
 
 input RefreshInput {

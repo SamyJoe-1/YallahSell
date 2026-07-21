@@ -131,18 +131,40 @@ export interface ProductsFilter {
 
 // ── Transport ────────────────────────────────────────────────────────────────
 
+/**
+ * Cache tags let the backend invalidate this tier on demand.
+ *
+ * Redis is not the only thing between MySQL and a visitor: these fetches are
+ * cached by Next for `revalidate` seconds, so an operator who fixes data in
+ * SQL and flushes Redis would STILL see the old page here until the window
+ * elapsed. The backend's cache-admin flush POSTs to /api/revalidate with the
+ * tags below, after it has flushed and re-warmed Redis — so the regeneration
+ * that follows reads a warm key instead of falling through to the database.
+ *
+ * Every tag is also under the umbrella tag `catalog`, so a whole-catalog flush
+ * is one revalidation rather than N.
+ */
+export const CATALOG_TAGS = {
+  home: ["catalog", "catalog:home"],
+  list: ["catalog", "catalog:list"],
+  facets: ["catalog", "catalog:facets"],
+  search: ["catalog", "catalog:search"],
+} as const;
+
 async function gql<T>(
   query: string,
   variables: Record<string, unknown>,
   revalidate: number,
+  tags: readonly string[] = [],
 ): Promise<T> {
   const res = await fetch(GRAPHQL_URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ query, variables }),
-    // Server Components: ISR-style caching of the API hop. In the browser
-    // `next` is ignored and the request behaves as a normal fetch.
-    next: { revalidate },
+    // Server Components: ISR-style caching of the API hop, plus tags so the
+    // backend can invalidate this entry without waiting out `revalidate`.
+    // In the browser `next` is ignored and this behaves as a normal fetch.
+    next: { revalidate, tags: [...tags] },
   });
   if (!res.ok) throw new Error(`Catalog API ${res.status}`);
   const json = (await res.json()) as {
@@ -242,6 +264,7 @@ export async function fetchHome(
       HOME_QUERY,
       { locale },
       60,
+      CATALOG_TAGS.home,
     );
     return { data: data.catalogHome, error: null };
   } catch (e) {
@@ -260,6 +283,7 @@ export async function fetchProducts(
     PRODUCTS_QUERY,
     { sort: "DEFAULT", limit: 40, ...filter },
     30,
+    CATALOG_TAGS.list,
   );
   return data.catalogProducts;
 }
@@ -269,6 +293,7 @@ export async function fetchFacets(locale: Locale): Promise<CatalogFacets> {
     FACETS_QUERY,
     { locale },
     120,
+    CATALOG_TAGS.facets,
   );
   return data.catalogFacets;
 }
@@ -281,6 +306,7 @@ export async function fetchSuggestions(
     SUGGEST_QUERY,
     { q, locale, limit: 8 },
     0,
+    CATALOG_TAGS.search,
   );
   return data.catalogSearchSuggest;
 }

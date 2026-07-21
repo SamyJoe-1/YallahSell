@@ -1,0 +1,287 @@
+/**
+ * The cache map: every Redis key this system writes, declared in one place.
+ *
+ * WHY A REGISTRY AND NOT A PILE OF FLUSH ENDPOINTS
+ * ------------------------------------------------
+ * Cache keys are written in ~6 services and read in ~15 places. A flush tool
+ * that hardcodes key strings drifts the moment someone adds a cached query,
+ * and a stale flush tool is worse than none — you press the button, believe
+ * the cache is clear, and ship the stale data anyway. So key *shape* is
+ * declared here, once, and both the CLI and the dashboard render themselves
+ * from this list. Adding a cached slice = adding a group here; the UI, the
+ * CLI, and the blast-radius preview all pick it up with no further work.
+ *
+ * TWO FLUSH STRATEGIES, DELIBERATELY
+ * -----------------------------------
+ * - `version`: bump `ver:{ns}` — one INCR, atomic, instant, orphans an entire
+ *   namespace regardless of size. Cannot be scoped to part of a namespace.
+ * - `pattern`: SCAN + UNLINK matching keys. Slower (walks the keyspace) but
+ *   scopes to a *sub-slice* — "just the homepage docs, leave the lists warm".
+ *
+ * A whole-namespace flush therefore uses `version` (O(1)), while sub-group and
+ * per-item flushes use `pattern`/exact keys. That split is the reason
+ * "flush only the search cache" is possible at all.
+ *
+ * CASCADES (the honest answer to "flush product 595")
+ * ---------------------------------------------------
+ * Most entities are not addressable by their own key — product 595 lives
+ * *embedded inside* homepage documents, list pages and search results. There
+ * is no product→key index (building one would cost a write per product per
+ * cached document, permanently, to save a rebuild that costs ~18 indexed
+ * queries). So an item flush deletes whatever keys DO carry that id, then
+ * cascades to the groups that embed it. The caller is always shown the full
+ * blast radius before it fires — the cascade is visible, never silent.
+ */
+
+export type FlushStrategy =
+  | {
+      kind: 'version';
+      ns: string;
+      /**
+       * Key prefixes whose keys embed THIS namespace's version number, used to
+       * sweep the generation a bump strands. Usually just `[ns]`, but not
+       * always: `auth:v{N}:me:*` embeds the *authz* version (a me() snapshot
+       * contains permissions, so it must die with them). Miss a prefix here
+       * and that generation leaks until TTL instead of being reclaimed.
+       */
+      orphanPrefixes: string[];
+    }
+  | { kind: 'pattern'; patterns: (ctx: KeyContext) => Promise<string[]> }
+  | { kind: 'noop' };
+
+export interface KeyContext {
+  /** Current version of a namespace, for building `{ns}:v{N}:…` patterns. */
+  version(ns: string): Promise<number>;
+}
+
+export interface CacheGroup {
+  /** Stable id used by the CLI (`npm run cache:flush -- catalog.home`). */
+  id: string;
+  label: string;
+  description: string;
+  /** How to flush the whole group. */
+  strategy: FlushStrategy;
+  /** Patterns used ONLY for counting/inspection in the dashboard. */
+  inspect?: (ctx: KeyContext) => Promise<string[]>;
+  /**
+   * Exact keys for a single item, when the id is part of the key. Returning
+   * an empty array means "this entity is not individually addressable" — the
+   * flush then relies entirely on `cascades`, and the UI says so.
+   */
+  itemKeys?: (id: string, ctx: KeyContext) => Promise<string[]>;
+  /** Group ids that embed this group's data and must be flushed with it. */
+  cascades?: string[];
+  /** Rebuild the backend cache in-process after flushing (see admin service). */
+  rewarm?: boolean;
+  /** Next.js cache tags invalidated after the Redis flush + re-warm. */
+  nextTags?: string[];
+  /** Shown in the UI as a warning before firing. */
+  impact: 'low' | 'medium' | 'high';
+}
+
+const catalogPrefix = async (ctx: KeyContext): Promise<string> =>
+  `catalog:v${await ctx.version('catalog')}`;
+const authzPrefix = async (ctx: KeyContext): Promise<string> =>
+  `authz:v${await ctx.version('authz')}`;
+const authPrefix = async (ctx: KeyContext): Promise<string> =>
+  `auth:v${await ctx.version('authz')}`;
+
+export const CACHE_GROUPS: readonly CacheGroup[] = [
+  // ── Everything ────────────────────────────────────────────────────────────
+  {
+    id: 'all',
+    label: 'Everything',
+    description:
+      'Every cache the system owns: catalog, permissions and profile snapshots. Two version bumps — atomic and instant regardless of key count. Expect a brief window where reads rebuild from MySQL; the homepage is re-warmed before this returns, so the public storefront is not part of that window.',
+    strategy: { kind: 'noop' },
+    cascades: ['catalog', 'authz'],
+    rewarm: true,
+    nextTags: ['catalog'],
+    impact: 'high',
+  },
+
+  // ── Catalog ───────────────────────────────────────────────────────────────
+  {
+    id: 'catalog',
+    label: 'Catalog (everything)',
+    description:
+      'Homepage documents, product lists, counts, facets, search results and section config. One atomic version bump — instant regardless of key count. The homepage is re-warmed immediately so no visitor pays the rebuild.',
+    strategy: { kind: 'version', ns: 'catalog', orphanPrefixes: ['catalog'] },
+    inspect: async (ctx) => [`${await catalogPrefix(ctx)}:*`, 'catalog:sections'],
+    rewarm: true,
+    nextTags: ['catalog'],
+    impact: 'medium',
+  },
+  {
+    id: 'catalog.home',
+    label: 'Catalog · homepage documents',
+    description:
+      'The pre-assembled homepage document per locale (ar/en/ru). Flushing re-warms immediately, so the next visitor still gets a Redis hit rather than a rebuild.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async (ctx) => [`${await catalogPrefix(ctx)}:home:*`],
+    },
+    rewarm: true,
+    nextTags: ['catalog:home'],
+    impact: 'low',
+  },
+  {
+    id: 'catalog.lists',
+    label: 'Catalog · product lists & counts',
+    description:
+      'Paginated product-list pages and their total counts, keyed by filter fingerprint. Highest key cardinality in the system — one key per distinct filter combination.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async (ctx) => {
+        const p = await catalogPrefix(ctx);
+        return [`${p}:list:*`, `${p}:count:*`];
+      },
+    },
+    nextTags: ['catalog:list'],
+    impact: 'medium',
+  },
+  {
+    id: 'catalog.facets',
+    label: 'Catalog · filter facets',
+    description:
+      'Category / country / price-range facet values per locale, shown in the product-list filter sidebar.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async (ctx) => [`${await catalogPrefix(ctx)}:facets:*`],
+    },
+    nextTags: ['catalog:facets'],
+    impact: 'low',
+  },
+  {
+    id: 'catalog.search',
+    label: 'Catalog · search results',
+    description:
+      'Search suggestions and resolved FULLTEXT id sets, keyed by normalised query. Flush after re-indexing or editing product titles.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async (ctx) => {
+        const p = await catalogPrefix(ctx);
+        return [`${p}:search:*`, `${p}:searchids:*`];
+      },
+    },
+    nextTags: ['catalog:search'],
+    impact: 'low',
+  },
+  {
+    id: 'catalog.sections',
+    label: 'Catalog · homepage section config',
+    description:
+      'The configured homepage rails (which section, which order, which titles). Cascades to the homepage documents that are built from it.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['catalog:sections'],
+    },
+    cascades: ['catalog.home'],
+    rewarm: true,
+    nextTags: ['catalog:home'],
+    impact: 'low',
+  },
+
+  // ── Entity-scoped catalog groups (item flush + cascade) ───────────────────
+  {
+    id: 'catalog.products',
+    label: 'Products',
+    description:
+      'Products are cached embedded inside homepage documents, list pages and search results — there is no per-product key today, so flushing one product cascades to the groups that contain it. Give an id to flush one product, or leave it empty to flush all product-bearing caches.',
+    strategy: { kind: 'noop' },
+    // No per-product key exists yet. The day a product-detail cache key is
+    // added, return it here and the item flush narrows automatically — the
+    // CLI and dashboard need no change.
+    itemKeys: async () => [],
+    cascades: ['catalog.home', 'catalog.lists', 'catalog.search'],
+    rewarm: true,
+    nextTags: ['catalog'],
+    impact: 'medium',
+  },
+  {
+    id: 'catalog.categories',
+    label: 'Categories',
+    description:
+      'Categories appear in facets, homepage rails and list filters. Flushing one category cascades to those groups; there is no per-category key today.',
+    strategy: { kind: 'noop' },
+    itemKeys: async () => [],
+    cascades: ['catalog.facets', 'catalog.home', 'catalog.lists'],
+    rewarm: true,
+    nextTags: ['catalog'],
+    impact: 'medium',
+  },
+
+  // ── Identity ──────────────────────────────────────────────────────────────
+  {
+    id: 'authz',
+    label: 'Permissions (all users)',
+    description:
+      'Every user\'s effective permission set AND every cached me() snapshot — they share one namespace version because me() embeds permissions. Use after editing roles, role_permissions or the permissions table directly in SQL.',
+    // Both prefixes: bumping `authz` orphans the permission sets AND every
+    // cached me() snapshot, because me() keys are built from the same version.
+    strategy: {
+      kind: 'version',
+      ns: 'authz',
+      orphanPrefixes: ['authz', 'auth'],
+    },
+    inspect: async (ctx) => [
+      `${await authzPrefix(ctx)}:perms:*`,
+      `${await authPrefix(ctx)}:me:*`,
+    ],
+    impact: 'high',
+  },
+  {
+    id: 'auth.me',
+    label: 'User profile snapshots',
+    description:
+      'Cached me() responses only, leaving permission sets warm. Use after editing users rows (name, status, avatar) without touching roles.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async (ctx) => [`${await authPrefix(ctx)}:me:*`],
+    },
+    impact: 'low',
+  },
+  {
+    id: 'user',
+    label: 'One user (permissions + profile)',
+    description:
+      'Genuinely per-item: both keys carry the user id, so flushing user 42 touches exactly two keys and nobody else is affected. This is the surgical one.',
+    strategy: { kind: 'noop' },
+    itemKeys: async (id, ctx) => [
+      `${await authzPrefix(ctx)}:perms:u${id}`,
+      `${await authPrefix(ctx)}:me:u${id}`,
+    ],
+    impact: 'low',
+  },
+] as const;
+
+export const GROUP_IDS: readonly string[] = CACHE_GROUPS.map((g) => g.id);
+
+export function findGroup(id: string): CacheGroup | undefined {
+  return CACHE_GROUPS.find((g) => g.id === id);
+}
+
+/**
+ * Resolve a group plus everything it cascades into, depth-first, deduped and
+ * cycle-safe. A malformed registry (A cascades to B cascades to A) must not
+ * hang a request.
+ */
+export function expandCascades(rootId: string): CacheGroup[] {
+  const out: CacheGroup[] = [];
+  const seen = new Set<string>();
+  const visit = (id: string): void => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    const g = findGroup(id);
+    if (!g) return;
+    out.push(g);
+    for (const child of g.cascades ?? []) visit(child);
+  };
+  visit(rootId);
+  return out;
+}
+
+/** Every Next.js tag touched by a flush of `rootId` (including cascades). */
+export function nextTagsFor(groups: CacheGroup[]): string[] {
+  return [...new Set(groups.flatMap((g) => g.nextTags ?? []))];
+}

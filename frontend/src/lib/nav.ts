@@ -183,6 +183,12 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/dashboard/perf-logs",
             permission: "logs.view",
           },
+          {
+            key: "cache",
+            labelKey: "nav.cache",
+            href: "/dashboard/cache",
+            permission: "cache.flush",
+          },
         ],
       },
     ],

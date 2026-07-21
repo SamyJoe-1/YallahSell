@@ -25,6 +25,10 @@ const PERMISSIONS = [
   ['settings.manage', 'settings'],
   ['profile.manage', 'profile'],
   ['logs.view', 'logs'],
+  // Separate from settings.manage on purpose: flushing a namespace on a busy
+  // marketplace is a capacity event, so it is granted to whoever runs data
+  // fixes without also handing them the debug/telemetry switches.
+  ['cache.flush', 'cache'],
 ];
 
 const SELLER_PERMS = [

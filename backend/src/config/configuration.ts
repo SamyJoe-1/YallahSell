@@ -35,6 +35,15 @@ export interface AppConfig {
     from: string;
   };
   google: { clientId: string; clientSecret: string; callbackUrl: string };
+  /**
+   * Next.js cache revalidation hook (products storefront). Flushing Redis
+   * alone does NOT make a manual SQL edit visible — the storefront keeps
+   * serving its own ISR copy until its revalidate window elapses. The cache
+   * admin calls this endpoint AFTER Redis is flushed and re-warmed, so the
+   * regeneration it triggers reads a warm key instead of falling to MySQL.
+   * Unset ⇒ the Next tier is skipped and the flush result says so.
+   */
+  nextRevalidate: { url: string; secret: string };
 }
 
 /** Reuse the main DB credentials against the catalog schema on the same host. */
@@ -99,5 +108,9 @@ export default (): AppConfig => ({
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
     callbackUrl: process.env.GOOGLE_CALLBACK_URL ?? '',
+  },
+  nextRevalidate: {
+    url: process.env.NEXT_REVALIDATE_URL ?? '',
+    secret: process.env.NEXT_REVALIDATE_SECRET ?? '',
   },
 });

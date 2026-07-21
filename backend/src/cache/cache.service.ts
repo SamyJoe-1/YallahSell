@@ -150,6 +150,147 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // Admin / inspection primitives (used by the cache-admin module)
+  // ───────────────────────────────────────────────────────────────────────────
+  //
+  // Everything below walks the keyspace with SCAN — never KEYS. KEYS is O(N)
+  // *blocking*: on a 1M-key production Redis it stalls every other client for
+  // the duration, which is a self-inflicted outage. SCAN is O(N) amortised
+  // across cursor calls, so the server keeps serving between batches.
+  //
+  // Deletes use UNLINK (frees memory on a background thread) rather than DEL,
+  // and are pipelined in batches so a 50k-key flush is ~100 round-trips, not
+  // 50k. Both walks are bounded by MAX_SCAN_ITERATIONS so a pathological
+  // pattern can never pin a request forever.
+
+  private static readonly SCAN_COUNT = 500;
+  private static readonly UNLINK_BATCH = 500;
+  private static readonly MAX_SCAN_ITERATIONS = 20_000;
+
+  /**
+   * Walk every key matching `pattern`, handing each batch to `onBatch`.
+   * Returns the number of keys visited and whether the walk was truncated by
+   * the iteration guard (truncated ⇒ caller should report a partial result
+   * rather than claim success).
+   */
+  private async scan(
+    pattern: string,
+    onBatch: (keys: string[]) => Promise<void>,
+  ): Promise<{ visited: number; truncated: boolean }> {
+    if (!this.up || !this.redis) return { visited: 0, truncated: false };
+    let cursor = '0';
+    let visited = 0;
+    let iterations = 0;
+    do {
+      const [next, keys] = await this.redis.scan(
+        cursor,
+        'MATCH',
+        pattern,
+        'COUNT',
+        CacheService.SCAN_COUNT,
+      );
+      cursor = next;
+      if (keys.length > 0) {
+        visited += keys.length;
+        await onBatch(keys);
+      }
+      if (++iterations >= CacheService.MAX_SCAN_ITERATIONS) {
+        this.logger.warn(
+          `SCAN "${pattern}" hit the iteration guard after ${visited} keys — result is partial.`,
+        );
+        return { visited, truncated: true };
+      }
+    } while (cursor !== '0');
+    return { visited, truncated: false };
+  }
+
+  /** Count keys matching a pattern without materialising them all in memory. */
+  async countMatching(
+    pattern: string,
+  ): Promise<{ count: number; truncated: boolean }> {
+    const { visited, truncated } = await this.scan(pattern, async () => {});
+    return { count: visited, truncated };
+  }
+
+  /**
+   * Delete every key matching `pattern`. Returns how many were removed.
+   * SCAN+UNLINK in batches — safe to run against a live production keyspace.
+   *
+   * `opts.keep` spares individual keys mid-walk. It exists so the orphan sweep
+   * can say "delete every generation of this namespace EXCEPT the live one" —
+   * a thing Redis glob patterns cannot express on their own.
+   */
+  async delMatching(
+    pattern: string,
+    opts?: { keep?: (key: string) => boolean },
+  ): Promise<{ deleted: number; truncated: boolean }> {
+    if (!this.up || !this.redis) return { deleted: 0, truncated: false };
+    let deleted = 0;
+    let buffer: string[] = [];
+
+    const flushBuffer = async (): Promise<void> => {
+      if (buffer.length === 0 || !this.redis) return;
+      const batch = buffer;
+      buffer = [];
+      try {
+        const pipeline = this.redis.pipeline();
+        for (let i = 0; i < batch.length; i += CacheService.UNLINK_BATCH) {
+          pipeline.unlink(...batch.slice(i, i + CacheService.UNLINK_BATCH));
+        }
+        const res = await pipeline.exec();
+        for (const [, n] of res ?? []) deleted += Number(n ?? 0);
+      } catch {
+        /* best-effort; TTL is the safety net */
+      }
+    };
+
+    const { truncated } = await this.scan(pattern, async (keys) => {
+      buffer.push(...(opts?.keep ? keys.filter((k) => !opts.keep!(k)) : keys));
+      if (buffer.length >= CacheService.UNLINK_BATCH) await flushBuffer();
+    });
+    await flushBuffer();
+    return { deleted, truncated };
+  }
+
+  /** Which of these keys currently exist, with their remaining TTL (seconds). */
+  async inspect(
+    keys: string[],
+  ): Promise<Array<{ key: string; exists: boolean; ttl: number }>> {
+    if (!this.up || !this.redis || keys.length === 0) return [];
+    try {
+      const pipeline = this.redis.pipeline();
+      for (const k of keys) pipeline.ttl(k);
+      const res = await pipeline.exec();
+      return keys.map((key, i) => {
+        const ttl = Number(res?.[i]?.[1] ?? -2);
+        // -2 = no such key, -1 = key exists with no expiry.
+        return { key, exists: ttl !== -2, ttl };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  /** Keyspace/memory summary for the admin dashboard. Never throws. */
+  async stats(): Promise<{
+    up: boolean;
+    totalKeys: number;
+    usedMemory: string;
+  } | null> {
+    if (!this.up || !this.redis) return { up: false, totalKeys: 0, usedMemory: '—' };
+    try {
+      const [dbsize, info] = await Promise.all([
+        this.redis.dbsize(),
+        this.redis.info('memory'),
+      ]);
+      const human = /used_memory_human:(\S+)/.exec(info)?.[1] ?? '—';
+      return { up: true, totalKeys: dbsize, usedMemory: human };
+    } catch {
+      return { up: false, totalKeys: 0, usedMemory: '—' };
+    }
+  }
+
   /** Current namespace version (memoized in-process for 5s). */
   async version(ns: string): Promise<number> {
     const memo = this.verMemo.get(ns);
