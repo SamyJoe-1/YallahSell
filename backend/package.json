@@ -7,6 +7,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
+    "catalog:generate": "prisma generate --config prisma.catalog.config.ts",
+    "catalog:pull": "prisma db pull --config prisma.catalog.config.ts",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",

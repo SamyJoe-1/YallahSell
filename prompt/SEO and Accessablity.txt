@@ -1,4 +1,0 @@
-the home page and all static pages and login/register and guest pages over all should be all sitemap 100% even assets like favicons and so on so all pages needed indexed and SEO should be 100% all concepts needed to make the best SEO ever
-make the Accessablitly 100% we need to use HTML5 instead of writing div entirely we'll kill it we'll use like section nav footer main and..... entirely HTML5 and all needed attributes should be exsit to help for accessfbitly and for contrast its a must we've dark mode and light mode so keep in mind the contrast for black and white colors and background with the color element over it
-and the website speed specially for Home page should be super supeer fast <1 second to fully load
-and for dashboard itself should be live and super fast live naviagate i expect +500 user literally same exact second exporting same page an navigating the portal and still serves fast and clean and smooooooooth

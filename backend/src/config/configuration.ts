@@ -1,8 +1,23 @@
 export interface AppConfig {
   port: number;
   nodeEnv: string;
-  frontendOrigin: string;
+  /**
+   * Every browser origin allowed to call this API.
+   *
+   * This is a LIST, not a string, because the product is two deployments:
+   * project 1 on the apex domain and the products catalog on its own
+   * subdomain. A single-origin value silently broke the second one — the
+   * catalog's SSR calls kept working (server-to-server, no CORS), so the
+   * homepage looked fine while every browser-side call (listing filters,
+   * search suggestions, the locale-switch refetch) was blocked and swallowed
+   * by its own error handler. The failure mode is a feature that renders
+   * perfectly and does nothing.
+   */
+  frontendOrigins: string[];
   databaseUrl: string;
+  /** Catalog datasource (e_global_sourcing). Same MySQL instance, separate
+   *  pool — see CatalogPrismaService for why the pools stay isolated. */
+  catalogDatabaseUrl: string;
   jwt: {
     accessSecret: string;
     refreshSecret: string;
@@ -22,11 +37,43 @@ export interface AppConfig {
   google: { clientId: string; clientSecret: string; callbackUrl: string };
 }
 
+/** Reuse the main DB credentials against the catalog schema on the same host. */
+function deriveCatalogUrl(main: string | undefined): string {
+  if (!main) return '';
+  try {
+    const u = new URL(main);
+    u.pathname = `/${process.env.CATALOG_DATABASE_NAME ?? 'e_global_trading'}`;
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
 export default (): AppConfig => ({
   port: parseInt(process.env.PORT ?? '4000', 10),
   nodeEnv: process.env.NODE_ENV ?? 'development',
-  frontendOrigin: process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000',
+  // Two properties, two variables. PRODUCTS_ORIGIN is deliberately separate
+  // from FRONTEND_ORIGIN rather than folded into it: an existing deployment
+  // already has FRONTEND_ORIGIN set to project 1 alone, and if the catalog's
+  // origin lived in that same variable, every such environment would ship with
+  // the catalog's browser calls silently CORS-blocked until someone remembered
+  // to edit it. Both accept a comma-separated list.
+  frontendOrigins: [
+    ...(process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000').split(','),
+    ...(process.env.PRODUCTS_ORIGIN ?? 'http://localhost:3001').split(','),
+  ]
+    .map((o) => o.trim())
+    .filter(Boolean)
+    .filter((o, i, all) => all.indexOf(o) === i),
   databaseUrl: process.env.DATABASE_URL ?? '',
+  // Falls back to the main connection credentials pointed at the catalog
+  // schema. Without this fallback a missing CATALOG_DATABASE_URL threw at
+  // boot and took the WHOLE API down — auth included — because one optional
+  // read-only subsystem could not resolve its config. A public catalog going
+  // dark must never be able to stop people logging in.
+  catalogDatabaseUrl:
+    process.env.CATALOG_DATABASE_URL ??
+    deriveCatalogUrl(process.env.DATABASE_URL),
   jwt: {
     accessSecret:
       process.env.JWT_ACCESS_SECRET ?? 'dev_access_secret_change_me',

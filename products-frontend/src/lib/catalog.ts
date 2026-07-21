@@ -1,0 +1,310 @@
+/**
+ * Catalog API client — typed wrappers over the backend's public GraphQL
+ * catalog queries. Usable from Server Components (ISR via `next.revalidate`)
+ * and from the client (locale switch refetch, live search suggestions).
+ *
+ * The server already serves every query from a warmed Redis document, so the
+ * revalidate windows here are about saving the network hop, not the database.
+ */
+import { GRAPHQL_URL } from "./site";
+import type { Locale } from "./i18n";
+
+// ── Types (mirror backend/src/catalog/catalog.models.ts) ─────────────────────
+
+export interface Money {
+  amount: string; // decimal string — format client-side, never parseFloat for math
+  currencyCode: string;
+  currencySymbol?: string | null;
+}
+
+export type BadgeColor = "accent" | "brand" | "danger";
+
+export interface ProductCard {
+  id: string;
+  slug: string;
+  title: string;
+  thumbnail?: string | null;
+  badge?: string | null;
+  badgeColor?: BadgeColor | null;
+  price?: Money | null;
+  compareAtPrice?: Money | null;
+  discountPercent?: number | null;
+  countryCode?: string | null;
+  countryName?: string | null;
+  categorySlug?: string | null;
+  categoryName?: string | null;
+}
+
+export interface CategoryTile {
+  id: string;
+  slug: string;
+  name: string;
+  image?: string | null;
+  icon?: string | null;
+  productsCount: number;
+  productsCountRounded: number;
+}
+
+export interface CountryTile {
+  id: string;
+  code: string;
+  name: string;
+  image?: string | null;
+  flagSvg?: string | null;
+  productsCount: number;
+  productsCountRounded: number;
+}
+
+export interface CollectionTile {
+  id: string;
+  slug: string;
+  name: string;
+  image?: string | null;
+  productsCount: number;
+  productsCountRounded: number;
+}
+
+export interface Banner {
+  id: string;
+  alt?: string | null;
+  image?: string | null;
+  imageMobile?: string | null;
+  href?: string | null;
+  isExternal: boolean;
+}
+
+export interface ProductRail {
+  key: string;
+  badge: string;
+  title: string;
+  items: ProductCard[];
+  totalCount: number;
+}
+
+export interface HomePage {
+  banners: Banner[];
+  rails: ProductRail[];
+  categories: CategoryTile[];
+  countries: CountryTile[];
+  collections: CollectionTile[];
+}
+
+export interface ProductConnection {
+  items: ProductCard[];
+  pageInfo: { endCursor?: string | null; hasNextPage: boolean };
+  totalCount: number;
+  totalCountRounded: number;
+}
+
+export interface CatalogFacets {
+  categories: CategoryTile[];
+  countries: CountryTile[];
+  collections: CollectionTile[];
+  badges: { badge: string; title: string }[];
+  minPrice: number;
+  maxPrice: number;
+}
+
+export interface SearchSuggestion {
+  id: string;
+  slug: string;
+  title: string;
+  thumbnail?: string | null;
+  categoryName?: string | null;
+}
+
+export type ProductSort = "DEFAULT" | "NEWEST" | "PRICE_ASC" | "PRICE_DESC";
+
+export interface ProductsFilter {
+  locale: Locale;
+  categories?: string[];
+  countries?: string[];
+  collections?: string[];
+  badges?: string[];
+  minPrice?: number;
+  maxPrice?: number;
+  q?: string;
+  sort?: ProductSort;
+  after?: string;
+  limit?: number;
+}
+
+// ── Transport ────────────────────────────────────────────────────────────────
+
+async function gql<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  revalidate: number,
+): Promise<T> {
+  const res = await fetch(GRAPHQL_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query, variables }),
+    // Server Components: ISR-style caching of the API hop. In the browser
+    // `next` is ignored and the request behaves as a normal fetch.
+    next: { revalidate },
+  });
+  if (!res.ok) throw new Error(`Catalog API ${res.status}`);
+  const json = (await res.json()) as {
+    data?: T;
+    errors?: Array<{ message: string }>;
+  };
+  if (json.errors?.length) throw new Error(json.errors[0].message);
+  if (!json.data) throw new Error("Catalog API returned no data");
+  return json.data;
+}
+
+// ── Queries ──────────────────────────────────────────────────────────────────
+
+const CARD_FIELDS = `
+  id slug title thumbnail badge badgeColor discountPercent
+  price { amount currencyCode currencySymbol }
+  compareAtPrice { amount currencyCode currencySymbol }
+  countryCode countryName categorySlug categoryName
+`;
+
+const HOME_QUERY = `
+  query CatalogHome($locale: Locale!) {
+    catalogHome(locale: $locale) {
+      banners { id alt image imageMobile href isExternal }
+      rails { key badge title totalCount items { ${CARD_FIELDS} } }
+      categories { id slug name image icon productsCount productsCountRounded }
+      countries { id code name image flagSvg productsCount productsCountRounded }
+      collections { id slug name image productsCount productsCountRounded }
+    }
+  }
+`;
+
+const PRODUCTS_QUERY = `
+  query CatalogProducts(
+    $locale: Locale!, $categories: [String!], $countries: [String!],
+    $collections: [String!], $badges: [String!], $minPrice: Int, $maxPrice: Int,
+    $q: String, $sort: ProductSort!, $after: String, $limit: Int!
+  ) {
+    catalogProducts(
+      locale: $locale, categories: $categories, countries: $countries,
+      collections: $collections, badges: $badges, minPrice: $minPrice,
+      maxPrice: $maxPrice, q: $q, sort: $sort, after: $after, limit: $limit
+    ) {
+      items { ${CARD_FIELDS} }
+      pageInfo { endCursor hasNextPage }
+      totalCount
+      totalCountRounded
+    }
+  }
+`;
+
+const FACETS_QUERY = `
+  query CatalogFacets($locale: Locale!) {
+    catalogFacets(locale: $locale) {
+      categories { id slug name image icon productsCount productsCountRounded }
+      countries { id code name image flagSvg productsCount productsCountRounded }
+      collections { id slug name image productsCount productsCountRounded }
+      badges { badge title }
+      minPrice
+      maxPrice
+    }
+  }
+`;
+
+const SUGGEST_QUERY = `
+  query CatalogSearchSuggest($locale: Locale!, $q: String!, $limit: Int!) {
+    catalogSearchSuggest(locale: $locale, q: $q, limit: $limit) {
+      id slug title thumbnail categoryName
+    }
+  }
+`;
+
+// ── Public API ───────────────────────────────────────────────────────────────
+
+export const EMPTY_HOME: HomePage = {
+  banners: [],
+  rails: [],
+  categories: [],
+  countries: [],
+  collections: [],
+};
+
+/**
+ * Homepage document.
+ *
+ * Returns `{ data, error }` instead of swallowing failures into an empty
+ * object. Swallowing made an unreachable API visually IDENTICAL to an empty
+ * catalog — a blank page with nothing to debug, in dev and in production
+ * alike. The page still renders its shell on failure (never a hard crash),
+ * but the caller can now tell the two states apart and say so.
+ */
+export async function fetchHome(
+  locale: Locale,
+): Promise<{ data: HomePage; error: string | null }> {
+  try {
+    const data = await gql<{ catalogHome: HomePage }>(
+      HOME_QUERY,
+      { locale },
+      60,
+    );
+    return { data: data.catalogHome, error: null };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Unknown error";
+    // Server-side render: this lands in the Next.js server log, where a
+    // developer will actually see it.
+    console.error(`[catalog] fetchHome failed: ${message}`);
+    return { data: EMPTY_HOME, error: message };
+  }
+}
+
+export async function fetchProducts(
+  filter: ProductsFilter,
+): Promise<ProductConnection> {
+  const data = await gql<{ catalogProducts: ProductConnection }>(
+    PRODUCTS_QUERY,
+    { sort: "DEFAULT", limit: 40, ...filter },
+    30,
+  );
+  return data.catalogProducts;
+}
+
+export async function fetchFacets(locale: Locale): Promise<CatalogFacets> {
+  const data = await gql<{ catalogFacets: CatalogFacets }>(
+    FACETS_QUERY,
+    { locale },
+    120,
+  );
+  return data.catalogFacets;
+}
+
+export async function fetchSuggestions(
+  q: string,
+  locale: Locale,
+): Promise<SearchSuggestion[]> {
+  const data = await gql<{ catalogSearchSuggest: SearchSuggestion[] }>(
+    SUGGEST_QUERY,
+    { q, locale, limit: 8 },
+    0,
+  );
+  return data.catalogSearchSuggest;
+}
+
+// ── Formatting helpers ───────────────────────────────────────────────────────
+
+/** "1234.50" + SAR → "1,234.50 SAR" (or symbol when present). */
+export function formatMoney(m: Money, locale: Locale): string {
+  const n = Number(m.amount);
+  const formatted = new Intl.NumberFormat(
+    locale === "ar" ? "ar-SA" : locale === "ru" ? "ru-RU" : "en-US",
+    { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 },
+  ).format(n);
+  return `${formatted} ${m.currencySymbol ?? m.currencyCode}`;
+}
+
+/** Marketing count: rounded figure prefixed with "+" when it differs. */
+export function formatCount(
+  exact: number,
+  rounded: number,
+  locale: Locale,
+): string {
+  const fmt = new Intl.NumberFormat(
+    locale === "ar" ? "ar-EG" : locale === "ru" ? "ru-RU" : "en-US",
+  );
+  return rounded === exact ? fmt.format(exact) : `+${fmt.format(rounded)}`;
+}

@@ -1,0 +1,296 @@
+import { Prisma, type $Enums } from '../prisma/catalog/generated';
+import {
+  BadgeColor,
+  BannerModel,
+  CategoryTileModel,
+  CollectionTileModel,
+  CountryTileModel,
+  Locale,
+  MoneyModel,
+  ProductCardModel,
+} from './catalog.models';
+
+/**
+ * Pick the value for a locale, falling back to English and then to the first
+ * non-empty option.
+ *
+ * The fallback chain matters: the catalog database has NOT NULL trilingual
+ * columns, but "NOT NULL" and "actually translated" are different claims, and
+ * an empty string would render as a blank product title. Falling through to a
+ * language the visitor may not read is strictly better than showing nothing.
+ */
+export function pickLocale(
+  locale: Locale,
+  values: { ar?: string | null; en?: string | null; ru?: string | null },
+): string {
+  const ordered = [values[locale], values.en, values.ar, values.ru];
+  for (const v of ordered) {
+    if (typeof v === 'string' && v.trim() !== '') return v;
+  }
+  return '';
+}
+
+function pickLocaleOptional(
+  locale: Locale,
+  values: { ar?: string | null; en?: string | null; ru?: string | null },
+): string | undefined {
+  const v = pickLocale(locale, values);
+  return v === '' ? undefined : v;
+}
+
+/**
+ * Marketing count rounding, exactly as specified: round to the nearest 100 and
+ * render as "+N" (360 → 400, 1210 → 1200, 1200 → 1200).
+ *
+ * Below 100 the rounding is suppressed and the exact figure is returned —
+ * rounding 40 to the nearest 100 gives 0, and "+0 products" on a country tile
+ * reads as broken rather than approximate.
+ */
+export function roundCount(n: number): number {
+  if (n < 100) return n;
+  return Math.round(n / 100) * 100;
+}
+
+/**
+ * Decimal → string, never number.
+ *
+ * Prisma returns Decimal objects precisely so that money survives the trip.
+ * Calling .toNumber() here would push 12,2 decimals through an IEEE-754 double
+ * and reintroduce exactly the rounding error the DECIMAL column exists to
+ * prevent. The client receives a string and formats it with Intl.NumberFormat.
+ */
+function money(
+  amount: Prisma.Decimal,
+  currencyCode: string,
+  currencySymbol: string | null,
+): MoneyModel {
+  return {
+    amount: amount.toFixed(2),
+    currencyCode,
+    currencySymbol: currencySymbol ?? undefined,
+  };
+}
+
+/** Row shape the card mapper needs — a product plus its joined lookups. */
+export interface ProductRowForCard {
+  id: number;
+  slug: string;
+  titleAr: string;
+  titleEn: string;
+  titleRu: string;
+  thumbnail: string | null;
+  badge: string | null;
+  /**
+   * Prisma generates a string-union type; the GraphQL layer needs a TS enum.
+   * The two have identical members (accent | brand | danger) and both are
+   * pinned to the same MySQL ENUM, so the widening cast in toProductCard is
+   * safe — and it is written once, here, rather than at each call site.
+   */
+  badgeColor: $Enums.BadgeColor | null;
+  price: Prisma.Decimal | null;
+  compareAtPrice: Prisma.Decimal | null;
+  country: {
+    code: string;
+    nameAr: string;
+    nameEn: string;
+    nameRu: string;
+    currencyCode: string;
+    currencySymbol: string | null;
+  } | null;
+  category: {
+    slug: string;
+    nameAr: string;
+    nameEn: string;
+    nameRu: string;
+  } | null;
+}
+
+export function toProductCard(
+  row: ProductRowForCard,
+  locale: Locale,
+): ProductCardModel {
+  const currencyCode = row.country?.currencyCode ?? 'USD';
+  const currencySymbol = row.country?.currencySymbol ?? null;
+
+  const price = row.price
+    ? money(row.price, currencyCode, currencySymbol)
+    : undefined;
+
+  // The strikethrough is driven by PRESENCE of compareAtPrice on the client, so
+  // the guard belongs here: a compare-at price equal to or below the real price
+  // is stale data, and surfacing it would render a discount that does not exist.
+  const hasRealDiscount =
+    row.compareAtPrice != null &&
+    row.price != null &&
+    row.compareAtPrice.greaterThan(row.price);
+
+  const compareAtPrice =
+    hasRealDiscount && row.compareAtPrice
+      ? money(row.compareAtPrice, currencyCode, currencySymbol)
+      : undefined;
+
+  let discountPercent: number | undefined;
+  if (hasRealDiscount && row.compareAtPrice && row.price) {
+    const before = row.compareAtPrice;
+    const off = before.minus(row.price).dividedBy(before).times(100);
+    discountPercent = Math.round(off.toNumber());
+  }
+
+  return {
+    id: String(row.id),
+    slug: row.slug,
+    title: pickLocale(locale, {
+      ar: row.titleAr,
+      en: row.titleEn,
+      ru: row.titleRu,
+    }),
+    thumbnail: row.thumbnail ?? undefined,
+    badge: row.badge ?? undefined,
+    badgeColor: (row.badgeColor as BadgeColor | null) ?? undefined,
+    price,
+    compareAtPrice,
+    discountPercent,
+    countryCode: row.country?.code,
+    countryName: row.country
+      ? pickLocale(locale, {
+          ar: row.country.nameAr,
+          en: row.country.nameEn,
+          ru: row.country.nameRu,
+        })
+      : undefined,
+    categorySlug: row.category?.slug,
+    categoryName: row.category
+      ? pickLocale(locale, {
+          ar: row.category.nameAr,
+          en: row.category.nameEn,
+          ru: row.category.nameRu,
+        })
+      : undefined,
+  };
+}
+
+export interface CategoryRow {
+  id: number;
+  slug: string;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  image: string | null;
+  icon: string | null;
+  productsCount: number;
+}
+
+export function toCategoryTile(
+  row: CategoryRow,
+  locale: Locale,
+): CategoryTileModel {
+  return {
+    id: String(row.id),
+    slug: row.slug,
+    name: pickLocale(locale, {
+      ar: row.nameAr,
+      en: row.nameEn,
+      ru: row.nameRu,
+    }),
+    image: row.image ?? undefined,
+    icon: row.icon ?? undefined,
+    productsCount: row.productsCount,
+    productsCountRounded: roundCount(row.productsCount),
+  };
+}
+
+export interface CountryRow {
+  id: number;
+  code: string;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  image: string | null;
+  flagSvg: string;
+  productsCount: number;
+}
+
+export function toCountryTile(
+  row: CountryRow,
+  locale: Locale,
+): CountryTileModel {
+  return {
+    id: String(row.id),
+    code: row.code,
+    name: pickLocale(locale, {
+      ar: row.nameAr,
+      en: row.nameEn,
+      ru: row.nameRu,
+    }),
+    image: row.image ?? undefined,
+    flagSvg: row.flagSvg || undefined,
+    productsCount: row.productsCount,
+    productsCountRounded: roundCount(row.productsCount),
+  };
+}
+
+export interface CollectionRow {
+  id: number;
+  slug: string;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  image: string | null;
+  productsCount: number;
+}
+
+export function toCollectionTile(
+  row: CollectionRow,
+  locale: Locale,
+): CollectionTileModel {
+  return {
+    id: String(row.id),
+    slug: row.slug,
+    name: pickLocale(locale, {
+      ar: row.nameAr,
+      en: row.nameEn,
+      ru: row.nameRu,
+    }),
+    image: row.image ?? undefined,
+    productsCount: row.productsCount,
+    productsCountRounded: roundCount(row.productsCount),
+  };
+}
+
+export interface BannerRow {
+  id: number;
+  altAr: string | null;
+  altEn: string | null;
+  altRu: string | null;
+  imageAr: string | null;
+  imageEn: string | null;
+  imageRu: string | null;
+  imageMobileAr: string | null;
+  imageMobileEn: string | null;
+  imageMobileRu: string | null;
+  href: string | null;
+  isExternal: boolean;
+}
+
+export function toBanner(row: BannerRow, locale: Locale): BannerModel {
+  return {
+    id: String(row.id),
+    alt: pickLocaleOptional(locale, {
+      ar: row.altAr,
+      en: row.altEn,
+      ru: row.altRu,
+    }),
+    image: pickLocaleOptional(locale, {
+      ar: row.imageAr,
+      en: row.imageEn,
+      ru: row.imageRu,
+    }),
+    imageMobile: pickLocaleOptional(locale, {
+      ar: row.imageMobileAr,
+      en: row.imageMobileEn,
+      ru: row.imageMobileRu,
+    }),
+    href: row.href ?? undefined,
+    isExternal: row.isExternal,
+  };
+}

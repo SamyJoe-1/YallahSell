@@ -1,0 +1,253 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Clickshare — CATALOG datasource (database: e_global_trading)
+//
+// This is the SECOND Prisma schema in this backend. The first
+// (prisma/schema.prisma) owns the auth/RBAC database (clickshare_v2).
+//
+// Why two schemas instead of one:
+//   Prisma does not support more than one `datasource` block per schema, and it
+//   cannot model a relation whose two sides live in different databases. Two
+//   schemas → two generated clients → two connection pools, joined in the
+//   resolver layer (batched, never per-row). This is the only correct shape,
+//   not a workaround.
+//
+// Ownership rule for this file:
+//   These tables are EXISTING, with live data. This schema is introspected FROM
+//   the database, never pushed TO it. Never run `prisma migrate` or `db push`
+//   against this datasource — schema changes go through a reviewed, additive
+//   .sql file in ./migrations, then get reflected here.
+//
+// Regenerate:  npx prisma generate --schema prisma/catalog/schema.prisma
+// Re-pull:     npx prisma db pull  --schema prisma/catalog/schema.prisma
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+  // Custom output is mandatory: the default path is already taken by the auth
+  // client, and a second generator writing there would clobber it.
+  output   = "../../src/prisma/catalog/generated"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+/// Product taxonomy. Small table (tens of rows), read on every page — a
+/// permanent cache resident, effectively never a query.
+model Category {
+  id            Int     @id @default(autoincrement()) @db.UnsignedInt
+  nameAr        String  @map("name_ar") @db.VarChar(150)
+  nameEn        String  @map("name_en") @db.VarChar(150)
+  nameRu        String  @map("name_ru") @db.VarChar(150)
+  slug          String  @unique(map: "uq_categories_slug") @db.VarChar(150)
+  descriptionAr String? @map("description_ar") @db.Text
+  descriptionEn String? @map("description_en") @db.Text
+  descriptionRu String? @map("description_ru") @db.Text
+  image         String? @db.VarChar(255)
+  icon          String? @db.VarChar(80)
+  active        Boolean @default(true)
+  sortOrder     Int     @default(0) @map("sort_order")
+
+  /// Denormalized. Refreshed in batch, never counted live on a page render.
+  productsCount Int @default(0) @map("products_count") @db.UnsignedInt
+
+  products Product[]
+
+  @@index([sortOrder], map: "idx_categories_sort_order")
+  @@map("categories")
+}
+
+/// Sourcing country. Rendered on the homepage as a photographic image tile
+/// (not a flag), with a deliberately-rounded product count.
+///
+/// URL key is `code`, not a slug: ISO-3166 alpha-2 is already indexed and is
+/// immutable by nature, so `/all-products?country=ma` can never be broken by an
+/// editor renaming something.
+model Country {
+  id     Int    @id @default(autoincrement()) @db.UnsignedInt
+  nameAr String @map("name_ar") @db.VarChar(120)
+  nameEn String @map("name_en") @db.VarChar(120)
+  nameRu String @map("name_ru") @db.VarChar(120)
+  code   String @db.Char(2)
+
+  /// Currency lives here, not on Product — one source of truth. Prices are
+  /// rendered in the currency of the product's country and are never converted,
+  /// so `exchangeRate` is carried for other consumers but takes no part in the
+  /// public catalog's read path.
+  currencyCode   String  @default("USD") @map("currency_code") @db.VarChar(3)
+  currencySymbol String? @map("currency_symbol") @db.VarChar(8)
+  exchangeRate   Decimal @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
+
+  /// Compact mark for dense UI (filter rows, search results).
+  flagSvg String @map("flag_svg") @db.VarChar(255)
+  /// Photographic tile for the homepage country grid.
+  image   String? @db.VarChar(255)
+
+  active    Boolean @default(true)
+  sortOrder Int     @default(0) @map("sort_order")
+
+  /// Denormalized. Refreshed in batch, never counted live on a page render.
+  productsCount Int @default(0) @map("products_count") @db.UnsignedInt
+
+  products Product[]
+
+  @@index([code], map: "idx_countries_code")
+  @@index([active, sortOrder], map: "idx_countries_active_sort")
+  @@map("countries")
+}
+
+enum BadgeColor {
+  accent
+  brand
+  danger
+
+  @@map("badge_color")
+}
+
+/// The catalog's hot table. Every index on it exists to answer a specific
+/// screen; see 001_catalog_expansion.sql for the reasoning behind each one.
+model Product {
+  id            Int     @id @default(autoincrement()) @db.UnsignedInt
+  titleAr       String  @map("title_ar") @db.VarChar(255)
+  titleEn       String  @map("title_en") @db.VarChar(255)
+  titleRu       String  @map("title_ru") @db.VarChar(255)
+  slug          String  @unique(map: "uq_products_slug") @db.VarChar(255)
+  descriptionAr String? @map("description_ar") @db.Text
+  descriptionEn String? @map("description_en") @db.Text
+  descriptionRu String? @map("description_ru") @db.Text
+
+  /// JSON blob stored in a LongText column (utf8mb4_bin), not a native JSON
+  /// column. Typed as String here so Prisma does not attempt JSON coercion on a
+  /// column that MySQL does not validate; parsed and schema-checked in the
+  /// service layer, where a malformed row degrades to "no details" instead of
+  /// throwing on the whole list query.
+  details String? @db.LongText
+
+  availability Boolean @default(true)
+
+  /// Money as DECIMAL. `compareAtPrice` is the pre-discount figure and is NULL
+  /// when nothing is discounted. The UI must render the strikethrough only when
+  /// compareAtPrice != null && compareAtPrice > price.
+  ///
+  /// There is deliberately no `currency` field: the amount is expressed in the
+  /// currency of `country`, read from Country.currencyCode / currencySymbol.
+  /// Two copies of a currency would eventually disagree, and the first symptom
+  /// of that disagreement is a price shown in the wrong currency.
+  price          Decimal? @db.Decimal(12, 2)
+  compareAtPrice Decimal? @map("compare_at_price") @db.Decimal(12, 2)
+
+  thumbnail String? @db.VarChar(255)
+  /// JSON array of image URLs, LongText — same treatment as `details`.
+  images    String? @db.LongText
+  video     String? @db.VarChar(255)
+
+  /// The single column that decides which homepage rail a product appears in
+  /// ("Limited", "Top Selling", anything added later) AND what is printed on the
+  /// card. It stays freely editable content, which is exactly why it is indexed
+  /// rather than scanned — see idx_products_avail_badge_sort.
+  ///
+  /// The resolver never hardcodes a badge string; each section's badge value is
+  /// read from AppSetting, so renaming a badge is one admin edit, not a deploy.
+  badge      String?     @db.VarChar(120)
+  code       String?     @db.VarChar(255)
+  badgeColor BadgeColor? @map("badge_color")
+
+  categoryId Int? @map("category_id") @db.UnsignedInt
+  countryId  Int  @map("country_id") @db.UnsignedInt
+  sortOrder  Int  @default(0) @map("sort_order")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  category    Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_products_category")
+  country     Country             @relation(fields: [countryId], references: [id], onUpdate: Cascade, map: "fk_products_country")
+  collections CollectionProduct[]
+
+  @@index([countryId], map: "idx_products_country_id")
+  @@index([categoryId], map: "idx_products_category_id")
+  @@index([availability], map: "idx_products_availability")
+  @@index([sortOrder], map: "idx_products_sort_order")
+  @@index([availability, categoryId, sortOrder], map: "idx_products_avail_cat_sort")
+  @@index([availability, countryId, sortOrder], map: "idx_products_avail_country_sort")
+  /// Drives every badge-based homepage rail. ~487-byte key, well inside the
+  /// 3072-byte InnoDB limit, so the whole column is indexed and the ORDER BY is
+  /// covered rather than filesorted.
+  @@index([availability, badge, sortOrder], map: "idx_products_avail_badge_sort")
+  @@index([availability, createdAt(sort: Desc)], map: "idx_products_avail_created")
+  @@index([availability, price], map: "idx_products_avail_price")
+  @@index([updatedAt], map: "idx_products_updated_at")
+  @@fulltext([titleAr, titleEn, titleRu], map: "ft_products_titles")
+  @@map("products")
+}
+
+/// Editorial grouping, orthogonal to Category. A product belongs to exactly one
+/// category (taxonomy) but any number of collections (merchandising).
+model Collection {
+  id            Int     @id @default(autoincrement()) @db.UnsignedInt
+  nameAr        String  @map("name_ar") @db.VarChar(150)
+  nameEn        String  @map("name_en") @db.VarChar(150)
+  nameRu        String  @map("name_ru") @db.VarChar(150)
+  slug          String  @unique(map: "uq_collections_slug") @db.VarChar(150)
+  image         String? @db.VarChar(255)
+  active        Boolean @default(true)
+  sortOrder     Int     @default(0) @map("sort_order")
+  productsCount Int     @default(0) @map("products_count") @db.UnsignedInt
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  products CollectionProduct[]
+
+  @@index([active, sortOrder], map: "idx_collections_active_sort")
+  @@map("collections")
+}
+
+/// Composite-PK pivot: uniqueness and the forward lookup in one structure, with
+/// a reverse index for "which collections is this product in?".
+model CollectionProduct {
+  collectionId Int @map("collection_id") @db.UnsignedInt
+  productId    Int @map("product_id") @db.UnsignedInt
+  sortOrder    Int @default(0) @map("sort_order")
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_cp_collection")
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_cp_product")
+
+  @@id([collectionId, productId])
+  @@index([productId, collectionId], map: "idx_cp_product")
+  @@index([collectionId, sortOrder], map: "idx_cp_collection_sort")
+  @@map("collection_products")
+}
+
+/// Hero slider slides. Per-locale artwork because promotional banners have text
+/// baked into the image.
+model Banner {
+  id    Int     @id @default(autoincrement()) @db.UnsignedInt
+  altAr String? @map("alt_ar") @db.VarChar(255)
+  altEn   String? @map("alt_en") @db.VarChar(255)
+  altRu   String? @map("alt_ru") @db.VarChar(255)
+
+  imageAr String? @map("image_ar") @db.VarChar(255)
+  imageEn String? @map("image_en") @db.VarChar(255)
+  imageRu String? @map("image_ru") @db.VarChar(255)
+
+  imageMobileAr String? @map("image_mobile_ar") @db.VarChar(255)
+  imageMobileEn String? @map("image_mobile_en") @db.VarChar(255)
+  imageMobileRu String? @map("image_mobile_ru") @db.VarChar(255)
+
+  href       String? @db.VarChar(500)
+  /// True when the slide links into Project 1 (the dropshipping service), so the
+  /// frontend renders a cross-property link rather than a same-app route.
+  isExternal Boolean @default(false) @map("is_external")
+
+  active    Boolean   @default(true)
+  sortOrder Int       @default(0) @map("sort_order")
+  startsAt  DateTime? @map("starts_at")
+  endsAt    DateTime? @map("ends_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([active, sortOrder], map: "idx_banners_active_sort")
+  @@index([startsAt, endsAt], map: "idx_banners_window")
+  @@map("banners")
+}

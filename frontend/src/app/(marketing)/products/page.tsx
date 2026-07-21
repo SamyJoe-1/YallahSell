@@ -1,12 +1,14 @@
-import type { Metadata } from "next";
-import { ComingSoon } from "@/components/marketing/ComingSoon";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = {
-  title: "Products",
-  description: "Browse the ClickShare product catalog — coming soon.",
-  robots: { index: false, follow: true },
-};
+/**
+ * "Products" is not a page of this property — it is the products SUBDOMAIN
+ * (its own Next app in products-frontend/, products.<domain> in production).
+ * This route survives only as a server-side redirect so old links, typed URLs
+ * and the navbar entry all land on the real catalog.
+ */
+const PRODUCTS_URL =
+  process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
 export default function ProductsPage() {
-  return <ComingSoon pageTitle="Products" />;
+  redirect(PRODUCTS_URL);
 }

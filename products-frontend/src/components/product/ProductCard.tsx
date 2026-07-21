@@ -1,0 +1,267 @@
+"use client";
+
+/**
+ * Product card templates.
+ *
+ * The catalog deliberately has MORE THAN ONE card, because the sections it
+ * appears in are selling different things:
+ *
+ *  `default` — template 1, used by the Top Selling rail and browse grids.
+ *      1:1 thumbnail, badge floating top-start, one-line ellipsised title.
+ *      Nothing else: in a moving rail, extra text is noise.
+ *
+ *  `limited` — template 2, used by the Limited section. Same product, urgent
+ *      framing: a discount medallion, the price PAIR (was / now) as the loudest
+ *      element on the card, and a warm border that separates it from the calm
+ *      grid above it.
+ *
+ *  `list`  — one product per row, for the All Products list view toggle.
+ *      Horizontal: thumbnail on the start edge, title + meta + price stacked.
+ *
+ * Images carry `draggable={false}` everywhere on purpose. Inside the marquee a
+ * native image drag hijacks the pointer stream mid-swipe and drags a ghost of
+ * the thumbnail instead of moving the rail.
+ */
+import Link from "next/link";
+import { cn } from "@/lib/cn";
+import { formatMoney, type ProductCard as ProductCardData } from "@/lib/catalog";
+import { useI18n } from "@/lib/i18n";
+import { ProductBadge } from "@/lib/badges";
+
+export type CardVariant = "default" | "limited" | "list";
+
+export function ProductCard({
+  product,
+  variant = "default",
+  className,
+}: {
+  product: ProductCardData;
+  variant?: CardVariant;
+  className?: string;
+}) {
+  if (variant === "limited") return <LimitedCard product={product} className={className} />;
+  if (variant === "list") return <ListCard product={product} className={className} />;
+  return <DefaultCard product={product} className={className} />;
+}
+
+// ── Shared bits ──────────────────────────────────────────────────────────────
+
+function Thumb({
+  src,
+  alt,
+  className,
+}: {
+  src?: string | null;
+  alt: string;
+  className?: string;
+}) {
+  if (!src) {
+    return (
+      <div
+        className={cn(
+          "grid h-full w-full place-items-center text-3xl text-[var(--text-faint)]",
+          className,
+        )}
+        aria-hidden
+      >
+        ⬚
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      draggable={false}
+      className={cn(
+        "h-full w-full object-cover transition-transform duration-300",
+        className,
+      )}
+    />
+  );
+}
+
+/** Only ever true when the API sent a genuine, larger compare-at price. */
+function hasRealDiscount(p: ProductCardData): boolean {
+  return Boolean(
+    p.price &&
+      p.compareAtPrice &&
+      Number(p.compareAtPrice.amount) > Number(p.price.amount),
+  );
+}
+
+// ── Template 1 ───────────────────────────────────────────────────────────────
+
+function DefaultCard({
+  product,
+  className,
+}: {
+  product: ProductCardData;
+  className?: string;
+}) {
+  const { locale } = useI18n();
+  return (
+    <Link
+      href={`/product/${product.slug}`}
+      className={cn(
+        "group block overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]",
+        "transition-all duration-200 hover:-translate-y-0.5 hover:border-primary-300 hover:shadow-[var(--shadow-md)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+        className,
+      )}
+    >
+      <div className="relative aspect-square overflow-hidden bg-[var(--surface-muted)]">
+        <Thumb src={product.thumbnail} alt={product.title} className="group-hover:scale-[1.05]" />
+        {product.badge && (
+          <ProductBadge badge={product.badge} locale={locale} className="absolute start-2 top-2" />
+        )}
+      </div>
+      <div className="p-3">
+        <h3 className="cs-clamp-1 text-sm font-semibold" title={product.title}>
+          {product.title}
+        </h3>
+        {product.price && (
+          <p className="mt-1 text-sm font-bold text-primary-600 dark:text-primary-300">
+            {formatMoney(product.price, locale)}
+          </p>
+        )}
+      </div>
+    </Link>
+  );
+}
+
+// ── Template 2 — Limited ─────────────────────────────────────────────────────
+
+function LimitedCard({
+  product,
+  className,
+}: {
+  product: ProductCardData;
+  className?: string;
+}) {
+  const { locale } = useI18n();
+  const discounted = hasRealDiscount(product);
+
+  return (
+    <Link
+      href={`/product/${product.slug}`}
+      className={cn(
+        "group relative block overflow-hidden rounded-[var(--radius-xl)] bg-[var(--surface)]",
+        // Neutral at rest, violet on hover. The card previously wore a red
+        // border, a red medallion and a red price at once — three alarm
+        // signals stacked on a section whose job is to feel desirable. Red is
+        // the colour this UI uses for destructive actions and errors, so a
+        // whole grid of it reads as "warning", not "hurry". Violet carries the
+        // same exclusivity without the flinch, and is distinct from the
+        // orange-red Top Selling flame directly above it.
+        "border border-[var(--border)] shadow-[0_1px_2px_rgba(0,0,0,.04)]",
+        "transition-all duration-200 hover:-translate-y-1 hover:border-[#a855f7]/50 hover:shadow-[0_10px_28px_rgba(168,85,247,.20)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+        className,
+      )}
+    >
+      <div className="relative aspect-square overflow-hidden bg-[var(--surface-muted)]">
+        <Thumb src={product.thumbnail} alt={product.title} className="group-hover:scale-[1.06]" />
+
+        {product.badge && (
+          <ProductBadge badge={product.badge} locale={locale} className="absolute start-2 top-2" />
+        )}
+
+        {/* Scrim so the title stays legible over any thumbnail */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/60 to-transparent" />
+        <h3
+          className="cs-clamp-1 absolute inset-x-3 bottom-2.5 text-sm font-bold text-white drop-shadow"
+          title={product.title}
+        >
+          {product.title}
+        </h3>
+      </div>
+
+      {/*
+        The price pair IS the discount message — no medallion, no "SAVE" chip.
+        Three ways of saying the same thing competed for the same corner and
+        left nowhere for the eye to land. "Was" sits small and struck above
+        "now", which is the comparison a shopper already knows how to read.
+      */}
+      <div className="p-3">
+        {discounted && (
+          <s className="block text-[11px] leading-tight text-[var(--text-faint)]">
+            {formatMoney(product.compareAtPrice!, locale)}
+          </s>
+        )}
+        {product.price && (
+          <span className="block text-lg font-extrabold leading-tight text-primary-600 dark:text-primary-300">
+            {formatMoney(product.price, locale)}
+          </span>
+        )}
+      </div>
+    </Link>
+  );
+}
+
+// ── Template 3 — list row ────────────────────────────────────────────────────
+
+function ListCard({
+  product,
+  className,
+}: {
+  product: ProductCardData;
+  className?: string;
+}) {
+  const { locale } = useI18n();
+  const discounted = hasRealDiscount(product);
+
+  return (
+    <Link
+      href={`/product/${product.slug}`}
+      className={cn(
+        "group flex gap-4 overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-3",
+        "transition-all duration-200 hover:border-primary-300 hover:shadow-[var(--shadow-md)]",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+        className,
+      )}
+    >
+      <div className="relative aspect-square w-24 shrink-0 overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-muted)] sm:w-32">
+        <Thumb src={product.thumbnail} alt={product.title} className="group-hover:scale-[1.05]" />
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+        <div className="min-w-0">
+          {product.badge && (
+            // `relative` is required here: this is the one call site that does
+            // not position the pill, and the shine layer needs an anchor.
+            <ProductBadge
+              badge={product.badge}
+              locale={locale}
+              className="relative mb-1.5"
+            />
+          )}
+          {/* The list row has the width to breathe — two lines, not one. */}
+          <h3 className="line-clamp-2 text-sm font-semibold sm:text-base" title={product.title}>
+            {product.title}
+          </h3>
+          <p className="mt-1 cs-clamp-1 text-xs text-[var(--text-muted)]">
+            {[product.categoryName, product.countryName].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+
+        {product.price && (
+          <div className="mt-2 flex items-baseline gap-2">
+            {/* One price colour everywhere. A discounted row rendered in the
+                destructive red made a good deal look like an error state. */}
+            <span className="text-base font-extrabold text-primary-600 dark:text-primary-300 sm:text-lg">
+              {formatMoney(product.price, locale)}
+            </span>
+            {discounted && (
+              <s className="text-xs text-[var(--text-faint)]">
+                {formatMoney(product.compareAtPrice!, locale)}
+              </s>
+            )}
+          </div>
+        )}
+      </div>
+    </Link>
+  );
+}

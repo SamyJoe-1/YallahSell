@@ -46,10 +46,68 @@ type AuthUser {
   twoFactorEmail: Boolean!
 }
 
+enum BadgeColor {
+  accent
+  brand
+  danger
+}
+
+type BadgeFacet {
+  badge: String!
+  title: String!
+}
+
+type Banner {
+  alt: String
+  href: String
+  id: String!
+  image: String
+  imageMobile: String
+  isExternal: Boolean!
+}
+
+type CatalogFacets {
+  badges: [BadgeFacet!]!
+  categories: [CategoryTile!]!
+  collections: [CollectionTile!]!
+  countries: [CountryTile!]!
+  maxPrice: Int!
+  minPrice: Int!
+}
+
+type CategoryTile {
+  icon: String
+  id: String!
+  image: String
+  name: String!
+  productsCount: Int!
+  productsCountRounded: Int!
+  slug: String!
+}
+
 type ClientConfig {
   debugMode: Boolean!
   diagnosticsMode: Boolean!
   perfLogMode: Boolean!
+}
+
+type CollectionTile {
+  id: String!
+  image: String
+  name: String!
+  productsCount: Int!
+  productsCountRounded: Int!
+  slug: String!
+}
+
+type CountryTile {
+  code: String!
+  flagSvg: String
+  id: String!
+  image: String
+  name: String!
+  productsCount: Int!
+  productsCountRounded: Int!
 }
 
 """
@@ -59,6 +117,14 @@ scalar DateTime
 
 input GoogleLoginInput {
   idToken: String!
+}
+
+type HomePage {
+  banners: [Banner!]!
+  categories: [CategoryTile!]!
+  collections: [CollectionTile!]!
+  countries: [CountryTile!]!
+  rails: [ProductRail!]!
 }
 
 input IdentityInput {
@@ -76,6 +142,12 @@ enum IdentityType {
   personal_id
 }
 
+enum Locale {
+  ar
+  en
+  ru
+}
+
 input LoginInput {
   identifier: String!
   password: String!
@@ -90,6 +162,12 @@ type LoginResult {
 
 input LogoutInput {
   refreshToken: String!
+}
+
+type Money {
+  amount: String!
+  currencyCode: String!
+  currencySymbol: String
 }
 
 type Mutation {
@@ -116,6 +194,11 @@ type Mutation {
 type OkResult {
   message: String
   ok: Boolean!
+}
+
+type PageInfo {
+  endCursor: String
+  hasNextPage: Boolean!
 }
 
 type PasswordResetToken {
@@ -163,8 +246,50 @@ type PerfQueryModel {
   sql: String!
 }
 
+type ProductCard {
+  badge: String
+  badgeColor: BadgeColor
+  categoryName: String
+  categorySlug: String
+  compareAtPrice: Money
+  countryCode: String
+  countryName: String
+  discountPercent: Int
+  id: String!
+  price: Money
+  slug: String!
+  thumbnail: String
+  title: String!
+}
+
+type ProductConnection {
+  items: [ProductCard!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+  totalCountRounded: Int!
+}
+
+type ProductRail {
+  badge: String!
+  items: [ProductCard!]!
+  key: String!
+  title: String!
+  totalCount: Int!
+}
+
+enum ProductSort {
+  DEFAULT
+  NEWEST
+  PRICE_ASC
+  PRICE_DESC
+}
+
 type Query {
   appSettings: [AppSettingModel!]!
+  catalogFacets(locale: Locale! = en): CatalogFacets!
+  catalogHome(locale: Locale! = en): HomePage!
+  catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
+  catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
   clientConfig: ClientConfig!
   me: AuthUser!
   mySessions: [SessionModel!]!
@@ -216,6 +341,14 @@ input ResendEmailOtpInput {
 input ResetPasswordInput {
   newPassword: String!
   resetToken: String!
+}
+
+type SearchSuggestion {
+  categoryName: String
+  id: String!
+  slug: String!
+  thumbnail: String
+  title: String!
 }
 
 type SessionModel {

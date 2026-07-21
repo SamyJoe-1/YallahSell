@@ -28,8 +28,13 @@ async function bootstrap() {
   // the GraphQL formatter still owns the client envelope.
   app.useGlobalFilters(new AppExceptionFilter());
 
+  // Explicit allow-list (never a wildcard — `credentials: true` and `origin: *`
+  // are mutually exclusive, and this API carries auth cookies).
   app.enableCors({
-    origin: config.get<string>('frontendOrigin') ?? 'http://localhost:3000',
+    origin: config.get<string[]>('frontendOrigins') ?? [
+      'http://localhost:3000',
+      'http://localhost:3001',
+    ],
     credentials: true,
   });
 

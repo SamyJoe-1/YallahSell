@@ -47,14 +47,18 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     });
     this.redis.on('ready', () => {
       this.up = true;
-      this.logger.log(`Redis cache connected (${url.replace(/\/\/.*@/, '//***@')})`);
+      this.logger.log(
+        `Redis cache connected (${url.replace(/\/\/.*@/, '//***@')})`,
+      );
     });
     let failureLogged = false;
     this.redis.on('error', (e) => {
       // Log the transition (up→down) AND the very first failure — a backend
       // that silently runs without its cache layer hides a capacity cliff.
       if (this.up || !failureLogged) {
-        this.logger.error(`Redis cache unavailable — falling back to DB reads: ${e.message}`);
+        this.logger.error(
+          `Redis cache unavailable — falling back to DB reads: ${e.message}`,
+        );
         failureLogged = true;
       }
       this.up = false;
@@ -77,7 +81,11 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
    * store the result for `ttlSec`, and return it. Redis being down means the
    * loader runs directly — callers never see cache errors.
    */
-  async getOrLoad<T>(key: string, ttlSec: number, loader: () => Promise<T>): Promise<T> {
+  async getOrLoad<T>(
+    key: string,
+    ttlSec: number,
+    loader: () => Promise<T>,
+  ): Promise<T> {
     if (this.up && this.redis) {
       try {
         const hit = await this.redis.get(key);

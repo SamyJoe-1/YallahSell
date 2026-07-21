@@ -6,7 +6,10 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    ignores: ['eslint.config.mjs'],
+    // The generated catalog Prisma client lives under src/ (Prisma requires an
+    // output path) but is a BUILD ARTIFACT — linting it produces thousands of
+    // errors about code nobody writes or reviews, which buries real findings.
+    ignores: ['eslint.config.mjs', 'src/prisma/catalog/generated/**'],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommendedTypeChecked,

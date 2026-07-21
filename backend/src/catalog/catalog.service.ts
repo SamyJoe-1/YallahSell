@@ -1,0 +1,639 @@
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { CacheService } from '../cache/cache.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { CatalogSearchService } from './catalog.search.service';
+import { CatalogSectionsService } from './catalog.sections.service';
+import { ProductSort, ProductsArgs } from './dto/catalog.inputs';
+import { decodeCursor, encodeCursor } from './catalog.cursor';
+import {
+  HomePageModel,
+  Locale,
+  ProductConnectionModel,
+  ProductRailModel,
+} from './catalog.models';
+import {
+  roundCount,
+  toBanner,
+  toCategoryTile,
+  toCollectionTile,
+  toCountryTile,
+  toProductCard,
+} from './catalog.mappers';
+
+/**
+ * Columns every product card needs, and nothing more.
+ *
+ * `details`, `images` and the description columns are LongText/Text. Selecting
+ * them for a 40-card grid pulls megabytes off disk, through the connection, and
+ * into a Redis value, to render a thumbnail and a title. The listing select is
+ * narrow on purpose; the full row is read only on the product detail page.
+ */
+const CARD_SELECT = {
+  id: true,
+  slug: true,
+  // Not rendered on the card — selected because the keyset cursor must encode
+  // the ACTUAL sort-column value of the last row. Omitting these once made the
+  // cursor silently encode "0" for every page (optional params swallowed the
+  // undefined), which duplicates rows across pages as soon as sort_order has
+  // real values. Two ints; the payload cost is nothing.
+  sortOrder: true,
+  createdAt: true,
+  titleAr: true,
+  titleEn: true,
+  titleRu: true,
+  thumbnail: true,
+  badge: true,
+  badgeColor: true,
+  price: true,
+  compareAtPrice: true,
+  country: {
+    select: {
+      code: true,
+      nameAr: true,
+      nameEn: true,
+      nameRu: true,
+      currencyCode: true,
+      currencySymbol: true,
+    },
+  },
+  category: {
+    select: { slug: true, nameAr: true, nameEn: true, nameRu: true },
+  },
+} satisfies Prisma.ProductSelect;
+
+@Injectable()
+export class CatalogService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(CatalogService.name);
+
+  /** Namespace version — `bumpVersion('catalog')` orphans every cached key. */
+  private static readonly NS = 'catalog';
+  /**
+   * TTL is 2.5× the warm interval on purpose: the warmer refreshes the entry
+   * long before it can expire, so expiry only ever happens if the warmer itself
+   * has been failing for multiple cycles — at which point serving nothing is
+   * correct and the error log already says why.
+   */
+  private static readonly HOME_TTL = 600;
+  private static readonly WARM_MS = 240_000;
+  private static readonly LIST_TTL = 120;
+  private static readonly COUNT_TTL = 600;
+  private static readonly LOCALES: readonly Locale[] = [
+    Locale.ar,
+    Locale.en,
+    Locale.ru,
+  ];
+
+  private warmTimer?: NodeJS.Timeout;
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly cache: CacheService,
+    private readonly sections: CatalogSectionsService,
+    private readonly search: CatalogSearchService,
+  ) {}
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Cache warming — the homepage read path never touches MySQL
+  // ───────────────────────────────────────────────────────────────────────────
+  //
+  // The system-design shape here is precompute + refresh-ahead (the pattern
+  // behind every big storefront's home feed): a background job owns the
+  // expensive assembly and republishes the finished document to Redis on a
+  // fixed cadence. The request path is ONE Redis GET — no visitor ever pays
+  // the rebuild, not even the first one after expiry, because entries are
+  // refreshed at 240s and expire at 600s. Rebuild cost is a constant
+  // (3 locales × ~6 indexed queries per 4 minutes) that does not grow with
+  // traffic: 10 req/day and 1M req/day hit the same warm key.
+  //
+  // Multiple instances all warming is deliberate — the write is idempotent and
+  // last-writer-wins on identical data; a coordination lock would add a
+  // failure mode to remove a few redundant SETs per cycle.
+
+  onModuleInit(): void {
+    // Fire-and-forget: boot must not block on (or crash from) a warm pass —
+    // before the catalog migration runs, these tables don't exist yet, and the
+    // app still has to come up for everything else.
+    void this.warmAll('startup');
+    this.warmTimer = setInterval(() => {
+      void this.warmAll('interval');
+    }, CatalogService.WARM_MS);
+    this.warmTimer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.warmTimer) clearInterval(this.warmTimer);
+  }
+
+  private async warmAll(reason: string): Promise<void> {
+    // Redis down ⇒ nothing to warm into; requests fail fast to DB reads per
+    // the cache doctrine, and the CacheService already logged the outage.
+    if (!this.cache.isUp) return;
+    for (const locale of CatalogService.LOCALES) {
+      try {
+        const doc = await this.buildHomePage(locale);
+        await this.cache.set(
+          await this.key(`home:${locale}`),
+          doc,
+          CatalogService.HOME_TTL,
+        );
+      } catch (e) {
+        // Loud, per-locale, non-fatal: one broken locale must not stop the
+        // others from staying warm.
+        this.logger.error(
+          `Homepage warm (${reason}, ${locale}) failed: ${(e as Error).message}`,
+        );
+      }
+    }
+  }
+
+  private async key(suffix: string): Promise<string> {
+    const v = await this.cache.version(CatalogService.NS);
+    return `catalog:v${v}:${suffix}`;
+  }
+
+  /** Invalidate the entire catalog cache namespace after a content change. */
+  async invalidateAll(): Promise<void> {
+    await this.cache.bumpVersion(CatalogService.NS);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Homepage
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * The whole homepage as ONE cached document, kept permanently warm.
+   *
+   * Cache policy: key `catalog:v{ver}:home:{locale}`, TTL 600s, refreshed
+   * ahead every 240s by the warmer, invalidated by `bumpVersion('catalog')`
+   * (the warmer republishes under the new version within one cycle).
+   *
+   * Request cost: one Redis GET. The loader below is a FALLBACK, not the read
+   * path — it runs only when Redis was down or flushed, and single-flight in
+   * CacheService collapses a cold-key stampede into one rebuild.
+   *
+   * One document, not N cached slices: N slices are N round-trips per render
+   * and N entries that can disagree with each other mid-invalidation — a
+   * category tile claiming 400 products next to a rail built from a different
+   * snapshot. One document is one GET and one consistent view.
+   */
+  async homePage(locale: Locale): Promise<HomePageModel> {
+    const key = await this.key(`home:${locale}`);
+    return this.cache.getOrLoad(key, CatalogService.HOME_TTL, () =>
+      this.buildHomePage(locale),
+    );
+  }
+
+  /**
+   * Assemble the homepage document. Called by the warmer on its cadence, and
+   * by the read path only as a cold-cache fallback. All queries run
+   * CONCURRENTLY — sequential awaits would make assembly latency the sum of
+   * every query instead of the slowest one.
+   */
+  private async buildHomePage(locale: Locale): Promise<HomePageModel> {
+    const sections = await this.sections.resolved(locale);
+    const now = new Date();
+
+    const [banners, categories, countries, collections, rails] =
+      await Promise.all([
+        this.db.banner.findMany({
+          where: {
+            active: true,
+            AND: [
+              { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
+              { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
+            ],
+          },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          take: 10,
+        }),
+        this.db.category.findMany({
+          where: { active: true },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          take: 24,
+        }),
+        this.db.country.findMany({
+          where: { active: true },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          take: 40,
+        }),
+        this.db.collection.findMany({
+          where: { active: true },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          take: 12,
+        }),
+        Promise.all(
+          sections.map((s) =>
+            this.rail(s.key, s.badge, s.title, s.limit, locale),
+          ),
+        ),
+      ]);
+
+    return {
+      banners: banners.map((b) => toBanner(b, locale)),
+      categories: categories.map((c) => toCategoryTile(c, locale)),
+      countries: countries.map((c) => toCountryTile(c, locale)),
+      collections: collections.map((c) => toCollectionTile(c, locale)),
+      // Empty rails are dropped: a section header with no products under it
+      // is worse than no section at all.
+      rails: rails.filter((r) => r.items.length > 0),
+    };
+  }
+
+  /**
+   * One badge-driven rail. Served by idx_products_avail_badge_sort:
+   * (availability, badge, sort_order) covers the WHERE and the ORDER BY in a
+   * single index walk — no filesort, regardless of table size.
+   */
+  private async rail(
+    key: string,
+    badge: string,
+    title: string,
+    limit: number,
+    locale: Locale,
+  ): Promise<ProductRailModel> {
+    const where: Prisma.ProductWhereInput = { availability: true, badge };
+
+    const [rows, totalCount] = await Promise.all([
+      this.db.product.findMany({
+        where,
+        orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        take: limit,
+        select: CARD_SELECT,
+      }),
+      // Cheap here: the badge predicate is indexed and rail counts are small
+      // enough that the index-only count never touches the table rows.
+      this.db.product.count({ where }),
+    ]);
+
+    return {
+      key,
+      badge,
+      title,
+      totalCount,
+      items: rows.map((r) => toProductCard(r, locale)),
+    };
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Product listing (All Products)
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Cache policy: key `catalog:v{ver}:list:{hash of args}`, TTL 120s.
+   *
+   * Shorter TTL than the homepage because the filter space is combinatorially
+   * large — each distinct filter set is its own key, so a long TTL would fill
+   * Redis with entries nobody reads twice. 120s is enough to absorb the
+   * pagination and sort-toggling burst from a single browsing session, which is
+   * where the repeat traffic actually is.
+   */
+  async products(args: ProductsArgs): Promise<ProductConnectionModel> {
+    const key = await this.key(`list:${this.argsFingerprint(args)}`);
+    return this.cache.getOrLoad(key, CatalogService.LIST_TTL, () =>
+      this.loadProducts(args),
+    );
+  }
+
+  private async loadProducts(
+    args: ProductsArgs,
+  ): Promise<ProductConnectionModel> {
+    // Free-text runs against the FULLTEXT index first, yielding candidate ids
+    // that compose with the sidebar filters as an indexed `id IN (...)`. Never
+    // a LIKE %term% — a leading-wildcard LIKE reads every row the other
+    // filters let through, and that is a full scan wearing a WHERE clause.
+    const searchIds = args.q ? await this.search.matchIds(args.q) : undefined;
+
+    const where = this.buildWhere(args, searchIds);
+    const orderBy = this.buildOrderBy(args.sort);
+
+    // Fetch one extra row to determine hasNextPage without a second query.
+    const take = args.limit + 1;
+    const cursorWhere = args.after
+      ? this.buildCursorWhere(args.sort, args.after)
+      : undefined;
+
+    const finalWhere: Prisma.ProductWhereInput = cursorWhere
+      ? { AND: [where, cursorWhere] }
+      : where;
+
+    const [rows, totalCount] = await Promise.all([
+      this.db.product.findMany({
+        where: finalWhere,
+        orderBy,
+        take,
+        select: CARD_SELECT,
+      }),
+      this.countFor(where),
+    ]);
+
+    const hasNextPage = rows.length > args.limit;
+    const page = hasNextPage ? rows.slice(0, args.limit) : rows;
+    const last = page[page.length - 1];
+
+    return {
+      items: page.map((r) => toProductCard(r, args.locale)),
+      pageInfo: {
+        hasNextPage,
+        endCursor: last
+          ? encodeCursor({ v: this.cursorValue(args.sort, last), id: last.id })
+          : undefined,
+      },
+      totalCount,
+      // The public page prints the rounded figure with a "+" whenever it
+      // differs from the exact one; the exact count exists for "Showing 40 of
+      // 40" when results are small. Rounding is a LOOK, not a cost-saver — the
+      // count itself is cheap here (indexed predicates over ~25k rows) and
+      // cached anyway.
+      totalCountRounded: roundCount(totalCount),
+    };
+  }
+
+  /**
+   * Exact COUNT for a filter set, cached 600s — longer than the list itself,
+   * because a total changes far more slowly than the page being viewed. At the
+   * current 25k-product scale an indexed COUNT is single-digit ms; the cache
+   * exists so pagination through a result set costs ZERO counts after the
+   * first page, not because the count is expensive.
+   */
+  private async countFor(where: Prisma.ProductWhereInput): Promise<number> {
+    const key = await this.key(`count:${this.whereFingerprint(where)}`);
+    return this.cache.getOrLoad(key, CatalogService.COUNT_TTL, () =>
+      this.db.product.count({ where }),
+    );
+  }
+
+  private buildWhere(
+    args: ProductsArgs,
+    searchIds?: number[],
+  ): Prisma.ProductWhereInput {
+    const and: Prisma.ProductWhereInput[] = [];
+
+    // `availableOnly` defaults to true: the public catalog should not lead with
+    // things that cannot be sourced. Passing false is an explicit opt-in.
+    if (args.availableOnly !== false) and.push({ availability: true });
+
+    if (args.categories?.length) {
+      and.push({ category: { slug: { in: args.categories } } });
+    }
+    if (args.countries?.length) {
+      // Codes are normalized: ISO alpha-2 is case-insensitive in URLs, and
+      // `?country=MA` must not silently return nothing.
+      and.push({
+        country: { code: { in: args.countries.map((c) => c.toLowerCase()) } },
+      });
+    }
+    if (args.collections?.length) {
+      and.push({
+        collections: {
+          some: { collection: { slug: { in: args.collections } } },
+        },
+      });
+    }
+    if (args.badges?.length) {
+      and.push({ badge: { in: args.badges } });
+    }
+    if (args.minPrice != null || args.maxPrice != null) {
+      and.push({
+        price: {
+          ...(args.minPrice != null
+            ? { gte: new Prisma.Decimal(args.minPrice) }
+            : {}),
+          ...(args.maxPrice != null
+            ? { lte: new Prisma.Decimal(args.maxPrice) }
+            : {}),
+        },
+      });
+    }
+    // Free-text: candidate ids from the FULLTEXT index (see loadProducts).
+    // `in: []` when nothing matched is correct — the truthful answer to a
+    // search with no hits is an empty page, not an unfiltered one.
+    if (searchIds !== undefined) {
+      and.push({ id: { in: searchIds } });
+    }
+
+    return and.length === 1 ? and[0] : { AND: and };
+  }
+
+  /**
+   * Every sort ends with `id` as a unique tiebreaker. Without it, rows sharing
+   * a sort value have no defined order between pages, and keyset pagination
+   * would skip or repeat them. `sort_order` defaults to 0, so ties are the norm
+   * here, not an edge case.
+   */
+  private buildOrderBy(
+    sort: ProductSort,
+  ): Prisma.ProductOrderByWithRelationInput[] {
+    switch (sort) {
+      case ProductSort.NEWEST:
+        return [{ createdAt: 'desc' }, { id: 'desc' }];
+      case ProductSort.PRICE_ASC:
+        return [{ price: 'asc' }, { id: 'asc' }];
+      case ProductSort.PRICE_DESC:
+        return [{ price: 'desc' }, { id: 'desc' }];
+      default:
+        return [{ sortOrder: 'asc' }, { id: 'asc' }];
+    }
+  }
+
+  /**
+   * Fields are REQUIRED on purpose: optional params here once swallowed a
+   * missing select and broke pagination silently. If the select stops providing
+   * a sort column, this must fail to compile, not encode garbage.
+   */
+  private cursorValue(
+    sort: ProductSort,
+    row: {
+      sortOrder: number;
+      createdAt: Date;
+      price: Prisma.Decimal | null;
+      id: number;
+    },
+  ): string {
+    switch (sort) {
+      case ProductSort.NEWEST:
+        return row.createdAt.toISOString();
+      case ProductSort.PRICE_ASC:
+      case ProductSort.PRICE_DESC:
+        return row.price ? row.price.toFixed(2) : '';
+      default:
+        return String(row.sortOrder);
+    }
+  }
+
+  /**
+   * The keyset seek predicate: "strictly past the last row in sort order".
+   *
+   * Expressed as (sortCol > v) OR (sortCol = v AND id > lastId) — the compound
+   * form is what makes the tiebreaker actually work. A naive `sortCol > v`
+   * would drop every row that ties with the last row of the previous page.
+   */
+  private buildCursorWhere(
+    sort: ProductSort,
+    after: string,
+  ): Prisma.ProductWhereInput {
+    const { v, id } = decodeCursor(after);
+
+    const seek = (
+      field: 'sortOrder' | 'createdAt' | 'price',
+      value: number | Date | Prisma.Decimal,
+      dir: 'asc' | 'desc',
+    ): Prisma.ProductWhereInput => {
+      const cmp = dir === 'asc' ? 'gt' : 'lt';
+      const idCmp = dir === 'asc' ? 'gt' : 'lt';
+      return {
+        OR: [
+          { [field]: { [cmp]: value } },
+          { AND: [{ [field]: value }, { id: { [idCmp]: id } }] },
+        ],
+      };
+    };
+
+    switch (sort) {
+      case ProductSort.NEWEST:
+        return seek('createdAt', new Date(v), 'desc');
+      case ProductSort.PRICE_ASC:
+        return seek('price', new Prisma.Decimal(v || '0'), 'asc');
+      case ProductSort.PRICE_DESC:
+        return seek('price', new Prisma.Decimal(v || '0'), 'desc');
+      default:
+        return seek('sortOrder', Number(v) || 0, 'asc');
+    }
+  }
+
+  /** Stable cache-key fingerprint. Order-independent so ?a=1&b=2 and ?b=2&a=1
+   *  share one entry instead of doubling the cache footprint. */
+  private argsFingerprint(args: ProductsArgs): string {
+    const norm = {
+      l: args.locale,
+      cat: [...(args.categories ?? [])].sort(),
+      cty: [...(args.countries ?? [])].map((c) => c.toLowerCase()).sort(),
+      col: [...(args.collections ?? [])].sort(),
+      bdg: [...(args.badges ?? [])].sort(),
+      min: args.minPrice ?? null,
+      max: args.maxPrice ?? null,
+      av: args.availableOnly !== false,
+      q: args.q?.trim().toLowerCase() ?? '',
+      s: args.sort,
+      a: args.after ?? '',
+      n: args.limit,
+    };
+    return Buffer.from(JSON.stringify(norm))
+      .toString('base64url')
+      .slice(0, 120);
+  }
+
+  private whereFingerprint(where: Prisma.ProductWhereInput): string {
+    return Buffer.from(JSON.stringify(where))
+      .toString('base64url')
+      .slice(0, 120);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Facet data for the All Products sidebar
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Cache policy: key `catalog:v{ver}:facets:{locale}`, TTL 300s.
+   * Small, near-static tables — this should effectively never hit MySQL.
+   */
+  async facets(locale: Locale) {
+    const key = await this.key(`facets:${locale}`);
+    return this.cache.getOrLoad(key, CatalogService.HOME_TTL, async () => {
+      const [
+        categories,
+        countries,
+        collections,
+        sections,
+        badgeGroups,
+        priceRange,
+      ] = await Promise.all([
+        this.db.category.findMany({
+          where: { active: true },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        }),
+        this.db.country.findMany({
+          where: { active: true },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        }),
+        this.db.collection.findMany({
+          where: { active: true },
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+        }),
+        this.sections.resolved(locale),
+        // Every badge that actually EXISTS in the catalog, not just the ones
+        // with a homepage rail. Served by idx_products_avail_badge_sort as a
+        // loose index scan over a handful of distinct values.
+        this.db.product.groupBy({
+          by: ['badge'],
+          where: { availability: true, badge: { not: null } },
+          _count: { _all: true },
+        }),
+        this.db.product.aggregate({
+          where: { availability: true, price: { not: null } },
+          _min: { price: true },
+          _max: { price: true },
+        }),
+      ]);
+
+      /*
+       * A homepage RAIL and a filter FACET are different things, and conflating
+       * them silently removed filters. Facets were previously derived from the
+       * rail config, so the moment a rail was retired its badge vanished from
+       * the sidebar too — 280 products became unfilterable because of a
+       * merchandising decision on a different page.
+       *
+       * Facets now come from the data. A rail's configured title is used when
+       * one exists (so "top_selling" reads "Top Selling" in the visitor's
+       * language); everything else falls back to the raw value, which the
+       * frontend humanizes through the same badge registry the cards use.
+       */
+      const titleByBadge = new Map(sections.map((s) => [s.badge, s.title]));
+      const badges = badgeGroups
+        .filter((g): g is typeof g & { badge: string } => Boolean(g.badge))
+        .sort((a, b) => b._count._all - a._count._all)
+        .map((g) => ({
+          badge: g.badge,
+          title: titleByBadge.get(g.badge) ?? g.badge,
+        }));
+
+      return {
+        categories: categories.map((c) => toCategoryTile(c, locale)),
+        countries: countries.map((c) => toCountryTile(c, locale)),
+        collections: collections.map((c) => toCollectionTile(c, locale)),
+        badges,
+        minPrice: priceRange._min.price
+          ? Math.floor(priceRange._min.price.toNumber())
+          : 0,
+        maxPrice: priceRange._max.price
+          ? Math.ceil(priceRange._max.price.toNumber())
+          : 0,
+      };
+    });
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Sitemap support
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Streams product slugs for sitemap generation.
+   *
+   * Deliberately uncached and keyset-paged: this is a COLD path (§5 — cold
+   * paths may be slow) hit by a build step or a cron, and caching a full slug
+   * dump would evict hot entries to serve a consumer that runs hourly at most.
+   */
+  async slugsForSitemap(afterId = 0, take = 1000) {
+    return this.db.product.findMany({
+      where: { availability: true, id: { gt: afterId } },
+      orderBy: { id: 'asc' },
+      take,
+      select: { id: true, slug: true, updatedAt: true },
+    });
+  }
+}

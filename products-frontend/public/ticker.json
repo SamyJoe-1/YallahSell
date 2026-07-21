@@ -1,0 +1,29 @@
+{
+  "_comment": "News ticker feed (شريط إخباري). Edit freely — the ticker reloads it on every full page load. Each item: text per locale + optional highlight ('brand' | 'accent') for the colored dot/keyword treatment.",
+  "items": [
+    {
+      "en": "New winning products land every week — sourced and verified in-country",
+      "ar": "منتجات رابحة جديدة كل أسبوع — يتم توريدها والتحقق منها داخل كل بلد",
+      "ru": "Новые выигрышные товары каждую неделю — проверены на месте",
+      "highlight": "accent"
+    },
+    {
+      "en": "COD fulfillment across the Gulf, North Africa and beyond",
+      "ar": "تنفيذ الدفع عند الاستلام في الخليج وشمال أفريقيا وأبعد",
+      "ru": "COD-фулфилмент в Персидском заливе, Северной Африке и не только",
+      "highlight": "brand"
+    },
+    {
+      "en": "Start dropshipping with zero inventory — ClickShare handles the rest",
+      "ar": "ابدأ الدروب شيبينغ بدون مخزون — كليك شير تتكفل بالباقي",
+      "ru": "Начните дропшиппинг без склада — ClickShare сделает остальное",
+      "highlight": "accent"
+    },
+    {
+      "en": "Limited stock drops sell out fast — check the Limited rail daily",
+      "ar": "عروض الكميات المحدودة تنفد بسرعة — تابع قسم المحدود يومياً",
+      "ru": "Ограниченные партии заканчиваются быстро — проверяйте раздел ежедневно",
+      "highlight": "brand"
+    }
+  ]
+}

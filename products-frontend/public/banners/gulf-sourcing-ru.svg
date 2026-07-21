@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" width="1600" height="420" role="img" aria-label="Поставки по Заливу и дальше">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3a88b0"/><stop offset="55%" stop-color="#2b658a"/><stop offset="100%" stop-color="#22485f"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="50%">
+      <stop offset="0%" stop-color="#ffce6b" stop-opacity=".34"/>
+      <stop offset="100%" stop-color="#ffce6b" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="48" height="48" patternUnits="userSpaceOnUse">
+      <path d="M48 0H0v48" fill="none" stroke="#ffffff" stroke-opacity=".07" stroke-width="1.4"/>
+    </pattern>
+  </defs>
+
+  <rect width="1600" height="420" fill="url(#bg)"/>
+  <rect width="1600" height="420" fill="url(#grid)"/>
+
+  <!-- Watermark glyph sits BEHIND the copy, centred, so no crop can orphan it -->
+  <circle cx="800" cy="210" r="300" fill="url(#halo)"/>
+  <g transform="translate(740 152) scale(1.5)" color="#ffffff" opacity=".13"><circle cx="40" cy="36" r="28" fill="none" stroke="currentColor" stroke-width="4"/><path d="M12 36h56M40 8c9 8 9 48 0 56M40 8c-9 8-9 48 0 56" fill="none" stroke="currentColor" stroke-width="4"/></g>
+
+  <!-- Corner rings, decorative, always outside the mobile crop -->
+  <circle cx="150" cy="210" r="180" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/>
+  <circle cx="1450" cy="210" r="180" fill="none" stroke="#ffffff" stroke-opacity=".12" stroke-width="2"/>
+
+  <g font-family="Sora, Manrope, Tajawal, system-ui, sans-serif" text-anchor="middle" direction="ltr">
+    <rect x="657" y="74" width="286" height="38" rx="19" fill="#ffce6b" opacity=".24"/>
+    <text x="800" y="100" font-size="19" font-weight="700" fill="#ffffff" letter-spacing="1.2">9 стран. Один каталог.</text>
+
+    <text x="800" y="178" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">Поставки по</text>
+    <text x="800" y="232" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">Заливу и дальше</text>
+
+    <text x="800" y="276" font-size="19" font-weight="500" fill="rgba(255,255,255,.78)">Реальные запасы в стране, готовы к отправке.</text>
+
+    <g transform="translate(660 298)">
+      <rect width="280" height="50" rx="25" fill="#ffffff"/>
+      <text x="140" y="32" font-size="19" font-weight="700" fill="#2b658a">Смотреть по странам</text>
+    </g>
+  </g>
+</svg>
