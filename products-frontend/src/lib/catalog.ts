@@ -6,7 +6,7 @@
  * The server already serves every query from a warmed Redis document, so the
  * revalidate windows here are about saving the network hop, not the database.
  */
-import { GRAPHQL_URL } from "./site";
+import { graphqlUrl } from "./site";
 import { reportFault } from "./log";
 import type { Locale } from "./i18n";
 
@@ -158,7 +158,7 @@ async function gql<T>(
   revalidate: number,
   tags: readonly string[] = [],
 ): Promise<T> {
-  const res = await fetch(GRAPHQL_URL, {
+  const res = await fetch(graphqlUrl(), {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ query, variables }),

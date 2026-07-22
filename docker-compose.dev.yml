@@ -1,0 +1,66 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Local development overlay. NEVER auto-loaded — it must be named explicitly:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# (It is deliberately not called docker-compose.override.yml, which Compose
+# picks up silently. A file that quietly rewrites production config if someone
+# checks out the repo on the server is a footgun, not a convenience.)
+#
+# What changes versus production:
+#   - MySQL is your local XAMPP instance, on the HOST, reached through
+#     host.docker.internal.
+#   - Ports are published directly so you can hit each service without TLS.
+#   - Caddy does not start: with no real domains there is nothing to terminate,
+#     and the `/graphql` rewrite in each next.config.ts covers the same-origin
+#     routing that Caddy provides in production.
+# ─────────────────────────────────────────────────────────────────────────────
+
+services:
+  caddy:
+    # A profile that is never activated = a service that never starts. There is
+    # no "remove this service" directive in an overlay, so this is the idiom.
+    profiles: ["disabled"]
+
+  backend:
+    environment:
+      NODE_ENV: development
+      # XAMPP listens on the host, not in this network. host.docker.internal is
+      # the Docker-provided name for the host from inside a container.
+      #
+      # ⚠️ XAMPP's MySQL binds 127.0.0.1 by default, which does NOT accept the
+      # container's connection. In my.ini set `bind-address=0.0.0.0` and grant
+      # your user access from the Docker subnet, or the connection is refused.
+      DATABASE_URL: ${DEV_DATABASE_URL:?set DEV_DATABASE_URL in .env}
+      CATALOG_DATABASE_URL: ${DEV_CATALOG_DATABASE_URL:?set DEV_CATALOG_DATABASE_URL in .env}
+      FRONTEND_ORIGIN: http://localhost:3000
+      PRODUCTS_ORIGIN: http://localhost:3001
+    extra_hosts:
+      # Docker Desktop provides this automatically; declaring it keeps the file
+      # working on a plain Linux daemon too.
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "4000:4000"
+
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_PRODUCTS_URL: http://localhost:3001
+    environment:
+      NODE_ENV: production # standalone output is always a production build
+    ports:
+      - "3000:3000"
+
+  products-frontend:
+    build:
+      args:
+        NEXT_PUBLIC_SITE_URL: http://localhost:3001
+        NEXT_PUBLIC_MAIN_URL: http://localhost:3000
+    ports:
+      - "3001:3001"
+
+  redis:
+    ports:
+      # Exposed so you can inspect keys with redis-cli / RedisInsight while
+      # developing. Never do this in production.
+      - "6379:6379"

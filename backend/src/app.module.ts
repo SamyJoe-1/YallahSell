@@ -20,6 +20,7 @@ import { OtpModule } from './otp/otp.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
+import { HealthModule } from './health/health.module';
 
 @Module({
   imports: [
@@ -29,7 +30,17 @@ import { CacheAdminModule } from './cache-admin/cache-admin.module';
     }),
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
-      autoSchemaFile: join(process.cwd(), 'src/schema.gql'),
+      // Dev: emit src/schema.gql so the SDL is diffable in review and the
+      // frontend can be checked against it.
+      // Production: generate in memory. The container image ships `dist/`, not
+      // `src/`, and its filesystem should be read-only — writing an artefact at
+      // boot into a directory that may not exist is a boot failure waiting for
+      // the first deploy, and a schema file written inside a container is read
+      // by nobody anyway.
+      autoSchemaFile:
+        process.env.NODE_ENV === 'production'
+          ? true
+          : join(process.cwd(), 'src/schema.gql'),
       sortSchema: true,
       playground: false,
       introspection: true,
@@ -51,6 +62,7 @@ import { CacheAdminModule } from './cache-admin/cache-admin.module';
     CacheAdminModule,
     PerfModule,
     LoggingModule,
+    HealthModule,
   ],
 })
 export class AppModule {}

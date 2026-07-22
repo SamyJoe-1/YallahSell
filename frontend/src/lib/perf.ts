@@ -17,9 +17,7 @@
  */
 import { getRuntimeConfig } from "./runtime-config";
 import { diagLog } from "./diag";
-
-const GRAPHQL_URL =
-  process.env.NEXT_PUBLIC_GRAPHQL_URL ?? "http://localhost:4000/graphql";
+import { graphqlUrl } from "./api-url";
 
 function newNavId(): string {
   try {
@@ -64,7 +62,7 @@ function sendPageView(payload: PageViewPayload): void {
     `${payload.navType} → ${payload.page} · ${Math.round(payload.durationMs)}ms`,
   );
   // Fire-and-forget; keepalive lets a pagehide-triggered report survive.
-  void fetch(GRAPHQL_URL, {
+  void fetch(graphqlUrl(), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query: PAGE_VIEW_MUTATION, variables: { input: payload } }),

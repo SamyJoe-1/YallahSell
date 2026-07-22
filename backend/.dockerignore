@@ -1,0 +1,30 @@
+# Everything here is either rebuilt inside the image, host-specific, or secret.
+# A fat build context is not just slow — it silently busts the layer cache on
+# every unrelated file change, turning a 10-second rebuild into a full one.
+
+node_modules
+dist
+.git
+.gitignore
+
+# Secrets. NEVER bake an .env into an image: images get pushed to registries,
+# shared, and layer-inspected. Config is injected at run time.
+.env
+.env.*
+!.env.example
+
+# Runtime state that belongs in a volume, not in the image.
+logs
+uploads
+backups
+
+# Generated Prisma client — regenerated in the build stage against the exact
+# platform of the image. Copying the host's (Windows) client into a Linux image
+# is a classic "works locally, crashes in prod".
+src/prisma/catalog/generated
+
+# Dev-only
+test
+**/*.spec.ts
+.eslintcache
+README.md

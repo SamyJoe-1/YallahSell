@@ -6,14 +6,14 @@
  * module sits below the GraphQL client in the dependency graph) and re-polled
  * so a flag flip reaches open tabs within a minute.
  */
+import { graphqlUrl } from "./api-url";
+
 export interface ClientRuntimeConfig {
   debugMode: boolean;
   diagnosticsMode: boolean;
   perfLogMode: boolean;
 }
 
-const GRAPHQL_URL =
-  process.env.NEXT_PUBLIC_GRAPHQL_URL ?? "http://localhost:4000/graphql";
 const POLL_MS = 60_000;
 
 let config: ClientRuntimeConfig = {
@@ -47,7 +47,7 @@ export function onRuntimeConfigChange(cb: (c: ClientRuntimeConfig) => void): () 
 
 export async function refreshRuntimeConfig(): Promise<ClientRuntimeConfig> {
   try {
-    const res = await fetch(GRAPHQL_URL, {
+    const res = await fetch(graphqlUrl(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

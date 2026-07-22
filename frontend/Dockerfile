@@ -1,0 +1,73 @@
+# syntax=docker/dockerfile:1.7
+# ─────────────────────────────────────────────────────────────────────────────
+# Clickshare dashboard — Next.js 16 (App Router), standalone output
+#
+# The final image carries no source, no devDependencies and no full
+# node_modules — `output: "standalone"` traces the exact files the server needs
+# and Next emits a minimal server.js.
+# ─────────────────────────────────────────────────────────────────────────────
+
+ARG NODE_VERSION=22-bookworm-slim
+
+# ── Stage 1: dependencies ────────────────────────────────────────────────────
+FROM node:${NODE_VERSION} AS deps
+WORKDIR /app
+# Lockfile before source, so this (slow) layer only rebuilds when deps change.
+COPY package.json package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci
+
+# ── Stage 2: build ───────────────────────────────────────────────────────────
+FROM node:${NODE_VERSION} AS build
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+
+# BUILD-TIME ONLY, and the one place this image is NOT environment-portable.
+#
+# `NEXT_PUBLIC_*` is inlined into the bundle by `next build`; it cannot be
+# changed later with `docker run -e`. The GraphQL endpoint was moved off this
+# mechanism entirely (src/lib/api-url.ts — the browser uses a relative URL), so
+# what remains is a cross-property link to the storefront: a stable domain
+# constant, not a per-deploy setting. Staging and production therefore build
+# separate images differing only in this string. That is a deliberate, bounded
+# trade — if it ever grows past a couple of link constants, move it to a
+# server-injected runtime config instead.
+ARG NEXT_PUBLIC_PRODUCTS_URL=http://localhost:3001
+ENV NEXT_PUBLIC_PRODUCTS_URL=${NEXT_PUBLIC_PRODUCTS_URL}
+
+# Build in production mode so Next tree-shakes and minifies as it will at run.
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    NODE_ENV=production
+
+RUN npm run build
+
+# ── Stage 3: runtime ─────────────────────────────────────────────────────────
+FROM node:${NODE_VERSION} AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    PORT=3000 \
+    # server.js binds to this. Default is localhost, which inside a container is
+    # reachable only from that same container: the port publishes, the proxy
+    # connects, every request is refused.
+    HOSTNAME=0.0.0.0
+
+# The standalone server does NOT include `public/` or `.next/static` — Next
+# expects a CDN to serve them. There is no CDN here, so they are copied in and
+# server.js serves them itself.
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public ./public
+
+# Never run as root: a container escape from a root process is a host
+# compromise; from an unprivileged one it usually is not.
+USER node
+
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "server.js"]

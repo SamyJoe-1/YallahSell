@@ -123,7 +123,11 @@ async function bootstrap() {
   process.on('SIGINT', drain);
 
   const port = config.get<number>('port') ?? 4000;
-  await app.listen(port);
+  // Bind explicitly to 0.0.0.0. Inside a container, a listener on 127.0.0.1 is
+  // reachable only from within that same container — the port publishes, the
+  // proxy connects, and every request is refused. Explicit beats relying on the
+  // platform's default binding.
+  await app.listen(port, '0.0.0.0');
   Logger.log(
     `🚀 Clickshare API ready at http://localhost:${port}/graphql`,
     'Bootstrap',

@@ -1,0 +1,18 @@
+# A fat build context silently busts the layer cache on every unrelated file
+# change, turning a 10-second rebuild into a full one.
+
+node_modules
+.next
+.git
+.gitignore
+
+# Secrets never enter an image — images are pushed, shared and layer-inspected.
+.env
+.env.*
+!.env.example
+
+*.tsbuildinfo
+.eslintcache
+README.md
+AGENTS.md
+CLAUDE.md

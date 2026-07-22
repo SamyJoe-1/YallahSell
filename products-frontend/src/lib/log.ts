@@ -31,7 +31,7 @@
  * NEVER THROWS. NEVER BLOCKS A RENDER. A logger that can break the page it is
  * reporting on is a bigger outage than the one it was written to catch.
  */
-import { GRAPHQL_URL } from "./site";
+import { graphqlUrl } from "./site";
 
 export interface FaultReport {
   /** Stable machine code, e.g. "CATALOG_PRODUCTS_UNAVAILABLE". */
@@ -108,7 +108,7 @@ async function forward(report: FaultReport): Promise<void> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FORWARD_TIMEOUT_MS);
     try {
-      await fetch(GRAPHQL_URL, {
+      await fetch(graphqlUrl(), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

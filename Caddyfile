@@ -1,0 +1,78 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Clickshare edge — TLS termination and same-origin routing.
+#
+# The whole point of this file: `/graphql` is served from the SAME ORIGIN as the
+# app in front of it. That is what lets the browser POST to a relative
+# `/graphql`, which is what lets ONE image run in every environment instead of
+# having the API host compiled into the JavaScript bundle at build time.
+#
+# Two side benefits that are not side benefits at all:
+#   - No CORS preflight on any GraphQL request (an extra round trip, on every
+#     cold request, removed).
+#   - Auth cookies are first-party, so they survive third-party-cookie blocking
+#     in Safari and Chrome.
+#
+# Certificates are automatic: Caddy provisions and renews via Let's Encrypt as
+# long as ports 80/443 are reachable and the domains resolve to this host.
+# ─────────────────────────────────────────────────────────────────────────────
+
+{
+	email {$ACME_EMAIL}
+	# For local testing without real domains, uncomment to skip ACME:
+	# auto_https off
+}
+
+(common) {
+	encode zstd gzip
+
+	# Health/readiness probes are for Docker and the deploy script, not the
+	# internet. They are reached over the private network; from outside they do
+	# not exist.
+	@probes path /health /ready
+	respond @probes 404
+
+	header {
+		# Defence in depth — cheap headers that close off whole bug classes.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		# Never advertise the server software.
+		-Server
+	}
+}
+
+(graphql) {
+	# Same-origin API. Must be declared before the catch-all so it wins.
+	handle /graphql* {
+		reverse_proxy backend:4000 {
+			# A GraphQL request that hangs is worse than one that fails: the
+			# client's own timeout is the only thing left, and the connection
+			# is held open in the meantime. Fail fast, let the app show an error.
+			transport http {
+				dial_timeout 5s
+				response_header_timeout 30s
+			}
+		}
+	}
+}
+
+# ── Dashboard (apex) ─────────────────────────────────────────────────────────
+{$APP_DOMAIN} {
+	import common
+	import graphql
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}
+
+# ── Storefront (subdomain) ───────────────────────────────────────────────────
+{$PRODUCTS_DOMAIN} {
+	import common
+	import graphql
+
+	handle {
+		reverse_proxy products-frontend:3001
+	}
+}

@@ -30,5 +30,27 @@ export const CONTACT = {
   whatsappDisplay: "+(966) 57 047 3343",
 } as const;
 
-export const GRAPHQL_URL =
-  process.env.NEXT_PUBLIC_GRAPHQL_URL ?? "http://localhost:4000/graphql";
+/**
+ * Where GraphQL requests go — resolved per execution context, never baked.
+ *
+ * `NEXT_PUBLIC_*` variables are INLINED INTO THE BUNDLE at `next build`; they
+ * are not read at runtime. Under Docker that means `-e NEXT_PUBLIC_GRAPHQL_URL`
+ * changes nothing and a production build happily calls `http://localhost:4000`.
+ *
+ *  - Browser → same-origin `/graphql`. Nothing to configure, so nothing to
+ *    bake: one image is correct in every environment. Caddy forwards it in
+ *    production, the `rewrites()` in next.config.ts forwards it in dev. Also
+ *    removes the CORS preflight from every catalog request.
+ *
+ *  - Server (Server Components, ISR revalidation, sitemap/robots) → absolute,
+ *    because there is no origin to be relative to. `INTERNAL_GRAPHQL_URL` has
+ *    no `NEXT_PUBLIC_` prefix precisely so it is read at RUNTIME, and it points
+ *    at the API container directly, skipping the proxy hop.
+ *
+ * A function, not a const: a const is evaluated at import time — on the server
+ * that is process start, before the environment is guaranteed populated.
+ */
+export function graphqlUrl(): string {
+  if (typeof window !== "undefined") return "/graphql";
+  return process.env.INTERNAL_GRAPHQL_URL ?? "http://localhost:4000/graphql";
+}

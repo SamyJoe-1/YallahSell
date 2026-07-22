@@ -3,9 +3,7 @@ import { connection, NetworkError } from "./connection";
 import { diagGqlTiming } from "./diag";
 import { getPerfHeaders } from "./perf";
 import { getRuntimeConfig } from "./runtime-config";
-
-const GRAPHQL_URL =
-  process.env.NEXT_PUBLIC_GRAPHQL_URL ?? "http://localhost:4000/graphql";
+import { graphqlUrl } from "./api-url";
 
 /** Full developer detail attached by the API when Debug Mode is ON. */
 export interface DebugDetail {
@@ -73,7 +71,7 @@ async function raw<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(GRAPHQL_URL, {
+    const res = await fetch(graphqlUrl(), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
