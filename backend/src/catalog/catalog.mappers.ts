@@ -89,14 +89,21 @@ export interface ProductRowForCard {
   badgeColor: $Enums.BadgeColor | null;
   price: Prisma.Decimal | null;
   compareAtPrice: Prisma.Decimal | null;
-  country: {
-    code: string;
-    nameAr: string;
-    nameEn: string;
-    nameRu: string;
-    currencyCode: string;
-    currencySymbol: string | null;
-  } | null;
+  /**
+   * Since 005 a product has no country — it has selling countries, via offers.
+   * The card reads the PRIMARY offer only (CARD_SELECT takes exactly one), so
+   * this is a 0-or-1 element array, not a list to iterate.
+   */
+  offers: {
+    country: {
+      code: string;
+      nameAr: string;
+      nameEn: string;
+      nameRu: string;
+      currencyCode: string;
+      currencySymbol: string | null;
+    } | null;
+  }[];
   category: {
     slug: string;
     nameAr: string;
@@ -109,8 +116,13 @@ export function toProductCard(
   row: ProductRowForCard,
   locale: Locale,
 ): ProductCardModel {
-  const currencyCode = row.country?.currencyCode ?? 'USD';
-  const currencySymbol = row.country?.currencySymbol ?? null;
+  // Primary offer's country. Null only for a product with no active offer at
+  // all, which cannot appear in a public listing — the USD fallback below is a
+  // last-resort guard, not a code path that runs.
+  const country = row.offers[0]?.country ?? null;
+
+  const currencyCode = country?.currencyCode ?? 'USD';
+  const currencySymbol = country?.currencySymbol ?? null;
 
   const price = row.price
     ? money(row.price, currencyCode, currencySymbol)
@@ -150,12 +162,12 @@ export function toProductCard(
     price,
     compareAtPrice,
     discountPercent,
-    countryCode: row.country?.code,
-    countryName: row.country
+    countryCode: country?.code,
+    countryName: country
       ? pickLocale(locale, {
-          ar: row.country.nameAr,
-          en: row.country.nameEn,
-          ru: row.country.nameRu,
+          ar: country.nameAr,
+          en: country.nameEn,
+          ru: country.nameRu,
         })
       : undefined,
     categorySlug: row.category?.slug,

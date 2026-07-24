@@ -3,11 +3,16 @@
 /**
  * Products navbar.
  *
- * Desktop layout per spec: compact logo on the start side; language switcher,
- * "Home" (→ project 1) and "Dropshipping" (→ project 1's service page); ALL
- * remaining width goes to the search trigger. The trigger looks like an input
- * but is a button — clicking anywhere on it opens the SearchOverlay, which owns
- * the real input, the image drop zone and the live suggestions.
+ * Desktop layout per spec, in order from the start edge: compact logo, the
+ * search trigger, the language switcher, then "Dropshipping" and "Home" (both →
+ * project 1). ALL remaining width goes to the search trigger, so it renders
+ * optically centred with the nav cluster pinned to the end edge — search is the
+ * primary action on a catalog and now reads as the subject of the bar rather
+ * than an afterthought tacked on after the links.
+ *
+ * The trigger looks like an input but is a button — clicking anywhere on it
+ * opens the SearchOverlay, which owns the real input, the image drop zone and
+ * the live suggestions.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * MOBILE
@@ -101,6 +106,25 @@ export function Navbar() {
             </span>
           </Link>
 
+          {/* Search trigger — sits directly after the logo and absorbs every
+              remaining pixel, which lands it optically centred in the bar with
+              the nav cluster pushed to the far end. Looks like an input, is a
+              button: the real input lives in the overlay. */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-start transition-all hover:border-primary-300 hover:shadow-[var(--shadow-sm)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:gap-2.5 sm:px-4"
+            aria-label={t("nav.searchPlaceholder")}
+          >
+            <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-faint)] transition-colors group-hover:text-primary-500" />
+            <span className="cs-clamp-1 flex-1 text-sm text-[var(--text-faint)]">
+              {t("nav.searchPlaceholder")}
+            </span>
+            <kbd className="hidden shrink-0 rounded border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-faint)] lg:block">
+              /
+            </kbd>
+          </button>
+
           {/* Language — desktop only; on mobile it lives in the menu sheet */}
           <div className="relative hidden shrink-0 md:block" ref={langRef}>
             <button
@@ -120,7 +144,11 @@ export function Navbar() {
               <ul
                 role="listbox"
                 aria-label={t("nav.language")}
-                className="absolute start-0 top-11 z-50 w-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-[var(--shadow-lg)]"
+                /* Anchored to the trigger's END edge: the picker no longer sits
+                   at the start of the bar, so start-aligning the 160px panel
+                   would hang it toward the middle and, on a narrow desktop,
+                   past the viewport. */
+                className="absolute end-0 top-11 z-50 w-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-[var(--shadow-lg)]"
               >
                 {LOCALES.map((l) => (
                   <li key={l}>
@@ -144,28 +172,13 @@ export function Navbar() {
             )}
           </div>
 
-          {/* Cross-property links into project 1 */}
+          {/* Cross-property links into project 1. Dropshipping precedes Home
+              here: the bar now reads outward from the logo, so the nearest slot
+              to the search field goes to the commercial destination. */}
           <nav className="hidden shrink-0 items-center gap-1 md:flex">
-            <NavLink href={MAIN_LINKS.home}>{t("nav.home")}</NavLink>
             <NavLink href={MAIN_LINKS.dropshipping}>{t("nav.dropshipping")}</NavLink>
+            <NavLink href={MAIN_LINKS.home}>{t("nav.home")}</NavLink>
           </nav>
-
-          {/* Search trigger — every remaining pixel. Looks like an input, is a
-              button: the real input lives in the overlay. */}
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            className="group flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 text-start transition-all hover:border-primary-300 hover:shadow-[var(--shadow-sm)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] sm:gap-2.5 sm:px-4"
-            aria-label={t("nav.searchPlaceholder")}
-          >
-            <SearchIcon className="h-4 w-4 shrink-0 text-[var(--text-faint)] transition-colors group-hover:text-primary-500" />
-            <span className="cs-clamp-1 flex-1 text-sm text-[var(--text-faint)]">
-              {t("nav.searchPlaceholder")}
-            </span>
-            <kbd className="hidden shrink-0 rounded border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-faint)] lg:block">
-              /
-            </kbd>
-          </button>
 
           {/* Mobile menu trigger */}
           <button

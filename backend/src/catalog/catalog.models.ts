@@ -213,6 +213,173 @@ export class ProductConnectionModel {
   @Field(() => Int) totalCountRounded!: number;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Product detail (migration 005)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * How a variety group renders. EXPLICIT, from the data — never inferred at
+ * render time. A colour NAME cannot be turned into a colour by code
+ * ("Navy Marl", "Off White", "Rose Gold"), so a swatch must carry its own hex.
+ * The key-name heuristic (`color` / `colour` / `اللون`) is applied ONCE, in the
+ * service, only for legacy rows that never declared a type — the client always
+ * receives a resolved `kind` and never guesses.
+ */
+export enum VarietyKind {
+  swatch = 'swatch',
+  chip = 'chip',
+  image = 'image',
+}
+registerEnumType(VarietyKind, { name: 'VarietyKind' });
+
+@ObjectType('VarietyValue')
+export class VarietyValueModel {
+  /** Canonical, lowercased token — the half of `variety_key` after the colon. */
+  @Field() value!: string;
+  /** Human label for display AND for the swatch tooltip. */
+  @Field() label!: string;
+  /** Present for `swatch` groups. Null here means "render as a chip instead". */
+  @Field({ nullable: true }) hex?: string;
+  /** Second stop for melange/two-tone swatches. */
+  @Field({ nullable: true }) hex2?: string;
+  @Field({ nullable: true }) image?: string;
+}
+
+@ObjectType('VarietyGroup')
+export class VarietyGroupModel {
+  /** Canonical key — the half of `variety_key` before the colon. */
+  @Field() key!: string;
+  @Field() label!: string;
+  @Field(() => VarietyKind) kind!: VarietyKind;
+  @Field(() => [VarietyValueModel]) values!: VarietyValueModel[];
+}
+
+/** One resolved axis of a SKU's combination, ready to print. */
+@ObjectType('SkuSelection')
+export class SkuSelectionModel {
+  @Field() key!: string;
+  @Field() value!: string;
+}
+
+@ObjectType('ProductSku')
+export class ProductSkuModel {
+  @Field() id!: string;
+  @Field() code!: string;
+
+  /**
+   * Canonical combination, e.g. `color:black|size:m`. Empty string for a
+   * product with no varieties. The client matches its picker state against
+   * this — an O(1) map lookup over rows it already holds, never a request.
+   */
+  @Field() varietyKey!: string;
+
+  @Field(() => [SkuSelectionModel]) selection!: SkuSelectionModel[];
+
+  /** The seller's own cost. Platform SKUs always have one (DB CHECK). */
+  @Field(() => MoneyModel) traderPrice!: MoneyModel;
+
+  /**
+   * traderPrice + the country's fulfillment fee. Computed server-side with
+   * Decimal arithmetic so the headline figure is exact; the client never adds
+   * two money strings together.
+   */
+  @Field(() => MoneyModel) costToDoor!: MoneyModel;
+
+  /** Profit-Safe Range — costToDoor × the country's markup band. */
+  @Field(() => MoneyModel) suggestedMin!: MoneyModel;
+  @Field(() => MoneyModel) suggestedMax!: MoneyModel;
+
+  /** `virtual_stock` — the public number. Never a mutation input. */
+  @Field(() => Int) stock!: number;
+  @Field() inStock!: boolean;
+}
+
+/**
+ * Ships From / Dispatch / Delivery — read off `shipping_lanes`, never off the
+ * product. Pre-formatted as ranges here because the range is what every screen
+ * shows, and three screens inventing "1–3 days" independently is three bugs.
+ */
+@ObjectType('OfferLogistics')
+export class OfferLogisticsModel {
+  @Field() shipsFromCode!: string;
+  @Field() shipsFromName!: string;
+  /** e.g. "0–1" — unit-less; the client appends its own localized "days". */
+  @Field({ nullable: true }) dispatchDays?: string;
+  @Field({ nullable: true }) deliveryDays?: string;
+  /** True when origin = destination, so the UI can say "Domestic". */
+  @Field() domestic!: boolean;
+}
+
+/**
+ * One selling country: everything needed to repaint the entire buy box.
+ *
+ * The whole set ships in the product payload (≤6 offers × ≤40 SKUs — small),
+ * so switching the country chip is LOCAL STATE. No refetch, no spinner, no URL
+ * change, and price/currency/SKU/logistics/calculator all recompute in the same
+ * frame.
+ */
+@ObjectType('CountryOffer')
+export class CountryOfferModel {
+  @Field() countryCode!: string;
+  @Field() countryName!: string;
+  @Field({ nullable: true }) flagSvg?: string;
+  @Field() currencyCode!: string;
+  @Field({ nullable: true }) currencySymbol?: string;
+
+  /**
+   * Call-centre + delivery, ALREADY SUMMED. The split is real in the database
+   * and is used for internal margin accounting; it deliberately does not exist
+   * in this payload, so no client can render it and no tooltip can leak it.
+   */
+  @Field(() => MoneyModel) fulfillmentFee!: MoneyModel;
+
+  @Field(() => OfferLogisticsModel) logistics!: OfferLogisticsModel;
+
+  /** Platform stock only. A seller's private share is not public availability. */
+  @Field(() => Int) availableUnits!: number;
+
+  @Field(() => [ProductSkuModel]) skus!: ProductSkuModel[];
+}
+
+/**
+ * Product detail document.
+ *
+ * Cache policy (CLAUDE.md §5.1):
+ *   key  catalog:v{ver}:product:{slug}:{locale}
+ *   ttl  600s
+ *   inv  bumpVersion('catalog') on any catalog write
+ * One `getOrLoad` per page view, single-flight: a seller hammering refresh
+ * costs one Redis GET, not a query chain.
+ */
+@ObjectType('ProductDetail')
+export class ProductDetailModel {
+  @Field() id!: string;
+  @Field() slug!: string;
+  @Field() title!: string;
+  @Field({ nullable: true }) description?: string;
+
+  @Field({ nullable: true }) thumbnail?: string;
+  @Field(() => [String]) images!: string[];
+  @Field({ nullable: true }) video?: string;
+
+  @Field({ nullable: true }) badge?: string;
+  @Field(() => BadgeColor, { nullable: true }) badgeColor?: BadgeColor;
+  @Field({ nullable: true }) categorySlug?: string;
+  @Field({ nullable: true }) categoryName?: string;
+
+  /**
+   * What the product COMES IN. Not the authority on what can be bought — that
+   * is the SKU list per offer. A product may advertise 4 colours × 5 sizes and
+   * stock 6 of the 20 combinations; the picker resolves that in memory.
+   */
+  @Field(() => [VarietyGroupModel]) varieties!: VarietyGroupModel[];
+
+  /** Free-form spec rows parsed out of `details`, for the description panel. */
+  @Field(() => [SkuSelectionModel]) specs!: SkuSelectionModel[];
+
+  @Field(() => [CountryOfferModel]) offers!: CountryOfferModel[];
+}
+
 @ObjectType('SearchSuggestion')
 export class SearchSuggestionModel {
   @Field() id!: string;

@@ -2003,3 +2003,60 @@ html[lang="ar"] .mk-title {
     animation-delay: 0ms !important;
   }
 }
+
+/* ─── Skeletons ──────────────────────────────────────────────────────────────
+   A shimmering placeholder block, used by DashboardSkeleton and by any panel
+   that knows its own shape before it knows its data.
+
+   A skeleton beats a spinner wherever the layout is already known: it reserves
+   the real geometry, so when the data lands nothing jumps. A centred spinner
+   tells the user "wait"; a skeleton tells them "here is what is coming, and
+   roughly how much of it". The dashboard shell qualifies — its rail, topbar and
+   card grid are fixed regardless of what me() returns.
+
+   Mirrors the .cs-skeleton in products-frontend/globals.css so the two
+   properties shimmer identically. */
+:root {
+  --skeleton-base: var(--surface-sunken);
+  --skeleton-sheen: rgba(255, 255, 255, 0.55);
+}
+.dark {
+  --skeleton-base: #16222f;
+  --skeleton-sheen: rgba(255, 255, 255, 0.07);
+}
+
+.cs-skeleton {
+  background-color: var(--skeleton-base);
+  background-image: linear-gradient(
+    100deg,
+    transparent 25%,
+    var(--skeleton-sheen) 45%,
+    var(--skeleton-sheen) 55%,
+    transparent 75%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: cs-skeleton-sweep 1.5s linear infinite;
+}
+
+@keyframes cs-skeleton-sweep {
+  from {
+    background-position: 140% 0;
+  }
+  to {
+    background-position: -40% 0;
+  }
+}
+
+/* Staggered so the column reads as a sequence filling in rather than one flat
+   block pulsing — the delay is what makes it feel like progress. */
+.cs-skeleton-2 { animation-delay: 0.12s; }
+.cs-skeleton-3 { animation-delay: 0.24s; }
+.cs-skeleton-4 { animation-delay: 0.36s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-skeleton {
+    animation: none;
+    background-image: none;
+  }
+}

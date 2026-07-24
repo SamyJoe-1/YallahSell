@@ -1,0 +1,293 @@
+"use client";
+
+import * as React from "react";
+import { cn } from "@/lib/cn";
+import { SmartImg } from "@/components/ui/SmartImg";
+
+/**
+ * Product gallery — a drag-to-swap stage over a thumbnail rail.
+ *
+ * SWIPE + INFINITE LOOP, LIKE THE HERO. The frames sit side by side on a
+ * translated track and wrap seamlessly: the track carries a clone of the last
+ * frame before the first and a clone of the first after the last, so swiping
+ * past either end lands on a clone and then silently snaps to its real twin
+ * with the transition disabled. From frame 4 of 4 a swipe right returns to 1
+ * without rewinding across every frame. A clean tap is preserved; only pointer
+ * travel past the slop counts as a swipe.
+ *
+ * SQUARE, EDGE TO EDGE. The stage is a true 1:1 that the square artwork fills
+ * completely — no padding, no letterbox. An earlier `max-h` cap squashed the
+ * square frame into a landscape band, which made `object-contain` center the
+ * image and leave gaps down both sides; the frame is square again so the image
+ * reaches all four corners and the container's rounding clips them. The
+ * position dots OVERLAY the stage (bottom-centre) so they cost no layout height.
+ *
+ * Keyboard: the rail is a real radiogroup — arrow keys move between frames.
+ */
+
+const AUTOPLAY_MS = 5000;
+const RESUME_MS = 8000;
+const DRAG_SLOP_PX = 6;
+const COMMIT_RATIO = 0.18;
+
+export function ProductGallery({
+  images,
+  title,
+  className,
+}: {
+  images: string[];
+  title: string;
+  className?: string;
+}) {
+  const count = images.length;
+  const loop = count > 1;
+
+  const railRef = React.useRef<HTMLDivElement>(null);
+  const viewportRef = React.useRef<HTMLDivElement>(null);
+  const trackRef = React.useRef<HTMLDivElement>(null);
+
+  // `pos` indexes the RENDERED track (clones included): real frame i sits at
+  // pos i+1 when looping.
+  const [pos, setPos] = React.useState(loop ? 1 : 0);
+  const [noAnim, setNoAnim] = React.useState(false);
+  const [pausedUntil, setPausedUntil] = React.useState(0);
+  const [hovering, setHovering] = React.useState(false);
+
+  const slides = loop ? [images[count - 1], ...images, images[0]] : images;
+  const active = loop ? (pos - 1 + count) % count : 0;
+
+  const nudge = React.useCallback(() => {
+    setPausedUntil(Date.now() + RESUME_MS);
+  }, []);
+
+  /** Fold any track position back onto a REAL frame (correctness never depends
+      on the cosmetic clone snap, which can be missed in a backgrounded tab). */
+  const fold = React.useCallback(
+    (p: number) => {
+      if (p >= 1 && p <= count) return p;
+      if (p === 0) return count;
+      if (p === count + 1) return 1;
+      return ((((p - 1) % count) + count) % count) + 1;
+    },
+    [count],
+  );
+
+  // ── Autoplay ────────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    if (!loop || hovering) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const id = window.setInterval(() => {
+      if (Date.now() < pausedUntil) return;
+      setPos((p) => fold(p) + 1);
+    }, AUTOPLAY_MS);
+    return () => window.clearInterval(id);
+  }, [loop, hovering, pausedUntil, fold]);
+
+  // ── Clone snap ────────────────────────────────────────────────────────────
+  React.useEffect(() => {
+    if (!noAnim) return;
+    const id = setTimeout(() => setNoAnim(false), 0);
+    return () => clearTimeout(id);
+  }, [noAnim]);
+
+  const onTransitionEnd = () => {
+    if (!loop) return;
+    if (pos === 0 || pos === count + 1) {
+      setNoAnim(true);
+      setPos(fold(pos));
+    }
+  };
+
+  const go = (delta: number) => {
+    if (!loop) return;
+    nudge();
+    setPos((p) => fold(p) + delta);
+  };
+
+  const select = (real: number) => {
+    nudge();
+    setPos(loop ? real + 1 : real);
+  };
+
+  // ── Drag ────────────────────────────────────────────────────────────────────
+  const dragging = React.useRef(false);
+  const captured = React.useRef(false);
+  const dragStart = React.useRef({ x: 0, moved: 0 });
+
+  const applyOffset = (dx: number) => {
+    const track = trackRef.current;
+    if (!track) return;
+    track.style.transition = "none";
+    track.style.transform = `translate3d(calc(${-pos * 100}% + ${dx}px), 0, 0)`;
+  };
+  const forceSettle = () => {
+    const track = trackRef.current;
+    if (track) track.style.transform = `translate3d(${-pos * 100}%, 0, 0)`;
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!loop || e.button !== 0) return;
+    dragging.current = true;
+    captured.current = false;
+    dragStart.current = { x: e.clientX, moved: 0 };
+    nudge();
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!dragging.current) return;
+    const dx = e.clientX - dragStart.current.x;
+    dragStart.current.moved = Math.max(dragStart.current.moved, Math.abs(dx));
+    if (!captured.current && dragStart.current.moved > DRAG_SLOP_PX) {
+      captured.current = true;
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    if (captured.current) applyOffset(dx);
+  };
+  const endDrag = (e: React.PointerEvent) => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    if (captured.current) {
+      e.currentTarget.releasePointerCapture?.(e.pointerId);
+      captured.current = false;
+    }
+    const dx = e.clientX - dragStart.current.x;
+    const width = viewportRef.current?.clientWidth ?? 1;
+    const track = trackRef.current;
+    if (track) track.style.transition = "";
+    if (
+      dragStart.current.moved > DRAG_SLOP_PX &&
+      Math.abs(dx) > width * COMMIT_RATIO
+    ) {
+      go(dx < 0 ? 1 : -1);
+    } else {
+      forceSettle();
+    }
+  };
+
+  const onRailKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const dir = document.documentElement.dir === "rtl" ? -1 : 1;
+    const delta = e.key === "ArrowRight" ? dir : -dir;
+    const next = (active + delta + count) % count;
+    select(next);
+    const el = railRef.current?.children[next] as HTMLElement | undefined;
+    el?.focus();
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
+  if (count === 0) {
+    return (
+      <div
+        className={cn(
+          "aspect-square w-full rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface-muted)]",
+          className,
+        )}
+        aria-hidden="true"
+      />
+    );
+  }
+
+  return (
+    <div
+      className={cn("flex flex-col gap-2.5", className)}
+      onPointerEnter={() => setHovering(true)}
+      onPointerLeave={() => setHovering(false)}
+    >
+      {/* Stage: capped-square viewport with a side-by-side draggable track. */}
+      <div
+        ref={viewportRef}
+        className="relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
+      >
+        <div className="aspect-square w-full">
+          <div
+            ref={trackRef}
+            dir="ltr"
+            className={cn(
+              "flex h-full",
+              loop && "cursor-grab active:cursor-grabbing",
+              !noAnim && "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+            )}
+            style={{
+              transform: `translate3d(${-pos * 100}%, 0, 0)`,
+              touchAction: "pan-y",
+            }}
+            onTransitionEnd={onTransitionEnd}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onDragStart={(e) => e.preventDefault()}
+          >
+            {slides.map((src, i) => {
+              const isClone = loop && (i === 0 || i === slides.length - 1);
+              return (
+                <div key={`${src}-${i}`} className="h-full w-full shrink-0">
+                  <SmartImg
+                    src={src}
+                    alt={!isClone && i === pos ? title : ""}
+                    className="h-full w-full select-none object-cover"
+                    loading={i <= 1 ? "eager" : "lazy"}
+                    fetchPriority={i === 1 || (!loop && i === 0) ? "high" : undefined}
+                    draggable={false}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Position dots — OVERLAY, so they add no height. */}
+        {loop && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+            <div className="flex gap-1.5 rounded-full bg-black/30 px-2 py-1 backdrop-blur-sm">
+              {images.map((src, i) => (
+                <span
+                  key={src}
+                  aria-hidden="true"
+                  className={cn(
+                    "h-1.5 rounded-full transition-all duration-300",
+                    i === active ? "w-4 bg-white" : "w-1.5 bg-white/50",
+                  )}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {loop && (
+        <div
+          ref={railRef}
+          role="radiogroup"
+          aria-label={title}
+          onKeyDown={onRailKey}
+          className="cs-scroll-thin flex gap-2 overflow-x-auto pb-1"
+        >
+          {images.map((src, i) => (
+            <button
+              key={src}
+              type="button"
+              role="radio"
+              aria-checked={i === active}
+              tabIndex={i === active ? 0 : -1}
+              onClick={() => select(i)}
+              className={cn(
+                "relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border-2 bg-[var(--surface)] transition-colors",
+                "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
+                i === active
+                  ? "border-[var(--brand)]"
+                  : "border-[var(--border)] hover:border-[var(--border-strong)]",
+              )}
+            >
+              <SmartImg
+                src={src}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -106,6 +106,87 @@ export interface CatalogFacets {
   maxPrice: number;
 }
 
+// ── Product detail ───────────────────────────────────────────────────────────
+
+/**
+ * Resolved by the SERVER, never guessed here. A colour name cannot be turned
+ * into a colour by code, so a group only arrives as `swatch` when its values
+ * actually carry hex values.
+ */
+export type VarietyKind = "swatch" | "chip" | "image";
+
+export interface VarietyValue {
+  value: string;
+  label: string;
+  hex?: string | null;
+  hex2?: string | null;
+  image?: string | null;
+}
+
+export interface VarietyGroup {
+  key: string;
+  label: string;
+  kind: VarietyKind;
+  values: VarietyValue[];
+}
+
+export interface SkuSelection {
+  key: string;
+  value: string;
+}
+
+export interface ProductSku {
+  id: string;
+  code: string;
+  /** `color:black|size:m` — matched against picker state as a map key. */
+  varietyKey: string;
+  selection: SkuSelection[];
+  traderPrice: Money;
+  costToDoor: Money;
+  suggestedMin: Money;
+  suggestedMax: Money;
+  stock: number;
+  inStock: boolean;
+}
+
+export interface OfferLogistics {
+  shipsFromCode: string;
+  shipsFromName: string;
+  dispatchDays?: string | null;
+  deliveryDays?: string | null;
+  domestic: boolean;
+}
+
+export interface CountryOffer {
+  countryCode: string;
+  countryName: string;
+  flagSvg?: string | null;
+  currencyCode: string;
+  currencySymbol?: string | null;
+  /** Call centre + delivery, already summed server-side. Never split here. */
+  fulfillmentFee: Money;
+  logistics: OfferLogistics;
+  availableUnits: number;
+  skus: ProductSku[];
+}
+
+export interface ProductDetail {
+  id: string;
+  slug: string;
+  title: string;
+  description?: string | null;
+  thumbnail?: string | null;
+  images: string[];
+  video?: string | null;
+  badge?: string | null;
+  badgeColor?: BadgeColor | null;
+  categorySlug?: string | null;
+  categoryName?: string | null;
+  varieties: VarietyGroup[];
+  specs: SkuSelection[];
+  offers: CountryOffer[];
+}
+
 export interface SearchSuggestion {
   id: string;
   slug: string;
@@ -150,6 +231,7 @@ export const CATALOG_TAGS = {
   list: ["catalog", "catalog:list"],
   facets: ["catalog", "catalog:facets"],
   search: ["catalog", "catalog:search"],
+  product: ["catalog", "catalog:product"],
 } as const;
 
 async function gql<T>(
@@ -234,6 +316,31 @@ const SUGGEST_QUERY = `
   query CatalogSearchSuggest($locale: Locale!, $q: String!, $limit: Int!) {
     catalogSearchSuggest(locale: $locale, q: $q, limit: $limit) {
       id slug title thumbnail categoryName
+    }
+  }
+`;
+
+const PRODUCT_QUERY = `
+  query CatalogProduct($slug: String!, $locale: Locale!) {
+    catalogProduct(slug: $slug, locale: $locale) {
+      id slug title description thumbnail images video
+      badge badgeColor categorySlug categoryName
+      varieties { key label kind values { value label hex hex2 image } }
+      specs { key value }
+      offers {
+        countryCode countryName flagSvg currencyCode currencySymbol
+        availableUnits
+        fulfillmentFee { amount currencyCode currencySymbol }
+        logistics { shipsFromCode shipsFromName dispatchDays deliveryDays domestic }
+        skus {
+          id code varietyKey stock inStock
+          selection { key value }
+          traderPrice   { amount currencyCode currencySymbol }
+          costToDoor    { amount currencyCode currencySymbol }
+          suggestedMin  { amount currencyCode currencySymbol }
+          suggestedMax  { amount currencyCode currencySymbol }
+        }
+      }
     }
   }
 `;
@@ -394,9 +501,25 @@ export async function fetchSuggestions(
 
 // ── Formatting helpers ───────────────────────────────────────────────────────
 
-/** "1234.50" + SAR → "1,234.50 SAR" (or symbol when present). */
-export function formatMoney(m: Money, locale: Locale): string {
-  const n = Number(m.amount);
+/**
+ * "1234.50" + SAR → "1,234.50 SAR" (or symbol when present).
+ *
+ * `round` collapses the figure to a whole unit — 11222.20 → 11222,
+ * 11222.80 → 11223 — for surfaces where a trailing ".00"/".20" is noise rather
+ * than information (the cost breakdown: nobody prices to the fil). It is opt-in
+ * per call site, NOT the default: a product card price that silently lost its
+ * decimals would be a different number than the one the seller is charged.
+ *
+ * Rounding happens on the parsed value, so the currency suffix and locale
+ * grouping are unaffected.
+ */
+export function formatMoney(
+  m: Money,
+  locale: Locale,
+  opts?: { round?: boolean },
+): string {
+  const raw = Number(m.amount);
+  const n = opts?.round ? Math.round(raw) : raw;
   const formatted = new Intl.NumberFormat(
     locale === "ar" ? "ar-SA" : locale === "ru" ? "ru-RU" : "en-US",
     { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 },
@@ -414,4 +537,95 @@ export function formatCount(
     locale === "ar" ? "ar-EG" : locale === "ru" ? "ru-RU" : "en-US",
   );
   return rounded === exact ? fmt.format(exact) : `+${fmt.format(rounded)}`;
+}
+
+/**
+ * Product detail document — the entire page in one request.
+ *
+ * Returns null for an unknown slug AND for a product that is not publicly
+ * listed; the page renders its 404 for both. That equivalence is deliberate:
+ * a direct URL must not be able to confirm that a private (`seller_owned`)
+ * product exists.
+ *
+ * Every selling country ships in this one payload, which is what lets the
+ * country chip be local state on the client instead of a refetch.
+ */
+export async function fetchProduct(
+  slug: string,
+  locale: Locale,
+): Promise<ProductDetail | null> {
+  try {
+    const data = await gql<{ catalogProduct: ProductDetail | null }>(
+      PRODUCT_QUERY,
+      { slug, locale },
+      120,
+      CATALOG_TAGS.product,
+    );
+    return data.catalogProduct;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Unknown error";
+    reportFault({
+      code: "CATALOG_PRODUCT_UNAVAILABLE",
+      message,
+      route: `/product/${slug}`,
+      source: "products-frontend:product",
+    });
+    // Rethrow: unlike the homepage, there is no meaningful shell to degrade to
+    // here. A silent null would render "product not found" for what is really
+    // an API outage — the worst possible message to show a seller.
+    throw e;
+  }
+}
+
+export interface ServiceRequestPayload {
+  name: string;
+  phone: string;
+  email?: string;
+  wantsLogistics: boolean;
+  wantsCallcenter: boolean;
+  productSlug?: string;
+  countryCode?: string;
+  locale: Locale;
+}
+
+const SERVICE_REQUEST_MUTATION = `
+  mutation SubmitServiceRequest($input: ServiceRequestInput!) {
+    submitServiceRequest(input: $input) { id duplicate }
+  }
+`;
+
+/**
+ * "Services" tab lead submission — the only WRITE this client makes.
+ *
+ * `credentials: "include"` so a logged-in seller's request is attributed to
+ * their account. The user id is NEVER part of the payload: the server reads it
+ * from the session, because a client-supplied id on an unauthenticated endpoint
+ * would let anyone file leads under someone else's name.
+ *
+ * Deliberately NOT routed through `gql()`: that helper is built for cached
+ * Server Component reads (`next.revalidate`, cache tags), and a mutation must
+ * never be cached or replayed from a tag revalidation.
+ */
+export async function submitServiceRequest(
+  payload: ServiceRequestPayload,
+): Promise<{ id: string; duplicate: boolean }> {
+  const res = await fetch(graphqlUrl(), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    credentials: "include",
+    cache: "no-store",
+    body: JSON.stringify({
+      query: SERVICE_REQUEST_MUTATION,
+      variables: { input: payload },
+    }),
+  });
+  const json = (await res.json()) as {
+    data?: { submitServiceRequest: { id: string; duplicate: boolean } };
+    errors?: Array<{ message: string }>;
+  };
+  // Surface the server's validation message verbatim — these are the friendly,
+  // deliberate ones from the DTO ("phone must be a valid number"), not internals.
+  if (json.errors?.length) throw new Error(json.errors[0].message);
+  if (!json.data) throw new Error("No response from the catalog API");
+  return json.data.submitServiceRequest;
 }

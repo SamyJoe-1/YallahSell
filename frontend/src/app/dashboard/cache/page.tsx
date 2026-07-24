@@ -5,6 +5,7 @@ import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Alert } from "@/components/ui/Alert";
+import { SkeletonCards } from "@/components/shell/Skeleton";
 import {
   fetchCacheOverview,
   fetchFlushPlan,
@@ -330,7 +331,7 @@ export default function CacheManagementPage() {
       </div>
 
       {!groups && !error && (
-        <p className="text-sm text-[var(--text-muted)]">Loading cache map…</p>
+        <SkeletonCards count={6} label="Loading cache map…" />
       )}
 
       <Card>

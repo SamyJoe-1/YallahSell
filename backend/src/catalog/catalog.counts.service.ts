@@ -69,8 +69,12 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
       await this.db.$executeRaw`
         UPDATE countries co
            SET co.products_count = (
-                 SELECT COUNT(*) FROM products p
-                  WHERE p.country_id = co.id AND p.availability = 1
+                 SELECT COUNT(*)
+                   FROM product_country_offers o
+                   JOIN products p ON p.id = o.product_id
+                  WHERE o.country_id = co.id
+                    AND o.active = 1
+                    AND p.availability = 1
                )
       `;
       await this.db.$executeRaw`

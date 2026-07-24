@@ -1,8 +1,14 @@
-import { Args, Query, Resolver } from '@nestjs/graphql';
-import { Field, Int, ObjectType } from '@nestjs/graphql';
+import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Context, Field, Int, ObjectType } from '@nestjs/graphql';
 import { CatalogService } from './catalog.service';
 import { CatalogSearchService } from './catalog.search.service';
-import { ProductsArgs, SearchArgs } from './dto/catalog.inputs';
+import { CatalogProductService } from './catalog.product.service';
+import { CatalogServiceRequestService } from './catalog.service-request.service';
+import {
+  ProductsArgs,
+  SearchArgs,
+  ServiceRequestInput,
+} from './dto/catalog.inputs';
 import {
   CategoryTileModel,
   CollectionTileModel,
@@ -10,6 +16,7 @@ import {
   HomePageModel,
   Locale,
   ProductConnectionModel,
+  ProductDetailModel,
   SearchSuggestionModel,
 } from './catalog.models';
 
@@ -17,6 +24,18 @@ import {
 class BadgeFacetModel {
   @Field() badge!: string;
   @Field() title!: string;
+}
+
+@ObjectType('ServiceRequestResult')
+class ServiceRequestResultModel {
+  @Field() id!: string;
+  /**
+   * True when this submission fell inside the dedupe window and matched an
+   * existing lead. The client shows the same success state either way — a
+   * double-tapped button must not look like a failure — but the flag is there
+   * so analytics can tell a real lead from a retry.
+   */
+  @Field() duplicate!: boolean;
 }
 
 @ObjectType('CatalogFacets')
@@ -49,6 +68,8 @@ export class CatalogResolver {
   constructor(
     private readonly catalog: CatalogService,
     private readonly search: CatalogSearchService,
+    private readonly product: CatalogProductService,
+    private readonly serviceRequests: CatalogServiceRequestService,
   ) {}
 
   /** The entire homepage in one round-trip. Cached 300s per locale. */
@@ -75,6 +96,49 @@ export class CatalogResolver {
     locale: Locale,
   ): Promise<CatalogFacetsModel> {
     return this.catalog.facets(locale);
+  }
+
+  /**
+   * Product detail — the whole page in one document: every selling country,
+   * every platform SKU, the cost breakdown and the logistics labels.
+   *
+   * Returns null (not an error) for an unknown slug AND for a product that is
+   * not publicly listed, so the frontend renders its 404 for both. A
+   * `seller_owned` product carries `availability = false` and is therefore
+   * indistinguishable from a nonexistent one here, which is the point: a direct
+   * URL must not confirm that a private product exists.
+   */
+  @Query(() => ProductDetailModel, { nullable: true })
+  async catalogProduct(
+    @Args('slug') slug: string,
+    @Args('locale', { type: () => Locale, defaultValue: Locale.en })
+    locale: Locale,
+  ): Promise<ProductDetailModel | null> {
+    return this.product.bySlug(slug, locale);
+  }
+
+  /**
+   * "Services" tab lead form — the only mutation on the public catalog.
+   *
+   * Unauthenticated BY DESIGN: a seller must be able to ask for wholesale
+   * pricing without an account, and gating it would lose the lead the page
+   * exists to capture. When a session cookie IS present the user id is attached
+   * so the request lands under their account; otherwise it is stored as a guest
+   * lead with user_id NULL.
+   *
+   * The id is read from the request context rather than accepted as an
+   * argument — a client-supplied user id on an unauthenticated endpoint is an
+   * open invitation to file leads under someone else's account.
+   */
+  @Mutation(() => ServiceRequestResultModel)
+  async submitServiceRequest(
+    @Args('input') input: ServiceRequestInput,
+    @Context() ctx: { req?: { user?: { sub?: string | number } } },
+  ): Promise<ServiceRequestResultModel> {
+    const raw = ctx?.req?.user?.sub;
+    const userId =
+      raw === undefined || raw === null || raw === '' ? null : BigInt(raw);
+    return this.serviceRequests.submit(input, userId);
   }
 
   /** Live suggestions for the navbar search box. */

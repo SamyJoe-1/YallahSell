@@ -9,6 +9,7 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { Sidebar } from "./Sidebar";
 import { Navbar } from "./Navbar";
 import { NotificationsPanel, useNotifications } from "./NotificationsPanel";
+import { DashboardSkeleton } from "./DashboardSkeleton";
 import { Icon } from "./icons";
 
 /* ── Session context: one me() call for the whole dashboard ─────────── */
@@ -30,7 +31,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [user, setUser] = React.useState<AuthUser | null>(null);
   const [ready, setReady] = React.useState(false);
   // Lazy init (client-only value never reaches SSR output — the shell renders
-  // "Loading…" until the auth check resolves on the client).
+  // the skeleton until the auth check resolves on the client).
   const [collapsed, setCollapsed] = React.useState(() => {
     try {
       return typeof window !== "undefined" && localStorage.getItem(SIDEBAR_KEY) === "1";
@@ -72,11 +73,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     router.replace("/login");
   };
 
-  if (!ready) {
-    return (
-      <div className="grid min-h-dvh place-items-center text-[var(--text-muted)]">Loading…</div>
-    );
-  }
+  // The auth round-trip is the only thing between here and a fully-drawn
+  // dashboard, and the layout is already known — so we draw the layout. See
+  // DashboardSkeleton for why this is a skeleton and not a spinner.
+  if (!ready) return <DashboardSkeleton />;
 
   const permissions = user?.permissions ?? [];
 

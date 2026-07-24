@@ -1,6 +1,8 @@
 import { Module, OnModuleInit } from '@nestjs/common';
 import { CatalogService } from './catalog.service';
 import { CatalogSearchService } from './catalog.search.service';
+import { CatalogProductService } from './catalog.product.service';
+import { CatalogServiceRequestService } from './catalog.service-request.service';
 import { CatalogSectionsService } from './catalog.sections.service';
 import { CatalogCountsService } from './catalog.counts.service';
 import { CatalogResolver } from './catalog.resolver';
@@ -17,6 +19,8 @@ import { CatalogResolver } from './catalog.resolver';
   providers: [
     CatalogService,
     CatalogSearchService,
+    CatalogProductService,
+    CatalogServiceRequestService,
     CatalogSectionsService,
     CatalogCountsService,
     CatalogResolver,

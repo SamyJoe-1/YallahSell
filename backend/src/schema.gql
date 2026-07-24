@@ -166,6 +166,18 @@ type CollectionTile {
   slug: String!
 }
 
+type CountryOffer {
+  availableUnits: Int!
+  countryCode: String!
+  countryName: String!
+  currencyCode: String!
+  currencySymbol: String
+  flagSvg: String
+  fulfillmentFee: Money!
+  logistics: OfferLogistics!
+  skus: [ProductSku!]!
+}
+
 type CountryTile {
   code: String!
   flagSvg: String
@@ -330,10 +342,19 @@ type Mutation {
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
   resetPassword(input: ResetPasswordInput!): OkResult!
   revokeSession(sessionId: String!): OkResult!
+  submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
+}
+
+type OfferLogistics {
+  deliveryDays: String
+  dispatchDays: String
+  domestic: Boolean!
+  shipsFromCode: String!
+  shipsFromName: String!
 }
 
 type OkResult {
@@ -414,12 +435,42 @@ type ProductConnection {
   totalCountRounded: Int!
 }
 
+type ProductDetail {
+  badge: String
+  badgeColor: BadgeColor
+  categoryName: String
+  categorySlug: String
+  description: String
+  id: String!
+  images: [String!]!
+  offers: [CountryOffer!]!
+  slug: String!
+  specs: [SkuSelection!]!
+  thumbnail: String
+  title: String!
+  varieties: [VarietyGroup!]!
+  video: String
+}
+
 type ProductRail {
   badge: String!
   items: [ProductCard!]!
   key: String!
   title: String!
   totalCount: Int!
+}
+
+type ProductSku {
+  code: String!
+  costToDoor: Money!
+  id: String!
+  inStock: Boolean!
+  selection: [SkuSelection!]!
+  stock: Int!
+  suggestedMax: Money!
+  suggestedMin: Money!
+  traderPrice: Money!
+  varietyKey: String!
 }
 
 enum ProductSort {
@@ -448,6 +499,7 @@ type Query {
   cacheGroups: [CacheGroupModel!]!
   catalogFacets(locale: Locale! = en): CatalogFacets!
   catalogHome(locale: Locale! = en): HomePage!
+  catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
   catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
   clientConfig: ClientConfig!
@@ -535,6 +587,23 @@ type SearchSuggestion {
   title: String!
 }
 
+input ServiceRequestInput {
+  countryCode: String
+  email: String
+  locale: Locale! = en
+  name: String!
+  note: String
+  phone: String!
+  productSlug: String
+  wantsCallcenter: Boolean! = false
+  wantsLogistics: Boolean! = false
+}
+
+type ServiceRequestResult {
+  duplicate: Boolean!
+  id: String!
+}
+
 type SessionModel {
   createdAt: DateTime!
   current: Boolean!
@@ -546,9 +615,35 @@ type SessionModel {
   userAgent: String
 }
 
+type SkuSelection {
+  key: String!
+  value: String!
+}
+
 input UpdateAppSettingInput {
   key: String!
   value: Boolean!
+}
+
+type VarietyGroup {
+  key: String!
+  kind: VarietyKind!
+  label: String!
+  values: [VarietyValue!]!
+}
+
+enum VarietyKind {
+  chip
+  image
+  swatch
+}
+
+type VarietyValue {
+  hex: String
+  hex2: String
+  image: String
+  label: String!
+  value: String!
 }
 
 input VerifyEmailInput {

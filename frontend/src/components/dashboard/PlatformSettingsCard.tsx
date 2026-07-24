@@ -4,6 +4,7 @@ import * as React from "react";
 import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
 import { Switch } from "@/components/ui/Switch";
 import { Alert } from "@/components/ui/Alert";
+import { Skeleton } from "@/components/shell/Skeleton";
 import { fetchAppSettings, updateAppSetting, type AppSetting } from "@/lib/api/settings";
 import { GraphQLError } from "@/lib/graphql";
 import { setRuntimeConfig, getRuntimeConfig } from "@/lib/runtime-config";
@@ -75,7 +76,23 @@ export function PlatformSettingsCard() {
         {error && <Alert tone="error">{error}</Alert>}
 
         {!settings && !error && (
-          <p className="text-sm text-[var(--text-muted)]">Loading settings…</p>
+          <div
+            role="status"
+            aria-busy="true"
+            aria-live="polite"
+            className="flex flex-col gap-4"
+          >
+            <span className="sr-only">Loading settings…</span>
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="flex items-start justify-between gap-4">
+                <div className="min-w-0 flex-1">
+                  <Skeleton className="h-3 w-40" />
+                  <Skeleton className="mt-2 h-2.5 w-64 max-w-full" />
+                </div>
+                <Skeleton className="h-6 w-11 shrink-0 rounded-full" />
+              </div>
+            ))}
+          </div>
         )}
 
         {settings?.map((s) => {

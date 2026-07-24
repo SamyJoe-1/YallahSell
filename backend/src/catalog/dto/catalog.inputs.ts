@@ -1,12 +1,20 @@
-import { ArgsType, Field, Int, registerEnumType } from '@nestjs/graphql';
+import {
+  ArgsType,
+  Field,
+  InputType,
+  Int,
+  registerEnumType,
+} from '@nestjs/graphql';
 import {
   IsArray,
   IsBoolean,
+  IsEmail,
   IsEnum,
   IsInt,
   IsOptional,
   IsString,
   Length,
+  Matches,
   Max,
   Min,
 } from 'class-validator';
@@ -135,4 +143,67 @@ export class SearchArgs {
   @Min(1)
   @Max(20)
   limit: number = 8;
+}
+
+/**
+ * "Services" tab lead form.
+ *
+ * Every bound here is deliberate: this is an unauthenticated write, so the DTO
+ * is the first and cheapest place to reject junk. Lengths match the column
+ * widths in 006 exactly (CLAUDE.md §7 — validation must mirror the schema, or
+ * the difference shows up as a production truncation error).
+ *
+ * References arrive as SLUG and ISO CODE, never as database ids: the client has
+ * no business naming a primary key, and a slug is the value it already holds.
+ */
+@InputType()
+export class ServiceRequestInput {
+  @Field()
+  @IsString()
+  @Length(2, 120)
+  name!: string;
+
+  /** Digits, spaces, dashes, parens and an optional leading `+`. Normalized
+   *  server-side before storage. */
+  @Field()
+  @IsString()
+  @Length(6, 32)
+  @Matches(/^\+?[\d\s()-]{6,32}$/, { message: 'phone must be a valid number' })
+  phone!: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsEmail({}, { message: 'email must be a valid address' })
+  @Length(3, 191)
+  email?: string;
+
+  @Field({ defaultValue: false })
+  @IsBoolean()
+  wantsLogistics: boolean = false;
+
+  @Field({ defaultValue: false })
+  @IsBoolean()
+  wantsCallcenter: boolean = false;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(0, 1000)
+  note?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(1, 255)
+  productSlug?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Length(2, 3)
+  countryCode?: string;
+
+  @Field(() => Locale, { defaultValue: Locale.en })
+  @IsEnum(Locale)
+  locale: Locale = Locale.en;
 }

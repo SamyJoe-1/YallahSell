@@ -87,13 +87,30 @@ model Country {
   sortOrder Int     @default(0) @map("sort_order")
 
   /// Denormalized. Refreshed in batch, never counted live on a page render.
+  /// Since 005 this counts DISTINCT products with an active offer in this
+  /// country, not products sourced from it — `products.country_id` is gone.
   productsCount Int @default(0) @map("products_count") @db.UnsignedInt
 
-  products Product[]
+  offers        ProductCountryOffer[] @relation("OfferDestination")
+  offersShipped ProductCountryOffer[] @relation("OfferSource")
+  skus          ProductSku[]          @relation("SkuDestination")
+  skusShipped   ProductSku[]          @relation("SkuSource")
+  fees          CountryFee?
+  serviceRequests ServiceRequest[]
+  lanesFrom     ShippingLane[]        @relation("LaneFrom")
+  lanesTo       ShippingLane[]        @relation("LaneTo")
 
   @@index([code], map: "idx_countries_code")
   @@index([active, sortOrder], map: "idx_countries_active_sort")
   @@map("countries")
+}
+
+enum SupplyModel {
+  dropshipping
+  shared_stock
+  seller_owned
+
+  @@map("supply_model")
 }
 
 enum BadgeColor {
@@ -123,7 +140,49 @@ model Product {
   /// throwing on the whole list query.
   details String? @db.LongText
 
+  /// Option DEFINITION for the variety picker — JSON in LongText, treated
+  /// exactly like `details` (parsed + schema-checked in the service layer; a
+  /// malformed row degrades to "no varieties" instead of throwing the page).
+  ///
+  ///   [{ "key":"color", "type":"swatch", "label":{"en":"Color"},
+  ///      "values":[{ "v":"black", "hex":"#111111", "label":{"en":"Black"} }] }]
+  ///
+  /// `type` is explicit (swatch | chip | image) and every swatch carries its own
+  /// `hex`: a colour NAME cannot be turned into a colour by code ("Navy Marl",
+  /// "Off White"), so the key-name heuristic is a fallback for untyped legacy
+  /// rows only, never the renderer's input.
+  ///
+  /// This declares what the product OFFERS. It is never the authority on what
+  /// can be bought — that is ProductSku.varietyKey, which is uniquely
+  /// constrained. 4 colours × 5 sizes may stock only 6 of the 20 combinations.
+  varieties String? @db.LongText
+
+  /// Since 005, this means "listed on the public marketplace" — which is what
+  /// every existing query already assumed. `seller_owned` products carry
+  /// availability = false, which excludes them from the public catalog through
+  /// the eight EXISTING idx_products_avail_* indexes, with no new index and no
+  /// query rewrite.
   availability Boolean @default(true)
+
+  /// The platform's commercial relationship to this product.
+  ///   dropshipping — our stock, public, any seller can sell it
+  ///   shared_stock — same, but sellers may hold private shares (ProductSku.ownerSellerId)
+  ///   seller_owned — his goods in his warehouse; we sell him the confirmation
+  ///                  call. Never public.
+  ///
+  /// Deliberately UNINDEXED: three values over ~25k rows — MySQL would ignore
+  /// the index. Exclusion rides `availability` instead (see above).
+  supplyModel SupplyModel @default(dropshipping) @map("supply_model")
+
+  /// Whole-product ownership (the seller_owned case). PER-SKU ownership — a
+  /// seller taking a share of OUR stock — lives on ProductSku, because that is
+  /// where it actually varies.
+  ///
+  /// Cross-database: a real FK to clickshare_v2.users(id) exists in MySQL, but
+  /// Prisma cannot model a relation across datasources. Resolved in the
+  /// resolver layer via a batched DataLoader against the auth client — one
+  /// query per request, never per row.
+  ownerSellerId BigInt? @map("owner_seller_id")
 
   /// Money as DECIMAL. `compareAtPrice` is the pre-discount figure and is NULL
   /// when nothing is discounted. The UI must render the strikethrough only when
@@ -153,22 +212,24 @@ model Product {
   badgeColor BadgeColor? @map("badge_color")
 
   categoryId Int? @map("category_id") @db.UnsignedInt
-  countryId  Int  @map("country_id") @db.UnsignedInt
   sortOrder  Int  @default(0) @map("sort_order")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  category    Category?           @relation(fields: [categoryId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_products_category")
-  country     Country             @relation(fields: [countryId], references: [id], onUpdate: Cascade, map: "fk_products_country")
+  category    Category?             @relation(fields: [categoryId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_products_category")
   collections CollectionProduct[]
+  serviceRequests ServiceRequest[]
+  /// Where this product can be SOLD. Since 005 there is no `country` on the
+  /// product itself — that was a one-to-one fact modelling a many-to-many
+  /// reality, and it made "which countries?" unanswerable without a scan.
+  offers      ProductCountryOffer[]
 
-  @@index([countryId], map: "idx_products_country_id")
   @@index([categoryId], map: "idx_products_category_id")
   @@index([availability], map: "idx_products_availability")
   @@index([sortOrder], map: "idx_products_sort_order")
   @@index([availability, categoryId, sortOrder], map: "idx_products_avail_cat_sort")
-  @@index([availability, countryId, sortOrder], map: "idx_products_avail_country_sort")
+  @@index([ownerSellerId, availability], map: "idx_products_owner")
   /// Drives every badge-based homepage rail. ~487-byte key, well inside the
   /// 3072-byte InnoDB limit, so the whole column is indexed and the ORDER BY is
   /// covered rather than filesorted.
@@ -250,4 +311,301 @@ model Banner {
   @@index([active, sortOrder], map: "idx_banners_active_sort")
   @@index([startsAt, endsAt], map: "idx_banners_window")
   @@map("banners")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Commerce: offers → SKUs → fees → lanes  (migration 005)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// One row per (product × SELLING country). The table that makes the product
+/// page cheap: the two questions asked on every view — "which country chips?"
+/// and "what does it cost here?" — are answered by ONE index range scan
+/// returning ≤6 rows that ALREADY carries the price and the fee overrides.
+/// Switching the country tab therefore costs zero additional queries.
+///
+/// The alternative, `SELECT DISTINCT country_id FROM product_skus WHERE
+/// product_id = ?`, is a scan over a half-million-row table per page view.
+///
+/// PRIMARY country is not a column: it is "the active offer with the lowest
+/// sortOrder, tie-broken by lowest countryId" — deterministic, already covered
+/// by idx_pco_product_active, and needs no constraint to stay single.
+///
+/// Cache policy: never cached alone. Ships inside the product-detail bundle
+/// (`cat:v{v}:product:{slug}:{locale}`, TTL 10m), invalidated by any write to
+/// the product, its offers or its SKUs.
+model ProductCountryOffer {
+  id        Int @id @default(autoincrement()) @db.UnsignedInt
+  productId Int @map("product_id") @db.UnsignedInt
+
+  /// Destination — the country sold INTO. Drives currency, fees, and the whole
+  /// cost breakdown.
+  countryId          Int @map("country_id") @db.UnsignedInt
+  /// Source — where goods physically leave from. INFORMATIONAL ONLY: it selects
+  /// a ShippingLane for the Ships From / Dispatch / Delivery labels and has no
+  /// effect whatsoever on price. Delivery is priced on the destination alone.
+  shipsFromCountryId Int @map("ships_from_country_id") @db.UnsignedInt
+
+  /// Admin-form template: pre-fills each new SKU so a 20-SKU product is priced
+  /// once, not twenty times. Never read on the public path.
+  defaultTraderPrice Decimal? @map("default_trader_price") @db.Decimal(12, 2)
+
+  /// DENORMALIZED from the child SKUs, written in the same transaction as any
+  /// SKU price change. This is what listing cards read ("from PKR 799").
+  /// A live MIN() over SKUs on a page render is exactly the query this table
+  /// exists to prevent.
+  minTraderPrice Decimal? @map("min_trader_price") @db.Decimal(12, 2)
+  maxTraderPrice Decimal? @map("max_trader_price") @db.Decimal(12, 2)
+  compareAtPrice Decimal? @map("compare_at_price") @db.Decimal(12, 2)
+
+  /// NULL = inherit CountryFee. Populated only for a product on a negotiated
+  /// rate — ~100% NULL in practice, which is what keeps anyone from inventing a
+  /// per-product fee table.
+  deliveryFeeOverride   Decimal? @map("delivery_fee_override") @db.Decimal(12, 2)
+  callcenterFeeOverride Decimal? @map("callcenter_fee_override") @db.Decimal(12, 2)
+
+  /// Suggested-selling-price band in BASIS POINTS of landed cost, held as a
+  /// MULTIPLIER of that cost rather than as the uplift:
+  ///   22000 = 220% of landed = "+120%"   (1019 -> 2241.80)
+  ///   27000 = 270% of landed = "+170%"   (1019 -> 2751.30)
+  /// NULL = inherit CountryFee. Integers, not floats: a percentage in binary
+  /// floating point eventually renders "+119.99999%".
+  markupMinBp Int? @map("markup_min_bp") @db.UnsignedSmallInt
+  markupMaxBp Int? @map("markup_max_bp") @db.UnsignedSmallInt
+
+  /// Rollups maintained transactionally on every SKU write. `availableUnits`
+  /// counts PLATFORM stock only (ownerKey = 0) — a seller's private share is
+  /// not public availability.
+  skuCount       Int @default(0) @map("sku_count") @db.UnsignedSmallInt
+  availableUnits Int @default(0) @map("available_units") @db.UnsignedInt
+
+  active    Boolean  @default(true)
+  sortOrder Int      @default(0) @map("sort_order") @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  product        Product      @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_pco_product")
+  country        Country      @relation("OfferDestination", fields: [countryId], references: [id], onUpdate: Cascade, map: "fk_pco_country")
+  shipsFrom      Country      @relation("OfferSource", fields: [shipsFromCountryId], references: [id], onUpdate: Cascade, map: "fk_pco_ships_from")
+  skus           ProductSku[]
+
+  /// Makes "the country tab" a well-defined thing instead of a GROUP BY, and is
+  /// the parent key of ProductSku's composite FK.
+  @@unique([productId, countryId], map: "uq_pco_product_country")
+  /// Product page: every country for one product, in display order. Also
+  /// resolves the primary country without a second query.
+  @@index([productId, active, sortOrder], map: "idx_pco_product_active")
+  /// The /country/<code> listing, re-pointed here from the dropped
+  /// idx_products_avail_country_sort. Strictly better: it carries the price, so
+  /// the join back to products never filters.
+  @@index([countryId, active, sortOrder, productId], map: "idx_pco_country_active")
+  @@index([shipsFromCountryId], map: "idx_pco_ships_from")
+  @@map("product_country_offers")
+}
+
+/// The buyable unit. ~40 rows per (product, country) — the hot read pulls all
+/// of them in one covered lookup and the picker's entire combination graph is
+/// computed IN MEMORY from them. There is no per-combination query anywhere.
+model ProductSku {
+  id        BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  productId Int    @map("product_id") @db.UnsignedInt
+  countryId Int    @map("country_id") @db.UnsignedInt
+
+  code String @unique(map: "uq_sku_code") @db.VarChar(64)
+
+  /// Canonical, lowercased, key-sorted encoding of the combination:
+  /// `color:black|size:m`. Empty string when the product has no varieties, so
+  /// option-less products take the identical code path — no special case
+  /// anywhere in the service or the UI.
+  ///
+  /// The UNIQUE over it is the whole point: without a canonical key two admins
+  /// create "Black" and "black", nothing catches it, and the picker cannot map
+  /// a selection to a SKU without a scan.
+  varietyKey String @default("") @map("variety_key") @db.VarChar(191)
+
+  /// Resolved labels/hex for this combination so the SKU list renders without
+  /// re-parsing Product.varieties. Never queried, never indexed.
+  varietyJson String? @map("variety_json") @db.VarChar(512)
+
+  /// NULL = PLATFORM stock (public, any dropshipper). Non-NULL = a seller's
+  /// private share, which is a SEPARATE ROW for the same combination rather
+  /// than an allocation pointing at ours. Consequences:
+  ///   • public availability = rows where ownerKey = 0   (dropshippers see 40)
+  ///   • that seller's stock = rows where ownerSellerId  (he sees 80)
+  ///   • uneven shares are free — 30 black-M + 10 white-L is two rows.
+  ///
+  /// Real cross-database FK to clickshare_v2.users(id) exists in MySQL
+  /// (ON DELETE RESTRICT — see below); Prisma sees only the scalar.
+  ownerSellerId BigInt? @map("owner_seller_id")
+
+  /// NULL-collapsed mirror of ownerSellerId (0 = platform). It exists because
+  /// MySQL treats NULLs as DISTINCT in a UNIQUE index: with ownerSellerId alone
+  /// in uq_sku_combo, unlimited duplicate PLATFORM rows for one combination
+  /// would be legal — the exact case most worth preventing. Written by the
+  /// application, held honest by a CHECK (ck_sku_owner_key). A plain column
+  /// rather than a GENERATED one so Prisma can round-trip the table.
+  ownerKey BigInt @default(0) @map("owner_key")
+
+  /// REQUIRED on platform rows, NULL on seller-owned rows — enforced by
+  /// ck_sku_price. A seller's share is proof of stock held, not an offer.
+  traderPrice Decimal? @map("trader_price") @db.Decimal(12, 2)
+
+  /// NULL = inherit the offer's shipsFromCountryId. Set only when one variant
+  /// genuinely ships from somewhere else.
+  shipsFromCountryId Int? @map("ships_from_country_id") @db.UnsignedInt
+
+  /// Real physical units — admin truth. The order transaction decrements THIS
+  /// with an atomic conditional UPDATE (`... WHERE id = ? AND stock >= ?`,
+  /// affected_rows = 0 → reject). Never SELECT-then-write.
+  stock Int @default(0) @db.UnsignedInt
+
+  /// The number shown publicly. May be deliberately lower or rounded.
+  /// DISPLAY ONLY — never the basis of a mutation decision (CLAUDE.md §5.1).
+  virtualStock Int @default(0) @map("virtual_stock") @db.UnsignedInt
+
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  /// Composite FK to the offer. This is what guarantees a SKU can never exist
+  /// for a (product, country) pair with no offer — i.e. the country chips and
+  /// the SKU list can never disagree.
+  offer     ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, onUpdate: Cascade, map: "fk_sku_offer")
+  country   Country             @relation("SkuDestination", fields: [countryId], references: [id], onUpdate: Cascade, map: "fk_sku_country")
+  shipsFrom Country?            @relation("SkuSource", fields: [shipsFromCountryId], references: [id], onUpdate: Cascade, map: "fk_sku_ships_from")
+
+  @@unique([productId, countryId, varietyKey, ownerKey], map: "uq_sku_combo")
+  /// THE hot read: every SKU for one product in one country.
+  @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
+  /// Seller dashboard "my stock". Sparse — only shared/owned rows.
+  @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
+  @@index([countryId, productId], map: "idx_sku_offer")
+  /// NOT indexed, deliberately: stock, virtualStock, traderPrice, varietyJson —
+  /// written constantly, never filtered on. Indexing them is pure write tax.
+  @@map("product_skus")
+}
+
+/// The fee, keyed on DESTINATION only. UAE→KSA and KWT→KSA both pay the KSA
+/// fee — which is exactly the requirement, met with one row per country instead
+/// of a repeated record per product or per lane.
+///
+/// The two components stay SEPARATE here because internal margin accounting
+/// needs them apart. The public API returns only their SUM, as one number under
+/// one label ("Fulfillment Fee"). The split never leaves the backend — not in
+/// the payload, not in a tooltip.
+///
+/// Cache policy: read whole, once, into `cat:fees:all` (TTL 1h), invalidated by
+/// bumpVersion on any admin write. Six rows — effectively never a query.
+model CountryFee {
+  countryId     Int     @id @map("country_id") @db.UnsignedInt
+  deliveryFee   Decimal @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  callcenterFee Decimal @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
+
+  /// Default suggested-selling band, as a MULTIPLIER of landed cost in basis
+  /// points (22000 = 220% = "+120%"). Here rather than in a component constant
+  /// so the band is an admin edit per country, not a deploy.
+  markupMinBp Int @default(22000) @map("markup_min_bp") @db.UnsignedSmallInt
+  markupMaxBp Int @default(27000) @map("markup_max_bp") @db.UnsignedSmallInt
+
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  country Country @relation(fields: [countryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_cfees_country")
+
+  /// No secondary index: the table is read whole and never filtered.
+  @@map("country_fees")
+}
+
+/// Append-only audit of fee changes. Never read on any request path — it exists
+/// for "why was this order priced at 22 AED last March".
+model CountryFeeHistory {
+  id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  countryId     Int      @map("country_id") @db.UnsignedInt
+  deliveryFee   Decimal  @map("delivery_fee") @db.Decimal(12, 2)
+  callcenterFee Decimal  @map("callcenter_fee") @db.Decimal(12, 2)
+  markupMinBp   Int      @map("markup_min_bp") @db.UnsignedSmallInt
+  markupMaxBp   Int      @map("markup_max_bp") @db.UnsignedSmallInt
+  changedBy     BigInt?  @map("changed_by")
+  changedAt     DateTime @default(now()) @map("changed_at")
+
+  @@index([countryId, changedAt], map: "idx_cfh_country_time")
+  @@map("country_fee_history")
+}
+
+/// Ships From / Dispatch Time / Delivery Time are properties of the LANE, not
+/// of the product. Six countries → at most 36 rows, loaded once and cached
+/// indefinitely. NO product row ever stores a duration — that is the point.
+///
+/// Durations are RANGES because that is what the UI shows ("1–3 days"). A
+/// single number would force every screen to invent the range differently.
+/// "Ships From" needs no column: it is the name of `fromCountry`.
+model ShippingLane {
+  fromCountryId Int @map("from_country_id") @db.UnsignedInt
+  toCountryId   Int @map("to_country_id") @db.UnsignedInt
+
+  dispatchMinDays Int @default(0) @map("dispatch_min_days") @db.UnsignedTinyInt
+  dispatchMaxDays Int @default(1) @map("dispatch_max_days") @db.UnsignedTinyInt
+  deliveryMinDays Int @default(1) @map("delivery_min_days") @db.UnsignedTinyInt
+  deliveryMaxDays Int @default(3) @map("delivery_max_days") @db.UnsignedTinyInt
+
+  active    Boolean  @default(true)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  fromCountry Country @relation("LaneFrom", fields: [fromCountryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_lane_from")
+  toCountry   Country @relation("LaneTo", fields: [toCountryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_lane_to")
+
+  @@id([fromCountryId, toCountryId])
+  @@index([toCountryId], map: "idx_lanes_to")
+  @@map("shipping_lanes")
+}
+
+/// Lead captured by the "Services" tab on the product page (migration 006).
+///
+/// The only WRITE table on an otherwise read-only public surface, which is why
+/// it looks different from everything above it: no rollups, no cache, no
+/// denormalization. Nothing here is ever read on a page render.
+///
+/// `userId` NULL means GUEST, not unknown — the form is deliberately usable
+/// without an account. It is a soft reference in Prisma (a real cross-database
+/// FK exists in MySQL; a relation cannot cross datasources) and is resolved in
+/// the resolver layer, batched, when an admin screen needs the name.
+model ServiceRequest {
+  id        BigInt  @id @default(autoincrement()) @db.UnsignedBigInt
+  productId Int?    @map("product_id") @db.UnsignedInt
+  countryId Int?    @map("country_id") @db.UnsignedInt
+  userId    BigInt? @map("user_id")
+
+  name  String  @db.VarChar(120)
+  phone String  @db.VarChar(32)
+  email String? @db.VarChar(191)
+
+  /// Two booleans, never one enum. "Full Operation" is a LABEL the UI renders
+  /// when both are true; storing it as a third state would make "which services
+  /// were requested?" undecodable and would need a migration for service #3.
+  wantsLogistics  Boolean @default(false) @map("wants_logistics")
+  wantsCallcenter Boolean @default(false) @map("wants_callcenter")
+
+  note String? @db.VarChar(1000)
+
+  status ServiceRequestStatus @default(new)
+  source String               @default("product_page") @db.VarChar(40)
+  locale String               @default("en") @db.Char(2)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_sr_product")
+  country Country? @relation(fields: [countryId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_sr_country")
+
+  @@index([status, createdAt], map: "idx_sr_status_created")
+  @@index([userId, createdAt], map: "idx_sr_user")
+  @@index([productId, createdAt], map: "idx_sr_product")
+  @@map("service_requests")
+}
+
+enum ServiceRequestStatus {
+  new
+  contacted
+  closed
+
+  @@map("service_request_status")
 }

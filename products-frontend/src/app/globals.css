@@ -2876,3 +2876,261 @@ html[lang="ar"] .mk-title {
     animation: none;
   }
 }
+
+/*
+  ── Product detail recipes ──────────────────────────────────────────────────
+  Three things Tailwind cannot express inline: a ::before strike overlay, a
+  hover-only tooltip on a sibling, and cross-browser range-thumb styling.
+*/
+
+/*
+  An unreachable combination. Dimmed AND struck — dimming alone reads as
+  "disabled by the page", the strike reads as "we don't stock this", which is
+  the true statement. The control stays clickable on purpose (the picker
+  repairs the other axes around it), so it must NOT look inert.
+*/
+.cs-variant-dead {
+  position: relative;
+}
+.cs-variant-dead::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    to top left,
+    transparent calc(50% - 0.5px),
+    currentColor calc(50% - 0.5px),
+    currentColor calc(50% + 0.5px),
+    transparent calc(50% + 0.5px)
+  );
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Colour swatch: the ring is the selection state, drawn OUTSIDE the fill so a
+   white swatch on a white surface is still visibly selected. */
+.cs-swatch-off {
+  box-shadow: 0 0 0 1px var(--border);
+}
+.cs-swatch-off:hover {
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.cs-swatch-on {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--brand);
+}
+
+/* Name tooltip. Hover and keyboard focus both reveal it — a swatch reachable
+   only by mouse is a swatch a keyboard user cannot identify. */
+.cs-swatch:hover .cs-swatch-tip,
+.cs-swatch:focus-visible .cs-swatch-tip {
+  opacity: 1;
+}
+
+/* Copy-success check: a quick pop so the flip from copy→check registers as a
+   confirmation rather than a silent icon swap. */
+@keyframes cs-copy-pop {
+  0% { transform: scale(0.4); opacity: 0; }
+  60% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.cs-copy-pop { animation: cs-copy-pop 260ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  .cs-copy-pop { animation: none; }
+}
+
+/* Wholesale discount badge — a slow, gentle pulse so the number keeps drawing
+   the eye without becoming a flashing distraction. */
+@keyframes cs-discount-pop {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent-400) 55%, transparent); }
+  50% { transform: scale(1.06); box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-accent-400) 0%, transparent); }
+}
+.cs-discount-pop { animation: cs-discount-pop 2.4s var(--ease-in-out) infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .cs-discount-pop { animation: none; }
+}
+
+/* ─── Single-thumb slider (ROI Calculator) ───────────────────────────────────
+   Deliberately the SAME visual language as the dual-thumb price filter on
+   /all-products: same rail, same gradient fill, same bubble welded to the
+   thumb. It is a separate class rather than a reuse of `.cs-range` because
+   that component's geometry assumes two inputs and a `--lo`/`--hi` pair;
+   sharing the class would have meant one of them silently inheriting the
+   other's rules. The look is shared, the mechanics are not. */
+.cs-srange {
+  position: relative;
+  height: 48px;
+  padding-top: 28px;
+  direction: ltr; /* numbers ascend left-to-right, including in Arabic */
+}
+.cs-srange-track {
+  position: absolute;
+  inset-inline: 24px;
+  top: 34px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 70%, transparent);
+}
+.cs-srange-fill {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  right: calc(100% - var(--v) * 1%);
+  border-radius: 999px;
+  background: var(--brand-grad, var(--brand));
+}
+.cs-srange-input {
+  position: absolute;
+  inset-inline: 16px;
+  top: 24px;
+  width: calc(100% - 32px);
+  height: 26px;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  cursor: pointer;
+}
+.cs-srange-input::-webkit-slider-runnable-track { background: transparent; height: 26px; }
+.cs-srange-input::-moz-range-track { background: transparent; height: 26px; }
+.cs-srange-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  width: 18px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 3px solid var(--brand);
+  box-shadow: var(--shadow-sm);
+  transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+}
+.cs-srange-input::-moz-range-thumb {
+  height: 18px;
+  width: 18px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 3px solid var(--brand);
+  box-shadow: var(--shadow-sm);
+  transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out);
+}
+.cs-srange-input:hover::-webkit-slider-thumb,
+.cs-srange-input:active::-webkit-slider-thumb,
+.cs-srange-input:focus-visible::-webkit-slider-thumb { transform: scale(1.18); }
+.cs-srange-input:hover::-moz-range-thumb,
+.cs-srange-input:active::-moz-range-thumb,
+.cs-srange-input:focus-visible::-moz-range-thumb { transform: scale(1.18); }
+.cs-srange-input:focus-visible { outline: none; }
+.cs-srange-input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 30%, transparent); }
+.cs-srange-input:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--brand) 30%, transparent); }
+
+/* The value label RIDES the thumb — same interpolation as the price filter, so
+   it stays welded at both ends instead of drifting off the last few percent. */
+.cs-srange-bubble {
+  position: absolute;
+  top: 0;
+  left: calc(24px + (100% - 48px) * var(--v) / 100);
+  transform: translateX(-50%);
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--brand);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  transition: left 60ms linear;
+  pointer-events: none;
+}
+.cs-srange-bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  translate: -50% 0;
+  border: 4px solid transparent;
+  border-top-color: var(--brand);
+}
+
+/* ─── Allocation bar (Cost / Ads / Profit) ───────────────────────────────────
+   Widths animate rather than jump. `flex-basis` is the animated property, not
+   `width`, so the three segments always sum to exactly 100% mid-transition —
+   animating widths independently lets a rounding gap flash between them. */
+/* Allocation palette. Three hues that stay distinguishable on both grounds and
+   for the common colour-vision deficiencies: a cool slate (spent on goods), a
+   warm amber (spent on ads), a teal-green (kept). Deliberately NOT red/green —
+   red is reserved here for the single meaning "this configuration loses money",
+   and a palette that also uses it for a neutral category destroys that signal. */
+:root {
+  --cs-alloc-cost: #64748b;
+  --cs-alloc-ads: #e0952a;
+  --cs-alloc-profit: #0f9b8e;
+}
+.dark {
+  --cs-alloc-cost: #7d8da3;
+  --cs-alloc-ads: #f0ad4b;
+  --cs-alloc-profit: #2ec4b6;
+}
+.cs-alloc { display: flex; height: 30px; border-radius: var(--radius-xs); overflow: hidden; }
+.cs-alloc > span {
+  flex-grow: 0;
+  flex-shrink: 1;
+  transition: flex-basis 420ms var(--ease-out), background-color 300ms var(--ease-out);
+  display: grid;
+  place-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #fff;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* Figures that recompute after a settle delay: fade rather than snap. */
+.cs-settling { opacity: 0.42; filter: blur(0.6px); }
+.cs-settled { opacity: 1; filter: none; }
+.cs-settle-fade { transition: opacity 220ms var(--ease-out), filter 220ms var(--ease-out); }
+
+/* ─── ROI Calculator invitation ──────────────────────────────────────────────
+   A calculator that nobody opens is dead weight, so the trigger advertises
+   itself: a slow sheen across the bar plus a gentle tick on the icon. Both are
+   idle-only — they stop the moment the panel is open, because an animation
+   next to numbers you are reading is noise, not invitation. */
+@keyframes cs-roi-sheen {
+  0%   { transform: translateX(-120%); }
+  60%  { transform: translateX(220%); }
+  100% { transform: translateX(220%); }
+}
+.cs-roi-sheen {
+  position: absolute;
+  inset-block: 0;
+  width: 38%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    color-mix(in srgb, var(--brand) 16%, transparent) 50%,
+    transparent 100%
+  );
+  animation: cs-roi-sheen 3.6s var(--ease-in-out) infinite;
+  pointer-events: none;
+}
+@keyframes cs-roi-tick {
+  0%, 72%, 100% { transform: rotate(0deg); }
+  78%  { transform: rotate(-9deg); }
+  86%  { transform: rotate(7deg); }
+  93%  { transform: rotate(-3deg); }
+}
+.cs-roi-icon { animation: cs-roi-tick 3.6s var(--ease-in-out) infinite; transform-origin: 50% 65%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-srange-bubble,
+  .cs-alloc > span,
+  .cs-settle-fade,
+  .cs-srange-input::-webkit-slider-thumb,
+  .cs-srange-input::-moz-range-thumb { transition: none; }
+  .cs-roi-sheen, .cs-roi-icon { animation: none; }
+  .cs-roi-sheen { display: none; }
+}

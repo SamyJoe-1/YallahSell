@@ -52,14 +52,29 @@ const CARD_SELECT = {
   badgeColor: true,
   price: true,
   compareAtPrice: true,
-  country: {
+  // Since migration 005 a product has no country of its own — it has N selling
+  // countries, one ProductCountryOffer each. A card still needs exactly one, to
+  // pick a currency and print a flag, so it reads the PRIMARY offer:
+  // "lowest sortOrder, tie-broken by lowest countryId". That definition needs no
+  // is_primary column and is fully covered by idx_pco_product_active.
+  //
+  // `take: 1` is per-parent (Prisma windows it), so this stays ONE extra query
+  // for the whole page, never one per card.
+  offers: {
+    where: { active: true },
+    orderBy: [{ sortOrder: 'asc' as const }, { countryId: 'asc' as const }],
+    take: 1,
     select: {
-      code: true,
-      nameAr: true,
-      nameEn: true,
-      nameRu: true,
-      currencyCode: true,
-      currencySymbol: true,
+      country: {
+        select: {
+          code: true,
+          nameAr: true,
+          nameEn: true,
+          nameRu: true,
+          currencyCode: true,
+          currencySymbol: true,
+        },
+      },
     },
   },
   category: {
@@ -398,8 +413,16 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     if (args.countries?.length) {
       // Codes are normalized: ISO alpha-2 is case-insensitive in URLs, and
       // `?country=MA` must not silently return nothing.
+      // Re-pointed at the offers table by 005. `some` compiles to an EXISTS
+      // over idx_pco_country_active — an index range scan on (country_id,
+      // active, ..., product_id), not a join back through products.
       and.push({
-        country: { code: { in: args.countries.map((c) => c.toLowerCase()) } },
+        offers: {
+          some: {
+            active: true,
+            country: { code: { in: args.countries.map((c) => c.toLowerCase()) } },
+          },
+        },
       });
     }
     if (args.collections?.length) {
