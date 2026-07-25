@@ -4,7 +4,7 @@ import { LoginForm } from "@/components/auth/LoginForm";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to your Clickshare account.",
+  description: "Sign in to your YallaSell account.",
 };
 
 export default function LoginPage() {

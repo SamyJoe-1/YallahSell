@@ -202,7 +202,7 @@ export function RegisterWizard() {
       <CardBody className="space-y-6">
         <div>
           <CardTitle>Create your account</CardTitle>
-          <CardDescription>Join Clickshare — it takes a couple of minutes.</CardDescription>
+          <CardDescription>Join YallaSell — it takes a couple of minutes.</CardDescription>
         </div>
 
         <Stepper steps={STEPS} current={step} />
@@ -256,7 +256,7 @@ export function RegisterWizard() {
                     error={fieldErr.terms}
                     label={
                       <>
-                        I have read and agree to Clickshare&apos;s{" "}
+                        I have read and agree to YallaSell&apos;s{" "}
                         <Link href="/terms" className="font-medium text-primary-600 hover:underline dark:text-primary-300">Terms of Service</Link> and{" "}
                         <Link href="/privacy" className="font-medium text-primary-600 hover:underline dark:text-primary-300">Privacy Policy</Link>.
                       </>

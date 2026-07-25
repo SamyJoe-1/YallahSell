@@ -145,10 +145,10 @@ const SPECS: Record<string, BadgeSpec> = {
   },
   new: {
     label: { en: "New", ar: "جديد", ru: "Новинка" },
-    pill: "bg-gradient-to-r from-[#3a88b0] to-[#2b658a] text-white shadow-[0_2px_10px_rgba(43,101,138,.45)]",
-    chip: "border-[#3a88b0]/25 bg-gradient-to-r from-[#eef7fb] to-[#dcedf6] text-[#1f5474] hover:border-[#3a88b0]/45 hover:shadow-[0_3px_12px_rgba(43,101,138,.2)] dark:border-[#7cc3e3]/25 dark:from-[#3a88b0]/18 dark:to-[#3a88b0]/[.08] dark:text-[#9fd4ec]",
+    pill: "bg-gradient-to-r from-primary-500 to-primary-700 text-white shadow-[0_2px_10px_color-mix(in_srgb,var(--color-primary-600)_45%,transparent)]",
+    chip: "border-primary-500/25 bg-gradient-to-r from-primary-50 to-primary-100 text-primary-800 hover:border-primary-500/45 hover:shadow-[0_3px_12px_color-mix(in_srgb,var(--color-primary-600)_20%,transparent)] dark:border-primary-300/25 dark:from-primary-600/18 dark:to-primary-600/[.08] dark:text-primary-200",
     chipOn:
-      "border-transparent bg-gradient-to-r from-[#3a88b0] to-[#2b658a] text-white shadow-[0_4px_16px_rgba(43,101,138,.45)]",
+      "border-transparent bg-gradient-to-r from-primary-500 to-primary-700 text-white shadow-[0_4px_16px_color-mix(in_srgb,var(--color-primary-600)_45%,transparent)]",
     Icon: Sparkle,
   },
 };
@@ -163,10 +163,10 @@ function humanize(raw: string): string {
 }
 
 const FALLBACK: Omit<BadgeSpec, "label"> = {
-  pill: "bg-gradient-to-r from-[#3a88b0] to-[#22485f] text-white shadow-[0_2px_10px_rgba(34,72,95,.4)]",
-  chip: "border-[var(--border)] bg-[var(--surface-2,transparent)] text-[var(--text)] hover:border-[#3a88b0]/45 hover:shadow-[0_3px_12px_rgba(34,72,95,.15)]",
+  pill: "bg-gradient-to-r from-primary-500 to-primary-800 text-white shadow-[0_2px_10px_color-mix(in_srgb,var(--color-primary-800)_40%,transparent)]",
+  chip: "border-[var(--border)] bg-[var(--surface-2,transparent)] text-[var(--text)] hover:border-primary-500/45 hover:shadow-[0_3px_12px_color-mix(in_srgb,var(--color-primary-800)_15%,transparent)]",
   chipOn:
-    "border-transparent bg-gradient-to-r from-[#3a88b0] to-[#22485f] text-white shadow-[0_4px_16px_rgba(34,72,95,.4)]",
+    "border-transparent bg-gradient-to-r from-primary-500 to-primary-800 text-white shadow-[0_4px_16px_color-mix(in_srgb,var(--color-primary-800)_40%,transparent)]",
   Icon: Sparkle,
 };
 

@@ -115,7 +115,7 @@ export function ProductView({ product }: { product: ProductDetail }) {
      selector reads as "there is no choice"; with one offer it simply shows
      that market. */
   const identity = (
-    <div className="flex min-w-[220px] flex-1 basis-[220px] flex-col gap-4">
+    <div className="flex min-w-[10px] flex-1 basis-[220px] flex-col gap-4">
       <CountryChips
         offers={offers}
         active={offer.countryCode}

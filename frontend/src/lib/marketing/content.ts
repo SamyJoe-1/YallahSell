@@ -8,28 +8,28 @@ import type { Locale } from "@/lib/i18n";
  */
 
 export const SITE = {
-  name: "ClickShare",
-  url: "https://clickshare.store",
-  email: "info@clickshare.store",
+  name: "YallaSell",
+  url: "https://yallasell.store",
+  email: "info@yallasell.store",
   phone: "+966501234567",
   phoneDisplay: "+(966) 50 123 4567",
   whatsapp: "https://wa.me/966570473343",
   whatsappDisplay: "+(966) 57 047 3343",
   /** TODO(owner): real Telegram community invite link. */
-  telegram: "https://t.me/clickshare",
-  /** TODO(owner): the actual intro video ID from the ClickShare channel. */
+  telegram: "https://t.me/yallasell",
+  /** TODO(owner): the actual intro video ID from the YallaSell channel. */
   youtubeVideoId: "dQw4w9WgXcQ",
   youtubeChannel: "https://www.youtube.com/channel/UCm9SampX2MEPb4e3vK4s0-Q",
 } as const;
 
 export const SOCIAL_LINKS = [
-  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/ClickShareOfficial" },
-  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@clickshare" },
+  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/YallaSellOfficial" },
+  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@yallasell" },
   { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/102389305" },
-  { id: "x", label: "X", href: "https://x.com/clicksharehq" },
+  { id: "x", label: "X", href: "https://x.com/yallasellhq" },
   { id: "snapchat", label: "Snapchat", href: "https://snapchat.com/t/qMtX8yZ5" },
-  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/clickshareofficial" },
-  { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/clicksharehq" },
+  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/yallasellofficial" },
+  { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/yallasellhq" },
   { id: "youtube", label: "YouTube", href: SITE.youtubeChannel },
   { id: "whatsapp", label: "WhatsApp", href: SITE.whatsapp },
 ] as const;
@@ -281,11 +281,11 @@ const en: MarketingContent = {
     title: "Sell across the Gulf.",
     titleAccent: "We handle the rest.",
     subtitle:
-      "ClickShare is a Saudi platform that gives you everything an online business needs in one place — winning products, storage, shipping, call center, and cash-on-delivery collection — with zero upfront costs.",
+      "YallaSell is a Saudi platform that gives you everything an online business needs in one place — winning products, storage, shipping, call center, and cash-on-delivery collection — with zero upfront costs.",
     ctaPrimary: "Start now",
     ctaSecondary: "Explore our services",
-    watchVideo: "Watch how ClickShare works",
-    videoTitle: "ClickShare in 90 seconds",
+    watchVideo: "Watch how YallaSell works",
+    videoTitle: "YallaSell in 90 seconds",
     countriesLabel: "Delivering across the Gulf",
   },
   services: {
@@ -342,7 +342,7 @@ const en: MarketingContent = {
   whyUs: {
     kicker: "",
     title:
-      "Why ClickShare: no upfront cost, proven products, and every operation run in-house.",
+      "Why YallaSell: no upfront cost, proven products, and every operation run in-house.",
     subtitle: "",
     items: [
       {
@@ -376,20 +376,20 @@ const en: MarketingContent = {
     title: "Common Questions",
     items: [
       {
-        q: "Who are ClickShare services suitable for?",
+        q: "Who are YallaSell services suitable for?",
         a: "Anyone with an online project who wants to run it professionally — store owners, digital marketers, or brands looking for a reliable partner in daily operations.",
       },
       {
         q: "Do I need prior experience to start?",
-        a: "Not at all. All you need is an idea or an existing online project — the ClickShare team handles the rest, from customer communication to order management and shipping.",
+        a: "Not at all. All you need is an idea or an existing online project — the YallaSell team handles the rest, from customer communication to order management and shipping.",
       },
       {
         q: "Do you offer cash on delivery?",
         a: "Yes. We offer cash on delivery across the Gulf to give your customers flexibility and raise your purchase completion rate.",
       },
       {
-        q: "Is ClickShare a technology or a logistics company?",
-        a: "Both. ClickShare combines technology and logistics — order management, customer communication, storage, and shipping — all in one place.",
+        q: "Is YallaSell a technology or a logistics company?",
+        a: "Both. YallaSell combines technology and logistics — order management, customer communication, storage, and shipping — all in one place.",
       },
       {
         q: "When do I receive my profits?",
@@ -405,7 +405,7 @@ const en: MarketingContent = {
   },
   footer: {
     about:
-      "ClickShare is a Saudi platform specialized in dropshipping and its services, providing smart solutions for your e-commerce — from product selection to delivery, technical support and profit collection.",
+      "YallaSell is a Saudi platform specialized in dropshipping and its services, providing smart solutions for your e-commerce — from product selection to delivery, technical support and profit collection.",
     followUs: "Follow us",
     pagesTitle: "Quick links",
     contactTitle: "Contact us",
@@ -430,10 +430,10 @@ const en: MarketingContent = {
     back: "Back to home",
   },
   aboutPage: {
-    kicker: "About ClickShare",
+    kicker: "About YallaSell",
     title: "One partner between you and every operation your store needs.",
     intro:
-      "ClickShare is a Saudi platform built on 15 years of e-commerce experience. We bring sourcing, storage, shipping, order confirmation and customer care under one roof, so sellers across the Gulf can grow without building an operations team of their own.",
+      "YallaSell is a Saudi platform built on 15 years of e-commerce experience. We bring sourcing, storage, shipping, order confirmation and customer care under one roof, so sellers across the Gulf can grow without building an operations team of their own.",
     missionTitle: "Our mission",
     missionBody:
       "To remove every operational barrier between a seller and their first order — no inventory to buy, no warehouse to rent, no team to hire. You choose the product and set the price; we run everything behind it.",
@@ -483,10 +483,10 @@ const en: MarketingContent = {
   },
   legal: {
     draftNotice:
-      "This section is being finalised with our legal counsel and is not yet in force. For any question about how ClickShare handles your data or your agreement with us, please contact us directly and we will answer in writing.",
+      "This section is being finalised with our legal counsel and is not yet in force. For any question about how YallaSell handles your data or your agreement with us, please contact us directly and we will answer in writing.",
     privacyTitle: "Privacy Policy",
     privacyIntro:
-      "How ClickShare collects, uses, stores and protects personal data belonging to sellers and their customers across the Gulf.",
+      "How YallaSell collects, uses, stores and protects personal data belonging to sellers and their customers across the Gulf.",
     privacySections: [
       "Information we collect",
       "How we use your information",
@@ -501,7 +501,7 @@ const en: MarketingContent = {
     ],
     termsTitle: "Terms of Service",
     termsIntro:
-      "The agreement governing your use of the ClickShare platform, our fulfilment and logistics services, and payouts.",
+      "The agreement governing your use of the YallaSell platform, our fulfilment and logistics services, and payouts.",
     termsSections: [
       "Acceptance of these terms",
       "Eligibility and account registration",
@@ -667,11 +667,11 @@ const ar: MarketingContent = {
     title: "بِع في كل الخليج.",
     titleAccent: "ونحن نتكفّل بالباقي.",
     subtitle:
-      "كليك شير منصة سعودية تمنحك كل ما يحتاجه متجرك في مكان واحد — منتجات رابحة، تخزين، شحن، مركز اتصال، وتحصيل الدفع عند الاستلام — دون أي تكاليف مقدّمة.",
+      "يلا سيل منصة سعودية تمنحك كل ما يحتاجه متجرك في مكان واحد — منتجات رابحة، تخزين، شحن، مركز اتصال، وتحصيل الدفع عند الاستلام — دون أي تكاليف مقدّمة.",
     ctaPrimary: "ابدأ الآن",
     ctaSecondary: "استكشف خدماتنا",
-    watchVideo: "شاهد كيف تعمل كليك شير",
-    videoTitle: "كليك شير في ٩٠ ثانية",
+    watchVideo: "شاهد كيف تعمل يلا سيل",
+    videoTitle: "يلا سيل في ٩٠ ثانية",
     countriesLabel: "نوصل في كل دول الخليج",
   },
   services: {
@@ -727,7 +727,7 @@ const ar: MarketingContent = {
   },
   whyUs: {
     kicker: "",
-    title: "لماذا كليك شير: بلا تكاليف مقدّمة، منتجات مجرّبة، وكل العمليات تُدار داخليًا.",
+    title: "لماذا يلا سيل: بلا تكاليف مقدّمة، منتجات مجرّبة، وكل العمليات تُدار داخليًا.",
     subtitle: "",
     items: [
       {
@@ -761,19 +761,19 @@ const ar: MarketingContent = {
     title: "الأسئلة الشائعة",
     items: [
       {
-        q: "لمن تناسب خدمات كليك شير؟",
+        q: "لمن تناسب خدمات يلا سيل؟",
         a: "لكل من لديه مشروع إلكتروني ويريد إدارته باحترافية — أصحاب المتاجر، والمسوّقون الرقميون، والعلامات التجارية الباحثة عن شريك موثوق في العمليات اليومية.",
       },
       {
         q: "هل أحتاج خبرة سابقة للبدء؟",
-        a: "إطلاقًا. كل ما تحتاجه فكرة أو مشروع إلكتروني قائم، وفريق كليك شير يتولى الباقي — من التواصل مع العملاء إلى إدارة الطلبات والشحن.",
+        a: "إطلاقًا. كل ما تحتاجه فكرة أو مشروع إلكتروني قائم، وفريق يلا سيل يتولى الباقي — من التواصل مع العملاء إلى إدارة الطلبات والشحن.",
       },
       {
         q: "هل تقدمون الدفع عند الاستلام؟",
         a: "نعم، نوفر الدفع عند الاستلام في كل دول الخليج لمنح عملائك مرونة أكبر ورفع نسبة إتمام الشراء.",
       },
       {
-        q: "هل كليك شير شركة تقنية أم لوجستية؟",
+        q: "هل يلا سيل شركة تقنية أم لوجستية؟",
         a: "نحن الاثنان معًا! نجمع بين التقنية والخدمات اللوجستية — إدارة الطلبات والتواصل مع العملاء والتخزين والشحن في مكان واحد.",
       },
       {
@@ -790,7 +790,7 @@ const ar: MarketingContent = {
   },
   footer: {
     about:
-      "كليك شير منصة سعودية متخصصة في الدروبشيبينغ وخدماته، تقدم حلولًا ذكية لتجارتك الإلكترونية — من اختيار المنتج إلى التوصيل والدعم الفني وتحصيل الأرباح.",
+      "يلا سيل منصة سعودية متخصصة في الدروبشيبينغ وخدماته، تقدم حلولًا ذكية لتجارتك الإلكترونية — من اختيار المنتج إلى التوصيل والدعم الفني وتحصيل الأرباح.",
     followUs: "تابعنا",
     pagesTitle: "روابط سريعة",
     contactTitle: "تواصل معنا",
@@ -815,10 +815,10 @@ const ar: MarketingContent = {
     back: "العودة للرئيسية",
   },
   aboutPage: {
-    kicker: "عن كليك شير",
+    kicker: "عن يلا سيل",
     title: "شريك واحد بينك وبين كل عملية يحتاجها متجرك.",
     intro:
-      "كليك شير منصة سعودية مبنية على خبرة 15 عامًا في التجارة الإلكترونية. نجمع التوريد والتخزين والشحن وتأكيد الطلبات وخدمة العملاء تحت سقف واحد، ليتمكن التجار في الخليج من النمو دون بناء فريق تشغيل خاص بهم.",
+      "يلا سيل منصة سعودية مبنية على خبرة 15 عامًا في التجارة الإلكترونية. نجمع التوريد والتخزين والشحن وتأكيد الطلبات وخدمة العملاء تحت سقف واحد، ليتمكن التجار في الخليج من النمو دون بناء فريق تشغيل خاص بهم.",
     missionTitle: "رسالتنا",
     missionBody:
       "إزالة كل عائق تشغيلي بين التاجر وأول طلب له — لا مخزون تشتريه، ولا مستودع تستأجره، ولا فريق توظفه. أنت تختار المنتج وتحدد السعر، ونحن ندير كل ما خلف ذلك.",
@@ -868,10 +868,10 @@ const ar: MarketingContent = {
   },
   legal: {
     draftNotice:
-      "يجري إعداد هذا القسم بالتنسيق مع مستشارنا القانوني ولم يدخل حيز التنفيذ بعد. لأي استفسار عن كيفية تعامل كليك شير مع بياناتك أو عن اتفاقيتك معنا، يُرجى التواصل معنا مباشرة وسنجيبك كتابيًا.",
+      "يجري إعداد هذا القسم بالتنسيق مع مستشارنا القانوني ولم يدخل حيز التنفيذ بعد. لأي استفسار عن كيفية تعامل يلا سيل مع بياناتك أو عن اتفاقيتك معنا، يُرجى التواصل معنا مباشرة وسنجيبك كتابيًا.",
     privacyTitle: "سياسة الخصوصية",
     privacyIntro:
-      "كيف تجمع كليك شير البيانات الشخصية للتجار وعملائهم في الخليج وتستخدمها وتخزنها وتحميها.",
+      "كيف تجمع يلا سيل البيانات الشخصية للتجار وعملائهم في الخليج وتستخدمها وتخزنها وتحميها.",
     privacySections: [
       "المعلومات التي نجمعها",
       "كيف نستخدم معلوماتك",
@@ -886,7 +886,7 @@ const ar: MarketingContent = {
     ],
     termsTitle: "شروط الخدمة",
     termsIntro:
-      "الاتفاقية التي تحكم استخدامك لمنصة كليك شير وخدمات التخزين والشحن وصرف الأرباح.",
+      "الاتفاقية التي تحكم استخدامك لمنصة يلا سيل وخدمات التخزين والشحن وصرف الأرباح.",
     termsSections: [
       "قبول هذه الشروط",
       "الأهلية وتسجيل الحساب",

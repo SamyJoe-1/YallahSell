@@ -67,7 +67,7 @@ const PLAN_FIELDS = `
 
 function usage(): void {
   console.log(`
-Cache flush — Clickshare
+Cache flush — YallaSell
 
   npm run cache:ls                        List every cache group + live key counts
   npm run cache:flush -- <target> [id]    Flush a group, optionally one item

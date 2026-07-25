@@ -73,13 +73,6 @@ export function CostPanel({
       )}
       aria-label={t("product.costBreakdown")}
     >
-      {/* ── Section name: this panel IS the cost breakdown, so it says so. ── */}
-      <div className="border-b border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-center">
-        <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--text-body)]">
-          {t("product.costBreakdown")}
-        </p>
-      </div>
-
       {/* ── Inputs: visibly an addition, not two more headline numbers ── */}
       <div className="relative grid grid-cols-[1fr_auto_1fr] items-center bg-[var(--surface-sunken)] px-3 py-2.5">
         <Addend
@@ -109,11 +102,19 @@ export function CostPanel({
           {t("product.costTitle")}
           <InfoTip text={t("product.costHint")} placement="top" />
         </p>
+        {/* Unit qualifier rides the baseline of the figure — it is a footnote to
+            the number, not a line of its own, and the panel is shorter for it.
+            It is positioned OUT OF FLOW so the figure itself stays optically
+            centred in the panel: the qualifier hangs off the inline edge and
+            contributes nothing to the centring maths. `start-full`/`ms-*` are
+            logical, so in Arabic it hangs off the other side automatically. */}
         <p className="mt-1.5 text-[34px] font-extrabold leading-none tracking-tight tabular-nums drop-shadow-[0_1px_1px_rgba(0,0,0,0.18)] sm:text-[38px]">
-          {formatMoney(sku.costToDoor, locale, ROUND)}
-        </p>
-        <p className="mt-2 text-[11.5px] font-medium text-white/80">
-          {t("product.costUnit")}
+          <span className="relative inline-block">
+            {formatMoney(sku.costToDoor, locale, ROUND)}
+            <span className="absolute bottom-[0.08em] start-full ms-1.5 whitespace-nowrap text-[11.5px] font-medium leading-none tracking-normal text-white/80 drop-shadow-none">
+              {t("product.costUnit")}
+            </span>
+          </span>
         </p>
       </div>
 

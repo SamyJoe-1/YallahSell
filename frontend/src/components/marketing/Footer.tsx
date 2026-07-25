@@ -7,7 +7,7 @@ import { Logo } from "@/components/ui/Logo";
 import { SOCIAL_ICONS, MailIcon, PinIcon, PhoneIcon, WhatsappIcon } from "@/components/marketing/icons";
 
 /**
- * Footer — same structure as the current clickshare.store footer (about +
+ * Footer — same structure as the current yallasell.store footer (about +
  * socials / quick links / contact chips / copyright), rebuilt with Tailwind
  * classes and the project's tokens instead of Bootstrap.
  */

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
@@ -10,33 +11,49 @@ import { Icon } from "./icons";
 import { ContactWidget } from "./ContactWidget";
 
 /**
- * Brand logo, rendered as a full-width image-style lockup (inline SVG so it
- * stays theme-aware; drop-in replaceable by /public/logo.svg later).
+ * Brand logo. Icon-only mark when space is tight (collapsed sidebar, mobile
+ * navbar); full horizontal lockup otherwise. Light/dark PNGs are toggled via
+ * the `.dark` class on <html> (same convention as the rest of the theme) —
+ * both variants render and CSS `dark:` picks the visible one, so there is no
+ * client-side theme read and no hydration mismatch.
  */
 export function BrandLogo({ collapsed }: { collapsed: boolean }) {
-  return (
-    <span className="flex min-w-0 items-center gap-2.5">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-md)] shadow-[var(--shadow-brand)]" style={{ background: "var(--brand-grad)" }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="#fff" aria-hidden>
-          <path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z" />
-        </svg>
+  if (collapsed) {
+    return (
+      <span className="relative block h-12 w-12 shrink-0">
+        <Image
+          src="/brand/logo-icon.png"
+          alt="YallaSell"
+          fill
+          sizes="48px"
+          className="object-contain dark:hidden"
+        />
+        <Image
+          src="/brand/logo-icon-dark.png"
+          alt="YallaSell"
+          fill
+          sizes="48px"
+          className="hidden object-contain dark:block"
+        />
       </span>
-      {!collapsed && (
-        <svg viewBox="0 0 128 22" className="h-[20px] w-auto min-w-0" aria-label="Clickshare">
-          <text
-            x="0"
-            y="17"
-            fontFamily="var(--font-sora), sans-serif"
-            fontWeight="800"
-            fontSize="19"
-            letterSpacing="-0.4"
-          >
-            <tspan fill="var(--brand)">click</tspan>
-            <tspan fill="var(--text-heading)">share</tspan>
-            <tspan fill="var(--color-accent-400)">.</tspan>
-          </text>
-        </svg>
-      )}
+    );
+  }
+  return (
+    <span className="relative block h-12 w-[190px] min-w-0">
+      <Image
+        src="/brand/logo-horizontal.png"
+        alt="YallaSell"
+        fill
+        sizes="190px"
+        className="object-contain object-left dark:hidden"
+      />
+      <Image
+        src="/brand/logo-horizontal-dark.png"
+        alt="YallaSell"
+        fill
+        sizes="190px"
+        className="hidden object-contain object-left dark:block"
+      />
     </span>
   );
 }

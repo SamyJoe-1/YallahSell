@@ -3,9 +3,9 @@ import { fetchHome } from "@/lib/catalog";
 import { HomeView } from "@/components/home/HomeView";
 
 export const metadata: Metadata = {
-  title: "ClickShare Products — Winning Products for Dropshipping & Sourcing",
+  title: "YallaSell Products — Winning Products for Dropshipping & Sourcing",
   description:
-    "Browse the live ClickShare catalog: top-selling and limited products across countries, categories and curated collections — sourced, verified and ready to ship COD.",
+    "Browse the live YallaSell catalog: top-selling and limited products across countries, categories and curated collections — sourced, verified and ready to ship COD.",
   alternates: { canonical: "/" },
 };
 

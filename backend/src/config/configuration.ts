@@ -102,7 +102,7 @@ export default (): AppConfig => ({
     port: parseInt(process.env.SMTP_PORT ?? '465', 10),
     user: process.env.SMTP_USER ?? '',
     password: process.env.SMTP_PASSWORD ?? '',
-    from: process.env.SMTP_FROM ?? 'Clickshare <no-reply@clickshare.store>',
+    from: process.env.SMTP_FROM ?? 'YallaSell <no-reply@clickshare.store>',
   },
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',

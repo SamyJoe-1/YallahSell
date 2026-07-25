@@ -129,7 +129,7 @@ async function bootstrap() {
   // platform's default binding.
   await app.listen(port, '0.0.0.0');
   Logger.log(
-    `🚀 Clickshare API ready at http://localhost:${port}/graphql`,
+    `🚀 YallaSell API ready at http://localhost:${port}/graphql`,
     'Bootstrap',
   );
 }

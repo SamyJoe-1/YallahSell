@@ -8,6 +8,7 @@
  * All destination pages live on project 1 — this property is catalog-only.
  */
 import Link from "next/link";
+import Image from "next/image";
 import { useI18n } from "@/lib/i18n";
 import { MAIN_LINKS, SITE } from "@/lib/site";
 
@@ -52,14 +53,22 @@ export function Footer() {
             {/* Brand block */}
             <div className="max-w-sm">
               <Link href="/" className="flex items-center gap-2.5">
-                <span className="grid h-10 w-10 place-items-center rounded-[var(--radius-md)] bg-[image:var(--brand-grad)] font-display text-lg font-bold text-white shadow-[var(--shadow-brand)]">
-                  C
-                </span>
-                <span className="font-display text-lg font-bold tracking-tight">
-                  ClickShare{" "}
-                  <span className="text-primary-600 dark:text-primary-300">
-                    Products
-                  </span>
+                <Image
+                  src="/brand/logo-horizontal.png"
+                  alt="YallaSell"
+                  width={330}
+                  height={100}
+                  className="h-11 w-auto dark:hidden"
+                />
+                <Image
+                  src="/brand/logo-horizontal-dark.png"
+                  alt="YallaSell"
+                  width={300}
+                  height={100}
+                  className="hidden h-11 w-auto dark:block"
+                />
+                <span className="font-display text-lg font-bold tracking-tight text-primary-600 dark:text-primary-300">
+                  Products
                 </span>
               </Link>
               <p className="mt-4 text-sm leading-relaxed text-[var(--text-muted)]">

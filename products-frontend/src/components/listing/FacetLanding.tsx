@@ -133,11 +133,11 @@ const TITLES: Record<FacetType, (name: string) => string> = {
 
 const DESCRIPTIONS: Record<FacetType, (name: string, count: number) => string> = {
   category: (n, c) =>
-    `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the ClickShare catalog — sourced, verified and ready to ship cash on delivery.`,
+    `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the YallaSell catalog — sourced, verified and ready to ship cash on delivery.`,
   country: (n, c) =>
     `${c > 0 ? `${c} ` : ""}products available for cash-on-delivery fulfilment in ${n}. Sourced, stocked and ready to ship.`,
   collection: (n, c) =>
-    `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the ClickShare catalog, ready to ship cash on delivery.`,
+    `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the YallaSell catalog, ready to ship cash on delivery.`,
 };
 
 export async function facetMetadata(

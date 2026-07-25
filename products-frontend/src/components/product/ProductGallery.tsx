@@ -3,6 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { SmartImg } from "@/components/ui/SmartImg";
+import { ImageLightbox } from "./ImageLightbox";
 
 /**
  * Product gallery — a drag-to-swap stage over a thumbnail rail.
@@ -52,6 +53,7 @@ export function ProductGallery({
   const [noAnim, setNoAnim] = React.useState(false);
   const [pausedUntil, setPausedUntil] = React.useState(0);
   const [hovering, setHovering] = React.useState(false);
+  const [lightboxOpen, setLightboxOpen] = React.useState(false);
 
   const slides = loop ? [images[count - 1], ...images, images[0]] : images;
   const active = loop ? (pos - 1 + count) % count : 0;
@@ -163,6 +165,15 @@ export function ProductGallery({
     }
   };
 
+  /** A genuine tap on the stage opens the zoom viewer. `dragStart.current.moved`
+      already tracks how far this gesture travelled (0 for a plain tap, and for
+      the single-image case where the pointer handlers never run at all), so a
+      swipe that just repositioned the track never also opens the lightbox. */
+  const onStageClick = () => {
+    if (dragStart.current.moved > DRAG_SLOP_PX) return;
+    setLightboxOpen(true);
+  };
+
   const onRailKey = (e: React.KeyboardEvent) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
@@ -204,7 +215,7 @@ export function ProductGallery({
             dir="ltr"
             className={cn(
               "flex h-full",
-              loop && "cursor-grab active:cursor-grabbing",
+              loop ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in",
               !noAnim && "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
             )}
             style={{
@@ -217,6 +228,7 @@ export function ProductGallery({
             onPointerUp={endDrag}
             onPointerCancel={endDrag}
             onDragStart={(e) => e.preventDefault()}
+            onClick={onStageClick}
           >
             {slides.map((src, i) => {
               const isClone = loop && (i === 0 || i === slides.length - 1);
@@ -288,6 +300,15 @@ export function ProductGallery({
           ))}
         </div>
       )}
+
+      <ImageLightbox
+        open={lightboxOpen}
+        images={images}
+        index={active}
+        title={title}
+        onClose={() => setLightboxOpen(false)}
+        onIndexChange={select}
+      />
     </div>
   );
 }

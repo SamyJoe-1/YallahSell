@@ -38,9 +38,9 @@ export default function AboutPage() {
       },
       areaServed: ["SA", "AE", "KW", "QA", "BH", "OM"],
       sameAs: [
-        "https://www.facebook.com/ClickShareOfficial",
-        "https://www.instagram.com/clickshareofficial",
-        "https://x.com/clicksharehq",
+        "https://www.facebook.com/YallaSellOfficial",
+        "https://www.instagram.com/yallasellofficial",
+        "https://x.com/yallasellhq",
         "https://www.linkedin.com/company/102389305",
       ],
     },

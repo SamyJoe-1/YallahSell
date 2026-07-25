@@ -4,7 +4,7 @@
  * so a domain change is one env edit, never a grep-and-pray.
  */
 export const SITE = {
-  name: "ClickShare Products",
+  name: "YallaSell Products",
   /** This app's own canonical origin (the subdomain). */
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3001",
   /** Project 1 — the main marketing/dashboard property. */

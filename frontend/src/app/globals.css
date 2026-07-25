@@ -4,26 +4,26 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
-  Clickshare design tokens — the single source of truth, lifted 1:1 from the
-  UI Guidelines. Primary #2b658a (600), Accent #ffb642 (400), cool-slate
-  neutrals, Sora / Manrope / JetBrains Mono. Nothing in the app should hardcode
-  a colour — always reference these tokens.
+  YallaSell design tokens — the single source of truth, lifted 1:1 from the
+  UI Guidelines. Primary Cobalt #2563FF (600), Accent Amber #FFB642 (400),
+  cool-slate neutrals, Poppins / JetBrains Mono. Nothing in the app should
+  hardcode a colour — always reference these tokens.
 */
 @theme {
-  /* Brand — Clickshare Blue (hue ~203) */
-  --color-primary-50: #eef6fb;
-  --color-primary-100: #d6e8f4;
-  --color-primary-200: #b0d2e8;
-  --color-primary-300: #90c4de;
-  --color-primary-400: #5fa3c9;
-  --color-primary-500: #3a88b0;
-  --color-primary-600: #2b658a;
-  --color-primary-700: #255578;
-  --color-primary-800: #22485f;
-  --color-primary-900: #203d50;
-  --color-primary-950: #152836;
+  /* Brand — YallaSell Cobalt (#2563FF) */
+  --color-primary-50: #eff4ff;
+  --color-primary-100: #dbe8ff;
+  --color-primary-200: #bfd7fe;
+  --color-primary-300: #93bbfd;
+  --color-primary-400: #5f94fb;
+  --color-primary-500: #3b70f6;
+  --color-primary-600: #2563ff;
+  --color-primary-700: #1d4fd6;
+  --color-primary-800: #1e42ab;
+  --color-primary-900: #1d3a87;
+  --color-primary-950: #142454;
 
-  /* Brand — Clickshare Amber (hue ~37) */
+  /* Brand — YallaSell Amber (hue ~37) */
   --color-accent-50: #fff8eb;
   --color-accent-100: #ffedc7;
   --color-accent-200: #ffdd94;
@@ -57,8 +57,8 @@
   --color-danger: #ef4444;
 
   /* Fonts (wired to next/font CSS variables in layout.tsx) */
-  --font-sans: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-sora), var(--font-manrope), sans-serif;
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-poppins), ui-sans-serif, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
 
   /* Radius scale */
@@ -74,7 +74,7 @@
   --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
   --shadow-xl: 0 24px 60px rgba(15, 23, 42, 0.18);
-  --shadow-glow: 0 0 0 1px rgba(43, 101, 138, 0.15), 0 12px 40px rgba(43, 101, 138, 0.25);
+  --shadow-glow: 0 0 0 1px rgba(37, 99, 255, 0.15), 0 12px 40px rgba(37, 99, 255, 0.25);
 }
 
 /* Semantic surface tokens — flip with the theme. */
@@ -89,10 +89,10 @@
 }
 
 .dark {
-  --bg: #0a0f16;
-  --surface: #111a24;
-  --surface-muted: #16222f;
-  --border: #22303f;
+  --bg: #0b0f14;
+  --surface: #0d1b2a;
+  --surface-muted: #142639;
+  --border: #1f3247;
   --text: #e6edf3;
   --text-muted: #93a4b5;
   --ring: var(--color-primary-400);
@@ -120,7 +120,7 @@
   --brand: var(--color-primary-600);
   --brand-hover: var(--color-primary-700);
   --brand-soft: var(--color-primary-50);
-  --brand-grad: linear-gradient(135deg, #3a88b0 0%, #2b658a 55%, #22485f 100%);
+  --brand-grad: linear-gradient(135deg, #3b70f6 0%, #2563ff 55%, #1d4fd6 100%);
   --accent-grad: linear-gradient(135deg, #ffce6b 0%, #ffb642 55%, #fa9c1b 100%);
   --text-on-brand: #ffffff;
 
@@ -158,45 +158,45 @@
 }
 
 .dark {
-  --surface-page: #0e151b;
-  --surface-card: #17212a;
-  --surface-raised: #1d2933;
-  --surface-sunken: #0a0f14;
+  --surface-page: #0b0f14;
+  --surface-card: #0d1b2a;
+  --surface-raised: #142639;
+  --surface-sunken: #080b0f;
 
   --text-heading: #eef3f7;
   --text-body: #c3cfd9;
   --text-faint: #64788a;
 
-  --border-strong: #35485a;
-  --border-subtle: #1c2833;
+  --border-strong: #24384c;
+  --border-subtle: #16222f;
 
-  --brand: #4295c2;
-  --brand-hover: #5ba5c9;
-  --brand-soft: rgba(66, 149, 194, 0.14);
-  --brand-grad: linear-gradient(135deg, #4295c2 0%, #2b658a 60%, #203d50 100%);
+  --brand: #5f94fb;
+  --brand-hover: #93bbfd;
+  --brand-soft: rgba(37, 99, 255, 0.16);
+  --brand-grad: linear-gradient(135deg, #5f94fb 0%, #2563ff 60%, #1d4fd6 100%);
 
-  --glass-bg: rgba(23, 33, 42, 0.55);
-  --glass-bg-strong: rgba(23, 33, 42, 0.75);
+  --glass-bg: rgba(13, 27, 42, 0.55);
+  --glass-bg-strong: rgba(13, 27, 42, 0.75);
   --glass-border: rgba(255, 255, 255, 0.12);
   --glass-blur: blur(18px) saturate(1.4);
   --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
-  --shadow-brand: 0 8px 24px rgba(66, 149, 194, 0.25);
+  --shadow-brand: 0 8px 24px rgba(37, 99, 255, 0.28);
   --scrim: rgba(4, 8, 11, 0.6);
 
-  --sidebar-grad: linear-gradient(186deg, #17222c 0%, #121b24 52%, #0d141b 100%);
+  --sidebar-grad: linear-gradient(186deg, #0d1b2a 0%, #0b141f 52%, #0b0f14 100%);
   --sidebar-item-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
 }
 
 /* Arabic UI: swap to the Arabic-capable font stack. */
 html[lang="ar"] body {
-  font-family: var(--font-tajawal), var(--font-manrope), system-ui, sans-serif;
+  font-family: var(--font-tajawal), var(--font-poppins), system-ui, sans-serif;
 }
 html[lang="ar"] h1,
 html[lang="ar"] h2,
 html[lang="ar"] h3,
 html[lang="ar"] h4 {
-  font-family: var(--font-tajawal), var(--font-sora), sans-serif;
+  font-family: var(--font-tajawal), var(--font-poppins), sans-serif;
 }
 
 /* ── Dashboard shell recipes ─────────────────────────────────────────── */
@@ -1603,7 +1603,7 @@ html[lang="ar"] .mk-title {
   --cta-grad: var(--brand-grad);
 }
 .dark {
-  --cta-grad: linear-gradient(165deg, #17293b 0%, #101c29 55%, #0a1219 100%);
+  --cta-grad: linear-gradient(165deg, var(--color-primary-950) 0%, #0b0f14 55%, #05070a 100%);
 }
 
 .mk-cta-panel {
@@ -1626,27 +1626,33 @@ html[lang="ar"] .mk-title {
 }
 .dark .mk-cta-panel::after {
   background:
-    radial-gradient(30rem 18rem at 12% 0%, rgba(66, 149, 194, 0.22), transparent 65%),
+    radial-gradient(30rem 18rem at 12% 0%, color-mix(in srgb, var(--color-primary-500) 22%, transparent), transparent 65%),
     radial-gradient(26rem 16rem at 88% 4%, color-mix(in srgb, var(--color-accent-400) 14%, transparent), transparent 68%);
 }
 
-/* Footer — colours lifted verbatim from the live clickshare.store footer. */
+/* Footer — derived entirely from the primary/accent tokens above. */
 .mk-footer {
   border-top: 4px solid var(--color-accent-400);
-  background: linear-gradient(to bottom right, #2b658a, #1a4a6b, #0d2d42);
+  background: linear-gradient(
+    to bottom right,
+    var(--color-primary-700),
+    var(--color-primary-900),
+    var(--color-primary-950)
+  );
   color: #e6edf3;
 }
 /*
   Dark mode: the light-mode footer is already dark, so reusing it makes the
-  page end on a flat, unchanged block. Here it drops well below the brand blue
-  into near-black navy — the footer still reads as "the dark base of the page"
-  relative to its own surroundings, and the amber rule does the separating.
+  page end on a flat, unchanged block. Here it drops well below the brand
+  colour into near-black navy — the footer still reads as "the dark base of
+  the page" relative to its own surroundings, and the amber rule does the
+  separating.
 */
 .dark .mk-footer {
   border-top-color: var(--color-accent-500);
   background:
-    radial-gradient(60rem 24rem at 15% 0%, rgba(66, 149, 194, 0.16), transparent 62%),
-    linear-gradient(to bottom right, #12283a 0%, #0c1b28 55%, #060e15 100%);
+    radial-gradient(60rem 24rem at 15% 0%, color-mix(in srgb, var(--color-primary-500) 16%, transparent), transparent 62%),
+    linear-gradient(to bottom right, var(--color-primary-950) 0%, #0b0f14 55%, #05070a 100%);
   color: #d6e2ec;
 }
 .dark .mk-footer-chip {
@@ -1654,8 +1660,8 @@ html[lang="ar"] .mk-title {
   border: 1px solid rgba(255, 255, 255, 0.07);
 }
 .dark .mk-footer-chip:hover {
-  background: rgba(66, 149, 194, 0.16);
-  border-color: rgba(66, 149, 194, 0.3);
+  background: color-mix(in srgb, var(--color-primary-500) 16%, transparent);
+  border-color: color-mix(in srgb, var(--color-primary-500) 30%, transparent);
 }
 .dark .mk-footer-chip-icon {
   background: rgba(255, 255, 255, 0.07);
@@ -1723,7 +1729,7 @@ html[lang="ar"] .mk-title {
 .mk-footer-social:hover {
   transform: translateY(-3px) rotate(6deg);
   background: var(--color-accent-400);
-  color: #152836;
+  color: var(--color-primary-950);
 }
 .mk-footer-link {
   color: rgba(230, 237, 243, 0.82);

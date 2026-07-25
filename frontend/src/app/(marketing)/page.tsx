@@ -10,7 +10,7 @@ import { CtaBanner } from "@/components/marketing/sections/CtaBanner";
 const en = MARKETING.en;
 
 export const metadata: Metadata = {
-  title: "ClickShare — Dropshipping, Fulfillment & COD Across the Gulf",
+  title: "YallaSell — Dropshipping, Fulfillment & COD Across the Gulf",
   description:
     "Saudi platform with 15 years of e-commerce expertise: winning products, warehousing, shipping, call center and cash-on-delivery collection in one place — with zero upfront costs.",
   alternates: { canonical: "/" },
@@ -18,14 +18,14 @@ export const metadata: Metadata = {
     type: "website",
     url: SITE.url,
     siteName: SITE.name,
-    title: "ClickShare — Sell across the Gulf. We handle the rest.",
+    title: "YallaSell — Sell across the Gulf. We handle the rest.",
     description: en.hero.subtitle,
     locale: "en_US",
     alternateLocale: "ar_SA",
   },
   twitter: {
     card: "summary_large_image",
-    title: "ClickShare — Sell across the Gulf. We handle the rest.",
+    title: "YallaSell — Sell across the Gulf. We handle the rest.",
     description: en.hero.subtitle,
   },
 };

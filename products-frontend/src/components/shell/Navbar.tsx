@@ -31,6 +31,7 @@
  */
 import * as React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useI18n, LOCALES, type Locale } from "@/lib/i18n";
 import { MAIN_LINKS } from "@/lib/site";
 import { cn } from "@/lib/cn";
@@ -95,14 +96,47 @@ export function Navbar() {
           <Link
             href="/"
             className="flex shrink-0 items-center gap-2"
-            aria-label="ClickShare Products — home"
+            aria-label="YallaSell Products — home"
           >
-            <span className="grid h-8 w-8 place-items-center rounded-[var(--radius-sm)] bg-[image:var(--brand-grad)] font-display text-sm font-bold text-white shadow-[var(--shadow-brand)]">
-              C
+            {/* Icon-only mark — narrow screens, where width is scarcest. */}
+            <span className="grid h-11 w-11 shrink-0 place-items-center lg:hidden">
+              <Image
+                src="/brand/logo-icon.png"
+                alt="YallaSell"
+                width={160}
+                height={130}
+                priority
+                className="h-11 w-auto dark:hidden"
+              />
+              <Image
+                src="/brand/logo-icon-dark.png"
+                alt="YallaSell"
+                width={95}
+                height={100}
+                priority
+                className="hidden h-11 w-auto dark:block"
+              />
             </span>
-            <span className="hidden font-display text-sm font-bold tracking-tight lg:block">
-              ClickShare
-              <span className="text-primary-600 dark:text-primary-300"> Products</span>
+            {/* Horizontal lockup — desktop, where the bar has room. No trailing
+                "Products" label: the wordmark carries the brand on its own and
+                gets the full width instead of sharing it with text. */}
+            <span className="hidden shrink-0 items-center lg:flex">
+              <Image
+                src="/brand/logo-horizontal.png"
+                alt="YallaSell"
+                width={330}
+                height={100}
+                priority
+                className="h-14 w-auto dark:hidden"
+              />
+              <Image
+                src="/brand/logo-horizontal-dark.png"
+                alt="YallaSell"
+                width={300}
+                height={100}
+                priority
+                className="hidden h-14 w-auto dark:block"
+              />
             </span>
           </Link>
 
@@ -125,6 +159,14 @@ export function Navbar() {
             </kbd>
           </button>
 
+          {/* Cross-property links into project 1. Dropshipping precedes Home
+              here: the bar now reads outward from the logo, so the nearest slot
+              to the search field goes to the commercial destination. */}
+          <nav className="hidden shrink-0 items-center gap-1 md:flex">
+            <NavLink href={MAIN_LINKS.dropshipping}>{t("nav.dropshipping")}</NavLink>
+            <NavLink href={MAIN_LINKS.home}>{t("nav.home")}</NavLink>
+          </nav>
+
           {/* Language — desktop only; on mobile it lives in the menu sheet */}
           <div className="relative hidden shrink-0 md:block" ref={langRef}>
             <button
@@ -144,10 +186,8 @@ export function Navbar() {
               <ul
                 role="listbox"
                 aria-label={t("nav.language")}
-                /* Anchored to the trigger's END edge: the picker no longer sits
-                   at the start of the bar, so start-aligning the 160px panel
-                   would hang it toward the middle and, on a narrow desktop,
-                   past the viewport. */
+                /* Anchored to the trigger's END edge so the 160px panel never
+                   hangs past the viewport on a narrow desktop. */
                 className="absolute end-0 top-11 z-50 w-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-[var(--shadow-lg)]"
               >
                 {LOCALES.map((l) => (
@@ -171,14 +211,6 @@ export function Navbar() {
               </ul>
             )}
           </div>
-
-          {/* Cross-property links into project 1. Dropshipping precedes Home
-              here: the bar now reads outward from the logo, so the nearest slot
-              to the search field goes to the commercial destination. */}
-          <nav className="hidden shrink-0 items-center gap-1 md:flex">
-            <NavLink href={MAIN_LINKS.dropshipping}>{t("nav.dropshipping")}</NavLink>
-            <NavLink href={MAIN_LINKS.home}>{t("nav.home")}</NavLink>
-          </nav>
 
           {/* Mobile menu trigger */}
           <button

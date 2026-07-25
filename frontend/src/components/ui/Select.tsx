@@ -15,7 +15,7 @@ interface SelectProps extends Omit<RSProps<SelectOption, false>, "classNames" | 
 }
 
 /**
- * External component (react-select) themed to the Clickshare guidelines — same
+ * External component (react-select) themed to the YallaSell guidelines — same
  * field height, radius, border and focus ring as our text inputs, light + dark.
  */
 export function Select({ label, error, id, ...props }: SelectProps) {

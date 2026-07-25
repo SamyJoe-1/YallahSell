@@ -13,7 +13,7 @@ import {
 import { cn } from "@/lib/cn";
 
 /**
- * "Why ClickShare" as an asymmetric bento: the strongest claim gets a large
+ * "Why YallaSell" as an asymmetric bento: the strongest claim gets a large
  * brand-gradient tile, the rest are glass tiles that light up under the
  * cursor. Just the heading and the tiles — the claims carry themselves, so
  * there's no kicker or lead paragraph restating them.

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Sora, Manrope, JetBrains_Mono, Tajawal } from "next/font/google";
+import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18n";
 import { SITE } from "@/lib/site";
@@ -9,14 +9,10 @@ import { Footer } from "@/components/shell/Footer";
 import { ThemeSwitcherDock } from "@/components/shell/ThemeSwitcherDock";
 import { WhatsAppDock } from "@/components/shell/WhatsAppDock";
 
-const sora = Sora({
-  variable: "--font-sora",
+const poppins = Poppins({
+  variable: "--font-poppins",
   subsets: ["latin"],
-  display: "swap",
-});
-const manrope = Manrope({
-  variable: "--font-manrope",
-  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 const jetbrains = JetBrains_Mono({
@@ -34,15 +30,20 @@ const tajawal = Tajawal({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: "ClickShare Products — Sourcing & Dropshipping Catalog",
-    template: "%s · ClickShare Products",
+    default: "YallaSell Products — Sourcing & Dropshipping Catalog",
+    template: "%s · YallaSell Products",
   },
   description:
-    "Browse ClickShare's live sourcing catalog — winning products across countries and categories, ready for dropshipping and fulfillment.",
-  applicationName: "ClickShare Products",
+    "Browse YallaSell's live sourcing catalog — winning products across countries and categories, ready for dropshipping and fulfillment.",
+  applicationName: "YallaSell Products",
   openGraph: {
-    siteName: "ClickShare Products",
+    siteName: "YallaSell Products",
     type: "website",
+  },
+  icons: {
+    icon: "/brand/logo-icon.png",
+    shortcut: "/brand/logo-icon.png",
+    apple: "/brand/logo-icon.png",
   },
 };
 
@@ -58,7 +59,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sora.variable} ${manrope.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />

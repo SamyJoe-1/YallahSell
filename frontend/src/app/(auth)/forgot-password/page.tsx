@@ -4,7 +4,7 @@ import { ForgotPasswordForm } from "@/components/auth/ForgotPasswordForm";
 
 export const metadata: Metadata = {
   title: "Reset password",
-  description: "Reset your Clickshare account password.",
+  description: "Reset your YallaSell account password.",
 };
 
 export default function ForgotPasswordPage() {

@@ -1,19 +1,15 @@
 import type { Metadata } from "next";
-import { Sora, Manrope, JetBrains_Mono, Tajawal } from "next/font/google";
+import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
 import "./globals.css";
 import { DiagnosticsBoot } from "@/components/dev/DiagnosticsBoot";
 import { NavigationLoaderProvider } from "@/components/navigation/NavigationLoader";
 import { NotifyHost } from "@/components/feedback/NotifyHost";
 import { ConnectionWatch } from "@/components/feedback/ConnectionWatch";
 
-const sora = Sora({
-  variable: "--font-sora",
+const poppins = Poppins({
+  variable: "--font-poppins",
   subsets: ["latin"],
-  display: "swap",
-});
-const manrope = Manrope({
-  variable: "--font-manrope",
-  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 const jetbrains = JetBrains_Mono({
@@ -21,7 +17,7 @@ const jetbrains = JetBrains_Mono({
   subsets: ["latin"],
   display: "swap",
 });
-// Arabic UI font — Manrope/Sora carry no Arabic glyphs.
+// Arabic UI font — Poppins carries no Arabic glyphs.
 const tajawal = Tajawal({
   variable: "--font-tajawal",
   subsets: ["arabic"],
@@ -30,14 +26,14 @@ const tajawal = Tajawal({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://clickshare.store"),
+  metadataBase: new URL("https://yallasell.store"),
   title: {
-    default: "Clickshare",
-    template: "%s · Clickshare",
+    default: "YallaSell",
+    template: "%s · YallaSell",
   },
   description:
-    "Clickshare — the all-in-one COD e-commerce, call-center, fulfillment and logistics platform.",
-  applicationName: "Clickshare",
+    "YallaSell — the all-in-one COD e-commerce, call-center, fulfillment and logistics platform.",
+  applicationName: "YallaSell",
 };
 
 // Set the theme class before paint to avoid a flash of the wrong theme.
@@ -58,7 +54,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${sora.variable} ${manrope.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
@@ -76,7 +72,7 @@ export default function RootLayout({
           <div className="cs-boot-badge">
             <div className="cs-boot-spinner" />
           </div>
-          <span className="sr-only">Loading Clickshare…</span>
+          <span className="sr-only">Loading YallaSell…</span>
         </div>
         <noscript>
           <style>{`#cs-boot{display:none}`}</style>

@@ -149,7 +149,7 @@ export async function generateMetadata({
   return {
     title: "All Products",
     description:
-      "Every product in the ClickShare catalog — filter by category, country, collection and price.",
+      "Every product in the YallaSell catalog — filter by category, country, collection and price.",
     alternates: { canonical: single ?? "/all-products" },
     ...(degraded || refined
       ? { robots: { index: false, follow: true } }
