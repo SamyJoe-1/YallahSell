@@ -98,9 +98,24 @@ export function RoiCalculator({
   const profitShare = clamp(100 - live.costShare - live.adShare, 0, 100);
 
   return (
-    <div className={cn("grid gap-x-5 gap-y-3 md:grid-cols-2", className)}>
+    /* ── Two columns, decided by THIS PANEL'S width, not the viewport ────────
+       The panel lives inside the page's right column, so a viewport breakpoint
+       was measuring the wrong box: it collapsed to stacked full-width rows
+       while the panel still had 900px to work with, and it would keep the two
+       columns if the panel were ever narrowed for another reason.
+
+       So it is one `flex-wrap` on declared floors instead: 270px each — below
+       that a slider rail collides with its end labels and the stat figures
+       start wrapping mid-number. Wrapping is decided on those BASE sizes, so
+       the instant the row cannot seat 270 + 20 + 270 = 560px the two break
+       onto their own lines, and above it the surplus is split evenly — the
+       same 50/50 the old `md:grid-cols-2` gave, minus the wrong yardstick.
+
+       Once wrapped each keeps `shrink`, so on a 340px phone they fill the
+       width rather than overflowing. ── */
+    <div className={cn("flex flex-wrap gap-x-5 gap-y-3", className)}>
       {/* ── Controls ── */}
-      <div className="flex flex-col gap-2.5">
+      <div className="flex min-w-0 flex-1 basis-[270px] flex-col gap-2.5">
         <div className="grid grid-cols-1 gap-2">
           <Boxed label={t("product.costTitle")}>
             <output className="block text-[15px] font-extrabold tabular-nums text-[var(--text-heading)]">
@@ -151,8 +166,11 @@ export function RoiCalculator({
         />
       </div>
 
-      {/* ── Readout ── */}
-      <div className="flex flex-col gap-2.5">
+      {/* ── Readout ──
+          `@container` here is what lets the stat grid below measure ITSELF:
+          the cards reflow on the width this column actually got, whether that
+          came from a wrapped phone layout or a narrow desktop column. ── */}
+      <div className="@container flex min-w-0 flex-1 basis-[270px] flex-col gap-2.5">
         <div>
           <p className="pb-1 text-[10px] font-bold uppercase tracking-[0.09em] text-[var(--text-body)]/70">
             {t("product.breakdown")}
@@ -181,7 +199,10 @@ export function RoiCalculator({
 
         <div
           className={cn(
-            "cs-settle-fade grid grid-cols-3 gap-2",
+            /* Three tracks while there is room; one card per row once this
+               column is down to 300px, where three columns would leave each
+               figure ~90px and wrap "236.25" onto two lines. */
+            "cs-settle-fade grid grid-cols-3 gap-2 @max-[300px]:grid-cols-1",
             settling ? "cs-settling" : "cs-settled",
           )}
           aria-busy={settling}
@@ -369,7 +390,10 @@ function Stat({
     <div
       className={cn(
         "rounded-[var(--radius-xs)] border border-[var(--border)] bg-[var(--surface)] px-2.5 py-2",
-        wide && "col-span-2",
+        /* The span must be dropped in the one-column state, not merely
+           ignored: `span 2` in a single-track grid CREATES an implicit second
+           column and the card overflows the panel. */
+        wide && "col-span-2 @max-[300px]:col-span-1",
       )}
     >
       <p className="text-[9.5px] font-bold uppercase tracking-[0.08em] text-[var(--text-body)]/70">

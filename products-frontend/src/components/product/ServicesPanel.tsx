@@ -167,11 +167,14 @@ export function ServicesPanel({
             </p>
           </div>
         ) : (
-          <form onSubmit={onSubmit} className="flex flex-col gap-3" noValidate>
-            {/* One direct call to action, then the form — no preamble. */}
-            <p className="text-[13.5px] font-extrabold text-[var(--text-heading)]">
-              {t("services.formTitle")}
-            </p>
+          <form
+            onSubmit={onSubmit}
+            aria-label={t("services.formTitle")}
+            className="flex flex-col gap-3"
+            noValidate
+          >
+            {/* No preamble line: the fieldset legend and the fields below say
+                what this is, so a sentence restating it was pure height. */}
 
             {/* Services. "Full Operation" is a LABEL for both-checked, not a
                 third option — the backend stores two booleans. */}

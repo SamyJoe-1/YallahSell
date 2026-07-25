@@ -152,16 +152,22 @@ export function ProductView({ product }: { product: ProductDetail }) {
               at any viewport, and would still behave correctly if this column
               were re-sized tomorrow.
 
-              Once wrapped, the cost panel keeps `shrink` (Tailwind's default),
-              so on a 340px phone it fills the width instead of overflowing —
-              "380px, or 100%, whichever is smaller". ── */}
-          <div className="flex flex-wrap items-start gap-4">
-            {identity}
-            <CostPanel
-              offer={offer}
-              sku={sku}
-              className="min-w-0 max-w-[380px] grow-0 basis-[380px]"
-            />
+              ONCE WRAPPED IT TAKES THE WHOLE ROW. While the two share a line
+              the panel is pinned at 380 and never grows, so it cannot creep
+              across the identity column. But on its own line a 380px card
+              beside 240px of dead space is just a layout that failed quietly —
+              so the same 616px threshold that wraps the row also releases the
+              cap. The container query reads THIS ROW's width (the `@container`
+              is on the wrapper), so the two decisions can never disagree. ── */}
+          <div className="@container/buy">
+            <div className="flex flex-wrap items-start gap-4">
+              {identity}
+              <CostPanel
+                offer={offer}
+                sku={sku}
+                className="min-w-0 max-w-[380px] grow-0 basis-[380px] @max-[616px]/buy:max-w-none @max-[616px]/buy:basis-full"
+              />
+            </div>
           </div>
 
           {groups.length > 0 && (
@@ -186,45 +192,78 @@ export function ProductView({ product }: { product: ProductDetail }) {
              A label over the photo is retail styling and it covered the one
              thing the frame exists to show; here it reads as a property of the
              product, which is what it is. ── */}
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h1 className="max-w-[42ch] text-balance text-[22px] font-extrabold leading-tight tracking-tight text-[var(--text-heading)] sm:text-[26px] lg:text-[30px]">
-          {product.title}
-        </h1>
-        {product.badge && (
+      {/* The title owns a row of its own at every width — it is the page's
+          subject, not a cell. It used to share a `flex-wrap` line with the
+          badge, which meant the badge sat beside it on a wide screen and
+          dropped under it on a narrow one, so the heading's footprint changed
+          with the viewport. Now the badge always lives on its own line below
+          and the h1 is a plain block: one row, all conditions. Dropping the
+          42ch cap is part of that — a capped h1 inside a full-width row left a
+          gap that read as an empty column. */}
+      <h1 className="mt-2 block text-balance text-[22px] font-extrabold leading-tight tracking-tight text-[var(--text-heading)] sm:text-[26px] lg:text-[30px]">
+        {product.title}
+      </h1>
+      {product.badge && (
+        <div className="mt-2">
           <ProductBadge badge={product.badge} locale={locale} />
-        )}
-      </div>
-
-      <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,42%)_minmax(0,58%)] lg:items-start lg:gap-8">
-        {/* ── Left: reference. Sticky, never scrolls on its own. ── */}
-        <div className="flex flex-col gap-3 lg:sticky lg:top-4">
-          {gallery}
-          <Assurance className="max-lg:hidden" />
         </div>
+      )}
 
-        {/* ── Right: the decision. ── */}
-        <div className="flex min-w-0 flex-col gap-4">
-          <ModeTabs value={tab} onChange={setTab} />
+      {/* ── The page's two columns, decided by AVAILABLE WIDTH, not the device.
+             It used to split at `lg` (1024px), which threw both columns onto
+             full-width rows while there was still ~950px of usable space — a
+             device breakpoint answering a layout question.
 
-          {tab === "dropshipping" ? (
-            <>
-              {buyBox}
-              {sku && (
-                <RoiPanel open={labOpen} onToggle={() => setLabOpen((v) => !v)}>
-                  <RoiCalculator offer={offer} sku={sku} />
-                </RoiPanel>
-              )}
-              <TipsPanel />
-            </>
-          ) : (
-            <ServicesPanel
-              productSlug={product.slug}
-              countryCode={offer.countryCode}
-            />
-          )}
+             Now each column declares the width below which it stops working:
+             the gallery reads fine down to 300px, the decision column needs
+             450px (it carries the cost panel and the calculator). `flex-wrap`
+             resolves that on the BASE sizes, so the row splits the instant it
+             cannot seat 300 + 32 + 450 = 782px, and not one pixel earlier.
+             Above that the surplus is shared, which lands at 43/57 on a
+             1240px page — the ratio the old grid hard-coded.
 
-          <SpecPanel product={product} />
-          <Assurance className="lg:hidden" />
+             THE GAP IS CONSTANT ON PURPOSE. Making gap-x itself responsive to
+             782px would be a feedback loop: a narrower gap would let the row
+             fit again, re-widening it, oscillating forever. Only gap-y (which
+             cannot affect wrapping) changes. ── */}
+      <div className="@container mt-4">
+        <div className="flex flex-wrap items-start gap-x-8 gap-y-6">
+          {/* ── Left: reference. Sticky only while it IS a column — a sticky
+                 full-width band would just pin the gallery over the page. ── */}
+          <div className="flex min-w-0 flex-1 basis-[300px] flex-col gap-3 @min-[782px]:sticky @min-[782px]:top-4">
+            {gallery}
+            <Assurance className="@max-[782px]:hidden" />
+          </div>
+
+          {/* ── Right: the decision. ── */}
+          <div className="flex min-w-0 flex-1 basis-[450px] flex-col gap-4">
+            {/* Description ABOVE the mode tabs: it describes the product,
+                which is true in both modes, so sitting under a tab made it
+                read as belonging to whichever one was open. Here it is
+                context you read before choosing how you want to buy. */}
+            <SpecPanel product={product} />
+
+            <ModeTabs value={tab} onChange={setTab} />
+
+            {tab === "dropshipping" ? (
+              <>
+                {buyBox}
+                {sku && (
+                  <RoiPanel open={labOpen} onToggle={() => setLabOpen((v) => !v)}>
+                    <RoiCalculator offer={offer} sku={sku} />
+                  </RoiPanel>
+                )}
+                <TipsPanel />
+              </>
+            ) : (
+              <ServicesPanel
+                productSlug={product.slug}
+                countryCode={offer.countryCode}
+              />
+            )}
+
+            <Assurance className="@min-[782px]:hidden" />
+          </div>
         </div>
       </div>
 
