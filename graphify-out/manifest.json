@@ -1,0 +1,1787 @@
+{
+  "C:\\Users\\pc\\clickshare_new\\.claude\\launch.json": {
+    "mtime": 1784728786.5203931,
+    "ast_hash": "d6d3e741080502e9e0a9411b652f44d8",
+    "semantic_hash": "d6d3e741080502e9e0a9411b652f44d8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\settings.json": {
+    "mtime": 1781681118.7207074,
+    "ast_hash": "6fadf647455621b76a701348d2a3c36e",
+    "semantic_hash": "6fadf647455621b76a701348d2a3c36e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\settings.local.json": {
+    "mtime": 1784871881.8957813,
+    "ast_hash": "7580859b4808cbe2fc400267b88e9fa7",
+    "semantic_hash": "7580859b4808cbe2fc400267b88e9fa7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\backups\\clickshare-v2-backup-20260714.sql": {
+    "mtime": 1784031636.12634,
+    "ast_hash": "92a4f7a7db5ea257d437ac779d7604fb",
+    "semantic_hash": "92a4f7a7db5ea257d437ac779d7604fb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\eslint.config.mjs": {
+    "mtime": 1784560837.0372655,
+    "ast_hash": "49044d1623008a7cf5c9ac95ec54b90d",
+    "semantic_hash": "49044d1623008a7cf5c9ac95ec54b90d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\nest-cli.json": {
+    "mtime": 1784561091.927815,
+    "ast_hash": "eb6bb74405d7603910c79326153911eb",
+    "semantic_hash": "eb6bb74405d7603910c79326153911eb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\package.json": {
+    "mtime": 1784706287.235473,
+    "ast_hash": "63ada8b9fe908913a9eed0d4d26fdc6d",
+    "semantic_hash": "63ada8b9fe908913a9eed0d4d26fdc6d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma.catalog.config.ts": {
+    "mtime": 1784552846.5221963,
+    "ast_hash": "52ad52405770c731a213c51a6f6ab381",
+    "semantic_hash": "52ad52405770c731a213c51a6f6ab381"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma.config.ts": {
+    "mtime": 1784031381.1294856,
+    "ast_hash": "c9410c8647d08df29454165c64783cf4",
+    "semantic_hash": "c9410c8647d08df29454165c64783cf4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\catalog\\migrations\\001_catalog_expansion.sql": {
+    "mtime": 1784557652.3667479,
+    "ast_hash": "b46f6db0021b58005aa36608c0c0c04f",
+    "semantic_hash": "b46f6db0021b58005aa36608c0c0c04f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\catalog\\migrations\\002_repair_products_categories.sql": {
+    "mtime": 1784615025.1283383,
+    "ast_hash": "8ecf8f44aa1a75296dde99d572d92da3",
+    "semantic_hash": "8ecf8f44aa1a75296dde99d572d92da3"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\catalog\\migrations\\003_restore_categories_data.sql": {
+    "mtime": 1784620121.1100526,
+    "ast_hash": "75ba0096c5ab941f15b12aa12cbeb1e8",
+    "semantic_hash": "75ba0096c5ab941f15b12aa12cbeb1e8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\catalog\\migrations\\004_seed_catalog_content.sql": {
+    "mtime": 1784620374.3594606,
+    "ast_hash": "ecac0c6e909d5cfdd33fc57c67744c6f",
+    "semantic_hash": "ecac0c6e909d5cfdd33fc57c67744c6f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\catalog\\migrations\\005_skus_offers_fees.sql": {
+    "mtime": 1784729269.9197247,
+    "ast_hash": "73f9f1f3607709ff4331473bad9af5d2",
+    "semantic_hash": "73f9f1f3607709ff4331473bad9af5d2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\catalog\\migrations\\006_service_requests.sql": {
+    "mtime": 1784732241.2348263,
+    "ast_hash": "87495361b0db97af5d9ba89bdddabdfd",
+    "semantic_hash": "87495361b0db97af5d9ba89bdddabdfd"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\migrations\\20260714122130_init_auth\\migration.sql": {
+    "mtime": 1784031690.400315,
+    "ast_hash": "286d52180deb2846274fa77f8579ddeb",
+    "semantic_hash": "286d52180deb2846274fa77f8579ddeb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\migrations\\20260715115520_app_settings\\migration.sql": {
+    "mtime": 1784116520.7352269,
+    "ast_hash": "54b2bfda925856bc2b9a2f1b76a3c1e0",
+    "semantic_hash": "54b2bfda925856bc2b9a2f1b76a3c1e0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\prisma\\seed.mjs": {
+    "mtime": 1784700901.5097892,
+    "ast_hash": "656c7809ece4ca2d9a6eb6744d87dc57",
+    "semantic_hash": "656c7809ece4ca2d9a6eb6744d87dc57"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\scripts\\drop-all.mjs": {
+    "mtime": 1784031660.598219,
+    "ast_hash": "4e306de654623e56953baf0531ff305c",
+    "semantic_hash": "4e306de654623e56953baf0531ff305c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\scripts\\inspect-cols.mjs": {
+    "mtime": 1784031507.7313879,
+    "ast_hash": "7c393fb88018b1e62f0fc3d7649e9761",
+    "semantic_hash": "7c393fb88018b1e62f0fc3d7649e9761"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\scripts\\inspect-db.mjs": {
+    "mtime": 1784031441.8353324,
+    "ast_hash": "3cbbf03d092a2783c936148fd3250948",
+    "semantic_hash": "3cbbf03d092a2783c936148fd3250948"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\scripts\\smoke.mjs": {
+    "mtime": 1784031733.7769763,
+    "ast_hash": "3d2a5e4f9bd11f70dd3087eba26611f9",
+    "semantic_hash": "3d2a5e4f9bd11f70dd3087eba26611f9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\app.module.ts": {
+    "mtime": 1784706276.1928277,
+    "ast_hash": "a5f1389afdbb43269f5e29dd3d24902e",
+    "semantic_hash": "a5f1389afdbb43269f5e29dd3d24902e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\auth.module.ts": {
+    "mtime": 1784040391.9710927,
+    "ast_hash": "9b9d7d9bb4c13c239836f3592ba4c722",
+    "semantic_hash": "9b9d7d9bb4c13c239836f3592ba4c722"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\auth.resolver.ts": {
+    "mtime": 1784203955.336772,
+    "ast_hash": "97285776801ab67ca2d5f5109c102a84",
+    "semantic_hash": "97285776801ab67ca2d5f5109c102a84"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\auth.service.ts": {
+    "mtime": 1784273437.097479,
+    "ast_hash": "0dc23049e810820ca9a794c71756f9f8",
+    "semantic_hash": "0dc23049e810820ca9a794c71756f9f8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\auth.types.ts": {
+    "mtime": 1784040139.378873,
+    "ast_hash": "e7d84ecd942494c1cfaf1042d15e66fc",
+    "semantic_hash": "e7d84ecd942494c1cfaf1042d15e66fc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\decorators\\current-user.decorator.ts": {
+    "mtime": 1784040167.425468,
+    "ast_hash": "78fce060266ffebcaed89d1214ecd4ee",
+    "semantic_hash": "78fce060266ffebcaed89d1214ecd4ee"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\dto\\auth.inputs.ts": {
+    "mtime": 1784203955.336772,
+    "ast_hash": "9d86aac4af6adbcabe038def158d3a90",
+    "semantic_hash": "9d86aac4af6adbcabe038def158d3a90"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\google.service.ts": {
+    "mtime": 1784040267.535969,
+    "ast_hash": "1c1ed3e45c05e7913686ef986697b89f",
+    "semantic_hash": "1c1ed3e45c05e7913686ef986697b89f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\guards\\gql-auth.guard.ts": {
+    "mtime": 1784040154.3903887,
+    "ast_hash": "80bddc917d7b7ee5dcb354999073b4b0",
+    "semantic_hash": "80bddc917d7b7ee5dcb354999073b4b0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\auth\\models\\auth.models.ts": {
+    "mtime": 1784124966.2056231,
+    "ast_hash": "5e77ba661a34be9996394c3ce468af92",
+    "semantic_hash": "5e77ba661a34be9996394c3ce468af92"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\authz\\authz.module.ts": {
+    "mtime": 1784040130.385589,
+    "ast_hash": "4a3e47288f04e1e7e763d1159b04475f",
+    "semantic_hash": "4a3e47288f04e1e7e763d1159b04475f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\authz\\authz.service.ts": {
+    "mtime": 1784273354.4638343,
+    "ast_hash": "ccc2b21b1b451b866b450647b2f74a37",
+    "semantic_hash": "ccc2b21b1b451b866b450647b2f74a37"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\authz\\permissions.decorator.ts": {
+    "mtime": 1784040114.5513446,
+    "ast_hash": "db5d4fb79bb5aba0dfa60e1f48b2d32a",
+    "semantic_hash": "db5d4fb79bb5aba0dfa60e1f48b2d32a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\authz\\permissions.guard.ts": {
+    "mtime": 1784040123.8829098,
+    "ast_hash": "328ba94e12c312b6b32f735572e4459b",
+    "semantic_hash": "328ba94e12c312b6b32f735572e4459b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\cache-admin.models.ts": {
+    "mtime": 1784634737.7768056,
+    "ast_hash": "c270f081ba681cdcbb05d43077f3974a",
+    "semantic_hash": "c270f081ba681cdcbb05d43077f3974a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\cache-admin.module.ts": {
+    "mtime": 1784635228.7773857,
+    "ast_hash": "bb274447506596f0218e02515e29a65d",
+    "semantic_hash": "bb274447506596f0218e02515e29a65d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\cache-admin.resolver.ts": {
+    "mtime": 1784634764.577151,
+    "ast_hash": "db70fbb2dec67a5aff0516b1e98e17d7",
+    "semantic_hash": "db70fbb2dec67a5aff0516b1e98e17d7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\cache-admin.service.ts": {
+    "mtime": 1784635531.8860893,
+    "ast_hash": "6faaadd2af3c59f172921942bc0c6e33",
+    "semantic_hash": "6faaadd2af3c59f172921942bc0c6e33"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\cache-registry.ts": {
+    "mtime": 1784634867.2569027,
+    "ast_hash": "047383c57ab7b9bfd76bbb35f7cab201",
+    "semantic_hash": "047383c57ab7b9bfd76bbb35f7cab201"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\dto\\cache-admin.inputs.ts": {
+    "mtime": 1784634749.037244,
+    "ast_hash": "51ce8c4efdfa6338dd6c38c4d5b2a52c",
+    "semantic_hash": "51ce8c4efdfa6338dd6c38c4d5b2a52c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache-admin\\next-revalidate.service.ts": {
+    "mtime": 1784634614.5295427,
+    "ast_hash": "50d2865ffb8d9ed8a7ca81e1b904fbed",
+    "semantic_hash": "50d2865ffb8d9ed8a7ca81e1b904fbed"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache\\cache.module.ts": {
+    "mtime": 1784273333.4717796,
+    "ast_hash": "c6bc3409080566f1234646f138c00332",
+    "semantic_hash": "c6bc3409080566f1234646f138c00332"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cache\\cache.service.ts": {
+    "mtime": 1784700901.5109744,
+    "ast_hash": "e9f1178a777f6dfa18423ab847b41c38",
+    "semantic_hash": "e9f1178a777f6dfa18423ab847b41c38"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.counts.service.ts": {
+    "mtime": 1784724682.5145664,
+    "ast_hash": "d03ce0d586328e35dbfee65caac943a2",
+    "semantic_hash": "d03ce0d586328e35dbfee65caac943a2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.cursor.ts": {
+    "mtime": 1784553760.4244044,
+    "ast_hash": "192fdd21bb85394084af0781349cf91c",
+    "semantic_hash": "192fdd21bb85394084af0781349cf91c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.mappers.ts": {
+    "mtime": 1784724672.2094347,
+    "ast_hash": "f3fa935d81e8c5ea3c8b8c48a7a8ea80",
+    "semantic_hash": "f3fa935d81e8c5ea3c8b8c48a7a8ea80"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.models.ts": {
+    "mtime": 1784727170.5879705,
+    "ast_hash": "5392c02255b156ee581ecc97ba62effc",
+    "semantic_hash": "5392c02255b156ee581ecc97ba62effc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.module.ts": {
+    "mtime": 1784732385.1043067,
+    "ast_hash": "85272137d01d25ef743b364f7ef08e7b",
+    "semantic_hash": "85272137d01d25ef743b364f7ef08e7b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.product.service.ts": {
+    "mtime": 1784729269.9207177,
+    "ast_hash": "baadd1f8eeefdb593a7ba7a5cb40083c",
+    "semantic_hash": "baadd1f8eeefdb593a7ba7a5cb40083c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.resolver.ts": {
+    "mtime": 1784732385.103312,
+    "ast_hash": "bf9c36ceacb1b8fe752e2c61192548bb",
+    "semantic_hash": "bf9c36ceacb1b8fe752e2c61192548bb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.search.service.ts": {
+    "mtime": 1784557780.1583333,
+    "ast_hash": "8034bd323b0c91140d91ba3114556114",
+    "semantic_hash": "8034bd323b0c91140d91ba3114556114"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.sections.service.ts": {
+    "mtime": 1784627730.637212,
+    "ast_hash": "85162f99856e38a1a9087715269f2b08",
+    "semantic_hash": "85162f99856e38a1a9087715269f2b08"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.service-request.service.ts": {
+    "mtime": 1784732328.74011,
+    "ast_hash": "6cdd061cee5a27221874666410896805",
+    "semantic_hash": "6cdd061cee5a27221874666410896805"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\catalog.service.ts": {
+    "mtime": 1784724644.8014097,
+    "ast_hash": "06aa8706d00ffb48200bab65e0187b7e",
+    "semantic_hash": "06aa8706d00ffb48200bab65e0187b7e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\catalog\\dto\\catalog.inputs.ts": {
+    "mtime": 1784732355.1554012,
+    "ast_hash": "a236edee8a05231af76d1480f399c3a5",
+    "semantic_hash": "a236edee8a05231af76d1480f399c3a5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\cli\\cache-flush.ts": {
+    "mtime": 1784634885.9017737,
+    "ast_hash": "f1a87b27c0191ff0cb3954223df401d9",
+    "semantic_hash": "f1a87b27c0191ff0cb3954223df401d9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\errors\\app-exception.filter.ts": {
+    "mtime": 1784539252.7142818,
+    "ast_hash": "97ab5245b3227f373306b9bdcd796990",
+    "semantic_hash": "97ab5245b3227f373306b9bdcd796990"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\errors\\app.exception.ts": {
+    "mtime": 1784203955.3377693,
+    "ast_hash": "57a6cd122f319b3c3013590cdc820bc3",
+    "semantic_hash": "57a6cd122f319b3c3013590cdc820bc3"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\errors\\error-codes.ts": {
+    "mtime": 1784039927.9675486,
+    "ast_hash": "306de20e197b04e8e52893f79a076487",
+    "semantic_hash": "306de20e197b04e8e52893f79a076487"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\graphql\\diagnostics.plugin.ts": {
+    "mtime": 1784116607.542923,
+    "ast_hash": "bbda0f141f5a17cb4bed6e44baca413e",
+    "semantic_hash": "bbda0f141f5a17cb4bed6e44baca413e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\graphql\\format-error.ts": {
+    "mtime": 1784700901.5118387,
+    "ast_hash": "41bd2107337c7b8e90518eb454390af6",
+    "semantic_hash": "41bd2107337c7b8e90518eb454390af6"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\graphql\\logging.plugin.ts": {
+    "mtime": 1784700901.5118387,
+    "ast_hash": "d9aa6c4c314dbefa0e3677cc210c8dd3",
+    "semantic_hash": "d9aa6c4c314dbefa0e3677cc210c8dd3"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\graphql\\perf.plugin.ts": {
+    "mtime": 1784203955.3377693,
+    "ast_hash": "0c2d77737c7b549b30e73c8720c0c26d",
+    "semantic_hash": "0c2d77737c7b549b30e73c8720c0c26d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\common\\runtime-flags.ts": {
+    "mtime": 1784201512.98737,
+    "ast_hash": "af558ffb6cd7038ccd519a2b7add39d7",
+    "semantic_hash": "af558ffb6cd7038ccd519a2b7add39d7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\config\\configuration.ts": {
+    "mtime": 1784634593.300666,
+    "ast_hash": "1d775a27a6fd9aa7ccdcd452a7f88c5c",
+    "semantic_hash": "1d775a27a6fd9aa7ccdcd452a7f88c5c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\health\\health.controller.ts": {
+    "mtime": 1784706253.217793,
+    "ast_hash": "a15b69f979394a152109012e7f2e8fa2",
+    "semantic_hash": "a15b69f979394a152109012e7f2e8fa2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\health\\health.module.ts": {
+    "mtime": 1784706258.5640662,
+    "ast_hash": "41385451ee858d9b02008ad3f23c5a51",
+    "semantic_hash": "41385451ee858d9b02008ad3f23c5a51"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\app-log.ts": {
+    "mtime": 1784700901.512844,
+    "ast_hash": "0ee3d23680ae7579148f66c2d0107bb4",
+    "semantic_hash": "0ee3d23680ae7579148f66c2d0107bb4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\app-logger.service.ts": {
+    "mtime": 1784700901.5138533,
+    "ast_hash": "76f42407789ef304d9d1c49ecc58d688",
+    "semantic_hash": "76f42407789ef304d9d1c49ecc58d688"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\dto\\log.inputs.ts": {
+    "mtime": 1784700901.5148504,
+    "ast_hash": "5d6d76b4ddbe053ce66825927a3a7771",
+    "semantic_hash": "5d6d76b4ddbe053ce66825927a3a7771"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\log-context.ts": {
+    "mtime": 1784700901.5148504,
+    "ast_hash": "8e46d1ed6f46ecfd6fc21ac3f77b17f5",
+    "semantic_hash": "8e46d1ed6f46ecfd6fc21ac3f77b17f5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\log-sections.ts": {
+    "mtime": 1784700901.5158513,
+    "ast_hash": "52c5b848ace482a59d8640f577743ca1",
+    "semantic_hash": "52c5b848ace482a59d8640f577743ca1"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\log-stats.ts": {
+    "mtime": 1784700901.5168512,
+    "ast_hash": "94d51ff870039f4f572988b3760ecf7c",
+    "semantic_hash": "94d51ff870039f4f572988b3760ecf7c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\log.models.ts": {
+    "mtime": 1784700901.5168512,
+    "ast_hash": "dcebcc5001d89a66f4b6a45678c186c4",
+    "semantic_hash": "dcebcc5001d89a66f4b6a45678c186c4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\log.resolver.ts": {
+    "mtime": 1784700901.5178509,
+    "ast_hash": "dc4a707dc2073c728fd114423f405968",
+    "semantic_hash": "dc4a707dc2073c728fd114423f405968"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\log.service.ts": {
+    "mtime": 1784700901.5178509,
+    "ast_hash": "843fc1fbe172537b87d94545cf8426a4",
+    "semantic_hash": "843fc1fbe172537b87d94545cf8426a4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\logging\\logging.module.ts": {
+    "mtime": 1784700901.518851,
+    "ast_hash": "e6464e1db32a636e702994349948ffec",
+    "semantic_hash": "e6464e1db32a636e702994349948ffec"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\mail\\mail.module.ts": {
+    "mtime": 1784039975.4408123,
+    "ast_hash": "c6552a0622af8322f627d3db0bed6bed",
+    "semantic_hash": "c6552a0622af8322f627d3db0bed6bed"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\mail\\mail.service.ts": {
+    "mtime": 1784203955.3377693,
+    "ast_hash": "f4be3319ce1a121366635cef463d2d24",
+    "semantic_hash": "f4be3319ce1a121366635cef463d2d24"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\main.ts": {
+    "mtime": 1784706282.8970838,
+    "ast_hash": "60730bb67c031e5351420367588aca60",
+    "semantic_hash": "60730bb67c031e5351420367588aca60"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\notifications\\notifications.module.ts": {
+    "mtime": 1784040036.0376265,
+    "ast_hash": "b7a5ac48cecab902fb497380f936a2eb",
+    "semantic_hash": "b7a5ac48cecab902fb497380f936a2eb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\notifications\\notifications.service.ts": {
+    "mtime": 1784040018.8155532,
+    "ast_hash": "006605298495b35009291fc8165dd64c",
+    "semantic_hash": "006605298495b35009291fc8165dd64c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\otp\\otp.module.ts": {
+    "mtime": 1784040003.4597101,
+    "ast_hash": "cee840dbac1f55a289beb2def9eb7145",
+    "semantic_hash": "cee840dbac1f55a289beb2def9eb7145"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\otp\\otp.service.ts": {
+    "mtime": 1784039995.742115,
+    "ast_hash": "0f982f75ec831f2f2c59d1a3a84e8497",
+    "semantic_hash": "0f982f75ec831f2f2c59d1a3a84e8497"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\perf\\dto\\perf.inputs.ts": {
+    "mtime": 1784201812.8042996,
+    "ast_hash": "fbc13cac699d54406197d346efe8bb80",
+    "semantic_hash": "fbc13cac699d54406197d346efe8bb80"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\perf\\perf-log.ts": {
+    "mtime": 1784275470.7283828,
+    "ast_hash": "e0193398d0cba381efded958d69df31a",
+    "semantic_hash": "e0193398d0cba381efded958d69df31a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\perf\\perf.models.ts": {
+    "mtime": 1784201803.245969,
+    "ast_hash": "ba3ed86796979014c756eefd3ebd0b0a",
+    "semantic_hash": "ba3ed86796979014c756eefd3ebd0b0a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\perf\\perf.module.ts": {
+    "mtime": 1784201835.7819474,
+    "ast_hash": "6464d2ac97b5e5d2a1dddf179dd624c9",
+    "semantic_hash": "6464d2ac97b5e5d2a1dddf179dd624c9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\perf\\perf.resolver.ts": {
+    "mtime": 1784275500.3961287,
+    "ast_hash": "53c117627b940ef355769f278e690645",
+    "semantic_hash": "53c117627b940ef355769f278e690645"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog-prisma.service.ts": {
+    "mtime": 1784560594.838474,
+    "ast_hash": "b54a2f21e385a3a4514bdf0ba196a632",
+    "semantic_hash": "b54a2f21e385a3a4514bdf0ba196a632"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\client.d.ts": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "6cfa5c5e0b5de6abfc20f2532414712c",
+    "semantic_hash": "6cfa5c5e0b5de6abfc20f2532414712c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\client.js": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "71012b991c297f14db46de6593c7c4c5",
+    "semantic_hash": "71012b991c297f14db46de6593c7c4c5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\default.d.ts": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "6cfa5c5e0b5de6abfc20f2532414712c",
+    "semantic_hash": "6cfa5c5e0b5de6abfc20f2532414712c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\default.js": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "6f1901c5c19c7c76db1470cefa5357bb",
+    "semantic_hash": "6f1901c5c19c7c76db1470cefa5357bb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\edge.d.ts": {
+    "mtime": 1784732294.0729668,
+    "ast_hash": "b1a34f9b323447f227db5aa901d5f3a9",
+    "semantic_hash": "b1a34f9b323447f227db5aa901d5f3a9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\edge.js": {
+    "mtime": 1784732294.0729668,
+    "ast_hash": "11710c972db68a8830a281e6807b3448",
+    "semantic_hash": "11710c972db68a8830a281e6807b3448"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\index-browser.js": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "e79ad0510f3c4d236b328db1b6bf9ca4",
+    "semantic_hash": "e79ad0510f3c4d236b328db1b6bf9ca4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\index.d.ts": {
+    "mtime": 1784732294.0729668,
+    "ast_hash": "3870be7cefc51c73bc719acdd61e2674",
+    "semantic_hash": "3870be7cefc51c73bc719acdd61e2674"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\index.js": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "3d2c0bb44122f06a8240ebee4c6d557e",
+    "semantic_hash": "3d2c0bb44122f06a8240ebee4c6d557e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\package.json": {
+    "mtime": 1784732294.0729668,
+    "ast_hash": "684699e3522f90797cdc3b014779f704",
+    "semantic_hash": "684699e3522f90797cdc3b014779f704"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\query_compiler_fast_bg.js": {
+    "mtime": 1784031139.9442892,
+    "ast_hash": "d219f4698fc7a0d166df612de3481683",
+    "semantic_hash": "d219f4698fc7a0d166df612de3481683"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\query_compiler_fast_bg.wasm-base64.js": {
+    "mtime": 1784031140.4280853,
+    "ast_hash": "4484048bce04cd2012c32cc683218b37",
+    "semantic_hash": "4484048bce04cd2012c32cc683218b37"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\runtime\\client.d.ts": {
+    "mtime": 1784031142.5267646,
+    "ast_hash": "0f923c8532fe8dd1ede40f7ce432a401",
+    "semantic_hash": "0f923c8532fe8dd1ede40f7ce432a401"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\runtime\\client.js": {
+    "mtime": 1784732294.0772426,
+    "ast_hash": "2629e23c298c5befee1988f763a5e9c5",
+    "semantic_hash": "2629e23c298c5befee1988f763a5e9c5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\runtime\\index-browser.d.ts": {
+    "mtime": 1784031142.5337687,
+    "ast_hash": "20bfb41519655090035a71a8754a05f0",
+    "semantic_hash": "20bfb41519655090035a71a8754a05f0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\runtime\\index-browser.js": {
+    "mtime": 1784732294.0762422,
+    "ast_hash": "e993c7a18b214f2ea03ff86cb2bee0ef",
+    "semantic_hash": "e993c7a18b214f2ea03ff86cb2bee0ef"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\runtime\\wasm-compiler-edge.js": {
+    "mtime": 1784732294.0772426,
+    "ast_hash": "2a1a838948606f38d90b7471c48d7185",
+    "semantic_hash": "2a1a838948606f38d90b7471c48d7185"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\wasm-edge-light-loader.mjs": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "e1ffa9e3e86a79525c28d495840af9b6",
+    "semantic_hash": "e1ffa9e3e86a79525c28d495840af9b6"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\catalog\\generated\\wasm-worker-loader.mjs": {
+    "mtime": 1784732294.0719583,
+    "ast_hash": "567365abdd6a02725b3e9adb6e4f8a69",
+    "semantic_hash": "567365abdd6a02725b3e9adb6e4f8a69"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\prisma.module.ts": {
+    "mtime": 1784552885.3541203,
+    "ast_hash": "7c0f530bf05ffa45e19b44a9d8bf59ca",
+    "semantic_hash": "7c0f530bf05ffa45e19b44a9d8bf59ca"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\prisma\\prisma.service.ts": {
+    "mtime": 1784201715.441607,
+    "ast_hash": "e2a1433e6d0c5c63a01c15103ecae65c",
+    "semantic_hash": "e2a1433e6d0c5c63a01c15103ecae65c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\settings\\dto\\settings.inputs.ts": {
+    "mtime": 1784203955.3377693,
+    "ast_hash": "6561e8b4a7f9734a1cabdf0484bd6d49",
+    "semantic_hash": "6561e8b4a7f9734a1cabdf0484bd6d49"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\settings\\settings.keys.ts": {
+    "mtime": 1784203955.3377693,
+    "ast_hash": "d0c718903e2842fcfb7f37b72c982b62",
+    "semantic_hash": "d0c718903e2842fcfb7f37b72c982b62"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\settings\\settings.models.ts": {
+    "mtime": 1784201517.2222407,
+    "ast_hash": "8d140e0f6f134221b34a24416ab711d8",
+    "semantic_hash": "8d140e0f6f134221b34a24416ab711d8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\settings\\settings.module.ts": {
+    "mtime": 1784116576.0434806,
+    "ast_hash": "02471d6f6e271d36c97b8547b5719a97",
+    "semantic_hash": "02471d6f6e271d36c97b8547b5719a97"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\settings\\settings.resolver.ts": {
+    "mtime": 1784201519.0223613,
+    "ast_hash": "28fc395c24c61a849def87de91230317",
+    "semantic_hash": "28fc395c24c61a849def87de91230317"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\src\\settings\\settings.service.ts": {
+    "mtime": 1784203955.3392785,
+    "ast_hash": "798befaa682118ba203bd89fe3dbea27",
+    "semantic_hash": "798befaa682118ba203bd89fe3dbea27"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\test\\app.e2e-spec.ts": {
+    "mtime": 1784030986.6106994,
+    "ast_hash": "668094bf268e0395763312620e5638e8",
+    "semantic_hash": "668094bf268e0395763312620e5638e8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\test\\jest-e2e.json": {
+    "mtime": 1784030986.6106994,
+    "ast_hash": "707a50895cb1c565825637916e9cf290",
+    "semantic_hash": "707a50895cb1c565825637916e9cf290"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\tsconfig.build.json": {
+    "mtime": 1784041036.2272897,
+    "ast_hash": "d1530112038eaad4362a5dffa276f251",
+    "semantic_hash": "d1530112038eaad4362a5dffa276f251"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\tsconfig.json": {
+    "mtime": 1784030986.607689,
+    "ast_hash": "0b953172150b5ee6e17b367385a6e1f4",
+    "semantic_hash": "0b953172150b5ee6e17b367385a6e1f4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backup_e_global_trading_pre005.sql": {
+    "mtime": 1784728993.207065,
+    "ast_hash": "1526d2d67387fcf1c5fbafe552e9d9ff",
+    "semantic_hash": "1526d2d67387fcf1c5fbafe552e9d9ff"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\eslint.config.mjs": {
+    "mtime": 1783857460.698003,
+    "ast_hash": "dfa1f5f6a7037bf39dc510f30b180002",
+    "semantic_hash": "dfa1f5f6a7037bf39dc510f30b180002"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\next-env.d.ts": {
+    "mtime": 1784729972.63387,
+    "ast_hash": "d0f8375ae1199dc7acd3977fc33b78b8",
+    "semantic_hash": "d0f8375ae1199dc7acd3977fc33b78b8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\next.config.ts": {
+    "mtime": 1784706385.994094,
+    "ast_hash": "a84cb729d5879e83b185eb213179aa94",
+    "semantic_hash": "a84cb729d5879e83b185eb213179aa94"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\package.json": {
+    "mtime": 1784439691.8439128,
+    "ast_hash": "43f14b5fb2fe1121a1782829e9190a23",
+    "semantic_hash": "43f14b5fb2fe1121a1782829e9190a23"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\postcss.config.mjs": {
+    "mtime": 1783857460.737954,
+    "ast_hash": "239f3ebf717465dc636818a1a619398d",
+    "semantic_hash": "239f3ebf717465dc636818a1a619398d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(auth)\\forgot-password\\page.tsx": {
+    "mtime": 1784124342.771303,
+    "ast_hash": "58cac82d1023eef105ac800920542b8a",
+    "semantic_hash": "58cac82d1023eef105ac800920542b8a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(auth)\\login\\page.tsx": {
+    "mtime": 1784041750.1225357,
+    "ast_hash": "82c61d816c0e8215e2d9398272dff764",
+    "semantic_hash": "82c61d816c0e8215e2d9398272dff764"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(auth)\\register\\page.tsx": {
+    "mtime": 1784045663.5712347,
+    "ast_hash": "86aaa191c4ad48d284693d62213866f7",
+    "semantic_hash": "86aaa191c4ad48d284693d62213866f7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\about\\page.tsx": {
+    "mtime": 1784467160.2766695,
+    "ast_hash": "071b327a40686bed8ae89d175173f16a",
+    "semantic_hash": "071b327a40686bed8ae89d175173f16a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\academy\\page.tsx": {
+    "mtime": 1784435440.931472,
+    "ast_hash": "275c5b787aff00b95d84b392227cf5b2",
+    "semantic_hash": "275c5b787aff00b95d84b392227cf5b2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\affiliate\\page.tsx": {
+    "mtime": 1784435442.5785375,
+    "ast_hash": "15ed8aea43016018c241d6da953bb720",
+    "semantic_hash": "15ed8aea43016018c241d6da953bb720"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\contact\\page.tsx": {
+    "mtime": 1784467169.1981628,
+    "ast_hash": "4d80cc79c4ec9dbcf99a8d2efab12794",
+    "semantic_hash": "4d80cc79c4ec9dbcf99a8d2efab12794"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\faq\\page.tsx": {
+    "mtime": 1784467177.391747,
+    "ast_hash": "f61f63349ebe0a89a6804036e359cafa",
+    "semantic_hash": "f61f63349ebe0a89a6804036e359cafa"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\layout.tsx": {
+    "mtime": 1784435818.0217671,
+    "ast_hash": "314cbbf7fcba6a0d35fbbdf45fe19d34",
+    "semantic_hash": "314cbbf7fcba6a0d35fbbdf45fe19d34"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\loading.tsx": {
+    "mtime": 1784442568.7989013,
+    "ast_hash": "c71f0912db780b35eeaec5d0eb5d4429",
+    "semantic_hash": "c71f0912db780b35eeaec5d0eb5d4429"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\page.tsx": {
+    "mtime": 1784443707.9761431,
+    "ast_hash": "431133dab3b075a5410b3cc0e5aeb3e7",
+    "semantic_hash": "431133dab3b075a5410b3cc0e5aeb3e7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\privacy\\page.tsx": {
+    "mtime": 1784467183.0800533,
+    "ast_hash": "e553d745e84a3e4726ab1872d7bbc324",
+    "semantic_hash": "e553d745e84a3e4726ab1872d7bbc324"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\products\\page.tsx": {
+    "mtime": 1784559015.0708678,
+    "ast_hash": "c7f387b61827d4ef565f20d3f7ea3f63",
+    "semantic_hash": "c7f387b61827d4ef565f20d3f7ea3f63"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\services\\[slug]\\page.tsx": {
+    "mtime": 1784443721.2505534,
+    "ast_hash": "99b973ae40b42ca2150cc9f3e26a3de0",
+    "semantic_hash": "99b973ae40b42ca2150cc9f3e26a3de0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\(marketing)\\terms\\page.tsx": {
+    "mtime": 1784467187.8806064,
+    "ast_hash": "16c8facb737dda571cf9c0edfdcc2292",
+    "semantic_hash": "16c8facb737dda571cf9c0edfdcc2292"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\[...slug]\\page.tsx": {
+    "mtime": 1784205704.3129232,
+    "ast_hash": "da0de684f099bb825d219494f94e88d0",
+    "semantic_hash": "da0de684f099bb825d219494f94e88d0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\cache\\page.tsx": {
+    "mtime": 1784864737.2996082,
+    "ast_hash": "89bdffeacaf254dfaba1c9c83051fe71",
+    "semantic_hash": "89bdffeacaf254dfaba1c9c83051fe71"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\error.tsx": {
+    "mtime": 1784700901.5208502,
+    "ast_hash": "4a6f728626f4cf716d6b74e040b88549",
+    "semantic_hash": "4a6f728626f4cf716d6b74e040b88549"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\layout.tsx": {
+    "mtime": 1784205697.625971,
+    "ast_hash": "77c17321e0e9bb5b459d6ca6d576a7b5",
+    "semantic_hash": "77c17321e0e9bb5b459d6ca6d576a7b5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\logs\\page.tsx": {
+    "mtime": 1784700901.5218513,
+    "ast_hash": "7d27b7e1a6936eace3a3b5feb060fe0a",
+    "semantic_hash": "7d27b7e1a6936eace3a3b5feb060fe0a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\page.tsx": {
+    "mtime": 1784205728.6029115,
+    "ast_hash": "de24b828d1d4e4c2d9a353639b55783c",
+    "semantic_hash": "de24b828d1d4e4c2d9a353639b55783c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\dashboard\\perf-logs\\page.tsx": {
+    "mtime": 1784275554.804067,
+    "ast_hash": "3ce37634c60c8380aae2772eed8ea982",
+    "semantic_hash": "3ce37634c60c8380aae2772eed8ea982"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\error.tsx": {
+    "mtime": 1784271991.3468213,
+    "ast_hash": "9d8e2bf6af6434b4e94c6a44c2b07e2f",
+    "semantic_hash": "9d8e2bf6af6434b4e94c6a44c2b07e2f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\global-error.tsx": {
+    "mtime": 1784272006.3545663,
+    "ast_hash": "1e56ca18acbe570b1a21af91a19ecf4d",
+    "semantic_hash": "1e56ca18acbe570b1a21af91a19ecf4d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\layout.tsx": {
+    "mtime": 1784700901.5239086,
+    "ast_hash": "0b7d1c1d367b52190057b0a933981be2",
+    "semantic_hash": "0b7d1c1d367b52190057b0a933981be2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\llms.txt\\route.ts": {
+    "mtime": 1784467234.88177,
+    "ast_hash": "a9188caba9e30f699cdb8f72d5ea9ecc",
+    "semantic_hash": "a9188caba9e30f699cdb8f72d5ea9ecc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\not-found.tsx": {
+    "mtime": 1784271976.7277484,
+    "ast_hash": "f7e4333c5493dfeba79fb7f610317502",
+    "semantic_hash": "f7e4333c5493dfeba79fb7f610317502"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\robots.ts": {
+    "mtime": 1784435452.2250504,
+    "ast_hash": "6d96db75bfda2ce55bc4890c219ea8e1",
+    "semantic_hash": "6d96db75bfda2ce55bc4890c219ea8e1"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\app\\sitemap.ts": {
+    "mtime": 1784467228.4236965,
+    "ast_hash": "74fa4221c302b77ab1f24a02c129431a",
+    "semantic_hash": "74fa4221c302b77ab1f24a02c129431a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\auth\\ForgotPasswordForm.tsx": {
+    "mtime": 1784200182.0650446,
+    "ast_hash": "ed362a5b659e34d8d803f12f5cd15152",
+    "semantic_hash": "ed362a5b659e34d8d803f12f5cd15152"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\auth\\LoginForm.tsx": {
+    "mtime": 1784200182.010422,
+    "ast_hash": "15195531adaf5a3360fcd4a72d01ec9d",
+    "semantic_hash": "15195531adaf5a3360fcd4a72d01ec9d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\auth\\RegisterWizard.tsx": {
+    "mtime": 1784200182.0370421,
+    "ast_hash": "f2f9108785b676c0ec241db5637705ff",
+    "semantic_hash": "f2f9108785b676c0ec241db5637705ff"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\brand\\AuthShell.tsx": {
+    "mtime": 1784041671.6905816,
+    "ast_hash": "fe5d961d7003cd187cc79508c9fd2d2d",
+    "semantic_hash": "fe5d961d7003cd187cc79508c9fd2d2d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\dashboard\\PlatformSettingsCard.tsx": {
+    "mtime": 1784864764.890128,
+    "ast_hash": "c6201afb4e15b583b943d9cd6ebda8e5",
+    "semantic_hash": "c6201afb4e15b583b943d9cd6ebda8e5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\dev\\DiagnosticsBoot.tsx": {
+    "mtime": 1784201955.8275554,
+    "ast_hash": "b5978cf6ebd7f9defc8cddf2ba48d584",
+    "semantic_hash": "b5978cf6ebd7f9defc8cddf2ba48d584"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\feedback\\ConnectionWatch.tsx": {
+    "mtime": 1784700901.5252056,
+    "ast_hash": "9ed68c83bc8bb76e2585b25c1f6b6531",
+    "semantic_hash": "9ed68c83bc8bb76e2585b25c1f6b6531"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\feedback\\ErrorState.tsx": {
+    "mtime": 1784271969.5686858,
+    "ast_hash": "bc2b602e98b6b480694f1519ecfce558",
+    "semantic_hash": "bc2b602e98b6b480694f1519ecfce558"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\feedback\\Fallbacks.tsx": {
+    "mtime": 1784700901.5252056,
+    "ast_hash": "917d13e28b79df4ef658316bdca3f59a",
+    "semantic_hash": "917d13e28b79df4ef658316bdca3f59a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\feedback\\NotifyHost.tsx": {
+    "mtime": 1784700901.5262108,
+    "ast_hash": "5084302e5d699e206c0d74da1e147142",
+    "semantic_hash": "5084302e5d699e206c0d74da1e147142"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\feedback\\ResilientBoundary.tsx": {
+    "mtime": 1784700901.5272114,
+    "ast_hash": "f500ee27b14e261813eb99efab194576",
+    "semantic_hash": "f500ee27b14e261813eb99efab194576"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\feedback\\StatusIcon.tsx": {
+    "mtime": 1784700901.5272114,
+    "ast_hash": "6745ead2c09caa71e9bdcfc02d94053a",
+    "semantic_hash": "6745ead2c09caa71e9bdcfc02d94053a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\AboutBody.tsx": {
+    "mtime": 1784467086.2416239,
+    "ast_hash": "e683a1da8ddfa92d6b20ee59a0e3f9a7",
+    "semantic_hash": "e683a1da8ddfa92d6b20ee59a0e3f9a7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\ComingSoon.tsx": {
+    "mtime": 1784435431.1370585,
+    "ast_hash": "1e3693b12ed25cfed7bb98ad6f5a578b",
+    "semantic_hash": "1e3693b12ed25cfed7bb98ad6f5a578b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\ContactBody.tsx": {
+    "mtime": 1784467113.6612153,
+    "ast_hash": "fe0ce46f9c3cc125b8cb063cfb79625d",
+    "semantic_hash": "fe0ce46f9c3cc125b8cb063cfb79625d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\FaqBody.tsx": {
+    "mtime": 1784467123.1364114,
+    "ast_hash": "6a86d613e069ff8fbb962da309b001c3",
+    "semantic_hash": "6a86d613e069ff8fbb962da309b001c3"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\FloatingSocials.tsx": {
+    "mtime": 1784455164.9881876,
+    "ast_hash": "843fe5ef3bf0047bb2a99ddaedba7c25",
+    "semantic_hash": "843fe5ef3bf0047bb2a99ddaedba7c25"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\Footer.tsx": {
+    "mtime": 1784527257.9227347,
+    "ast_hash": "9a82d54b1172789ee8025e2858961bea",
+    "semantic_hash": "9a82d54b1172789ee8025e2858961bea"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\GulfFlag.tsx": {
+    "mtime": 1784456504.5111766,
+    "ast_hash": "ce473733f47ff4957bc19880f744aadd",
+    "semantic_hash": "ce473733f47ff4957bc19880f744aadd"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\LegalBody.tsx": {
+    "mtime": 1784467139.4659054,
+    "ast_hash": "f2e41656ff9bf91e763c36d95999f1b9",
+    "semantic_hash": "f2e41656ff9bf91e763c36d95999f1b9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\MarketingNavbar.tsx": {
+    "mtime": 1784456638.3080113,
+    "ast_hash": "356519842dd6746734f0f7257c8b6901",
+    "semantic_hash": "356519842dd6746734f0f7257c8b6901"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\MarketingShell.tsx": {
+    "mtime": 1784444701.803131,
+    "ast_hash": "9eb680346e4c23cbd8e2bc072144bc01",
+    "semantic_hash": "9eb680346e4c23cbd8e2bc072144bc01"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\Reveal.tsx": {
+    "mtime": 1784435168.8108375,
+    "ast_hash": "4ae247daddb3a32c4689948543207c05",
+    "semantic_hash": "4ae247daddb3a32c4689948543207c05"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\ServiceDetail.tsx": {
+    "mtime": 1784435407.4238462,
+    "ast_hash": "f038646b9d1d49995b316131aa5b3270",
+    "semantic_hash": "f038646b9d1d49995b316131aa5b3270"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\ThemeSwitcherDock.tsx": {
+    "mtime": 1784435879.4108405,
+    "ast_hash": "3cc0a51f851726e77cb28616787752c6",
+    "semantic_hash": "3cc0a51f851726e77cb28616787752c6"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\TopBar.tsx": {
+    "mtime": 1784442519.1396687,
+    "ast_hash": "045a8c920b8c03c6d5b09a02c3dc3dff",
+    "semantic_hash": "045a8c920b8c03c6d5b09a02c3dc3dff"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\icons.tsx": {
+    "mtime": 1784444651.1803277,
+    "ast_hash": "716104fe3d290651f43653e6b0f19eeb",
+    "semantic_hash": "716104fe3d290651f43653e6b0f19eeb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\sections\\CtaBanner.tsx": {
+    "mtime": 1784442425.1259842,
+    "ast_hash": "3b26c52499617b8888adab092a39b05f",
+    "semantic_hash": "3b26c52499617b8888adab092a39b05f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\sections\\Faq.tsx": {
+    "mtime": 1784442412.4485934,
+    "ast_hash": "adf6cab813d7f0c20a772cd51b802a45",
+    "semantic_hash": "adf6cab813d7f0c20a772cd51b802a45"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\sections\\Hero.tsx": {
+    "mtime": 1784529359.8825932,
+    "ast_hash": "1b3e69672f658ddc240bf18cf4a45374",
+    "semantic_hash": "1b3e69672f658ddc240bf18cf4a45374"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\sections\\ServicesGrid.tsx": {
+    "mtime": 1784442334.078575,
+    "ast_hash": "bad137086abecd2a2615fee7c01957f4",
+    "semantic_hash": "bad137086abecd2a2615fee7c01957f4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\sections\\StatsBand.tsx": {
+    "mtime": 1784442690.9231505,
+    "ast_hash": "363b8289d63e54c7c61bd1262db947fe",
+    "semantic_hash": "363b8289d63e54c7c61bd1262db947fe"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\marketing\\sections\\WhyUs.tsx": {
+    "mtime": 1784444673.3784533,
+    "ast_hash": "b42949b762102281fcd37464f1543800",
+    "semantic_hash": "b42949b762102281fcd37464f1543800"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\navigation\\NavigationLoader.tsx": {
+    "mtime": 1784203096.9711025,
+    "ast_hash": "f85d160b1abca3bb50652b3f013c812f",
+    "semantic_hash": "f85d160b1abca3bb50652b3f013c812f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\ContactWidget.tsx": {
+    "mtime": 1784537696.820352,
+    "ast_hash": "3335a19988785b88653b81d7860aa928",
+    "semantic_hash": "3335a19988785b88653b81d7860aa928"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\DashboardShell.tsx": {
+    "mtime": 1784864686.580436,
+    "ast_hash": "94bc7b407bdd44d5f9fd1b1a9f27652e",
+    "semantic_hash": "94bc7b407bdd44d5f9fd1b1a9f27652e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\DashboardSkeleton.tsx": {
+    "mtime": 1784864664.729807,
+    "ast_hash": "f3a2623c692faa37dc3932aceb990af8",
+    "semantic_hash": "f3a2623c692faa37dc3932aceb990af8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\GlassDropdown.tsx": {
+    "mtime": 1784444386.7091563,
+    "ast_hash": "2475c1ec09380c6f19db01f62dfdc186",
+    "semantic_hash": "2475c1ec09380c6f19db01f62dfdc186"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\Navbar.tsx": {
+    "mtime": 1784354993.866678,
+    "ast_hash": "7dcc92cc36ad9d0eea42fc4aa7bee0f5",
+    "semantic_hash": "7dcc92cc36ad9d0eea42fc4aa7bee0f5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\NotificationsPanel.tsx": {
+    "mtime": 1784700901.5286317,
+    "ast_hash": "7350521462685f91e1d69ade3ecf6200",
+    "semantic_hash": "7350521462685f91e1d69ade3ecf6200"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\SearchBox.tsx": {
+    "mtime": 1784205993.5029576,
+    "ast_hash": "837fb1efdd178a3859b8fe96a03bdf85",
+    "semantic_hash": "837fb1efdd178a3859b8fe96a03bdf85"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\Sidebar.tsx": {
+    "mtime": 1784535843.0603042,
+    "ast_hash": "6fcd4815490fea5f9110462a6e29936b",
+    "semantic_hash": "6fcd4815490fea5f9110462a6e29936b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\Skeleton.tsx": {
+    "mtime": 1784864720.756976,
+    "ast_hash": "527fe13cc30d67cad8bff57a5c21d398",
+    "semantic_hash": "527fe13cc30d67cad8bff57a5c21d398"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\shell\\icons.tsx": {
+    "mtime": 1784271918.1876006,
+    "ast_hash": "78634e2340fdcceeba476971a468358c",
+    "semantic_hash": "78634e2340fdcceeba476971a468358c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Alert.tsx": {
+    "mtime": 1784041704.9685967,
+    "ast_hash": "cf99423fdd06cdaae3ff0f8c1596acc0",
+    "semantic_hash": "cf99423fdd06cdaae3ff0f8c1596acc0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Button.tsx": {
+    "mtime": 1784041553.7375023,
+    "ast_hash": "a82d02ab0cea8cd3f60b4cb8afb56331",
+    "semantic_hash": "a82d02ab0cea8cd3f60b4cb8afb56331"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Card.tsx": {
+    "mtime": 1784124265.9069626,
+    "ast_hash": "43c011dca325893d3b280a8cc1aa415c",
+    "semantic_hash": "43c011dca325893d3b280a8cc1aa415c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Checkbox.tsx": {
+    "mtime": 1784632093.0396478,
+    "ast_hash": "cb3c5b4f5b1ea3b59c05627147dcb6af",
+    "semantic_hash": "cb3c5b4f5b1ea3b59c05627147dcb6af"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\FileDropzone.tsx": {
+    "mtime": 1784045558.3156066,
+    "ast_hash": "a00e1e367d88f603a8d7b0ce4fe4e10a",
+    "semantic_hash": "a00e1e367d88f603a8d7b0ce4fe4e10a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Input.tsx": {
+    "mtime": 1784041573.8415105,
+    "ast_hash": "1cb19721ad86bcc8b1a9102a7f32eed8",
+    "semantic_hash": "1cb19721ad86bcc8b1a9102a7f32eed8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Logo.tsx": {
+    "mtime": 1784527251.5480187,
+    "ast_hash": "07c2127e258758b5a3a35317b0a7a538",
+    "semantic_hash": "07c2127e258758b5a3a35317b0a7a538"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\OtpInput.tsx": {
+    "mtime": 1784041651.3644228,
+    "ast_hash": "37c597aa77d82670743bb359459f2227",
+    "semantic_hash": "37c597aa77d82670743bb359459f2227"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Select.tsx": {
+    "mtime": 1784045530.0187154,
+    "ast_hash": "1995b137844cbe5d10751429301a2c1f",
+    "semantic_hash": "1995b137844cbe5d10751429301a2c1f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Stepper.tsx": {
+    "mtime": 1784124273.4461074,
+    "ast_hash": "aa2fb6603db2ee7a4c749d2e1e8f7736",
+    "semantic_hash": "aa2fb6603db2ee7a4c749d2e1e8f7736"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Switch.tsx": {
+    "mtime": 1784117054.7659273,
+    "ast_hash": "43b282606787e005215f8b589db3522a",
+    "semantic_hash": "43b282606787e005215f8b589db3522a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\Textarea.tsx": {
+    "mtime": 1784045507.653053,
+    "ast_hash": "b0d59a9a51b235bd9a397dd45bb7fdbb",
+    "semantic_hash": "b0d59a9a51b235bd9a397dd45bb7fdbb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\components\\ui\\ThemeToggle.tsx": {
+    "mtime": 1784041622.5455542,
+    "ast_hash": "604449d7eb9ef01ccee687a491c9ec02",
+    "semantic_hash": "604449d7eb9ef01ccee687a491c9ec02"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api-url.ts": {
+    "mtime": 1784706300.1917,
+    "ast_hash": "010df79a5a59dfae90e14fbafc4be3ce",
+    "semantic_hash": "010df79a5a59dfae90e14fbafc4be3ce"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api\\auth.ts": {
+    "mtime": 1784125022.493483,
+    "ast_hash": "428ef642e27909477480b2a1ea60c9d0",
+    "semantic_hash": "428ef642e27909477480b2a1ea60c9d0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api\\cache.ts": {
+    "mtime": 1784635096.8411746,
+    "ast_hash": "fcd468a3fcfa90bf4d2ccc852101db3f",
+    "semantic_hash": "fcd468a3fcfa90bf4d2ccc852101db3f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api\\logs.ts": {
+    "mtime": 1784700901.5297081,
+    "ast_hash": "2b142d36886baa19eb2a330744844d3b",
+    "semantic_hash": "2b142d36886baa19eb2a330744844d3b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api\\perf.ts": {
+    "mtime": 1784275511.3392696,
+    "ast_hash": "4607b8bf59a6c89b2653649bb26364b0",
+    "semantic_hash": "4607b8bf59a6c89b2653649bb26364b0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api\\report.ts": {
+    "mtime": 1784700901.5297081,
+    "ast_hash": "c0516a3bd840225d5fb364ef710e3d41",
+    "semantic_hash": "c0516a3bd840225d5fb364ef710e3d41"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\api\\settings.ts": {
+    "mtime": 1784117043.1900764,
+    "ast_hash": "bce6242ad521c059ba7cd8abf1abf1c1",
+    "semantic_hash": "bce6242ad521c059ba7cd8abf1abf1c1"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\auth-store.ts": {
+    "mtime": 1784116996.9457448,
+    "ast_hash": "a4bd2a26b3036013193fa1cd5883c8e5",
+    "semantic_hash": "a4bd2a26b3036013193fa1cd5883c8e5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\cn.ts": {
+    "mtime": 1784041463.643504,
+    "ast_hash": "45424e17a2326f4ed2b0843af9d84af5",
+    "semantic_hash": "45424e17a2326f4ed2b0843af9d84af5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\connection.ts": {
+    "mtime": 1784700901.5310974,
+    "ast_hash": "049a70b2e339fcb1f9380e040012b835",
+    "semantic_hash": "049a70b2e339fcb1f9380e040012b835"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\countries.ts": {
+    "mtime": 1784045496.2109306,
+    "ast_hash": "65f4221e2992777cef9d038809e1cecd",
+    "semantic_hash": "65f4221e2992777cef9d038809e1cecd"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\diag.ts": {
+    "mtime": 1784116983.1107724,
+    "ast_hash": "08b17ef76848c5e67c1fc13afa582446",
+    "semantic_hash": "08b17ef76848c5e67c1fc13afa582446"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\graphql.ts": {
+    "mtime": 1784706314.7941093,
+    "ast_hash": "2e46f8ce5271bc79846191a7b863c18b",
+    "semantic_hash": "2e46f8ce5271bc79846191a7b863c18b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\i18n.tsx": {
+    "mtime": 1784700901.532938,
+    "ast_hash": "355fbed7a6b3a0231310d720e96b45cc",
+    "semantic_hash": "355fbed7a6b3a0231310d720e96b45cc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\marketing\\content.ts": {
+    "mtime": 1784529180.383354,
+    "ast_hash": "192f1d8a5ae460b0166ace3b23e65afc",
+    "semantic_hash": "192f1d8a5ae460b0166ace3b23e65afc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\nav.ts": {
+    "mtime": 1784700901.532938,
+    "ast_hash": "95641314511f57299ab5a6adccd59859",
+    "semantic_hash": "95641314511f57299ab5a6adccd59859"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\notify.ts": {
+    "mtime": 1784700901.534944,
+    "ast_hash": "4e84378c09065f86711a0b2445b4171b",
+    "semantic_hash": "4e84378c09065f86711a0b2445b4171b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\perf.ts": {
+    "mtime": 1784706324.3139927,
+    "ast_hash": "9206981c922ef45decc56f4d63341f61",
+    "semantic_hash": "9206981c922ef45decc56f4d63341f61"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\runtime-config.ts": {
+    "mtime": 1784706338.088642,
+    "ast_hash": "40179e1daff9788991eef3e370dc7eb0",
+    "semantic_hash": "40179e1daff9788991eef3e370dc7eb0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\src\\lib\\useResource.ts": {
+    "mtime": 1784700901.534944,
+    "ast_hash": "70ce31b119e003e16366e2e97ea3ea80",
+    "semantic_hash": "70ce31b119e003e16366e2e97ea3ea80"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\tsconfig.json": {
+    "mtime": 1784030940.5610404,
+    "ast_hash": "ee17fd1c97c735e9f3564e3f5251f125",
+    "semantic_hash": "ee17fd1c97c735e9f3564e3f5251f125"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\.claude\\launch.json": {
+    "mtime": 1784700901.5363603,
+    "ast_hash": "b707066f5da2b90fd8e004923e8c261e",
+    "semantic_hash": "b707066f5da2b90fd8e004923e8c261e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\eslint.config.mjs": {
+    "mtime": 1784558403.2499416,
+    "ast_hash": "dfa1f5f6a7037bf39dc510f30b180002",
+    "semantic_hash": "dfa1f5f6a7037bf39dc510f30b180002"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\next-env.d.ts": {
+    "mtime": 1784786593.9459853,
+    "ast_hash": "29f60a376e12bf72b67d4994fcc84214",
+    "semantic_hash": "29f60a376e12bf72b67d4994fcc84214"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\next.config.ts": {
+    "mtime": 1784706401.1126037,
+    "ast_hash": "3774f6f307539464322df0df2e8db091",
+    "semantic_hash": "3774f6f307539464322df0df2e8db091"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\package.json": {
+    "mtime": 1784558411.7360153,
+    "ast_hash": "ddbf3996eb08df144ae251e24f6be438",
+    "semantic_hash": "ddbf3996eb08df144ae251e24f6be438"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\postcss.config.mjs": {
+    "mtime": 1784558403.2469392,
+    "ast_hash": "239f3ebf717465dc636818a1a619398d",
+    "semantic_hash": "239f3ebf717465dc636818a1a619398d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\ticker.json": {
+    "mtime": 1784558560.9789424,
+    "ast_hash": "6389e3ff2d4a7c94e5d49a3fad73f0f5",
+    "semantic_hash": "6389e3ff2d4a7c94e5d49a3fad73f0f5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\scripts\\gen-banners.mjs": {
+    "mtime": 1784626883.4096012,
+    "ast_hash": "11f08a81ddcdcf00d305c6de40148539",
+    "semantic_hash": "11f08a81ddcdcf00d305c6de40148539"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\all-products\\loading.tsx": {
+    "mtime": 1784864885.147896,
+    "ast_hash": "c48fcb3fd43fd2d874b398d3871edd5f",
+    "semantic_hash": "c48fcb3fd43fd2d874b398d3871edd5f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\all-products\\page.tsx": {
+    "mtime": 1784700901.5373678,
+    "ast_hash": "12cfaf2d5753e9503ceb0ebcc1dde0c8",
+    "semantic_hash": "12cfaf2d5753e9503ceb0ebcc1dde0c8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\api\\revalidate\\route.ts": {
+    "mtime": 1784635032.5813897,
+    "ast_hash": "c2949e5ad01b9eb44f5116f0699c11ff",
+    "semantic_hash": "c2949e5ad01b9eb44f5116f0699c11ff"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\category\\[slug]\\loading.tsx": {
+    "mtime": 1784864902.2202723,
+    "ast_hash": "a387e4ea8a9cb44c4b1fa4989c4d038e",
+    "semantic_hash": "a387e4ea8a9cb44c4b1fa4989c4d038e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\category\\[slug]\\page.tsx": {
+    "mtime": 1784700901.5373678,
+    "ast_hash": "f062cb76efae9290d585cc7ca62b0041",
+    "semantic_hash": "f062cb76efae9290d585cc7ca62b0041"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\collection\\[slug]\\loading.tsx": {
+    "mtime": 1784864902.2502296,
+    "ast_hash": "a387e4ea8a9cb44c4b1fa4989c4d038e",
+    "semantic_hash": "a387e4ea8a9cb44c4b1fa4989c4d038e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\collection\\[slug]\\page.tsx": {
+    "mtime": 1784700901.5386727,
+    "ast_hash": "c9a77729ed0fcdb806718268cc98e525",
+    "semantic_hash": "c9a77729ed0fcdb806718268cc98e525"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\country\\[slug]\\loading.tsx": {
+    "mtime": 1784864902.2904599,
+    "ast_hash": "a387e4ea8a9cb44c4b1fa4989c4d038e",
+    "semantic_hash": "a387e4ea8a9cb44c4b1fa4989c4d038e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\country\\[slug]\\page.tsx": {
+    "mtime": 1784700901.5396798,
+    "ast_hash": "955fa08d2008e4414491198935bfcdbd",
+    "semantic_hash": "955fa08d2008e4414491198935bfcdbd"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\error.tsx": {
+    "mtime": 1784865653.362509,
+    "ast_hash": "2b2d509bfde8064ce7ae4d77bd0f4533",
+    "semantic_hash": "2b2d509bfde8064ce7ae4d77bd0f4533"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\layout.tsx": {
+    "mtime": 1784626811.8098106,
+    "ast_hash": "453fbcd22d81c0a9501e917698e6d311",
+    "semantic_hash": "453fbcd22d81c0a9501e917698e6d311"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\loading.tsx": {
+    "mtime": 1784864880.0071845,
+    "ast_hash": "c7336c54df2b165d1553b7bbe63a763f",
+    "semantic_hash": "c7336c54df2b165d1553b7bbe63a763f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\page.tsx": {
+    "mtime": 1784560665.891034,
+    "ast_hash": "b0cbfdd29691d7fc986429c507ec3fd4",
+    "semantic_hash": "b0cbfdd29691d7fc986429c507ec3fd4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\product\\[slug]\\ComingSoon.tsx": {
+    "mtime": 1784558968.3547602,
+    "ast_hash": "1860bab600e870b02bc9983efccf1686",
+    "semantic_hash": "1860bab600e870b02bc9983efccf1686"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\product\\[slug]\\error.tsx": {
+    "mtime": 1784865640.6883364,
+    "ast_hash": "b4848e1dc4657e4e1dcece9e6439dd54",
+    "semantic_hash": "b4848e1dc4657e4e1dcece9e6439dd54"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\product\\[slug]\\loading.tsx": {
+    "mtime": 1784864892.153165,
+    "ast_hash": "5bedc868846d363260b3b6bb7313fe07",
+    "semantic_hash": "5bedc868846d363260b3b6bb7313fe07"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\product\\[slug]\\page.tsx": {
+    "mtime": 1784866026.1897466,
+    "ast_hash": "5c694a4945bbd963b43523fa8aaa14ca",
+    "semantic_hash": "5c694a4945bbd963b43523fa8aaa14ca"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\robots.ts": {
+    "mtime": 1784558976.9833212,
+    "ast_hash": "7639db98567c7e928253ec59fe0855e3",
+    "semantic_hash": "7639db98567c7e928253ec59fe0855e3"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\app\\sitemap.ts": {
+    "mtime": 1784700901.5413773,
+    "ast_hash": "9eb6d1dc6db29b98067329d201089e3b",
+    "semantic_hash": "9eb6d1dc6db29b98067329d201089e3b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\home\\HeroSlider.tsx": {
+    "mtime": 1784639092.647586,
+    "ast_hash": "a86f44f2289998dfa4df70f2a6e38908",
+    "semantic_hash": "a86f44f2289998dfa4df70f2a6e38908"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\home\\HomeView.tsx": {
+    "mtime": 1784627074.1963806,
+    "ast_hash": "cee24fb4dd52bc971c495f9546653f37",
+    "semantic_hash": "cee24fb4dd52bc971c495f9546653f37"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\home\\MarqueeRail.tsx": {
+    "mtime": 1784629408.8450842,
+    "ast_hash": "88e290d0338b13d1559ad15a347dd93f",
+    "semantic_hash": "88e290d0338b13d1559ad15a347dd93f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\home\\Sections.tsx": {
+    "mtime": 1784700901.5423834,
+    "ast_hash": "5b85b556ae23af0f2b03f9c627108ed4",
+    "semantic_hash": "5b85b556ae23af0f2b03f9c627108ed4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\listing\\FacetLanding.tsx": {
+    "mtime": 1784700901.5428886,
+    "ast_hash": "01b8e6d812f6dff0dd06266bc121b3b0",
+    "semantic_hash": "01b8e6d812f6dff0dd06266bc121b3b0"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\listing\\ListingView.tsx": {
+    "mtime": 1784700901.5438952,
+    "ast_hash": "5e8a90f513c6c6a587ddfff6ed1f77cc",
+    "semantic_hash": "5e8a90f513c6c6a587ddfff6ed1f77cc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\Assurance.tsx": {
+    "mtime": 1784791794.8534868,
+    "ast_hash": "af3910eb9c4078fcd2960610f236a6dd",
+    "semantic_hash": "af3910eb9c4078fcd2960610f236a6dd"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\Collapse.tsx": {
+    "mtime": 1784789067.88828,
+    "ast_hash": "16c44aef32f7f35577814bc7526a2683",
+    "semantic_hash": "16c44aef32f7f35577814bc7526a2683"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\CostPanel.tsx": {
+    "mtime": 1784864304.7774816,
+    "ast_hash": "de22770aa624b82e28406b3cc1548737",
+    "semantic_hash": "de22770aa624b82e28406b3cc1548737"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\InfoTip.tsx": {
+    "mtime": 1784864426.0912738,
+    "ast_hash": "00f0e71865482c83ecfbcb2b07dd3e45",
+    "semantic_hash": "00f0e71865482c83ecfbcb2b07dd3e45"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\ProductCard.tsx": {
+    "mtime": 1784639037.0574265,
+    "ast_hash": "9a37c6556e4ba51b035cd820a8767f46",
+    "semantic_hash": "9a37c6556e4ba51b035cd820a8767f46"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\ProductGallery.tsx": {
+    "mtime": 1784793341.4523022,
+    "ast_hash": "c3c0140aabdb6fec1d4f49f60852b573",
+    "semantic_hash": "c3c0140aabdb6fec1d4f49f60852b573"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\ProductView.tsx": {
+    "mtime": 1784864551.2071495,
+    "ast_hash": "e910803356b5c81f83217aa8d0acab27",
+    "semantic_hash": "e910803356b5c81f83217aa8d0acab27"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\RoiCalculator.tsx": {
+    "mtime": 1784788531.4053986,
+    "ast_hash": "87843ae121602f26bb0c50a90da8936f",
+    "semantic_hash": "87843ae121602f26bb0c50a90da8936f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\ServicesPanel.tsx": {
+    "mtime": 1784864451.1484425,
+    "ast_hash": "2e067830fc6bde8c07c5629b27a2c796",
+    "semantic_hash": "2e067830fc6bde8c07c5629b27a2c796"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\SpecPanel.tsx": {
+    "mtime": 1784791838.8933148,
+    "ast_hash": "f6d2ce72e0d4cae50f647e43c1f21afa",
+    "semantic_hash": "f6d2ce72e0d4cae50f647e43c1f21afa"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\TipsPanel.tsx": {
+    "mtime": 1784792399.9513185,
+    "ast_hash": "d2156560699a525782d268693b260cc1",
+    "semantic_hash": "d2156560699a525782d268693b260cc1"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\Tooltip.tsx": {
+    "mtime": 1784864413.136232,
+    "ast_hash": "9b8c7a6f8b1cd6a96dfb83aeaf6e7e95",
+    "semantic_hash": "9b8c7a6f8b1cd6a96dfb83aeaf6e7e95"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\product\\VarietyPicker.tsx": {
+    "mtime": 1784728169.6861365,
+    "ast_hash": "04d69771715c14a72901cd31242352a1",
+    "semantic_hash": "04d69771715c14a72901cd31242352a1"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\CatalogError.tsx": {
+    "mtime": 1784865628.322926,
+    "ast_hash": "67abf30c77ae1a2c5f72218fbdca665f",
+    "semantic_hash": "67abf30c77ae1a2c5f72218fbdca665f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\Footer.tsx": {
+    "mtime": 1784558711.283601,
+    "ast_hash": "d37c589b7ea51c00b42f6bb8132a360e",
+    "semantic_hash": "d37c589b7ea51c00b42f6bb8132a360e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\LocaleFlag.tsx": {
+    "mtime": 1784620855.3583283,
+    "ast_hash": "78c0223c07e6f064dc9bacf6e1e99aac",
+    "semantic_hash": "78c0223c07e6f064dc9bacf6e1e99aac"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\Navbar.tsx": {
+    "mtime": 1784864351.0329452,
+    "ast_hash": "8af473bc25770a06aa7c32a78b8b1412",
+    "semantic_hash": "8af473bc25770a06aa7c32a78b8b1412"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\NewsTicker.tsx": {
+    "mtime": 1784558593.7924962,
+    "ast_hash": "764567c4cfcdbda70e8c40cc52e999c9",
+    "semantic_hash": "764567c4cfcdbda70e8c40cc52e999c9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\SearchOverlay.tsx": {
+    "mtime": 1784639166.4791965,
+    "ast_hash": "188f3590e9b17063e3e4097c8931642b",
+    "semantic_hash": "188f3590e9b17063e3e4097c8931642b"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\Skeletons.tsx": {
+    "mtime": 1784864873.9318326,
+    "ast_hash": "10997bbd32df2029b04e964dc16c016c",
+    "semantic_hash": "10997bbd32df2029b04e964dc16c016c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\ThemeSwitcherDock.tsx": {
+    "mtime": 1784620834.4146047,
+    "ast_hash": "0c76c0b26b06d17df6cbdecee4519cc6",
+    "semantic_hash": "0c76c0b26b06d17df6cbdecee4519cc6"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\shell\\WhatsAppDock.tsx": {
+    "mtime": 1784626630.7166736,
+    "ast_hash": "766f5e71e80b8967ac1112e242e090be",
+    "semantic_hash": "766f5e71e80b8967ac1112e242e090be"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\components\\ui\\SmartImg.tsx": {
+    "mtime": 1784638995.9766977,
+    "ast_hash": "bbc558fe060dcf7dce93b197a294e83e",
+    "semantic_hash": "bbc558fe060dcf7dce93b197a294e83e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\badges.tsx": {
+    "mtime": 1784631819.9038122,
+    "ast_hash": "8d6c717c2337fa18ea19ddf815b32437",
+    "semantic_hash": "8d6c717c2337fa18ea19ddf815b32437"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\catalog.ts": {
+    "mtime": 1784864277.0158827,
+    "ast_hash": "1f3c3b6863d4a5a337a2537a1488c306",
+    "semantic_hash": "1f3c3b6863d4a5a337a2537a1488c306"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\cn.ts": {
+    "mtime": 1784558403.2979388,
+    "ast_hash": "45424e17a2326f4ed2b0843af9d84af5",
+    "semantic_hash": "45424e17a2326f4ed2b0843af9d84af5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\facets.ts": {
+    "mtime": 1784700901.5448952,
+    "ast_hash": "1c9a37fc458b274cafc1ee2175bfe474",
+    "semantic_hash": "1c9a37fc458b274cafc1ee2175bfe474"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\i18n.tsx": {
+    "mtime": 1784865610.0999305,
+    "ast_hash": "b9f1dde6f439621cc3a81bed0e2b586e",
+    "semantic_hash": "b9f1dde6f439621cc3a81bed0e2b586e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\log.ts": {
+    "mtime": 1784706359.7597811,
+    "ast_hash": "34f760f4100d215b9168c04582168f56",
+    "semantic_hash": "34f760f4100d215b9168c04582168f56"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\site.ts": {
+    "mtime": 1784706349.1198454,
+    "ast_hash": "d3da420d3f2dfe6975acbea9a7065abf",
+    "semantic_hash": "d3da420d3f2dfe6975acbea9a7065abf"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\src\\lib\\variants.ts": {
+    "mtime": 1784727703.673846,
+    "ast_hash": "c543b97068ae77de965bc881c5cce255",
+    "semantic_hash": "c543b97068ae77de965bc881c5cce255"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\tsconfig.json": {
+    "mtime": 1784558403.2489426,
+    "ast_hash": "ee17fd1c97c735e9f3564e3f5251f125",
+    "semantic_hash": "ee17fd1c97c735e9f3564e3f5251f125"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\README.md": {
+    "mtime": 1781681963.5742972,
+    "ast_hash": "4be17e3faff865c8e31c9878d366f42c",
+    "semantic_hash": "4be17e3faff865c8e31c9878d366f42c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\api-architect.md": {
+    "mtime": 1781681728.7056882,
+    "ast_hash": "5aa22db783151d4a85bd9709d18b7a20",
+    "semantic_hash": "5aa22db783151d4a85bd9709d18b7a20"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\backend-engineer.md": {
+    "mtime": 1781681137.472414,
+    "ast_hash": "ab91bdd9dbe7e7722a3e70b38ffe1939",
+    "semantic_hash": "ab91bdd9dbe7e7722a3e70b38ffe1939"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\code-reviewer.md": {
+    "mtime": 1781681692.9059112,
+    "ast_hash": "ebc92c8c83e7515b6f79403a42a9d1dd",
+    "semantic_hash": "ebc92c8c83e7515b6f79403a42a9d1dd"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\db-query-optimizer.md": {
+    "mtime": 1781681441.8873608,
+    "ast_hash": "8dcbf14ad115986fa8ac02826de4ba8f",
+    "semantic_hash": "8dcbf14ad115986fa8ac02826de4ba8f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\debugger.md": {
+    "mtime": 1781681347.6116345,
+    "ast_hash": "d321ef54b62727d986c14532a19407a5",
+    "semantic_hash": "d321ef54b62727d986c14532a19407a5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\frontend-engineer.md": {
+    "mtime": 1781681284.2365127,
+    "ast_hash": "62ab39b6bbfaad4220cf68ea28f61619",
+    "semantic_hash": "62ab39b6bbfaad4220cf68ea28f61619"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\agents\\migration-engineer.md": {
+    "mtime": 1781681385.2943702,
+    "ast_hash": "3ca6182e3659748358f2dbcdf72a6326",
+    "semantic_hash": "3ca6182e3659748358f2dbcdf72a6326"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\skills\\db-sync\\SKILL.md": {
+    "mtime": 1781681937.9897246,
+    "ast_hash": "72e2ea4ed0e285973c421f8bf65b58ac",
+    "semantic_hash": "72e2ea4ed0e285973c421f8bf65b58ac"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\skills\\feature\\SKILL.md": {
+    "mtime": 1781681766.1626818,
+    "ast_hash": "63e74df1a1b0aa314b1ae93996fc5b6d",
+    "semantic_hash": "63e74df1a1b0aa314b1ae93996fc5b6d"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\skills\\port-model\\SKILL.md": {
+    "mtime": 1781681924.749769,
+    "ast_hash": "b50d0926d79fae8c5325c3275482c5de",
+    "semantic_hash": "b50d0926d79fae8c5325c3275482c5de"
+  },
+  "C:\\Users\\pc\\clickshare_new\\.claude\\skills\\review\\SKILL.md": {
+    "mtime": 1781681910.0052483,
+    "ast_hash": "156323ff00bd975b75f7d157f31c4778",
+    "semantic_hash": "156323ff00bd975b75f7d157f31c4778"
+  },
+  "C:\\Users\\pc\\clickshare_new\\CLAUDE.md": {
+    "mtime": 1784273844.3279276,
+    "ast_hash": "afd5b01bf63f8a66ce3d3d1a4d9365f2",
+    "semantic_hash": "afd5b01bf63f8a66ce3d3d1a4d9365f2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\README.md": {
+    "mtime": 1784030986.6065648,
+    "ast_hash": "ad12c0560e2e514d356da443998e8208",
+    "semantic_hash": "ad12c0560e2e514d356da443998e8208"
+  },
+  "C:\\Users\\pc\\clickshare_new\\docker-compose.dev.yml": {
+    "mtime": 1784706601.9850056,
+    "ast_hash": "95784e3f12a6022226201ce734c112b1",
+    "semantic_hash": "95784e3f12a6022226201ce734c112b1"
+  },
+  "C:\\Users\\pc\\clickshare_new\\docker-compose.yml": {
+    "mtime": 1784706561.6539407,
+    "ast_hash": "7d154c447921c4624079031644a70244",
+    "semantic_hash": "7d154c447921c4624079031644a70244"
+  },
+  "C:\\Users\\pc\\clickshare_new\\docs\\CACHE_MANAGEMENT.md": {
+    "mtime": 1784635925.5678227,
+    "ast_hash": "8941ec1b1a6c99c1c61aa836fa40d28a",
+    "semantic_hash": "8941ec1b1a6c99c1c61aa836fa40d28a"
+  },
+  "C:\\Users\\pc\\clickshare_new\\docs\\DOCKER.md": {
+    "mtime": 1784706820.1148114,
+    "ast_hash": "ccc8deba8d2bc6edaad7a3ed3b61fafb",
+    "semantic_hash": "ccc8deba8d2bc6edaad7a3ed3b61fafb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\docs\\IMAGE_SEARCH.md": {
+    "mtime": 1784622076.739523,
+    "ast_hash": "eb920e26d8f3d5b657872cc2d08936ab",
+    "semantic_hash": "eb920e26d8f3d5b657872cc2d08936ab"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\AGENTS.md": {
+    "mtime": 1784031040.3142471,
+    "ast_hash": "9e09241799026ac05be315a2f0b50055",
+    "semantic_hash": "9e09241799026ac05be315a2f0b50055"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\CLAUDE.md": {
+    "mtime": 1784031040.3142471,
+    "ast_hash": "5c27369b226fcf2be8a6cfe52224e767",
+    "semantic_hash": "5c27369b226fcf2be8a6cfe52224e767"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\README.md": {
+    "mtime": 1783857460.6308556,
+    "ast_hash": "f15aaa42d5d299d091b1171097ea56ad",
+    "semantic_hash": "f15aaa42d5d299d091b1171097ea56ad"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\file.svg": {
+    "mtime": 1783857460.7525916,
+    "ast_hash": "d09f95206c3fa0bb9bd9fefabfd0ea71",
+    "semantic_hash": "d09f95206c3fa0bb9bd9fefabfd0ea71"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\ae.svg": {
+    "mtime": 1784441831.701858,
+    "ast_hash": "956b4f4b79831a21d5fe73b02fc746a2",
+    "semantic_hash": "956b4f4b79831a21d5fe73b02fc746a2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\bh.svg": {
+    "mtime": 1784441833.11657,
+    "ast_hash": "86725006a063c2db6d6b0ae08d2a2ae5",
+    "semantic_hash": "86725006a063c2db6d6b0ae08d2a2ae5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\gb.svg": {
+    "mtime": 1784442492.3420017,
+    "ast_hash": "6dcadf6916764560c2f1fec586e2c1de",
+    "semantic_hash": "6dcadf6916764560c2f1fec586e2c1de"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\kw.svg": {
+    "mtime": 1784441832.174718,
+    "ast_hash": "2e0484c010807a0dca638bca095f76f5",
+    "semantic_hash": "2e0484c010807a0dca638bca095f76f5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\om.svg": {
+    "mtime": 1784441833.6102226,
+    "ast_hash": "1c751fd3d5fe291da7bde71c3d4e9a36",
+    "semantic_hash": "1c751fd3d5fe291da7bde71c3d4e9a36"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\qa.svg": {
+    "mtime": 1784441832.6487389,
+    "ast_hash": "6b0bfc63e28cf03deb8794d8c8ad8460",
+    "semantic_hash": "6b0bfc63e28cf03deb8794d8c8ad8460"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\flags\\sa.svg": {
+    "mtime": 1784441831.1724358,
+    "ast_hash": "242c5a79405f4d1e5bd9ef1b82caa9cc",
+    "semantic_hash": "242c5a79405f4d1e5bd9ef1b82caa9cc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\globe.svg": {
+    "mtime": 1783857460.7711189,
+    "ast_hash": "2aaafa6a49b6563925fe440891e32717",
+    "semantic_hash": "2aaafa6a49b6563925fe440891e32717"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\hero_thumb.jpg": {
+    "mtime": 1784444698.181445,
+    "ast_hash": "6bb16ebd849618a8dc0450c750bbaeef",
+    "semantic_hash": "6bb16ebd849618a8dc0450c750bbaeef"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\next.svg": {
+    "mtime": 1783857460.7856688,
+    "ast_hash": "8e061864f388b47f33a1c3780831193e",
+    "semantic_hash": "8e061864f388b47f33a1c3780831193e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\vercel.svg": {
+    "mtime": 1783857460.8027005,
+    "ast_hash": "c0af2f507b369b085b35ef4bbe3bcf1e",
+    "semantic_hash": "c0af2f507b369b085b35ef4bbe3bcf1e"
+  },
+  "C:\\Users\\pc\\clickshare_new\\frontend\\public\\window.svg": {
+    "mtime": 1783857460.8182306,
+    "ast_hash": "a2760511c65806022ad20adf74370ff3",
+    "semantic_hash": "a2760511c65806022ad20adf74370ff3"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\dropshipping-ar.svg": {
+    "mtime": 1784626913.5799856,
+    "ast_hash": "4a6818dd46317c104fce96fa5e0060d9",
+    "semantic_hash": "4a6818dd46317c104fce96fa5e0060d9"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\dropshipping-en.svg": {
+    "mtime": 1784626913.5799856,
+    "ast_hash": "98acb9167bbe3c3ee77b68b089ffdca2",
+    "semantic_hash": "98acb9167bbe3c3ee77b68b089ffdca2"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\dropshipping-ru.svg": {
+    "mtime": 1784626913.5799856,
+    "ast_hash": "ffe820f36f479dc64f5e775e5aab9c5c",
+    "semantic_hash": "ffe820f36f479dc64f5e775e5aab9c5c"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\gulf-sourcing-ar.svg": {
+    "mtime": 1784626913.5819793,
+    "ast_hash": "ce65d8b959b23002e4abaf80856830fc",
+    "semantic_hash": "ce65d8b959b23002e4abaf80856830fc"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\gulf-sourcing-en.svg": {
+    "mtime": 1784626913.5809796,
+    "ast_hash": "5ab6a33dcf1c63b507ddaff40bc653da",
+    "semantic_hash": "5ab6a33dcf1c63b507ddaff40bc653da"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\gulf-sourcing-ru.svg": {
+    "mtime": 1784626913.5819793,
+    "ast_hash": "7b9267b97255a42f18ddf2f817e4eecf",
+    "semantic_hash": "7b9267b97255a42f18ddf2f817e4eecf"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\limited-drop-ar.svg": {
+    "mtime": 1784626913.5829797,
+    "ast_hash": "ea63258d2a986c7bd9f0980cde13971f",
+    "semantic_hash": "ea63258d2a986c7bd9f0980cde13971f"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\limited-drop-en.svg": {
+    "mtime": 1784626913.5819793,
+    "ast_hash": "ae69fa227b519a1bffa1f90913b7b2e4",
+    "semantic_hash": "ae69fa227b519a1bffa1f90913b7b2e4"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\limited-drop-ru.svg": {
+    "mtime": 1784626913.5829797,
+    "ast_hash": "a29705b2df072a11fd3ba315907b4fdb",
+    "semantic_hash": "a29705b2df072a11fd3ba315907b4fdb"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\winning-products-ar.svg": {
+    "mtime": 1784626913.5809796,
+    "ast_hash": "5bc7e6c146883c843ae716fb941e7465",
+    "semantic_hash": "5bc7e6c146883c843ae716fb941e7465"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\winning-products-en.svg": {
+    "mtime": 1784626913.5809796,
+    "ast_hash": "d8c09d021ed8d869347a6320175c8317",
+    "semantic_hash": "d8c09d021ed8d869347a6320175c8317"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\banners\\winning-products-ru.svg": {
+    "mtime": 1784626913.5809796,
+    "ast_hash": "8ab23cf8851ab9219bec236643576c03",
+    "semantic_hash": "8ab23cf8851ab9219bec236643576c03"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\bahrain.png": {
+    "mtime": 1784628715.6695278,
+    "ast_hash": "0a3b272a976d2303d019485d138fa0c8",
+    "semantic_hash": "0a3b272a976d2303d019485d138fa0c8"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\iraq.png": {
+    "mtime": 1784632904.3070061,
+    "ast_hash": "2948fe0991470f2012c967cb20077630",
+    "semantic_hash": "2948fe0991470f2012c967cb20077630"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\jordan.png": {
+    "mtime": 1784632903.4104705,
+    "ast_hash": "3d832dfee29f8a68a93d9dffeec922c7",
+    "semantic_hash": "3d832dfee29f8a68a93d9dffeec922c7"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\ksa.png": {
+    "mtime": 1784628715.4732406,
+    "ast_hash": "83635c583b511c639ee736ca05aa8527",
+    "semantic_hash": "83635c583b511c639ee736ca05aa8527"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\kwait.png": {
+    "mtime": 1784628716.024952,
+    "ast_hash": "b6aefcf67ad84221f92de3cab52c5b18",
+    "semantic_hash": "b6aefcf67ad84221f92de3cab52c5b18"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\libya.png": {
+    "mtime": 1784632905.2405963,
+    "ast_hash": "1bad73fa76addadfb256dba8d4eb5939",
+    "semantic_hash": "1bad73fa76addadfb256dba8d4eb5939"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\oman.png": {
+    "mtime": 1784628716.2020016,
+    "ast_hash": "f182a60fa51e841c4fd837aefbfbd0e6",
+    "semantic_hash": "f182a60fa51e841c4fd837aefbfbd0e6"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\qatar.png": {
+    "mtime": 1784628716.3945172,
+    "ast_hash": "2c45215053b2fd35cdccd1cb5ff7f2e5",
+    "semantic_hash": "2c45215053b2fd35cdccd1cb5ff7f2e5"
+  },
+  "C:\\Users\\pc\\clickshare_new\\products-frontend\\public\\flags\\uae.png": {
+    "mtime": 1784628715.8428426,
+    "ast_hash": "cf1c2c33c00995b27e43bca9c9f3f74b",
+    "semantic_hash": "cf1c2c33c00995b27e43bca9c9f3f74b"
+  }
+}
