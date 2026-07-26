@@ -111,6 +111,28 @@ function GroupEntry({
     if (childActive) setOpen(true);
   }
 
+  // Collapsed: no chevron, no badge, no sub-list — so the wrapper <div> has
+  // nothing left to hold, and having one actively hurt: it owned the row's
+  // padding, leaving the <Link> inside it smaller than the pill the user
+  // sees. Clicks on the padding strip hit the div and did nothing, while a
+  // leaf entry (where the <Link> IS the row) navigated from anywhere. Render
+  // the collapsed group as exactly that same single-anchor row.
+  if (collapsed) {
+    return (
+      <Link
+        href={entry.children[0].href}
+        onClick={onNavigate}
+        title={t(entry.labelKey)}
+        className={leafClasses(childActive, true)}
+        style={childActive ? activeStyle : undefined}
+      >
+        <span className="flex w-[18px] shrink-0 justify-center">
+          <Icon name={entry.icon} />
+        </span>
+      </Link>
+    );
+  }
+
   return (
     <div>
       {/* Header row: the chevron <button> must be a SIBLING of the <Link>,
@@ -118,9 +140,15 @@ function GroupEntry({
           and browsers repair that markup by splitting the anchor, which
           made clicks on the chevron sometimes hit a dangling half-anchor
           (long "loading" with no actual navigation) instead of the toggle. */}
+      {/* The header carries the SAME active treatment as a standalone page —
+          brand gradient, white text — whenever any child route is active. It
+          used to light up only while collapsed, which meant an expanded group
+          holding the current page looked no different from a group holding
+          nothing: the eye had to find the small child pill to know where it
+          was. Both now read as active, at the two levels they represent. */}
       <div
-        className={leafClasses(childActive && collapsed, collapsed)}
-        style={childActive && collapsed ? activeStyle : undefined}
+        className={leafClasses(childActive, false)}
+        style={childActive ? activeStyle : undefined}
       >
         <Link
           href={entry.children[0].href}
@@ -128,61 +156,59 @@ function GroupEntry({
             setOpen(true);
             onNavigate?.();
           }}
-          title={collapsed ? t(entry.labelKey) : undefined}
           className="flex min-w-0 flex-1 items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <span className="flex w-[18px] shrink-0 justify-center">
             <Icon name={entry.icon} />
           </span>
-          {!collapsed && (
-            <span className="cs-sidebar-label min-w-0 flex-1 truncate text-start">
-              {t(entry.labelKey)}
-            </span>
-          )}
+          <span className="cs-sidebar-label min-w-0 flex-1 truncate text-start">
+            {t(entry.labelKey)}
+          </span>
         </Link>
-        {!collapsed && (
-          <>
-            {badge !== undefined && badge > 0 && <Badge count={badge} active={false} />}
-            <button
-              type="button"
-              aria-label={t(entry.labelKey)}
-              aria-expanded={open}
-              onClick={() => setOpen((o) => !o)}
-              className="grid h-5 w-5 shrink-0 place-items-center rounded-md text-[var(--text-faint)] transition-transform duration-200 hover:text-[var(--text-heading)]"
-              style={{ transform: open ? "rotate(180deg)" : undefined }}
-            >
-              <Icon name="chevronDown" size={13} strokeWidth={2.5} />
-            </button>
-          </>
-        )}
+        {badge !== undefined && badge > 0 && <Badge count={badge} active={childActive} />}
+        <button
+          type="button"
+          aria-label={t(entry.labelKey)}
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className={cn(
+            "grid h-5 w-5 shrink-0 place-items-center rounded-md transition-transform duration-200",
+            // On the gradient the faint grey chevron is barely visible, so
+            // it inherits the row's white instead of stating its own colour.
+            childActive
+              ? "text-white/75 hover:text-white"
+              : "text-[var(--text-faint)] hover:text-[var(--text-heading)]",
+          )}
+          style={{ transform: open ? "rotate(180deg)" : undefined }}
+        >
+          <Icon name="chevronDown" size={13} strokeWidth={2.5} />
+        </button>
       </div>
 
-      {!collapsed && (
-        <div className="cs-subpages" data-open={open}>
-          <div>
-            <div className="ms-[26px] mt-0.5 flex flex-col gap-0.5 border-s border-[var(--border-default,var(--border))] ps-3 pb-1">
-              {entry.children.map((c) => {
-                const active = pathname === c.href;
-                return (
-                  <Link
-                    key={c.key}
-                    href={c.href}
-                    onClick={onNavigate}
-                    className={cn(
-                      "cs-side-item rounded-[var(--radius-sm)] px-2.5 py-[7px] text-[12.5px] font-semibold",
-                      active
-                        ? "bg-[var(--brand-soft)] text-[var(--brand)]"
-                        : "text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
-                    )}
-                  >
-                    <span className="cs-sidebar-label">{t(c.labelKey)}</span>
-                  </Link>
-                );
-              })}
-            </div>
+      <div className="cs-subpages" data-open={open}>
+        <div>
+          <div className="ms-[26px] mt-0.5 flex flex-col gap-0.5 border-s border-[var(--border-default,var(--border))] ps-3 pb-1">
+            {entry.children.map((c) => {
+              const active = pathname === c.href;
+              return (
+                <Link
+                  key={c.key}
+                  href={c.href}
+                  onClick={onNavigate}
+                  className={cn(
+                    "cs-side-item rounded-[var(--radius-sm)] px-2.5 py-[7px] text-[12.5px] font-semibold",
+                    active
+                      ? "bg-[var(--brand-soft)] text-[var(--brand)]"
+                      : "text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
+                  )}
+                >
+                  <span className="cs-sidebar-label">{t(c.labelKey)}</span>
+                </Link>
+              );
+            })}
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -307,7 +333,16 @@ export function Sidebar({
       </div>
 
       {/* Top: scrollable pages */}
-      <nav className={cn("cs-scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-2", isCollapsed && "px-2")}>
+      {/* Collapsed: the scrollbar takes ~11px off ONE side, which pushed the
+          whole icon rail off the sidebar's axis (icons no longer lined up with
+          the logo or the contact button). `stable both-edges` reserves the
+          gutter symmetrically so the rail stays centred, scrolling or not. */}
+      <nav
+        className={cn(
+          "cs-scroll-thin min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-2",
+          isCollapsed && "px-1 [scrollbar-gutter:stable_both-edges]",
+        )}
+      >
         {sections.map((s) => (
           <div key={s.key}>
             {!isCollapsed ? (

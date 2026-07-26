@@ -60,10 +60,7 @@ export function ConnectionWatch() {
         <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-70" />
         <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
       </span>
-      <span>
-        Connection lost — we’re trying to reconnect. Your dashboard still works
-        with what’s already loaded.
-      </span>
+      <span>Connection lost — we’re trying to reconnect.</span>
       {seconds > 4 && (
         <span className="font-mono text-[11px] opacity-80">{seconds}s</span>
       )}

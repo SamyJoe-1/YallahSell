@@ -15,7 +15,18 @@ export const LOCALE_KEY = "cs-locale";
 
 const en = {
   // shell
+  "nav.getStarted": "Get Started",
   "nav.dashboard": "Dashboard",
+  "nav.overview": "Overview",
+  // Sidebar labels for the service pages. Shorter than the marketing card
+  // names on purpose — a sidebar row truncates at ~22 characters, and
+  // "Warehousing & Fulfillment" would render as "Warehousing & Fulfil…".
+  "nav.svcDropshipping": "Dropshipping",
+  "nav.svcSourcing": "Sourcing",
+  "nav.svcWarehousing": "Warehousing",
+  "nav.svcLogistics": "Shipping & Logistics",
+  "nav.svcCallCenter": "Call Center",
+  "nav.svcB2bSales": "B2B Sales",
   "nav.orders": "Orders",
   "nav.allOrders": "All orders",
   "nav.createOrder": "Create order",
@@ -65,12 +76,38 @@ const en = {
   "notif.orders": "Orders",
   "notif.products": "Products",
   "notif.system": "System",
+  // Get Started page. Copy that describes OUR SERVICES is not here — it lives
+  // in lib/marketing/content.ts, so the dashboard and the public site can never
+  // drift. These are only the page's own scaffolding strings.
+  "gs.welcomeSub": "Here's everything you need to start selling across the Gulf.",
+  "gs.marketTitle": "Pick your market",
+  "gs.marketSub": "Choose where you want to sell. We'll show you what we run there.",
+  "gs.marketCod": "Cash on delivery",
+  "gs.marketChosen": "Selling in",
+  "gs.marketChange": "Change market",
+  "gs.servicesTitle": "What we can run for you in",
+  "gs.servicesSub":
+    "Everything is done in-house — no intermediaries — so one team is accountable for every step.",
+  "gs.advantagesTitle": "Why sellers choose us",
+  "gs.serviceBack": "Back to Get Started",
+  "gs.serviceOther": "Other services",
+  "gs.serviceCtaTitle": "Ready to start?",
+  "gs.serviceCtaBody": "Talk to our team and we'll set this up for your account today.",
+  "gs.serviceCtaButton": "Talk to our team",
 } as const;
 
 export type MessageKey = keyof typeof en;
 
 const ar: Record<MessageKey, string> = {
+  "nav.getStarted": "ابدأ من هنا",
   "nav.dashboard": "لوحة التحكم",
+  "nav.overview": "نظرة عامة",
+  "nav.svcDropshipping": "الدروب شيبينغ",
+  "nav.svcSourcing": "التوريد",
+  "nav.svcWarehousing": "التخزين",
+  "nav.svcLogistics": "الشحن والخدمات اللوجستية",
+  "nav.svcCallCenter": "مركز الاتصال",
+  "nav.svcB2bSales": "مبيعات الشركات",
   "nav.orders": "الطلبات",
   "nav.allOrders": "كل الطلبات",
   "nav.createOrder": "إنشاء طلب",
@@ -120,6 +157,20 @@ const ar: Record<MessageKey, string> = {
   "notif.orders": "الطلبات",
   "notif.products": "المنتجات",
   "notif.system": "النظام",
+  "gs.welcomeSub": "كل ما تحتاجه لتبدأ البيع في أنحاء الخليج.",
+  "gs.marketTitle": "اختر سوقك",
+  "gs.marketSub": "حدّد أين تريد البيع، وسنعرض لك ما نديره هناك.",
+  "gs.marketCod": "الدفع عند الاستلام",
+  "gs.marketChosen": "تبيع في",
+  "gs.marketChange": "تغيير السوق",
+  "gs.servicesTitle": "ما يمكننا إدارته لك في",
+  "gs.servicesSub": "كل شيء يُدار داخلياً — بلا وسطاء — ففريق واحد مسؤول عن كل خطوة.",
+  "gs.advantagesTitle": "لماذا يختارنا البائعون",
+  "gs.serviceBack": "العودة إلى ابدأ من هنا",
+  "gs.serviceOther": "خدمات أخرى",
+  "gs.serviceCtaTitle": "جاهز للبدء؟",
+  "gs.serviceCtaBody": "تحدّث مع فريقنا وسنجهّز لك هذه الخدمة على حسابك اليوم.",
+  "gs.serviceCtaButton": "تحدّث مع فريقنا",
 };
 
 const DICTS: Record<Locale, Record<MessageKey, string>> = { en, ar };

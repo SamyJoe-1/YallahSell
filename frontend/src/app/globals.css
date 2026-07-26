@@ -147,6 +147,12 @@
   --sidebar-w-collapsed: 68px;
   --navbar-h: 64px;
 
+  /* Reading width for dashboard content pages. Not a breakpoint — a line-length
+     cap. Past roughly this width a paragraph stops being scannable and the eye
+     loses the line return, which is why content is contained and only artwork
+     bleeds past it. */
+  --gs-w: 1360px;
+
   /* Sidebar gradient (light): airy white → cool brand tint */
   --sidebar-grad: linear-gradient(
     186deg,
@@ -2064,5 +2070,61 @@ html[lang="ar"] .mk-title {
   .cs-skeleton {
     animation: none;
     background-image: none;
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Get Started page
+   ───────────────────────────────────────────────────────────────────────────*/
+
+/* The services section appears in response to picking a market. It slides up as
+   it fades so the eye reads it as "this arrived because of what you just did",
+   rather than as content that was always there and merely became visible. */
+.cs-reveal {
+  animation: cs-reveal 420ms var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+@keyframes cs-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The greeting resolves after mount (timezone — see GreetingHeader). Fading it
+   in stops that from reading as a glitch. */
+.cs-fade-in {
+  animation: cs-fade-in 300ms var(--ease-out, ease-out) both;
+}
+@keyframes cs-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Market box: the flag lifts slightly on hover, so the whole row feels
+   pickable without needing a border change on every box. */
+.cs-market-box img {
+  transition: transform var(--duration-fast, 160ms) var(--ease-out, ease-out);
+}
+.cs-market-box:hover img {
+  transform: scale(1.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-reveal,
+  .cs-fade-in {
+    animation: none;
+  }
+  .cs-market-box img,
+  .cs-market-box:hover img {
+    transition: none;
+    transform: none;
   }
 }

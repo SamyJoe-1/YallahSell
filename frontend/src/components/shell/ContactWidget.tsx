@@ -87,14 +87,29 @@ export function ContactWidget({ collapsed }: { collapsed: boolean }) {
   return (
     <div
       className={cn(
-        "relative overflow-hidden rounded-[var(--radius-lg,14px)] border p-3 backdrop-blur-md",
+        "relative overflow-hidden rounded-[var(--radius-lg,14px)] border p-3",
       )}
       style={{
-        // Barely-there green over the theme's own card surface. The tint is
-        // kept low on purpose: the CTA below is the only saturated element, so
-        // the card reads as part of the sidebar instead of a sticker on it.
-        background: `linear-gradient(150deg, color-mix(in srgb, ${WA_GREEN} 7%, var(--surface-card)) 0%, color-mix(in srgb, ${WA_GREEN} 2%, var(--surface-card)) 100%)`,
-        borderColor: `color-mix(in srgb, ${WA_GREEN} 16%, var(--border-subtle))`,
+        /*
+         * Two layers, and the order is the whole fix.
+         *
+         * This used to be a single gradient mixed into `--surface-card`, which
+         * is an OPAQUE colour in both themes (#ffffff / #0d1b2a). An opaque
+         * fill makes `backdrop-blur` a no-op — there is nothing to see through.
+         * Dark mode got away with it because a near-black card on a near-black
+         * sidebar reads as glass anyway; in light mode it was flat white on
+         * near-white, so the effect simply wasn't there.
+         *
+         * Now the tint is a TRANSLUCENT wash sitting on `--glass-bg-strong`,
+         * the same token `.cs-glass` uses. The blur has something to blur, the
+         * sidebar gradient shows through, and `--shadow-glass` adds the inset
+         * top highlight that is what actually sells glass on a light surface.
+         */
+        background: `linear-gradient(150deg, color-mix(in srgb, ${WA_GREEN} 14%, transparent) 0%, color-mix(in srgb, ${WA_GREEN} 4%, transparent) 100%), var(--glass-bg-strong)`,
+        WebkitBackdropFilter: "var(--glass-blur)",
+        backdropFilter: "var(--glass-blur)",
+        borderColor: `color-mix(in srgb, ${WA_GREEN} 22%, var(--glass-border))`,
+        boxShadow: "var(--shadow-glass)",
       }}
     >
       <div className="flex min-w-0 items-center gap-2.5">

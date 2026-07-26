@@ -47,7 +47,25 @@ export const NAV_SECTIONS: NavSection[] = [
     key: "store",
     labelKey: "nav.store",
     entries: [
-      { key: "dashboard", labelKey: "nav.dashboard", icon: "home", href: "/dashboard" },
+      // Get Started is the post-login home: a single page, so a leaf.
+      { key: "get-started", labelKey: "nav.getStarted", icon: "rocket", href: "/dashboard/get-started" },
+      {
+        // The Dashboard toggler holds the six service pages the Get Started
+        // cards link to. They are reachable from the sidebar as well as from
+        // the cards, so a seller who has already picked a direction doesn't
+        // have to walk back through Get Started to reopen one.
+        key: "dashboard",
+        labelKey: "nav.dashboard",
+        icon: "home",
+        children: [
+          { key: "svc-dropshipping", labelKey: "nav.svcDropshipping", href: "/dashboard/drop-shipping" },
+          { key: "svc-sourcing", labelKey: "nav.svcSourcing", href: "/dashboard/sourcing" },
+          { key: "svc-warehousing", labelKey: "nav.svcWarehousing", href: "/dashboard/warehousing" },
+          { key: "svc-logistics", labelKey: "nav.svcLogistics", href: "/dashboard/logistics" },
+          { key: "svc-call-center", labelKey: "nav.svcCallCenter", href: "/dashboard/call-center" },
+          { key: "svc-b2b-sales", labelKey: "nav.svcB2bSales", href: "/dashboard/b2b-sales" },
+        ],
+      },
       {
         key: "orders",
         labelKey: "nav.orders",
@@ -217,7 +235,16 @@ export function visibleSections(permissions: string[]): NavSection[] {
   })).filter((s) => s.entries.length > 0);
 }
 
-/** Breadcrumb labels for known routes (grows with real pages). */
+/**
+ * Breadcrumb labels for known routes (grows with real pages).
+ *
+ * The root crumb is "Dashboard", and one of the GROUPS is now also called
+ * Dashboard (it holds the six service pages). On `/dashboard/drop-shipping`
+ * that produced ["nav.dashboard", "nav.dashboard", "nav.svcDropshipping"] —
+ * rendered as "Dashboard › Dashboard › Dropshipping", and React reported the
+ * duplicate key it caused. The parent crumb is therefore skipped when it would
+ * simply repeat the crumb before it.
+ */
 export function breadcrumbFor(pathname: string): MessageKey[] {
   const crumbs: MessageKey[] = ["nav.dashboard"];
   const all: Array<{ href: string; labelKey: MessageKey; parent?: MessageKey }> = [];
@@ -235,7 +262,7 @@ export function breadcrumbFor(pathname: string): MessageKey[] {
     .filter((r) => pathname === r.href || pathname.startsWith(r.href + "/"))
     .sort((a, b) => b.href.length - a.href.length)[0];
   if (match) {
-    if (match.parent) crumbs.push(match.parent);
+    if (match.parent && match.parent !== crumbs[crumbs.length - 1]) crumbs.push(match.parent);
     crumbs.push(match.labelKey);
   }
   return crumbs;

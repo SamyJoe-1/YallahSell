@@ -33,7 +33,7 @@ export function LoginForm() {
       if (res.status === "OTP_REQUIRED" && res.challengeToken) {
         setChallenge({ token: res.challengeToken, target: res.otpTarget });
       } else {
-        router.push("/dashboard");
+        router.push("/dashboard/get-started");
       }
     } catch (err) {
       setError(err instanceof GraphQLError ? err.message : "Something went wrong.");
@@ -48,7 +48,7 @@ export function LoginForm() {
     setLoading(true);
     try {
       await verifyLoginOtp(challenge.token, value ?? code);
-      router.push("/dashboard");
+      router.push("/dashboard/get-started");
     } catch (err) {
       setError(err instanceof GraphQLError ? err.message : "Invalid code.");
       setLoading(false);

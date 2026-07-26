@@ -192,22 +192,25 @@ export function ProductView({ product }: { product: ProductDetail }) {
              A label over the photo is retail styling and it covered the one
              thing the frame exists to show; here it reads as a property of the
              product, which is what it is. ── */}
-      {/* The title owns a row of its own at every width — it is the page's
-          subject, not a cell. It used to share a `flex-wrap` line with the
-          badge, which meant the badge sat beside it on a wide screen and
-          dropped under it on a narrow one, so the heading's footprint changed
-          with the viewport. Now the badge always lives on its own line below
-          and the h1 is a plain block: one row, all conditions. Dropping the
-          42ch cap is part of that — a capped h1 inside a full-width row left a
-          gap that read as an empty column. */}
+      {/* The badge sits INSIDE the h1, in the text flow, so it trails the last
+          word on the same line instead of claiming a row of its own. A flex row
+          was the wrong tool: it makes the badge a sibling column that either
+          sits far off to the side or drops entirely. As inline content it just
+          follows the title the way a word does — and if the title fills the
+          line, it wraps with it rather than forcing a separate block. */}
       <h1 className="mt-2 block text-balance text-[22px] font-extrabold leading-tight tracking-tight text-[var(--text-heading)] sm:text-[26px] lg:text-[30px]">
         {product.title}
+        {product.badge && (
+          <>
+            {" "}
+            <ProductBadge
+              badge={product.badge}
+              locale={locale}
+              className="relative -top-[2px] align-middle"
+            />
+          </>
+        )}
       </h1>
-      {product.badge && (
-        <div className="mt-2">
-          <ProductBadge badge={product.badge} locale={locale} />
-        </div>
-      )}
 
       {/* ── The page's two columns, decided by AVAILABLE WIDTH, not the device.
              It used to split at `lg` (1024px), which threw both columns onto

@@ -179,7 +179,7 @@ export function RegisterWizard() {
     setError(null);
     try {
       await verifyEmail(regToken, value ?? code);
-      router.push("/dashboard");
+      router.push("/dashboard/get-started");
     } catch (err) {
       apiError(err);
       setLoading(false);
