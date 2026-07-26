@@ -260,6 +260,42 @@ html[lang="ar"] h4 {
   }
 }
 
+/*
+  Active nav item: an amber notch tucked INSIDE the brand pill. The gradient
+  alone says "selected" but reads flat across a long list — the warm bar gives
+  the row a focal point and ties the sidebar to the accent used everywhere
+  else (featured nav item, footer rule, CTA glow).
+
+  Two geometries, because the pill has two very different shapes:
+   • expanded (223px) → vertical bar on the inline-start edge, the classic
+     premium nav marker. `inset-inline-start` flips it for RTL for free.
+   • collapsed (39px rail) → horizontal bar at the top-centre. A start-edge
+     bar in a pill that narrow crowds the centred icon and reads lopsided.
+  Both sit inside the pill's radius, so neither can clip on the rounded corner.
+*/
+.cs-side-active::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 4px;
+  top: 50%;
+  translate: 0 -50%;
+  width: 3px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--accent-grad);
+  box-shadow: 0 0 9px color-mix(in srgb, var(--color-accent-400) 65%, transparent);
+}
+.cs-side-active--rail::before {
+  inset-inline-start: 50%;
+  top: 5px;
+  translate: -50% 0;
+  width: 16px;
+  height: 3px;
+}
+[dir="rtl"] .cs-side-active--rail::before {
+  translate: 50% 0;
+}
+
 /* Collapsible subpages: animated with CSS grid rows. */
 .cs-subpages {
   display: grid;

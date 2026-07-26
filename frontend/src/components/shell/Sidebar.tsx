@@ -78,8 +78,10 @@ function leafClasses(active: boolean, collapsed: boolean): string {
   return cn(
     itemBase,
     collapsed ? "justify-center px-0 py-[11px]" : "px-3 py-[9px]",
+    // `cs-side-active` paints the amber notch inside the pill; the `--rail`
+    // modifier switches it from a start-edge bar to a top-centre one.
     active
-      ? "text-white shadow-[var(--shadow-brand)]"
+      ? cn("cs-side-active text-white shadow-[var(--shadow-brand)]", collapsed && "cs-side-active--rail")
       : "text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
   );
 }
