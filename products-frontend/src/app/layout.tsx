@@ -66,13 +66,13 @@ export default function RootLayout({
         <script dangerouslySetInnerHTML={{ __html: localeInit }} />
       </head>
       <body
-        className="min-h-full bg-[var(--bg)] text-[var(--text)] antialiased"
+        className="flex min-h-full flex-col bg-[var(--bg)] text-[var(--text)] antialiased"
         suppressHydrationWarning
       >
         <I18nProvider>
           <NewsTicker />
           <Navbar />
-          <main className="min-h-[60vh]">{children}</main>
+          <main className="flex-1">{children}</main>
           <Footer />
           {/* Floating theme capsule — same widget and same `cs-theme` key as
               project 1, so the choice follows the visitor across properties. */}
