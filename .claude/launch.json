@@ -30,6 +30,15 @@
         "start:dev"
       ],
       "port": 4000
+    },
+    {
+      "name": "excel-exporter",
+      "cwd": "excel-exporter",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "start"
+      ],
+      "port": 4010
     }
   ]
 }

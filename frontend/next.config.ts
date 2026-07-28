@@ -33,7 +33,21 @@ const nextConfig: NextConfig = {
    * path — Caddy intercepts first.
    */
   async rewrites() {
-    return [{ source: "/graphql", destination: INTERNAL_GRAPHQL_URL }];
+    // The API origin, derived from the GraphQL URL rather than configured
+    // twice: two env vars that must agree is one env var and a future outage.
+    const API_ORIGIN = INTERNAL_GRAPHQL_URL.replace(/\/graphql\/?$/, "");
+    return [
+      { source: "/graphql", destination: INTERNAL_GRAPHQL_URL },
+      /**
+       * REST passthrough — currently only the export download.
+       *
+       * `src/lib/api-url.ts` builds `/api/admin/exports/<id>` so the browser
+       * fetches same-origin with its bearer token. Without this rewrite that
+       * path hits Next's own router and 404s, and the failure surfaces as
+       * "the file could not be downloaded" long after the export succeeded.
+       */
+      { source: "/api/:path*", destination: `${API_ORIGIN}/:path*` },
+    ];
   },
 };
 

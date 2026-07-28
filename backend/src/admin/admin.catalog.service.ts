@@ -1,0 +1,403 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '../prisma/catalog/generated';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import {
+  AdminCountriesArgs,
+  AdminLanesArgs,
+  AdminProductsArgs,
+} from './admin.args';
+import {
+  AdminCountryPageModel,
+  AdminLanePageModel,
+  AdminLaneRowModel,
+  AdminProductPageModel,
+} from './admin.models';
+import { orderBy, paginate, resolveDateWindow } from './admin.util';
+import { AdminCountService } from './admin.count.service';
+
+/** "0–1" / "3" — one formatter, so no screen invents its own range. */
+function range(min: number, max: number): string {
+  return min === max ? String(min) : `${min}–${max}`;
+}
+
+/**
+ * Products / Countries / Exchange Rates / Shipping Lanes.
+ *
+ * All three read the CATALOG database, which is a separate Prisma client from
+ * the auth database — hence a separate service rather than more methods on
+ * AdminUsersService. Nothing here joins across the two; a screen that needs
+ * both composes them in the resolver.
+ */
+@Injectable()
+export class AdminCatalogService {
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly counts: AdminCountService,
+  ) {}
+
+  // ── Products ───────────────────────────────────────────────────────────────
+
+  private static readonly PRODUCT_SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.ProductOrderByWithRelationInput
+  > = {
+    createdAt: (dir) => ({ createdAt: dir }),
+    title: (dir) => ({ titleEn: dir }),
+    id: (dir) => ({ id: dir }),
+    sortOrder: (dir) => ({ sortOrder: dir }),
+    slug: (dir) => ({ slug: dir }),
+    category: (dir) => ({ category: { nameEn: dir } }),
+    listed: (dir) => ({ availability: dir }),
+    supply: (dir) => ({ supplyModel: dir }),
+    // `skus` and `stock` sort on the OFFER rollups, which is why those columns
+    // are denormalized in the first place: a live SUM() over product_skus per
+    // row cannot be an ORDER BY on a ten-million-row table.
+    markets: (dir) => ({ offers: { _count: dir } }),
+  };
+
+  async products(args: AdminProductsArgs): Promise<AdminProductPageModel> {
+    const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
+    const where: Prisma.ProductWhereInput = {};
+
+    if (w.gte || w.lt) {
+      where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
+    }
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      where.OR = [
+        { titleEn: { contains: q } },
+        { titleAr: { contains: q } },
+        { slug: { contains: q } },
+        { code: { contains: q } },
+      ];
+    }
+    if (args.categoryId) where.categoryId = args.categoryId;
+    if (args.availability !== undefined) where.availability = args.availability;
+    // Country and stock are properties of the OFFER, not the product, so they
+    // filter through the relation rather than through a denormalized column
+    // that would then have to be kept true on every SKU write.
+    if (args.countryCode) {
+      where.offers = {
+        some: { active: true, country: { code: args.countryCode.toUpperCase() } },
+      };
+    }
+    if (args.inStock !== undefined) {
+      where.offers = {
+        ...(where.offers as Prisma.ProductCountryOfferListRelationFilter),
+        some: {
+          ...((where.offers as { some?: object })?.some ?? {}),
+          availableUnits: args.inStock ? { gt: 0 } : { equals: 0 },
+        },
+      };
+    }
+
+    const total = await this.counts.count('products', where, () =>
+      this.db.product.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.product.findMany({
+      where,
+      orderBy: orderBy(
+        AdminCatalogService.PRODUCT_SORTS,
+        args.sort,
+        args.dir,
+        'createdAt',
+      ),
+      skip,
+      take,
+      select: {
+        id: true,
+        slug: true,
+        titleEn: true,
+        thumbnail: true,
+        supplyModel: true,
+        availability: true,
+        createdAt: true,
+        category: { select: { nameEn: true } },
+        offers: {
+          where: { active: true },
+          orderBy: { sortOrder: 'asc' },
+          select: {
+            minTraderPrice: true,
+            skuCount: true,
+            availableUnits: true,
+            country: { select: { code: true, currencyCode: true } },
+          },
+        },
+      },
+    });
+
+    return {
+      rows: rows.map((p) => {
+        // Cheapest offer across countries. Computed in memory from rows already
+        // loaded — a MIN() subquery per product row is the query this shape
+        // exists to avoid.
+        const priced = p.offers.filter((o) => o.minTraderPrice !== null);
+        const cheapest = priced.reduce<(typeof priced)[number] | undefined>(
+          (best, o) =>
+            !best || o.minTraderPrice!.lessThan(best.minTraderPrice!) ? o : best,
+          undefined,
+        );
+        return {
+          id: String(p.id),
+          slug: p.slug,
+          title: p.titleEn,
+          thumbnail: p.thumbnail ?? undefined,
+          categoryName: p.category?.nameEn ?? undefined,
+          supplyModel: p.supplyModel,
+          availability: p.availability,
+          countryCodes: p.offers.map((o) => o.country.code.toUpperCase()),
+          skuCount: p.offers.reduce((n, o) => n + o.skuCount, 0),
+          availableUnits: p.offers.reduce((n, o) => n + o.availableUnits, 0),
+          fromPrice: cheapest?.minTraderPrice?.toFixed(2),
+          currencyCode: cheapest?.country.currencyCode,
+          createdAt: p.createdAt.toISOString(),
+        };
+      }),
+      pageInfo: info,
+    };
+  }
+
+  // ── Countries & exchange rates ─────────────────────────────────────────────
+
+  private static readonly COUNTRY_SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.CountryOrderByWithRelationInput
+  > = {
+    sortOrder: (dir) => ({ sortOrder: dir }),
+    name: (dir) => ({ nameEn: dir }),
+    code: (dir) => ({ code: dir }),
+    currency: (dir) => ({ currencyCode: dir }),
+    rate: (dir) => ({ exchangeRate: dir }),
+    // usdPerUnit is 1/rate, so it is exactly the reverse ordering of `rate`.
+    // Sorting by the derived value means flipping the direction, never
+    // computing the inverse for every row just to order by it.
+    usdPerUnit: (dir) => ({ exchangeRate: dir === 'asc' ? 'desc' : 'asc' }),
+    products: (dir) => ({ productsCount: dir }),
+    active: (dir) => ({ active: dir }),
+    lanesIn: (dir) => ({ lanesTo: { _count: dir } }),
+  };
+
+  /**
+   * Serves BOTH "All Countries" and "Exchange Rate" — same rows, different
+   * columns. Two resolvers returning two shapes of the same six records would
+   * be two things to keep in agreement for no gain.
+   *
+   * `countries` has no `created_at`, so the date filter does not apply here and
+   * the UI hides the date control for this page.
+   */
+  async countries(args: AdminCountriesArgs): Promise<AdminCountryPageModel> {
+    const where: Prisma.CountryWhereInput = {};
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      where.OR = [
+        { nameEn: { contains: q } },
+        { nameAr: { contains: q } },
+        { code: { contains: q } },
+        { currencyCode: { contains: q } },
+      ];
+    }
+    if (args.active !== undefined) where.active = args.active;
+
+    const total = await this.counts.count('countries', where, () =>
+      this.db.country.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.country.findMany({
+      where,
+      orderBy: orderBy(
+        AdminCatalogService.COUNTRY_SORTS,
+        args.sort,
+        args.dir,
+        'sortOrder',
+      ),
+      skip,
+      take,
+      select: {
+        id: true,
+        code: true,
+        nameEn: true,
+        flagSvg: true,
+        currencyCode: true,
+        currencySymbol: true,
+        exchangeRate: true,
+        active: true,
+        productsCount: true,
+        fees: { select: { deliveryFee: true, callcenterFee: true } },
+        _count: { select: { lanesTo: true } },
+      },
+    });
+
+    return {
+      rows: rows.map((c) => ({
+        id: String(c.id),
+        code: c.code.toUpperCase(),
+        name: c.nameEn,
+        flagSvg: c.flagSvg || undefined,
+        currencyCode: c.currencyCode,
+        currencySymbol: c.currencySymbol ?? undefined,
+        exchangeRate: c.exchangeRate.toFixed(6),
+        // Inverted here, not in the client: two screens dividing by a rate is
+        // two chances to divide by zero. A zero rate is bad data, and the
+        // honest render of bad data is "—", not Infinity.
+        usdPerUnit: c.exchangeRate.isZero()
+          ? '—'
+          : new Prisma.Decimal(1).dividedBy(c.exchangeRate).toFixed(6),
+        active: c.active,
+        productsCount: c.productsCount,
+        inboundLanes: c._count.lanesTo,
+        fulfillmentFee: c.fees
+          ? c.fees.deliveryFee.plus(c.fees.callcenterFee).toFixed(2)
+          : undefined,
+      })),
+      pageInfo: info,
+    };
+  }
+
+  // ── Shipping lanes ─────────────────────────────────────────────────────────
+
+  /**
+   * Grouped BY DESTINATION, paginated over destinations.
+   *
+   * "What can reach KSA" is both the admin's question and the SKU form's
+   * dropdown, so the API answers it directly. A flat from→to list would push
+   * the grouping into the UI, and the export would then disagree with the
+   * screen — the two would be assembling the same answer twice.
+   *
+   * Lane count is bounded by countries², and countries is a handful. The whole
+   * table is read and grouped in memory; the pagination is over the grouped
+   * result so the page numbers mean "countries", which is what is listed.
+   */
+  async lanes(args: AdminLanesArgs): Promise<AdminLanePageModel> {
+    const where: Prisma.CountryWhereInput = {};
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      where.OR = [{ nameEn: { contains: q } }, { code: { contains: q } }];
+    }
+    if (args.toCountryCode) where.code = args.toCountryCode.toUpperCase();
+
+    const total = await this.counts.count('countries', where, () =>
+      this.db.country.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const countries = await this.db.country.findMany({
+      where,
+      // Reuses the country whitelist: the lane list IS a country list, and
+      // `origins` maps to the inbound-lane count, so "sort by origins" is
+      // `lanesTo._count` — ordered in SQL, before the LIMIT, not after it.
+      orderBy: orderBy<Prisma.CountryOrderByWithRelationInput>(
+        {
+          ...AdminCatalogService.COUNTRY_SORTS,
+          destination: (dir) => ({ nameEn: dir }),
+          origins: (dir) => ({ lanesTo: { _count: dir } }),
+        },
+        args.sort,
+        args.dir,
+        'sortOrder',
+      ),
+      skip,
+      take,
+      select: {
+        id: true,
+        code: true,
+        nameEn: true,
+        flagSvg: true,
+        lanesTo: {
+          where: args.active === undefined ? {} : { active: args.active },
+          orderBy: { fromCountryId: 'asc' },
+          select: {
+            id: true,
+            active: true,
+            fromCountryId: true,
+            dispatchMinDays: true,
+            dispatchMaxDays: true,
+            deliveryMinDays: true,
+            deliveryMaxDays: true,
+            fromCountry: {
+              select: { id: true, code: true, nameEn: true, flagSvg: true },
+            },
+            // Blast radius: how much live stock is pinned to this exact lane.
+            // This is what makes "can I delete it" answerable from the list.
+            _count: { select: { skus: true } },
+          },
+        },
+      },
+    });
+
+    const rows: AdminLaneRowModel[] = countries.map((c) => {
+      const origins = c.lanesTo.map((l) => ({
+        id: String(l.id),
+        code: l.fromCountry.code.toUpperCase(),
+        name: l.fromCountry.nameEn,
+        flagSvg: l.fromCountry.flagSvg || undefined,
+        dispatchDays: range(l.dispatchMinDays, l.dispatchMaxDays),
+        deliveryDays: range(l.deliveryMinDays, l.deliveryMaxDays),
+        active: l.active,
+        domestic: l.fromCountryId === c.id,
+        skuCount: l._count.skus,
+      }));
+      return {
+        countryId: String(c.id),
+        countryCode: c.code.toUpperCase(),
+        countryName: c.nameEn,
+        flagSvg: c.flagSvg || undefined,
+        // Domestic first, then alphabetical: the in-country lane is the one an
+        // admin looks for, and it should not move as origins are added.
+        origins: origins.sort((a, b) =>
+          a.domestic === b.domestic
+            ? a.name.localeCompare(b.name)
+            : a.domestic
+              ? -1
+              : 1,
+        ),
+        originCount: origins.length,
+        // Two live gaps surfaced as columns rather than left to be discovered
+        // as a product page rendering "0–1 / 1–3" defaults for a route nobody
+        // ever configured.
+        unreachable: origins.length === 0,
+        domesticMissing: !origins.some((o) => o.domestic),
+      };
+    });
+
+    return { rows, pageInfo: info };
+  }
+
+  /**
+   * The SKU form's lane dropdown: every ACTIVE lane that reaches one country.
+   *
+   * This is the UX half of the composite FK added in migration 007 — the
+   * database already refuses a lane whose destination is wrong, and this makes
+   * the impossible options un-offerable rather than merely rejected.
+   */
+  async lanesInto(countryId: number): Promise<AdminLaneRowModel['origins']> {
+    const lanes = await this.db.shippingLane.findMany({
+      where: { toCountryId: countryId, active: true },
+      orderBy: { fromCountryId: 'asc' },
+      select: {
+        id: true,
+        active: true,
+        fromCountryId: true,
+        dispatchMinDays: true,
+        dispatchMaxDays: true,
+        deliveryMinDays: true,
+        deliveryMaxDays: true,
+        fromCountry: { select: { code: true, nameEn: true, flagSvg: true } },
+        _count: { select: { skus: true } },
+      },
+    });
+    return lanes.map((l) => ({
+      id: String(l.id),
+      code: l.fromCountry.code.toUpperCase(),
+      name: l.fromCountry.nameEn,
+      flagSvg: l.fromCountry.flagSvg || undefined,
+      dispatchDays: range(l.dispatchMinDays, l.dispatchMaxDays),
+      deliveryDays: range(l.deliveryMinDays, l.deliveryMaxDays),
+      active: l.active,
+      domestic: l.fromCountryId === countryId,
+      skuCount: l._count.skus,
+    }));
+  }
+}

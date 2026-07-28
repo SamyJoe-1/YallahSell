@@ -173,7 +173,10 @@ export function LogisticsStrip({
   className?: string;
 }) {
   const { t, locale } = useI18n();
-  const l = offer.logistics;
+  // Per-SKU, falling back to the offer only before a SKU is selected. Reading
+  // `offer.logistics` unconditionally was the bug: two variants sold into the
+  // same country from different origins showed one shared transit time.
+  const l = sku?.logistics ?? offer.logistics;
 
   const stock = sku?.stock ?? 0;
   const inStock = sku?.inStock ?? false;

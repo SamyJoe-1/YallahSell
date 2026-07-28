@@ -1,0 +1,281 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile, readFile, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { CacheService } from '../cache/cache.service';
+import { AppException } from '../common/errors/app.exception';
+import { ExportJobModel } from './admin.models';
+import { AdminListArgs } from './admin.args';
+import { describeWindow, resolveDateWindow } from './admin.util';
+
+/**
+ * One page of rows plus the grand total, as every list service returns it.
+ *
+ * `rows` is `object[]`, not `Record<string, unknown>[]`: a class instance (which
+ * is what every row model is) has no string index signature, so the stricter
+ * type would force a cast at every call site — noise that hides the one place a
+ * cast would actually be meaningful. The encoder reads only the keys named in
+ * `columns`, so the row's exact shape is not this contract's business.
+ */
+export interface ExportChunk {
+  rows: object[];
+  total: number;
+}
+
+/** Fetch one page of a list, for export. Supplied by the resolver per kind. */
+export type ExportFetcher = (
+  page: number,
+  perPage: number,
+) => Promise<ExportChunk>;
+
+export interface ExportColumn {
+  key: string;
+  label: string;
+  /** text | number | date | bool — drives the cell format in the sheet. */
+  type?: 'text' | 'number' | 'date' | 'bool';
+  width?: number;
+}
+
+interface JobState {
+  id: string;
+  ownerId: string;
+  status: 'queued' | 'running' | 'ready' | 'failed';
+  percent: number;
+  rowsDone: number;
+  rowsTotal: number;
+  filename: string;
+  windowLabel: string;
+  error?: string;
+}
+
+/**
+ * Export jobs.
+ *
+ * WHY A JOB AND NOT A REQUEST
+ * An export of 10k+ rows cannot be a synchronous GraphQL call: it exceeds every
+ * timeout in the chain (client 20s, proxy, load balancer) and holds a worker for
+ * the duration. So the mutation REGISTERS a job and returns immediately; the
+ * client polls `exportJob(id)` and the progress bar is driven by real counters,
+ * not by an animation pretending to know how long this will take.
+ *
+ * WHY STATE LIVES IN REDIS
+ * §6: each request must be self-contained and the process must stay horizontally
+ * scalable. A `Map` on the instance means the poll that lands on pod B cannot
+ * see the job started on pod A — it works on one box and breaks the first time
+ * the service is scaled, which is the worst failure timing available.
+ *
+ * WHY THE SHEET IS BUILT ELSEWHERE
+ * The xlsx encoder is a separate service (excel-exporter/) that takes JSON and
+ * returns a workbook. It knows nothing about this database, which is what keeps
+ * it reusable and keeps ExcelJS's memory profile off the API process.
+ */
+@Injectable()
+export class AdminExportService {
+  private readonly logger = new Logger(AdminExportService.name);
+
+  private static readonly NS = 'export';
+  /** A finished file is downloaded within seconds, or it is abandoned. */
+  private static readonly JOB_TTL_SEC = 1800;
+  /** Rows per fetch. Big enough to be few round trips, small enough that a
+   *  chunk fits comfortably in memory and progress moves visibly. */
+  private static readonly CHUNK = 500;
+  /**
+   * Ceiling on a single export. Without it, "export all" on a 10M-row table is
+   * an OOM with extra steps — the rows must all exist in memory at once to be
+   * encoded. 100k is roughly 40MB of JSON, which is survivable; beyond that the
+   * honest answer is "narrow the filter", not a heap crash.
+   */
+  private static readonly MAX_ROWS = 100_000;
+
+  private readonly dir = join(process.cwd(), 'storage', 'exports');
+  private readonly serviceUrl =
+    process.env.EXPORT_SERVICE_URL ?? 'http://localhost:4010';
+
+  constructor(private readonly cache: CacheService) {}
+
+  private key(id: string): string {
+    return `${AdminExportService.NS}:job:${id}`;
+  }
+
+  private async put(state: JobState): Promise<void> {
+    await this.cache.set(
+      this.key(state.id),
+      state,
+      AdminExportService.JOB_TTL_SEC,
+    );
+  }
+
+  /**
+   * Register a job and start it. Returns before any row is read — the caller
+   * gets a job id and polls.
+   */
+  async start(
+    opts: {
+      kind: string;
+      columns: ExportColumn[];
+      args: AdminListArgs;
+      ownerId: bigint;
+    },
+    fetch: ExportFetcher,
+  ): Promise<ExportJobModel> {
+    const id = randomUUID();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const state: JobState = {
+      id,
+      ownerId: String(opts.ownerId),
+      status: 'queued',
+      percent: 0,
+      rowsDone: 0,
+      rowsTotal: 0,
+      filename: `${opts.kind}-${stamp}.xlsx`,
+      windowLabel: describeWindow(
+        resolveDateWindow(opts.args.datePreset, opts.args.dateFrom, opts.args.dateTo),
+      ),
+    };
+    await this.put(state);
+
+    // Fire and forget. The catch is not optional: an unhandled rejection here
+    // would take down the process, and a failed export must fail the JOB, not
+    // the API.
+    void this.run(state, opts.columns, fetch).catch((e: unknown) => {
+      this.logger.error(
+        `export ${id} crashed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    });
+
+    return this.toModel(state);
+  }
+
+  private async run(
+    state: JobState,
+    columns: ExportColumn[],
+    fetch: ExportFetcher,
+  ): Promise<void> {
+    try {
+      state.status = 'running';
+      await this.put(state);
+
+      const all: object[] = [];
+      let page = 1;
+
+      for (;;) {
+        const chunk = await fetch(page, AdminExportService.CHUNK);
+        if (page === 1) {
+          state.rowsTotal = Math.min(chunk.total, AdminExportService.MAX_ROWS);
+          if (chunk.total > AdminExportService.MAX_ROWS) {
+            this.logger.warn(
+              `export ${state.id}: ${chunk.total} rows capped to ${AdminExportService.MAX_ROWS}`,
+            );
+          }
+        }
+        all.push(...chunk.rows);
+        state.rowsDone = all.length;
+        // Progress is the real ratio of rows fetched. It is reported at 99%
+        // maximum until the file exists, because encoding and transfer are
+        // still ahead — a bar that sits at 100% while nothing has downloaded
+        // is the thing users read as "it's broken".
+        state.percent =
+          state.rowsTotal === 0
+            ? 99
+            : Math.min(99, Math.floor((all.length / state.rowsTotal) * 95));
+        await this.put(state);
+
+        if (
+          chunk.rows.length < AdminExportService.CHUNK ||
+          all.length >= state.rowsTotal ||
+          all.length >= AdminExportService.MAX_ROWS
+        ) {
+          break;
+        }
+        page += 1;
+      }
+
+      const buf = await this.encode(state.filename, columns, all);
+      await mkdir(this.dir, { recursive: true });
+      await writeFile(join(this.dir, `${state.id}.xlsx`), buf);
+
+      state.status = 'ready';
+      state.percent = 100;
+      await this.put(state);
+    } catch (e: unknown) {
+      state.status = 'failed';
+      // The user gets a sentence; the developer gets the detail in the log.
+      // §7: never expose internals to the client.
+      state.error = 'The export could not be generated. Please try again.';
+      await this.put(state);
+      this.logger.error(
+        `export ${state.id} failed: ${e instanceof Error ? e.stack : String(e)}`,
+      );
+    }
+  }
+
+  /**
+   * Hand the rows to the standalone encoder.
+   *
+   * Timeout and a typed failure, per §6: a downstream that accepts the
+   * connection and then stalls must not hold this job open forever.
+   */
+  private async encode(
+    filename: string,
+    columns: ExportColumn[],
+    rows: object[],
+  ): Promise<Buffer> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 120_000);
+    try {
+      const res = await fetch(`${this.serviceUrl}/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename, columns, rows }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new Error(`exporter responded ${res.status}`);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async get(id: string, viewerId: bigint): Promise<ExportJobModel> {
+    const state = await this.cache.get<JobState>(this.key(id));
+    if (!state) throw AppException.notFound('Export job not found or expired.');
+    // A job id is a UUID, but an unguessable id is not an authorisation check.
+    if (state.ownerId !== String(viewerId)) throw AppException.forbidden();
+    return this.toModel(state);
+  }
+
+  /** Read the finished file once, then delete it. */
+  async take(
+    id: string,
+    viewerId: bigint,
+  ): Promise<{ buf: Buffer; filename: string }> {
+    const state = await this.cache.get<JobState>(this.key(id));
+    if (!state) throw AppException.notFound('Export job not found or expired.');
+    if (state.ownerId !== String(viewerId)) throw AppException.forbidden();
+    if (state.status !== 'ready') {
+      throw AppException.validation('Export is not ready yet.');
+    }
+    const path = join(this.dir, `${id}.xlsx`);
+    const buf = await readFile(path);
+    // Best-effort cleanup — a failed unlink must not fail the download the
+    // user is already receiving. The TTL sweeps the rest.
+    void unlink(path).catch(() => undefined);
+    return { buf, filename: state.filename };
+  }
+
+  private toModel(s: JobState): ExportJobModel {
+    return {
+      id: s.id,
+      status: s.status,
+      percent: s.percent,
+      rowsDone: s.rowsDone,
+      rowsTotal: s.rowsTotal,
+      filename: s.filename,
+      downloadUrl: s.status === 'ready' ? `/admin/exports/${s.id}` : undefined,
+      error: s.error,
+      windowLabel: s.windowLabel,
+    };
+  }
+}

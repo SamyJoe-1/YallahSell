@@ -9,6 +9,151 @@ input AdditionalInfoInput {
   storeName: String
 }
 
+type AdminCountryPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminCountryRow!]!
+}
+
+type AdminCountryRow {
+  active: Boolean!
+  code: String!
+  currencyCode: String!
+  currencySymbol: String
+  exchangeRate: String!
+  flagSvg: String
+  fulfillmentFee: String
+  id: String!
+  inboundLanes: Int!
+  name: String!
+  productsCount: Int!
+  usdPerUnit: String!
+}
+
+type AdminLaneOrigin {
+  active: Boolean!
+  code: String!
+  deliveryDays: String!
+  dispatchDays: String!
+  domestic: Boolean!
+  flagSvg: String
+  id: String!
+  name: String!
+  skuCount: Int!
+}
+
+type AdminLanePage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminLaneRow!]!
+}
+
+type AdminLaneRow {
+  countryCode: String!
+  countryId: String!
+  countryName: String!
+  domesticMissing: Boolean!
+  flagSvg: String
+  originCount: Int!
+  origins: [AdminLaneOrigin!]!
+  unreachable: Boolean!
+}
+
+type AdminPageInfo {
+  clamped: Boolean!
+  from: Int!
+  page: Int!
+  perPage: Int!
+  to: Int!
+  total: Int!
+  totalPages: Int!
+}
+
+type AdminPermissionPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminPermissionRow!]!
+}
+
+type AdminPermissionRow {
+  allowCount: Int!
+  createdAt: String!
+  denyCount: Int!
+  description: String
+  group: String!
+  id: String!
+  key: String!
+  orphaned: Boolean!
+  roleCount: Int!
+}
+
+type AdminProductPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminProductRow!]!
+}
+
+type AdminProductRow {
+  availability: Boolean!
+  availableUnits: Int!
+  categoryName: String
+  countryCodes: [String!]!
+  createdAt: String!
+  currencyCode: String
+  fromPrice: String
+  id: String!
+  skuCount: Int!
+  slug: String!
+  supplyModel: String!
+  thumbnail: String
+  title: String!
+}
+
+type AdminRoleChip {
+  id: String!
+  key: String!
+  name: String!
+  scope: String!
+}
+
+type AdminRolePage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminRoleRow!]!
+}
+
+type AdminRoleRow {
+  createdAt: String!
+  description: String
+  id: String!
+  isSystem: Boolean!
+  key: String!
+  name: String!
+  permissionCount: Int!
+  permissionGroups: [String!]!
+  scope: String!
+  userCount: Int!
+}
+
+type AdminUserPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminUserRow!]!
+}
+
+type AdminUserRow {
+  avatar: String
+  countryCode: String
+  createdAt: String!
+  email: String
+  emailVerified: Boolean!
+  firstName: String
+  id: String!
+  lastName: String
+  overrideCount: Int!
+  phone: String
+  phoneVerified: Boolean!
+  roles: [AdminRoleChip!]!
+  status: String!
+  storeName: String
+  twoFactorEmail: Boolean!
+  username: String!
+}
+
 type AppLogEntryModel {
   code: String!
   contextJson: String
@@ -188,10 +333,32 @@ type CountryTile {
   productsCountRounded: Int!
 }
 
+enum DatePreset {
+  all
+  custom
+  this_month
+  this_week
+  this_year
+  today
+  yesterday
+}
+
 """
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
+
+type ExportJob {
+  downloadUrl: String
+  error: String
+  filename: String
+  id: String!
+  percent: Int!
+  rowsDone: Int!
+  rowsTotal: Int!
+  status: String!
+  windowLabel: String
+}
 
 input FlushCacheInput {
   """
@@ -321,6 +488,13 @@ type Money {
 }
 
 type Mutation {
+  adminDeleteLane(id: Int!): Boolean!
+  adminDeletePermission(id: ID!): Boolean!
+  adminDeleteRole(id: ID!): Boolean!
+  adminSetUserRoles(input: SetUserRolesInput!): Boolean!
+  adminStartExport(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
+  adminUpdateCountry(input: UpdateCountryInput!): Boolean!
+  adminUpsertLane(input: UpsertLaneInput!): Int!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
 
@@ -465,6 +639,7 @@ type ProductSku {
   costToDoor: Money!
   id: String!
   inStock: Boolean!
+  logistics: OfferLogistics!
   selection: [SkuSelection!]!
   stock: Int!
   suggestedMax: Money!
@@ -481,6 +656,16 @@ enum ProductSort {
 }
 
 type Query {
+  adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!
+  adminExportJob(id: ID!): ExportJob!
+  adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
+  adminPermissionGroups: [String!]!
+  adminPermissions(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, group: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
+  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, inStock: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminProductPage!
+  adminRoleOptions: [AdminRoleChip!]!
+  adminRoles(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
+  adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
+  adminUsers(countryCode: String, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
@@ -615,14 +800,43 @@ type SessionModel {
   userAgent: String
 }
 
+input SetUserRolesInput {
+  primaryRoleId: ID
+  roleIds: [ID!]!
+  userId: ID!
+}
+
 type SkuSelection {
   key: String!
   value: String!
 }
 
+enum SortDir {
+  asc
+  desc
+}
+
 input UpdateAppSettingInput {
   key: String!
   value: Boolean!
+}
+
+input UpdateCountryInput {
+  active: Boolean
+  callcenterFee: String
+  deliveryFee: String
+  exchangeRate: String
+  id: Int!
+}
+
+input UpsertLaneInput {
+  active: Boolean! = true
+  deliveryMaxDays: Int!
+  deliveryMinDays: Int!
+  dispatchMaxDays: Int!
+  dispatchMinDays: Int!
+  fromCountryId: Int!
+  toCountryId: Int!
 }
 
 type VarietyGroup {

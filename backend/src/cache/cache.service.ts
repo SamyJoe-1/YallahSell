@@ -114,6 +114,27 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     return p;
   }
 
+  /**
+   * Plain read, no loader.
+   *
+   * Distinct from `getOrLoad` on purpose: this is for values whose ONLY home is
+   * Redis and that cannot be recomputed on a miss — export-job progress, for
+   * instance. A miss here is a real answer ("no such job"), not a cue to go
+   * build one, so a loader would have nothing to run.
+   *
+   * Redis down ⇒ null, same as a miss. Callers already handle the miss branch;
+   * making them handle an outage separately is how an outage becomes a 500.
+   */
+  async get<T>(key: string): Promise<T | null> {
+    if (!this.up || !this.redis) return null;
+    try {
+      const raw = await this.redis.get(key);
+      return raw === null ? null : (JSON.parse(raw) as T);
+    } catch {
+      return null;
+    }
+  }
+
   /** Write-through: update the cached value (used right after a DB write). */
   async set(key: string, value: unknown, ttlSec: number): Promise<void> {
     if (!this.up || !this.redis) return;

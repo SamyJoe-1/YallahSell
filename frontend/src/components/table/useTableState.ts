@@ -1,0 +1,163 @@
+"use client";
+
+import * as React from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import type { DatePreset, FilterDef, TableState } from "./types";
+
+/**
+ * Table state ⇄ URL.
+ *
+ * The URL is the state, not a copy of it. Every mutation goes through
+ * `replace()` with the new query string and the component re-derives from
+ * `useSearchParams` — so there is exactly one place the truth lives, and
+ * "shared link", "reload" and "browser Back" all work without a line of code
+ * dedicated to any of them.
+ *
+ * `replace`, not `push`: typing in the search box must not deposit one history
+ * entry per keystroke and turn Back into a game.
+ */
+
+const DEFAULT_PER_PAGE = 25;
+const DEFAULT_PRESET: DatePreset = "this_month";
+
+export interface UseTableStateResult {
+  state: TableState;
+  setPage: (page: number) => void;
+  setPerPage: (n: number) => void;
+  setSort: (key: string) => void;
+  setFilter: (key: string, value: string | string[] | undefined) => void;
+  setFilters: (patch: Record<string, string | string[] | undefined>) => void;
+  setDate: (preset: DatePreset, from?: string, to?: string) => void;
+  clearFilter: (key: string) => void;
+  clearAll: () => void;
+  /** Filters currently narrowing the list, for the chip row. Date is excluded
+   *  unless it differs from the default — see `activeCount`. */
+  activeCount: number;
+}
+
+function parse(
+  params: URLSearchParams,
+  filters: FilterDef[],
+): TableState {
+  const values: Record<string, string | string[] | undefined> = {};
+  for (const f of filters) {
+    const raw = params.getAll(f.key);
+    if (raw.length === 0) continue;
+    values[f.key] = f.kind === "multiselect" ? raw : raw[0];
+  }
+  const dirRaw = params.get("dir");
+  return {
+    page: Math.max(1, Number(params.get("page") ?? 1) || 1),
+    perPage: Number(params.get("perPage") ?? DEFAULT_PER_PAGE) || DEFAULT_PER_PAGE,
+    sort: params.get("sort") ?? undefined,
+    dir: dirRaw === "asc" ? "asc" : "desc",
+    datePreset: (params.get("date") as DatePreset) || DEFAULT_PRESET,
+    dateFrom: params.get("from") ?? undefined,
+    dateTo: params.get("to") ?? undefined,
+    values,
+  };
+}
+
+export function useTableState(filters: FilterDef[]): UseTableStateResult {
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+
+  const state = React.useMemo(
+    () => parse(new URLSearchParams(params.toString()), filters),
+    [params, filters],
+  );
+
+  const commit = React.useCallback(
+    (mutate: (p: URLSearchParams) => void, resetPage = true) => {
+      const p = new URLSearchParams(params.toString());
+      mutate(p);
+      // ANY change to what is being looked at returns to page 1. Filtering a
+      // 4-page list while sitting on page 3 otherwise lands on an empty page
+      // that looks like "no results" — the filter appears broken when it
+      // worked perfectly.
+      if (resetPage) p.delete("page");
+      router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+    },
+    [params, pathname, router],
+  );
+
+  const setFilterOn = (
+    p: URLSearchParams,
+    key: string,
+    value: string | string[] | undefined,
+  ): void => {
+    p.delete(key);
+    if (Array.isArray(value)) {
+      for (const v of value) p.append(key, v);
+    } else if (value !== undefined && value !== "") {
+      p.set(key, value);
+    }
+  };
+
+  return {
+    state,
+
+    setPage: (page) =>
+      commit((p) => {
+        if (page <= 1) p.delete("page");
+        else p.set("page", String(page));
+      }, false),
+
+    setPerPage: (n) =>
+      commit((p) => {
+        if (n === DEFAULT_PER_PAGE) p.delete("perPage");
+        else p.set("perPage", String(n));
+      }),
+
+    // Same column toggles direction; a new column starts descending, because
+    // "newest / biggest first" is what someone means the first time they click.
+    setSort: (key) =>
+      commit((p) => {
+        const cur = p.get("sort");
+        const dir = p.get("dir") === "asc" ? "asc" : "desc";
+        if (cur === key) p.set("dir", dir === "asc" ? "desc" : "asc");
+        else {
+          p.set("sort", key);
+          p.set("dir", "desc");
+        }
+      }),
+
+    setFilter: (key, value) => commit((p) => setFilterOn(p, key, value)),
+
+    setFilters: (patch) =>
+      commit((p) => {
+        for (const [k, v] of Object.entries(patch)) setFilterOn(p, k, v);
+      }),
+
+    setDate: (preset, from, to) =>
+      commit((p) => {
+        if (preset === DEFAULT_PRESET) p.delete("date");
+        else p.set("date", preset);
+        p.delete("from");
+        p.delete("to");
+        if (preset === "custom") {
+          if (from) p.set("from", from);
+          if (to) p.set("to", to);
+        }
+      }),
+
+    clearFilter: (key) => commit((p) => p.delete(key)),
+
+    // Clears filters, KEEPS sort and page size. Those are how the user prefers
+    // to read the table, not what they are looking for — resetting them makes
+    // "clear filters" feel like it did more than it was asked to.
+    clearAll: () =>
+      commit((p) => {
+        for (const f of filters) p.delete(f.key);
+        p.delete("date");
+        p.delete("from");
+        p.delete("to");
+      }),
+
+    activeCount:
+      Object.values(state.values).filter(
+        (v) => v !== undefined && (!Array.isArray(v) || v.length > 0),
+      ).length + (state.datePreset === DEFAULT_PRESET ? 0 : 1),
+  };
+}

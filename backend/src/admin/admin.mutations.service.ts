@@ -1,0 +1,299 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '../prisma/catalog/generated';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../cache/cache.service';
+import { AuthzService } from '../authz/authz.service';
+import { AppException } from '../common/errors/app.exception';
+
+/**
+ * Admin writes.
+ *
+ * THE RULE THIS FILE EXISTS TO ENFORCE (doctrine §5.1): every mutation ends by
+ * invalidating what it changed, in the same flow as the write. The failure mode
+ * it prevents is the one that is invisible in development and obvious in
+ * production — an admin edits a country's fee, the write succeeds, and the
+ * public product page keeps serving the old number from a cached document until
+ * the TTL happens to expire. "It saved but the site didn't change" is not a
+ * caching bug people find quickly; it is one they stop trusting the admin over.
+ *
+ * So: no write method here returns without either bumping the catalog version
+ * or invalidating the specific permission keys it affected. Reviewers should
+ * treat a missing `bump*` at the end of a method as a defect, not a style note.
+ */
+@Injectable()
+export class AdminMutationsService {
+  private readonly logger = new Logger(AdminMutationsService.name);
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  /**
+   * Everything the public catalog caches lives under one version namespace, so
+   * one bump orphans every stale document at once — no wildcard key scan, which
+   * on a production Redis is the command that stalls every other client.
+   *
+   * Counts are versioned separately: a country edit must not throw away every
+   * cached list total in the product.
+   */
+  private async invalidateCatalog(): Promise<void> {
+    await this.cache.bumpVersion('catalog');
+    await this.cache.bumpVersion('admincount');
+  }
+
+  // ── Countries ──────────────────────────────────────────────────────────────
+
+  /**
+   * Exchange rate / active / fees.
+   *
+   * Fees live in a separate table (`country_fees`) with its own history row, so
+   * the two writes are ONE TRANSACTION: a rate that saved while the fee failed
+   * would leave the country priced from two different edits, and nothing in the
+   * UI would reveal it.
+   */
+  async updateCountry(input: {
+    id: number;
+    exchangeRate?: string;
+    active?: boolean;
+    deliveryFee?: string;
+    callcenterFee?: string;
+    actorId: bigint;
+  }): Promise<void> {
+    const { id, actorId } = input;
+
+    const rate =
+      input.exchangeRate === undefined
+        ? undefined
+        : new Prisma.Decimal(input.exchangeRate);
+    // A zero or negative rate makes every converted price either infinite or
+    // negative. Rejected here rather than rendered as "—" forever.
+    if (rate !== undefined && rate.lessThanOrEqualTo(0)) {
+      throw AppException.validation('Exchange rate must be greater than zero.');
+    }
+
+    const fees =
+      input.deliveryFee !== undefined || input.callcenterFee !== undefined;
+
+    await this.db.$transaction(async (tx) => {
+      const current = await tx.country.findUnique({
+        where: { id },
+        select: { id: true, fees: true },
+      });
+      if (!current) throw AppException.notFound('Country not found.');
+
+      await tx.country.update({
+        where: { id },
+        data: {
+          ...(rate !== undefined && { exchangeRate: rate }),
+          ...(input.active !== undefined && { active: input.active }),
+        },
+      });
+
+      if (fees) {
+        const delivery = new Prisma.Decimal(
+          input.deliveryFee ?? current.fees?.deliveryFee?.toFixed(2) ?? '0.00',
+        );
+        const callcenter = new Prisma.Decimal(
+          input.callcenterFee ?? current.fees?.callcenterFee?.toFixed(2) ?? '0.00',
+        );
+        if (delivery.isNegative() || callcenter.isNegative()) {
+          throw AppException.validation('Fees cannot be negative.');
+        }
+
+        const minBp = current.fees?.markupMinBp ?? 22000;
+        const maxBp = current.fees?.markupMaxBp ?? 27000;
+
+        await tx.countryFee.upsert({
+          where: { countryId: id },
+          create: {
+            countryId: id,
+            deliveryFee: delivery,
+            callcenterFee: callcenter,
+            markupMinBp: minBp,
+            markupMaxBp: maxBp,
+          },
+          update: { deliveryFee: delivery, callcenterFee: callcenter },
+        });
+
+        // Fee history is written INSIDE the transaction. An audit row that can
+        // be missing when the change succeeded is not an audit trail.
+        await tx.countryFeeHistory.create({
+          data: {
+            countryId: id,
+            deliveryFee: delivery,
+            callcenterFee: callcenter,
+            markupMinBp: minBp,
+            markupMaxBp: maxBp,
+            changedBy: actorId,
+          },
+        });
+      }
+    });
+
+    await this.invalidateCatalog();
+  }
+
+  // ── Shipping lanes ─────────────────────────────────────────────────────────
+
+  async upsertLane(input: {
+    id?: number;
+    fromCountryId: number;
+    toCountryId: number;
+    dispatchMinDays: number;
+    dispatchMaxDays: number;
+    deliveryMinDays: number;
+    deliveryMaxDays: number;
+    active: boolean;
+  }): Promise<number> {
+    // Mirrors the DB CHECK constraints so the user gets a sentence instead of a
+    // driver error. The CHECKs remain the authority — this is the friendly
+    // half, not the enforcing half (§7).
+    if (input.dispatchMaxDays < input.dispatchMinDays) {
+      throw AppException.validation('Dispatch max cannot be less than min.');
+    }
+    if (input.deliveryMaxDays < input.deliveryMinDays) {
+      throw AppException.validation('Delivery max cannot be less than min.');
+    }
+
+    const data = {
+      dispatchMinDays: input.dispatchMinDays,
+      dispatchMaxDays: input.dispatchMaxDays,
+      deliveryMinDays: input.deliveryMinDays,
+      deliveryMaxDays: input.deliveryMaxDays,
+      active: input.active,
+    };
+
+    // Keyed on the ROUTE, not the id: the route is the natural key
+    // (uq_lane_route), so re-adding an existing route updates it instead of
+    // failing on a duplicate the admin cannot see.
+    const lane = await this.db.shippingLane.upsert({
+      where: {
+        fromCountryId_toCountryId: {
+          fromCountryId: input.fromCountryId,
+          toCountryId: input.toCountryId,
+        },
+      },
+      create: {
+        fromCountryId: input.fromCountryId,
+        toCountryId: input.toCountryId,
+        ...data,
+      },
+      update: data,
+      select: { id: true },
+    });
+
+    await this.invalidateCatalog();
+    return lane.id;
+  }
+
+  /**
+   * Deleting a lane is refused by `fk_sku_lane` (ON DELETE RESTRICT) while SKUs
+   * are pinned to it. The count is checked first only so the user gets "12 SKUs
+   * still use this lane" instead of a foreign-key violation — the FK is still
+   * what guarantees it.
+   */
+  async deleteLane(id: number): Promise<void> {
+    const used = await this.db.productSku.count({ where: { shippingLaneId: id } });
+    if (used > 0) {
+      throw AppException.validation(
+        `This lane is still used by ${used} SKU${used === 1 ? '' : 's'}. Deactivate it instead.`,
+      );
+    }
+    await this.db.shippingLane.delete({ where: { id } });
+    await this.invalidateCatalog();
+  }
+
+  // ── Access control ─────────────────────────────────────────────────────────
+
+  async deleteRole(id: bigint): Promise<void> {
+    const role = await this.prisma.role.findUnique({
+      where: { id },
+      select: { isSystem: true, _count: { select: { members: true } } },
+    });
+    if (!role) throw AppException.notFound('Role not found.');
+    if (role.isSystem) {
+      throw AppException.validation('System roles cannot be deleted.');
+    }
+    if (role._count.members > 0) {
+      throw AppException.validation(
+        `${role._count.members} user${role._count.members === 1 ? ' still holds' : 's still hold'} this role. Reassign them first.`,
+      );
+    }
+
+    await this.prisma.role.delete({ where: { id } });
+    // A role change can alter ANY user's effective permissions, so this is the
+    // versioned bump rather than a per-user delete — there is no bounded list
+    // of affected users to iterate.
+    await this.authz.invalidateAllPerms();
+  }
+
+  async deletePermission(id: bigint): Promise<void> {
+    const perm = await this.prisma.permission.findUnique({
+      where: { id },
+      select: {
+        key: true,
+        _count: { select: { roles: true, users: true } },
+      },
+    });
+    if (!perm) throw AppException.notFound('Permission not found.');
+    const refs = perm._count.roles + perm._count.users;
+    if (refs > 0) {
+      throw AppException.validation(
+        `"${perm.key}" is still referenced by ${refs} role/user assignment${refs === 1 ? '' : 's'}.`,
+      );
+    }
+    await this.prisma.permission.delete({ where: { id } });
+    await this.authz.invalidateAllPerms();
+  }
+
+  /**
+   * Set a user's roles as a SET, not one at a time.
+   *
+   * Two invariants hold together or not at all: the membership list matches
+   * exactly what was submitted, and `users.role_id` (the primary-role pointer
+   * carried in the JWT) still names one of them. Doing this as separate
+   * add/remove calls leaves a window where a user has no primary role, or one
+   * that is no longer in their set — and the token minted in that window is
+   * wrong for as long as it lives.
+   */
+  async setUserRoles(input: {
+    userId: bigint;
+    roleIds: bigint[];
+    primaryRoleId?: bigint;
+    actorId: bigint;
+  }): Promise<void> {
+    const { userId, roleIds, actorId } = input;
+    const unique = [...new Set(roleIds.map((r) => r.toString()))].map((r) => BigInt(r));
+
+    const primary = input.primaryRoleId ?? unique[0];
+    if (primary !== undefined && !unique.some((r) => r === primary)) {
+      throw AppException.validation(
+        'The primary role must be one of the assigned roles.',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const found = await tx.role.count({ where: { id: { in: unique } } });
+      if (found !== unique.length) {
+        throw AppException.validation('One or more roles no longer exist.');
+      }
+
+      await tx.userRole.deleteMany({ where: { userId } });
+      if (unique.length > 0) {
+        await tx.userRole.createMany({
+          data: unique.map((roleId) => ({ userId, roleId, assignedBy: actorId })),
+        });
+      }
+      await tx.user.update({
+        where: { id: userId },
+        data: { roleId: primary ?? null },
+      });
+    });
+
+    await this.authz.invalidateUserPerms(userId);
+  }
+}

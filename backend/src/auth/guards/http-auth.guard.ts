@@ -1,0 +1,36 @@
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import type { Request } from 'express';
+import { AppException } from '../../common/errors/app.exception';
+import { TokenService } from '../token.service';
+
+/** A request that has passed this guard carries a verified user. */
+export type AuthedRequest = Request & {
+  user: { id: bigint; roleId: bigint | null };
+};
+
+/**
+ * The HTTP twin of GqlAuthGuard.
+ *
+ * Same token verification, different context extraction: `GqlExecutionContext`
+ * reaches into a GraphQL context object that simply does not exist on a plain
+ * REST request, so reusing the GraphQL guard on a controller yields `undefined`
+ * and a confusing 401. Two small guards beat one guard branching on transport.
+ */
+@Injectable()
+export class HttpAuthGuard implements CanActivate {
+  constructor(private readonly tokens: TokenService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const req = context.switchToHttp().getRequest<Request>();
+    const header = req.headers.authorization ?? '';
+    const [scheme, token] = header.split(' ');
+    if (scheme !== 'Bearer' || !token) throw AppException.unauthenticated();
+
+    const payload = await this.tokens.verifyAccess(token);
+    (req as AuthedRequest).user = {
+      id: BigInt(payload.sub),
+      roleId: payload.roleId ? BigInt(payload.roleId) : null,
+    };
+    return true;
+  }
+}

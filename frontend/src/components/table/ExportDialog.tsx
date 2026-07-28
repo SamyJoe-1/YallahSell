@@ -1,0 +1,328 @@
+"use client";
+
+import type { MessageKey, Translate } from "@/lib/i18n";
+
+import * as React from "react";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { Select } from "@/components/ui/Select";
+import { DatePicker } from "@/components/ui/DatePicker";
+import { startExport, pollExportJob, type ExportJob } from "@/lib/api/exports";
+import { authStore } from "@/lib/auth-store";
+import { downloadUrl } from "@/lib/api-url";
+import { DATE_PRESETS, type DatePreset, type TableState } from "./types";
+
+/**
+ * Export dialog: confirm the window, then watch a REAL progress bar.
+ *
+ * The bar is driven by `rowsDone / rowsTotal` reported by the server, not by a
+ * CSS animation. That distinction matters at 10k+ rows: a fake bar that reaches
+ * the end while the job is still running teaches people the export is broken,
+ * and they retry — which doubles the load on the exact operation that was
+ * already slow.
+ */
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  /** Export kind — selects the fetcher AND the column set, server-side. */
+  kind: string;
+  state: TableState;
+  showDate: boolean;
+  /**
+   * Row count for the CURRENT filtered view — passed down from the list
+   * query the table already ran (`page.pageInfo.total`), never fetched here.
+   * A dedicated "how many would this export" call would be a second query
+   * that exists only to answer a question the first one already answered.
+   */
+  total?: number;
+  t: Translate;
+}
+
+/**
+ * Poll cadence. Fast enough that the bar moves, slow enough that a 10-minute
+ * export is 300 requests rather than 6,000.
+ */
+const POLL_MS = 1200;
+/** Give up after 15 minutes rather than polling a dead job forever. */
+const MAX_POLLS = (15 * 60 * 1000) / POLL_MS;
+
+export function ExportDialog({ open, onClose, kind, state, showDate, total, t }: Props) {
+  const [preset, setPreset] = React.useState<DatePreset>(state.datePreset);
+  const [from, setFrom] = React.useState(state.dateFrom ?? "");
+  const [to, setTo] = React.useState(state.dateTo ?? "");
+  const [job, setJob] = React.useState<ExportJob | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  // One live timer, cleared on unmount and on close. A poll that outlives the
+  // dialog writes into an unmounted component and keeps hitting the API for a
+  // result nobody is waiting for.
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stop = React.useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  React.useEffect(() => stop, [stop]);
+
+  React.useEffect(() => {
+    if (open) {
+      setPreset(state.datePreset);
+      setFrom(state.dateFrom ?? "");
+      setTo(state.dateTo ?? "");
+      setJob(null);
+      setError(null);
+      setBusy(false);
+    } else {
+      stop();
+    }
+  }, [open, state, stop]);
+
+  if (!open) return null;
+
+  const run = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const started = await startExport(kind, {
+        ...state,
+        datePreset: preset,
+        dateFrom: preset === "custom" ? from || undefined : undefined,
+        dateTo: preset === "custom" ? to || undefined : undefined,
+      });
+      setJob(started);
+
+      let polls = 0;
+      const tick = async (): Promise<void> => {
+        polls += 1;
+        if (polls > MAX_POLLS) {
+          setError(t("export.timeout"));
+          setBusy(false);
+          return;
+        }
+        try {
+          const next = await pollExportJob(started.id);
+          setJob(next);
+          if (next.status === "ready") {
+            setBusy(false);
+            return;
+          }
+          if (next.status === "failed") {
+            setError(next.error ?? t("export.failed"));
+            setBusy(false);
+            return;
+          }
+          timer.current = setTimeout(() => void tick(), POLL_MS);
+        } catch {
+          // A single dropped poll is a network blip, not a failed export. Keep
+          // polling — the job is still running on the server either way.
+          timer.current = setTimeout(() => void tick(), POLL_MS * 2);
+        }
+      };
+      timer.current = setTimeout(() => void tick(), POLL_MS);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("export.failed"));
+      setBusy(false);
+    }
+  };
+
+  /**
+   * The download is an authenticated GET, so it cannot be a plain <a href>: the
+   * browser would send it without the bearer token and get a 401. Fetch it with
+   * the token, then hand the blob to a synthetic link.
+   */
+  const download = async (): Promise<void> => {
+    if (!job?.downloadUrl) return;
+    try {
+      const res = await fetch(downloadUrl(job.downloadUrl), {
+        headers: { Authorization: `Bearer ${authStore.access ?? ""}` },
+      });
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = job.filename ?? "export.xlsx";
+      a.click();
+      URL.revokeObjectURL(url);
+      onClose();
+    } catch {
+      setError(t("export.downloadFailed"));
+    }
+  };
+
+  const pct = job?.percent ?? 0;
+  const running = job !== null && (job.status === "queued" || job.status === "running");
+
+  return (
+    <>
+      <div
+        className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
+        onClick={running ? undefined : onClose}
+        aria-hidden="true"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("table.export")}
+        className={cn(
+          "fixed inset-x-3 top-24 z-50 mx-auto w-auto max-w-md overflow-hidden",
+          "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl",
+          "cs-tbl-panel",
+        )}
+      >
+        <header className="border-b border-[var(--border)] px-5 py-3">
+          <h2 className="text-sm font-semibold">{t("table.export")}</h2>
+        </header>
+
+        <div className="space-y-4 p-5">
+          {!job && (
+            <>
+              {showDate && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                    {t("table.dateRange")}
+                  </label>
+                  <Select
+                    value={{ value: preset, label: t(`table.date.${preset}` as MessageKey) }}
+                    onChange={(o) => o && setPreset(o.value as DatePreset)}
+                    options={DATE_PRESETS.map((p) => ({
+                      value: p,
+                      label: t(`table.date.${p}` as MessageKey),
+                    }))}
+                    isSearchable
+                    aria-label={t("table.dateRange")}
+                  />
+                  {preset === "custom" && (
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                      <DatePicker
+                        mode="datetime"
+                        value={from}
+                        onChange={(v) => setFrom(v ?? "")}
+                        max={to || undefined}
+                        defaultHour={0}
+                        defaultMinute={0}
+                        placeholder={t("table.dateFrom")}
+                        aria-label={t("table.dateFrom")}
+                      />
+                      <DatePicker
+                        mode="datetime"
+                        value={to}
+                        onChange={(v) => setTo(v ?? "")}
+                        min={from || undefined}
+                        defaultHour={23}
+                        defaultMinute={59}
+                        placeholder={t("table.dateTo")}
+                        aria-label={t("table.dateTo")}
+                      />
+                    </div>
+                  )}
+                  {/* The resolved dates, always spelled out. "This month" is
+                      not the same month for everyone reading the sheet later,
+                      and a report with an ambiguous window is a report nobody
+                      can reconcile. */}
+                  <p className="mt-2 text-xs text-[var(--text-body)]/80">
+                    {describePreset(preset, from, to, t)}
+                  </p>
+                </div>
+              )}
+              {/* Only shown while the export window still matches the list's
+                  current one — the count came from that load, not a fresh
+                  query, so it stops being true the moment the date range in
+                  this dialog is changed. */}
+              {total !== undefined && preset === state.datePreset && (
+                <p className="text-xs text-[var(--text-body)]">
+                  {t("export.matchingCount", { n: total })}
+                </p>
+              )}
+            </>
+          )}
+
+          {job && (
+            <div className="space-y-2">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--surface-muted)]">
+                <div
+                  className="h-full rounded-full bg-primary-600 transition-[width] duration-300 ease-out"
+                  style={{ width: `${pct}%` }}
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                />
+              </div>
+              <p className="text-xs text-[var(--text-body)]">
+                {job.status === "ready"
+                  ? t("export.ready", { n: job.rowsDone })
+                  : t("export.progress", {
+                      done: job.rowsDone,
+                      total: job.rowsTotal || "…",
+                      pct,
+                    })}
+              </p>
+              {job.windowLabel && (
+                <p className="text-xs text-[var(--text-body)]/70">{job.windowLabel}</p>
+              )}
+            </div>
+          )}
+
+          {error && (
+            <p className="rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
+              {error}
+            </p>
+          )}
+        </div>
+
+        <footer className="flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3">
+          <Button variant="outline" size="sm" onClick={onClose} disabled={running}>
+            {job?.status === "ready" ? t("common.close") : t("common.cancel")}
+          </Button>
+          {job?.status === "ready" ? (
+            <Button size="sm" onClick={() => void download()}>
+              {t("export.download")}
+            </Button>
+          ) : (
+            <Button size="sm" onClick={() => void run()} disabled={busy}>
+              {busy ? t("export.working") : t("table.export")}
+            </Button>
+          )}
+        </footer>
+      </div>
+    </>
+  );
+}
+
+/** Mirror of the server's window resolution, for the "means" line only. */
+function describePreset(
+  preset: DatePreset,
+  from: string,
+  to: string,
+  t: Translate,
+): string {
+  const d = new Date();
+  const iso = (x: Date): string => x.toISOString().slice(0, 10);
+  const startOfDay = (x: Date): Date =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  switch (preset) {
+    case "all":
+      return t("table.date.all");
+    case "today":
+      return iso(startOfDay(d));
+    case "yesterday": {
+      const y = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1);
+      return iso(y);
+    }
+    case "this_week": {
+      const dow = (d.getDay() + 6) % 7;
+      const s = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dow);
+      return `${iso(s)} → ${iso(new Date(s.getFullYear(), s.getMonth(), s.getDate() + 6))}`;
+    }
+    case "this_month":
+      return `${iso(new Date(d.getFullYear(), d.getMonth(), 1))} → ${iso(
+        new Date(d.getFullYear(), d.getMonth() + 1, 0),
+      )}`;
+    case "this_year":
+      return `${d.getFullYear()}-01-01 → ${d.getFullYear()}-12-31`;
+    case "custom":
+      return from || to ? `${from || "…"} → ${to || "…"}` : t("table.date.custom");
+  }
+}

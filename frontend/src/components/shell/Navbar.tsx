@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n, type Locale } from "@/lib/i18n";
 import { breadcrumbFor } from "@/lib/nav";
@@ -160,11 +160,12 @@ export function Navbar({
 }) {
   const { t, locale, setLocale } = useI18n();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { dark, set: setTheme } = useTheme();
   const [langOpen, setLangOpen] = React.useState(false);
   const [profileOpen, setProfileOpen] = React.useState(false);
 
-  const crumbs = breadcrumbFor(pathname);
+  const crumbs = breadcrumbFor(pathname, searchParams.toString());
   const lang = LANGS.find((l) => l.code === locale) ?? LANGS[0];
   const fullName = user ? `${user.firstName} ${user.lastName}`.trim() : "";
   const initials = fullName

@@ -7,6 +7,7 @@ import {
   CountryOfferModel,
   Locale,
   MoneyModel,
+  OfferLogisticsModel,
   ProductDetailModel,
   ProductSkuModel,
   SkuSelectionModel,
@@ -15,6 +16,28 @@ import {
   VarietyValueModel,
 } from './catalog.models';
 import { pickLocale } from './catalog.mappers';
+
+/**
+ * A cached `shipping_lanes` row: durations already range-formatted, and the
+ * ORIGIN COUNTRY'S LABEL denormalized onto it.
+ *
+ * The label lives here rather than being resolved at render time because a SKU
+ * may ship from a country this product does not sell into — that country is not
+ * in the page's own result set, and looking it up per SKU is a query per SKU on
+ * the hottest read in the catalog. The lane table is ≤36 rows cached for an
+ * hour, so carrying four extra strings on it costs nothing and removes the
+ * lookup entirely.
+ */
+interface LaneInfo {
+  fromCountryId: number;
+  toCountryId: number;
+  fromCode: string;
+  fromNameAr: string;
+  fromNameEn: string;
+  fromNameRu: string;
+  dispatch: string;
+  delivery: string;
+}
 
 /**
  * Product detail read path.
@@ -96,25 +119,48 @@ export class CatalogProductService {
     );
   }
 
-  /** "from→to" → the day ranges. ≤36 rows. */
-  private async lanes(): Promise<
-    Record<string, { dispatch: string; delivery: string }>
-  > {
+  /**
+   * The lane table, indexed two ways — ≤36 rows, one cached load for both.
+   *
+   * `byId`    — a SKU that picked its own lane (`shipping_lane_id`).
+   * `byRoute` — the offer default, and any SKU that inherits it.
+   *
+   * Two indexes rather than a find(): this runs once per SKU on every product
+   * render, and a linear scan there is a scan ×40 SKUs ×N requests.
+   */
+  private async lanes(): Promise<{
+    byId: Record<string, LaneInfo>;
+    byRoute: Record<string, LaneInfo>;
+  }> {
     return this.cache.getOrLoad(
       await this.key('lanes:all'),
       CatalogProductService.LOOKUP_TTL,
       async () => {
         const rows = await this.db.shippingLane.findMany({
           where: { active: true },
+          include: {
+            fromCountry: {
+              select: { code: true, nameAr: true, nameEn: true, nameRu: true },
+            },
+          },
         });
-        const out: Record<string, { dispatch: string; delivery: string }> = {};
+        const byId: Record<string, LaneInfo> = {};
+        const byRoute: Record<string, LaneInfo> = {};
         for (const r of rows) {
-          out[`${r.fromCountryId}>${r.toCountryId}`] = {
+          const info: LaneInfo = {
+            fromCountryId: r.fromCountryId,
+            toCountryId: r.toCountryId,
+            fromCode: r.fromCountry.code,
+            fromNameAr: r.fromCountry.nameAr,
+            fromNameEn: r.fromCountry.nameEn,
+            fromNameRu: r.fromCountry.nameRu,
             dispatch: range(r.dispatchMinDays, r.dispatchMaxDays),
             delivery: range(r.deliveryMinDays, r.deliveryMaxDays),
           };
+          byId[String(r.id)] = info;
+          byRoute[`${r.fromCountryId}>${r.toCountryId}`] = info;
         }
-        return out;
+        return { byId, byRoute };
       },
     );
   }
@@ -193,7 +239,11 @@ export class CatalogProductService {
                 varietyKey: true,
                 traderPrice: true,
                 virtualStock: true,
-                shipsFromCountryId: true,
+                // 007: the lane this SKU actually travels. NULL = inherit the
+                // offer's. `shipsFromCountryId` is deliberately NOT selected —
+                // it is the deprecated column and reading it here is what let
+                // the two sources of truth drift in the first place.
+                shippingLaneId: true,
               },
             },
           },
@@ -235,7 +285,47 @@ export class CatalogProductService {
       const cur = o.country.currencyCode;
       const sym = o.country.currencySymbol;
 
+      // The offer's own lane: the default every SKU inherits unless it picked
+      // its own, and what the country strip shows when the offer has no SKUs.
+      const offerLane = lanes.byRoute[`${o.shipsFromCountryId}>${o.countryId}`];
+      if (!offerLane) {
+        // Same honest-degradation rule as country_fees: a missing lane must not
+        // hide the country. Defaults render, and the gap is loud in the log.
+        this.logger.warn(
+          `shipping_lanes missing for ${o.shipsFromCountryId}>${o.countryId} (product ${row.slug})`,
+        );
+      }
+
+      /**
+       * Ships From / Dispatch / Delivery for one lane. Every label is read off
+       * the lane itself; the offer's own `shipsFrom` is used only when no lane
+       * row exists at all, which is the degraded case warned about above.
+       */
+      const logisticsFor = (
+        lane: LaneInfo | undefined,
+      ): OfferLogisticsModel => {
+        const fromId = lane?.fromCountryId ?? o.shipsFromCountryId;
+        return {
+          shipsFromCode: (lane?.fromCode ?? o.shipsFrom.code).toUpperCase(),
+          shipsFromName: pickLocale(locale, {
+            ar: lane?.fromNameAr ?? o.shipsFrom.nameAr,
+            en: lane?.fromNameEn ?? o.shipsFrom.nameEn,
+            ru: lane?.fromNameRu ?? o.shipsFrom.nameRu,
+          }),
+          dispatchDays: lane?.dispatch,
+          deliveryDays: lane?.delivery,
+          domestic: fromId === o.countryId,
+        };
+      };
+
       const skus: ProductSkuModel[] = o.skus.map((s) => {
+        // A SKU that picked its own lane overrides the offer default. The FK
+        // guarantees that lane's destination IS this SKU's country, so no
+        // validation is needed here — the database already refused the wrong
+        // ones at write time.
+        const lane = s.shippingLaneId
+          ? (lanes.byId[String(s.shippingLaneId)] ?? offerLane)
+          : offerLane;
         // Platform SKUs are NOT NULL by DB CHECK; the ?? 0 is a type guard, not
         // a code path.
         const trader = s.traderPrice ?? new Prisma.Decimal(0);
@@ -261,11 +351,9 @@ export class CatalogProductService {
           ),
           stock: s.virtualStock,
           inStock: s.virtualStock > 0,
+          logistics: logisticsFor(lane),
         };
       });
-
-      const fromId = o.shipsFrom.id;
-      const lane = lanes[`${fromId}>${o.countryId}`];
 
       offers.push({
         countryCode: o.country.code.toUpperCase(),
@@ -278,17 +366,10 @@ export class CatalogProductService {
         currencyCode: cur,
         currencySymbol: sym ?? undefined,
         fulfillmentFee: money(fee, cur, sym),
-        logistics: {
-          shipsFromCode: o.shipsFrom.code.toUpperCase(),
-          shipsFromName: pickLocale(locale, {
-            ar: o.shipsFrom.nameAr,
-            en: o.shipsFrom.nameEn,
-            ru: o.shipsFrom.nameRu,
-          }),
-          dispatchDays: lane?.dispatch,
-          deliveryDays: lane?.delivery,
-          domestic: fromId === o.countryId,
-        },
+        // Offer-level logistics is now the DEFAULT, not the truth: it is what a
+        // SKU inherits and what renders before one is selected. The buy box
+        // must read `sku.logistics` once a SKU is chosen — see ProductSkuModel.
+        logistics: logisticsFor(offerLane),
         availableUnits: o.availableUnits,
         skus,
       });

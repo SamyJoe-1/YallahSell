@@ -261,6 +261,30 @@ export class SkuSelectionModel {
   @Field() value!: string;
 }
 
+/**
+ * Ships From / Dispatch / Delivery — read off `shipping_lanes`, never off the
+ * product. Pre-formatted as ranges here because the range is what every screen
+ * shows, and three screens inventing "1-3 days" independently is three bugs.
+ *
+ * DECLARED BEFORE ProductSkuModel ON PURPOSE. `emitDecoratorMetadata` writes a
+ * `design:type` reference that is evaluated EAGERLY when the referring class is
+ * defined — not lazily like the `@Field(() => X)` thunk beside it. Declaring
+ * this below its consumer therefore throws "Cannot access 'OfferLogisticsModel'
+ * before initialization" at import time and takes the whole API down on boot.
+ * Order is load-bearing here; do not move it back.
+ */
+@ObjectType('OfferLogistics')
+export class OfferLogisticsModel {
+  @Field() shipsFromCode!: string;
+  @Field() shipsFromName!: string;
+  /** e.g. "0–1" — unit-less; the client appends its own localized "days". */
+  @Field({ nullable: true }) dispatchDays?: string;
+  @Field({ nullable: true }) deliveryDays?: string;
+  /** True when origin = destination, so the UI can say "Domestic". */
+  @Field() domestic!: boolean;
+}
+
+
 @ObjectType('ProductSku')
 export class ProductSkuModel {
   @Field() id!: string;
@@ -292,22 +316,17 @@ export class ProductSkuModel {
   /** `virtual_stock` — the public number. Never a mutation input. */
   @Field(() => Int) stock!: number;
   @Field() inStock!: boolean;
-}
 
-/**
- * Ships From / Dispatch / Delivery — read off `shipping_lanes`, never off the
- * product. Pre-formatted as ranges here because the range is what every screen
- * shows, and three screens inventing "1–3 days" independently is three bugs.
- */
-@ObjectType('OfferLogistics')
-export class OfferLogisticsModel {
-  @Field() shipsFromCode!: string;
-  @Field() shipsFromName!: string;
-  /** e.g. "0–1" — unit-less; the client appends its own localized "days". */
-  @Field({ nullable: true }) dispatchDays?: string;
-  @Field({ nullable: true }) deliveryDays?: string;
-  /** True when origin = destination, so the UI can say "Domestic". */
-  @Field() domestic!: boolean;
+  /**
+   * The lane THIS stock travels (007). Two SKUs in the same country offer are
+   * routinely two different lanes — one arriving from AE, one already inside
+   * SA — and they therefore have different Ships From / Dispatch / Delivery.
+   *
+   * Resolved server-side from `shipping_lane_id`, falling back to the offer's
+   * lane when the SKU doesn't override. Never null: the buy box always has a
+   * lane to render, so the client needs no fallback branch of its own.
+   */
+  @Field(() => OfferLogisticsModel) logistics!: OfferLogisticsModel;
 }
 
 /**

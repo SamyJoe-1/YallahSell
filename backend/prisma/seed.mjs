@@ -22,6 +22,8 @@ const PERMISSIONS = [
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
   ['users.view', 'users'], ['users.manage', 'users'],
   ['roles.view', 'roles'], ['roles.manage', 'roles'],
+  ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
+  ['countries.view', 'countries'], ['countries.manage', 'countries'],
   ['settings.manage', 'settings'],
   ['profile.manage', 'profile'],
   ['logs.view', 'logs'],
@@ -33,6 +35,7 @@ const PERMISSIONS = [
   // marketplace is a capacity event, so it is granted to whoever runs data
   // fixes without also handing them the debug/telemetry switches.
   ['cache.flush', 'cache'],
+  ['exports.create', 'exports'],
 ];
 
 const SELLER_PERMS = [

@@ -147,6 +147,13 @@ export interface ProductSku {
   suggestedMax: Money;
   stock: number;
   inStock: boolean;
+  /**
+   * The lane THIS variant travels. Two SKUs in one country offer are routinely
+   * two different lanes — one arriving from abroad, one already in-country —
+   * so dispatch/delivery must be read here, not off the offer. Never null: the
+   * server resolves the offer's lane as the fallback.
+   */
+  logistics: OfferLogistics;
 }
 
 export interface OfferLogistics {
@@ -339,6 +346,7 @@ const PRODUCT_QUERY = `
           costToDoor    { amount currencyCode currencySymbol }
           suggestedMin  { amount currencyCode currencySymbol }
           suggestedMax  { amount currencyCode currencySymbol }
+          logistics { shipsFromCode shipsFromName dispatchDays deliveryDays domestic }
         }
       }
     }

@@ -1,0 +1,707 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { useI18n, type Translate } from "@/lib/i18n";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { FilterPanel } from "./FilterPanel";
+import { ExportDialog } from "./ExportDialog";
+import { Pagination } from "./Pagination";
+import { useTableState } from "./useTableState";
+import { useIsMobile } from "./useIsMobile";
+import { MobileCardList } from "./MobileCardList";
+import { MobileActionBar } from "./MobileActionBar";
+import { SearchSheet } from "./SearchSheet";
+import { EmptyState } from "./EmptyState";
+import { XIcon, CaretUpIcon, CaretDownIcon } from "./icons";
+import type {
+  BulkAction,
+  Column,
+  FilterDef,
+  HeaderAction,
+  RowAction,
+  TablePage,
+} from "./types";
+
+/**
+ * THE table.
+ *
+ * Every list screen in the dashboard is this component plus a column array.
+ * "All Products" and "All Users" are not similar-looking tables built twice —
+ * they are one table rendered twice, which is why a fix to selection, or to
+ * pagination, or to the export flow lands everywhere at once instead of in the
+ * one page someone remembered to update.
+ *
+ * A page supplies: title, header buttons, columns, filters, row actions, bulk
+ * actions, and a loader. It supplies no layout, no state, and no markup.
+ */
+
+export interface DataTableProps<Row> {
+  title: string;
+  /** Export kind — must match a key in the server's column registry. */
+  exportKind: string;
+  columns: Array<Column<Row>>;
+  filters: FilterDef[];
+  headerActions?: HeaderAction[];
+  rowActions?: Array<RowAction<Row>>;
+  bulkActions?: Array<BulkAction<Row>>;
+  /** Stable identity for selection. Never the array index. */
+  rowKey: (row: Row) => string;
+  /** Called with the current table state; returns one page. */
+  load: (query: URLSearchParams) => Promise<TablePage<Row>>;
+  /** Hide the date control for entities with no timestamp (countries, lanes). */
+  showDate?: boolean;
+  emptyHint?: string;
+  /**
+   * Bump to refetch — how a page tells the table "a mutation succeeded".
+   *
+   * A number rather than a callback ref: the reload must go through the SAME
+   * effect as every other load, so a post-save refresh cannot drift from a
+   * filter change and end up with different error handling or a stale
+   * selection.
+   */
+  refreshKey?: number;
+}
+
+export function DataTable<Row>({
+  title,
+  exportKind,
+  columns,
+  filters,
+  headerActions = [],
+  rowActions = [],
+  bulkActions = [],
+  rowKey,
+  load,
+  showDate = true,
+  emptyHint,
+  refreshKey = 0,
+}: DataTableProps<Row>) {
+  const { t } = useI18n();
+  const user = useDashboardUser();
+  const permissions = React.useMemo(() => user?.permissions ?? [], [user]);
+  const table = useTableState(filters);
+  const { state } = table;
+
+  const [page, setPage] = React.useState<TablePage<Row> | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [selected, setSelected] = React.useState<Set<string>>(new Set());
+  const [filterOpen, setFilterOpen] = React.useState(false);
+  const [exportOpen, setExportOpen] = React.useState(false);
+  const [searchOpen, setSearchOpen] = React.useState(false);
+  const isMobile = useIsMobile();
+
+  const has = React.useCallback(
+    (p?: string) => !p || permissions.includes(p),
+    [permissions],
+  );
+
+  const visibleRowActions = rowActions.filter((a) => has(a.permission));
+  const visibleBulkActions = bulkActions.filter((a) => has(a.permission));
+  const visibleHeaderActions = headerActions.filter((a) => has(a.permission));
+
+  // Serialise state once; both the loader and the effect key read this exact
+  // string, so a load can never be triggered by a change the query did not see.
+  const query = React.useMemo(() => {
+    const p = new URLSearchParams();
+    p.set("page", String(state.page));
+    p.set("perPage", String(state.perPage));
+    if (state.sort) p.set("sort", state.sort);
+    p.set("dir", state.dir);
+    p.set("date", state.datePreset);
+    if (state.dateFrom) p.set("from", state.dateFrom);
+    if (state.dateTo) p.set("to", state.dateTo);
+    for (const [k, v] of Object.entries(state.values)) {
+      if (v === undefined) continue;
+      if (Array.isArray(v)) v.forEach((x) => p.append(k, x));
+      else if (v !== "") p.set(k, v);
+    }
+    return p;
+  }, [state]);
+
+  React.useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    load(new URLSearchParams(query.toString()))
+      .then((res) => {
+        if (!alive) return;
+        setPage(res);
+        // Selection is per page of RESULTS. Keeping ticks across a filter
+        // change would let a bulk delete act on rows the user can no longer
+        // see — the single most dangerous thing a table like this can do.
+        setSelected(new Set());
+        // The server clamped an out-of-range page to 1; rewrite the URL so a
+        // reload doesn't reproduce the surprise.
+        if (res.pageInfo.clamped) table.setPage(1);
+      })
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setError(e instanceof Error ? e.message : t("table.loadFailed"));
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // `table` is intentionally omitted: it is rebuilt every render and would
+    // loop. `query` is the complete description of what to fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, load, refreshKey]);
+
+  const rows = page?.rows ?? [];
+  const allTicked = rows.length > 0 && rows.every((r) => selected.has(rowKey(r)));
+  const someTicked = selected.size > 0;
+
+  const toggleAll = (): void =>
+    setSelected(allTicked ? new Set() : new Set(rows.map(rowKey)));
+
+  const toggleOne = (k: string): void =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+
+  const selectedRows = rows.filter((r) => selected.has(rowKey(r)));
+
+  // Chips for what is currently narrowing the list, each individually
+  // removable. Ten filters deep, "why is this list empty" must be answerable
+  // by looking at the screen, not by reopening the panel and reading it back.
+  const chips = filters
+    .map((f) => {
+      const v = state.values[f.key];
+      if (v === undefined || (Array.isArray(v) && v.length === 0)) return null;
+      const label = Array.isArray(v)
+        ? v
+            .map((x) => f.options?.find((o) => o.value === x)?.label ?? x)
+            .join(", ")
+        : (f.options?.find((o) => o.value === v)?.label ?? v);
+      return { key: f.key, text: `${f.label}: ${label}` };
+    })
+    .filter((c): c is { key: string; text: string } => c !== null);
+
+  // The empty state offers the page's primary action when the table is truly
+  // empty (not merely filtered). Only an in-app action qualifies: an external
+  // link like "Marketplace" is not "create the first one".
+  const createAction = visibleHeaderActions.find((a) => a.onSelect);
+
+  const showActionColumn = visibleRowActions.length > 0;
+  const showCheckbox = visibleBulkActions.length > 0;
+  const colCount =
+    columns.length + (showActionColumn ? 1 : 0) + (showCheckbox ? 1 : 0);
+
+  return (
+    <div className="space-y-4">
+      {/* ── Header row ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-baseline gap-2">
+          <h1 className="text-xl font-bold tracking-tight">{title}</h1>
+          <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-xs font-semibold text-[var(--text-body)]">
+            {loading && !page ? "…" : (page?.pageInfo.total ?? 0)}
+          </span>
+        </div>
+        {/* Header buttons exist on desktop only — on mobile they become the
+            raised centre action(s) of the bottom bar. */}
+        <div className="hidden flex-wrap gap-2 min-[728px]:flex">
+          {visibleHeaderActions.map((a) =>
+            a.href ? (
+              <Link
+                key={a.key}
+                href={a.href}
+                className={cn(
+                  "inline-flex h-9 items-center justify-center gap-2 rounded-[var(--radius-md)] px-3 text-sm font-medium transition-colors",
+                  a.variant === "outline"
+                    ? "border border-[var(--border)] hover:bg-[var(--surface-muted)]"
+                    : a.variant === "ghost"
+                      ? "hover:bg-[var(--surface-muted)]"
+                      : a.variant === "accent"
+                        ? "bg-accent-400 text-primary-950 hover:bg-accent-300"
+                        : "bg-primary-600 text-white hover:bg-primary-500",
+                )}
+              >
+                {a.icon}
+                {a.label}
+              </Link>
+            ) : (
+              <Button
+                key={a.key}
+                size="sm"
+                variant={a.variant ?? "primary"}
+                onClick={a.onSelect}
+              >
+                {a.icon}
+                {a.label}
+              </Button>
+            ),
+          )}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+        {/* ── Row 1: filter / chips / bulk / export ──
+            Hidden on mobile: filter, search and export all move to the bottom
+            bar. Bulk actions are the exception and get their own strip below,
+            because a selection you cannot act on is a dead end. */}
+        <div className="hidden flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3 min-[728px]:flex">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setFilterOpen(true)}
+            aria-expanded={filterOpen}
+          >
+            <FilterIcon />
+            {t("table.filters")}
+            {table.activeCount > 0 && (
+              <span className="ms-1 rounded-full bg-primary-600 px-1.5 text-[10px] font-bold text-white">
+                {table.activeCount}
+              </span>
+            )}
+          </Button>
+
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {chips.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => table.clearFilter(c.key)}
+                className="inline-flex max-w-[16rem] items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-0.5 text-xs hover:border-danger hover:text-danger"
+                title={t("table.removeFilter")}
+              >
+                <span className="truncate">{c.text}</span>
+                <span aria-hidden="true">✕</span>
+              </button>
+            ))}
+            {table.activeCount > 0 && (
+              <button
+                type="button"
+                onClick={table.clearAll}
+                className="inline-flex items-center gap-1 text-xs font-medium text-danger hover:underline"
+              >
+                <XIcon />
+                {t("table.clearAll")}
+              </button>
+            )}
+          </div>
+
+          {someTicked && visibleBulkActions.length > 0 && (
+            <BulkMenu
+              actions={visibleBulkActions}
+              rows={selectedRows}
+              count={selected.size}
+              t={t}
+            />
+          )}
+
+          <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
+            <ExportIcon />
+            {t("table.export")}
+          </Button>
+        </div>
+
+        {/* Mobile-only bulk strip: selection lives at the top, as specified. */}
+        {isMobile && someTicked && visibleBulkActions.length > 0 && (
+          <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2 min-[728px]:hidden">
+            <BulkMenu
+              actions={visibleBulkActions}
+              rows={selectedRows}
+              count={selected.size}
+              t={t}
+            />
+            <button
+              type="button"
+              onClick={() => setSelected(new Set())}
+              className="text-xs text-[var(--text-body)] underline-offset-2 active:underline"
+            >
+              {t("table.clearAll")}
+            </button>
+          </div>
+        )}
+
+        {/* Active-filter chips stay visible on mobile — "why is this list
+            empty" must be answerable without opening a sheet. */}
+        {isMobile && chips.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 border-b border-[var(--border)] px-3 py-2 min-[728px]:hidden">
+            {chips.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => table.clearFilter(c.key)}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-2 py-1 text-xs active:border-danger active:text-danger"
+              >
+                <span className="truncate">{c.text}</span>
+                <span aria-hidden="true">✕</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* ── Row 2: the table (cards on mobile) ── */}
+        {isMobile ? (
+          <>
+            {loading && (
+              <div className="flex flex-col gap-2.5 p-2.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={`msk-${i}`}
+                    className="h-28 animate-pulse rounded-[var(--radius-lg)] bg-[var(--surface-muted)]"
+                  />
+                ))}
+              </div>
+            )}
+            {!loading && error && (
+              <div className="px-4 py-10 text-center">
+                <p className="text-sm text-danger">{error}</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mt-3"
+                  onClick={() => table.setPage(state.page)}
+                >
+                  {t("common.retry")}
+                </Button>
+              </div>
+            )}
+            {!loading && !error && rows.length === 0 && (
+              <EmptyState
+                filtered={table.activeCount > 0}
+                onClear={table.clearAll}
+                onCreate={createAction?.onSelect}
+                createLabel={createAction?.label}
+                t={t}
+              />
+            )}
+            {!loading && !error && rows.length > 0 && (
+              <MobileCardList
+                rows={rows}
+                columns={columns}
+                rowKey={rowKey}
+                actions={visibleRowActions}
+                selectable={showCheckbox}
+                selected={selected}
+                onToggle={toggleOne}
+                t={t}
+              />
+            )}
+          </>
+        ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-sm">
+            <thead>
+              <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60">
+                {showCheckbox && (
+                  <th scope="col" className="w-10 px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      checked={allTicked}
+                      // Some-but-not-all reads as a dash, not as "none". Without
+                      // it, ticking three of twenty looks identical to ticking
+                      // nothing at the header.
+                      ref={(el) => {
+                        if (el) el.indeterminate = someTicked && !allTicked;
+                      }}
+                      onChange={toggleAll}
+                      aria-label={t("table.selectAll")}
+                      className="h-4 w-4 accent-[var(--color-primary)]"
+                    />
+                  </th>
+                )}
+                {columns.map((c) => (
+                  <th
+                    key={c.key}
+                    scope="col"
+                    style={c.width ? { width: c.width } : undefined}
+                    className={cn(
+                      "px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]",
+                      c.align === "end"
+                        ? "text-end"
+                        : c.align === "center"
+                          ? "text-center"
+                          : "text-start",
+                      c.secondary && "hidden md:table-cell",
+                    )}
+                  >
+                    {c.sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => table.setSort(c.key)}
+                        className="inline-flex items-center gap-1 hover:text-[var(--text)]"
+                      >
+                        {c.label}
+                        <span aria-hidden="true" className="inline-flex flex-col justify-center gap-[1px]">
+                          <CaretUpIcon
+                            className={cn(
+                              state.sort === c.key && state.dir === "asc"
+                                ? "opacity-100 text-primary-600 drop-shadow-[0_0_3px_var(--color-primary)]"
+                                : "opacity-25",
+                            )}
+                          />
+                          <CaretDownIcon
+                            className={cn(
+                              state.sort === c.key && state.dir === "desc"
+                                ? "opacity-100 text-primary-600 drop-shadow-[0_0_3px_var(--color-primary)]"
+                                : "opacity-25",
+                            )}
+                          />
+                        </span>
+                      </button>
+                    ) : (
+                      c.label
+                    )}
+                  </th>
+                ))}
+                {showActionColumn && (
+                  <th scope="col" className="w-px px-3 py-2.5 text-end text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                    {t("table.actions")}
+                  </th>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {loading &&
+                Array.from({ length: 6 }).map((_, i) => (
+                  <tr key={`sk-${i}`} className="border-b border-[var(--border)]">
+                    <td colSpan={colCount} className="px-3 py-3">
+                      <div className="h-4 w-full animate-pulse rounded bg-[var(--surface-muted)]" />
+                    </td>
+                  </tr>
+                ))}
+
+              {!loading && error && (
+                <tr>
+                  <td colSpan={colCount} className="px-3 py-10 text-center">
+                    <p className="text-sm text-danger">{error}</p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="mt-3"
+                      onClick={() => table.setPage(state.page)}
+                    >
+                      {t("common.retry")}
+                    </Button>
+                  </td>
+                </tr>
+              )}
+
+              {!loading && !error && rows.length === 0 && (
+                <tr>
+                  <td colSpan={colCount} className="p-0">
+                    <EmptyState
+                      filtered={table.activeCount > 0}
+                      onClear={table.clearAll}
+                      onCreate={createAction?.onSelect}
+                      createLabel={createAction?.label}
+                      t={t}
+                    />
+                  </td>
+                </tr>
+              )}
+
+              {!loading &&
+                !error &&
+                rows.map((row) => {
+                  const k = rowKey(row);
+                  const on = selected.has(k);
+                  return (
+                    <tr
+                      key={k}
+                      className={cn(
+                        "border-b border-[var(--border)] last:border-0 transition-colors",
+                        on ? "bg-primary-500/5" : "hover:bg-[var(--surface-muted)]/50",
+                      )}
+                    >
+                      {showCheckbox && (
+                        <td className="px-3 py-2.5">
+                          <input
+                            type="checkbox"
+                            checked={on}
+                            onChange={() => toggleOne(k)}
+                            aria-label={t("table.selectRow")}
+                            className="h-4 w-4 accent-[var(--color-primary)]"
+                          />
+                        </td>
+                      )}
+                      {columns.map((c) => (
+                        <td
+                          key={c.key}
+                          className={cn(
+                            "px-3 py-2.5 align-middle",
+                            c.align === "end"
+                              ? "text-end"
+                              : c.align === "center"
+                                ? "text-center"
+                                : "text-start",
+                            c.secondary && "hidden md:table-cell",
+                          )}
+                        >
+                          {c.render(row)}
+                        </td>
+                      ))}
+                      {showActionColumn && (
+                        <td className="whitespace-nowrap px-3 py-2.5 text-end">
+                          {/* One rounded, bordered group — each action is a real
+                              button with its own tone-tinted background, not a
+                              bare coloured label that reads as a link. */}
+                          <div className="inline-flex items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-0.5">
+                            {visibleRowActions.map((a) => {
+                              const off = a.disabled?.(row) ?? false;
+                              return (
+                                <button
+                                  key={a.key}
+                                  type="button"
+                                  disabled={off}
+                                  onClick={() => a.onSelect(row)}
+                                  title={a.label}
+                                  aria-label={a.label}
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                                    a.tone === "danger"
+                                      ? "text-danger hover:bg-danger/10"
+                                      : a.tone === "warning"
+                                        ? "text-warning hover:bg-warning/10"
+                                        : a.tone === "success"
+                                          ? "text-success hover:bg-success/10"
+                                          : "text-[var(--text-body)] hover:bg-[var(--surface-muted)]",
+                                  )}
+                                >
+                                  {a.icon}
+                                  <span className="hidden lg:inline">{a.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        </div>
+        )}
+
+        {/* ── Row 3: pagination ── */}
+        {page && (
+          <Pagination
+            info={page.pageInfo}
+            onPage={table.setPage}
+            onPerPage={table.setPerPage}
+            t={t}
+            mobile={isMobile}
+          />
+        )}
+      </div>
+
+      {isMobile && (
+        <MobileActionBar
+          onFilters={() => setFilterOpen(true)}
+          onSearch={() => setSearchOpen(true)}
+          onExport={() => setExportOpen(true)}
+          actions={visibleHeaderActions}
+          activeFilters={table.activeCount}
+          searchActive={Boolean(state.values.search)}
+          t={t}
+        />
+      )}
+
+      <SearchSheet
+        open={searchOpen}
+        value={(state.values.search as string) ?? ""}
+        onClose={() => setSearchOpen(false)}
+        onSubmit={(q) => table.setFilter("search", q || undefined)}
+        t={t}
+      />
+
+      <FilterPanel
+        open={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        filters={filters}
+        state={state}
+        showDate={showDate}
+        onApply={(values, date) => {
+          table.setFilters(values);
+          table.setDate(date.preset, date.from, date.to);
+        }}
+        onClear={table.clearAll}
+        t={t}
+      />
+
+      <ExportDialog
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        kind={exportKind}
+        state={state}
+        showDate={showDate}
+        total={page?.pageInfo.total}
+        t={t}
+      />
+    </div>
+  );
+}
+
+/** Bulk menu — appears only while rows are ticked, acts only on those rows. */
+function BulkMenu<Row>({
+  actions,
+  rows,
+  count,
+  t,
+}: {
+  actions: Array<BulkAction<Row>>;
+  rows: Row[];
+  count: number;
+  t: Translate;
+}) {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div className="relative">
+      <Button size="sm" variant="secondary" onClick={() => setOpen((o) => !o)}>
+        {t("table.bulkActions", { n: count })}
+      </Button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
+          <div className="absolute end-0 z-40 mt-1 min-w-48 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-xl">
+            {actions.map((a) => (
+              <button
+                key={a.key}
+                type="button"
+                onClick={() => {
+                  a.onSelect(rows);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 px-3 py-2 text-start text-sm hover:bg-[var(--surface-muted)]",
+                  a.tone === "danger" && "text-danger",
+                )}
+              >
+                {a.icon}
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function FilterIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M3 5h18M6 12h12M10 19h4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ExportIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

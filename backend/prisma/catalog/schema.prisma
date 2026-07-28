@@ -1,30 +1,5 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// Clickshare — CATALOG datasource (database: e_global_trading)
-//
-// This is the SECOND Prisma schema in this backend. The first
-// (prisma/schema.prisma) owns the auth/RBAC database (clickshare_v2).
-//
-// Why two schemas instead of one:
-//   Prisma does not support more than one `datasource` block per schema, and it
-//   cannot model a relation whose two sides live in different databases. Two
-//   schemas → two generated clients → two connection pools, joined in the
-//   resolver layer (batched, never per-row). This is the only correct shape,
-//   not a workaround.
-//
-// Ownership rule for this file:
-//   These tables are EXISTING, with live data. This schema is introspected FROM
-//   the database, never pushed TO it. Never run `prisma migrate` or `db push`
-//   against this datasource — schema changes go through a reviewed, additive
-//   .sql file in ./migrations, then get reflected here.
-//
-// Regenerate:  npx prisma generate --schema prisma/catalog/schema.prisma
-// Re-pull:     npx prisma db pull  --schema prisma/catalog/schema.prisma
-// ─────────────────────────────────────────────────────────────────────────────
-
 generator client {
   provider = "prisma-client-js"
-  // Custom output is mandatory: the default path is already taken by the auth
-  // client, and a second generator writing there would clobber it.
   output   = "../../src/prisma/catalog/generated"
 }
 
@@ -35,23 +10,21 @@ datasource db {
 /// Product taxonomy. Small table (tens of rows), read on every page — a
 /// permanent cache resident, effectively never a query.
 model Category {
-  id            Int     @id @default(autoincrement()) @db.UnsignedInt
-  nameAr        String  @map("name_ar") @db.VarChar(150)
-  nameEn        String  @map("name_en") @db.VarChar(150)
-  nameRu        String  @map("name_ru") @db.VarChar(150)
-  slug          String  @unique(map: "uq_categories_slug") @db.VarChar(150)
-  descriptionAr String? @map("description_ar") @db.Text
-  descriptionEn String? @map("description_en") @db.Text
-  descriptionRu String? @map("description_ru") @db.Text
-  image         String? @db.VarChar(255)
-  icon          String? @db.VarChar(80)
-  active        Boolean @default(true)
-  sortOrder     Int     @default(0) @map("sort_order")
-
+  id            Int       @id @default(autoincrement()) @db.UnsignedInt
+  nameAr        String    @map("name_ar") @db.VarChar(150)
+  nameEn        String    @map("name_en") @db.VarChar(150)
+  nameRu        String    @map("name_ru") @db.VarChar(150)
+  slug          String    @unique(map: "uq_categories_slug") @db.VarChar(150)
+  descriptionAr String?   @map("description_ar") @db.Text
+  descriptionEn String?   @map("description_en") @db.Text
+  descriptionRu String?   @map("description_ru") @db.Text
+  image         String?   @db.VarChar(255)
+  icon          String?   @db.VarChar(80)
+  active        Boolean   @default(true)
+  sortOrder     Int       @default(0) @map("sort_order")
   /// Denormalized. Refreshed in batch, never counted live on a page render.
-  productsCount Int @default(0) @map("products_count") @db.UnsignedInt
-
-  products Product[]
+  productsCount Int       @default(0) @map("products_count") @db.UnsignedInt
+  products      Product[]
 
   @@index([sortOrder], map: "idx_categories_sort_order")
   @@map("categories")
@@ -64,88 +37,68 @@ model Category {
 /// immutable by nature, so `/all-products?country=ma` can never be broken by an
 /// editor renaming something.
 model Country {
-  id     Int    @id @default(autoincrement()) @db.UnsignedInt
-  nameAr String @map("name_ar") @db.VarChar(120)
-  nameEn String @map("name_en") @db.VarChar(120)
-  nameRu String @map("name_ru") @db.VarChar(120)
-  code   String @db.Char(2)
-
+  id                                                           Int                   @id @default(autoincrement()) @db.UnsignedInt
+  nameAr                                                       String                @map("name_ar") @db.VarChar(120)
+  nameEn                                                       String                @map("name_en") @db.VarChar(120)
+  nameRu                                                       String                @map("name_ru") @db.VarChar(120)
+  code                                                         String                @unique(map: "uq_countries_code") @db.Char(2)
   /// Currency lives here, not on Product — one source of truth. Prices are
   /// rendered in the currency of the product's country and are never converted,
   /// so `exchangeRate` is carried for other consumers but takes no part in the
   /// public catalog's read path.
-  currencyCode   String  @default("USD") @map("currency_code") @db.VarChar(3)
-  currencySymbol String? @map("currency_symbol") @db.VarChar(8)
-  exchangeRate   Decimal @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
-
+  currencyCode                                                 String                @default("USD") @map("currency_code") @db.VarChar(3)
+  currencySymbol                                               String?               @map("currency_symbol") @db.VarChar(8)
+  exchangeRate                                                 Decimal               @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
   /// Compact mark for dense UI (filter rows, search results).
-  flagSvg String @map("flag_svg") @db.VarChar(255)
+  flagSvg                                                      String                @map("flag_svg") @db.VarChar(255)
   /// Photographic tile for the homepage country grid.
-  image   String? @db.VarChar(255)
-
-  active    Boolean @default(true)
-  sortOrder Int     @default(0) @map("sort_order")
-
+  image                                                        String?               @db.VarChar(255)
+  active                                                       Boolean               @default(true)
+  sortOrder                                                    Int                   @default(0) @map("sort_order")
   /// Denormalized. Refreshed in batch, never counted live on a page render.
   /// Since 005 this counts DISTINCT products with an active offer in this
   /// country, not products sourced from it — `products.country_id` is gone.
-  productsCount Int @default(0) @map("products_count") @db.UnsignedInt
+  productsCount                                                Int                   @default(0) @map("products_count") @db.UnsignedInt
+  clients                                                      clients[]
+  fees                                                         CountryFee?
+  country_supplier                                             country_supplier[]
+  offers                                                       ProductCountryOffer[] @relation("OfferDestination")
+  offersShipped                                                ProductCountryOffer[] @relation("OfferSource")
+  skus                                                         ProductSku[]          @relation("SkuDestination")
+  skusShipped                                                  ProductSku[]          @relation("SkuSource")
+  serviceRequests                                              ServiceRequest[]
+  lanesFrom                                                    ShippingLane[]        @relation("LaneFrom")
+  lanesTo                                                      ShippingLane[]        @relation("LaneTo")
+  sourcing_orders_sourcing_orders_dest_country_idTocountries   sourcing_orders[]     @relation("sourcing_orders_dest_country_idTocountries")
+  sourcing_orders_sourcing_orders_source_country_idTocountries sourcing_orders[]     @relation("sourcing_orders_source_country_idTocountries")
 
-  offers        ProductCountryOffer[] @relation("OfferDestination")
-  offersShipped ProductCountryOffer[] @relation("OfferSource")
-  skus          ProductSku[]          @relation("SkuDestination")
-  skusShipped   ProductSku[]          @relation("SkuSource")
-  fees          CountryFee?
-  serviceRequests ServiceRequest[]
-  lanesFrom     ShippingLane[]        @relation("LaneFrom")
-  lanesTo       ShippingLane[]        @relation("LaneTo")
-
-  @@index([code], map: "idx_countries_code")
   @@index([active, sortOrder], map: "idx_countries_active_sort")
   @@map("countries")
-}
-
-enum SupplyModel {
-  dropshipping
-  shared_stock
-  seller_owned
-
-  @@map("supply_model")
-}
-
-enum BadgeColor {
-  accent
-  brand
-  danger
-
-  @@map("badge_color")
 }
 
 /// The catalog's hot table. Every index on it exists to answer a specific
 /// screen; see 001_catalog_expansion.sql for the reasoning behind each one.
 model Product {
-  id            Int     @id @default(autoincrement()) @db.UnsignedInt
-  titleAr       String  @map("title_ar") @db.VarChar(255)
-  titleEn       String  @map("title_en") @db.VarChar(255)
-  titleRu       String  @map("title_ru") @db.VarChar(255)
-  slug          String  @unique(map: "uq_products_slug") @db.VarChar(255)
-  descriptionAr String? @map("description_ar") @db.Text
-  descriptionEn String? @map("description_en") @db.Text
-  descriptionRu String? @map("description_ru") @db.Text
-
+  id              Int                   @id @default(autoincrement()) @db.UnsignedInt
+  titleAr         String                @map("title_ar") @db.VarChar(255)
+  titleEn         String                @map("title_en") @db.VarChar(255)
+  titleRu         String                @map("title_ru") @db.VarChar(255)
+  slug            String                @unique(map: "uq_products_slug") @db.VarChar(255)
+  descriptionAr   String?               @map("description_ar") @db.Text
+  descriptionEn   String?               @map("description_en") @db.Text
+  descriptionRu   String?               @map("description_ru") @db.Text
   /// JSON blob stored in a LongText column (utf8mb4_bin), not a native JSON
   /// column. Typed as String here so Prisma does not attempt JSON coercion on a
   /// column that MySQL does not validate; parsed and schema-checked in the
   /// service layer, where a malformed row degrades to "no details" instead of
   /// throwing on the whole list query.
-  details String? @db.LongText
-
+  details         String?               @db.LongText
   /// Option DEFINITION for the variety picker — JSON in LongText, treated
   /// exactly like `details` (parsed + schema-checked in the service layer; a
   /// malformed row degrades to "no varieties" instead of throwing the page).
   ///
-  ///   [{ "key":"color", "type":"swatch", "label":{"en":"Color"},
-  ///      "values":[{ "v":"black", "hex":"#111111", "label":{"en":"Black"} }] }]
+  /// [{ "key":"color", "type":"swatch", "label":{"en":"Color"},
+  /// "values":[{ "v":"black", "hex":"#111111", "label":{"en":"Black"} }] }]
   ///
   /// `type` is explicit (swatch | chip | image) and every swatch carries its own
   /// `hex`: a colour NAME cannot be turned into a colour by code ("Navy Marl",
@@ -155,25 +108,22 @@ model Product {
   /// This declares what the product OFFERS. It is never the authority on what
   /// can be bought — that is ProductSku.varietyKey, which is uniquely
   /// constrained. 4 colours × 5 sizes may stock only 6 of the 20 combinations.
-  varieties String? @db.LongText
-
+  varieties       String?               @db.LongText
   /// Since 005, this means "listed on the public marketplace" — which is what
   /// every existing query already assumed. `seller_owned` products carry
   /// availability = false, which excludes them from the public catalog through
   /// the eight EXISTING idx_products_avail_* indexes, with no new index and no
   /// query rewrite.
-  availability Boolean @default(true)
-
+  availability    Boolean               @default(true)
   /// The platform's commercial relationship to this product.
-  ///   dropshipping — our stock, public, any seller can sell it
-  ///   shared_stock — same, but sellers may hold private shares (ProductSku.ownerSellerId)
-  ///   seller_owned — his goods in his warehouse; we sell him the confirmation
-  ///                  call. Never public.
+  /// dropshipping — our stock, public, any seller can sell it
+  /// shared_stock — same, but sellers may hold private shares (ProductSku.ownerSellerId)
+  /// seller_owned — his goods in his warehouse; we sell him the confirmation
+  /// call. Never public.
   ///
   /// Deliberately UNINDEXED: three values over ~25k rows — MySQL would ignore
   /// the index. Exclusion rides `availability` instead (see above).
-  supplyModel SupplyModel @default(dropshipping) @map("supply_model")
-
+  supplyModel     SupplyModel           @default(dropshipping) @map("supply_model")
   /// Whole-product ownership (the seller_owned case). PER-SKU ownership — a
   /// seller taking a share of OUR stock — lives on ProductSku, because that is
   /// where it actually varies.
@@ -182,8 +132,7 @@ model Product {
   /// Prisma cannot model a relation across datasources. Resolved in the
   /// resolver layer via a batched DataLoader against the auth client — one
   /// query per request, never per row.
-  ownerSellerId BigInt? @map("owner_seller_id")
-
+  ownerSellerId   BigInt?               @map("owner_seller_id")
   /// Money as DECIMAL. `compareAtPrice` is the pre-discount figure and is NULL
   /// when nothing is discounted. The UI must render the strikethrough only when
   /// compareAtPrice != null && compareAtPrice > price.
@@ -192,14 +141,12 @@ model Product {
   /// currency of `country`, read from Country.currencyCode / currencySymbol.
   /// Two copies of a currency would eventually disagree, and the first symptom
   /// of that disagreement is a price shown in the wrong currency.
-  price          Decimal? @db.Decimal(12, 2)
-  compareAtPrice Decimal? @map("compare_at_price") @db.Decimal(12, 2)
-
-  thumbnail String? @db.VarChar(255)
+  price           Decimal?              @db.Decimal(12, 2)
+  compareAtPrice  Decimal?              @map("compare_at_price") @db.Decimal(12, 2)
+  thumbnail       String?               @db.VarChar(255)
   /// JSON array of image URLs, LongText — same treatment as `details`.
-  images    String? @db.LongText
-  video     String? @db.VarChar(255)
-
+  images          String?               @db.LongText
+  video           String?               @db.VarChar(255)
   /// The single column that decides which homepage rail a product appears in
   /// ("Limited", "Top Selling", anything added later) AND what is printed on the
   /// card. It stays freely editable content, which is exactly why it is indexed
@@ -207,34 +154,27 @@ model Product {
   ///
   /// The resolver never hardcodes a badge string; each section's badge value is
   /// read from AppSetting, so renaming a badge is one admin edit, not a deploy.
-  badge      String?     @db.VarChar(120)
-  code       String?     @db.VarChar(255)
-  badgeColor BadgeColor? @map("badge_color")
-
-  categoryId Int? @map("category_id") @db.UnsignedInt
-  sortOrder  Int  @default(0) @map("sort_order")
-
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  category    Category?             @relation(fields: [categoryId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_products_category")
-  collections CollectionProduct[]
+  badge           String?               @db.VarChar(120)
+  code            String?               @db.VarChar(255)
+  badgeColor      BadgeColor?           @map("badge_color")
+  categoryId      Int?                  @map("category_id") @db.UnsignedInt
+  sortOrder       Int                   @default(0) @map("sort_order")
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  collections     CollectionProduct[]
+  offers          ProductCountryOffer[]
+  product_skus    ProductSku[]
+  category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
+  users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
   serviceRequests ServiceRequest[]
-  /// Where this product can be SOLD. Since 005 there is no `country` on the
-  /// product itself — that was a one-to-one fact modelling a many-to-many
-  /// reality, and it made "which countries?" unanswerable without a scan.
-  offers      ProductCountryOffer[]
 
   @@index([categoryId], map: "idx_products_category_id")
   @@index([availability], map: "idx_products_availability")
   @@index([sortOrder], map: "idx_products_sort_order")
   @@index([availability, categoryId, sortOrder], map: "idx_products_avail_cat_sort")
   @@index([ownerSellerId, availability], map: "idx_products_owner")
-  /// Drives every badge-based homepage rail. ~487-byte key, well inside the
-  /// 3072-byte InnoDB limit, so the whole column is indexed and the ORDER BY is
-  /// covered rather than filesorted.
   @@index([availability, badge, sortOrder], map: "idx_products_avail_badge_sort")
-  @@index([availability, createdAt(sort: Desc)], map: "idx_products_avail_created")
+  @@index([availability, createdAt], map: "idx_products_avail_created")
   @@index([availability, price], map: "idx_products_avail_price")
   @@index([updatedAt], map: "idx_products_updated_at")
   @@fulltext([titleAr, titleEn, titleRu], map: "ft_products_titles")
@@ -244,20 +184,18 @@ model Product {
 /// Editorial grouping, orthogonal to Category. A product belongs to exactly one
 /// category (taxonomy) but any number of collections (merchandising).
 model Collection {
-  id            Int     @id @default(autoincrement()) @db.UnsignedInt
-  nameAr        String  @map("name_ar") @db.VarChar(150)
-  nameEn        String  @map("name_en") @db.VarChar(150)
-  nameRu        String  @map("name_ru") @db.VarChar(150)
-  slug          String  @unique(map: "uq_collections_slug") @db.VarChar(150)
-  image         String? @db.VarChar(255)
-  active        Boolean @default(true)
-  sortOrder     Int     @default(0) @map("sort_order")
-  productsCount Int     @default(0) @map("products_count") @db.UnsignedInt
-
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  products CollectionProduct[]
+  id            Int                 @id @default(autoincrement()) @db.UnsignedInt
+  nameAr        String              @map("name_ar") @db.VarChar(150)
+  nameEn        String              @map("name_en") @db.VarChar(150)
+  nameRu        String              @map("name_ru") @db.VarChar(150)
+  slug          String              @unique(map: "uq_collections_slug") @db.VarChar(150)
+  image         String?             @db.VarChar(255)
+  active        Boolean             @default(true)
+  sortOrder     Int                 @default(0) @map("sort_order")
+  productsCount Int                 @default(0) @map("products_count") @db.UnsignedInt
+  createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  products      CollectionProduct[]
 
   @@index([active, sortOrder], map: "idx_collections_active_sort")
   @@map("collections")
@@ -266,12 +204,11 @@ model Collection {
 /// Composite-PK pivot: uniqueness and the forward lookup in one structure, with
 /// a reverse index for "which collections is this product in?".
 model CollectionProduct {
-  collectionId Int @map("collection_id") @db.UnsignedInt
-  productId    Int @map("product_id") @db.UnsignedInt
-  sortOrder    Int @default(0) @map("sort_order")
-
-  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_cp_collection")
-  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_cp_product")
+  collectionId Int        @map("collection_id") @db.UnsignedInt
+  productId    Int        @map("product_id") @db.UnsignedInt
+  sortOrder    Int        @default(0) @map("sort_order")
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade, map: "fk_cp_collection")
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_cp_product")
 
   @@id([collectionId, productId])
   @@index([productId, collectionId], map: "idx_cp_product")
@@ -282,40 +219,31 @@ model CollectionProduct {
 /// Hero slider slides. Per-locale artwork because promotional banners have text
 /// baked into the image.
 model Banner {
-  id    Int     @id @default(autoincrement()) @db.UnsignedInt
-  altAr String? @map("alt_ar") @db.VarChar(255)
-  altEn   String? @map("alt_en") @db.VarChar(255)
-  altRu   String? @map("alt_ru") @db.VarChar(255)
-
-  imageAr String? @map("image_ar") @db.VarChar(255)
-  imageEn String? @map("image_en") @db.VarChar(255)
-  imageRu String? @map("image_ru") @db.VarChar(255)
-
-  imageMobileAr String? @map("image_mobile_ar") @db.VarChar(255)
-  imageMobileEn String? @map("image_mobile_en") @db.VarChar(255)
-  imageMobileRu String? @map("image_mobile_ru") @db.VarChar(255)
-
-  href       String? @db.VarChar(500)
+  id            Int       @id @default(autoincrement()) @db.UnsignedInt
+  altAr         String?   @map("alt_ar") @db.VarChar(255)
+  altEn         String?   @map("alt_en") @db.VarChar(255)
+  altRu         String?   @map("alt_ru") @db.VarChar(255)
+  imageAr       String?   @map("image_ar") @db.VarChar(255)
+  imageEn       String?   @map("image_en") @db.VarChar(255)
+  imageRu       String?   @map("image_ru") @db.VarChar(255)
+  imageMobileAr String?   @map("image_mobile_ar") @db.VarChar(255)
+  imageMobileEn String?   @map("image_mobile_en") @db.VarChar(255)
+  imageMobileRu String?   @map("image_mobile_ru") @db.VarChar(255)
+  href          String?   @db.VarChar(500)
   /// True when the slide links into Project 1 (the dropshipping service), so the
   /// frontend renders a cross-property link rather than a same-app route.
-  isExternal Boolean @default(false) @map("is_external")
-
-  active    Boolean   @default(true)
-  sortOrder Int       @default(0) @map("sort_order")
-  startsAt  DateTime? @map("starts_at")
-  endsAt    DateTime? @map("ends_at")
-
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  isExternal    Boolean   @default(false) @map("is_external")
+  active        Boolean   @default(true)
+  sortOrder     Int       @default(0) @map("sort_order")
+  startsAt      DateTime? @map("starts_at") @db.Timestamp(0)
+  endsAt        DateTime? @map("ends_at") @db.Timestamp(0)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 
   @@index([active, sortOrder], map: "idx_banners_active_sort")
   @@index([startsAt, endsAt], map: "idx_banners_window")
   @@map("banners")
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Commerce: offers → SKUs → fees → lanes  (migration 005)
-// ─────────────────────────────────────────────────────────────────────────────
 
 /// One row per (product × SELLING country). The table that makes the product
 /// page cheap: the two questions asked on every view — "which country chips?"
@@ -334,71 +262,56 @@ model Banner {
 /// (`cat:v{v}:product:{slug}:{locale}`, TTL 10m), invalidated by any write to
 /// the product, its offers or its SKUs.
 model ProductCountryOffer {
-  id        Int @id @default(autoincrement()) @db.UnsignedInt
-  productId Int @map("product_id") @db.UnsignedInt
-
+  id                    Int          @id @default(autoincrement()) @db.UnsignedInt
+  productId             Int          @map("product_id") @db.UnsignedInt
   /// Destination — the country sold INTO. Drives currency, fees, and the whole
   /// cost breakdown.
-  countryId          Int @map("country_id") @db.UnsignedInt
+  countryId             Int          @map("country_id") @db.UnsignedInt
   /// Source — where goods physically leave from. INFORMATIONAL ONLY: it selects
   /// a ShippingLane for the Ships From / Dispatch / Delivery labels and has no
   /// effect whatsoever on price. Delivery is priced on the destination alone.
-  shipsFromCountryId Int @map("ships_from_country_id") @db.UnsignedInt
-
+  shipsFromCountryId    Int          @map("ships_from_country_id") @db.UnsignedInt
   /// Admin-form template: pre-fills each new SKU so a 20-SKU product is priced
   /// once, not twenty times. Never read on the public path.
-  defaultTraderPrice Decimal? @map("default_trader_price") @db.Decimal(12, 2)
-
+  defaultTraderPrice    Decimal?     @map("default_trader_price") @db.Decimal(12, 2)
   /// DENORMALIZED from the child SKUs, written in the same transaction as any
   /// SKU price change. This is what listing cards read ("from PKR 799").
   /// A live MIN() over SKUs on a page render is exactly the query this table
   /// exists to prevent.
-  minTraderPrice Decimal? @map("min_trader_price") @db.Decimal(12, 2)
-  maxTraderPrice Decimal? @map("max_trader_price") @db.Decimal(12, 2)
-  compareAtPrice Decimal? @map("compare_at_price") @db.Decimal(12, 2)
-
+  minTraderPrice        Decimal?     @map("min_trader_price") @db.Decimal(12, 2)
+  maxTraderPrice        Decimal?     @map("max_trader_price") @db.Decimal(12, 2)
+  compareAtPrice        Decimal?     @map("compare_at_price") @db.Decimal(12, 2)
   /// NULL = inherit CountryFee. Populated only for a product on a negotiated
   /// rate — ~100% NULL in practice, which is what keeps anyone from inventing a
   /// per-product fee table.
-  deliveryFeeOverride   Decimal? @map("delivery_fee_override") @db.Decimal(12, 2)
-  callcenterFeeOverride Decimal? @map("callcenter_fee_override") @db.Decimal(12, 2)
-
+  deliveryFeeOverride   Decimal?     @map("delivery_fee_override") @db.Decimal(12, 2)
+  callcenterFeeOverride Decimal?     @map("callcenter_fee_override") @db.Decimal(12, 2)
   /// Suggested-selling-price band in BASIS POINTS of landed cost, held as a
   /// MULTIPLIER of that cost rather than as the uplift:
-  ///   22000 = 220% of landed = "+120%"   (1019 -> 2241.80)
-  ///   27000 = 270% of landed = "+170%"   (1019 -> 2751.30)
+  /// 22000 = 220% of landed = "+120%"   (1019 -> 2241.80)
+  /// 27000 = 270% of landed = "+170%"   (1019 -> 2751.30)
   /// NULL = inherit CountryFee. Integers, not floats: a percentage in binary
   /// floating point eventually renders "+119.99999%".
-  markupMinBp Int? @map("markup_min_bp") @db.UnsignedSmallInt
-  markupMaxBp Int? @map("markup_max_bp") @db.UnsignedSmallInt
-
+  markupMinBp           Int?         @map("markup_min_bp") @db.UnsignedSmallInt
+  markupMaxBp           Int?         @map("markup_max_bp") @db.UnsignedSmallInt
   /// Rollups maintained transactionally on every SKU write. `availableUnits`
   /// counts PLATFORM stock only (ownerKey = 0) — a seller's private share is
   /// not public availability.
-  skuCount       Int @default(0) @map("sku_count") @db.UnsignedSmallInt
-  availableUnits Int @default(0) @map("available_units") @db.UnsignedInt
+  skuCount              Int          @default(0) @map("sku_count") @db.UnsignedSmallInt
+  availableUnits        Int          @default(0) @map("available_units") @db.UnsignedInt
+  active                Boolean      @default(true)
+  sortOrder             Int          @default(0) @map("sort_order") @db.SmallInt
+  createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt             DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  country               Country      @relation("OfferDestination", fields: [countryId], references: [id], map: "fk_pco_country")
+  product               Product      @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_pco_product")
+  shipsFrom             Country      @relation("OfferSource", fields: [shipsFromCountryId], references: [id], map: "fk_pco_ships_from")
+  skus                  ProductSku[]
 
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0) @map("sort_order") @db.SmallInt
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  product        Product      @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_pco_product")
-  country        Country      @relation("OfferDestination", fields: [countryId], references: [id], onUpdate: Cascade, map: "fk_pco_country")
-  shipsFrom      Country      @relation("OfferSource", fields: [shipsFromCountryId], references: [id], onUpdate: Cascade, map: "fk_pco_ships_from")
-  skus           ProductSku[]
-
-  /// Makes "the country tab" a well-defined thing instead of a GROUP BY, and is
-  /// the parent key of ProductSku's composite FK.
   @@unique([productId, countryId], map: "uq_pco_product_country")
-  /// Product page: every country for one product, in display order. Also
-  /// resolves the primary country without a second query.
   @@index([productId, active, sortOrder], map: "idx_pco_product_active")
-  /// The /country/<code> listing, re-pointed here from the dropped
-  /// idx_products_avail_country_sort. Strictly better: it carries the price, so
-  /// the join back to products never filters.
   @@index([countryId, active, sortOrder, productId], map: "idx_pco_country_active")
-  @@index([shipsFromCountryId], map: "idx_pco_ships_from")
+  @@index([shipsFromCountryId], map: "fk_pco_ships_from")
   @@map("product_country_offers")
 }
 
@@ -406,12 +319,10 @@ model ProductCountryOffer {
 /// of them in one covered lookup and the picker's entire combination graph is
 /// computed IN MEMORY from them. There is no per-combination query anywhere.
 model ProductSku {
-  id        BigInt @id @default(autoincrement()) @db.UnsignedBigInt
-  productId Int    @map("product_id") @db.UnsignedInt
-  countryId Int    @map("country_id") @db.UnsignedInt
-
-  code String @unique(map: "uq_sku_code") @db.VarChar(64)
-
+  id                 BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  productId          Int                 @map("product_id") @db.UnsignedInt
+  countryId          Int                 @map("country_id") @db.UnsignedInt
+  code               String              @unique(map: "uq_sku_code") @db.VarChar(64)
   /// Canonical, lowercased, key-sorted encoding of the combination:
   /// `color:black|size:m`. Empty string when the product has no varieties, so
   /// option-less products take the identical code path — no special case
@@ -420,67 +331,71 @@ model ProductSku {
   /// The UNIQUE over it is the whole point: without a canonical key two admins
   /// create "Black" and "black", nothing catches it, and the picker cannot map
   /// a selection to a SKU without a scan.
-  varietyKey String @default("") @map("variety_key") @db.VarChar(191)
-
+  varietyKey         String              @default("") @map("variety_key")
   /// Resolved labels/hex for this combination so the SKU list renders without
   /// re-parsing Product.varieties. Never queried, never indexed.
-  varietyJson String? @map("variety_json") @db.VarChar(512)
-
+  varietyJson        String?             @map("variety_json") @db.VarChar(512)
   /// NULL = PLATFORM stock (public, any dropshipper). Non-NULL = a seller's
   /// private share, which is a SEPARATE ROW for the same combination rather
   /// than an allocation pointing at ours. Consequences:
-  ///   • public availability = rows where ownerKey = 0   (dropshippers see 40)
-  ///   • that seller's stock = rows where ownerSellerId  (he sees 80)
-  ///   • uneven shares are free — 30 black-M + 10 white-L is two rows.
+  /// • public availability = rows where ownerKey = 0   (dropshippers see 40)
+  /// • that seller's stock = rows where ownerSellerId  (he sees 80)
+  /// • uneven shares are free — 30 black-M + 10 white-L is two rows.
   ///
   /// Real cross-database FK to clickshare_v2.users(id) exists in MySQL
   /// (ON DELETE RESTRICT — see below); Prisma sees only the scalar.
-  ownerSellerId BigInt? @map("owner_seller_id")
-
+  ownerSellerId      BigInt?             @map("owner_seller_id")
   /// NULL-collapsed mirror of ownerSellerId (0 = platform). It exists because
   /// MySQL treats NULLs as DISTINCT in a UNIQUE index: with ownerSellerId alone
   /// in uq_sku_combo, unlimited duplicate PLATFORM rows for one combination
   /// would be legal — the exact case most worth preventing. Written by the
   /// application, held honest by a CHECK (ck_sku_owner_key). A plain column
   /// rather than a GENERATED one so Prisma can round-trip the table.
-  ownerKey BigInt @default(0) @map("owner_key")
-
+  ownerKey           BigInt              @default(0) @map("owner_key")
   /// REQUIRED on platform rows, NULL on seller-owned rows — enforced by
   /// ck_sku_price. A seller's share is proof of stock held, not an offer.
-  traderPrice Decimal? @map("trader_price") @db.Decimal(12, 2)
-
-  /// NULL = inherit the offer's shipsFromCountryId. Set only when one variant
-  /// genuinely ships from somewhere else.
-  shipsFromCountryId Int? @map("ships_from_country_id") @db.UnsignedInt
-
+  traderPrice        Decimal?            @map("trader_price") @db.Decimal(12, 2)
+  /// DEPRECATED by 007 — kept only so the backfill is auditable and 007 is
+  /// reversible. `shippingLaneId` is the source of truth for origin AND
+  /// durations; this column is no longer read anywhere. Drop it in 008 once the
+  /// lane data is verified in production. Do NOT write it in new code: two
+  /// columns describing the same fact is exactly how the offer-level ships-from
+  /// drifted out of agreement with the durations rendered beside it.
+  shipsFromCountryId Int?                @map("ships_from_country_id") @db.UnsignedInt
+  /// The lane this stock actually travels (007). NULL = inherit the offer's
+  /// lane, which is the common case — a destination reachable from one origin
+  /// shouldn't make 40 SKU rows restate the same id. Set it when the SKU really
+  /// differs: two SKUs sold into SA, one arriving from AE and one already
+  /// inside SA, are two lanes and therefore two different transit times.
+  ///
+  /// The composite FK (shippingLaneId, countryId) -> ShippingLane(id,
+  /// toCountryId) means MySQL rejects any lane whose destination is not this
+  /// SKU's country. The admin dropdown filters by destination for UX; the FK is
+  /// what makes it true.
+  shippingLaneId     Int?                @map("shipping_lane_id") @db.UnsignedInt
   /// Real physical units — admin truth. The order transaction decrements THIS
   /// with an atomic conditional UPDATE (`... WHERE id = ? AND stock >= ?`,
   /// affected_rows = 0 → reject). Never SELECT-then-write.
-  stock Int @default(0) @db.UnsignedInt
-
+  stock              Int                 @default(0) @db.UnsignedInt
   /// The number shown publicly. May be deliberately lower or rounded.
   /// DISPLAY ONLY — never the basis of a mutation decision (CLAUDE.md §5.1).
-  virtualStock Int @default(0) @map("virtual_stock") @db.UnsignedInt
-
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  /// Composite FK to the offer. This is what guarantees a SKU can never exist
-  /// for a (product, country) pair with no offer — i.e. the country chips and
-  /// the SKU list can never disagree.
-  offer     ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, onUpdate: Cascade, map: "fk_sku_offer")
-  country   Country             @relation("SkuDestination", fields: [countryId], references: [id], onUpdate: Cascade, map: "fk_sku_country")
-  shipsFrom Country?            @relation("SkuSource", fields: [shipsFromCountryId], references: [id], onUpdate: Cascade, map: "fk_sku_ships_from")
+  virtualStock       Int                 @default(0) @map("virtual_stock") @db.UnsignedInt
+  active             Boolean             @default(true)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  country            Country             @relation("SkuDestination", fields: [countryId], references: [id], map: "fk_sku_country")
+  shippingLane       ShippingLane?       @relation(fields: [shippingLaneId, countryId], references: [id, toCountryId], map: "fk_sku_lane")
+  offer              ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
+  users              users?              @relation(fields: [ownerSellerId], references: [id], onDelete: Restrict, map: "fk_sku_owner_seller")
+  products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
+  shipsFrom          Country?            @relation("SkuSource", fields: [shipsFromCountryId], references: [id], onDelete: Restrict, map: "fk_sku_ships_from")
 
   @@unique([productId, countryId, varietyKey, ownerKey], map: "uq_sku_combo")
-  /// THE hot read: every SKU for one product in one country.
+  @@index([shippingLaneId, countryId], map: "idx_sku_lane")
   @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
-  /// Seller dashboard "my stock". Sparse — only shared/owned rows.
   @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
   @@index([countryId, productId], map: "idx_sku_offer")
-  /// NOT indexed, deliberately: stock, virtualStock, traderPrice, varietyJson —
-  /// written constantly, never filtered on. Indexing them is pure write tax.
+  @@index([shipsFromCountryId], map: "fk_sku_ships_from")
   @@map("product_skus")
 }
 
@@ -496,22 +411,18 @@ model ProductSku {
 /// Cache policy: read whole, once, into `cat:fees:all` (TTL 1h), invalidated by
 /// bumpVersion on any admin write. Six rows — effectively never a query.
 model CountryFee {
-  countryId     Int     @id @map("country_id") @db.UnsignedInt
-  deliveryFee   Decimal @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
-  callcenterFee Decimal @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
-
+  countryId     Int      @id @map("country_id") @db.UnsignedInt
+  deliveryFee   Decimal  @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  callcenterFee Decimal  @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
   /// Default suggested-selling band, as a MULTIPLIER of landed cost in basis
   /// points (22000 = 220% = "+120%"). Here rather than in a component constant
   /// so the band is an admin edit per country, not a deploy.
-  markupMinBp Int @default(22000) @map("markup_min_bp") @db.UnsignedSmallInt
-  markupMaxBp Int @default(27000) @map("markup_max_bp") @db.UnsignedSmallInt
+  markupMinBp   Int      @default(22000) @map("markup_min_bp") @db.UnsignedSmallInt
+  markupMaxBp   Int      @default(27000) @map("markup_max_bp") @db.UnsignedSmallInt
+  active        Boolean  @default(true)
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  country       Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_cfees_country")
 
-  active    Boolean  @default(true)
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  country Country @relation(fields: [countryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_cfees_country")
-
-  /// No secondary index: the table is read whole and never filtered.
   @@map("country_fees")
 }
 
@@ -525,7 +436,7 @@ model CountryFeeHistory {
   markupMinBp   Int      @map("markup_min_bp") @db.UnsignedSmallInt
   markupMaxBp   Int      @map("markup_max_bp") @db.UnsignedSmallInt
   changedBy     BigInt?  @map("changed_by")
-  changedAt     DateTime @default(now()) @map("changed_at")
+  changedAt     DateTime @default(now()) @map("changed_at") @db.Timestamp(0)
 
   @@index([countryId, changedAt], map: "idx_cfh_country_time")
   @@map("country_fee_history")
@@ -539,21 +450,24 @@ model CountryFeeHistory {
 /// single number would force every screen to invent the range differently.
 /// "Ships From" needs no column: it is the name of `fromCountry`.
 model ShippingLane {
-  fromCountryId Int @map("from_country_id") @db.UnsignedInt
-  toCountryId   Int @map("to_country_id") @db.UnsignedInt
+  /// Surrogate PK (007). The route pair was the PK and is still the natural key
+  /// — see uq_lane_route — but a two-column PK is a poor FK target for a hot
+  /// child table, and it cannot carry the destination guard uq_lane_id_to.
+  id              Int          @id @default(autoincrement()) @db.UnsignedInt
+  fromCountryId   Int          @map("from_country_id") @db.UnsignedInt
+  toCountryId     Int          @map("to_country_id") @db.UnsignedInt
+  dispatchMinDays Int          @default(0) @map("dispatch_min_days") @db.UnsignedTinyInt
+  dispatchMaxDays Int          @default(1) @map("dispatch_max_days") @db.UnsignedTinyInt
+  deliveryMinDays Int          @default(1) @map("delivery_min_days") @db.UnsignedTinyInt
+  deliveryMaxDays Int          @default(3) @map("delivery_max_days") @db.UnsignedTinyInt
+  active          Boolean      @default(true)
+  updatedAt       DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  skus            ProductSku[]
+  fromCountry     Country      @relation("LaneFrom", fields: [fromCountryId], references: [id], onDelete: Cascade, map: "fk_lane_from")
+  toCountry       Country      @relation("LaneTo", fields: [toCountryId], references: [id], onDelete: Cascade, map: "fk_lane_to")
 
-  dispatchMinDays Int @default(0) @map("dispatch_min_days") @db.UnsignedTinyInt
-  dispatchMaxDays Int @default(1) @map("dispatch_max_days") @db.UnsignedTinyInt
-  deliveryMinDays Int @default(1) @map("delivery_min_days") @db.UnsignedTinyInt
-  deliveryMaxDays Int @default(3) @map("delivery_max_days") @db.UnsignedTinyInt
-
-  active    Boolean  @default(true)
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  fromCountry Country @relation("LaneFrom", fields: [fromCountryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_lane_from")
-  toCountry   Country @relation("LaneTo", fields: [toCountryId], references: [id], onDelete: Cascade, onUpdate: Cascade, map: "fk_lane_to")
-
-  @@id([fromCountryId, toCountryId])
+  @@unique([fromCountryId, toCountryId], map: "uq_lane_route")
+  @@unique([id, toCountryId], map: "uq_lane_id_to")
   @@index([toCountryId], map: "idx_lanes_to")
   @@map("shipping_lanes")
 }
@@ -569,37 +483,438 @@ model ShippingLane {
 /// FK exists in MySQL; a relation cannot cross datasources) and is resolved in
 /// the resolver layer, batched, when an admin screen needs the name.
 model ServiceRequest {
-  id        BigInt  @id @default(autoincrement()) @db.UnsignedBigInt
-  productId Int?    @map("product_id") @db.UnsignedInt
-  countryId Int?    @map("country_id") @db.UnsignedInt
-  userId    BigInt? @map("user_id")
-
-  name  String  @db.VarChar(120)
-  phone String  @db.VarChar(32)
-  email String? @db.VarChar(191)
-
+  id              BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  productId       Int?                 @map("product_id") @db.UnsignedInt
+  countryId       Int?                 @map("country_id") @db.UnsignedInt
+  userId          BigInt?              @map("user_id")
+  name            String               @db.VarChar(120)
+  phone           String               @db.VarChar(32)
+  email           String?
   /// Two booleans, never one enum. "Full Operation" is a LABEL the UI renders
   /// when both are true; storing it as a third state would make "which services
   /// were requested?" undecodable and would need a migration for service #3.
-  wantsLogistics  Boolean @default(false) @map("wants_logistics")
-  wantsCallcenter Boolean @default(false) @map("wants_callcenter")
-
-  note String? @db.VarChar(1000)
-
-  status ServiceRequestStatus @default(new)
-  source String               @default("product_page") @db.VarChar(40)
-  locale String               @default("en") @db.Char(2)
-
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
-
-  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_sr_product")
-  country Country? @relation(fields: [countryId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_sr_country")
+  wantsLogistics  Boolean              @default(false) @map("wants_logistics")
+  wantsCallcenter Boolean              @default(false) @map("wants_callcenter")
+  note            String?              @db.VarChar(1000)
+  status          ServiceRequestStatus @default(new)
+  source          String               @default("product_page") @db.VarChar(40)
+  locale          String               @default("en") @db.Char(2)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  country         Country?             @relation(fields: [countryId], references: [id], map: "fk_sr_country")
+  product         Product?             @relation(fields: [productId], references: [id], map: "fk_sr_product")
+  users           users?               @relation(fields: [userId], references: [id], map: "fk_sr_user")
 
   @@index([status, createdAt], map: "idx_sr_status_created")
   @@index([userId, createdAt], map: "idx_sr_user")
   @@index([productId, createdAt], map: "idx_sr_product")
+  @@index([countryId], map: "fk_sr_country")
   @@map("service_requests")
+}
+
+model cache {
+  key        String @id @db.VarChar(255)
+  value      String @db.MediumText
+  expiration Int
+
+  @@index([expiration], map: "cache_expiration_index")
+}
+
+model cache_locks {
+  key        String @id @db.VarChar(255)
+  owner      String @db.VarChar(255)
+  expiration Int
+
+  @@index([expiration], map: "cache_locks_expiration_index")
+}
+
+model client_payments {
+  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  sourcing_order_id BigInt          @db.UnsignedBigInt
+  client_id         BigInt          @db.UnsignedBigInt
+  amount            Decimal         @db.Decimal(14, 2)
+  currency_code     String          @default("USD") @db.VarChar(3)
+  exchange_rate     Decimal         @default(1.000000) @db.Decimal(16, 6)
+  remaining_after   Decimal         @default(0.00) @db.Decimal(14, 2)
+  transaction_ref   String?         @db.VarChar(255)
+  note              String?         @db.Text
+  user_id           BigInt?         @db.UnsignedBigInt
+  created_at        DateTime?       @db.Timestamp(0)
+  clients           clients         @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "client_payments_client_id_foreign")
+  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "client_payments_sourcing_order_id_foreign")
+  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "client_payments_user_id_foreign")
+
+  @@index([client_id, sourcing_order_id], map: "client_payments_client_id_sourcing_order_id_index")
+  @@index([created_at], map: "client_payments_created_at_index")
+  @@index([sourcing_order_id], map: "client_payments_sourcing_order_id_foreign")
+  @@index([user_id], map: "client_payments_user_id_foreign")
+}
+
+model clients {
+  id              BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  username        String            @db.VarChar(255)
+  full_name       String?           @db.VarChar(255)
+  phone           String            @unique(map: "clients_phone_unique") @db.VarChar(255)
+  email           String?           @db.VarChar(255)
+  country_id      Int?              @db.UnsignedInt
+  note            String?           @db.Text
+  created_at      DateTime?         @db.Timestamp(0)
+  updated_at      DateTime?         @db.Timestamp(0)
+  client_payments client_payments[]
+  countries       Country?          @relation(fields: [country_id], references: [id], onUpdate: Restrict, map: "clients_country_id_foreign")
+  sourcing_orders sourcing_orders[]
+
+  @@index([country_id], map: "clients_country_id_foreign")
+}
+
+model complaints {
+  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  sourcing_order_id BigInt          @unique(map: "complaints_sourcing_order_id_unique") @db.UnsignedBigInt
+  body              String          @db.Text
+  user_id           BigInt?         @db.UnsignedBigInt
+  created_at        DateTime?       @db.Timestamp(0)
+  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "complaints_sourcing_order_id_foreign")
+  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "complaints_user_id_foreign")
+
+  @@index([user_id], map: "complaints_user_id_foreign")
+}
+
+model contact_messages {
+  id         Int                     @id @default(autoincrement()) @db.UnsignedInt
+  name       String                  @db.VarChar(120)
+  email      String                  @db.VarChar(190)
+  phone      String?                 @db.VarChar(50)
+  country    String?                 @db.VarChar(120)
+  notes      String?                 @db.Text
+  status     contact_messages_status @default(new)
+  created_at DateTime                @default(now()) @db.Timestamp(0)
+
+  @@index([created_at], map: "idx_contact_messages_created_at")
+  @@index([status], map: "idx_contact_messages_status")
+}
+
+model country_supplier {
+  supplier_id BigInt    @db.UnsignedBigInt
+  country_id  Int       @db.UnsignedInt
+  countries   Country   @relation(fields: [country_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "country_supplier_country_id_foreign")
+  suppliers   suppliers @relation(fields: [supplier_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "country_supplier_supplier_id_foreign")
+
+  @@id([supplier_id, country_id])
+  @@index([country_id], map: "country_supplier_country_id_foreign")
+}
+
+model external_payments {
+  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  sourcing_order_id BigInt          @db.UnsignedBigInt
+  party             String          @db.VarChar(255)
+  direction         String          @db.VarChar(255)
+  amount            Decimal         @db.Decimal(15, 2)
+  currency_code     String          @default("USD") @db.VarChar(255)
+  exchange_rate     Decimal         @default(1.000000) @db.Decimal(15, 6)
+  label             String          @db.VarChar(255)
+  user_id           BigInt?         @db.UnsignedBigInt
+  created_at        DateTime?       @db.Timestamp(0)
+  updated_at        DateTime?       @db.Timestamp(0)
+  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "external_payments_sourcing_order_id_foreign")
+  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "external_payments_user_id_foreign")
+
+  @@index([party], map: "external_payments_party_index")
+  @@index([sourcing_order_id], map: "external_payments_sourcing_order_id_foreign")
+  @@index([user_id], map: "external_payments_user_id_foreign")
+}
+
+model failed_jobs {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  uuid       String   @unique(map: "failed_jobs_uuid_unique") @db.VarChar(255)
+  connection String   @db.Text
+  queue      String   @db.Text
+  payload    String   @db.LongText
+  exception  String   @db.LongText
+  failed_at  DateTime @default(now()) @db.Timestamp(0)
+}
+
+model job_batches {
+  id             String  @id @db.VarChar(255)
+  name           String  @db.VarChar(255)
+  total_jobs     Int
+  pending_jobs   Int
+  failed_jobs    Int
+  failed_job_ids String  @db.LongText
+  options        String? @db.MediumText
+  cancelled_at   Int?
+  created_at     Int
+  finished_at    Int?
+}
+
+model jobs {
+  id           BigInt @id @default(autoincrement()) @db.UnsignedBigInt
+  queue        String @db.VarChar(255)
+  payload      String @db.LongText
+  attempts     Int    @db.UnsignedTinyInt
+  reserved_at  Int?   @db.UnsignedInt
+  available_at Int    @db.UnsignedInt
+  created_at   Int    @db.UnsignedInt
+
+  @@index([queue], map: "jobs_queue_index")
+}
+
+model migrations {
+  id        Int    @id @default(autoincrement()) @db.UnsignedInt
+  migration String @db.VarChar(255)
+  batch     Int
+}
+
+model model_has_permissions {
+  permission_id BigInt      @db.UnsignedBigInt
+  model_type    String      @db.VarChar(255)
+  model_id      BigInt      @db.UnsignedBigInt
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "model_has_permissions_permission_id_foreign")
+
+  @@id([permission_id, model_id, model_type])
+  @@index([model_id, model_type], map: "model_has_permissions_model_id_model_type_index")
+}
+
+model model_has_roles {
+  role_id    BigInt @db.UnsignedBigInt
+  model_type String @db.VarChar(255)
+  model_id   BigInt @db.UnsignedBigInt
+  roles      roles  @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "model_has_roles_role_id_foreign")
+
+  @@id([role_id, model_id, model_type])
+  @@index([model_id, model_type], map: "model_has_roles_model_id_model_type_index")
+}
+
+model order_logs {
+  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  sourcing_order_id BigInt          @db.UnsignedBigInt
+  user_id           BigInt?         @db.UnsignedBigInt
+  action            String          @db.VarChar(255)
+  meta              String?         @db.LongText
+  created_at        DateTime?       @db.Timestamp(0)
+  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "order_logs_sourcing_order_id_foreign")
+  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "order_logs_user_id_foreign")
+
+  @@index([sourcing_order_id, created_at], map: "order_logs_sourcing_order_id_created_at_index")
+  @@index([user_id], map: "order_logs_user_id_foreign")
+}
+
+model order_receipts {
+  id                        BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  sourcing_order_id         BigInt                  @db.UnsignedBigInt
+  sourcing_order_product_id BigInt                  @db.UnsignedBigInt
+  qty                       Int                     @db.UnsignedInt
+  user_id                   BigInt?                 @db.UnsignedBigInt
+  created_at                DateTime?               @db.Timestamp(0)
+  sourcing_orders           sourcing_orders         @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "order_receipts_sourcing_order_id_foreign")
+  sourcing_order_products   sourcing_order_products @relation(fields: [sourcing_order_product_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "order_receipts_sourcing_order_product_id_foreign")
+  users                     users?                  @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "order_receipts_user_id_foreign")
+
+  @@index([sourcing_order_id], map: "order_receipts_sourcing_order_id_index")
+  @@index([sourcing_order_product_id], map: "order_receipts_sourcing_order_product_id_foreign")
+  @@index([user_id], map: "order_receipts_user_id_foreign")
+}
+
+model password_reset_tokens {
+  email      String    @id @db.VarChar(255)
+  token      String    @db.VarChar(255)
+  created_at DateTime? @db.Timestamp(0)
+}
+
+model permissions {
+  id                    BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  name                  String                  @db.VarChar(255)
+  guard_name            String                  @db.VarChar(255)
+  created_at            DateTime?               @db.Timestamp(0)
+  updated_at            DateTime?               @db.Timestamp(0)
+  model_has_permissions model_has_permissions[]
+  role_has_permissions  role_has_permissions[]
+
+  @@unique([name, guard_name], map: "permissions_name_guard_name_unique")
+}
+
+model product_supplier {
+  supplier_id BigInt    @db.UnsignedBigInt
+  product_id  Int       @db.UnsignedInt
+  suppliers   suppliers @relation(fields: [supplier_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "product_supplier_supplier_id_foreign")
+
+  @@id([supplier_id, product_id])
+  @@index([product_id], map: "product_supplier_product_id_foreign")
+}
+
+model requests {
+  id          Int             @id @default(autoincrement()) @db.UnsignedInt
+  name        String          @db.VarChar(120)
+  email       String          @db.VarChar(190)
+  phone       String?         @db.VarChar(50)
+  referral_id String?         @db.VarChar(120)
+  country     String?         @db.VarChar(120)
+  notes       String?         @db.Text
+  products    String          @db.LongText
+  attachments String?         @db.LongText
+  status      requests_status @default(new)
+  created_at  DateTime        @default(now()) @db.Timestamp(0)
+
+  @@index([created_at], map: "idx_requests_created_at")
+  @@index([status], map: "idx_requests_status")
+}
+
+model role_has_permissions {
+  permission_id BigInt      @db.UnsignedBigInt
+  role_id       BigInt      @db.UnsignedBigInt
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "role_has_permissions_permission_id_foreign")
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "role_has_permissions_role_id_foreign")
+
+  @@id([permission_id, role_id])
+  @@index([role_id], map: "role_has_permissions_role_id_foreign")
+}
+
+model roles {
+  id                   BigInt                 @id @default(autoincrement()) @db.UnsignedBigInt
+  name                 String                 @db.VarChar(255)
+  guard_name           String                 @db.VarChar(255)
+  created_at           DateTime?              @db.Timestamp(0)
+  updated_at           DateTime?              @db.Timestamp(0)
+  model_has_roles      model_has_roles[]
+  role_has_permissions role_has_permissions[]
+
+  @@unique([name, guard_name], map: "roles_name_guard_name_unique")
+}
+
+model sessions {
+  id            String  @id @db.VarChar(255)
+  user_id       BigInt? @db.UnsignedBigInt
+  ip_address    String? @db.VarChar(45)
+  user_agent    String? @db.Text
+  payload       String  @db.LongText
+  last_activity Int
+
+  @@index([last_activity], map: "sessions_last_activity_index")
+  @@index([user_id], map: "sessions_user_id_index")
+}
+
+model sourcing_order_products {
+  id                BigInt           @id @default(autoincrement()) @db.UnsignedBigInt
+  sourcing_order_id BigInt           @db.UnsignedBigInt
+  product_id        Int              @db.UnsignedInt
+  unit              Int              @default(1) @db.UnsignedInt
+  buy_price         Decimal          @default(0.00) @db.Decimal(12, 2)
+  sell_price        Decimal          @default(0.00) @db.Decimal(12, 2)
+  received_units    Int              @default(0) @db.UnsignedInt
+  created_at        DateTime?        @db.Timestamp(0)
+  updated_at        DateTime?        @db.Timestamp(0)
+  order_receipts    order_receipts[]
+  sourcing_orders   sourcing_orders  @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "sourcing_order_products_sourcing_order_id_foreign")
+
+  @@unique([sourcing_order_id, product_id], map: "sourcing_order_products_sourcing_order_id_product_id_unique")
+  @@index([product_id], map: "sourcing_order_products_product_id_foreign")
+}
+
+model sourcing_orders {
+  id                                                     BigInt                    @id @default(autoincrement()) @db.UnsignedBigInt
+  ref                                                    String                    @unique(map: "sourcing_orders_ref_unique") @db.VarChar(255)
+  client_id                                              BigInt                    @db.UnsignedBigInt
+  supplier_id                                            BigInt?                   @db.UnsignedBigInt
+  source_country_id                                      Int?                      @db.UnsignedInt
+  dest_country_id                                        Int?                      @db.UnsignedInt
+  currency_code                                          String                    @default("USD") @db.VarChar(3)
+  currency_symbol                                        String?                   @db.VarChar(8)
+  exchange_rate                                          Decimal                   @default(1.000000) @db.Decimal(16, 6)
+  transport                                              String?                   @db.VarChar(255)
+  note                                                   String?                   @db.Text
+  status                                                 String                    @default("pending") @db.VarChar(255)
+  supplier_payment                                       Int                       @default(0) @db.UnsignedTinyInt
+  supplier_payment_at                                    DateTime?                 @db.Timestamp(0)
+  supplier_payment_by                                    BigInt?                   @db.UnsignedBigInt
+  supplier_amount                                        Decimal                   @default(0.00) @db.Decimal(14, 2)
+  client_amount                                          Decimal                   @default(0.00) @db.Decimal(14, 2)
+  margin_amount                                          Decimal                   @default(0.00) @db.Decimal(14, 2)
+  received_units                                         Int                       @default(0) @db.UnsignedInt
+  total_units                                            Int                       @default(0) @db.UnsignedInt
+  created_at                                             DateTime?                 @db.Timestamp(0)
+  updated_at                                             DateTime?                 @db.Timestamp(0)
+  deleted_at                                             DateTime?                 @db.Timestamp(0)
+  client_payments                                        client_payments[]
+  complaints                                             complaints?
+  external_payments                                      external_payments[]
+  order_logs                                             order_logs[]
+  order_receipts                                         order_receipts[]
+  sourcing_order_products                                sourcing_order_products[]
+  clients                                                clients                   @relation(fields: [client_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_client_id_foreign")
+  countries_sourcing_orders_dest_country_idTocountries   Country?                  @relation("sourcing_orders_dest_country_idTocountries", fields: [dest_country_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_dest_country_id_foreign")
+  countries_sourcing_orders_source_country_idTocountries Country?                  @relation("sourcing_orders_source_country_idTocountries", fields: [source_country_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_source_country_id_foreign")
+  suppliers                                              suppliers?                @relation(fields: [supplier_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_supplier_id_foreign")
+  users                                                  users?                    @relation(fields: [supplier_payment_by], references: [id], onUpdate: Restrict, map: "sourcing_orders_supplier_payment_by_foreign")
+
+  @@index([client_id], map: "sourcing_orders_client_id_foreign")
+  @@index([dest_country_id], map: "sourcing_orders_dest_country_id_foreign")
+  @@index([source_country_id], map: "sourcing_orders_source_country_id_foreign")
+  @@index([status], map: "sourcing_orders_status_index")
+  @@index([status, supplier_payment], map: "sourcing_orders_status_supplier_payment_index")
+  @@index([supplier_id], map: "sourcing_orders_supplier_id_foreign")
+  @@index([supplier_payment_by], map: "sourcing_orders_supplier_payment_by_foreign")
+  @@index([supplier_payment], map: "sourcing_orders_supplier_payment_index")
+}
+
+model suppliers {
+  id               BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  username         String             @db.VarChar(255)
+  full_name        String?            @db.VarChar(255)
+  phone            String             @unique(map: "suppliers_phone_unique") @db.VarChar(255)
+  email            String?            @db.VarChar(255)
+  note             String?            @db.Text
+  created_at       DateTime?          @db.Timestamp(0)
+  updated_at       DateTime?          @db.Timestamp(0)
+  country_supplier country_supplier[]
+  product_supplier product_supplier[]
+  sourcing_orders  sourcing_orders[]
+}
+
+model users {
+  id                BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  name              String              @db.VarChar(255)
+  email             String              @unique(map: "users_email_unique") @db.VarChar(255)
+  email_verified_at DateTime?           @db.Timestamp(0)
+  password          String              @db.VarChar(255)
+  remember_token    String?             @db.VarChar(100)
+  created_at        DateTime?           @db.Timestamp(0)
+  updated_at        DateTime?           @db.Timestamp(0)
+  client_payments   client_payments[]
+  complaints        complaints[]
+  external_payments external_payments[]
+  order_logs        order_logs[]
+  order_receipts    order_receipts[]
+  product_skus      ProductSku[]
+  products          Product[]
+  service_requests  ServiceRequest[]
+  sourcing_orders   sourcing_orders[]
+}
+
+model wishlist {
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  title      String    @db.VarChar(255)
+  name       String    @db.VarChar(255)
+  phone      String    @db.VarChar(255)
+  email      String?   @db.VarChar(255)
+  products   String?   @db.LongText
+  slug       String    @db.VarChar(255)
+  created_at DateTime? @db.Timestamp(0)
+  updated_at DateTime? @db.Timestamp(0)
+}
+
+enum SupplyModel {
+  dropshipping
+  shared_stock
+  seller_owned
+
+  @@map("supply_model")
+}
+
+enum BadgeColor {
+  accent
+  brand
+  danger
+
+  @@map("badge_color")
 }
 
 enum ServiceRequestStatus {
@@ -608,4 +923,16 @@ enum ServiceRequestStatus {
   closed
 
   @@map("service_request_status")
+}
+
+enum contact_messages_status {
+  new
+  reviewed
+  done
+}
+
+enum requests_status {
+  new
+  reviewed
+  done
 }

@@ -41,7 +41,18 @@ export function isGroup(e: NavEntry): e is NavGroup {
   return "children" in e;
 }
 
-/** Top (scrollable) part of the sidebar. */
+/**
+ * Top (scrollable) part of the sidebar.
+ *
+ * EVERY ENTRY HERE RESOLVES TO A REAL PAGE. Orders, Customers, Leads, Cold
+ * sales, Analytics, Marketers, Wallet, Delivery, Warehouses and Integrations
+ * were removed: none of them had a route, so they all fell through to the
+ * `/dashboard/[...slug]` catch-all and rendered "coming soon".
+ *
+ * A sidebar that advertises ten pages and delivers three teaches people that
+ * the sidebar lies, and after that they stop trusting the entries that DO work.
+ * These come back one at a time, as each page ships.
+ */
 export const NAV_SECTIONS: NavSection[] = [
   {
     key: "store",
@@ -67,79 +78,11 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
-        key: "orders",
-        labelKey: "nav.orders",
-        icon: "orders",
-        permission: "orders.view",
-        badgeKey: "orders",
-        children: [
-          { key: "orders-all", labelKey: "nav.allOrders", href: "/dashboard/orders" },
-          { key: "orders-create", labelKey: "nav.createOrder", href: "/dashboard/orders/create" },
-        ],
-      },
-      {
         key: "products",
         labelKey: "nav.products",
         icon: "products",
+        href: "/products",
         permission: "products.view",
-        badgeKey: "products",
-        children: [
-          { key: "products-all", labelKey: "nav.allProducts", href: "/dashboard/products" },
-          {
-            key: "products-create",
-            labelKey: "nav.createProduct",
-            href: "/dashboard/products/create",
-          },
-        ],
-      },
-      {
-        key: "customers",
-        labelKey: "nav.customers",
-        icon: "customers",
-        permission: "orders.view",
-        badgeKey: "customers",
-        href: "/dashboard/customers",
-      },
-      {
-        key: "leads",
-        labelKey: "nav.leads",
-        icon: "leads",
-        permission: "leads.view",
-        href: "/dashboard/leads",
-      },
-      {
-        key: "cold-sales",
-        labelKey: "nav.coldSales",
-        icon: "coldSales",
-        permission: "leads.view",
-        href: "/dashboard/cold-sales",
-      },
-    ],
-  },
-  {
-    key: "insights",
-    labelKey: "nav.insights",
-    entries: [
-      {
-        key: "analytics",
-        labelKey: "nav.analytics",
-        icon: "analytics",
-        permission: "dashboard.view",
-        href: "/dashboard/analytics",
-      },
-      {
-        key: "marketers",
-        labelKey: "nav.marketers",
-        icon: "marketers",
-        permission: "users.view",
-        href: "/dashboard/marketers",
-      },
-      {
-        key: "wallet",
-        labelKey: "nav.wallet",
-        icon: "wallet",
-        permission: "wallet.view",
-        href: "/dashboard/wallet",
       },
     ],
   },
@@ -148,39 +91,44 @@ export const NAV_SECTIONS: NavSection[] = [
     labelKey: "nav.platform",
     entries: [
       {
-        key: "delivery",
-        labelKey: "nav.delivery",
-        icon: "delivery",
-        permission: "users.manage",
-        href: "/dashboard/delivery",
-      },
-      {
-        key: "warehouses",
-        labelKey: "nav.warehouses",
-        icon: "warehouses",
-        permission: "users.manage",
-        href: "/dashboard/warehouses",
-      },
-      {
-        key: "integrations",
-        labelKey: "nav.integrations",
-        icon: "integrations",
-        permission: "settings.manage",
-        href: "/dashboard/integrations",
-      },
-      {
+        // Per-department entries are ONE page filtered by `?group=`, from
+        // USER_GROUPS. Listed manually rather than generated from the roles
+        // table because which departments deserve a sidebar row is a
+        // navigation decision, not data.
         key: "users",
         labelKey: "nav.users",
         icon: "users",
         permission: "users.view",
-        href: "/dashboard/users",
+        children: [
+          { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
+          { key: "users-merchants", labelKey: "nav.merchants", href: "/users?group=merchants" },
+          { key: "users-ops", labelKey: "nav.operations", href: "/users?group=operations" },
+          { key: "users-finance", labelKey: "nav.finance", href: "/users?group=finance" },
+        ],
       },
       {
-        key: "roles",
-        labelKey: "nav.roles",
-        icon: "roles",
-        permission: "roles.view",
-        href: "/dashboard/roles",
+        key: "countries",
+        labelKey: "nav.countries",
+        icon: "delivery",
+        permission: "countries.view",
+        children: [
+          { key: "countries-all", labelKey: "nav.allCountries", href: "/countries" },
+          { key: "countries-rates", labelKey: "nav.exchangeRates", href: "/exchange-rates" },
+          { key: "countries-lanes", labelKey: "nav.shippingLanes", href: "/shipping-lanes" },
+        ],
+      },
+      {
+        // ONE toggler, not two sidebar rows: Roles and Permissions are the
+        // same domain (who can do what) viewed from two angles, so they share
+        // one "Access Control" group the way Countries shares one group
+        // across its three sub-pages above.
+        key: "access-control",
+        labelKey: "nav.accessControl",
+        icon: "lock",
+        children: [
+          { key: "access-roles", labelKey: "nav.roles", href: "/roles", permission: "roles.view" },
+          { key: "access-permissions", labelKey: "nav.permissions", href: "/permissions", permission: "permissions.view" },
+        ],
       },
       {
         // Last entry of the sidebar: collapsible "Settings" toggler holding the
@@ -189,30 +137,10 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.settings",
         icon: "settings",
         children: [
-          {
-            key: "settings-general",
-            labelKey: "nav.settings",
-            href: "/dashboard/settings",
-            permission: "settings.manage",
-          },
-          {
-            key: "app-logs",
-            labelKey: "nav.appLogs",
-            href: "/dashboard/logs",
-            permission: "logs.view",
-          },
-          {
-            key: "perf-logs",
-            labelKey: "nav.perfLogs",
-            href: "/dashboard/perf-logs",
-            permission: "logs.view",
-          },
-          {
-            key: "cache",
-            labelKey: "nav.cache",
-            href: "/dashboard/cache",
-            permission: "cache.flush",
-          },
+          { key: "settings-general", labelKey: "nav.settings", href: "/dashboard/settings", permission: "settings.manage" },
+          { key: "app-logs", labelKey: "nav.appLogs", href: "/dashboard/logs", permission: "logs.view" },
+          { key: "perf-logs", labelKey: "nav.perfLogs", href: "/dashboard/perf-logs", permission: "logs.view" },
+          { key: "cache", labelKey: "nav.cache", href: "/dashboard/cache", permission: "cache.flush" },
         ],
       },
     ],
@@ -245,7 +173,14 @@ export function visibleSections(permissions: string[]): NavSection[] {
  * duplicate key it caused. The parent crumb is therefore skipped when it would
  * simply repeat the crumb before it.
  */
-export function breadcrumbFor(pathname: string): MessageKey[] {
+/**
+ * `search` disambiguates routes that share a pathname and differ only by
+ * query — e.g. `/users` (All Users) vs `/users?group=operations`
+ * (Operations). Without it, both always matched on pathname alone and the
+ * first one (All Users) won regardless of which department was actually
+ * open.
+ */
+export function breadcrumbFor(pathname: string, search = ""): MessageKey[] {
   const crumbs: MessageKey[] = ["nav.dashboard"];
   const all: Array<{ href: string; labelKey: MessageKey; parent?: MessageKey }> = [];
   for (const s of NAV_SECTIONS) {
@@ -257,9 +192,19 @@ export function breadcrumbFor(pathname: string): MessageKey[] {
       }
     }
   }
-  // Longest matching route wins (so /orders/create beats /orders).
+  const params = new URLSearchParams(search);
+  // Longest matching route wins (so /orders/create beats /orders, and
+  // `?group=operations` beats the plain, query-less route it shares a path
+  // with).
   const match = all
-    .filter((r) => pathname === r.href || pathname.startsWith(r.href + "/"))
+    .filter((r) => {
+      const [path, query = ""] = r.href.split("?");
+      if (pathname !== path && !pathname.startsWith(path + "/")) return false;
+      if (!query) return true;
+      const hrefParams = new URLSearchParams(query);
+      for (const [k, v] of hrefParams) if (params.get(k) !== v) return false;
+      return true;
+    })
     .sort((a, b) => b.href.length - a.href.length)[0];
   if (match) {
     if (match.parent && match.parent !== crumbs[crumbs.length - 1]) crumbs.push(match.parent);

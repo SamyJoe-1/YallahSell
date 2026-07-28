@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
@@ -88,6 +88,39 @@ function leafClasses(active: boolean, collapsed: boolean): string {
 
 const activeStyle: React.CSSProperties = { background: "var(--brand-grad)" };
 
+/**
+ * Matching a nav child against the current URL by pathname alone breaks the
+ * moment two children share a route and differ only by query (e.g. `/users`
+ * vs `/users?group=operations`): `pathname === "/users"` is true for BOTH,
+ * so the first one always wins and "Operations" can never highlight.
+ *
+ * Fix: only the query keys that actually distinguish this group's children
+ * (collected once, below) are compared — every other param already in the
+ * URL (page, sort, filters…) is ignored, so paginating or sorting while on
+ * "Operations" doesn't fall back to lighting up "All Users".
+ */
+function distinguishingKeys(children: Array<{ href: string }>): string[] {
+  const keys = new Set<string>();
+  for (const c of children) {
+    const q = c.href.split("?")[1];
+    if (!q) continue;
+    for (const k of new URLSearchParams(q).keys()) keys.add(k);
+  }
+  return [...keys];
+}
+
+function hrefMatches(
+  pathname: string,
+  params: { get(key: string): string | null },
+  href: string,
+  keys: string[],
+): boolean {
+  const [path, query = ""] = href.split("?");
+  if (pathname !== path) return false;
+  const hrefParams = new URLSearchParams(query);
+  return keys.every((k) => (hrefParams.get(k) ?? "") === (params.get(k) ?? ""));
+}
+
 function GroupEntry({
   entry,
   collapsed,
@@ -100,10 +133,10 @@ function GroupEntry({
   onNavigate?: () => void;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { t } = useI18n();
-  const childActive = entry.children.some(
-    (c) => pathname === c.href || pathname.startsWith(c.href + "/"),
-  );
+  const keys = React.useMemo(() => distinguishingKeys(entry.children), [entry.children]);
+  const childActive = entry.children.some((c) => hrefMatches(pathname, searchParams, c.href, keys));
   // Auto-expanded whenever a child route is active; user can still toggle.
   // State-adjustment-during-render pattern (not an effect) per React docs.
   const [open, setOpen] = React.useState(childActive);
@@ -191,7 +224,7 @@ function GroupEntry({
         <div>
           <div className="ms-[26px] mt-0.5 flex flex-col gap-0.5 border-s border-[var(--border-default,var(--border))] ps-3 pb-1">
             {entry.children.map((c) => {
-              const active = pathname === c.href;
+              const active = hrefMatches(pathname, searchParams, c.href, keys);
               return (
                 <Link
                   key={c.key}

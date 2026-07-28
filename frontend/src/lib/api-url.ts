@@ -33,3 +33,20 @@ export function graphqlUrl(): string {
   if (typeof window !== "undefined") return "/graphql";
   return process.env.INTERNAL_GRAPHQL_URL ?? "http://localhost:4000/graphql";
 }
+
+/**
+ * A REST path on the same API (today: only the export download).
+ *
+ * Same reasoning as `graphqlUrl` — relative in the browser so one build is
+ * correct everywhere, absolute on the server where there is no origin. Takes
+ * the server-supplied path (`/admin/exports/<id>`) rather than composing it
+ * here, so the API stays the authority on its own URLs.
+ */
+export function downloadUrl(path: string): string {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  if (typeof window !== "undefined") return `/api${clean}`;
+  const base = (
+    process.env.INTERNAL_GRAPHQL_URL ?? "http://localhost:4000/graphql"
+  ).replace(/\/graphql\/?$/, "");
+  return `${base}${clean}`;
+}

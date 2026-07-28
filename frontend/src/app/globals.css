@@ -2164,3 +2164,54 @@ html[lang="ar"] .mk-title {
     transform: none;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Admin table overlays (filter panel, export dialog, mobile search sheet)
+   ─────────────────────────────────────────────────────────────────────────────
+   Named here rather than written as arbitrary `animate-[...]` values because
+   Tailwind's arbitrary animation syntax only references a keyframe — it does
+   not define one. A missing definition fails SILENTLY: the element appears with
+   no transition and nothing reports it. */
+@keyframes cs-tbl-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes cs-tbl-pop {
+  from { opacity: 0; transform: translateY(-8px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cs-tbl-slide-down {
+  from { transform: translateY(-100%); }
+  to   { transform: translateY(0); }
+}
+
+.cs-tbl-scrim { animation: cs-tbl-fade 120ms ease-out; }
+.cs-tbl-panel { animation: cs-tbl-pop 180ms cubic-bezier(0.16, 1, 0.3, 1); transform-origin: top center; }
+.cs-tbl-sheet { animation: cs-tbl-slide-down 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+/* Vestibular safety: a full-width sheet flying in is exactly the motion that
+   triggers discomfort. Honour the OS setting rather than overriding it. */
+@media (prefers-reduced-motion: reduce) {
+  .cs-tbl-scrim,
+  .cs-tbl-panel,
+  .cs-tbl-sheet { animation: none; }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Status badges (StatusPill)
+   ─────────────────────────────────────────────────────────────────────────────
+   Only the "alive" states animate — active and pending, both a fading dot.
+   Every other state (banned, suspended, delivered, cancelled, inactive) is
+   intentionally static: animating all of them would just be motion noise,
+   and it would erase the one signal animation is meant to carry — "this row is
+   live right now" — by spending it on rows that aren't. */
+@keyframes cs-status-fade {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.35; }
+}
+
+.cs-status-dot--fade { animation: cs-status-fade 1.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-status-dot--fade { animation: none; }
+}

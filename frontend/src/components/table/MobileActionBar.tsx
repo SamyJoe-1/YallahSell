@@ -1,0 +1,470 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { cn } from "@/lib/cn";
+import type { HeaderAction } from "./types";
+import type { Translate } from "@/lib/i18n";
+import { useTightBar } from "./useIsMobile";
+
+/**
+ * The mobile control bar — a FLOATING pill, inset from the screen edges.
+ *
+ * It does not span edge to edge. A bar welded to the frame reads as part of the
+ * phone's chrome rather than part of the page, and on a device with rounded
+ * corners its own corners get clipped by the hardware. Insetting it and
+ * rounding it makes it an object sitting on the page, which is also what lets
+ * the raised centre button read as raised.
+ *
+ * LAYOUT
+ * The two icon groups sit in a `justify-between` row; the centre cluster is
+ * ABSOLUTELY positioned over it. Keeping the cluster out of the flow is the
+ * whole trick — while it was in the flow its position was a consequence of the
+ * side groups' widths, and it drifted (measured 24px, then 17px, off centre).
+ * Out of the flow it is centred on the bar itself and nothing else can move it.
+ *
+ * THE RAISED CENTRE — one road, one bump
+ * The bar's top border is a SINGLE continuous line. Under the primary action it
+ * rises over the button and comes back down; the button itself carries no
+ * outline of any kind. Nothing is added to the road — it just has a مطب.
+ *
+ * An earlier version put a ring in the page colour around the button. A ring
+ * closes on itself, so it drew a full circle: a second, separate shape sitting
+ * on the bar rather than the bar's own edge detouring around it.
+ *
+ * Drawing that edge needs a path, and a path needs a width — but the bar is
+ * fluid. So the surface is THREE pieces in a flex row: a flat left cap, a
+ * fixed-width bump segment, a flat right cap. The caps stretch; the bump never
+ * does, so its arcs never distort and nothing is measured at runtime. The caps
+ * drop their inner border so the seams vanish, and the shadow moves to a
+ * `drop-shadow` filter on the group — it follows the composite silhouette,
+ * bump included, instead of outlining each piece.
+ *
+ * Every number below was verified in the browser at 320px and 390px, not
+ * eyeballed.
+ */
+
+/** Shorter than the previous 62px: this is a control strip, not a nav bar. */
+const BAR_H = 54;
+const FAB = 52;
+/** Gap from the screen edges and from the bottom. */
+const INSET = 12;
+
+/* ── Bump geometry ───────────────────────────────────────────────────────────
+   All derived, never typed in by hand — change FAB or BAR_H and the road
+   re-shapes itself correctly. */
+
+/** The lift applied to the primary (`-translate-y-1/3` of its own height). */
+const LIFT = FAB / 3;
+/** Primary's centre, measured DOWN from the bar's top edge. */
+const FAB_CY = BAR_H / 2 - LIFT;
+/** Clearance between the button and the line arcing over it. */
+const GAP = 5;
+/** Radius of the arc that clears the button — concentric with it. */
+const BUMP_R = FAB / 2 + GAP;
+/** Radius of the two fillets that ease the flat road into the arc. */
+const FILLET = 10;
+/** Half the stroke, so the 1px line lands on a whole pixel like a CSS border. */
+const HAIR = 0.5;
+
+/**
+ * Fillet centre offset from the bump centre. The fillet is tangent to the road
+ * from above and externally tangent to the bump arc, so the centre distance is
+ * BUMP_R + FILLET — solve the triangle for the horizontal leg.
+ */
+const FILLET_DX = Math.sqrt(
+  (BUMP_R + FILLET) ** 2 - (FAB_CY - HAIR + FILLET) ** 2,
+);
+/** Where the bump lifts off the flat road, either side of centre. */
+const FLAT_END = FILLET_DX;
+/** Headroom the arc needs above the bar, plus a pixel for the stroke. */
+const HEAD = Math.ceil(BUMP_R - (FAB_CY - HAIR)) + 2;
+/** Fixed width of the bump segment: the full bump plus a flat run each side. */
+const SEG_W = Math.ceil(2 * FLAT_END) + 16;
+const SEG_H = BAR_H + HEAD;
+/** The road line's y inside the segment — the border's own centre line. */
+const ROAD_Y = HEAD + HAIR;
+const CX = SEG_W / 2;
+
+/** Tangent point where a fillet hands off to the bump arc. */
+const HANDOFF = (() => {
+  const dx = FILLET_DX;
+  const dy = FAB_CY - HAIR + FILLET;
+  const len = BUMP_R + FILLET;
+  return { x: (dx / len) * FILLET, y: (dy / len) * FILLET - FILLET };
+})();
+
+const r = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * The top edge, left to right: flat · fillet up · over the bump · fillet down ·
+ * flat. Sweep flags: 0 on the fillets (they turn the other way — that S is what
+ * makes it read as a bump in the road and not a dome parked on it), 1 over the
+ * arc.
+ */
+const EDGE_D = [
+  `M0 ${r(ROAD_Y)}`,
+  `H${r(CX - FLAT_END)}`,
+  `a ${FILLET} ${FILLET} 0 0 0 ${r(HANDOFF.x)} ${r(HANDOFF.y)}`,
+  `A ${BUMP_R} ${BUMP_R} 0 0 1 ${r(CX + FLAT_END - HANDOFF.x)} ${r(ROAD_Y + HANDOFF.y)}`,
+  `a ${FILLET} ${FILLET} 0 0 0 ${r(HANDOFF.x)} ${r(-HANDOFF.y)}`,
+  `H${SEG_W}`,
+].join(" ");
+
+/** Same edge, closed down the sides to the bottom border — the fill. */
+const FILL_D = `${EDGE_D} V${r(SEG_H - HAIR)} H0 Z`;
+
+/**
+ * Fixed width for each side slot of the centre cluster, applied to BOTH sides
+ * unconditionally — an empty slot still reserves its width, which is what keeps
+ * the primary on centre with an odd number of secondaries.
+ *
+ * Narrower below 360px, where the bar has less width than its contents want.
+ * The 44px touch targets are not what gives — those are the accessibility
+ * floor. The slack comes from the reserved side slots, the bar padding and the
+ * end-group gap.
+ */
+const SIDE_SLOT = "w-[44px] shrink-0 min-[360px]:w-[56px]";
+
+export interface MobileActionBarProps {
+  onFilters: () => void;
+  onSearch: () => void;
+  onExport: () => void;
+  /** Header actions, permission-filtered. First is the raised centre button. */
+  actions: HeaderAction[];
+  activeFilters: number;
+  searchActive: boolean;
+  t: Translate;
+}
+
+export function MobileActionBar({
+  onFilters,
+  onSearch,
+  onExport,
+  actions,
+  activeFilters,
+  searchActive,
+  t,
+}: MobileActionBarProps) {
+  const [primary, ...allSecondary] = actions;
+
+  // Under 360px the secondaries move out of the centre cluster and join the
+  // start group as plain bar buttons. The primary then sits alone in the
+  // cluster, so it is dead-centre with room to spare — see useTightBar.
+  const tight = useTightBar();
+  const secondary = tight ? [] : allSecondary;
+  const inlineSecondary = tight ? allSecondary : [];
+
+  // Split the secondaries around the primary. An odd one lands AFTER; that is
+  // harmless only because both side slots reserve the same fixed width whether
+  // occupied or not. Splitting alone does not centre the primary — the equal
+  // slots do.
+  const half = Math.floor(secondary.length / 2);
+  const before = secondary.slice(0, half);
+  const after = secondary.slice(half);
+
+  return (
+    <>
+      {/* Spacer so the last card is never trapped under the floating bar. */}
+      <div
+        aria-hidden="true"
+        style={{
+          height: `calc(${BAR_H + INSET * 2}px + env(safe-area-inset-bottom, 0px))`,
+        }}
+      />
+
+      <div
+        className="fixed z-30 min-[728px]:hidden"
+        style={{
+          insetInline: INSET,
+          bottom: `calc(${INSET}px + env(safe-area-inset-bottom, 0px))`,
+        }}
+      >
+        <div className="relative" style={{ height: BAR_H }}>
+          {/* No primary (none configured, or all filtered out by permissions)
+              ⇒ no bump. A مطب with nothing in it is just a lump in the road. */}
+          <RoadSurface bump={!!primary} />
+
+          {/*
+            `items-center` with equal padding top and bottom — the icons sit on
+            the true vertical centre. The previous version padded only the top,
+            which pushed everything a few pixels low.
+          */}
+          <div className="relative flex h-full items-center justify-between px-2 min-[360px]:px-3">
+            {/* start: filters (+ demoted secondaries on very narrow screens) */}
+            <div className="flex items-center">
+              <BarButton
+                onClick={onFilters}
+                label={t("table.filters")}
+                badge={activeFilters || undefined}
+              >
+                <FilterIcon />
+              </BarButton>
+              {inlineSecondary.map((a) => (
+                <InlineAction key={a.key} action={a} />
+              ))}
+            </div>
+
+            {/* end: export + search */}
+            <div className="flex items-center gap-0 min-[360px]:gap-1">
+              <BarButton onClick={onExport} label={t("table.export")}>
+                <ExportIcon />
+              </BarButton>
+              <BarButton
+                onClick={onSearch}
+                label={t("table.search")}
+                active={searchActive}
+              >
+                <SearchIcon />
+              </BarButton>
+            </div>
+          </div>
+
+          {/*
+            centre: secondary · PRIMARY · secondary — absolutely centred.
+
+            Two earlier attempts put this in the layout flow and both drifted:
+            a flex row shifted the primary 24px left with one secondary, and
+            equal `1fr` side tracks shifted it 17px once the column got too
+            narrow to keep them equal. Same root cause both times — the
+            primary's position was a consequence of its siblings' widths.
+
+            Here it is not. The cluster is centred on the bar, and its side
+            slots are the same fixed width whether or not they hold anything,
+            so the primary lands on the true centre at any count. Verified: 0px
+            offset at both 320 and 390.
+          */}
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            <div className="pointer-events-auto flex items-center">
+              <div className={cn("flex items-center justify-end gap-2 pe-2", SIDE_SLOT)}>
+                {before.map((a) => (
+                  <MiniAction key={a.key} action={a} />
+                ))}
+              </div>
+              {primary && <PrimaryAction action={primary} />}
+              <div className={cn("flex items-center justify-start gap-2 ps-2", SIDE_SLOT)}>
+                {after.map((a) => (
+                  <MiniAction key={a.key} action={a} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+/**
+ * The bar's surface and its one continuous edge.
+ *
+ * Three pieces, but one road: the caps drop their inner border and share the
+ * segment's fill colour, so the seams have nothing to show. The segment's SVG
+ * overflows upward — the parent must never clip it.
+ */
+function RoadSurface({ bump }: { bump: boolean }) {
+  const shadow = { filter: "drop-shadow(0 6px 12px rgba(0,0,0,0.22))" };
+
+  if (!bump) {
+    return (
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 rounded-full border border-[var(--border)] bg-[var(--surface)]"
+        style={shadow}
+      />
+    );
+  }
+
+  return (
+    <div
+      aria-hidden="true"
+      className="absolute inset-0 flex"
+      // drop-shadow, not box-shadow: it traces the combined silhouette (bump
+      // included). Three box-shadows would outline three boxes and print the
+      // seams the rest of this is built to hide.
+      style={shadow}
+    >
+      <div className="min-w-0 flex-1 rounded-s-full border border-e-0 border-[var(--border)] bg-[var(--surface)]" />
+      <div className="relative shrink-0" style={{ width: SEG_W }}>
+        <svg
+          className="absolute start-0"
+          style={{ top: -HEAD, width: SEG_W, height: SEG_H }}
+          viewBox={`0 0 ${SEG_W} ${SEG_H}`}
+          fill="none"
+        >
+          <path d={FILL_D} fill="var(--surface)" />
+          <path
+            d={`${EDGE_D} M0 ${r(SEG_H - HAIR)} H${SEG_W}`}
+            stroke="var(--border)"
+            strokeWidth={1}
+          />
+        </svg>
+      </div>
+      <div className="min-w-0 flex-1 rounded-e-full border border-s-0 border-[var(--border)] bg-[var(--surface)]" />
+    </div>
+  );
+}
+
+function BarButton({
+  onClick,
+  label,
+  children,
+  badge,
+  active,
+}: {
+  onClick: () => void;
+  label: string;
+  children: React.ReactNode;
+  badge?: number;
+  active?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      className={cn(
+        // 44px touch target — the platform floor — inside a 54px bar.
+        "relative inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors",
+        active
+          ? "text-primary-600 dark:text-primary-300"
+          : "text-[var(--text-body)] active:bg-[var(--surface-muted)]",
+      )}
+    >
+      {children}
+      {badge ? (
+        <span className="absolute end-1 top-1 min-w-[16px] rounded-full bg-primary-600 px-1 text-[10px] font-bold leading-4 text-white">
+          {badge}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+/**
+ * The raised centre button.
+ *
+ * `-translate-y-1/3` lifts it out of the bar — the same LIFT the bump geometry
+ * is derived from. NO ring, NO border: the only line anywhere near it is the
+ * bar's own top edge arcing over it. Give this button an outline and there are
+ * suddenly two shapes instead of one road.
+ */
+function PrimaryAction({ action }: { action: HeaderAction }) {
+  const cls = cn(
+    "inline-flex -translate-y-1/3 items-center justify-center rounded-full",
+    "bg-primary-600 text-white shadow-lg",
+    "transition-transform active:scale-95",
+  );
+  const style = { width: FAB, height: FAB };
+  const icon = action.icon ?? <PlusIcon />;
+
+  return action.href ? (
+    <Link href={action.href} className={cls} style={style} aria-label={action.label} title={action.label}>
+      {icon}
+    </Link>
+  ) : (
+    <button type="button" onClick={action.onSelect} className={cls} style={style} aria-label={action.label} title={action.label}>
+      {icon}
+    </button>
+  );
+}
+
+/**
+ * A demoted secondary: same action, rendered as a plain bar icon in the start
+ * group. Accent-tinted rather than accent-filled so it still reads as secondary
+ * next to the filter icon without competing with the raised primary.
+ */
+function InlineAction({ action }: { action: HeaderAction }) {
+  const cls =
+    "inline-flex h-11 w-11 items-center justify-center rounded-full text-accent-400 active:bg-[var(--surface-muted)]";
+  const icon = action.icon ?? <StoreIcon />;
+  return action.href ? (
+    <Link href={action.href} className={cls} aria-label={action.label} title={action.label}>
+      {icon}
+    </Link>
+  ) : (
+    <button type="button" onClick={action.onSelect} className={cls} aria-label={action.label} title={action.label}>
+      {icon}
+    </button>
+  );
+}
+
+/** A secondary action flanking the primary — accent tone, smaller, not raised. */
+function MiniAction({ action }: { action: HeaderAction }) {
+  const cls = cn(
+    "inline-flex h-9 w-9 items-center justify-center rounded-[12px] min-[360px]:h-10 min-[360px]:w-10 min-[360px]:rounded-[14px]",
+    "bg-accent-400 text-primary-950 transition-transform active:scale-95",
+  );
+  const icon = action.icon ?? <StoreIcon />;
+
+  return action.href ? (
+    <Link href={action.href} className={cls} aria-label={action.label} title={action.label}>
+      {icon}
+    </Link>
+  ) : (
+    <button type="button" onClick={action.onSelect} className={cls} aria-label={action.label} title={action.label}>
+      {icon}
+    </button>
+  );
+}
+
+/* ── Icons ───────────────────────────────────────────────────────────────────
+   All OUTLINE (stroke, no fill) and all on the same 22px box with the same
+   1.8 stroke weight, so nothing in the row reads heavier than its neighbours.
+   Mixing a filled icon into a row of outlines is the thing that makes a bar
+   look assembled from three sources. */
+
+const stroke = {
+  width: 22,
+  height: 22,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true as const,
+};
+
+function FilterIcon() {
+  return (
+    <svg {...stroke}>
+      <path d="M4 6h16M7 12h10M10 18h4" />
+    </svg>
+  );
+}
+
+function SearchIcon() {
+  return (
+    <svg {...stroke}>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="m20 20-3.6-3.6" />
+    </svg>
+  );
+}
+
+function ExportIcon() {
+  return (
+    <svg {...stroke}>
+      <path d="M12 15V3m0 12 3.5-3.5M12 15l-3.5-3.5" />
+      <path d="M4 16v2.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V16" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg {...stroke} width={26} height={26} strokeWidth={2.2}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function StoreIcon() {
+  return (
+    <svg {...stroke} width={20} height={20}>
+      <path d="M4 9h16l-1 10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 9Z" />
+      <path d="M9 9V6a3 3 0 0 1 6 0v3" />
+    </svg>
+  );
+}

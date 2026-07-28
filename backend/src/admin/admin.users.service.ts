@@ -1,0 +1,211 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { AuthzService } from '../authz/authz.service';
+import { AdminCountService } from './admin.count.service';
+import { AdminUsersArgs } from './admin.args';
+import { AdminUserPageModel, AdminUserRowModel } from './admin.models';
+import { orderBy, paginate, resolveDateWindow } from './admin.util';
+
+/**
+ * The Users list.
+ *
+ * NOT CACHED, deliberately. Doctrine §5.1 makes cache-first the default and
+ * requires a stated reason to opt out; this is the reason: the result is a
+ * function of (filters × page × sort × the VIEWER'S PII permission), so the key
+ * space is effectively unbounded and the hit rate approaches zero. Worse, a
+ * payload whose contents depend on who asked is the classic cache-poisoning
+ * shape — one admin with PII rights warms a key that a viewer without them then
+ * reads. The bounded work is done instead: indexed filters, whitelisted sorts,
+ * a capped page size, and one query for the page plus one for the count.
+ */
+@Injectable()
+export class AdminUsersService {
+  private readonly logger = new Logger(AdminUsersService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly authz: AuthzService,
+    private readonly counts: AdminCountService,
+  ) {}
+
+  /** Whitelisted sorts. Anything else falls back to `createdAt`. */
+  private static readonly SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.UserOrderByWithRelationInput
+  > = {
+    createdAt: (dir) => ({ createdAt: dir }),
+    name: (dir) => ({ firstName: dir }),
+    contact: (dir) => ({ email: dir }),
+    email: (dir) => ({ email: dir }),
+    status: (dir) => ({ status: dir }),
+    country: (dir) => ({ countryCode: dir }),
+    id: (dir) => ({ id: dir }),
+    // Relation counts ORDER IN SQL, not in Node — sorting a page of 25 by a
+    // value computed after the LIMIT would sort the page, not the table, and
+    // page 2 would overlap page 1.
+    roles: (dir) => ({ roles: { _count: dir } }),
+    overrides: (dir) => ({ permissions: { _count: dir } }),
+  };
+
+  async list(
+    args: AdminUsersArgs,
+    viewerId: bigint,
+  ): Promise<AdminUserPageModel> {
+    const where = this.buildWhere(args);
+
+    // PII is resolved ONCE per request, not per row: the check is a cached
+    // Redis GET, but calling it 200 times per page is still 200 awaits.
+    const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
+
+    // COUNT FIRST, then page. Not for elegance: the requested page may not
+    // exist, and `paginate` can only clamp it once the total is known. Issuing
+    // both in parallel would mean fetching the wrong offset and then refetching
+    // — two round trips in the failure case instead of one, plus a duplicated
+    // select block that will drift the first time a column is added.
+    const total = await this.counts.count('users', where, () =>
+      this.prisma.user.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.prisma.user.findMany({
+      where,
+      orderBy: orderBy(
+        AdminUsersService.SORTS,
+        args.sort,
+        args.dir,
+        'createdAt',
+      ),
+      skip,
+      take,
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        phone: true,
+        avatar: true,
+        countryCode: true,
+        status: true,
+        emailVerifiedAt: true,
+        phoneVerifiedAt: true,
+        twoFactorEmail: true,
+        createdAt: true,
+        roleId: true,
+        profile: { select: { storeName: true } },
+        roles: {
+          select: {
+            roleId: true,
+            role: { select: { id: true, key: true, name: true, scope: true } },
+          },
+        },
+        // One aggregate in the same round trip beats a query per row.
+        _count: { select: { permissions: true } },
+      },
+    });
+
+    return { rows: rows.map((u) => this.toRow(u, canViewPii)), pageInfo: info };
+  }
+
+  private toRow(
+    u: {
+      id: bigint;
+      firstName: string;
+      lastName: string;
+      email: string;
+      phone: string | null;
+      avatar: string | null;
+      countryCode: string | null;
+      status: string;
+      emailVerifiedAt: Date | null;
+      phoneVerifiedAt: Date | null;
+      twoFactorEmail: boolean;
+      createdAt: Date;
+      roleId: bigint | null;
+      profile: { storeName: string | null } | null;
+      roles: Array<{
+        roleId: bigint;
+        role: { id: bigint; key: string; name: string; scope: string };
+      }>;
+      _count: { permissions: number };
+    },
+    canViewPii: boolean,
+  ): AdminUserRowModel {
+    // Primary role first, then the rest alphabetically — so the chip that
+    // matters is always in the same position and the row doesn't reshuffle.
+    const roles = [...u.roles].sort((a, b) => {
+      if (a.roleId === u.roleId) return -1;
+      if (b.roleId === u.roleId) return 1;
+      return a.role.name.localeCompare(b.role.name);
+    });
+
+    return {
+      id: String(u.id),
+      // `users` has no username column (see the note in the module README):
+      // the store name is the merchant-facing handle, and `user#id` is the
+      // non-PII fallback so a row is always identifiable without granting
+      // anyone the right to read an email address.
+      username: u.profile?.storeName?.trim() || `user#${u.id}`,
+      firstName: canViewPii ? u.firstName : undefined,
+      lastName: canViewPii ? u.lastName : undefined,
+      email: canViewPii ? u.email : undefined,
+      phone: canViewPii ? (u.phone ?? undefined) : undefined,
+      avatar: u.avatar ?? undefined,
+      countryCode: u.countryCode ?? undefined,
+      status: u.status,
+      emailVerified: u.emailVerifiedAt !== null,
+      phoneVerified: u.phoneVerifiedAt !== null,
+      twoFactorEmail: u.twoFactorEmail,
+      roles: roles.map((r) => ({
+        id: String(r.role.id),
+        key: r.role.key,
+        name: r.role.name,
+        scope: r.role.scope,
+      })),
+      overrideCount: u._count.permissions,
+      storeName: u.profile?.storeName ?? undefined,
+      createdAt: u.createdAt.toISOString(),
+    };
+  }
+
+  private buildWhere(args: AdminUsersArgs): Prisma.UserWhereInput {
+    const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
+    const where: Prisma.UserWhereInput = {
+      // Soft-deleted users are gone from every list. Restoring one is a
+      // deliberate action on a dedicated screen, not a filter toggle that an
+      // operator can trip by accident.
+      deletedAt: null,
+    };
+
+    if (w.gte || w.lt) {
+      where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
+    }
+
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      // Spans the indexed identity columns only. `contains` cannot use a
+      // B-tree prefix, so this is a scan on a large table — which is exactly
+      // why the date window defaults to this_month and bounds it.
+      where.OR = [
+        { firstName: { contains: q } },
+        { lastName: { contains: q } },
+        { email: { contains: q } },
+        { phone: { contains: q } },
+      ];
+    }
+
+    // Role membership drives the sidebar's per-department pages. `some` over
+    // user_roles, by KEY — see AdminUsersArgs.roleKeys for why not ids.
+    if (args.roleKeys?.length) {
+      where.roles = { some: { role: { key: { in: args.roleKeys } } } };
+    }
+
+    if (args.status) where.status = args.status as Prisma.UserWhereInput['status'];
+    if (args.countryCode) where.countryCode = args.countryCode.toUpperCase();
+    if (args.verified !== undefined) {
+      where.emailVerifiedAt = args.verified ? { not: null } : null;
+    }
+
+    return where;
+  }
+}

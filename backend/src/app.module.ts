@@ -19,6 +19,7 @@ import { AuthzModule } from './authz/authz.module';
 import { OtpModule } from './otp/otp.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { AdminModule } from './admin/admin.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
 
@@ -59,6 +60,7 @@ import { HealthModule } from './health/health.module';
     AuthModule,
     SettingsModule,
     CatalogModule,
+    AdminModule,
     CacheAdminModule,
     PerfModule,
     LoggingModule,

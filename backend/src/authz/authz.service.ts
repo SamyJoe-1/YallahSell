@@ -44,20 +44,32 @@ export class AuthzService {
     return new Set(perms);
   }
 
-  /** The uncached 5-query resolution — runs only on cache miss. */
+  /**
+   * The uncached resolution — runs only on cache miss.
+   *
+   * Two queries, both driven by `user_roles`:
+   *
+   *   RBAC  union of the permissions of EVERY role the user holds. The union is
+   *         the whole point of multi-role: Finance ∪ Support is a user who can
+   *         do both, not a third hand-maintained role that duplicates the two
+   *         and drifts the moment either is edited.
+   *   ABAC  per-user overrides applied on top, DENY LAST so deny always wins.
+   *         Order matters and is not incidental: allow-last would let a stale
+   *         grant resurrect a permission an admin explicitly revoked.
+   *
+   * `users.role_id` is deliberately NOT read here. It is the primary-role
+   * pointer for the JWT and the "signed in as" label; if it ever disagreed with
+   * user_roles, permissions must follow the membership table, not the pointer.
+   */
   private async loadEffectivePermissions(userId: bigint): Promise<string[]> {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { roleId: true },
-    });
-
     const [rolePerms, overrides] = await Promise.all([
-      user?.roleId
-        ? this.prisma.rolePermission.findMany({
-            where: { roleId: user.roleId },
-            select: { permission: { select: { key: true } } },
-          })
-        : Promise.resolve([]),
+      // One join through user_roles — not a per-role query. A user with six
+      // roles must still cost one round trip, or the cache miss that happens
+      // during a deploy becomes six times the load it was sized for.
+      this.prisma.rolePermission.findMany({
+        where: { role: { members: { some: { userId } } } },
+        select: { permission: { select: { key: true } } },
+      }),
       this.prisma.userPermission.findMany({
         where: { userId },
         select: { effect: true, permission: { select: { key: true } } },
@@ -67,9 +79,20 @@ export class AuthzService {
     const set = new Set<string>(rolePerms.map((r) => r.permission.key));
     for (const o of overrides) {
       if (o.effect === PermissionEffect.allow) set.add(o.permission.key);
-      else set.delete(o.permission.key);
+    }
+    // Second pass: deny wins over both role grants and allow overrides,
+    // regardless of the order rows came back in.
+    for (const o of overrides) {
+      if (o.effect === PermissionEffect.deny) set.delete(o.permission.key);
     }
     return [...set];
+  }
+
+  /** Any-of, for a resolver that accepts several alternative permissions. */
+  async hasAny(userId: bigint, candidates: string[]): Promise<boolean> {
+    if (candidates.length === 0) return true;
+    const set = await this.getEffectivePermissions(userId);
+    return candidates.some((p) => set.has(p));
   }
 
   async hasAll(userId: bigint, required: string[]): Promise<boolean> {

@@ -83,12 +83,23 @@ model User {
   status          UserStatus @default(draft)
   twoFactorEmail  Boolean    @default(true) @map("two_factor_email") // 2FA on by default
   avatar          String?    @db.VarChar(255)
+
+  /// PRIMARY role. Not a second source of truth for permissions — it is a
+  /// DISTINGUISHED MEMBER of `roles` below, and the invariant is that every
+  /// non-null roleId also exists as a UserRole row (enforced by the assignment
+  /// service, backfilled by the migration).
+  ///
+  /// It exists because exactly two things need "the one role": the access token
+  /// (`TokenService.signAccess` embeds it, and a JWT cannot carry an unbounded
+  /// set) and the UI's "signed in as". Permission resolution NEVER reads it —
+  /// see AuthzService.loadEffectivePermissions.
   roleId          BigInt?    @map("role_id")
   createdAt       DateTime   @default(now()) @map("created_at")
   updatedAt       DateTime   @updatedAt @map("updated_at")
   deletedAt       DateTime?  @map("deleted_at")
 
-  role            Role?            @relation(fields: [roleId], references: [id], onDelete: SetNull)
+  role            Role?            @relation("PrimaryRole", fields: [roleId], references: [id], onDelete: SetNull)
+  roles           UserRole[]
   profile         UserProfile?
   identities      UserIdentity[]
   oauthAccounts   UserOAuth[]
@@ -116,11 +127,43 @@ model Role {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  users       User[]
+  /// Users for whom THIS is the primary role. Not the membership list — see
+  /// `members`. Kept so `role.users` still resolves for the "signed in as" path.
+  users       User[]           @relation("PrimaryRole")
+  members     UserRole[]
   permissions RolePermission[]
 
   @@index([scope])
   @@map("roles")
+}
+
+/// Role MEMBERSHIP — the source of truth for permission resolution.
+///
+/// A user holds N roles and their effective permissions are the UNION of all of
+/// them, then ABAC overrides on top. Modelled as a join table rather than as
+/// extra columns on `users` because "how many roles may a user have" is a
+/// product question that changes, and a schema that answers it with a number is
+/// a schema that gets migrated every time the answer does.
+///
+/// Composite PK: the pair IS the identity, and it makes double-assignment
+/// unrepresentable rather than something a service has to remember to check.
+model UserRole {
+  userId BigInt @map("user_id")
+  roleId BigInt @map("role_id")
+
+  /// Audit: who granted this role and when. A permission escalation with no
+  /// record of who performed it is the one you cannot investigate afterwards.
+  assignedBy BigInt?  @map("assigned_by")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  /// "who holds this role" — the Roles page's user count, and the blast-radius
+  /// lookup before deleting a role.
+  @@index([roleId])
+  @@map("user_roles")
 }
 
 model Permission {
