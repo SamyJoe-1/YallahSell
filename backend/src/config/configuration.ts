@@ -44,6 +44,18 @@ export interface AppConfig {
    * Unset ⇒ the Next tier is skipped and the flush result says so.
    */
   nextRevalidate: { url: string; secret: string };
+  /**
+   * Legacy V1 link — hands a fresh login/register off to the old Laravel
+   * dashboard via a one-time token instead of duplicating auth there. See
+   * docs/LEGACY_V1_BRIDGE.md. `enabled: false` makes AuthPayload.legacyLoginUrl
+   * null everywhere, so the frontend falls back to the new dashboard untouched.
+   */
+  legacyLink: {
+    enabled: boolean;
+    secret: string;
+    laravelUrl: string;
+    ttlSeconds: number;
+  };
 }
 
 /** Reuse the main DB credentials against the catalog schema on the same host. */
@@ -112,5 +124,11 @@ export default (): AppConfig => ({
   nextRevalidate: {
     url: process.env.NEXT_REVALIDATE_URL ?? '',
     secret: process.env.NEXT_REVALIDATE_SECRET ?? '',
+  },
+  legacyLink: {
+    enabled: process.env.LEGACY_V1_ENABLED === 'true',
+    secret: process.env.LEGACY_LINK_SECRET ?? '',
+    laravelUrl: process.env.LEGACY_LARAVEL_URL ?? 'http://127.0.0.1:8000',
+    ttlSeconds: parseInt(process.env.LEGACY_LINK_TTL_SECONDS ?? '30', 10),
   },
 });

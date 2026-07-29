@@ -377,6 +377,7 @@ type ArchiveResultModel {
 }
 
 type AuthPayload {
+  legacyLoginUrl: String
   tokens: AuthTokens!
   user: AuthUser!
 }

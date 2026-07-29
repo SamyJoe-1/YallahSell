@@ -17,6 +17,7 @@ import { CacheService } from '../cache/cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TokenService, RequestMeta } from './token.service';
 import { GoogleService } from './google.service';
+import { LegacyLinkService } from '../legacy-link/legacy-link.service';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 import {
@@ -57,6 +58,7 @@ export class AuthService {
     private readonly google: GoogleService,
     private readonly config: ConfigService,
     private readonly cache: CacheService,
+    private readonly legacyLink: LegacyLinkService,
   ) {}
 
   private static readonly ME_TTL_SEC = 120;
@@ -144,6 +146,14 @@ export class AuthService {
       await this.log(user.id, AuthEvent.new_device, meta);
       await this.notifications.newDeviceLogin(user.id, meta.ip, meta.userAgent);
     }
+    const legacyLoginUrl = await this.legacyLink.mintUrl({
+      userId: user.id.toString(),
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      phone: user.phone ?? undefined,
+      roleKey: user.role?.key,
+    });
     return {
       user: await this.mapUser(user),
       tokens: {
@@ -152,6 +162,7 @@ export class AuthService {
         accessExpiresIn: issued.accessExpiresIn,
         refreshExpiresAt: issued.refreshExpiresAt,
       },
+      legacyLoginUrl: legacyLoginUrl ?? undefined,
     };
   }
 

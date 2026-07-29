@@ -178,8 +178,14 @@ export function RegisterWizard() {
     setLoading(true);
     setError(null);
     try {
-      await verifyEmail(regToken, value ?? code);
-      router.push("/dashboard/get-started");
+      const payload = await verifyEmail(regToken, value ?? code);
+      if (payload.legacyLoginUrl) {
+        // Legacy V1 Bridge (docs/LEGACY_V1_BRIDGE.md) — top-level navigation,
+        // not a fetch, so the old app can set its session cookie normally.
+        window.location.href = payload.legacyLoginUrl;
+      } else {
+        router.push("/dashboard/get-started");
+      }
     } catch (err) {
       apiError(err);
       setLoading(false);

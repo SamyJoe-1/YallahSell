@@ -167,6 +167,20 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     return res === 'OK';
   }
 
+  /**
+   * Atomic single-use read: GETDEL — return the value and delete the key in
+   * one round trip. For one-time tokens, where a second read (replay) must be
+   * a guaranteed miss rather than a race between a GET and a DEL.
+   */
+  async getDel(key: string): Promise<string | null> {
+    if (!this.up || !this.redis) return null;
+    try {
+      return await this.redis.getdel(key);
+    } catch {
+      return null;
+    }
+  }
+
   /** Invalidate specific keys (after the DB write commits). */
   async del(...keys: string[]): Promise<void> {
     if (!this.up || !this.redis || keys.length === 0) return;

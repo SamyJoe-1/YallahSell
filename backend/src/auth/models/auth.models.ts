@@ -33,6 +33,12 @@ export class AuthTokens {
 export class AuthPayload {
   @Field(() => AuthUser) user!: AuthUser;
   @Field(() => AuthTokens) tokens!: AuthTokens;
+  /**
+   * One-time login URL for the old Laravel dashboard (docs/LEGACY_V1_BRIDGE.md).
+   * Null when the bridge is disabled (LEGACY_V1_ENABLED=false) — the frontend
+   * falls back to the new dashboard when this is absent.
+   */
+  @Field({ nullable: true }) legacyLoginUrl?: string;
 }
 
 /**

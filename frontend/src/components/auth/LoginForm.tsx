@@ -32,6 +32,10 @@ export function LoginForm() {
       const res = await login(identifier.trim(), password);
       if (res.status === "OTP_REQUIRED" && res.challengeToken) {
         setChallenge({ token: res.challengeToken, target: res.otpTarget });
+      } else if (res.payload?.legacyLoginUrl) {
+        // Legacy V1 Bridge (docs/LEGACY_V1_BRIDGE.md) — top-level navigation,
+        // not a fetch, so the old app can set its session cookie normally.
+        window.location.href = res.payload.legacyLoginUrl;
       } else {
         router.push("/dashboard/get-started");
       }
@@ -47,8 +51,12 @@ export function LoginForm() {
     setError(null);
     setLoading(true);
     try {
-      await verifyLoginOtp(challenge.token, value ?? code);
-      router.push("/dashboard/get-started");
+      const payload = await verifyLoginOtp(challenge.token, value ?? code);
+      if (payload.legacyLoginUrl) {
+        window.location.href = payload.legacyLoginUrl;
+      } else {
+        router.push("/dashboard/get-started");
+      }
     } catch (err) {
       setError(err instanceof GraphQLError ? err.message : "Invalid code.");
       setLoading(false);

@@ -18,6 +18,8 @@ export interface AuthUser {
 export interface AuthPayload {
   user: AuthUser;
   tokens: Tokens;
+  /** One-time login URL for the old dashboard; absent when the bridge is off. */
+  legacyLoginUrl?: string | null;
 }
 export interface LoginResult {
   status: "AUTHENTICATED" | "OTP_REQUIRED";
@@ -35,7 +37,7 @@ export interface RegisterResult {
 const USER_FIELDS = `
   id firstName lastName email emailVerified phone countryCode status
   twoFactorEmail roleKey permissions createdAt`;
-const PAYLOAD_FIELDS = `user { ${USER_FIELDS} } tokens { accessToken refreshToken accessExpiresIn refreshExpiresAt }`;
+const PAYLOAD_FIELDS = `user { ${USER_FIELDS} } tokens { accessToken refreshToken accessExpiresIn refreshExpiresAt } legacyLoginUrl`;
 
 export async function login(identifier: string, password: string): Promise<LoginResult> {
   const { login } = await gql<{ login: LoginResult }>(
