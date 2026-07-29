@@ -66,6 +66,30 @@ const BUMP_R = FAB / 2 + GAP;
 const FILLET = 10;
 /** Half the stroke, so the 1px line lands on a whole pixel like a CSS border. */
 const HAIR = 0.5;
+/**
+ * How far the bump segment's drawing bleeds past its layout box, into the caps.
+ *
+ * The caps are `flex-1`, so on a 366px bar each is 138.5px and the seam falls on
+ * a HALF pixel. There the SVG's antialiased edge and the cap's background each
+ * cover part of that pixel and neither covers all of it — the page shows through
+ * as a hairline. Butted edges can always crack; overlapped ones cannot. The
+ * bleed is the same colour on both sides, so it costs nothing visually.
+ */
+const OVERLAP = 1;
+/**
+ * Subpixel nudge on the bump segment, dialled in by hand in DevTools.
+ *
+ * The SVG's stroke and the caps' CSS borders round to device pixels by
+ * different rules, so the road line can still land a fraction of a pixel apart
+ * across the seam even with the OVERLAP bleed underneath it. This shifts the
+ * segment onto the caps' rounding.
+ *
+ * It is a magic number and it is tied to the zoom/DPR it was measured at — at a
+ * different device pixel ratio the offset it cancels is a different fraction.
+ * Kept deliberately, at the owner's call. If the seam ever reappears, this is
+ * the first thing to re-measure, not the geometry above.
+ */
+const SEAM_NUDGE = 0.53;
 
 /**
  * Fillet centre offset from the bump centre. The fillet is tangent to the road
@@ -103,16 +127,19 @@ const r = (n: number) => Math.round(n * 100) / 100;
  * arc.
  */
 const EDGE_D = [
-  `M0 ${r(ROAD_Y)}`,
+  `M${-OVERLAP} ${r(ROAD_Y)}`,
   `H${r(CX - FLAT_END)}`,
   `a ${FILLET} ${FILLET} 0 0 0 ${r(HANDOFF.x)} ${r(HANDOFF.y)}`,
   `A ${BUMP_R} ${BUMP_R} 0 0 1 ${r(CX + FLAT_END - HANDOFF.x)} ${r(ROAD_Y + HANDOFF.y)}`,
   `a ${FILLET} ${FILLET} 0 0 0 ${r(HANDOFF.x)} ${r(-HANDOFF.y)}`,
-  `H${SEG_W}`,
+  `H${SEG_W + OVERLAP}`,
 ].join(" ");
 
+/** The bottom border, bled the same way. */
+const BOTTOM_D = `M${-OVERLAP} ${r(SEG_H - HAIR)} H${SEG_W + OVERLAP}`;
+
 /** Same edge, closed down the sides to the bottom border — the fill. */
-const FILL_D = `${EDGE_D} V${r(SEG_H - HAIR)} H0 Z`;
+const FILL_D = `${EDGE_D} V${r(SEG_H - HAIR)} H${-OVERLAP} Z`;
 
 /**
  * Fixed width for each side slot of the centre cluster, applied to BOTH sides
@@ -285,19 +312,30 @@ function RoadSurface({ bump }: { bump: boolean }) {
       style={shadow}
     >
       <div className="min-w-0 flex-1 rounded-s-full border border-e-0 border-[var(--border)] bg-[var(--surface)]" />
-      <div className="relative shrink-0" style={{ width: SEG_W }}>
+      <div
+        className="relative shrink-0"
+        style={{ width: SEG_W, transform: `translate(0, ${SEAM_NUDGE}px)` }}
+      >
+        {/*
+          The svg is OVERLAP wider than its layout box on each side and offset
+          left by the same amount, so it paints under the caps instead of
+          meeting them. `left`, not `start`, on purpose — the bleed is symmetric,
+          so it needs no direction awareness, and a logical offset here would
+          only be one more thing to get wrong in RTL.
+        */}
         <svg
-          className="absolute start-0"
-          style={{ top: -HEAD, width: SEG_W, height: SEG_H }}
-          viewBox={`0 0 ${SEG_W} ${SEG_H}`}
+          className="absolute"
+          style={{
+            top: -HEAD,
+            left: -OVERLAP,
+            width: SEG_W + OVERLAP * 2,
+            height: SEG_H,
+          }}
+          viewBox={`${-OVERLAP} 0 ${SEG_W + OVERLAP * 2} ${SEG_H}`}
           fill="none"
         >
           <path d={FILL_D} fill="var(--surface)" />
-          <path
-            d={`${EDGE_D} M0 ${r(SEG_H - HAIR)} H${SEG_W}`}
-            stroke="var(--border)"
-            strokeWidth={1}
-          />
+          <path d={`${EDGE_D} ${BOTTOM_D}`} stroke="var(--border)" strokeWidth={1} />
         </svg>
       </div>
       <div className="min-w-0 flex-1 rounded-e-full border border-s-0 border-[var(--border)] bg-[var(--surface)]" />
