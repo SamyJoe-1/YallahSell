@@ -54,15 +54,19 @@ export class CatalogServiceRequestService {
     // Slug/code → id. Never accept an id from the client for a row it does not
     // own; and never fail the submission because the reference went stale.
     const product = input.productSlug
-      ? await this.db.product.findUnique({
-          where: { slug: input.productSlug },
+      ? await this.db.product.findFirst({
+          // findFirst, not findUnique: an archived product must not be
+          // attachable to a NEW lead. The reference simply resolves to null and
+          // the submission still succeeds, which is the existing contract —
+          // never fail a real person's enquiry over a stale reference.
+          where: { slug: input.productSlug, deletedAt: null },
           select: { id: true },
         })
       : null;
 
     const country = input.countryCode
       ? await this.db.country.findFirst({
-          where: { code: input.countryCode.toLowerCase() },
+          where: { code: input.countryCode.toLowerCase(), deletedAt: null },
           select: { id: true },
         })
       : null;
@@ -75,6 +79,10 @@ export class CatalogServiceRequestService {
         phone,
         productId: product?.id ?? null,
         createdAt: { gte: since },
+        // An archived duplicate must not suppress a fresh enquiry: someone
+        // clearing old leads would otherwise silently blackhole the next one
+        // from the same phone number.
+        deletedAt: null,
       },
       select: { id: true },
       orderBy: { id: 'desc' },

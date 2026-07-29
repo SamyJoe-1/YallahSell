@@ -93,10 +93,17 @@ model User {
   /// (`TokenService.signAccess` embeds it, and a JWT cannot carry an unbounded
   /// set) and the UI's "signed in as". Permission resolution NEVER reads it —
   /// see AuthzService.loadEffectivePermissions.
-  roleId          BigInt?    @map("role_id")
-  createdAt       DateTime   @default(now()) @map("created_at")
-  updatedAt       DateTime   @updatedAt @map("updated_at")
-  deletedAt       DateTime?  @map("deleted_at")
+  roleId       BigInt?   @map("role_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  deletedAt    DateTime? @map("deleted_at")
+  /// Who archived this user. Self-referential in spirit but kept as a plain
+  /// scalar: a FK here would make `users` reference itself, and the resulting
+  /// cycle blocks the very restore path these columns exist to enable.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that archived this user, or NULL when they were archived on
+  /// their own. Restore replays exactly one batch — see SoftDeleteService.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
 
   role            Role?            @relation("PrimaryRole", fields: [roleId], references: [id], onDelete: SetNull)
   roles           UserRole[]
@@ -108,11 +115,69 @@ model User {
   otpCodes        OtpCode[]
   authLogs        AuthLog[]
   notifications   Notification[]
+  deletionBatches DeletionBatch[]  @relation("DeletionActor")
 
   @@index([roleId])
   @@index([status])
   @@index([phone])
+  @@index([deletedAt], map: "idx_users_deleted")
+  @@index([deletedBatch], map: "idx_users_batch")
   @@map("users")
+}
+
+/// One row per DELETE ACTION, however many rows that action touched.
+///
+/// This is what makes restore a replay rather than a guess. Archiving a country
+/// that owns 40 products and 300 SKUs writes ONE row here and stamps 341 rows
+/// across both databases with its id; restoring reverses exactly those 341.
+///
+/// The alternative — "un-delete everything whose country_id is 5" — also
+/// resurrects the product someone deliberately archived three weeks ago for
+/// unrelated reasons. That product carries a different batch id and is
+/// correctly left alone.
+///
+/// Lives in the AUTH database because a deletion is an act by a person, and
+/// people live here: `actorId` is a real FK. Catalog rows carry the id as a
+/// bare CHAR(36) because a FK cannot cross databases.
+///
+/// Cache policy: none. Every read is an admin opening the Archive screen —
+/// low frequency, and staleness here would mean offering a restore for a batch
+/// that was already restored.
+model DeletionBatch {
+  id          String    @id @db.Char(36)
+  /// The entity the user actually clicked delete on; everything else in the
+  /// batch is collateral of the cascade.
+  rootType    String    @map("root_type") @db.VarChar(40)
+  rootId      String    @map("root_id") @db.VarChar(64)
+  /// Captured at delete time. The Archive list must be able to say "Morocco"
+  /// without reading a row that is itself archived.
+  rootLabel   String?   @map("root_label") @db.VarChar(255)
+  /// Per-table counts at delete time, as JSON. Feeds the confirmation dialog
+  /// ("archives 40 products, 300 SKUs") and the restore receipt's expectation.
+  summaryJson String?   @map("summary_json") @db.Text
+  totalRows   Int       @default(0) @map("total_rows") @db.UnsignedInt
+  actorId     BigInt?   @map("actor_id")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  /// Set on replay. A restored batch is KEPT, not deleted: "archived on the
+  /// 3rd, restored on the 5th" is exactly what an audit asks, and a deleted row
+  /// cannot answer it.
+  restoredAt  DateTime? @map("restored_at") @db.Timestamp(0)
+  restoredBy  BigInt?   @map("restored_by")
+  /// Set on a FORCE DELETE. The batch row survives its own rows — once they are
+  /// gone this row is the only record that they ever existed, which is why
+  /// `rootLabel` and `summaryJson` are captured at archive time.
+  purgedAt    DateTime? @map("purged_at") @db.Timestamp(0)
+  purgedBy    BigInt?   @map("purged_by")
+  /// What the purge actually destroyed — not the same as `totalRows`, because a
+  /// hard delete also takes whatever the database's ON DELETE CASCADE edges
+  /// reach (a product's collection memberships, a user's sessions).
+  purgedRows  Int       @default(0) @map("purged_rows") @db.UnsignedInt
+  actor       User?     @relation("DeletionActor", fields: [actorId], references: [id], onDelete: SetNull, map: "fk_del_batches_actor")
+
+  @@index([restoredAt, createdAt], map: "idx_del_batches_open")
+  @@index([purgedAt, restoredAt, createdAt], map: "idx_del_batches_state")
+  @@index([rootType, rootId], map: "idx_del_batches_root")
+  @@map("deletion_batches")
 }
 
 // ── RBAC ─────────────────────────────────────────────────────────────────────
@@ -133,6 +198,17 @@ model Role {
   members     UserRole[]
   permissions RolePermission[]
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_roles_deleted")
+  @@index([deletedBatch], map: "idx_roles_batch")
   @@index([scope])
   @@map("roles")
 }
@@ -177,6 +253,17 @@ model Permission {
   roles RolePermission[]
   users UserPermission[]
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_permissions_deleted")
+  @@index([deletedBatch], map: "idx_permissions_batch")
   @@index([group])
   @@map("permissions")
 }
@@ -284,15 +371,15 @@ model UserSession {
 // ── OTP (email 2FA + email/phone verification + password reset) ──────────────
 // Adapter-backed: DB now, Redis-swappable later. Codes are hashed, never raw.
 model OtpCode {
-  id        BigInt     @id @default(autoincrement())
-  userId    BigInt?    @map("user_id")
-  target    String     @db.VarChar(191) // email or phone the code was sent to
-  purpose   OtpPurpose
-  codeHash  String     @map("code_hash") @db.VarChar(255)
-  attempts  Int        @default(0)
-  expiresAt DateTime   @map("expires_at")
-  consumedAt DateTime? @map("consumed_at")
-  createdAt DateTime   @default(now()) @map("created_at")
+  id         BigInt     @id @default(autoincrement())
+  userId     BigInt?    @map("user_id")
+  target     String     @db.VarChar(191) // email or phone the code was sent to
+  purpose    OtpPurpose
+  codeHash   String     @map("code_hash") @db.VarChar(255)
+  attempts   Int        @default(0)
+  expiresAt  DateTime   @map("expires_at")
+  consumedAt DateTime?  @map("consumed_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
 
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 

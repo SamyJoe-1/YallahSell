@@ -6,6 +6,9 @@ import { EditIcon, FlagCell, Num, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import { fetchLanes, type AdminLaneRow, type LaneOrigin } from "@/lib/api/admin";
 import { useI18n, type Translate } from "@/lib/i18n";
+import { TrashIcon } from "@/components/table/cells";
+import { LaneFormDialog } from "./LaneFormDialog";
+import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
  * Shipping Lanes, grouped by DESTINATION.
@@ -22,6 +25,7 @@ import { useI18n, type Translate } from "@/lib/i18n";
 export default function ShippingLanesPage() {
   const { t } = useI18n();
   const [detail, setDetail] = React.useState<AdminLaneRow | null>(null);
+  const [refreshKey, setRefreshKey] = React.useState(0);
 
   const columns: Array<Column<AdminLaneRow>> = React.useMemo(
     () => [
@@ -98,20 +102,26 @@ export default function ShippingLanesPage() {
         rowKey={(r) => r.countryId}
         load={fetchLanes}
         showDate={false}
-        headerActions={[
-          ]}
+        refreshKey={refreshKey}
+        headerActions={[]}
         rowActions={[
           {
             key: "edit",
             label: t("act.edit"),
             icon: <EditIcon />,
+            tone: "primary",
             onSelect: (r) => setDetail(r),
             permission: "countries.manage",
           },
         ]}
       />
       {detail && (
-        <LaneDetail row={detail} onClose={() => setDetail(null)} t={t} />
+        <LaneDetail
+          row={detail}
+          onClose={() => setDetail(null)}
+          onChanged={() => setRefreshKey((k) => k + 1)}
+          t={t}
+        />
       )}
     </>
   );
@@ -121,12 +131,24 @@ export default function ShippingLanesPage() {
 function LaneDetail({
   row,
   onClose,
+  onChanged,
   t,
 }: {
   row: AdminLaneRow;
   onClose: () => void;
+  onChanged: () => void;
   t: Translate;
 }) {
+  const [form, setForm] = React.useState<{
+    fromCountryId: number;
+    dispatchMinDays: number;
+    dispatchMaxDays: number;
+    deliveryMinDays: number;
+    deliveryMaxDays: number;
+    active: boolean;
+  } | null | undefined>(undefined);
+  const [archiveId, setArchiveId] = React.useState<string | null>(null);
+
   return (
     <>
       <div className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px]" onClick={onClose} />
@@ -168,6 +190,30 @@ function LaneDetail({
                   this is where you see that before trying. */}
               {o.skuCount > 0 && <Pill>{t("cell.skusPinned", { n: o.skuCount })}</Pill>}
               {!o.active && <Pill tone="neutral">off</Pill>}
+              <button
+                type="button"
+                onClick={() =>
+                  setForm({
+                    fromCountryId: o.fromCountryId,
+                    dispatchMinDays: o.dispatchMinDays,
+                    dispatchMaxDays: o.dispatchMaxDays,
+                    deliveryMinDays: o.deliveryMinDays,
+                    deliveryMaxDays: o.deliveryMaxDays,
+                    active: o.active,
+                  })
+                }
+                className="rounded px-2 py-1 text-[11px] font-medium text-[var(--text-body)] hover:bg-[var(--surface-muted)]"
+              >
+                {t("act.edit")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setArchiveId(o.id)}
+                aria-label={t("act.delete")}
+                className="rounded p-1 text-danger hover:bg-danger/10"
+              >
+                <TrashIcon />
+              </button>
             </li>
           ))}
           {row.origins.length === 0 && (
@@ -176,7 +222,33 @@ function LaneDetail({
             </li>
           )}
         </ul>
+        <footer className="border-t border-[var(--border)] px-5 py-3">
+          <button
+            type="button"
+            onClick={() => setForm(null)}
+            className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
+          >
+            + Add origin
+          </button>
+        </footer>
       </div>
+
+      <LaneFormDialog
+        open={form !== undefined}
+        toCountryId={Number(row.countryId)}
+        toCountryName={row.countryName}
+        initial={form ?? null}
+        onClose={() => setForm(undefined)}
+        onSaved={onChanged}
+      />
+      <ArchiveDialog
+        open={archiveId !== null}
+        onClose={() => setArchiveId(null)}
+        entity="lane"
+        id={archiveId}
+        name={`Lane into ${row.countryName}`}
+        onDone={onChanged}
+      />
     </>
   );
 }

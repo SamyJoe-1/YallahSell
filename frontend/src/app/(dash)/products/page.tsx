@@ -7,12 +7,17 @@ import {
   DateCell,
   FlagCell,
   Num,
+  EditIcon,
   Pill,
+  TrashIcon,
   TwoLine,
 } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import { fetchProducts, type AdminProductRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useRowDialog } from "@/components/table/useRowDialog";
+import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
  * Products list.
@@ -27,6 +32,10 @@ const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3
 
 export default function ProductsPage() {
   const { t } = useI18n();
+  const router = useAppRouter();
+  const remove = useRowDialog<AdminProductRow>();
+  const [refreshKey, setRefreshKey] = React.useState(0);
+  const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const columns: Array<Column<AdminProductRow>> = React.useMemo(
     () => [
@@ -117,6 +126,7 @@ export default function ProductsPage() {
   );
 
   return (
+    <>
     <DataTable<AdminProductRow>
       title={t("page.products")}
       exportKind="products"
@@ -124,15 +134,45 @@ export default function ProductsPage() {
       filters={filters}
       rowKey={(p) => p.id}
       load={fetchProducts}
+      refreshKey={refreshKey}
       headerActions={[
         { key: "add", label: t("act.addProduct"), href: "/products/create", permission: "products.manage" },
         // The public catalog is its own Next app on the products subdomain, so
         // this leaves the dashboard rather than routing within it.
         { key: "market", label: t("act.marketplace"), href: PRODUCTS_URL, variant: "outline" },
       ]}
-      // No rowActions yet — product edit is its own page, not a dialog, and
-      // that form is still to be built. Dead buttons do not ship.
+      rowActions={[
+        {
+          key: "edit",
+          label: t("act.edit"),
+          icon: <EditIcon />,
+          tone: "primary",
+          // A route, not a dialog — the form is six steps and has to survive a
+          // reload. See ProductForm for the rule.
+          onSelect: (p) => router.push(`/products/${p.id}/edit`),
+          permission: "products.manage",
+        },
+        {
+          key: "delete",
+          label: t("act.delete"),
+          icon: <TrashIcon />,
+          tone: "danger",
+          // Archiving a product cascades to its offers and SKUs in one batch —
+          // the dialog shows that count before confirming.
+          onSelect: remove.show,
+          permission: "products.manage",
+        },
+      ]}
+      />
 
-    />
+      <ArchiveDialog
+        open={remove.open}
+        onClose={remove.close}
+        entity="product"
+        id={remove.row?.id ?? null}
+        name={remove.row?.title}
+        onDone={refresh}
+      />
+    </>
   );
 }

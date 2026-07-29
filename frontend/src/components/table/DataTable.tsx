@@ -13,6 +13,7 @@ import { useTableState } from "./useTableState";
 import { useIsMobile } from "./useIsMobile";
 import { MobileCardList } from "./MobileCardList";
 import { MobileActionBar } from "./MobileActionBar";
+import { RowActionGroup } from "./RowActionGroup";
 import { SearchSheet } from "./SearchSheet";
 import { EmptyState } from "./EmptyState";
 import { XIcon, CaretUpIcon, CaretDownIcon } from "./icons";
@@ -543,38 +544,12 @@ export function DataTable<Row>({
                         </td>
                       ))}
                       {showActionColumn && (
-                        <td className="whitespace-nowrap px-3 py-2.5 text-end">
-                          {/* One rounded, bordered group — each action is a real
-                              button with its own tone-tinted background, not a
-                              bare coloured label that reads as a link. */}
-                          <div className="inline-flex items-center gap-0.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-0.5">
-                            {visibleRowActions.map((a) => {
-                              const off = a.disabled?.(row) ?? false;
-                              return (
-                                <button
-                                  key={a.key}
-                                  type="button"
-                                  disabled={off}
-                                  onClick={() => a.onSelect(row)}
-                                  title={a.label}
-                                  aria-label={a.label}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                                    a.tone === "danger"
-                                      ? "text-danger hover:bg-danger/10"
-                                      : a.tone === "warning"
-                                        ? "text-warning hover:bg-warning/10"
-                                        : a.tone === "success"
-                                          ? "text-success hover:bg-success/10"
-                                          : "text-[var(--text-body)] hover:bg-[var(--surface-muted)]",
-                                  )}
-                                >
-                                  {a.icon}
-                                  <span className="hidden lg:inline">{a.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-end">
+                          <RowActionGroup
+                            row={row}
+                            actions={visibleRowActions}
+                            variant="row"
+                          />
                         </td>
                       )}
                     </tr>

@@ -1,4 +1,4 @@
-import { Field, Int, ObjectType } from '@nestjs/graphql';
+import { Field, ID, Int, ObjectType } from '@nestjs/graphql';
 
 /**
  * Row + page models for every admin list.
@@ -132,12 +132,31 @@ export class AdminCountryPageModel {
 /** One origin that can reach a destination, with its transit times. */
 @ObjectType('AdminLaneOrigin')
 export class AdminLaneOriginModel {
+  /** The LANE's id — what archive/restore acts on. Not the country's. */
   @Field() id!: string;
+  /**
+   * The ORIGIN country's id. Distinct from `id` above, and both are needed: the
+   * lane id identifies the row, the country id is what the edit form binds to.
+   */
+  @Field(() => Int) fromCountryId!: number;
   @Field() code!: string;
   @Field() name!: string;
   @Field({ nullable: true }) flagSvg?: string;
+  /** Pre-rendered range ("1–3") for display. */
   @Field() dispatchDays!: string;
   @Field() deliveryDays!: string;
+  /**
+   * The same durations as raw numbers, for the edit form.
+   *
+   * Shipped alongside the rendered range rather than instead of it: the list
+   * wants a string, the form wants integers, and having the client parse "1–3"
+   * back into two numbers makes the display format load-bearing — rename the
+   * separator and every edit form silently reads zeros.
+   */
+  @Field(() => Int) dispatchMinDays!: number;
+  @Field(() => Int) dispatchMaxDays!: number;
+  @Field(() => Int) deliveryMinDays!: number;
+  @Field(() => Int) deliveryMaxDays!: number;
   @Field() active!: boolean;
   @Field() domestic!: boolean;
   /** SKUs pinned to this exact lane — the blast radius of deleting it. */
@@ -184,6 +203,8 @@ export class AdminRoleRowModel {
   @Field(() => Int) permissionCount!: number;
   /** Permission GROUPS this role touches — "what it can reach", at a glance. */
   @Field(() => [String]) permissionGroups!: string[];
+  /** Exact granted set — the edit dialog's matrix pre-ticks from this. */
+  @Field(() => [String]) permissionIds!: string[];
   @Field() createdAt!: string;
 }
 
@@ -237,4 +258,323 @@ export class ExportJobModel {
   @Field({ nullable: true }) error?: string;
   /** The resolved date window, e.g. "2026-07-01 → 2026-07-31". */
   @Field({ nullable: true }) windowLabel?: string;
+}
+
+// ── Archive ──────────────────────────────────────────────────────────────────
+
+/** One table's contribution to a delete, for the confirmation dialog. */
+@ObjectType()
+export class StepCountModel {
+  @Field() table!: string;
+  @Field() label!: string;
+  @Field(() => Int) count!: number;
+}
+
+/**
+ * What a delete WOULD take down, computed before anything is written.
+ *
+ * The whole reason this is a query and not just a message: an admin who clicks
+ * delete on a country must see "40 products, 300 SKUs" BEFORE agreeing, not
+ * discover it afterwards from the Archive screen.
+ */
+@ObjectType()
+export class DeletePreviewModel {
+  @Field() entity!: string;
+  @Field() id!: string;
+  @Field(() => String, { nullable: true }) label?: string | null;
+  @Field(() => [StepCountModel]) steps!: StepCountModel[];
+  @Field(() => Int) total!: number;
+  /** Non-null = this record may not be archived at all, and why. */
+  @Field(() => String, { nullable: true }) blocked?: string | null;
+}
+
+@ObjectType()
+export class ArchiveResultModel {
+  /** The handle a restore is issued against. */
+  @Field() batchId!: string;
+  @Field(() => Int) total!: number;
+  /**
+   * Rows the batch claimed but that no longer carried its stamp. Empty is the
+   * normal case; anything here means something else touched those rows in
+   * between, and it is surfaced rather than swallowed.
+   */
+  @Field(() => [String]) drift!: string[];
+}
+
+/** One archived batch, as the Archive section lists it. */
+@ObjectType()
+export class ArchiveBatchModel {
+  @Field(() => ID) id!: string;
+  @Field() rootType!: string;
+  @Field() rootId!: string;
+  /**
+   * Captured at delete time. The list must be able to say "Morocco" without
+   * reading a row that is itself archived.
+   */
+  @Field(() => String, { nullable: true }) rootLabel?: string | null;
+  @Field(() => [StepCountModel]) steps!: StepCountModel[];
+  @Field(() => Int) totalRows!: number;
+  @Field(() => String, { nullable: true }) actorName?: string | null;
+  @Field() createdAt!: string;
+  /** Non-null = already restored; the row stays as an audit record. */
+  @Field(() => String, { nullable: true }) restoredAt?: string | null;
+  /**
+   * Non-null = FORCE DELETED. The batch row outlives its own rows on purpose:
+   * once they are destroyed, this row and its captured label are the only
+   * evidence they ever existed.
+   */
+  @Field(() => String, { nullable: true }) purgedAt?: string | null;
+  @Field(() => Int) purgedRows!: number;
+}
+
+// ── Force delete ─────────────────────────────────────────────────────────────
+
+/** One reason the database itself will refuse to destroy these rows. */
+@ObjectType()
+export class PurgeBlockerModel {
+  @Field() message!: string;
+  @Field() table!: string;
+  @Field() column!: string;
+  @Field(() => Int) count!: number;
+}
+
+@ObjectType()
+export class PurgePreviewModel {
+  @Field() batchId!: string;
+  @Field(() => String, { nullable: true }) rootLabel?: string | null;
+  @Field() rootType!: string;
+  /** The batch's own rows, counted now — not trusted from the archive receipt. */
+  @Field(() => [StepCountModel]) steps!: StepCountModel[];
+  @Field(() => Int) total!: number;
+  /**
+   * Rows the DATABASE destroys on its own through ON DELETE CASCADE. Nothing
+   * stamped them, so this is the only place they are ever counted — and
+   * "delete 8 rows" that silently deletes 40 is not informed consent.
+   */
+  @Field(() => [StepCountModel]) collateral!: StepCountModel[];
+  /** Non-empty ⇒ the purge is refused, with the reason. */
+  @Field(() => [PurgeBlockerModel]) blockers!: PurgeBlockerModel[];
+}
+
+@ObjectType()
+export class AdminArchivePageModel {
+  @Field(() => [ArchiveBatchModel]) rows!: ArchiveBatchModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+// ── Content sections (Categories / Collections / Banners) ────────────────────
+
+@ObjectType()
+export class AdminCategoryRowModel {
+  @Field(() => ID) id!: string;
+  // All three locales travel to the client because the EDIT FORM needs them.
+  // Fetching them again when the dialog opens would make every edit wait on a
+  // round trip for data the list already had — see useRowDialog.
+  @Field() nameAr!: string;
+  @Field() nameEn!: string;
+  @Field() nameRu!: string;
+  @Field() slug!: string;
+  @Field(() => String, { nullable: true }) image?: string | null;
+  @Field(() => String, { nullable: true }) icon?: string | null;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+  /** Denormalized on the row; never counted live. */
+  @Field(() => Int) productsCount!: number;
+}
+
+@ObjectType()
+export class AdminCategoryPageModel {
+  @Field(() => [AdminCategoryRowModel]) rows!: AdminCategoryRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+@ObjectType()
+export class AdminCollectionRowModel {
+  @Field(() => ID) id!: string;
+  @Field() nameAr!: string;
+  @Field() nameEn!: string;
+  @Field() nameRu!: string;
+  @Field() slug!: string;
+  @Field(() => String, { nullable: true }) image?: string | null;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+  @Field(() => Int) productsCount!: number;
+}
+
+@ObjectType()
+export class AdminCollectionPageModel {
+  @Field(() => [AdminCollectionRowModel]) rows!: AdminCollectionRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+@ObjectType()
+export class AdminBannerRowModel {
+  @Field(() => ID) id!: string;
+  @Field(() => String, { nullable: true }) altAr?: string | null;
+  @Field(() => String, { nullable: true }) altEn?: string | null;
+  @Field(() => String, { nullable: true }) altRu?: string | null;
+  @Field(() => String, { nullable: true }) imageAr?: string | null;
+  @Field(() => String, { nullable: true }) imageEn?: string | null;
+  @Field(() => String, { nullable: true }) imageRu?: string | null;
+  @Field(() => String, { nullable: true }) imageMobileAr?: string | null;
+  @Field(() => String, { nullable: true }) imageMobileEn?: string | null;
+  @Field(() => String, { nullable: true }) imageMobileRu?: string | null;
+  @Field(() => String, { nullable: true }) href?: string | null;
+  @Field() isExternal!: boolean;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+  @Field(() => String, { nullable: true }) startsAt?: string | null;
+  @Field(() => String, { nullable: true }) endsAt?: string | null;
+  /**
+   * Showing RIGHT NOW — `active` AND inside its date window. Distinct from
+   * `active`, and the distinction is the whole reason a scheduled banner that
+   * is not visible does not look like a bug.
+   */
+  @Field() live!: boolean;
+}
+
+@ObjectType()
+export class AdminBannerPageModel {
+  @Field(() => [AdminBannerRowModel]) rows!: AdminBannerRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+// ── Product approval workflow ────────────────────────────────────────────────
+
+/** One legal move, as the dashboard renders it on a button. */
+@ObjectType()
+export class ProductTransitionModel {
+  @Field() to!: string;
+  @Field() label!: string;
+  /** approve | reject | undo — decides the button's tone. */
+  @Field() kind!: string;
+}
+
+/**
+ * Where a product sits, and what THIS user may do about it.
+ *
+ * The transitions are computed per-user, so the UI renders exactly the buttons
+ * that will succeed. Offering an action the server then refuses is the same bug
+ * as no check at all, only later and more confusing.
+ */
+@ObjectType()
+export class ProductStatusModel {
+  @Field() status!: string;
+  @Field() label!: string;
+  @Field(() => [ProductTransitionModel]) transitions!: ProductTransitionModel[];
+}
+
+// ── Product create / edit form ───────────────────────────────────────────────
+//
+// The edit form reads through ONE query, not five. A product's editable state
+// spans three tables plus three lookup lists (categories, countries, lanes);
+// fetched separately that is six round trips before the first field paints, and
+// six chances for one of them to arrive late and re-render a half-filled form.
+
+@ObjectType('AdminProductSku')
+export class AdminProductSkuModel {
+  @Field(() => ID) id!: string;
+  @Field() code!: string;
+  /** Canonical `color:black|size:m`. Empty for an option-less product. */
+  @Field() varietyKey!: string;
+  /** Money as a STRING all the way from the DECIMAL column. Never a Float. */
+  @Field({ nullable: true }) traderPrice?: string;
+  @Field(() => Int) stock!: number;
+  @Field(() => Int) virtualStock!: number;
+  @Field(() => Int, { nullable: true }) shippingLaneId?: number;
+  @Field() active!: boolean;
+  /**
+   * Non-null = a SELLER'S private share, shown read-only. The admin form edits
+   * platform stock only; a seller's units are his record of goods held, and an
+   * admin silently repricing or zeroing them is a data-loss bug wearing a form.
+   */
+  @Field({ nullable: true }) ownerSellerId?: string;
+}
+
+@ObjectType('AdminProductOffer')
+export class AdminProductOfferModel {
+  @Field(() => Int, { nullable: true }) id?: number;
+  @Field(() => Int) countryId!: number;
+  @Field() countryCode!: string;
+  @Field() currencyCode!: string;
+  @Field(() => Int) shipsFromCountryId!: number;
+  @Field({ nullable: true }) defaultTraderPrice?: string;
+  @Field({ nullable: true }) compareAtPrice?: string;
+  @Field({ nullable: true }) deliveryFeeOverride?: string;
+  @Field({ nullable: true }) callcenterFeeOverride?: string;
+  @Field(() => Int, { nullable: true }) markupMinBp?: number;
+  @Field(() => Int, { nullable: true }) markupMaxBp?: number;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+  @Field(() => [AdminProductSkuModel]) skus!: AdminProductSkuModel[];
+}
+
+@ObjectType('AdminProductForm')
+export class AdminProductFormModel {
+  @Field(() => Int) id!: number;
+  @Field() titleAr!: string;
+  @Field() titleEn!: string;
+  @Field() titleRu!: string;
+  @Field() slug!: string;
+  @Field({ nullable: true }) descriptionAr?: string;
+  @Field({ nullable: true }) descriptionEn?: string;
+  @Field({ nullable: true }) descriptionRu?: string;
+  /** Raw JSON text, exactly as stored. Parsed by the form, never by GraphQL. */
+  @Field({ nullable: true }) details?: string;
+  @Field({ nullable: true }) varieties?: string;
+  @Field(() => Int, { nullable: true }) categoryId?: number;
+  @Field({ nullable: true }) thumbnail?: string;
+  @Field(() => [String]) images!: string[];
+  @Field({ nullable: true }) video?: string;
+  @Field({ nullable: true }) badge?: string;
+  @Field({ nullable: true }) code?: string;
+  @Field({ nullable: true }) price?: string;
+  @Field({ nullable: true }) compareAtPrice?: string;
+  @Field() availability!: boolean;
+  @Field() supplyModel!: string;
+  @Field(() => Int) sortOrder!: number;
+  /** Read-only here. Status moves ONLY through adminTransitionProduct. */
+  @Field() status!: string;
+  @Field() statusLabel!: string;
+  /**
+   * The optimistic-concurrency token. The client echoes it back on save and the
+   * write refuses if the row moved meanwhile — a six-step form is open long
+   * enough that two admins saving over each other is a matter of when.
+   */
+  @Field() updatedAt!: string;
+  @Field(() => [AdminProductOfferModel]) offers!: AdminProductOfferModel[];
+}
+
+@ObjectType('AdminOption')
+export class AdminOptionModel {
+  @Field(() => Int) id!: number;
+  @Field() label!: string;
+}
+
+@ObjectType('AdminCountryOption')
+export class AdminCountryOptionModel {
+  @Field(() => Int) id!: number;
+  @Field() code!: string;
+  @Field() name!: string;
+  @Field() currencyCode!: string;
+  @Field({ nullable: true }) currencySymbol?: string;
+}
+
+@ObjectType('AdminLaneOption')
+export class AdminLaneOptionModel {
+  @Field(() => Int) id!: number;
+  @Field(() => Int) fromCountryId!: number;
+  @Field(() => Int) toCountryId!: number;
+  @Field() label!: string;
+}
+
+/** Everything the product form needs to paint, in one response. */
+@ObjectType('AdminProductFormData')
+export class AdminProductFormDataModel {
+  /** Null when creating. */
+  @Field(() => AdminProductFormModel, { nullable: true })
+  product?: AdminProductFormModel;
+  @Field(() => [AdminOptionModel]) categories!: AdminOptionModel[];
+  @Field(() => [AdminCountryOptionModel]) countries!: AdminCountryOptionModel[];
+  @Field(() => [AdminLaneOptionModel]) lanes!: AdminLaneOptionModel[];
 }

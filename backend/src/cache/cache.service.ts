@@ -145,6 +145,28 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Atomic claim: set the key only if absent. Returns true for the caller that
+   * won it, false for everyone after.
+   *
+   * This is a LOCK primitive, not a cache write, so unlike `get`/`set` above it
+   * cannot silently no-op when Redis is down — a claim that always "succeeds"
+   * because the store is missing would let every duplicate through while
+   * reporting that it deduplicated them. It throws instead, and the caller
+   * decides: the activity consumer chooses to write anyway (a duplicate audit
+   * row is visible and harmless; a dropped one is invisible and permanent).
+   *
+   * SET NX EX is one round trip and atomic on the server — never GET-then-SET,
+   * which races exactly when two consumers replay the same batch at once.
+   */
+  async setNx(key: string, value: string, ttlSec: number): Promise<boolean> {
+    if (!this.up || !this.redis) {
+      throw new Error('Redis unavailable — cannot claim key');
+    }
+    const res = await this.redis.set(key, value, 'EX', ttlSec, 'NX');
+    return res === 'OK';
+  }
+
   /** Invalidate specific keys (after the DB write commits). */
   async del(...keys: string[]): Promise<void> {
     if (!this.up || !this.redis || keys.length === 0) return;

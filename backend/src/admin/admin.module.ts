@@ -9,19 +9,32 @@ import { AdminCatalogService } from './admin.catalog.service';
 import { AdminAccessService } from './admin.access.service';
 import { AdminExportService } from './admin.export.service';
 import { AdminCountService } from './admin.count.service';
+import { CatalogModule } from '../catalog/catalog.module';
+import { SoftDeleteModule } from '../soft-delete/soft-delete.module';
+import { AdminContentService } from './admin.content.service';
+import { AdminCrudService } from './admin.crud.service';
+import { AdminProductService } from './admin.product.service';
 import { AdminMutationsService } from './admin.mutations.service';
 import { AdminExportController } from './admin.export.controller';
 
 /**
  * Admin read surface: every list screen in the dashboard, plus their exports.
  *
- * Read-only by design at this stage. Create/edit land as a separate module so
- * that a mutation bug can never take the lists down with it — the screens
- * people use to diagnose a problem must not share a failure domain with the
- * screens that cause one.
+ * Reads live in AdminUsers/Catalog/Access services; writes live in
+ * AdminCrudService and AdminMutationsService; archiving lives in
+ * SoftDeleteService. They share this resolver because they share the
+ * permission checks — a second entry point for writes would mean a second
+ * place for a `@Permissions` guard to be forgotten.
  */
 @Module({
-  imports: [PrismaModule, CacheModule, AuthModule, AuthzModule],
+  imports: [
+    SoftDeleteModule,
+    CatalogModule,
+    PrismaModule,
+    CacheModule,
+    AuthModule,
+    AuthzModule,
+  ],
   controllers: [AdminExportController],
   providers: [
     AdminResolver,
@@ -31,6 +44,9 @@ import { AdminExportController } from './admin.export.controller';
     AdminExportService,
     AdminCountService,
     AdminMutationsService,
+    AdminCrudService,
+    AdminContentService,
+    AdminProductService,
   ],
 })
 export class AdminModule {}

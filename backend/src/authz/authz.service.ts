@@ -67,11 +67,26 @@ export class AuthzService {
       // roles must still cost one round trip, or the cache miss that happens
       // during a deploy becomes six times the load it was sized for.
       this.prisma.rolePermission.findMany({
-        where: { role: { members: { some: { userId } } } },
+        // An ARCHIVED role grants nothing. `user_roles` rows are deliberately
+        // left intact when a role is archived — that is what lets a restore
+        // return the role with all its members — so membership alone cannot be
+        // the test. Without this clause, archiving a role would remove it from
+        // every screen while its holders silently kept every permission it
+        // carried, which is the worst possible outcome: an invisible grant.
+        //
+        // The permission itself is checked too: archiving a permission must
+        // revoke it everywhere, not just hide it from the Permissions page.
+        where: {
+          role: { deletedAt: null, members: { some: { userId } } },
+          permission: { deletedAt: null },
+        },
         select: { permission: { select: { key: true } } },
       }),
       this.prisma.userPermission.findMany({
-        where: { userId },
+        // Same rule for per-user overrides. Note this filters ALLOW and DENY
+        // alike: an archived permission cannot be denied either, because it no
+        // longer exists to be reasoned about.
+        where: { userId, permission: { deletedAt: null } },
         select: { effect: true, permission: { select: { key: true } } },
       }),
     ]);

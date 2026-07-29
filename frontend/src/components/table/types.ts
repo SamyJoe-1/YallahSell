@@ -37,8 +37,13 @@ export interface RowAction<Row> {
   key: string;
   label: string;
   icon: React.ReactNode;
-  /** Tailwind text colour class. Destructive actions are red, and only those. */
-  tone?: "default" | "danger" | "warning" | "success";
+  /**
+   * The button's fill. Every row action renders as a SOLID button:
+   * `primary` blue (edit / open), `success` green (restore, approve),
+   * `warning` amber, `danger` red (destructive, and only destructive),
+   * `default` grey (neutral). See RowActionGroup.
+   */
+  tone?: "default" | "primary" | "danger" | "warning" | "success";
   onSelect: (row: Row) => void;
   /** Per-row availability — a suspended user cannot be suspended again. */
   disabled?: (row: Row) => boolean;

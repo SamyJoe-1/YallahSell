@@ -1,0 +1,134 @@
+"use client";
+
+import * as React from "react";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { fieldClass } from "@/components/form/Field";
+import {
+  fetchProductStatus,
+  transitionProduct,
+  type ProductStatus,
+} from "@/lib/api/products";
+
+/**
+ * Where the product sits in the approval workflow, and the moves THIS user may
+ * make on it.
+ *
+ * The buttons are whatever the server returned — never a list this component
+ * decides. Which gate a product sits at determines which permission a move
+ * needs, so a client-side guess is either a button that fails on click or a
+ * hidden action the user actually holds.
+ *
+ * Status is deliberately NOT part of the save. Editing a product's fields and
+ * approving it are different acts with different permissions, and a form that
+ * did both would let "fix a typo" carry a publish.
+ */
+export function StatusPanel({
+  productId,
+  onMoved,
+}: {
+  productId: number;
+  onMoved?: () => void;
+}) {
+  const [state, setState] = React.useState<ProductStatus | null>(null);
+  const [note, setNote] = React.useState("");
+  const [pending, setPending] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const load = React.useCallback(() => {
+    fetchProductStatus(productId)
+      .then(setState)
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : "Could not read the status."),
+      );
+  }, [productId]);
+
+  React.useEffect(load, [load]);
+
+  const move = async (to: string): Promise<void> => {
+    setPending(to);
+    setError(null);
+    try {
+      await transitionProduct(productId, to, note.trim() || undefined);
+      setNote("");
+      load();
+      onMoved?.();
+    } catch (e) {
+      // A refusal here is usually "someone else moved it first" — the server
+      // makes the transition conditional on the status it was computed against.
+      setError(e instanceof Error ? e.message : "That move was refused.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const needsNote = state?.transitions.some((t) => t.kind === "reject") ?? false;
+
+  return (
+    <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+            Approval
+          </p>
+          <p className="text-sm font-semibold">{state?.label ?? "…"}</p>
+        </div>
+        {state?.status === "accepted_admin" && (
+          <span className="rounded-full bg-success px-2.5 py-1 text-xs font-semibold text-white">
+            Live on the marketplace
+          </span>
+        )}
+      </div>
+
+      {state && state.transitions.length === 0 && (
+        <p className="mt-3 text-xs text-[var(--text-body)]">
+          You hold no gate that can move this product from here.
+        </p>
+      )}
+
+      {needsNote && (
+        <textarea
+          className={`${fieldClass} mt-3 h-auto resize-y py-2`}
+          rows={2}
+          value={note}
+          placeholder="Reason — required on a rejection, so whoever fixes the product knows what was wrong."
+          onChange={(e) => setNote(e.target.value)}
+        />
+      )}
+
+      {state && state.transitions.length > 0 && (
+        <div className="mt-3 inline-flex flex-wrap items-stretch overflow-hidden rounded-[var(--radius-md)] shadow-[var(--shadow-xs)] ring-1 ring-black/10 dark:ring-white/10">
+          {state.transitions.map((t) => (
+            <button
+              key={t.to}
+              type="button"
+              disabled={pending !== null || (t.kind === "reject" && note.trim() === "")}
+              onClick={() => void move(t.to)}
+              className={cn(
+                "h-9 border-e border-black/15 px-3 text-xs font-semibold text-white transition-[filter] last:border-e-0 dark:border-white/15",
+                "disabled:cursor-not-allowed disabled:opacity-45",
+                t.kind === "approve"
+                  ? "bg-success hover:brightness-110"
+                  : t.kind === "reject"
+                    ? "bg-danger hover:brightness-110"
+                    : "bg-neutral-500 hover:bg-neutral-400",
+              )}
+            >
+              {pending === t.to ? "…" : t.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
+
+      <Button size="sm" variant="ghost" className="mt-2" onClick={load}>
+        Refresh
+      </Button>
+    </section>
+  );
+}

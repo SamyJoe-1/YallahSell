@@ -197,7 +197,12 @@ export class AdminMutationsService {
    * what guarantees it.
    */
   async deleteLane(id: number): Promise<void> {
-    const used = await this.db.productSku.count({ where: { shippingLaneId: id } });
+    // Live SKUs only. An archived SKU is not a reason to refuse deleting a
+    // lane — it is already out of service, and counting it would make lanes
+    // undeletable forever after any product archive.
+    const used = await this.db.productSku.count({
+      where: { shippingLaneId: id, deletedAt: null },
+    });
     if (used > 0) {
       throw AppException.validation(
         `This lane is still used by ${used} SKU${used === 1 ? '' : 's'}. Deactivate it instead.`,

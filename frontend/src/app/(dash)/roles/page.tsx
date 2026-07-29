@@ -14,9 +14,9 @@ import {
 import type { Column, FilterDef } from "@/components/table/types";
 import { fetchRoles, type AdminRoleRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useRowDialog } from "@/components/table/useRowDialog";
-import { deleteRole } from "@/lib/api/admin-mutations";
+import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
+import { RoleFormDialog } from "./RoleFormDialog";
+import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
  * Roles.
@@ -32,6 +32,8 @@ import { deleteRole } from "@/lib/api/admin-mutations";
 export default function RolesPage() {
   const { t } = useI18n();
   const del = useRowDialog<AdminRoleRow>();
+  const create = useDialog();
+  const edit = useRowDialog<AdminRoleRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
 
   const columns: Array<Column<AdminRoleRow>> = React.useMemo(
@@ -133,12 +135,21 @@ export default function RolesPage() {
       filters={filters}
       rowKey={(r) => r.id}
       load={fetchRoles}
+      headerActions={[
+        {
+          key: "create",
+          label: "Add role",
+          permission: "roles.manage",
+          onSelect: create.show,
+        },
+      ]}
       rowActions={[
         {
           key: "edit",
           label: t("act.edit"),
           icon: <EditIcon />,
-          onSelect: () => undefined,
+          tone: "primary",
+          onSelect: edit.show,
           permission: "roles.manage",
         },
         {
@@ -146,32 +157,40 @@ export default function RolesPage() {
           label: t("act.delete"),
           icon: <TrashIcon />,
           tone: "danger",
-          // A system role, or one still held by someone, is not deletable. The
-          // API refuses either way; disabling here means the user is told
-          // before the click rather than after it.
-          disabled: (r) => r.isSystem || r.userCount > 0,
+          // A SYSTEM role is never archivable — archiving super-admin locks
+          // everyone out of the screen they would use to un-archive it, and the
+          // API refuses it too.
+          //
+          // A role with members IS archivable now, unlike before. Nothing is
+          // hard-deleted, so `user_roles` survives untouched and restoring the
+          // role returns it with every member intact. That is the "deleted a
+          // role with 100 users and the app fell over" case, designed out.
+          disabled: (r) => r.isSystem,
           onSelect: del.show,
           permission: "roles.manage",
         },
       ]}
       refreshKey={refreshKey}
       />
-      {/* No fetch before this opens — the name and the user count it shows are
-          already on the row. The wait belongs after Confirm, not before it. */}
-      <ConfirmDialog
+      <RoleFormDialog
+        open={create.open}
+        row={null}
+        onClose={create.close}
+        onSaved={() => setRefreshKey((k) => k + 1)}
+      />
+      <RoleFormDialog
+        open={edit.open}
+        row={edit.row}
+        onClose={edit.close}
+        onSaved={() => setRefreshKey((k) => k + 1)}
+      />
+      <ArchiveDialog
         open={del.open}
         onClose={del.close}
-        onConfirm={async () => {
-          await deleteRole(del.row!.id);
-          setRefreshKey((k) => k + 1);
-        }}
-        title={t("confirm.deleteTitle")}
-        body={
-          del.row
-            ? `"${del.row.name}" — ${t("confirm.deleteBody")}`
-            : t("confirm.deleteBody")
-        }
-        t={t}
+        entity="role"
+        id={del.row?.id ?? null}
+        name={del.row?.name}
+        onDone={() => setRefreshKey((k) => k + 1)}
       />
     </>
   );

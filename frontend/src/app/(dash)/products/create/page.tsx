@@ -1,9 +1,6 @@
 "use client";
 
-import * as React from "react";
-import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { Button } from "@/components/ui/Button";
+import { ProductForm } from "@/components/product/ProductForm";
 
 /**
  * Add Product — a PAGE, not a dialog.
@@ -20,35 +17,9 @@ import { Button } from "@/components/ui/Button";
  * draft that survives a reload, no deep link to step 3, and a scroll container
  * fighting the page behind it.
  *
- * The form itself is the next piece of work; the route exists now so the
- * "Add product" button and the mobile centre action lead somewhere real
- * instead of to a dead `#`.
+ * The form itself is shared with /products/[id]/edit — same component, same
+ * validation, so a field added here cannot be missing there.
  */
 export default function CreateProductPage() {
-  const { t } = useI18n();
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">{t("act.addProduct")}</h1>
-          <p className="mt-0.5 text-sm text-[var(--text-body)]">
-            {t("page.products")}
-          </p>
-        </div>
-        <Link href="/products">
-          <Button size="sm" variant="outline">
-            ← {t("page.products")}
-          </Button>
-        </Link>
-      </div>
-
-      <div className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border)] bg-[var(--surface)] p-10 text-center">
-        <p className="text-sm font-medium">{t("wip.title")}</p>
-        <p className="mx-auto mt-1.5 max-w-md text-sm text-[var(--text-body)]">
-          {t("wip.body")}
-        </p>
-      </div>
-    </div>
-  );
+  return <ProductForm />;
 }

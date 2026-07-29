@@ -26,6 +26,17 @@ model Category {
   productsCount Int       @default(0) @map("products_count") @db.UnsignedInt
   products      Product[]
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_categories_deleted")
+  @@index([deletedBatch], map: "idx_categories_batch")
   @@index([sortOrder], map: "idx_categories_sort_order")
   @@map("categories")
 }
@@ -72,6 +83,17 @@ model Country {
   sourcing_orders_sourcing_orders_dest_country_idTocountries   sourcing_orders[]     @relation("sourcing_orders_dest_country_idTocountries")
   sourcing_orders_sourcing_orders_source_country_idTocountries sourcing_orders[]     @relation("sourcing_orders_source_country_idTocountries")
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_countries_deleted")
+  @@index([deletedBatch], map: "idx_countries_batch")
   @@index([active, sortOrder], map: "idx_countries_active_sort")
   @@map("countries")
 }
@@ -115,6 +137,13 @@ model Product {
   /// the eight EXISTING idx_products_avail_* indexes, with no new index and no
   /// query rewrite.
   availability    Boolean               @default(true)
+  /// The approval workflow's current gate (009).
+  ///
+  /// THIS, not `availability`, is what decides marketplace visibility:
+  /// `accepted_admin` is public, everything else is not. `availability` means
+  /// "in stock / orderable" and an unavailable product is still VISIBLE.
+  /// Conflating the two is the bug 009 exists to undo.
+  status          ProductStatus         @default(moderator_approval)
   /// The platform's commercial relationship to this product.
   /// dropshipping — our stock, public, any seller can sell it
   /// shared_stock — same, but sellers may hold private shares (ProductSku.ownerSellerId)
@@ -168,14 +197,26 @@ model Product {
   users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
   serviceRequests ServiceRequest[]
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_products_deleted")
+  @@index([deletedBatch], map: "idx_products_batch")
   @@index([categoryId], map: "idx_products_category_id")
-  @@index([availability], map: "idx_products_availability")
+  @@index([status], map: "idx_products_status")
   @@index([sortOrder], map: "idx_products_sort_order")
-  @@index([availability, categoryId, sortOrder], map: "idx_products_avail_cat_sort")
+  @@index([status, categoryId, sortOrder], map: "idx_products_status_cat_sort")
   @@index([ownerSellerId, availability], map: "idx_products_owner")
-  @@index([availability, badge, sortOrder], map: "idx_products_avail_badge_sort")
-  @@index([availability, createdAt], map: "idx_products_avail_created")
-  @@index([availability, price], map: "idx_products_avail_price")
+  @@index([status, badge, sortOrder], map: "idx_products_status_badge_sort")
+  @@index([status, createdAt], map: "idx_products_status_created")
+  @@index([status, updatedAt], map: "idx_products_status_queue")
+  @@index([status, price], map: "idx_products_status_price")
   @@index([updatedAt], map: "idx_products_updated_at")
   @@fulltext([titleAr, titleEn, titleRu], map: "ft_products_titles")
   @@map("products")
@@ -197,6 +238,17 @@ model Collection {
   updatedAt     DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   products      CollectionProduct[]
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_collections_deleted")
+  @@index([deletedBatch], map: "idx_collections_batch")
   @@index([active, sortOrder], map: "idx_collections_active_sort")
   @@map("collections")
 }
@@ -240,6 +292,17 @@ model Banner {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_banners_deleted")
+  @@index([deletedBatch], map: "idx_banners_batch")
   @@index([active, sortOrder], map: "idx_banners_active_sort")
   @@index([startsAt, endsAt], map: "idx_banners_window")
   @@map("banners")
@@ -308,7 +371,18 @@ model ProductCountryOffer {
   shipsFrom             Country      @relation("OfferSource", fields: [shipsFromCountryId], references: [id], map: "fk_pco_ships_from")
   skus                  ProductSku[]
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
   @@unique([productId, countryId], map: "uq_pco_product_country")
+  @@index([deletedAt], map: "idx_pco_deleted")
+  @@index([deletedBatch], map: "idx_pco_batch")
   @@index([productId, active, sortOrder], map: "idx_pco_product_active")
   @@index([countryId, active, sortOrder, productId], map: "idx_pco_country_active")
   @@index([shipsFromCountryId], map: "fk_pco_ships_from")
@@ -390,7 +464,18 @@ model ProductSku {
   products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
   shipsFrom          Country?            @relation("SkuSource", fields: [shipsFromCountryId], references: [id], onDelete: Restrict, map: "fk_sku_ships_from")
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
   @@unique([productId, countryId, varietyKey, ownerKey], map: "uq_sku_combo")
+  @@index([deletedAt], map: "idx_sku_deleted")
+  @@index([deletedBatch], map: "idx_sku_batch")
   @@index([shippingLaneId, countryId], map: "idx_sku_lane")
   @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
   @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
@@ -423,6 +508,17 @@ model CountryFee {
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   country       Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_cfees_country")
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_cfees_deleted")
+  @@index([deletedBatch], map: "idx_cfees_batch")
   @@map("country_fees")
 }
 
@@ -466,8 +562,19 @@ model ShippingLane {
   fromCountry     Country      @relation("LaneFrom", fields: [fromCountryId], references: [id], onDelete: Cascade, map: "fk_lane_from")
   toCountry       Country      @relation("LaneTo", fields: [toCountryId], references: [id], onDelete: Cascade, map: "fk_lane_to")
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
   @@unique([fromCountryId, toCountryId], map: "uq_lane_route")
   @@unique([id, toCountryId], map: "uq_lane_id_to")
+  @@index([deletedAt], map: "idx_lanes_deleted")
+  @@index([deletedBatch], map: "idx_lanes_batch")
   @@index([toCountryId], map: "idx_lanes_to")
   @@map("shipping_lanes")
 }
@@ -505,6 +612,17 @@ model ServiceRequest {
   product         Product?             @relation(fields: [productId], references: [id], map: "fk_sr_product")
   users           users?               @relation(fields: [userId], references: [id], map: "fk_sr_user")
 
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  deletedBy    BigInt?   @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@index([deletedAt], map: "idx_sr_deleted")
+  @@index([deletedBatch], map: "idx_sr_batch")
   @@index([status, createdAt], map: "idx_sr_status_created")
   @@index([userId, createdAt], map: "idx_sr_user")
   @@index([productId, createdAt], map: "idx_sr_product")
@@ -935,4 +1053,18 @@ enum requests_status {
   new
   reviewed
   done
+}
+
+/// The three-gate approval workflow. See src/catalog/product-status.ts for the
+/// legal transitions and which permission owns each gate.
+enum ProductStatus {
+  moderator_approval
+  rejected_moderator
+  callcenter_approval
+  rejected_callcenter
+  admin_approval
+  rejected_admin
+  accepted_admin
+
+  @@map("products_status")
 }

@@ -1,0 +1,164 @@
+import { Args, Field, InputType, Mutation, ObjectType, Resolver } from '@nestjs/graphql';
+import { Injectable, Logger, UseGuards } from '@nestjs/common';
+import { IsIn, IsString, MaxLength } from 'class-validator';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { Permissions } from '../authz/permissions.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AppException } from '../common/errors/app.exception';
+import { ActivityService } from '../activity/activity.service';
+
+/**
+ * Media upload, over GraphQL, base64 — matching the existing KYC document path
+ * rather than introducing a second transport for the same job.
+ *
+ * THE HONEST TRADE-OFF, stated because it is a real cost:
+ *   Base64 inflates the payload by ~33% and the decode happens on the event
+ *   loop. That is acceptable HERE and only because of the cap below: at 8MB
+ *   per file the decode is single-digit milliseconds, and admin uploads are a
+ *   handful per hour, not a request path. It would NOT be acceptable for
+ *   user-facing bulk upload, and if this ever becomes that, the fix is a
+ *   presigned PUT straight to object storage — the mutation returns a URL
+ *   string, so callers would not change.
+ *
+ * SECURITY — every one of these is load-bearing:
+ *   • The extension is derived from an ALLOW-LIST keyed on the declared MIME
+ *     type, never from the client's filename. `evil.php` cannot become a
+ *     `.php` on disk because the client's extension is discarded entirely.
+ *   • The stored name is a UUID. A client-supplied name reaching the
+ *     filesystem is how `../../` traversal happens; there is nothing to
+ *     traverse with if the name is generated.
+ *   • The magic bytes are checked against the declared type. A client can
+ *     claim `image/png` for anything, and a file that is served back as an
+ *     image but is really HTML is a stored-XSS vector.
+ *   • Guarded by `.manage` grants — never merely "logged in".
+ */
+
+const MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+};
+
+/** First bytes each accepted format must actually start with. */
+const MAGIC: Record<string, (b: Buffer) => boolean> = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8,
+  'image/png': (b) =>
+    b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+  'image/gif': (b) => b.subarray(0, 3).toString('ascii') === 'GIF',
+  'image/webp': (b) =>
+    b.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    b.subarray(8, 12).toString('ascii') === 'WEBP',
+  // SVG is XML — there is no magic number, so it is validated by content below.
+  'image/svg+xml': () => true,
+  'video/mp4': (b) => b.subarray(4, 8).toString('ascii') === 'ftyp',
+  'video/webm': (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf,
+};
+
+/** 8MB decoded. Base64 arrives ~33% larger; the guard is on the DECODED size. */
+const MAX_BYTES = 8 * 1024 * 1024;
+
+/** Folders the dashboard may write to. Not a free-text path. */
+const FOLDERS = ['products', 'categories', 'collections', 'banners', 'countries', 'misc'];
+
+@InputType()
+export class UploadMediaInput {
+  @Field() @IsString() @MaxLength(255) filename!: string;
+
+  @Field() @IsString() @IsIn(Object.keys(MIME_EXT))
+  contentType!: string;
+
+  /** Base64, no data-URI prefix. */
+  @Field() @IsString() data!: string;
+
+  @Field() @IsString() @IsIn(FOLDERS) folder!: string;
+}
+
+@ObjectType()
+export class UploadedMediaModel {
+  /** Public URL — what every media column stores. */
+  @Field() url!: string;
+  @Field() bytes!: number;
+}
+
+@Injectable()
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+export class MediaResolver {
+  private static readonly logger = new Logger(MediaResolver.name);
+
+  constructor(private readonly activity: ActivityService) {}
+
+  @Mutation(() => UploadedMediaModel)
+  // One grant for all media. Splitting it per section would mean someone who
+  // may edit a banner could not upload its image — a permission that forbids
+  // half of a single action.
+  @Permissions('products.manage')
+  async uploadMedia(
+    @Args('input') input: UploadMediaInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    // Reject on the ENCODED length first, before allocating the decoded buffer.
+    // Checking after decode means a 100MB payload is already in memory by the
+    // time it is refused — which is the denial-of-service, not the disk write.
+    if (input.data.length > MAX_BYTES * 1.4) {
+      throw AppException.validation('File is too large (8MB maximum).');
+    }
+
+    const buf = Buffer.from(input.data, 'base64');
+    if (buf.length === 0) throw AppException.validation('File is empty.');
+    if (buf.length > MAX_BYTES) {
+      throw AppException.validation('File is too large (8MB maximum).');
+    }
+
+    const check = MAGIC[input.contentType];
+    if (!check || !check(buf)) {
+      throw AppException.validation(
+        `This file is not a valid ${input.contentType}.`,
+      );
+    }
+
+    if (input.contentType === 'image/svg+xml') {
+      // SVG is executable content. An <svg> containing <script> or an onload
+      // handler runs in the origin that serves it, which would make an image
+      // upload a stored-XSS. Rejected rather than sanitised: a partial
+      // sanitiser is worse than a clear refusal.
+      const text = buf.toString('utf8').toLowerCase();
+      if (/<script|on\w+\s*=|javascript:|<foreignobject/.test(text)) {
+        throw AppException.validation('SVG files containing scripts are rejected.');
+      }
+    }
+
+    const ext = MIME_EXT[input.contentType];
+    // UUID name: nothing the client sent reaches the filesystem.
+    const name = `${randomUUID()}.${ext}`;
+    const dir = path.join(process.cwd(), 'storage', 'uploads', input.folder);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, name), buf);
+
+    const url = `/uploads/${input.folder}/${name}`;
+
+    this.activity.record({
+      action: 'media.created',
+      entityType: 'media',
+      entityId: name,
+      entityLabel: input.filename.slice(0, 255),
+      summary: `Uploaded ${input.filename} (${Math.round(buf.length / 1024)}KB)`,
+      actorId: me.id,
+      // The hash lets an auditor tell "the same file re-uploaded" from "a
+      // different file with the same name".
+      diff: { sha256: [null, createHash('sha256').update(buf).digest('hex')] },
+    });
+
+    MediaResolver.logger.log(`uploaded ${url} (${buf.length} bytes) by user ${me.id}`);
+    return { url, bytes: buf.length };
+  }
+}

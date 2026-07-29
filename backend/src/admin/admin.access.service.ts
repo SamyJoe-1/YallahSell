@@ -36,7 +36,8 @@ export class AdminAccessService {
 
   async roles(args: AdminRolesArgs): Promise<AdminRolePageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
-    const where: Prisma.RoleWhereInput = {};
+    // Archived roles/permissions live in the Archive section, not here.
+    const where: Prisma.RoleWhereInput = { deletedAt: null };
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
     }
@@ -91,17 +92,29 @@ export class AdminAccessService {
     const links = roleIds.length
       ? await this.prisma.rolePermission.findMany({
           where: { roleId: { in: roleIds } },
-          select: { roleId: true, permission: { select: { group: true } } },
+          // `permissionId` is selected as well as the group because the EDIT
+          // dialog needs the exact granted set to pre-tick its matrix. Without
+          // it the dialog would open with every box empty and a save would
+          // silently revoke everything the role had.
+          select: {
+            roleId: true,
+            permissionId: true,
+            permission: { select: { group: true } },
+          },
           distinct: ['roleId', 'permissionId'],
         })
       : [];
 
     const groupsByRole = new Map<string, Set<string>>();
+    const idsByRole = new Map<string, string[]>();
     for (const l of links) {
       const k = String(l.roleId);
       const s = groupsByRole.get(k) ?? new Set<string>();
       s.add(l.permission.group);
       groupsByRole.set(k, s);
+      const ids = idsByRole.get(k) ?? [];
+      ids.push(String(l.permissionId));
+      idsByRole.set(k, ids);
     }
 
     return {
@@ -117,6 +130,7 @@ export class AdminAccessService {
         // Distinct groups, sorted — "what this role can reach" as a row of
         // chips instead of a number the reader has to go look up.
         permissionGroups: [...(groupsByRole.get(String(r.id)) ?? [])].sort(),
+        permissionIds: idsByRole.get(String(r.id)) ?? [],
         createdAt: r.createdAt.toISOString(),
       })),
       pageInfo: info,
@@ -140,7 +154,8 @@ export class AdminAccessService {
     args: AdminPermissionsArgs,
   ): Promise<AdminPermissionPageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
-    const where: Prisma.PermissionWhereInput = {};
+    // Archived roles/permissions live in the Archive section, not here.
+    const where: Prisma.PermissionWhereInput = { deletedAt: null };
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
     }
@@ -234,6 +249,9 @@ export class AdminAccessService {
   /** Distinct groups, for the Permissions page's group filter. */
   async permissionGroups(): Promise<string[]> {
     const rows = await this.prisma.permission.findMany({
+      // An archived permission must not contribute a group to the filter, or
+      // the dropdown offers a value that matches nothing.
+      where: { deletedAt: null },
       distinct: ['group'],
       select: { group: true },
       orderBy: { group: 'asc' },
@@ -246,6 +264,9 @@ export class AdminAccessService {
     Array<{ id: string; key: string; name: string; scope: string }>
   > {
     const rows = await this.prisma.role.findMany({
+      // Assignment options. An archived role must never be OFFERED — granting
+      // it would create members of a role that no screen lists.
+      where: { deletedAt: null },
       orderBy: [{ scope: 'asc' }, { name: 'asc' }],
       select: { id: true, key: true, name: true, scope: true },
     });

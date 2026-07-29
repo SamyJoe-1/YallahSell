@@ -107,6 +107,18 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // Catalog CONTENT, distinct from the Products list above it: these are
+        // the groupings and artwork the storefront navigates by, not the goods.
+        key: "content",
+        labelKey: "nav.content",
+        icon: "globe",
+        children: [
+          { key: "content-categories", labelKey: "nav.categories", href: "/categories", permission: "categories.view" },
+          { key: "content-collections", labelKey: "nav.collections", href: "/collections", permission: "collections.view" },
+          { key: "content-banners", labelKey: "nav.banners", href: "/banners", permission: "banners.view" },
+        ],
+      },
+      {
         key: "countries",
         labelKey: "nav.countries",
         icon: "delivery",
@@ -141,6 +153,10 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "app-logs", labelKey: "nav.appLogs", href: "/dashboard/logs", permission: "logs.view" },
           { key: "perf-logs", labelKey: "nav.perfLogs", href: "/dashboard/perf-logs", permission: "logs.view" },
           { key: "cache", labelKey: "nav.cache", href: "/dashboard/cache", permission: "cache.flush" },
+          // Archive sits under Settings rather than beside each section: it is
+          // ONE screen covering every section's deletions, so hanging it off
+          // any single section would misrepresent its scope.
+          { key: "archive", labelKey: "nav.archive", href: "/archive", permission: "archive.view" },
         ],
       },
     ],

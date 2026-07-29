@@ -1,4 +1,6 @@
 import { NestFactory } from '@nestjs/core';
+import express from 'express';
+import path from 'node:path';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
@@ -63,6 +65,31 @@ function installProcessGuards(): void {
 async function bootstrap() {
   installProcessGuards();
   const app = await NestFactory.create(AppModule);
+
+  // Serve uploaded media. `storage/uploads` only — NOT `storage`, which also
+  // holds export jobs that are generated per-user and must not be reachable by
+  // guessing a filename.
+  //
+  // `index: false` and `dotfiles: 'deny'` because this directory contains
+  // user-supplied files: directory listing would enumerate every upload, and a
+  // dotfile served from here would be one someone managed to name that way.
+  // The one-year immutable cache is safe because every stored name is a fresh
+  // UUID — a file at a given URL can never change.
+  app.use(
+    '/uploads',
+    express.static(path.join(process.cwd(), 'storage', 'uploads'), {
+      index: false,
+      dotfiles: 'deny',
+      maxAge: '365d',
+      immutable: true,
+      setHeaders: (res) => {
+        // Defence in depth beside the upload-time SVG check: even if something
+        // executable lands here, the browser must not run it in our origin.
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'");
+      },
+    }),
+  );
   const config = app.get(ConfigService);
 
   app.useGlobalPipes(

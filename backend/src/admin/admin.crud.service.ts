@@ -1,0 +1,659 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../cache/cache.service';
+import { AuthzService } from '../authz/authz.service';
+import { ActivityService } from '../activity/activity.service';
+import { AppException } from '../common/errors/app.exception';
+import type {
+  BannerInput,
+  CategoryInput,
+  CollectionInput,
+  CountryInput,
+  LaneInput,
+  PermissionInput,
+  RoleInput,
+  UserInput,
+} from './admin.args';
+
+/**
+ * Create / update for every dashboard section.
+ *
+ * DELETE IS NOT HERE, on purpose. Nothing in this application hard-deletes an
+ * admin-managed record; "delete" means archive, which is
+ * `SoftDeleteService.archive` and goes through the cascade plans. Putting a
+ * `deleteX` beside each `saveX` here would invite exactly the per-row DELETE
+ * that the batch design exists to prevent.
+ *
+ * Three rules every method below obeys:
+ *
+ *  1. UPSERT, not create-or-update duplicated. `id` absent means create. One
+ *     code path means the validation, the cache invalidation and the audit
+ *     event cannot drift between the two operations — the usual way an edit
+ *     ends up not invalidating something a create does.
+ *
+ *  2. INVALIDATE IN THE SAME FLOW (doctrine §5.1). Every write ends by bumping
+ *     the namespaces its data is cached under. A missing bump is a defect, not
+ *     a style note: the write succeeds and the storefront serves the old value
+ *     until a TTL happens to expire.
+ *
+ *  3. EMIT AN ACTIVITY EVENT with a real diff. `record()` returns void and
+ *     never throws, so the audit cannot slow down or fail the write.
+ */
+@Injectable()
+export class AdminCrudService {
+  private readonly logger = new Logger(AdminCrudService.name);
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+    private readonly authz: AuthzService,
+    private readonly activity: ActivityService,
+  ) {}
+
+  private async invalidateCatalog(): Promise<void> {
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+      this.cache.bumpVersion('export'),
+    ]);
+  }
+
+  /**
+   * Field-level diff, for the audit row.
+   *
+   * Only CHANGED fields, and only fields the caller actually sent — otherwise
+   * every edit records every column and the trail becomes unreadable at exactly
+   * the moment someone needs to find one change in it.
+   */
+  private diff(
+    before: Record<string, unknown> | null,
+    after: Record<string, unknown>,
+  ): Record<string, [unknown, unknown]> {
+    const out: Record<string, [unknown, unknown]> = {};
+    for (const [k, v] of Object.entries(after)) {
+      const prev = before?.[k];
+      const norm = (x: unknown): unknown =>
+        x instanceof Date ? x.toISOString() : (x?.toString?.() ?? x);
+      if (before === null || norm(prev) !== norm(v)) out[k] = [prev ?? null, v ?? null];
+    }
+    return out;
+  }
+
+  /**
+   * URL-safe slug, uniqued against the table.
+   *
+   * The suffix loop is bounded and the check is a real query rather than a
+   * hope: `slug` carries a UNIQUE index, so a collision here is a 500 at insert
+   * time instead of a field message. Concurrent creates of the same name are
+   * still possible — the UNIQUE index is the actual guarantee, and the caller
+   * surfaces that as a field error.
+   */
+  private async uniqueSlug(
+    table: 'category' | 'collection',
+    desired: string,
+    excludeId?: number,
+  ): Promise<string> {
+    const base =
+      desired
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 140) || 'item';
+
+    for (let n = 0; n < 50; n++) {
+      const candidate = n === 0 ? base : `${base}-${n}`;
+      const clash =
+        table === 'category'
+          ? await this.db.category.findFirst({
+              where: { slug: candidate },
+              select: { id: true },
+            })
+          : await this.db.collection.findFirst({
+              where: { slug: candidate },
+              select: { id: true },
+            });
+      if (!clash || clash.id === excludeId) return candidate;
+    }
+    throw AppException.validation('Could not derive a unique slug.');
+  }
+
+  // ── Countries ──────────────────────────────────────────────────────────────
+
+  /**
+   * Country + its fee row, in ONE transaction.
+   *
+   * A country whose `country_fees` row failed to write renders a 0.00
+   * fulfillment fee on the public product page — a wrong PRICE, not a missing
+   * setting. The two writes therefore succeed or fail together.
+   */
+  async saveCountry(input: CountryInput, actorId: bigint | null): Promise<number> {
+    const code = input.code.toUpperCase();
+
+    const clash = await this.db.country.findFirst({
+      where: { code, ...(input.id ? { id: { not: input.id } } : {}) },
+      select: { id: true },
+    });
+    if (clash) {
+      throw AppException.conflict(`Country code ${code} is already used.`,
+      );
+    }
+
+    const before = input.id
+      ? await this.db.country.findUnique({ where: { id: input.id } })
+      : null;
+
+    const data = {
+      nameAr: input.nameAr,
+      nameEn: input.nameEn,
+      nameRu: input.nameRu,
+      code,
+      currencyCode: input.currencyCode.toUpperCase(),
+      currencySymbol: input.currencySymbol ?? null,
+      exchangeRate: input.exchangeRate ?? '1.000000',
+      flagSvg: input.flagSvg,
+      image: input.image ?? null,
+      active: input.active,
+      sortOrder: input.sortOrder,
+    };
+
+    const id = await this.db.$transaction(async (tx) => {
+      const row = input.id
+        ? await tx.country.update({ where: { id: input.id }, data })
+        : await tx.country.create({ data });
+
+      // Fees are optional on the form; absent means "leave as configured",
+      // which for a NEW country means the schema defaults rather than zeros
+      // invented here.
+      if (input.deliveryFee !== undefined || input.callcenterFee !== undefined) {
+        await tx.countryFee.upsert({
+          where: { countryId: row.id },
+          create: {
+            countryId: row.id,
+            deliveryFee: input.deliveryFee ?? '0.00',
+            callcenterFee: input.callcenterFee ?? '0.00',
+          },
+          update: {
+            ...(input.deliveryFee !== undefined && { deliveryFee: input.deliveryFee }),
+            ...(input.callcenterFee !== undefined && {
+              callcenterFee: input.callcenterFee,
+            }),
+          },
+        });
+      }
+      return row.id;
+    });
+
+    await this.invalidateCatalog();
+    this.activity.record({
+      action: input.id ? 'country.updated' : 'country.created',
+      entityType: 'country',
+      entityId: id,
+      entityLabel: input.nameEn,
+      summary: `${input.id ? 'Updated' : 'Created'} country ${input.nameEn} (${code})`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return id;
+  }
+
+  // ── Categories ─────────────────────────────────────────────────────────────
+
+  async saveCategory(input: CategoryInput, actorId: bigint | null): Promise<number> {
+    const slug = await this.uniqueSlug(
+      'category',
+      input.slug?.trim() || input.nameEn,
+      input.id,
+    );
+    const before = input.id
+      ? await this.db.category.findUnique({ where: { id: input.id } })
+      : null;
+
+    const data = {
+      nameAr: input.nameAr,
+      nameEn: input.nameEn,
+      nameRu: input.nameRu,
+      slug,
+      descriptionAr: input.descriptionAr ?? null,
+      descriptionEn: input.descriptionEn ?? null,
+      descriptionRu: input.descriptionRu ?? null,
+      image: input.image ?? null,
+      icon: input.icon ?? null,
+      active: input.active,
+      sortOrder: input.sortOrder,
+    };
+
+    const row = input.id
+      ? await this.db.category.update({ where: { id: input.id }, data })
+      : await this.db.category.create({ data });
+
+    await this.invalidateCatalog();
+    this.activity.record({
+      action: input.id ? 'category.updated' : 'category.created',
+      entityType: 'category',
+      entityId: row.id,
+      entityLabel: input.nameEn,
+      summary: `${input.id ? 'Updated' : 'Created'} category ${input.nameEn}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return row.id;
+  }
+
+  // ── Collections ────────────────────────────────────────────────────────────
+
+  async saveCollection(input: CollectionInput, actorId: bigint | null): Promise<number> {
+    const slug = await this.uniqueSlug(
+      'collection',
+      input.slug?.trim() || input.nameEn,
+      input.id,
+    );
+    const before = input.id
+      ? await this.db.collection.findUnique({ where: { id: input.id } })
+      : null;
+
+    const data = {
+      nameAr: input.nameAr,
+      nameEn: input.nameEn,
+      nameRu: input.nameRu,
+      slug,
+      image: input.image ?? null,
+      active: input.active,
+      sortOrder: input.sortOrder,
+    };
+
+    const row = input.id
+      ? await this.db.collection.update({ where: { id: input.id }, data })
+      : await this.db.collection.create({ data });
+
+    await this.invalidateCatalog();
+    this.activity.record({
+      action: input.id ? 'collection.updated' : 'collection.created',
+      entityType: 'collection',
+      entityId: row.id,
+      entityLabel: input.nameEn,
+      summary: `${input.id ? 'Updated' : 'Created'} collection ${input.nameEn}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return row.id;
+  }
+
+  // ── Banners ────────────────────────────────────────────────────────────────
+
+  async saveBanner(input: BannerInput, actorId: bigint | null): Promise<number> {
+    const before = input.id
+      ? await this.db.banner.findUnique({ where: { id: input.id } })
+      : null;
+
+    // Parsed here rather than trusted: an unparseable date silently becomes
+    // `Invalid Date`, which MySQL stores as a zero date and which then makes the
+    // banner's display window permanently false.
+    const when = (v?: string): Date | null => {
+      if (!v) return null;
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) {
+        throw AppException.validation(`Invalid date: ${v}`);
+      }
+      return d;
+    };
+    const startsAt = when(input.startsAt);
+    const endsAt = when(input.endsAt);
+    if (startsAt && endsAt && endsAt < startsAt) {
+      throw AppException.validation('The banner end date is before its start date.',
+      );
+    }
+
+    const data = {
+      altAr: input.altAr ?? null,
+      altEn: input.altEn ?? null,
+      altRu: input.altRu ?? null,
+      imageAr: input.imageAr ?? null,
+      imageEn: input.imageEn ?? null,
+      imageRu: input.imageRu ?? null,
+      imageMobileAr: input.imageMobileAr ?? null,
+      imageMobileEn: input.imageMobileEn ?? null,
+      imageMobileRu: input.imageMobileRu ?? null,
+      href: input.href ?? null,
+      isExternal: input.isExternal,
+      active: input.active,
+      sortOrder: input.sortOrder,
+      startsAt,
+      endsAt,
+    };
+
+    const row = input.id
+      ? await this.db.banner.update({ where: { id: input.id }, data })
+      : await this.db.banner.create({ data });
+
+    await this.invalidateCatalog();
+    this.activity.record({
+      action: input.id ? 'banner.updated' : 'banner.created',
+      entityType: 'banner',
+      entityId: row.id,
+      entityLabel: input.altEn ?? `Banner ${row.id}`,
+      summary: `${input.id ? 'Updated' : 'Created'} banner ${input.altEn ?? row.id}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return row.id;
+  }
+
+  // ── Shipping lanes ─────────────────────────────────────────────────────────
+
+  async saveLane(input: LaneInput, actorId: bigint | null): Promise<number> {
+    if (input.fromCountryId === input.toCountryId) {
+      // A domestic "lane" is represented by the offer's shipsFrom equalling its
+      // destination, not by a self-referencing row.
+      throw AppException.validation('A lane must connect two different countries.',
+      );
+    }
+    if (
+      input.dispatchMinDays > input.dispatchMaxDays ||
+      input.deliveryMinDays > input.deliveryMaxDays
+    ) {
+      throw AppException.validation('Minimum days cannot exceed maximum days.',
+      );
+    }
+
+    const before = input.id
+      ? await this.db.shippingLane.findUnique({ where: { id: input.id } })
+      : null;
+
+    const data = {
+      fromCountryId: input.fromCountryId,
+      toCountryId: input.toCountryId,
+      dispatchMinDays: input.dispatchMinDays,
+      dispatchMaxDays: input.dispatchMaxDays,
+      deliveryMinDays: input.deliveryMinDays,
+      deliveryMaxDays: input.deliveryMaxDays,
+      active: input.active,
+    };
+
+    // uq_lane_route makes (from,to) the natural key, so an "update" that would
+    // collide with an existing route must merge into it rather than fail.
+    const row = await this.db.shippingLane.upsert({
+      where: {
+        fromCountryId_toCountryId: {
+          fromCountryId: input.fromCountryId,
+          toCountryId: input.toCountryId,
+        },
+      },
+      create: data,
+      update: data,
+    });
+
+    await this.invalidateCatalog();
+    this.activity.record({
+      action: before ? 'lane.updated' : 'lane.created',
+      entityType: 'lane',
+      entityId: row.id,
+      entityLabel: `${input.fromCountryId} → ${input.toCountryId}`,
+      summary: `${before ? 'Updated' : 'Created'} shipping lane #${row.id}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return row.id;
+  }
+
+  // ── Roles ──────────────────────────────────────────────────────────────────
+
+  /**
+   * Role + its permission set.
+   *
+   * `key` is IMMUTABLE after create. Code checks permissions through role keys
+   * and seeds reference them; renaming one silently detaches every such
+   * reference, and the symptom is a role that looks correct in the UI while
+   * granting nothing. The display `name` is freely editable — that is the field
+   * people actually want to change.
+   */
+  async saveRole(input: RoleInput, actorId: bigint | null): Promise<string> {
+    const before = input.id
+      ? await this.prisma.role.findUnique({
+          where: { id: BigInt(input.id) },
+          include: { permissions: { select: { permissionId: true } } },
+        })
+      : null;
+
+    if (before && before.key !== input.key) {
+      throw AppException.validation('A role key cannot be changed after creation — create a new role instead.',
+      );
+    }
+
+    const clash = await this.prisma.role.findFirst({
+      where: {
+        key: input.key,
+        ...(input.id ? { id: { not: BigInt(input.id) } } : {}),
+      },
+      select: { id: true },
+    });
+    if (clash) {
+      throw AppException.conflict(`Role key "${input.key}" is taken.`);
+    }
+
+    const data = {
+      name: input.name,
+      key: input.key,
+      scope: input.scope as 'admin' | 'user',
+      description: input.description ?? null,
+    };
+
+    const roleId = await this.prisma.$transaction(async (tx) => {
+      const role = input.id
+        ? await tx.role.update({ where: { id: BigInt(input.id) }, data })
+        : await tx.role.create({ data });
+
+      if (input.permissionIds) {
+        // FULL REPLACEMENT, computed as a delta so unchanged grants keep their
+        // rows. Delete-all-then-insert would be simpler and would mean every
+        // role edit briefly revokes every permission — a window in which a
+        // concurrent request can be denied for no reason.
+        const want = new Set(input.permissionIds.map((p) => BigInt(p)));
+        const have = new Set(
+          (
+            await tx.rolePermission.findMany({
+              where: { roleId: role.id },
+              select: { permissionId: true },
+            })
+          ).map((r) => r.permissionId),
+        );
+        const toAdd = [...want].filter((p) => !have.has(p));
+        const toRemove = [...have].filter((p) => !want.has(p));
+
+        if (toRemove.length) {
+          await tx.rolePermission.deleteMany({
+            where: { roleId: role.id, permissionId: { in: toRemove } },
+          });
+        }
+        if (toAdd.length) {
+          await tx.rolePermission.createMany({
+            data: toAdd.map((permissionId) => ({ roleId: role.id, permissionId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      return role.id;
+    });
+
+    // A role's permissions changing affects EVERY holder, so this is a version
+    // bump rather than a per-user delete — no wildcard scan, and it cannot miss
+    // a user who was mid-request.
+    await this.authz.invalidateAllPerms();
+    await this.cache.bumpVersion('admincount');
+
+    this.activity.record({
+      action: input.id ? 'role.updated' : 'role.created',
+      entityType: 'role',
+      entityId: String(roleId),
+      entityLabel: input.name,
+      summary: `${input.id ? 'Updated' : 'Created'} role ${input.name}`,
+      actorId,
+      diff: {
+        ...this.diff(before, data),
+        ...(input.permissionIds
+          ? {
+              permissions: [
+                before?.permissions.map((p) => String(p.permissionId)) ?? [],
+                input.permissionIds,
+              ] as [unknown, unknown],
+            }
+          : {}),
+      },
+    });
+    return String(roleId);
+  }
+
+  // ── Permissions ────────────────────────────────────────────────────────────
+
+  async savePermission(
+    input: PermissionInput,
+    actorId: bigint | null,
+  ): Promise<string> {
+    const before = input.id
+      ? await this.prisma.permission.findUnique({ where: { id: BigInt(input.id) } })
+      : null;
+
+    const clash = await this.prisma.permission.findFirst({
+      where: {
+        key: input.key,
+        ...(input.id ? { id: { not: BigInt(input.id) } } : {}),
+      },
+      select: { id: true },
+    });
+    if (clash) {
+      throw AppException.conflict(`Permission "${input.key}" already exists.`,
+      );
+    }
+
+    const data = {
+      key: input.key,
+      group: input.group,
+      description: input.description ?? null,
+    };
+
+    const row = input.id
+      ? await this.prisma.permission.update({ where: { id: BigInt(input.id) }, data })
+      : await this.prisma.permission.create({ data });
+
+    await this.authz.invalidateAllPerms();
+    await this.cache.bumpVersion('admincount');
+
+    this.activity.record({
+      action: input.id ? 'permission.updated' : 'permission.created',
+      entityType: 'permission',
+      entityId: String(row.id),
+      entityLabel: input.key,
+      summary: `${input.id ? 'Updated' : 'Created'} permission ${input.key}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return String(row.id);
+  }
+
+  // ── Users ──────────────────────────────────────────────────────────────────
+
+  /**
+   * User identity + role membership.
+   *
+   * No password is ever set here — see UserInput for why. A created user lands
+   * in whatever status the admin chose and completes their own credentials
+   * through the existing verification flow.
+   */
+  async saveUser(input: UserInput, actorId: bigint | null): Promise<string> {
+    const email = input.email.trim().toLowerCase();
+    const clash = await this.prisma.user.findFirst({
+      where: {
+        email,
+        ...(input.id ? { id: { not: BigInt(input.id) } } : {}),
+      },
+      select: { id: true },
+    });
+    if (clash) {
+      throw AppException.conflict(`${email} is already registered.`);
+    }
+
+    const before = input.id
+      ? await this.prisma.user.findUnique({
+          where: { id: BigInt(input.id) },
+          include: { roles: { select: { roleId: true } } },
+        })
+      : null;
+
+    const data = {
+      firstName: input.firstName,
+      lastName: input.lastName,
+      email,
+      phone: input.phone ?? null,
+      countryCode: input.countryCode?.toUpperCase() ?? null,
+      status: input.status as 'draft' | 'active' | 'suspended' | 'banned',
+      twoFactorEmail: input.twoFactorEmail,
+      roleId: input.primaryRoleId ? BigInt(input.primaryRoleId) : null,
+    };
+
+    const userId = await this.prisma.$transaction(async (tx) => {
+      const user = input.id
+        ? await tx.user.update({ where: { id: BigInt(input.id) }, data })
+        : await tx.user.create({ data });
+
+      if (input.roleIds) {
+        const want = new Set(input.roleIds.map((r) => BigInt(r)));
+        // The primary role is a DISTINGUISHED MEMBER of the set, never a second
+        // source of truth. Adding it here keeps the invariant the auth spec
+        // relies on: every non-null roleId also exists as a UserRole row.
+        if (data.roleId) want.add(data.roleId);
+
+        const have = new Set(
+          (
+            await tx.userRole.findMany({
+              where: { userId: user.id },
+              select: { roleId: true },
+            })
+          ).map((r) => r.roleId),
+        );
+        const toAdd = [...want].filter((r) => !have.has(r));
+        const toRemove = [...have].filter((r) => !want.has(r));
+
+        if (toRemove.length) {
+          await tx.userRole.deleteMany({
+            where: { userId: user.id, roleId: { in: toRemove } },
+          });
+        }
+        if (toAdd.length) {
+          await tx.userRole.createMany({
+            data: toAdd.map((roleId) => ({ userId: user.id, roleId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      return user.id;
+    });
+
+    // This user's permission set only — not a global bump. A single user's role
+    // change must not cost every other session a cache miss.
+    await this.authz.invalidateUserPerms(userId);
+    await this.cache.bumpVersion('admincount');
+
+    this.activity.record({
+      action: input.id ? 'user.updated' : 'user.created',
+      entityType: 'user',
+      entityId: String(userId),
+      entityLabel: email,
+      summary: `${input.id ? 'Updated' : 'Created'} user ${email}`,
+      actorId,
+      diff: {
+        ...this.diff(before, { ...data, roleId: data.roleId?.toString() ?? null }),
+        ...(input.roleIds
+          ? {
+              roles: [
+                before?.roles.map((r) => String(r.roleId)) ?? [],
+                input.roleIds,
+              ] as [unknown, unknown],
+            }
+          : {}),
+      },
+    });
+    return String(userId);
+  }
+}

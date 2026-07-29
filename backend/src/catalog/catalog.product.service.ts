@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
+import { PUBLIC_STATUS } from './product-status';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import {
@@ -99,7 +100,7 @@ export class CatalogProductService {
       CatalogProductService.LOOKUP_TTL,
       async () => {
         const rows = await this.db.countryFee.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
         });
         const out: Record<
           number,
@@ -137,7 +138,7 @@ export class CatalogProductService {
       CatalogProductService.LOOKUP_TTL,
       async () => {
         const rows = await this.db.shippingLane.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           include: {
             fromCountry: {
               select: { code: true, nameAr: true, nameEn: true, nameRu: true },
@@ -174,10 +175,17 @@ export class CatalogProductService {
     locale: Locale,
   ): Promise<ProductDetailModel | null> {
     const row = await this.db.product.findUnique({
+      // `findUnique` accepts only the unique field, so the archived check
+      // cannot live here — it is applied to the result below. Fetching one row
+      // by unique key and discarding it is cheaper than the findFirst this
+      // would otherwise become, which cannot use the unique index as directly.
       where: { slug },
       select: {
         id: true,
         slug: true,
+        deletedAt: true,
+        status: true,
+        supplyModel: true,
         titleAr: true,
         titleEn: true,
         titleRu: true,
@@ -196,7 +204,9 @@ export class CatalogProductService {
           select: { slug: true, nameAr: true, nameEn: true, nameRu: true },
         },
         offers: {
-          where: { active: true },
+          // Nested reads need their own filter: a client extension hooks only
+          // top-level operations, so nothing global can reach in here.
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { countryId: 'asc' }],
           select: {
             countryId: true,
@@ -231,7 +241,7 @@ export class CatalogProductService {
               // PLATFORM rows only. A seller's private share (owner_key != 0)
               // is his stock, not public availability — it must never appear on
               // the public product page.
-              where: { active: true, ownerKey: 0n },
+              where: { active: true, ownerKey: 0n, deletedAt: null },
               orderBy: { id: 'asc' },
               select: {
                 id: true,
@@ -251,10 +261,25 @@ export class CatalogProductService {
       },
     });
 
-    // `availability = false` means "not listed on the public marketplace" —
-    // which since 005 is also how `seller_owned` products are excluded. A
-    // direct URL hit on one must 404, not render.
-    if (!row || !row.availability) return null;
+    // Marketplace visibility is `status`, NOT `availability` (migration 009).
+    // An out-of-stock product still has a product page; an unapproved one does
+    // not exist as far as the public is concerned.
+    //
+    // `supplyModel` is checked here too: seller-owned goods used to be excluded
+    // by carrying availability = false, and that exclusion had to move
+    // somewhere real when availability stopped gating.
+    // `deletedAt` is checked HERE rather than in the where clause above,
+    // because findUnique accepts only the unique field. An archived product
+    // must 404 exactly like a non-existent one — never render, never redirect,
+    // and never leak the fact that it once existed.
+    if (
+      !row ||
+      row.status !== PUBLIC_STATUS ||
+      row.supplyModel === 'seller_owned' ||
+      row.deletedAt !== null
+    ) {
+      return null;
+    }
 
     const [fees, lanes] = await Promise.all([this.fees(), this.lanes()]);
 

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { RowActionGroup } from "./RowActionGroup";
 import type { Column, RowAction } from "./types";
 import type { Translate } from "@/lib/i18n";
 
@@ -104,35 +105,11 @@ export function MobileCardList<Row>({
             </dl>
 
             {actions.length > 0 && (
-              // flex-wrap with grow: the buttons share one row while they fit,
-              // and each takes a full row once they don't — no breakpoint
-              // guessing, the content decides.
-              <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
-                {actions.map((a) => {
-                  const off = a.disabled?.(row) ?? false;
-                  return (
-                    <button
-                      key={a.key}
-                      type="button"
-                      disabled={off}
-                      onClick={() => a.onSelect(row)}
-                      className={cn(
-                        "inline-flex h-9 min-w-[7rem] flex-1 items-center justify-center gap-1.5",
-                        "rounded-[var(--radius-md)] text-xs font-semibold transition-colors disabled:opacity-40",
-                        a.tone === "danger"
-                          ? "bg-danger/10 text-danger active:bg-danger/20"
-                          : a.tone === "warning"
-                            ? "bg-warning/10 text-warning active:bg-warning/20"
-                            : a.tone === "success"
-                              ? "bg-success/10 text-success active:bg-success/20"
-                              : "bg-[var(--surface-muted)] text-[var(--text)] active:bg-[var(--border)]",
-                      )}
-                    >
-                      {a.icon}
-                      {a.label}
-                    </button>
-                  );
-                })}
+              // The same welded group as the table cell, stretched to the card
+              // width: the buttons divide the row evenly and each keeps the
+              // 40px touch height.
+              <div className="mt-3 border-t border-[var(--border)] pt-3">
+                <RowActionGroup row={row} actions={actions} variant="card" />
               </div>
             )}
           </li>

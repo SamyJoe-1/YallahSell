@@ -1,0 +1,213 @@
+import { gql } from "../graphql";
+
+/**
+ * The product form's data layer — ONE read, ONE write.
+ *
+ * The form is the only screen in the dashboard whose save spans three tables,
+ * so it is also the only one where a partial submit would leave a listing with
+ * a price and nothing to sell. The whole tree therefore goes up in a single
+ * mutation and comes back down in a single query, lookups included: six
+ * requests before the first field paints is six chances for one to land late
+ * and re-render a half-filled form under the user's cursor.
+ *
+ * MONEY IS A STRING, everywhere below. `<input type="number">` yields a double,
+ * and a double written into DECIMAL(12,2) is how 12.10 becomes 12.099999999.
+ * The DOM value is already a string — it just must never be parsed on the way
+ * out.
+ */
+
+export interface ProductSkuForm {
+  id?: string;
+  code?: string;
+  /** Canonical `color:black|size:m`. Empty string for an option-less product. */
+  varietyKey: string;
+  traderPrice?: string;
+  stock: number;
+  virtualStock: number;
+  shippingLaneId?: number;
+  active: boolean;
+  /** Present = a seller's private share. Rendered read-only. */
+  ownerSellerId?: string;
+}
+
+export interface ProductOfferForm {
+  id?: number;
+  countryId: number;
+  countryCode?: string;
+  currencyCode?: string;
+  shipsFromCountryId: number;
+  defaultTraderPrice?: string;
+  compareAtPrice?: string;
+  deliveryFeeOverride?: string;
+  callcenterFeeOverride?: string;
+  markupMinBp?: number;
+  markupMaxBp?: number;
+  active: boolean;
+  sortOrder: number;
+  skus: ProductSkuForm[];
+}
+
+export interface ProductForm {
+  id: number;
+  titleAr: string;
+  titleEn: string;
+  titleRu: string;
+  slug: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
+  descriptionRu?: string;
+  details?: string;
+  varieties?: string;
+  categoryId?: number;
+  thumbnail?: string;
+  images: string[];
+  video?: string;
+  badge?: string;
+  code?: string;
+  price?: string;
+  compareAtPrice?: string;
+  availability: boolean;
+  supplyModel: string;
+  sortOrder: number;
+  /** Read-only. Status moves only through the approval workflow. */
+  status: string;
+  statusLabel: string;
+  /** Echoed back on save; the server refuses if the row moved meanwhile. */
+  updatedAt: string;
+  offers: ProductOfferForm[];
+}
+
+export interface ProductFormData {
+  product?: ProductForm;
+  categories: Array<{ id: number; label: string }>;
+  countries: Array<{
+    id: number;
+    code: string;
+    name: string;
+    currencyCode: string;
+    currencySymbol?: string;
+  }>;
+  lanes: Array<{ id: number; fromCountryId: number; toCountryId: number; label: string }>;
+}
+
+const FORM_QUERY = `
+  query ProductForm($productId: Int) {
+    adminProductForm(productId: $productId) {
+      product {
+        id titleAr titleEn titleRu slug
+        descriptionAr descriptionEn descriptionRu
+        details varieties categoryId
+        thumbnail images video badge code
+        price compareAtPrice availability supplyModel sortOrder
+        status statusLabel updatedAt
+        offers {
+          id countryId countryCode currencyCode shipsFromCountryId
+          defaultTraderPrice compareAtPrice
+          deliveryFeeOverride callcenterFeeOverride
+          markupMinBp markupMaxBp active sortOrder
+          skus {
+            id code varietyKey traderPrice stock virtualStock
+            shippingLaneId active ownerSellerId
+          }
+        }
+      }
+      categories { id label }
+      countries { id code name currencyCode currencySymbol }
+      lanes { id fromCountryId toCountryId label }
+    }
+  }
+`;
+
+/** `productId` omitted = the create form (lookups only). */
+export async function fetchProductForm(productId?: number): Promise<ProductFormData> {
+  const res = await gql<{ adminProductForm: ProductFormData }>(
+    FORM_QUERY,
+    { productId: productId ?? null },
+    { auth: true },
+  );
+  return res.adminProductForm;
+}
+
+export interface SaveProductInput {
+  id?: number;
+  updatedAt?: string;
+  titleAr: string;
+  titleEn: string;
+  titleRu: string;
+  slug?: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
+  descriptionRu?: string;
+  details?: string;
+  varieties?: string;
+  categoryId?: number;
+  thumbnail?: string;
+  images: string[];
+  video?: string;
+  badge?: string;
+  code?: string;
+  price?: string;
+  compareAtPrice?: string;
+  availability: boolean;
+  supplyModel: string;
+  sortOrder: number;
+  offers: Array<Omit<ProductOfferForm, "countryCode" | "currencyCode">>;
+}
+
+export async function saveProduct(input: SaveProductInput): Promise<number> {
+  const res = await gql<{ adminSaveProduct: number }>(
+    `mutation SaveProduct($input: ProductInput!) { adminSaveProduct(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveProduct;
+}
+
+// ── Approval workflow ────────────────────────────────────────────────────────
+
+export interface ProductTransition {
+  to: string;
+  label: string;
+  /** approve | reject | undo — decides the button's tone. */
+  kind: string;
+}
+
+export interface ProductStatus {
+  status: string;
+  label: string;
+  /**
+   * Computed PER USER by the server: exactly the moves this reviewer may make,
+   * right now. The UI renders these and invents none of its own — offering a
+   * button the server will refuse is the same defect as no check at all, only
+   * later and more confusing.
+   */
+  transitions: ProductTransition[];
+}
+
+export async function fetchProductStatus(productId: number): Promise<ProductStatus> {
+  const res = await gql<{ adminProductStatus: ProductStatus }>(
+    `query ProductStatus($productId: Int!) {
+       adminProductStatus(productId: $productId) {
+         status label transitions { to label kind }
+       }
+     }`,
+    { productId },
+    { auth: true },
+  );
+  return res.adminProductStatus;
+}
+
+export async function transitionProduct(
+  productId: number,
+  to: string,
+  note?: string,
+): Promise<string> {
+  const res = await gql<{ adminTransitionProduct: string }>(
+    `mutation TransitionProduct($input: ProductTransitionInput!) {
+       adminTransitionProduct(input: $input)
+     }`,
+    { input: { productId, to, note } },
+    { auth: true },
+  );
+  return res.adminTransitionProduct;
+}

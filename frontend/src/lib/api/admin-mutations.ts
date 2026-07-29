@@ -91,3 +91,300 @@ export async function setUserRoles(input: {
     { auth: true },
   );
 }
+
+// ── Create / edit, one call per section ──────────────────────────────────────
+//
+// All of them take the SAME shape: an input object whose `id` is absent for a
+// create and present for an edit, returning the id. One function per section
+// rather than one generic `save(entity, input)` because the input SHAPES differ
+// and a generic call would erase the type that catches a missing required field
+// at compile time instead of at the API.
+
+export interface CountryInput {
+  id?: number;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  code: string;
+  currencyCode: string;
+  currencySymbol?: string;
+  exchangeRate?: string;
+  flagSvg: string;
+  image?: string;
+  active: boolean;
+  sortOrder: number;
+  deliveryFee?: string;
+  callcenterFee?: string;
+}
+
+export async function saveCountry(input: CountryInput): Promise<number> {
+  const res = await gql<{ adminSaveCountry: number }>(
+    `mutation SaveCountry($input: CountryInput!) { adminSaveCountry(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveCountry;
+}
+
+export interface CategoryInput {
+  id?: number;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  slug?: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
+  descriptionRu?: string;
+  image?: string;
+  icon?: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export async function saveCategory(input: CategoryInput): Promise<number> {
+  const res = await gql<{ adminSaveCategory: number }>(
+    `mutation SaveCategory($input: CategoryInput!) { adminSaveCategory(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveCategory;
+}
+
+export interface CollectionInput {
+  id?: number;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  slug?: string;
+  image?: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export async function saveCollection(input: CollectionInput): Promise<number> {
+  const res = await gql<{ adminSaveCollection: number }>(
+    `mutation SaveCollection($input: CollectionInput!) { adminSaveCollection(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveCollection;
+}
+
+export interface BannerInput {
+  id?: number;
+  altAr?: string;
+  altEn?: string;
+  altRu?: string;
+  imageAr?: string;
+  imageEn?: string;
+  imageRu?: string;
+  imageMobileAr?: string;
+  imageMobileEn?: string;
+  imageMobileRu?: string;
+  href?: string;
+  isExternal: boolean;
+  active: boolean;
+  sortOrder: number;
+  startsAt?: string;
+  endsAt?: string;
+}
+
+export async function saveBanner(input: BannerInput): Promise<number> {
+  const res = await gql<{ adminSaveBanner: number }>(
+    `mutation SaveBanner($input: BannerInput!) { adminSaveBanner(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveBanner;
+}
+
+export interface LaneInput {
+  id?: number;
+  fromCountryId: number;
+  toCountryId: number;
+  dispatchMinDays: number;
+  dispatchMaxDays: number;
+  deliveryMinDays: number;
+  deliveryMaxDays: number;
+  active: boolean;
+}
+
+export async function saveLane(input: LaneInput): Promise<number> {
+  const res = await gql<{ adminSaveLane: number }>(
+    `mutation SaveLane($input: LaneInput!) { adminSaveLane(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveLane;
+}
+
+export interface RoleInput {
+  id?: string;
+  name: string;
+  key: string;
+  scope: string;
+  description?: string;
+  permissionIds?: string[];
+}
+
+export async function saveRole(input: RoleInput): Promise<string> {
+  const res = await gql<{ adminSaveRole: string }>(
+    `mutation SaveRole($input: RoleInput!) { adminSaveRole(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveRole;
+}
+
+export interface PermissionInput {
+  id?: string;
+  key: string;
+  group: string;
+  description?: string;
+}
+
+export async function savePermission(input: PermissionInput): Promise<string> {
+  const res = await gql<{ adminSavePermission: string }>(
+    `mutation SavePermission($input: PermissionInput!) { adminSavePermission(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSavePermission;
+}
+
+export interface UserInput {
+  id?: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone?: string;
+  countryCode?: string;
+  status: string;
+  twoFactorEmail: boolean;
+  primaryRoleId?: string;
+  roleIds?: string[];
+}
+
+export async function saveUser(input: UserInput): Promise<string> {
+  const res = await gql<{ adminSaveUser: string }>(
+    `mutation SaveUser($input: UserInput!) { adminSaveUser(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveUser;
+}
+
+// ── Archive / restore ────────────────────────────────────────────────────────
+//
+// "Delete" means ARCHIVE everywhere in this application. Nothing is ever
+// hard-deleted, so there is one pair of calls for every section rather than a
+// `deleteX` per entity.
+
+export interface DeletePreview {
+  entity: string;
+  id: string;
+  label?: string | null;
+  steps: Array<{ table: string; label: string; count: number }>;
+  total: number;
+  /** Non-null = this record may not be archived, and why. */
+  blocked?: string | null;
+}
+
+/**
+ * What WOULD be archived. Called when the confirm dialog opens, so the user
+ * sees "40 products, 300 SKUs" before agreeing rather than discovering it in
+ * the Archive screen afterwards.
+ */
+export async function archivePreview(
+  entity: string,
+  id: string,
+): Promise<DeletePreview> {
+  const res = await gql<{ adminArchivePreview: DeletePreview }>(
+    `query ArchivePreview($input: ArchiveInput!) {
+       adminArchivePreview(input: $input) {
+         entity id label total blocked
+         steps { table label count }
+       }
+     }`,
+    { input: { entity, id } },
+    { auth: true },
+  );
+  return res.adminArchivePreview;
+}
+
+export interface ArchiveResult {
+  batchId: string;
+  total: number;
+  drift: string[];
+}
+
+export async function archiveEntity(
+  entity: string,
+  id: string,
+): Promise<ArchiveResult> {
+  const res = await gql<{ adminArchive: ArchiveResult }>(
+    `mutation Archive($input: ArchiveInput!) {
+       adminArchive(input: $input) { batchId total drift }
+     }`,
+    { input: { entity, id } },
+    { auth: true },
+  );
+  return res.adminArchive;
+}
+
+export async function restoreBatch(batchId: string): Promise<ArchiveResult> {
+  const res = await gql<{ adminRestore: ArchiveResult }>(
+    `mutation Restore($batchId: String!) {
+       adminRestore(batchId: $batchId) { batchId total drift }
+     }`,
+    { batchId },
+    { auth: true },
+  );
+  return res.adminRestore;
+}
+
+// ── Force delete ─────────────────────────────────────────────────────────────
+
+export interface PurgePreview {
+  batchId: string;
+  rootLabel?: string | null;
+  rootType: string;
+  /** The batch's own rows, counted now — not read off the archive receipt. */
+  steps: Array<{ table: string; label: string; count: number }>;
+  total: number;
+  /**
+   * Rows the DATABASE destroys on its own through ON DELETE CASCADE. Nothing
+   * stamped them, so this is the only place they are ever counted — and the
+   * dialog shows them, because "delete 8 rows" that deletes 40 is not consent.
+   */
+  collateral: Array<{ table: string; label: string; count: number }>;
+  /** Non-empty ⇒ the server will refuse, with the reason. */
+  blockers: Array<{ message: string; table: string; column: string; count: number }>;
+}
+
+export async function purgePreview(batchId: string): Promise<PurgePreview> {
+  const res = await gql<{ adminPurgePreview: PurgePreview }>(
+    `query PurgePreview($batchId: String!) {
+       adminPurgePreview(batchId: $batchId) {
+         batchId rootLabel rootType total
+         steps { table label count }
+         collateral { table label count }
+         blockers { message table column count }
+       }
+     }`,
+    { batchId },
+    { auth: true },
+  );
+  return res.adminPurgePreview;
+}
+
+export async function purgeBatch(batchId: string): Promise<ArchiveResult> {
+  const res = await gql<{ adminPurge: ArchiveResult }>(
+    `mutation Purge($batchId: String!) {
+       adminPurge(batchId: $batchId) { batchId total drift }
+     }`,
+    { batchId },
+    { auth: true },
+  );
+  return res.adminPurge;
+}

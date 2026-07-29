@@ -7,6 +7,7 @@ import {
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { Prisma } from '../prisma/catalog/generated';
+import { PUBLIC_STATUS } from './product-status';
 import { CatalogSearchService } from './catalog.search.service';
 import { CatalogSectionsService } from './catalog.sections.service';
 import { ProductSort, ProductsArgs } from './dto/catalog.inputs';
@@ -61,7 +62,11 @@ const CARD_SELECT = {
   // `take: 1` is per-parent (Prisma windows it), so this stays ONE extra query
   // for the whole page, never one per card.
   offers: {
-    where: { active: true },
+    // `deletedAt: null` is repeated on every nested read by necessity: a Prisma
+    // client extension intercepts only TOP-LEVEL operations, so a global soft
+    // delete hook would silently miss exactly these relation reads — the ones
+    // that render the product card and the product page.
+    where: { active: true, deletedAt: null },
     orderBy: [{ sortOrder: 'asc' as const }, { countryId: 'asc' as const }],
     take: 1,
     select: {
@@ -233,6 +238,7 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
         this.db.banner.findMany({
           where: {
             active: true,
+            deletedAt: null,
             AND: [
               { OR: [{ startsAt: null }, { startsAt: { lte: now } }] },
               { OR: [{ endsAt: null }, { endsAt: { gte: now } }] },
@@ -242,17 +248,17 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
           take: 10,
         }),
         this.db.category.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           take: 24,
         }),
         this.db.country.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           take: 40,
         }),
         this.db.collection.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           take: 12,
         }),
@@ -286,7 +292,13 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     limit: number,
     locale: Locale,
   ): Promise<ProductRailModel> {
-    const where: Prisma.ProductWhereInput = { availability: true, badge };
+    const where: Prisma.ProductWhereInput = {
+      // `status`, not `availability` — marketplace visibility is the approval
+      // gate. An out-of-stock product still appears on a homepage rail.
+      status: PUBLIC_STATUS,
+      badge,
+      deletedAt: null,
+    };
 
     const [rows, totalCount] = await Promise.all([
       this.db.product.findMany({
@@ -403,8 +415,19 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   ): Prisma.ProductWhereInput {
     const and: Prisma.ProductWhereInput[] = [];
 
-    // `availableOnly` defaults to true: the public catalog should not lead with
-    // things that cannot be sourced. Passing false is an explicit opt-in.
+    // Archived products leave the public catalog entirely — unconditionally,
+    // before any caller-supplied filter, so no argument combination can surface
+    // one. This is the single choke point for every listing, search and facet
+    // query on the storefront.
+    and.push({ deletedAt: null });
+
+    // The marketplace gate. Unconditional and before any caller-supplied
+    // filter, so no argument combination can surface an unapproved product.
+    and.push({ status: PUBLIC_STATUS });
+
+    // `availableOnly` is now a genuine IN-STOCK filter rather than the
+    // visibility gate it used to be: unchecking it shows out-of-stock products,
+    // it does not reveal unapproved ones.
     if (args.availableOnly !== false) and.push({ availability: true });
 
     if (args.categories?.length) {
@@ -591,15 +614,15 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
         priceRange,
       ] = await Promise.all([
         this.db.category.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         }),
         this.db.country.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         }),
         this.db.collection.findMany({
-          where: { active: true },
+          where: { active: true, deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
         }),
         this.sections.resolved(locale),
@@ -608,11 +631,11 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
         // loose index scan over a handful of distinct values.
         this.db.product.groupBy({
           by: ['badge'],
-          where: { availability: true, badge: { not: null } },
+          where: { status: PUBLIC_STATUS, badge: { not: null }, deletedAt: null },
           _count: { _all: true },
         }),
         this.db.product.aggregate({
-          where: { availability: true, price: { not: null } },
+          where: { status: PUBLIC_STATUS, price: { not: null }, deletedAt: null },
           _min: { price: true },
           _max: { price: true },
         }),
@@ -667,7 +690,9 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
    */
   async slugsForSitemap(afterId = 0, take = 1000) {
     return this.db.product.findMany({
-      where: { availability: true, id: { gt: afterId } },
+      // The sitemap is the one place a leak is permanent: search engines index
+      // the URL and keep requesting it long after the row is archived.
+      where: { status: PUBLIC_STATUS, id: { gt: afterId }, deletedAt: null },
       orderBy: { id: 'asc' },
       take,
       select: { id: true, slug: true, updatedAt: true },

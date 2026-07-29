@@ -21,7 +21,15 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "softdelete:verify": "ts-node -r tsconfig-paths/register src/cli/soft-delete-verify.ts",
+    "purge:verify": "ts-node -r tsconfig-paths/register src/cli/purge-verify.ts",
+    "catalog:migrate": "node scripts/catalog-migrate.mjs",
+    "catalog:migrate:status": "node scripts/catalog-migrate.mjs --status",
+    "perms:grant": "node scripts/grant-super-admin.mjs",
+    "activity:verify": "ts-node -r tsconfig-paths/register src/cli/activity-kafka-verify.ts",
+    "leak:verify": "ts-node -r tsconfig-paths/register src/cli/leak-verify.ts",
+    "status:verify": "ts-node -r tsconfig-paths/register src/cli/status-verify.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",
@@ -44,6 +52,7 @@
     "dotenv": "^17.4.2",
     "graphql": "^16.14.2",
     "ioredis": "^5.11.1",
+    "kafkajs": "^2.2.4",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "prisma": "^7.8.0",

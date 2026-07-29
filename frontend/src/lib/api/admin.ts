@@ -189,12 +189,20 @@ export async function fetchCountries(
 // ── Shipping lanes ───────────────────────────────────────────────────────────
 
 export interface LaneOrigin {
+  /** The LANE's id — what archive acts on. Not the origin country's. */
   id: string;
+  /** The ORIGIN country's id — what the edit form binds to. */
+  fromCountryId: number;
   code: string;
   name: string;
   flagSvg?: string | null;
   dispatchDays: string;
   deliveryDays: string;
+  /** Raw values for the form; the strings above are for display only. */
+  dispatchMinDays: number;
+  dispatchMaxDays: number;
+  deliveryMinDays: number;
+  deliveryMaxDays: number;
   active: boolean;
   domestic: boolean;
   skuCount: number;
@@ -221,7 +229,8 @@ export async function fetchLanes(
        adminShippingLanes(${LIST_ARGS}, toCountryCode: $toCountryCode, active: $active) {
          rows { countryId countryCode countryName flagSvg originCount
                 unreachable domesticMissing
-                origins { id code name flagSvg dispatchDays deliveryDays
+                origins { id fromCountryId code name flagSvg dispatchDays deliveryDays
+                          dispatchMinDays dispatchMaxDays deliveryMinDays deliveryMaxDays
                           active domestic skuCount } }
          ${PAGE_INFO}
        }
@@ -248,6 +257,8 @@ export interface AdminRoleRow {
   userCount: number;
   permissionCount: number;
   permissionGroups: string[];
+  /** Exact granted set — the edit dialog pre-ticks its matrix from this. */
+  permissionIds: string[];
   createdAt: string;
 }
 
@@ -258,7 +269,7 @@ export async function fetchRoles(
     `query AdminRoles(${LIST_VARS}, $scope: String) {
        adminRoles(${LIST_ARGS}, scope: $scope) {
          rows { id key name scope description isSystem userCount
-                permissionCount permissionGroups createdAt }
+                permissionCount permissionGroups permissionIds createdAt }
          ${PAGE_INFO}
        }
      }`,
@@ -306,4 +317,158 @@ export async function fetchPermissionGroups(): Promise<string[]> {
     { auth: true },
   );
   return res.adminPermissionGroups;
+}
+
+// ── Categories / Collections / Banners ───────────────────────────────────────
+//
+// All three rows carry EVERY field their edit form needs, including the ar/ru
+// locales the table never shows. That is deliberate: the dialog must open
+// already populated (see useRowDialog), and a second fetch on click is exactly
+// the "click Edit, stare at nothing" behaviour the table layer exists to avoid.
+// These tables are tens of rows, so the extra columns cost nothing.
+
+export interface AdminCategoryRow {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  slug: string;
+  image?: string | null;
+  icon?: string | null;
+  active: boolean;
+  sortOrder: number;
+  productsCount: number;
+}
+
+export async function fetchCategories(
+  q: URLSearchParams,
+): Promise<TablePage<AdminCategoryRow>> {
+  const res = await gql<{
+    adminCategories: { rows: AdminCategoryRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminCategories(${LIST_VARS}, $active: Boolean) {
+       adminCategories(${LIST_ARGS}, active: $active) {
+         rows { id nameAr nameEn nameRu slug image icon active sortOrder productsCount }
+         ${PAGE_INFO}
+       }
+     }`,
+    { ...baseVars(q), active: bool(q.get("active")) },
+    { auth: true },
+  );
+  return res.adminCategories;
+}
+
+export interface AdminCollectionRow {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  slug: string;
+  image?: string | null;
+  active: boolean;
+  sortOrder: number;
+  productsCount: number;
+}
+
+export async function fetchCollections(
+  q: URLSearchParams,
+): Promise<TablePage<AdminCollectionRow>> {
+  const res = await gql<{
+    adminCollections: { rows: AdminCollectionRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminCollections(${LIST_VARS}, $active: Boolean) {
+       adminCollections(${LIST_ARGS}, active: $active) {
+         rows { id nameAr nameEn nameRu slug image active sortOrder productsCount }
+         ${PAGE_INFO}
+       }
+     }`,
+    { ...baseVars(q), active: bool(q.get("active")) },
+    { auth: true },
+  );
+  return res.adminCollections;
+}
+
+export interface AdminBannerRow {
+  id: string;
+  altAr?: string | null;
+  altEn?: string | null;
+  altRu?: string | null;
+  imageAr?: string | null;
+  imageEn?: string | null;
+  imageRu?: string | null;
+  imageMobileAr?: string | null;
+  imageMobileEn?: string | null;
+  imageMobileRu?: string | null;
+  href?: string | null;
+  isExternal: boolean;
+  active: boolean;
+  sortOrder: number;
+  startsAt?: string | null;
+  endsAt?: string | null;
+  /** Showing right now — `active` AND inside its date window. */
+  live: boolean;
+}
+
+export async function fetchBanners(
+  q: URLSearchParams,
+): Promise<TablePage<AdminBannerRow>> {
+  const res = await gql<{
+    adminBanners: { rows: AdminBannerRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminBanners(${LIST_VARS}, $active: Boolean) {
+       adminBanners(${LIST_ARGS}, active: $active) {
+         rows { id altAr altEn altRu imageAr imageEn imageRu
+                imageMobileAr imageMobileEn imageMobileRu
+                href isExternal active sortOrder startsAt endsAt live }
+         ${PAGE_INFO}
+       }
+     }`,
+    { ...baseVars(q), active: bool(q.get("active")) },
+    { auth: true },
+  );
+  return res.adminBanners;
+}
+
+// ── Archive ──────────────────────────────────────────────────────────────────
+
+export interface ArchiveBatchRow {
+  id: string;
+  rootType: string;
+  rootId: string;
+  rootLabel?: string | null;
+  steps: Array<{ table: string; label: string; count: number }>;
+  totalRows: number;
+  actorName?: string | null;
+  createdAt: string;
+  restoredAt?: string | null;
+  /** Non-null = force deleted. The batch row survives its own rows. */
+  purgedAt?: string | null;
+  purgedRows: number;
+}
+
+export async function fetchArchive(
+  q: URLSearchParams,
+): Promise<TablePage<ArchiveBatchRow>> {
+  const res = await gql<{
+    adminArchiveList: { rows: ArchiveBatchRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminArchive(${LIST_VARS}, $entity: String, $restored: Boolean, $state: String) {
+       adminArchiveList(${LIST_ARGS}, entity: $entity, restored: $restored, state: $state) {
+         rows { id rootType rootId rootLabel totalRows actorName createdAt
+                restoredAt purgedAt purgedRows
+                steps { table label count } }
+         ${PAGE_INFO}
+       }
+     }`,
+    {
+      ...baseVars(q),
+      entity: q.get("entity") || undefined,
+      restored: bool(q.get("restored")),
+      // Defaulting here rather than server-side: the DEFAULT is a property of
+      // this screen (show me what I can still act on), not of the API.
+      state: q.get("state") || "archived",
+    },
+    { auth: true },
+  );
+  return res.adminArchiveList;
 }

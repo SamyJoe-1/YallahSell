@@ -5,6 +5,7 @@ import { CatalogProductService } from './catalog.product.service';
 import { CatalogServiceRequestService } from './catalog.service-request.service';
 import { CatalogSectionsService } from './catalog.sections.service';
 import { CatalogCountsService } from './catalog.counts.service';
+import { ProductStatusService } from './product-status.service';
 import { CatalogResolver } from './catalog.resolver';
 
 /**
@@ -24,8 +25,9 @@ import { CatalogResolver } from './catalog.resolver';
     CatalogSectionsService,
     CatalogCountsService,
     CatalogResolver,
+    ProductStatusService,
   ],
-  exports: [CatalogService],
+  exports: [ProductStatusService, CatalogService],
 })
 export class CatalogModule implements OnModuleInit {
   constructor(private readonly sections: CatalogSectionsService) {}

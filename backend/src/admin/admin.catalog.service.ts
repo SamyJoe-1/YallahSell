@@ -57,7 +57,11 @@ export class AdminCatalogService {
 
   async products(args: AdminProductsArgs): Promise<AdminProductPageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
-    const where: Prisma.ProductWhereInput = {};
+    // Archived rows are excluded from every admin LIST. They are not gone —
+    // the Archive section is where they live, and restoring one puts it back
+    // here. A list that mixed them in would make "why is this country still
+    // showing" the first support question after any delete.
+    const where: Prisma.ProductWhereInput = { deletedAt: null };
 
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
@@ -188,7 +192,11 @@ export class AdminCatalogService {
    * the UI hides the date control for this page.
    */
   async countries(args: AdminCountriesArgs): Promise<AdminCountryPageModel> {
-    const where: Prisma.CountryWhereInput = {};
+    // Archived rows are excluded from every admin LIST. They are not gone —
+    // the Archive section is where they live, and restoring one puts it back
+    // here. A list that mixed them in would make "why is this country still
+    // showing" the first support question after any delete.
+    const where: Prisma.CountryWhereInput = { deletedAt: null };
     if (args.search?.trim()) {
       const q = args.search.trim();
       where.OR = [
@@ -271,7 +279,11 @@ export class AdminCatalogService {
    * result so the page numbers mean "countries", which is what is listed.
    */
   async lanes(args: AdminLanesArgs): Promise<AdminLanePageModel> {
-    const where: Prisma.CountryWhereInput = {};
+    // Archived rows are excluded from every admin LIST. They are not gone —
+    // the Archive section is where they live, and restoring one puts it back
+    // here. A list that mixed them in would make "why is this country still
+    // showing" the first support question after any delete.
+    const where: Prisma.CountryWhereInput = { deletedAt: null };
     if (args.search?.trim()) {
       const q = args.search.trim();
       where.OR = [{ nameEn: { contains: q } }, { code: { contains: q } }];
@@ -330,11 +342,16 @@ export class AdminCatalogService {
     const rows: AdminLaneRowModel[] = countries.map((c) => {
       const origins = c.lanesTo.map((l) => ({
         id: String(l.id),
+        fromCountryId: l.fromCountryId,
         code: l.fromCountry.code.toUpperCase(),
         name: l.fromCountry.nameEn,
         flagSvg: l.fromCountry.flagSvg || undefined,
         dispatchDays: range(l.dispatchMinDays, l.dispatchMaxDays),
         deliveryDays: range(l.deliveryMinDays, l.deliveryMaxDays),
+        dispatchMinDays: l.dispatchMinDays,
+        dispatchMaxDays: l.dispatchMaxDays,
+        deliveryMinDays: l.deliveryMinDays,
+        deliveryMaxDays: l.deliveryMaxDays,
         active: l.active,
         domestic: l.fromCountryId === c.id,
         skuCount: l._count.skus,
@@ -374,7 +391,7 @@ export class AdminCatalogService {
    */
   async lanesInto(countryId: number): Promise<AdminLaneRowModel['origins']> {
     const lanes = await this.db.shippingLane.findMany({
-      where: { toCountryId: countryId, active: true },
+      where: { toCountryId: countryId, active: true, deletedAt: null },
       orderBy: { fromCountryId: 'asc' },
       select: {
         id: true,
@@ -390,11 +407,16 @@ export class AdminCatalogService {
     });
     return lanes.map((l) => ({
       id: String(l.id),
+      fromCountryId: l.fromCountryId,
       code: l.fromCountry.code.toUpperCase(),
       name: l.fromCountry.nameEn,
       flagSvg: l.fromCountry.flagSvg || undefined,
       dispatchDays: range(l.dispatchMinDays, l.dispatchMaxDays),
       deliveryDays: range(l.deliveryMinDays, l.deliveryMaxDays),
+      dispatchMinDays: l.dispatchMinDays,
+      dispatchMaxDays: l.dispatchMaxDays,
+      deliveryMinDays: l.deliveryMinDays,
+      deliveryMaxDays: l.deliveryMaxDays,
       active: l.active,
       domestic: l.fromCountryId === countryId,
       skuCount: l._count.skus,

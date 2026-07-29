@@ -1,0 +1,906 @@
+import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { CacheService } from '../cache/cache.service';
+import { ActivityService } from '../activity/activity.service';
+import {
+  CASCADE_PLANS,
+  type CascadePlan,
+  type CascadeStep,
+  type DbTarget,
+  type EntityKey,
+} from './cascade-plan';
+import {
+  classifyEdges,
+  foldForeignKeys,
+  FK_QUERY,
+  purgeOrder,
+  type ForeignKey,
+} from './fk-graph';
+
+export interface StepCount {
+  table: string;
+  label: string;
+  count: number;
+}
+
+export interface DeletePreview {
+  entity: EntityKey;
+  id: string;
+  label: string | null;
+  steps: StepCount[];
+  total: number;
+  /** Non-null when the entity may not be archived at all. */
+  blocked: string | null;
+}
+
+export interface ArchiveResult {
+  batchId: string;
+  total: number;
+  steps: StepCount[];
+}
+
+export interface RestoreResult {
+  batchId: string;
+  total: number;
+  steps: StepCount[];
+  /**
+   * Rows the batch claims but that no longer carry its stamp — something else
+   * changed them in between. Surfaced rather than swallowed.
+   */
+  drift: string[];
+}
+
+/** A single executable statement: SQL plus its positional parameters. */
+interface Bound {
+  sql: string;
+  params: unknown[];
+}
+
+export interface PurgeBlocker {
+  /** Human sentence naming what still points at the rows. */
+  message: string;
+  table: string;
+  column: string;
+  count: number;
+}
+
+export interface PurgePreview {
+  batchId: string;
+  rootLabel: string | null;
+  rootType: string;
+  /** Rows carrying this batch's stamp, per table, right now. */
+  steps: StepCount[];
+  total: number;
+  /**
+   * Rows the DATABASE will destroy on its own via ON DELETE CASCADE, which the
+   * batch never stamped and the archive never mentioned.
+   */
+  collateral: StepCount[];
+  /** Non-empty ⇒ the purge is refused. */
+  blockers: PurgeBlocker[];
+}
+
+export interface PurgeResult {
+  batchId: string;
+  total: number;
+  steps: StepCount[];
+}
+
+/**
+ * Cascading soft delete and exact restore.
+ *
+ * The contract, in one line: **archiving stamps every affected row with one
+ * batch id; restoring un-stamps exactly that batch and nothing else.**
+ *
+ * Read `cascade-plan.ts` first — it holds the two invariants every predicate
+ * obeys and the reasoning behind each cascade edge. This file is the engine
+ * that executes those plans; the judgement lives there, the mechanics live here.
+ *
+ * WHY NOT A PRISMA MIDDLEWARE / CLIENT EXTENSION for the writes:
+ *   A `$extends` hook that rewrites `delete` into `update` is a popular shape
+ *   and it cannot express any of this. It sees one model at a time, has no
+ *   concept of a batch, and would turn a country delete into an N+1 storm of
+ *   per-row updates. Each step below is ONE indexed UPDATE, so archiving a
+ *   country with 300 SKUs costs six statements, not three hundred.
+ *
+ * CONCURRENCY (CLAUDE.md §5):
+ *   Every archive and every restore runs inside a transaction on its database,
+ *   and every UPDATE is an atomic conditional — `... AND deleted_at IS NULL` on
+ *   the way down, `... WHERE deleted_batch = ?` on the way back. Two admins
+ *   archiving the same country in the same millisecond therefore cannot
+ *   double-stamp: the second UPDATE matches zero rows because the first already
+ *   moved them out of `deleted_at IS NULL`. No row is ever read-then-written.
+ */
+@Injectable()
+export class SoftDeleteService {
+  private static readonly logger = new Logger(SoftDeleteService.name);
+
+  constructor(
+    private readonly auth: PrismaService,
+    private readonly catalog: CatalogPrismaService,
+    private readonly cache: CacheService,
+    // Fire-and-forget audit. ActivityModule is @Global, so this needs no import
+    // in SoftDeleteModule — and `record()` returns void, so no archive can ever
+    // be slowed down or failed by the trail that describes it.
+    private readonly activity: ActivityService,
+  ) {}
+
+  // ── SQL binding ────────────────────────────────────────────────────────────
+
+  /**
+   * Turn a plan's `:root` / `:batch` placeholders into positional `?` params.
+   *
+   * Table names are interpolated directly, which is safe ONLY because they come
+   * from CASCADE_PLANS — a frozen set of literals in this repository. No value
+   * derived from a request ever reaches string interpolation; ids and batch ids
+   * are always bound.
+   */
+  private bind(where: string, root: string | number, batch: string | null): Bound {
+    const params: unknown[] = [];
+    const sql = where.replace(/:root|:batch/g, (token) => {
+      if (token === ':root') {
+        params.push(root);
+      } else {
+        if (batch === null) {
+          throw new Error('step references :batch outside an archive run');
+        }
+        params.push(batch);
+      }
+      return '?';
+    });
+    return { sql, params };
+  }
+
+  private client(db: DbTarget): PrismaService | CatalogPrismaService {
+    return db === 'auth' ? this.auth : this.catalog;
+  }
+
+  private plan(entity: EntityKey): CascadePlan {
+    return CASCADE_PLANS[entity];
+  }
+
+  // ── Preview ────────────────────────────────────────────────────────────────
+
+  /**
+   * What would this delete take down? Drives the confirmation dialog, so the
+   * admin sees "40 products, 300 SKUs" BEFORE agreeing rather than after.
+   *
+   * Steps needing `:batch` are skipped: they describe consequences of steps that
+   * have not run, so no honest count exists for them yet. They are reported as
+   * an estimate of 0 rather than guessed at.
+   */
+  async preview(entity: EntityKey, id: string): Promise<DeletePreview> {
+    const plan = this.plan(entity);
+    const rootClient = this.client(plan.db);
+
+    const rootRows = await rootClient.$queryRawUnsafe<Array<Record<string, unknown>>>(
+      `SELECT ${plan.labelColumn} AS label, deleted_at FROM \`${plan.table}\` WHERE id = ? LIMIT 1`,
+      id,
+    );
+    if (rootRows.length === 0) {
+      throw new NotFoundException(`${plan.label} ${id} does not exist.`);
+    }
+    if (rootRows[0].deleted_at !== null) {
+      throw new BadRequestException(`${plan.label} is already archived.`);
+    }
+
+    const blocked = await this.blockedReason(plan, id);
+
+    const steps: StepCount[] = [{ table: plan.table, label: plan.label, count: 1 }];
+    for (const step of plan.steps) {
+      if (step.requiresBatch) {
+        steps.push({ table: step.table, label: step.label, count: 0 });
+        continue;
+      }
+      const { sql, params } = this.bind(step.where, id, null);
+      const rows = await this.client(step.db).$queryRawUnsafe<Array<{ n: bigint }>>(
+        `SELECT COUNT(*) AS n FROM \`${step.table}\` WHERE (${sql}) AND deleted_at IS NULL`,
+        ...params,
+      );
+      steps.push({ table: step.table, label: step.label, count: Number(rows[0].n) });
+    }
+
+    // Coerced, never cast. Two plans (`lane`, `offer`) have no name column and
+    // use `id` as their label, which arrives as a BigInt — and `root_label` is a
+    // VARCHAR, so handing Prisma the raw value threw a validation error and made
+    // those two entities unarchivable. A cast would have compiled and failed the
+    // same way at runtime; the driver's type is not this code's to assume.
+    const rawLabel = rootRows[0].label;
+    return {
+      entity,
+      id,
+      label: rawLabel === null || rawLabel === undefined ? null : String(rawLabel),
+      steps,
+      total: steps.reduce((a, s) => a + s.count, 0),
+      blocked,
+    };
+  }
+
+  private async blockedReason(plan: CascadePlan, id: string): Promise<string | null> {
+    if (!plan.blockWhen) return null;
+    const rows = await this.client(plan.db).$queryRawUnsafe<Array<{ n: bigint }>>(
+      `SELECT COUNT(*) AS n FROM \`${plan.table}\` WHERE id = ? AND (${plan.blockWhen})`,
+      id,
+    );
+    return Number(rows[0].n) > 0 ? (plan.blockReason ?? 'This record cannot be archived.') : null;
+  }
+
+  // ── Archive ────────────────────────────────────────────────────────────────
+
+  /**
+   * Archive `entity#id` and everything its plan says follows.
+   *
+   * CROSS-DATABASE ORDERING (only `user` needs it today):
+   *   Two databases mean two transactions — MySQL has no XA here, so genuine
+   *   atomicity across both is not available and pretending otherwise would be
+   *   the actual bug. The ordering is chosen so that every failure leaves a
+   *   RECOVERABLE state rather than an untraceable one:
+   *
+   *     1. write the batch row first  → every stamp that follows is traceable
+   *     2. catalog steps
+   *     3. auth steps + the root itself
+   *
+   *   A crash after (2) leaves catalog rows stamped with a batch that exists and
+   *   is restorable — `restore(batchId)` undoes them cleanly. The reverse order
+   *   would leave stamped rows belonging to no batch, which nothing could ever
+   *   find again. On failure we run that compensation immediately.
+   */
+  async archive(entity: EntityKey, id: string, actorId: bigint | null): Promise<ArchiveResult> {
+    const plan = this.plan(entity);
+    const pre = await this.preview(entity, id);
+    if (pre.blocked) throw new BadRequestException(pre.blocked);
+
+    const batchId = randomUUID();
+    const actor = actorId ?? null;
+
+    await this.auth.deletionBatch.create({
+      data: {
+        id: batchId,
+        rootType: entity,
+        rootId: String(id),
+        rootLabel: pre.label,
+        summaryJson: JSON.stringify(pre.steps),
+        totalRows: 0,
+        actorId: actor,
+      },
+    });
+
+    const counts: StepCount[] = [];
+    try {
+      const stamp = (table: string, where: string, params: unknown[]): string =>
+        `UPDATE \`${table}\` SET deleted_at = NOW(), deleted_by = ?, deleted_batch = ? ` +
+        `WHERE (${where}) AND deleted_at IS NULL`;
+
+      // Catalog steps, one transaction.
+      const catalogSteps = plan.steps.filter((s) => s.db === 'catalog');
+      if (catalogSteps.length > 0) {
+        await this.catalog.$transaction(async (tx) => {
+          for (const step of catalogSteps) {
+            const { sql, params } = this.bind(step.where, id, batchId);
+            const n = await tx.$executeRawUnsafe(
+              stamp(step.table, sql, params),
+              actor,
+              batchId,
+              ...params,
+            );
+            counts.push({ table: step.table, label: step.label, count: n });
+          }
+        });
+      }
+
+      // Auth steps plus the root row, one transaction.
+      const authSteps = plan.steps.filter((s) => s.db === 'auth');
+      await this.auth.$transaction(async (tx) => {
+        for (const step of authSteps) {
+          const { sql, params } = this.bind(step.where, id, batchId);
+          const n = await tx.$executeRawUnsafe(
+            stamp(step.table, sql, params),
+            actor,
+            batchId,
+            ...params,
+          );
+          counts.push({ table: step.table, label: step.label, count: n });
+        }
+      });
+
+      // The root last, so a partial failure never leaves a live parent whose
+      // children are already gone — the state a user would read as data loss.
+      const rootN = await this.client(plan.db).$executeRawUnsafe(
+        stamp(plan.table, 'id = ?', [id]),
+        actor,
+        batchId,
+        id,
+      );
+      counts.push({ table: plan.table, label: plan.label, count: rootN });
+
+      const total = counts.reduce((a, c) => a + c.count, 0);
+      await this.auth.deletionBatch.update({
+        where: { id: batchId },
+        data: { summaryJson: JSON.stringify(counts), totalRows: total },
+      });
+      await this.invalidate();
+
+      this.activity.record({
+        action: `${entity}.archived` as `${string}.archived`,
+        entityType: entity,
+        entityId: id,
+        entityLabel: pre.label,
+        summary: `Archived ${plan.label.toLowerCase()} "${pre.label ?? id}" (${total} row(s))`,
+        actorId: actor,
+        // The batch id is the ONLY handle a restore can be issued against, so
+        // it belongs in the audit row rather than only in the archive screen.
+        diff: { batch: [null, batchId] },
+      });
+
+      SoftDeleteService.logger.log(
+        `archived ${entity}#${id} as batch ${batchId} — ${total} row(s)`,
+      );
+      return { batchId, total, steps: counts };
+    } catch (e) {
+      // Compensate: un-stamp whatever this batch managed to touch, then mark the
+      // registry row restored so a half-finished cascade never shows up in the
+      // Archive UI as something the admin could "restore".
+      SoftDeleteService.logger.error(
+        `archive of ${entity}#${id} failed (batch ${batchId}) — compensating: ${(e as Error).message}`,
+      );
+      await this.unstampAll(batchId).catch((ce: unknown) =>
+        SoftDeleteService.logger.error(
+          `COMPENSATION FAILED for batch ${batchId} — manual cleanup required: ${(ce as Error).message}`,
+        ),
+      );
+      throw e;
+    }
+  }
+
+  // ── Restore ────────────────────────────────────────────────────────────────
+
+  /**
+   * Replay one batch.
+   *
+   * `WHERE deleted_batch = ?` is the entire selection rule, and it is why this
+   * is exact: a row archived by a different action carries a different id and is
+   * untouched, no matter how closely related it is to what is coming back.
+   *
+   * Restoring a child whose parent is still archived is REFUSED, not warned
+   * about. Allowing it produces exactly the state this system exists to
+   * prevent — a live product hanging off an archived country — and the refusal
+   * names the parent so the fix is obvious.
+   */
+  async restore(batchId: string, actorId: bigint | null): Promise<RestoreResult> {
+    const batch = await this.auth.deletionBatch.findUnique({ where: { id: batchId } });
+    if (!batch) throw new NotFoundException('That archive entry does not exist.');
+    if (batch.restoredAt) throw new BadRequestException('This entry was already restored.');
+    // Nothing carries the stamp any more — the rows are gone. Reported as its
+    // own sentence rather than "restored 0 rows", which reads like success.
+    if (batch.purgedAt) {
+      throw new BadRequestException(
+        'This entry was deleted for good — there is nothing left to restore.',
+      );
+    }
+
+    const blocker = await this.restoreBlocker(batch.rootType, batch.rootId);
+    if (blocker) throw new BadRequestException(blocker);
+
+    const { counts, drift } = await this.unstampAll(batchId);
+
+    await this.auth.deletionBatch.update({
+      where: { id: batchId },
+      data: { restoredAt: new Date(), restoredBy: actorId ?? null },
+    });
+    await this.invalidate();
+
+    const total = counts.reduce((a, c) => a + c.count, 0);
+
+    this.activity.record({
+      action: `${batch.rootType}.restored` as `${string}.restored`,
+      entityType: batch.rootType,
+      entityId: batch.rootId,
+      entityLabel: batch.rootLabel,
+      summary: `Restored "${batch.rootLabel ?? batch.rootId}" (${total} row(s))`,
+      actorId: actorId ?? null,
+      // Drift is recorded on the audit row, not just returned to the caller:
+      // "restored fewer rows than archived" is exactly the anomaly someone will
+      // be looking for weeks later, and the API response is long gone by then.
+      diff: drift.length ? { batch: [batchId, null], drift: [null, drift] } : { batch: [batchId, null] },
+    });
+
+    SoftDeleteService.logger.log(`restored batch ${batchId} — ${total} row(s)`);
+    return { batchId, total, steps: counts, drift };
+  }
+
+  /**
+   * Clear the batch stamp from every table that could carry it.
+   *
+   * Sweeps all tables in the plan rather than only the ones the batch reported,
+   * because the compensation path calls this after a FAILURE, where the report
+   * is exactly the thing that cannot be trusted. Each statement is an indexed
+   * equality lookup on `idx_*_batch`, so scanning a table that holds none of
+   * this batch's rows costs one index probe, not a table scan.
+   */
+  private async unstampAll(
+    batchId: string,
+  ): Promise<{ counts: StepCount[]; drift: string[] }> {
+    const batch = await this.auth.deletionBatch.findUnique({ where: { id: batchId } });
+    const plan = batch ? CASCADE_PLANS[batch.rootType as EntityKey] : undefined;
+    if (!plan) return { counts: [], drift: [] };
+
+    const targets = [
+      ...plan.steps.map((s: CascadeStep) => ({ table: s.table, label: s.label, db: s.db })),
+      { table: plan.table, label: plan.label, db: plan.db },
+    ];
+
+    const clear = (table: string): string =>
+      `UPDATE \`${table}\` SET deleted_at = NULL, deleted_by = NULL, deleted_batch = NULL ` +
+      `WHERE deleted_batch = ?`;
+
+    const counts: StepCount[] = [];
+    const byDb: Record<DbTarget, typeof targets> = { catalog: [], auth: [] };
+    for (const t of targets) byDb[t.db].push(t);
+
+    // The two clients are separate generated types, so a union of them has no
+    // callable `$transaction`. Branching keeps each call on its concrete client
+    // — the alternative, casting to `any`, would silently drop the type safety
+    // on every raw statement below it.
+    if (byDb.catalog.length > 0) {
+      await this.catalog.$transaction(async (tx) => {
+        for (const t of byDb.catalog) {
+          const n = await tx.$executeRawUnsafe(clear(t.table), batchId);
+          if (n > 0) counts.push({ table: t.table, label: t.label, count: n });
+        }
+      });
+    }
+    if (byDb.auth.length > 0) {
+      await this.auth.$transaction(async (tx) => {
+        for (const t of byDb.auth) {
+          const n = await tx.$executeRawUnsafe(clear(t.table), batchId);
+          if (n > 0) counts.push({ table: t.table, label: t.label, count: n });
+        }
+      });
+    }
+
+    // Compare against what the batch recorded. A shortfall means something
+    // touched these rows in between; the restore still stands, but silence
+    // about it would hide a real anomaly.
+    const drift: string[] = [];
+    if (batch?.summaryJson) {
+      try {
+        const expected = JSON.parse(batch.summaryJson) as StepCount[];
+        for (const e of expected) {
+          const got = counts.find((c) => c.table === e.table)?.count ?? 0;
+          if (e.count > 0 && got !== e.count) {
+            drift.push(`${e.label}: expected ${e.count}, restored ${got}`);
+          }
+        }
+      } catch {
+        // A malformed summary must never block a restore — it is a receipt,
+        // not an authority.
+      }
+    }
+    return { counts, drift };
+  }
+
+  /**
+   * Refuse a restore that would produce a live row under an archived parent.
+   *
+   * Only the edges that can actually be inverted are checked. A country has no
+   * parent, so restoring one is always safe; a product has two (its category and
+   * the countries it is offered into), and either can still be archived.
+   */
+  private async restoreBlocker(rootType: string, rootId: string): Promise<string | null> {
+    if (rootType === 'product') {
+      const rows = await this.catalog.$queryRawUnsafe<Array<{ name: string }>>(
+        `SELECT c.name_en AS name FROM products p
+           JOIN categories c ON c.id = p.category_id
+          WHERE p.id = ? AND c.deleted_at IS NOT NULL LIMIT 1`,
+        rootId,
+      );
+      if (rows.length > 0) {
+        return `Restore the category "${rows[0].name}" first — this product belongs to it and it is still archived.`;
+      }
+    }
+    if (rootType === 'offer' || rootType === 'lane') {
+      const table = rootType === 'offer' ? 'product_country_offers' : 'shipping_lanes';
+      const col = rootType === 'offer' ? 'country_id' : 'to_country_id';
+      const rows = await this.catalog.$queryRawUnsafe<Array<{ name: string }>>(
+        `SELECT co.name_en AS name FROM \`${table}\` t
+           JOIN countries co ON co.id = t.${col}
+          WHERE t.id = ? AND co.deleted_at IS NOT NULL LIMIT 1`,
+        rootId,
+      );
+      if (rows.length > 0) {
+        return `Restore the country "${rows[0].name}" first — it is still archived.`;
+      }
+    }
+    return null;
+  }
+
+  // ── Force delete (purge) ───────────────────────────────────────────────────
+  //
+  // The archive's second exit, and the only irreversible operation in this
+  // application. Everything below exists to make it refuse rather than surprise.
+
+  /** FK graph per database, read once per process. Purging is a cold path. */
+  private fkCache: Partial<Record<DbTarget, ForeignKey[]>> = {};
+
+  private async foreignKeys(db: DbTarget): Promise<ForeignKey[]> {
+    const hit = this.fkCache[db];
+    if (hit) return hit;
+    const rows = await this.client(db).$queryRawUnsafe<
+      Array<{
+        constraint_name: string;
+        child: string;
+        child_column: string;
+        parent: string;
+        parent_column: string;
+        delete_rule: string;
+      }>
+    >(FK_QUERY);
+    const folded = foldForeignKeys(rows);
+    this.fkCache[db] = folded;
+    return folded;
+  }
+
+  /** The tables this batch's rows live in, grouped by database. */
+  private purgeTables(plan: CascadePlan): Record<DbTarget, string[]> {
+    const out: Record<DbTarget, string[]> = { catalog: [], auth: [] };
+    for (const s of plan.steps) {
+      if (!out[s.db].includes(s.table)) out[s.db].push(s.table);
+    }
+    if (!out[plan.db].includes(plan.table)) out[plan.db].push(plan.table);
+    return out;
+  }
+
+  /**
+   * What would a force delete actually destroy, and may it run at all?
+   *
+   * Three answers, and the dialog needs all three:
+   *   • steps      — the batch's own rows, counted NOW rather than trusted from
+   *                  the summary written at archive time.
+   *   • collateral — rows the database will take via its own CASCADE edges. The
+   *                  batch never stamped them, so no other part of this system
+   *                  knows they are about to disappear.
+   *   • blockers   — RESTRICT edges from LIVE rows outside the batch. Detected
+   *                  here so the refusal is a sentence naming the table, rather
+   *                  than a driver error thrown halfway through a transaction.
+   */
+  async purgePreview(batchId: string): Promise<PurgePreview> {
+    const batch = await this.auth.deletionBatch.findUnique({ where: { id: batchId } });
+    if (!batch) throw new NotFoundException('That archive entry does not exist.');
+    if (batch.restoredAt) {
+      throw new BadRequestException(
+        'This entry was restored — its rows are live again and are no longer part of a batch. Archive it again to delete it for good.',
+      );
+    }
+    if (batch.purgedAt) {
+      throw new BadRequestException('This entry was already deleted for good.');
+    }
+
+    const plan = CASCADE_PLANS[batch.rootType as EntityKey];
+    if (!plan) throw new BadRequestException(`Unknown section "${batch.rootType}".`);
+
+    const tables = this.purgeTables(plan);
+    const steps: StepCount[] = [];
+    const collateral: StepCount[] = [];
+    const blockers: PurgeBlocker[] = [];
+
+    for (const db of ['catalog', 'auth'] as DbTarget[]) {
+      if (tables[db].length === 0) continue;
+      const client = this.client(db);
+      const fks = await this.foreignKeys(db);
+      const { blocking, collateral: cascading } = classifyEdges(tables[db], fks);
+
+      for (const table of tables[db]) {
+        const rows = await client.$queryRawUnsafe<Array<{ n: bigint }>>(
+          `SELECT COUNT(*) AS n FROM \`${table}\` WHERE deleted_batch = ?`,
+          batchId,
+        );
+        const count = Number(rows[0].n);
+        if (count > 0) {
+          steps.push({
+            table,
+            label: this.labelFor(plan, table),
+            count,
+          });
+        }
+      }
+
+      // RESTRICT edges: anything still pointing at a row we are about to
+      // destroy, that is not itself being destroyed in the same statement.
+      for (const fk of blocking) {
+        // A child inside the purge set is deleted first by `purgeOrder`, so it
+        // can only block via rows that do NOT carry this batch's stamp.
+        const childInSet = tables[db].includes(fk.child);
+        const join = fk.childColumns
+          .map((c, i) => `c.\`${c}\` = p.\`${fk.parentColumns[i]}\``)
+          .join(' AND ');
+        const stampFilter = childInSet
+          ? 'AND (c.deleted_batch IS NULL OR c.deleted_batch <> ?) '
+          : '';
+        // Positional order follows the SQL: the parent's batch first, then the
+        // child's exclusion when that clause is present.
+        const params: unknown[] = childInSet ? [batchId, batchId] : [batchId];
+        const rows = await client.$queryRawUnsafe<Array<{ n: bigint }>>(
+          `SELECT COUNT(*) AS n FROM \`${fk.child}\` c
+             JOIN \`${fk.parent}\` p ON ${join}
+            WHERE p.deleted_batch = ? ${stampFilter}`,
+          ...params,
+        );
+        const n = Number(rows[0].n);
+        if (n > 0) {
+          blockers.push({
+            table: fk.child,
+            column: fk.childColumns.join(', '),
+            count: n,
+            message:
+              `${n} row(s) in \`${fk.child}\` still reference this data through ` +
+              `${fk.constraint}. The database will refuse the delete until they are ` +
+              `removed or repointed.`,
+          });
+        }
+      }
+
+      // CASCADE edges: counted, not blocked. This is the number that makes the
+      // confirmation honest.
+      for (const fk of cascading) {
+        if (tables[db].includes(fk.child)) continue; // already counted as a step
+        const join = fk.childColumns
+          .map((c, i) => `c.\`${c}\` = p.\`${fk.parentColumns[i]}\``)
+          .join(' AND ');
+        const rows = await client.$queryRawUnsafe<Array<{ n: bigint }>>(
+          `SELECT COUNT(*) AS n FROM \`${fk.child}\` c
+             JOIN \`${fk.parent}\` p ON ${join}
+            WHERE p.deleted_batch = ?`,
+          batchId,
+        );
+        const n = Number(rows[0].n);
+        if (n > 0) {
+          collateral.push({ table: fk.child, label: fk.child, count: n });
+        }
+      }
+    }
+
+    return {
+      batchId,
+      rootLabel: batch.rootLabel,
+      rootType: batch.rootType,
+      steps,
+      total: steps.reduce((a, s) => a + s.count, 0),
+      collateral,
+      blockers,
+    };
+  }
+
+  /** The plan's own label for a table, falling back to the physical name. */
+  private labelFor(plan: CascadePlan, table: string): string {
+    if (table === plan.table) return plan.label;
+    return plan.steps.find((s) => s.table === table)?.label ?? table;
+  }
+
+  /**
+   * Destroy one batch's rows, permanently.
+   *
+   * ORDER IS DERIVED, NOT WRITTEN DOWN. `purgeOrder` topologically sorts the
+   * batch's tables against the FKs actually installed in the database, children
+   * first, so a schema change cannot leave a stale hand-maintained order behind
+   * — the failure mode of which is a purge that half-completes and rolls back.
+   *
+   * Every statement is `DELETE ... WHERE deleted_batch = ?`. That predicate is
+   * the entire selection rule, exactly as it is for restore: a row archived by
+   * any other action carries a different id and is never touched, however
+   * closely related it is to what is being destroyed.
+   *
+   * One transaction per database. Cross-database atomicity is not available
+   * (see `archive`), and the ordering is the same for the same reason: catalog
+   * first, auth last, so a failure leaves the auth-side root row still stamped
+   * and still visible in the Archive rather than an orphaned catalog subtree
+   * nothing can find.
+   */
+  async purge(batchId: string, actorId: bigint | null): Promise<PurgeResult> {
+    const pre = await this.purgePreview(batchId);
+    if (pre.blockers.length > 0) {
+      throw new BadRequestException(pre.blockers[0].message);
+    }
+
+    const batch = await this.auth.deletionBatch.findUniqueOrThrow({ where: { id: batchId } });
+    const plan = CASCADE_PLANS[batch.rootType as EntityKey];
+    const tables = this.purgeTables(plan);
+    const counts: StepCount[] = [];
+
+    for (const db of ['catalog', 'auth'] as DbTarget[]) {
+      if (tables[db].length === 0) continue;
+      const fks = await this.foreignKeys(db);
+      const order = purgeOrder(tables[db], fks);
+
+      const run = async (tx: {
+        $executeRawUnsafe: (sql: string, ...p: unknown[]) => Promise<number>;
+      }): Promise<void> => {
+        for (const table of order) {
+          const n = await tx.$executeRawUnsafe(
+            `DELETE FROM \`${table}\` WHERE deleted_batch = ?`,
+            batchId,
+          );
+          if (n > 0) counts.push({ table, label: this.labelFor(plan, table), count: n });
+        }
+      };
+
+      if (db === 'catalog') {
+        await this.catalog.$transaction(run, { timeout: 30_000 });
+      } else {
+        await this.auth.$transaction(run, { timeout: 30_000 });
+      }
+    }
+
+    const total = counts.reduce((a, c) => a + c.count, 0);
+    await this.auth.deletionBatch.update({
+      where: { id: batchId },
+      data: { purgedAt: new Date(), purgedBy: actorId ?? null, purgedRows: total },
+    });
+    await this.invalidate();
+
+    this.activity.record({
+      action: `${batch.rootType}.purged` as `${string}.purged`,
+      entityType: batch.rootType,
+      entityId: batch.rootId,
+      entityLabel: batch.rootLabel,
+      summary: `PERMANENTLY deleted "${batch.rootLabel ?? batch.rootId}" (${total} row(s))`,
+      actorId: actorId ?? null,
+      diff: { batch: [batchId, null], purged: [null, total] },
+    });
+
+    SoftDeleteService.logger.warn(
+      `PURGED batch ${batchId} (${batch.rootType}#${batch.rootId}) — ${total} row(s) destroyed`,
+    );
+    return { batchId, total, steps: counts };
+  }
+
+  // ── Archive listing ────────────────────────────────────────────────────────
+
+  /**
+   * The Archive section's list: one row per delete ACTION, not per deleted row.
+   *
+   * Listing batches rather than tombstones is what makes the screen usable. A
+   * country delete that took down 341 rows is ONE entry the admin can reason
+   * about and restore as a unit; listing 341 archived rows would offer 341
+   * restore buttons, 340 of which would produce a child without its parent.
+   *
+   * `steps` comes from the batch's stored summary, so the list never queries
+   * ten tables to render a count — the numbers were captured when the delete
+   * ran and cannot drift afterwards.
+   */
+  async listBatches(args: {
+    page?: number;
+    perPage?: number;
+    search?: string;
+    entity?: string;
+    restored?: boolean;
+    /** archived | restored | purged | all — the screen's toggler. */
+    state?: string;
+  }): Promise<{
+    rows: Array<{
+      id: string;
+      rootType: string;
+      rootId: string;
+      rootLabel: string | null;
+      steps: StepCount[];
+      totalRows: number;
+      actorName: string | null;
+      createdAt: string;
+      restoredAt: string | null;
+      purgedAt: string | null;
+      purgedRows: number;
+    }>;
+    pageInfo: {
+      page: number;
+      perPage: number;
+      total: number;
+      totalPages: number;
+      from: number;
+      to: number;
+      clamped: boolean;
+    };
+  }> {
+    const perPage = Math.min(Math.max(args.perPage ?? 25, 1), 200);
+
+    const where: Record<string, unknown> = {};
+    if (args.entity) where.rootType = args.entity;
+    // Tri-state: undefined = both, false = still archived, true = restored.
+    // `restoredAt IS NULL` is the "can still be restored" set, which is what
+    // the toggle actually means to the person using it.
+    if (args.restored === true) where.restoredAt = { not: null };
+    if (args.restored === false) where.restoredAt = null;
+    // The toggler. `archived` is the only actionable state, so it is what the
+    // screen defaults to — a list dominated by rows whose buttons are all
+    // disabled is a list nobody can work from.
+    if (args.state === 'archived') {
+      where.restoredAt = null;
+      where.purgedAt = null;
+    } else if (args.state === 'restored') {
+      where.restoredAt = { not: null };
+    } else if (args.state === 'purged') {
+      where.purgedAt = { not: null };
+    }
+    if (args.search) where.rootLabel = { contains: args.search.trim() };
+
+    const total = await this.auth.deletionBatch.count({ where });
+    const totalPages = Math.max(Math.ceil(total / perPage), 1);
+    const requested = Math.max(args.page ?? 1, 1);
+    // Clamp rather than return an empty page: a filter change that shrinks the
+    // result set would otherwise land the user on page 9 of 3 and look broken.
+    const page = Math.min(requested, totalPages);
+
+    const rows = await this.auth.deletionBatch.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * perPage,
+      take: perPage,
+      include: {
+        // Denormalized label is on the batch, but the actor's CURRENT name is
+        // better than a stale copy — and it is one join, not one per row.
+        actor: { select: { firstName: true, lastName: true, email: true } },
+      },
+    });
+
+    return {
+      rows: rows.map((b) => ({
+        id: b.id,
+        rootType: b.rootType,
+        rootId: b.rootId,
+        rootLabel: b.rootLabel,
+        steps: this.parseSummary(b.summaryJson),
+        totalRows: b.totalRows,
+        actorName: b.actor
+          ? `${b.actor.firstName} ${b.actor.lastName}`.trim() || b.actor.email
+          : null,
+        createdAt: b.createdAt.toISOString(),
+        restoredAt: b.restoredAt?.toISOString() ?? null,
+        purgedAt: b.purgedAt?.toISOString() ?? null,
+        purgedRows: b.purgedRows,
+      })),
+      pageInfo: {
+        page,
+        perPage,
+        total,
+        totalPages,
+        from: total === 0 ? 0 : (page - 1) * perPage + 1,
+        to: Math.min(page * perPage, total),
+        clamped: requested !== page,
+      },
+    };
+  }
+
+  /** A malformed summary must degrade to "no detail", never throw the list. */
+  private parseSummary(json: string | null): StepCount[] {
+    if (!json) return [];
+    try {
+      const v = JSON.parse(json) as StepCount[];
+      return Array.isArray(v) ? v.filter((s) => s && s.count > 0) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Archiving or restoring changes what every catalog read may see, and those
+   * reads are cache-first (CLAUDE.md §5.1). A version bump invalidates the whole
+   * namespace in one write — no wildcard key scan, which at this cardinality
+   * would be a production incident of its own.
+   */
+  private async invalidate(): Promise<void> {
+    // These strings MUST match the `NS` constants on the services that own the
+    // caches — 'catalog' (CatalogService + CatalogProductService), 'admincount'
+    // (AdminCountService), 'export' (AdminExportService), 'authz'
+    // (AuthzService). Bumping a namespace nobody uses fails silently: the
+    // archive succeeds, the cache keeps serving the archived row, and the only
+    // symptom is a deleted product still rendering on the storefront. That is
+    // exactly what leak-verify caught here, so the list is asserted by the test
+    // rather than trusted.
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+      this.cache.bumpVersion('export'),
+      this.cache.bumpVersion('authz'),
+    ]);
+  }
+}

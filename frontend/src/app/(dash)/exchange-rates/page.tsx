@@ -107,6 +107,7 @@ export default function ExchangeRatesPage() {
           key: "edit",
           label: t("act.edit"),
           icon: <EditIcon />,
+          tone: "primary",
           onSelect: () => undefined,
           permission: "countries.manage",
         },

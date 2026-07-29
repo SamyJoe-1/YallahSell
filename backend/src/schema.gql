@@ -9,6 +9,79 @@ input AdditionalInfoInput {
   storeName: String
 }
 
+type AdminArchivePageModel {
+  pageInfo: AdminPageInfo!
+  rows: [ArchiveBatchModel!]!
+}
+
+type AdminBannerPageModel {
+  pageInfo: AdminPageInfo!
+  rows: [AdminBannerRowModel!]!
+}
+
+type AdminBannerRowModel {
+  active: Boolean!
+  altAr: String
+  altEn: String
+  altRu: String
+  endsAt: String
+  href: String
+  id: ID!
+  imageAr: String
+  imageEn: String
+  imageMobileAr: String
+  imageMobileEn: String
+  imageMobileRu: String
+  imageRu: String
+  isExternal: Boolean!
+  live: Boolean!
+  sortOrder: Int!
+  startsAt: String
+}
+
+type AdminCategoryPageModel {
+  pageInfo: AdminPageInfo!
+  rows: [AdminCategoryRowModel!]!
+}
+
+type AdminCategoryRowModel {
+  active: Boolean!
+  icon: String
+  id: ID!
+  image: String
+  nameAr: String!
+  nameEn: String!
+  nameRu: String!
+  productsCount: Int!
+  slug: String!
+  sortOrder: Int!
+}
+
+type AdminCollectionPageModel {
+  pageInfo: AdminPageInfo!
+  rows: [AdminCollectionRowModel!]!
+}
+
+type AdminCollectionRowModel {
+  active: Boolean!
+  id: ID!
+  image: String
+  nameAr: String!
+  nameEn: String!
+  nameRu: String!
+  productsCount: Int!
+  slug: String!
+  sortOrder: Int!
+}
+
+type AdminCountryOption {
+  code: String!
+  currencyCode: String!
+  currencySymbol: String
+  id: Int!
+  name: String!
+}
+
 type AdminCountryPage {
   pageInfo: AdminPageInfo!
   rows: [AdminCountryRow!]!
@@ -29,13 +102,25 @@ type AdminCountryRow {
   usdPerUnit: String!
 }
 
+type AdminLaneOption {
+  fromCountryId: Int!
+  id: Int!
+  label: String!
+  toCountryId: Int!
+}
+
 type AdminLaneOrigin {
   active: Boolean!
   code: String!
   deliveryDays: String!
+  deliveryMaxDays: Int!
+  deliveryMinDays: Int!
   dispatchDays: String!
+  dispatchMaxDays: Int!
+  dispatchMinDays: Int!
   domestic: Boolean!
   flagSvg: String
+  fromCountryId: Int!
   id: String!
   name: String!
   skuCount: Int!
@@ -55,6 +140,11 @@ type AdminLaneRow {
   originCount: Int!
   origins: [AdminLaneOrigin!]!
   unreachable: Boolean!
+}
+
+type AdminOption {
+  id: Int!
+  label: String!
 }
 
 type AdminPageInfo {
@@ -84,6 +174,58 @@ type AdminPermissionRow {
   roleCount: Int!
 }
 
+type AdminProductForm {
+  availability: Boolean!
+  badge: String
+  categoryId: Int
+  code: String
+  compareAtPrice: String
+  descriptionAr: String
+  descriptionEn: String
+  descriptionRu: String
+  details: String
+  id: Int!
+  images: [String!]!
+  offers: [AdminProductOffer!]!
+  price: String
+  slug: String!
+  sortOrder: Int!
+  status: String!
+  statusLabel: String!
+  supplyModel: String!
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
+  titleRu: String!
+  updatedAt: String!
+  varieties: String
+  video: String
+}
+
+type AdminProductFormData {
+  categories: [AdminOption!]!
+  countries: [AdminCountryOption!]!
+  lanes: [AdminLaneOption!]!
+  product: AdminProductForm
+}
+
+type AdminProductOffer {
+  active: Boolean!
+  callcenterFeeOverride: String
+  compareAtPrice: String
+  countryCode: String!
+  countryId: Int!
+  currencyCode: String!
+  defaultTraderPrice: String
+  deliveryFeeOverride: String
+  id: Int
+  markupMaxBp: Int
+  markupMinBp: Int
+  shipsFromCountryId: Int!
+  skus: [AdminProductSku!]!
+  sortOrder: Int!
+}
+
 type AdminProductPage {
   pageInfo: AdminPageInfo!
   rows: [AdminProductRow!]!
@@ -103,6 +245,18 @@ type AdminProductRow {
   supplyModel: String!
   thumbnail: String
   title: String!
+}
+
+type AdminProductSku {
+  active: Boolean!
+  code: String!
+  id: ID!
+  ownerSellerId: String
+  shippingLaneId: Int
+  stock: Int!
+  traderPrice: String
+  varietyKey: String!
+  virtualStock: Int!
 }
 
 type AdminRoleChip {
@@ -126,6 +280,7 @@ type AdminRoleRow {
   name: String!
   permissionCount: Int!
   permissionGroups: [String!]!
+  permissionIds: [String!]!
   scope: String!
   userCount: Int!
 }
@@ -196,6 +351,31 @@ type AppSettingModel {
   value: String!
 }
 
+type ArchiveBatchModel {
+  actorName: String
+  createdAt: String!
+  id: ID!
+  purgedAt: String
+  purgedRows: Int!
+  restoredAt: String
+  rootId: String!
+  rootLabel: String
+  rootType: String!
+  steps: [StepCountModel!]!
+  totalRows: Int!
+}
+
+input ArchiveInput {
+  entity: String!
+  id: String!
+}
+
+type ArchiveResultModel {
+  batchId: String!
+  drift: [String!]!
+  total: Int!
+}
+
 type AuthPayload {
   tokens: AuthTokens!
   user: AuthUser!
@@ -244,6 +424,25 @@ type Banner {
   isExternal: Boolean!
 }
 
+input BannerInput {
+  active: Boolean! = true
+  altAr: String
+  altEn: String
+  altRu: String
+  endsAt: String
+  href: String
+  id: Int
+  imageAr: String
+  imageEn: String
+  imageMobileAr: String
+  imageMobileEn: String
+  imageMobileRu: String
+  imageRu: String
+  isExternal: Boolean! = false
+  sortOrder: Int! = 0
+  startsAt: String
+}
+
 """One flushable cache group, rendered from the backend cache registry."""
 type CacheGroupModel {
   """Group ids also flushed when this one is flushed."""
@@ -280,6 +479,21 @@ type CatalogFacets {
   minPrice: Int!
 }
 
+input CategoryInput {
+  active: Boolean! = true
+  descriptionAr: String
+  descriptionEn: String
+  descriptionRu: String
+  icon: String
+  id: Int
+  image: String
+  nameAr: String!
+  nameEn: String!
+  nameRu: String!
+  slug: String
+  sortOrder: Int! = 0
+}
+
 type CategoryTile {
   icon: String
   id: String!
@@ -302,6 +516,17 @@ type ClientConfig {
   perfLogMode: Boolean!
 }
 
+input CollectionInput {
+  active: Boolean! = true
+  id: Int
+  image: String
+  nameAr: String!
+  nameEn: String!
+  nameRu: String!
+  slug: String
+  sortOrder: Int! = 0
+}
+
 type CollectionTile {
   id: String!
   image: String
@@ -309,6 +534,23 @@ type CollectionTile {
   productsCount: Int!
   productsCountRounded: Int!
   slug: String!
+}
+
+input CountryInput {
+  active: Boolean! = true
+  callcenterFee: String
+  code: String!
+  currencyCode: String!
+  currencySymbol: String
+  deliveryFee: String
+  exchangeRate: String
+  flagSvg: String!
+  id: Int
+  image: String
+  nameAr: String!
+  nameEn: String!
+  nameRu: String!
+  sortOrder: Int! = 0
 }
 
 type CountryOffer {
@@ -347,6 +589,15 @@ enum DatePreset {
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
 scalar DateTime
+
+type DeletePreviewModel {
+  blocked: String
+  entity: String!
+  id: String!
+  label: String
+  steps: [StepCountModel!]!
+  total: Int!
+}
 
 type ExportJob {
   downloadUrl: String
@@ -432,6 +683,17 @@ enum IdentityType {
   personal_id
 }
 
+input LaneInput {
+  active: Boolean! = true
+  deliveryMaxDays: Int!
+  deliveryMinDays: Int!
+  dispatchMaxDays: Int!
+  dispatchMinDays: Int!
+  fromCountryId: Int!
+  id: Int
+  toCountryId: Int!
+}
+
 enum Locale {
   ar
   en
@@ -488,11 +750,24 @@ type Money {
 }
 
 type Mutation {
+  adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
+  adminPurge(batchId: String!): ArchiveResultModel!
+  adminRestore(batchId: String!): ArchiveResultModel!
+  adminSaveBanner(input: BannerInput!): Int!
+  adminSaveCategory(input: CategoryInput!): Int!
+  adminSaveCollection(input: CollectionInput!): Int!
+  adminSaveCountry(input: CountryInput!): Int!
+  adminSaveLane(input: LaneInput!): Int!
+  adminSavePermission(input: PermissionInput!): ID!
+  adminSaveProduct(input: ProductInput!): Int!
+  adminSaveRole(input: RoleInput!): ID!
+  adminSaveUser(input: UserInput!): ID!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
   adminStartExport(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
+  adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountry(input: UpdateCountryInput!): Boolean!
   adminUpsertLane(input: UpsertLaneInput!): Int!
   clearAppLogs(input: ClearAppLogsInput!): Int!
@@ -518,6 +793,7 @@ type Mutation {
   revokeSession(sessionId: String!): OkResult!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
+  uploadMedia(input: UploadMediaInput!): UploadedMediaModel!
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
@@ -586,6 +862,13 @@ type PerfQueryModel {
   sql: String!
 }
 
+input PermissionInput {
+  description: String
+  group: String!
+  id: ID
+  key: String!
+}
+
 type ProductCard {
   badge: String
   badgeColor: BadgeColor
@@ -626,6 +909,47 @@ type ProductDetail {
   video: String
 }
 
+input ProductInput {
+  availability: Boolean! = true
+  badge: String
+  categoryId: Int
+  code: String
+  compareAtPrice: String
+  descriptionAr: String
+  descriptionEn: String
+  descriptionRu: String
+  details: String
+  id: Int
+  images: [String!]! = []
+  offers: [ProductOfferInput!]! = []
+  price: String
+  slug: String
+  sortOrder: Int! = 0
+  supplyModel: String! = "dropshipping"
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
+  titleRu: String!
+  updatedAt: String
+  varieties: String
+  video: String
+}
+
+input ProductOfferInput {
+  active: Boolean! = true
+  callcenterFeeOverride: String
+  compareAtPrice: String
+  countryId: Int!
+  defaultTraderPrice: String
+  deliveryFeeOverride: String
+  id: Int
+  markupMaxBp: Int
+  markupMinBp: Int
+  shipsFromCountryId: Int!
+  skus: [ProductSkuInput!]! = []
+  sortOrder: Int! = 0
+}
+
 type ProductRail {
   badge: String!
   items: [ProductCard!]!
@@ -648,6 +972,17 @@ type ProductSku {
   varietyKey: String!
 }
 
+input ProductSkuInput {
+  active: Boolean! = true
+  code: String
+  id: ID
+  shippingLaneId: Int
+  stock: Int! = 0
+  traderPrice: String
+  varietyKey: String! = ""
+  virtualStock: Int! = 0
+}
+
 enum ProductSort {
   DEFAULT
   NEWEST
@@ -655,13 +990,56 @@ enum ProductSort {
   PRICE_DESC
 }
 
+type ProductStatusModel {
+  label: String!
+  status: String!
+  transitions: [ProductTransitionModel!]!
+}
+
+input ProductTransitionInput {
+  note: String
+  productId: Int!
+  to: String!
+}
+
+type ProductTransitionModel {
+  kind: String!
+  label: String!
+  to: String!
+}
+
+type PurgeBlockerModel {
+  column: String!
+  count: Int!
+  message: String!
+  table: String!
+}
+
+type PurgePreviewModel {
+  batchId: String!
+  blockers: [PurgeBlockerModel!]!
+  collateral: [StepCountModel!]!
+  rootLabel: String
+  rootType: String!
+  steps: [StepCountModel!]!
+  total: Int!
+}
+
 type Query {
+  adminArchiveList(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, entity: String, page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
+  adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
+  adminBanners(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminBannerPageModel!
+  adminCategories(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCategoryPageModel!
+  adminCollections(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCollectionPageModel!
   adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!
   adminExportJob(id: ID!): ExportJob!
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
   adminPermissionGroups: [String!]!
   adminPermissions(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, group: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
+  adminProductForm(productId: Int): AdminProductFormData!
+  adminProductStatus(productId: Int!): ProductStatusModel!
   adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, inStock: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminProductPage!
+  adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRoleOptions: [AdminRoleChip!]!
   adminRoles(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
   adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
@@ -764,6 +1142,15 @@ input ResetPasswordInput {
   resetToken: String!
 }
 
+input RoleInput {
+  description: String
+  id: ID
+  key: String!
+  name: String!
+  permissionIds: [ID!]
+  scope: String!
+}
+
 type SearchSuggestion {
   categoryName: String
   id: String!
@@ -816,6 +1203,12 @@ enum SortDir {
   desc
 }
 
+type StepCountModel {
+  count: Int!
+  label: String!
+  table: String!
+}
+
 input UpdateAppSettingInput {
   key: String!
   value: Boolean!
@@ -829,6 +1222,18 @@ input UpdateCountryInput {
   id: Int!
 }
 
+input UploadMediaInput {
+  contentType: String!
+  data: String!
+  filename: String!
+  folder: String!
+}
+
+type UploadedMediaModel {
+  bytes: Float!
+  url: String!
+}
+
 input UpsertLaneInput {
   active: Boolean! = true
   deliveryMaxDays: Int!
@@ -837,6 +1242,19 @@ input UpsertLaneInput {
   dispatchMinDays: Int!
   fromCountryId: Int!
   toCountryId: Int!
+}
+
+input UserInput {
+  countryCode: String
+  email: String!
+  firstName: String!
+  id: ID
+  lastName: String!
+  phone: String
+  primaryRoleId: ID
+  roleIds: [ID!]
+  status: String!
+  twoFactorEmail: Boolean! = true
 }
 
 type VarietyGroup {

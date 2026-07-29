@@ -127,6 +127,17 @@ export const LOG_SECTIONS: readonly LogSection[] = [
     routes: ['/dashboard/cache'],
   },
   {
+    id: 'activity',
+    label: 'Activity trail',
+    description:
+      'Dashboard audit trail producer. Healthy operation writes NOTHING here — ' +
+      'activity rows go to the activity_log table. Lines in this section mean ' +
+      'the buffer saturated or every sink refused, and each one carries the ' +
+      'spilled event so it can be recovered.',
+    ops: ['activity', 'activityfeed'],
+    routes: ['/dashboard/activity'],
+  },
+  {
     id: 'infra',
     label: 'Infrastructure',
     description:

@@ -17,6 +17,19 @@ import {
   SetUserRolesInput,
   UpdateCountryInput,
   UpsertLaneInput,
+  ArchiveInput,
+  AdminArchiveArgs,
+  AdminContentArgs,
+  ProductTransitionInput,
+  ProductInput,
+  BannerInput,
+  CategoryInput,
+  CollectionInput,
+  CountryInput,
+  LaneInput,
+  PermissionInput,
+  RoleInput,
+  UserInput,
 } from './admin.args';
 import {
   AdminCountryPageModel,
@@ -28,11 +41,28 @@ import {
   AdminRolePageModel,
   AdminUserPageModel,
   ExportJobModel,
+  AdminArchivePageModel,
+  ArchiveResultModel,
+  DeletePreviewModel,
+  ProductStatusModel,
+  PurgePreviewModel,
+  AdminBannerPageModel,
+  AdminCategoryPageModel,
+  AdminCollectionPageModel,
+  AdminProductFormDataModel,
 } from './admin.models';
 import { AdminUsersService } from './admin.users.service';
 import { AdminCatalogService } from './admin.catalog.service';
 import { AdminAccessService } from './admin.access.service';
 import { AdminMutationsService } from './admin.mutations.service';
+import { AdminCrudService } from './admin.crud.service';
+import { AdminContentService } from './admin.content.service';
+import { AdminProductService } from './admin.product.service';
+import { ProductStatusService } from '../catalog/product-status.service';
+import { SoftDeleteService } from '../soft-delete/soft-delete.service';
+import { AuthzService } from '../authz/authz.service';
+import { CASCADE_PLANS, isEntityKey, type EntityKey } from '../soft-delete/cascade-plan';
+import { AppException } from '../common/errors/app.exception';
 import {
   AdminExportService,
   type ExportColumn,
@@ -56,7 +86,51 @@ export class AdminResolver {
     private readonly access: AdminAccessService,
     private readonly exports: AdminExportService,
     private readonly writes: AdminMutationsService,
+    private readonly crud: AdminCrudService,
+    private readonly content: AdminContentService,
+    private readonly products: AdminProductService,
+    private readonly status: ProductStatusService,
+    private readonly archive: SoftDeleteService,
+    private readonly authz: AuthzService,
   ) {}
+
+  /** Reject an unknown entity before it reaches a cascade plan lookup. */
+  private entityKey(v: string): EntityKey {
+    if (!isEntityKey(v)) {
+      throw AppException.validation(`Unknown section "${v}".`);
+    }
+    return v;
+  }
+
+  /**
+   * The `.manage` grant that owns this entity.
+   *
+   * Archiving is a per-section privilege even though ONE mutation serves every
+   * section — the guard just cannot be a static decorator, because the required
+   * permission is only knowable from the argument.
+   */
+  private static readonly MANAGE_GRANT: Record<EntityKey, string> = {
+    country: 'countries.manage',
+    lane: 'countries.manage',
+    category: 'categories.manage',
+    collection: 'collections.manage',
+    banner: 'banners.manage',
+    product: 'products.manage',
+    offer: 'products.manage',
+    serviceRequest: 'service-requests.manage',
+    role: 'roles.manage',
+    permission: 'permissions.manage',
+    user: 'users.manage',
+  };
+
+  private async requireManage(me: AuthContextUser, entity: EntityKey): Promise<void> {
+    const needed = AdminResolver.MANAGE_GRANT[entity];
+    if (!(await this.authz.hasAll(me.id, [needed]))) {
+      throw AppException.forbidden(
+        `Archiving a ${CASCADE_PLANS[entity].label.toLowerCase()} requires ${needed}.`,
+      );
+    }
+  }
 
   // ── Lists ──────────────────────────────────────────────────────────────────
 
@@ -114,6 +188,27 @@ export class AdminResolver {
     @Args() args: AdminPermissionsArgs,
   ): Promise<AdminPermissionPageModel> {
     return this.access.permissions(args);
+  }
+
+
+  // ── Content sections ───────────────────────────────────────────────────────
+
+  @Query(() => AdminCategoryPageModel)
+  @Permissions('categories.view')
+  adminCategories(@Args() args: AdminContentArgs): Promise<AdminCategoryPageModel> {
+    return this.content.categories(args);
+  }
+
+  @Query(() => AdminCollectionPageModel)
+  @Permissions('collections.view')
+  adminCollections(@Args() args: AdminContentArgs): Promise<AdminCollectionPageModel> {
+    return this.content.collections(args);
+  }
+
+  @Query(() => AdminBannerPageModel)
+  @Permissions('banners.view')
+  adminBanners(@Args() args: AdminContentArgs): Promise<AdminBannerPageModel> {
+    return this.content.banners(args);
   }
 
   // ── Filter option sources ──────────────────────────────────────────────────
@@ -193,6 +288,223 @@ export class AdminResolver {
       actorId: me.id,
     });
     return true;
+  }
+
+
+  // ── Create / edit, one mutation per section ────────────────────────────────
+  //
+  // Each is guarded by the `.manage` counterpart of its list's `.view` grant.
+  // Read and write stay separate permissions: "can see the countries table" and
+  // "can add a country" are not the same trust, and collapsing them is how a
+  // support agent ends up able to reprice a market.
+  //
+  // Every mutation returns the id, so the client can navigate straight to what
+  // it just created without a second round trip to find it.
+
+  @Mutation(() => Int)
+  @Permissions('countries.manage')
+  adminSaveCountry(
+    @Args('input') input: CountryInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.crud.saveCountry(input, me.id);
+  }
+
+  @Mutation(() => Int)
+  @Permissions('categories.manage')
+  adminSaveCategory(
+    @Args('input') input: CategoryInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.crud.saveCategory(input, me.id);
+  }
+
+  @Mutation(() => Int)
+  @Permissions('collections.manage')
+  adminSaveCollection(
+    @Args('input') input: CollectionInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.crud.saveCollection(input, me.id);
+  }
+
+  @Mutation(() => Int)
+  @Permissions('banners.manage')
+  adminSaveBanner(
+    @Args('input') input: BannerInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.crud.saveBanner(input, me.id);
+  }
+
+  @Mutation(() => Int)
+  @Permissions('countries.manage')
+  adminSaveLane(
+    @Args('input') input: LaneInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.crud.saveLane(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('roles.manage')
+  adminSaveRole(
+    @Args('input') input: RoleInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.crud.saveRole(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('permissions.manage')
+  adminSavePermission(
+    @Args('input') input: PermissionInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.crud.savePermission(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('users.manage')
+  adminSaveUser(
+    @Args('input') input: UserInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.crud.saveUser(input, me.id);
+  }
+
+
+  // ── Product create / edit ──────────────────────────────────────────────────
+  //
+  // ONE query paints the whole form: the product (when editing) plus the
+  // category, country and lane options every step needs. Fetching the lookups
+  // per step would make each "next" click wait on a round trip for data that
+  // does not change while the form is open.
+
+  @Query(() => AdminProductFormDataModel)
+  @Permissions('products.manage')
+  adminProductForm(
+    @Args('productId', { type: () => Int, nullable: true }) productId?: number,
+  ): Promise<AdminProductFormDataModel> {
+    return this.products.form(productId ?? undefined);
+  }
+
+  /**
+   * Product + offers + SKUs in one transaction.
+   *
+   * `status` is deliberately absent from the input: marketplace visibility
+   * moves only through the approval workflow below, so an edit cannot smuggle a
+   * product past a gate it has not passed.
+   */
+  @Mutation(() => Int)
+  @Permissions('products.manage')
+  adminSaveProduct(
+    @Args('input') input: ProductInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.products.save(input, me.id);
+  }
+
+  // ── Product approval workflow ──────────────────────────────────────────────
+  //
+  // Guarded by `products.view` only. The REAL authorisation is per-transition
+  // and lives in ProductStatusService, because the permission required depends
+  // on the gate the product is currently sitting at — which a decorator cannot
+  // know. A reviewer who may not act simply gets an empty transition list.
+
+  @Query(() => ProductStatusModel)
+  @Permissions('products.view')
+  adminProductStatus(
+    @Args('productId', { type: () => Int }) productId: number,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ProductStatusModel> {
+    return this.status.transitionsFor(productId, me.id);
+  }
+
+  @Mutation(() => String)
+  @Permissions('products.view')
+  adminTransitionProduct(
+    @Args('input') input: ProductTransitionInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.status.transition(input.productId, input.to, me.id, input.note);
+  }
+
+  // ── Archive / restore ──────────────────────────────────────────────────────
+  //
+  // "Delete" in this application means ARCHIVE. There is no hard-delete
+  // mutation anywhere, for any section — see soft-delete/cascade-plan.ts.
+  //
+  // ONE mutation serves every section rather than eleven `deleteX` mutations.
+  // The cascade rules live in the plans, so a per-section mutation would add
+  // eleven places to forget a permission check while adding no behaviour.
+  // The trade-off is that the guard cannot be a static `@Permissions` decorator
+  // — the required grant depends on the `entity` argument — so it is enforced
+  // explicitly below, which is why this resolver takes the user's permission
+  // set rather than relying on the decorator alone.
+
+  @Query(() => DeletePreviewModel)
+  @Permissions('archive.view')
+  adminArchivePreview(
+    @Args('input') input: ArchiveInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<DeletePreviewModel> {
+    return this.archive.preview(this.entityKey(input.entity), input.id);
+  }
+
+  @Mutation(() => ArchiveResultModel)
+  async adminArchive(
+    @Args('input') input: ArchiveInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ArchiveResultModel> {
+    const entity = this.entityKey(input.entity);
+    // Archiving a country is a `countries.manage` action, archiving a role is a
+    // `roles.manage` action. Checked here because the needed grant is only
+    // knowable from the argument.
+    await this.requireManage(me, entity);
+    const res = await this.archive.archive(entity, input.id, me.id);
+    return { batchId: res.batchId, total: res.total, drift: [] };
+  }
+
+  @Mutation(() => ArchiveResultModel)
+  @Permissions('archive.restore')
+  async adminRestore(
+    @Args('batchId') batchId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ArchiveResultModel> {
+    const res = await this.archive.restore(batchId, me.id);
+    return { batchId: res.batchId, total: res.total, drift: res.drift };
+  }
+
+  // ── Force delete ───────────────────────────────────────────────────────────
+  //
+  // The only irreversible operation in this application, and the only one whose
+  // permission is not implied by any other. `archive.purge` is deliberately NOT
+  // granted by `*.manage`: being trusted to delete a country (reversible) is a
+  // different level of trust from being able to destroy it (not).
+
+  @Query(() => PurgePreviewModel)
+  @Permissions('archive.purge')
+  adminPurgePreview(@Args('batchId') batchId: string): Promise<PurgePreviewModel> {
+    return this.archive.purgePreview(batchId);
+  }
+
+  @Mutation(() => ArchiveResultModel)
+  @Permissions('archive.purge')
+  async adminPurge(
+    @Args('batchId') batchId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ArchiveResultModel> {
+    const res = await this.archive.purge(batchId, me.id);
+    return { batchId: res.batchId, total: res.total, drift: [] };
+  }
+
+  @Query(() => AdminArchivePageModel)
+  @Permissions('archive.view')
+  adminArchiveList(
+    @Args() args: AdminArchiveArgs,
+  ): Promise<AdminArchivePageModel> {
+    return this.archive.listBatches(args);
   }
 
   // ── Export ─────────────────────────────────────────────────────────────────

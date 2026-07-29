@@ -1,0 +1,157 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { AuthzService } from '../authz/authz.service';
+import { CacheService } from '../cache/cache.service';
+import { ActivityService } from '../activity/activity.service';
+import { AppException } from '../common/errors/app.exception';
+import {
+  allowedTransitions,
+  isProductStatus,
+  LABELS,
+  STAGE_PERMISSION,
+  STATUS_STAGE,
+  type ProductStatus,
+  type Transition,
+} from './product-status';
+
+/**
+ * Executes product status moves, and is the ONLY place one can happen.
+ *
+ * The rules live in `product-status.ts` as pure functions; this file applies
+ * them to a real row, atomically, and records the move.
+ *
+ * WHY THE UPDATE IS CONDITIONAL ON THE CURRENT STATUS
+ * Two reviewers can open the same product and click at the same moment. A
+ * read-then-write would let the second one apply a transition that was legal
+ * against the status they SAW and illegal against the status that is now
+ * stored — approving a product someone else just rejected. The write is
+ * therefore `UPDATE ... WHERE id = ? AND status = ?`; affected_rows = 0 means
+ * someone got there first, and that is reported rather than retried, because
+ * the correct next move may now be a different one.
+ */
+@Injectable()
+export class ProductStatusService {
+  private static readonly logger = new Logger(ProductStatusService.name);
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly authz: AuthzService,
+    private readonly cache: CacheService,
+    private readonly activity: ActivityService,
+  ) {}
+
+  /** The moves this user may make on this product, right now. */
+  async transitionsFor(
+    productId: number,
+    userId: bigint,
+  ): Promise<{ status: ProductStatus; label: string; transitions: Transition[] }> {
+    const row = await this.db.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { status: true },
+    });
+    if (!row) throw AppException.notFound('That product does not exist.');
+
+    const status = row.status as ProductStatus;
+    const held = await this.authz.getEffectivePermissions(userId);
+    return {
+      status,
+      label: LABELS[status],
+      transitions: allowedTransitions(status, held),
+    };
+  }
+
+  /**
+   * Move a product to `to`, if this user is allowed to make that exact move.
+   *
+   * The permission check is not "can this user manage products" — it is "does
+   * the transition they asked for appear in the set their gates allow from the
+   * status the row is ACTUALLY in". Anything else lets a call-centre reviewer
+   * post a status change for a product sitting at the moderator gate by calling
+   * the API directly.
+   */
+  async transition(
+    productId: number,
+    to: string,
+    userId: bigint,
+    note?: string,
+  ): Promise<ProductStatus> {
+    if (!isProductStatus(to)) {
+      throw AppException.validation(`Unknown status "${to}".`);
+    }
+
+    const row = await this.db.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true, status: true, titleEn: true, supplyModel: true },
+    });
+    if (!row) throw AppException.notFound('That product does not exist.');
+
+    const from = row.status as ProductStatus;
+    const held = await this.authz.getEffectivePermissions(userId);
+    const legal = allowedTransitions(from, held);
+
+    if (!legal.some((tr) => tr.to === to)) {
+      // Distinguish "not your stage" from "not a legal move", because they
+      // need different fixes and a single generic message sends the reader
+      // looking in the wrong place.
+      const owner = STATUS_STAGE[from];
+      if (!held.has(STAGE_PERMISSION[owner])) {
+        throw AppException.forbidden(
+          `This product is at "${LABELS[from]}" — only ${STAGE_PERMISSION[owner]} can act on it.`,
+        );
+      }
+      throw AppException.validation(
+        `"${LABELS[from]}" cannot move directly to "${LABELS[to]}".`,
+      );
+    }
+
+    // A seller's own goods are never published to the marketplace. Enforced
+    // here because `availability` no longer excludes them (see migration 009) —
+    // without this rule, approving one would put private stock on the public
+    // storefront.
+    if (to === 'accepted_admin' && row.supplyModel === 'seller_owned') {
+      throw AppException.validation(
+        'Seller-owned products cannot be published to the marketplace.',
+      );
+    }
+
+    // Atomic conditional: legal against the status we verified, and nobody
+    // else's move slipped in between.
+    const affected = await this.db.$executeRawUnsafe(
+      `UPDATE products SET status = ?, updated_at = NOW() WHERE id = ? AND status = ?`,
+      to,
+      productId,
+      from,
+    );
+    if (affected === 0) {
+      throw AppException.conflict(
+        'Someone else changed this product’s status a moment ago. Reload to see where it is now.',
+      );
+    }
+
+    // Visibility just changed, so the storefront's cached documents are stale.
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+    ]);
+
+    this.activity.record({
+      action: 'product.status_changed',
+      entityType: 'product',
+      entityId: productId,
+      entityLabel: row.titleEn,
+      summary: `${row.titleEn}: ${LABELS[from]} → ${LABELS[to]}`,
+      actorId: userId,
+      // The note matters most on a rejection — it is what tells whoever fixes
+      // the product what was actually wrong with it.
+      diff: {
+        status: [from, to],
+        ...(note ? { note: [null, note] as [unknown, unknown] } : {}),
+      },
+    });
+
+    ProductStatusService.logger.log(
+      `product ${productId}: ${from} → ${to} by user ${userId}`,
+    );
+    return to;
+  }
+}

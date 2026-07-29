@@ -19,6 +19,9 @@ import { AuthzModule } from './authz/authz.module';
 import { OtpModule } from './otp/otp.module';
 import { AuthModule } from './auth/auth.module';
 import { CatalogModule } from './catalog/catalog.module';
+import { MediaModule } from './media/media.module';
+import { ActivityModule } from './activity/activity.module';
+import { SoftDeleteModule } from './soft-delete/soft-delete.module';
 import { AdminModule } from './admin/admin.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
@@ -60,6 +63,9 @@ import { HealthModule } from './health/health.module';
     AuthModule,
     SettingsModule,
     CatalogModule,
+    ActivityModule,
+    MediaModule,
+    SoftDeleteModule,
     AdminModule,
     CacheAdminModule,
     PerfModule,

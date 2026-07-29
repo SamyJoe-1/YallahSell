@@ -10,9 +10,9 @@ import {
   type AdminPermissionRow,
 } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useRowDialog } from "@/components/table/useRowDialog";
-import { deletePermission } from "@/lib/api/admin-mutations";
+import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
+import { PermissionFormDialog } from "./PermissionFormDialog";
+import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
  * Permissions.
@@ -33,6 +33,8 @@ import { deletePermission } from "@/lib/api/admin-mutations";
 export default function PermissionsPage() {
   const { t } = useI18n();
   const del = useRowDialog<AdminPermissionRow>();
+  const create = useDialog();
+  const edit = useRowDialog<AdminPermissionRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const [groups, setGroups] = React.useState<FilterOption[]>([]);
 
@@ -123,12 +125,21 @@ export default function PermissionsPage() {
       filters={filters}
       rowKey={(p) => p.id}
       load={fetchPermissions}
+      headerActions={[
+        {
+          key: "create",
+          label: "Add permission",
+          permission: "permissions.manage",
+          onSelect: create.show,
+        },
+      ]}
       rowActions={[
         {
           key: "edit",
           label: t("act.edit"),
           icon: <EditIcon />,
-          onSelect: () => undefined,
+          tone: "primary",
+          onSelect: edit.show,
           permission: "permissions.manage",
         },
         {
@@ -136,29 +147,39 @@ export default function PermissionsPage() {
           label: t("act.delete"),
           icon: <TrashIcon />,
           tone: "danger",
-          // Only a permission nothing references can be deleted. That is what
-          // `orphaned` is for — the column and the guard are the same fact.
-          disabled: (p) => !p.orphaned,
+          // Archivable whether or not it is referenced: nothing is
+          // hard-deleted, so `role_permissions` rows survive and a restore
+          // returns the permission with every grant it had. `orphaned` is now
+          // information for the reader, not a gate.
+          //
+          // Archiving DOES revoke it everywhere immediately — AuthzService
+          // filters archived permissions out of the effective set — which is
+          // the point of being able to archive one at all.
           onSelect: del.show,
           permission: "permissions.manage",
         },
       ]}
       refreshKey={refreshKey}
       />
-      <ConfirmDialog
+      <PermissionFormDialog
+        open={create.open}
+        row={null}
+        onClose={create.close}
+        onSaved={() => setRefreshKey((k) => k + 1)}
+      />
+      <PermissionFormDialog
+        open={edit.open}
+        row={edit.row}
+        onClose={edit.close}
+        onSaved={() => setRefreshKey((k) => k + 1)}
+      />
+      <ArchiveDialog
         open={del.open}
         onClose={del.close}
-        onConfirm={async () => {
-          await deletePermission(del.row!.id);
-          setRefreshKey((k) => k + 1);
-        }}
-        title={t("confirm.deleteTitle")}
-        body={
-          del.row
-            ? `"${del.row.key}" — ${t("confirm.deleteBody")}`
-            : t("confirm.deleteBody")
-        }
-        t={t}
+        entity="permission"
+        id={del.row?.id ?? null}
+        name={del.row?.key}
+        onDone={() => setRefreshKey((k) => k + 1)}
       />
     </>
   );

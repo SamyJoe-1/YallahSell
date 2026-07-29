@@ -36,6 +36,33 @@ const PERMISSIONS = [
   // fixes without also handing them the debug/telemetry switches.
   ['cache.flush', 'cache'],
   ['exports.create', 'exports'],
+  // ── Catalog content (dashboard sections) ───────────────────────────────────
+  // Split view/manage like every pair above: "can see the category tree" and
+  // "can rename a category the whole storefront navigates by" are not the same
+  // trust.
+  ['categories.view', 'categories'], ['categories.manage', 'categories'],
+  ['collections.view', 'collections'], ['collections.manage', 'collections'],
+  ['banners.view', 'banners'], ['banners.manage', 'banners'],
+  ['service-requests.view', 'service-requests'],
+  ['service-requests.manage', 'service-requests'],
+  // ── Archive ────────────────────────────────────────────────────────────────
+  // Deliberately NOT folded into the per-section `.manage` grants. Someone who
+  // may archive a country is not automatically someone who may un-archive one:
+  // restore is the operation that can silently republish retired content to the
+  // public storefront, so it is granted on its own.
+  // The three approval gates. Separate from products.manage on purpose:
+  // editing a product and DECIDING whether it goes live are different
+  // trusts, and each gate is a different person in the real workflow.
+  ['products.moderate', 'products'],
+  ['products.callcenter', 'products'],
+  ['products.approve', 'products'],
+  ['archive.view', 'archive'],
+  ['archive.restore', 'archive'],
+  // Force delete. The one irreversible act in the platform, and the reason it
+  // is a THIRD grant rather than part of `archive.restore`: undoing a delete
+  // and making it permanent are opposite decisions, and the person trusted with
+  // the first is not automatically trusted with the second.
+  ['archive.purge', 'archive'],
 ];
 
 const SELLER_PERMS = [

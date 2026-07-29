@@ -16,6 +16,10 @@ import type { Column, FilterDef, FilterOption } from "@/components/table/types";
 import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
 import { groupFor } from "@/lib/dashboard/user-groups";
 import { useI18n } from "@/lib/i18n";
+import { EditIcon, TrashIcon } from "@/components/table/cells";
+import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
+import { UserFormDialog } from "./UserFormDialog";
+import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
  * ONE page serves All Users, Merchants, Operations and Finance.
@@ -155,6 +159,12 @@ export default function UsersPage() {
     [t, roleOptions],
   );
 
+  const create = useDialog();
+  const edit = useRowDialog<AdminUserRow>();
+  const remove = useRowDialog<AdminUserRow>();
+  const [refreshKey, setRefreshKey] = React.useState(0);
+  const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+
   // The group pins roleKeys; the user's own role filter still applies on top.
   const load = React.useCallback(
     (q: URLSearchParams) => {
@@ -168,6 +178,7 @@ export default function UsersPage() {
   );
 
   return (
+    <>
     <DataTable<AdminUserRow>
       title={t(group ? group.titleKey : "page.users")}
       exportKind="users"
@@ -175,10 +186,58 @@ export default function UsersPage() {
       filters={group ? filters.filter((f) => f.key !== "roleKeys") : filters}
       rowKey={(u) => u.id}
       load={load}
-      // No rowActions yet: the user edit dialog (roles + status) is the next
-      // piece. A button that does nothing when clicked is worse than an absent
-      // one — the user cannot tell it from a broken one, so they click again.
-
+      refreshKey={refreshKey}
+      headerActions={[
+        {
+          key: "create",
+          label: "Add user",
+          permission: "users.manage",
+          onSelect: create.show,
+        },
+      ]}
+      rowActions={[
+        {
+          key: "edit",
+          label: t("act.edit"),
+          icon: <EditIcon />,
+          tone: "primary",
+          onSelect: edit.show,
+          permission: "users.manage",
+        },
+        {
+          key: "delete",
+          label: t("act.delete"),
+          icon: <TrashIcon />,
+          tone: "danger",
+          // Archiving a user also archives their SELLER-OWNED products and
+          // their private stock shares — the only cascade that crosses both
+          // databases. The dialog shows that count before confirming.
+          onSelect: remove.show,
+          permission: "users.manage",
+        },
+      ]}
     />
+
+      <UserFormDialog
+        open={create.open}
+        row={null}
+        onClose={create.close}
+        onSaved={refresh}
+      />
+      <UserFormDialog
+        open={edit.open}
+        row={edit.row}
+        onClose={edit.close}
+        onSaved={refresh}
+      />
+      <ArchiveDialog
+        open={remove.open}
+        onClose={remove.close}
+        entity="user"
+        id={remove.row?.id ?? null}
+        name={remove.row?.email ?? remove.row?.username}
+        onDone={refresh}
+      />
+    </>
   );
 }

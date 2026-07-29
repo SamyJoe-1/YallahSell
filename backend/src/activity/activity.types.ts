@@ -1,0 +1,115 @@
+/**
+ * The single event shape every dashboard section emits.
+ *
+ * ONE vocabulary, ONE table. Countries, Products, SKUs, Users, Roles, Archive
+ * and whatever is added next all produce this record — they are told apart by
+ * `entityType` and `action`, never by having a table of their own.
+ */
+
+/**
+ * `section.verb`, past tense. The prefix IS the section, so `LIKE 'product.%'`
+ * filters a whole area without a second column that could drift out of sync
+ * with this one.
+ *
+ * Kept as a plain string union rather than a DB enum: adding an action must be
+ * a one-line code change, not a migration. The column is VARCHAR(60) for the
+ * same reason.
+ */
+export type ActivityAction =
+  // Generic lifecycle — every section uses these four.
+  | `${string}.created`
+  | `${string}.updated`
+  | `${string}.archived`
+  | `${string}.restored`
+  // The irreversible one. Distinct from `.archived` on purpose: after a purge
+  // this activity row and the deletion batch are the ONLY surviving evidence
+  // that the data existed, so it must not be filed under the same verb as the
+  // reversible act.
+  | `${string}.purged`
+  // Specific verbs where "updated" would lose the thing worth auditing.
+  | 'product.status_changed'
+  | 'user.roles_changed'
+  | 'role.permissions_changed'
+  | 'country.rate_changed'
+  | 'cache.flushed'
+  | 'auth.login'
+  | 'auth.login_failed';
+
+/** What the caller supplies. Everything else is filled in by the service. */
+export interface ActivityInput {
+  action: ActivityAction;
+  /** Matches EntityKey in soft-delete/cascade-plan.ts — one vocabulary. */
+  entityType: string;
+  entityId?: string | number | bigint | null;
+  /**
+   * Captured NOW, on purpose. The timeline must still read correctly after the
+   * entity is archived or renamed; resolving the label at read time would make
+   * history change retroactively.
+   */
+  entityLabel?: string | null;
+  /** Pre-rendered sentence for the feed. The UI never builds one from `diff`. */
+  summary?: string | null;
+  /** Changed fields only: `{ field: [before, after] }`. Truncated on the way out. */
+  diff?: Record<string, [unknown, unknown]> | null;
+  /** Override the ambient actor — used by CLI and consumers acting as nobody. */
+  actorId?: bigint | null;
+  actorLabel?: string | null;
+}
+
+/** The wire/storage record: an ActivityInput with identity and time attached. */
+export interface ActivityEvent {
+  eventId: string;
+  occurredAt: Date;
+  actorId: bigint | null;
+  actorLabel: string | null;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  entityLabel: string | null;
+  summary: string | null;
+  diffJson: string | null;
+  ip: string | null;
+  requestId: string | null;
+}
+
+/**
+ * Where a batch of events ends up.
+ *
+ * Two implementations, one interface, chosen by config: `direct` writes to
+ * MySQL in the API process, `kafka` publishes and lets a consumer do the write.
+ * Callers of ActivityService never know which is active, which is the point —
+ * provisioning a broker later must not touch a single emit site.
+ */
+export interface ActivitySink {
+  readonly name: string;
+  /** Deliver a batch. Throwing signals failure; the buffer decides what next. */
+  deliver(batch: ActivityEvent[]): Promise<void>;
+  /** Best-effort readiness. False routes the buffer to its fallback. */
+  healthy(): boolean;
+  close?(): Promise<void>;
+}
+
+/**
+ * Longest `diff_json` a single event may carry.
+ *
+ * An audit row is a statement about what changed, not a copy of the record. A
+ * product with a 200KB description would otherwise push 400KB into a batch
+ * insert on every edit — that is how one careless field turns the audit trail
+ * into the reason the VPS runs out of disk.
+ */
+export const MAX_DIFF_BYTES = 4_000;
+
+export function truncateDiff(
+  diff: Record<string, [unknown, unknown]> | null | undefined,
+): string | null {
+  if (!diff || Object.keys(diff).length === 0) return null;
+  const json = JSON.stringify(diff);
+  if (json.length <= MAX_DIFF_BYTES) return json;
+  // Keep it valid JSON rather than a sliced string — a consumer that parses
+  // this must never be handed a fragment.
+  return JSON.stringify({
+    _truncated: true,
+    _originalBytes: json.length,
+    fields: Object.keys(diff),
+  });
+}
