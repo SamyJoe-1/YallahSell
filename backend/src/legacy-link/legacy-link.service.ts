@@ -12,6 +12,14 @@ export interface LegacyLinkPayload {
   roleKey?: string;
 }
 
+export interface LegacyCredentialMatch {
+  email: string;
+  firstName: string;
+  lastName: string;
+  phone?: string;
+  legacyRoleId: number | null;
+}
+
 /**
  * Hands a completed new-backend login/register off to the old Laravel
  * dashboard. See docs/LEGACY_V1_BRIDGE.md.
@@ -60,6 +68,59 @@ export class LegacyLinkService {
     const url = new URL('/link-login', base);
     url.searchParams.set('t', token);
     return url.toString();
+  }
+
+  /**
+   * Checks a credential against the legacy Laravel app's real (years-old)
+   * user base — the source of truth for accounts that predate the new
+   * backend. Called from AuthService.login when no native account (or no
+   * native password) matches locally. Never throws on a bad credential or a
+   * legacy-side outage: both come back as `null`, same as a local miss, so
+   * the caller's uniform "invalid credentials" error stays uniform.
+   */
+  async verifyLegacyCredentials(
+    identifier: string,
+    password: string,
+  ): Promise<LegacyCredentialMatch | null> {
+    const base = this.config.get<string>('legacyLink.laravelUrl') ?? '';
+    const secret = this.config.get<string>('legacyLink.secret') ?? '';
+    if (!base || !secret) return null;
+
+    try {
+      const res = await fetch(new URL('/api/internal/legacy-authenticate', base), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Internal-Secret': secret,
+        },
+        body: JSON.stringify({ identifier, password }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) return null;
+
+      const data = (await res.json()) as {
+        success?: boolean;
+        name?: string;
+        email?: string;
+        phone?: string;
+        role_id?: number | null;
+      };
+      if (!data.success || !data.email) return null;
+
+      const parts = String(data.name ?? '').trim().split(/\s+/, 2);
+      return {
+        email: data.email,
+        firstName: parts[0] ?? '',
+        lastName: parts[1] ?? '',
+        phone: data.phone ?? undefined,
+        legacyRoleId: data.role_id ?? null,
+      };
+    } catch (err) {
+      this.logger.error(
+        `Legacy credential check failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
   }
 
   /** Single-use consume, called only by the internal verify endpoint. */

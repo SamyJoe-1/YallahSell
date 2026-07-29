@@ -17,7 +17,10 @@ import { CacheService } from '../cache/cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TokenService, RequestMeta } from './token.service';
 import { GoogleService } from './google.service';
-import { LegacyLinkService } from '../legacy-link/legacy-link.service';
+import {
+  LegacyCredentialMatch,
+  LegacyLinkService,
+} from '../legacy-link/legacy-link.service';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 import {
@@ -344,26 +347,91 @@ export class AuthService {
     });
   }
 
-  async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
-    const user = await this.findByIdentifier(input.identifier);
-    // Uniform failure to avoid user enumeration.
-    if (!user || !user.password) {
-      await this.log(null, AuthEvent.login_failed, meta, {
-        identifier: input.identifier,
-      });
-      throw new AppException(
-        ErrorCode.INVALID_CREDENTIALS,
-        'Invalid email or password.',
-      );
-    }
+  /**
+   * Legacy `role_id` (Laravel) → new `roleKey`. Only the ids we actually know
+   * the meaning of are mapped; everything else — including ids we've simply
+   * never catalogued yet — lands on the safe, low-privilege default rather
+   * than guessing or throwing and locking a real employee out. Extend this as
+   * more legacy roles are catalogued (see COMPANY_ROLE/CLICKSHARE_ADMIN/etc.
+   * in the old app's .env for the known constants).
+   */
+  private static readonly LEGACY_ROLE_MAP: Record<number, string> = {
+    1: 'super-admin', // CLICKSHARE_ADMIN
+  };
 
-    const ok = await argon2.verify(user.password, input.password);
-    if (!ok) {
-      await this.log(user.id, AuthEvent.login_failed, meta);
-      throw new AppException(
-        ErrorCode.INVALID_CREDENTIALS,
-        'Invalid email or password.',
+  private async legacyRoleId(legacyRoleId: number | null): Promise<bigint | null> {
+    const key =
+      (legacyRoleId != null && AuthService.LEGACY_ROLE_MAP[legacyRoleId]) ||
+      DEFAULT_USER_ROLE_KEY;
+    const role = await this.prisma.role.findUnique({
+      where: { key },
+      select: { id: true },
+    });
+    return role?.id ?? null;
+  }
+
+  /**
+   * `existing` is non-null only when a local row already exists but has no
+   * local password (a previously legacy-linked account) — in that case it IS
+   * the identity, we just re-verified it against the source of truth again.
+   * Otherwise this is the first time this identity has ever logged in on the
+   * new site: create a local row so it has an id to issue a JWT/session
+   * against. `password: null` is deliberate — this account's credential
+   * lives in the legacy app, not here, and every future login re-checks it
+   * there (see `login` below).
+   */
+  private async upsertFromLegacy(
+    legacy: LegacyCredentialMatch,
+    existing: UserWithRole | null,
+  ): Promise<UserWithRole> {
+    if (existing) return existing;
+    const roleId = await this.legacyRoleId(legacy.legacyRoleId);
+    return this.prisma.user.create({
+      data: {
+        firstName: legacy.firstName || 'Clickshare',
+        lastName: legacy.lastName || 'User',
+        email: legacy.email,
+        phone: legacy.phone ?? null,
+        status: UserStatus.active,
+        emailVerifiedAt: new Date(),
+        // Already proved identity via the legacy password; don't add an OTP
+        // hurdle on top of it for an existing employee's first new-site login.
+        twoFactorEmail: false,
+        roleId,
+      },
+      include: { role: true },
+    });
+  }
+
+  async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
+    let user = await this.findByIdentifier(input.identifier);
+
+    if (user && user.password) {
+      const ok = await argon2.verify(user.password, input.password);
+      if (!ok) {
+        await this.log(user.id, AuthEvent.login_failed, meta);
+        throw new AppException(
+          ErrorCode.INVALID_CREDENTIALS,
+          'Invalid email or password.',
+        );
+      }
+    } else {
+      // No native account, or a legacy-linked one with no local password —
+      // the legacy Laravel app is the source of truth for those.
+      const legacy = await this.legacyLink.verifyLegacyCredentials(
+        input.identifier,
+        input.password,
       );
+      if (!legacy) {
+        await this.log(user?.id ?? null, AuthEvent.login_failed, meta, {
+          identifier: input.identifier,
+        });
+        throw new AppException(
+          ErrorCode.INVALID_CREDENTIALS,
+          'Invalid email or password.',
+        );
+      }
+      user = await this.upsertFromLegacy(legacy, user);
     }
 
     if (
