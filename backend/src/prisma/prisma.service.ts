@@ -35,6 +35,7 @@ export class PrismaService
         password: decodeURIComponent(url.password),
         database: decodeURIComponent(url.pathname.replace(/^\//, '')),
         connectionLimit: 10,
+        acquireTimeout: 30000,
       }),
       // Emit query events for the perf log (SQL text + duration). Parameter
       // values are available on the event but deliberately never read (§7).
