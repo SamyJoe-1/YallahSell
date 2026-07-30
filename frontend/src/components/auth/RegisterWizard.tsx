@@ -23,6 +23,7 @@ import {
   resendEmailOtp,
 } from "@/lib/api/auth";
 import { GraphQLError } from "@/lib/graphql";
+import type { AuthPayload } from "@/lib/api/auth";
 
 const STEPS = [
   { label: "Account" },
@@ -30,6 +31,8 @@ const STEPS = [
   { label: "Verification" },
   { label: "Confirm" },
 ];
+/** Mode 2: the account form is the whole sign-up — nothing else is rendered. */
+const SINGLE_STEP = [{ label: "Account" }];
 
 const countryOptions: SelectOption[] = COUNTRIES.map((c) => ({
   value: c.code,
@@ -58,8 +61,22 @@ const variants = {
   exit: (dir: number) => ({ x: dir > 0 ? -64 : 64, opacity: 0, scale: 0.97 }),
 };
 
-export function RegisterWizard() {
+/**
+ * `mode` mirrors the API's REGISTRATION_MODE (see the register page, which reads
+ * it server-side so the value is runtime config, not baked into the bundle):
+ *
+ *   1 — the full 4-step wizard, account activated by an emailed OTP.
+ *   2 — step 1 only. The remaining steps are never rendered and no OTP is sent;
+ *       the API returns a session with `register` and we land on the dashboard.
+ *
+ * The two services carry the flag separately, so a mismatch is possible. The
+ * component treats the API response as the authority: `mode` decides only what
+ * is drawn up-front, and if the API answers without a session (it is still on
+ * mode 1) the full wizard is revealed instead of dead-ending.
+ */
+export function RegisterWizard({ mode = 1 }: { mode?: 1 | 2 }) {
   const router = useAppRouter();
+  const [steps, setSteps] = React.useState(mode === 2 ? SINGLE_STEP : STEPS);
   const [[step, dir], setStep] = React.useState<[number, number]>([0, 0]);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -96,6 +113,17 @@ export function RegisterWizard() {
   const apiError = (err: unknown) =>
     setError(err instanceof GraphQLError ? err.message : "Something went wrong.");
 
+  /** Registration finished and we hold a session — leave the wizard. */
+  const finish = (payload: AuthPayload) => {
+    if (payload.legacyLoginUrl) {
+      // Legacy V1 Bridge (docs/LEGACY_V1_BRIDGE.md) — top-level navigation,
+      // not a fetch, so the old app can set its session cookie normally.
+      window.location.href = payload.legacyLoginUrl;
+    } else {
+      router.push("/dashboard/get-started");
+    }
+  };
+
   // ── Step 1: create the (draft) account ──
   const submitStep1 = async () => {
     const fe: Record<string, string> = {};
@@ -122,6 +150,14 @@ export function RegisterWizard() {
         acceptTerms: terms,
       });
       setRegToken(res.registrationToken);
+      if (res.payload) {
+        // Single-step mode — already signed in, nothing left to collect.
+        finish(res.payload);
+        return;
+      }
+      // No session came back: the API is on the full flow whatever this
+      // component was told, so make the remaining steps reachable.
+      if (mode === 2) setSteps(STEPS);
       go(1, 1);
     } catch (err) {
       apiError(err);
@@ -178,14 +214,7 @@ export function RegisterWizard() {
     setLoading(true);
     setError(null);
     try {
-      const payload = await verifyEmail(regToken, value ?? code);
-      if (payload.legacyLoginUrl) {
-        // Legacy V1 Bridge (docs/LEGACY_V1_BRIDGE.md) — top-level navigation,
-        // not a fetch, so the old app can set its session cookie normally.
-        window.location.href = payload.legacyLoginUrl;
-      } else {
-        router.push("/dashboard/get-started");
-      }
+      finish(await verifyEmail(regToken, value ?? code));
     } catch (err) {
       apiError(err);
       setLoading(false);
@@ -208,10 +237,15 @@ export function RegisterWizard() {
       <CardBody className="space-y-6">
         <div>
           <CardTitle>Create your account</CardTitle>
-          <CardDescription>Join YallaSell — it takes a couple of minutes.</CardDescription>
+          <CardDescription>
+            {steps.length > 1
+              ? "Join YallaSell — it takes a couple of minutes."
+              : "Join YallaSell — one step and you're in."}
+          </CardDescription>
         </div>
 
-        <Stepper steps={STEPS} current={step} />
+        {/* A one-step "wizard" has no progress to show. */}
+        {steps.length > 1 && <Stepper steps={steps} current={step} />}
 
         {error && <Alert tone="error">{error}</Alert>}
 

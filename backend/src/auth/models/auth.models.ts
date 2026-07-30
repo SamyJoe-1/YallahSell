@@ -58,7 +58,15 @@ export class RegisterResult {
   @Field(() => ID) userId!: string;
   @Field() email!: string;
   @Field() registrationToken!: string;
+  /** 'additional_info' for the full wizard, 'done' when nothing follows. */
   @Field() nextStep!: string;
+  /**
+   * Set only when REGISTRATION_MODE=2 (single-step sign-up): the account is
+   * already active and this is the same payload `login` would have returned,
+   * so the client stores the tokens and lands on the dashboard without ever
+   * seeing the business / KYC / OTP steps. Null in the default flow.
+   */
+  @Field(() => AuthPayload, { nullable: true }) payload?: AuthPayload;
 }
 
 @ObjectType()

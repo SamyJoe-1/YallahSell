@@ -201,7 +201,16 @@ export class AuthService {
     return path.posix.join(rel, filename);
   }
 
-  // ── registration (4 steps) ──────────────────────────────────────────────────
+  // ── registration ────────────────────────────────────────────────────────────
+
+  /**
+   * REGISTRATION_MODE=2 collapses the 4-step wizard into the account form
+   * alone: no OTP, no email, account created active and signed in on the spot.
+   * See `registrationMode` in config/configuration.ts for the full contract.
+   */
+  private get instantRegistration(): boolean {
+    return this.config.get<1 | 2>('registrationMode') === 2;
+  }
 
   async register(
     input: RegisterInput,
@@ -223,6 +232,7 @@ export class AuthService {
 
     const passwordHash = await argon2.hash(input.password);
     const roleId = await this.defaultRoleId();
+    const instant = this.instantRegistration;
 
     const user = await this.prisma.user.create({
       data: {
@@ -232,14 +242,24 @@ export class AuthService {
         phone: input.phone ?? null,
         countryCode: input.countryCode?.toUpperCase() ?? null,
         password: passwordHash,
-        status: UserStatus.draft,
-        twoFactorEmail: true,
+        // Mode 2 has no verification step to graduate out of `draft`, so the
+        // account is born active. `emailVerifiedAt` stays null either way —
+        // nothing proved the address in mode 2.
+        status: instant ? UserStatus.active : UserStatus.draft,
+        twoFactorEmail: !instant,
         roleId,
       },
+      include: { role: true },
     });
 
-    await this.log(user.id, AuthEvent.register, meta);
-    await this.otp.issue(email, OtpPurpose.email_verify, user.id);
+    await this.log(user.id, AuthEvent.register, meta, {
+      registrationMode: instant ? 2 : 1,
+    });
+    if (!instant) {
+      await this.otp.issue(email, OtpPurpose.email_verify, user.id);
+    }
+    // Issued in both modes: the later steps are hidden in mode 2, not deleted,
+    // so a client that still walks them (mismatched frontend) keeps working.
     const registrationToken = await this.tokens.signPurposeToken(
       user.id,
       REG_TOKEN_PURPOSE,
@@ -250,7 +270,10 @@ export class AuthService {
       userId: user.id.toString(),
       email,
       registrationToken,
-      nextStep: 'additional_info',
+      nextStep: instant ? 'done' : 'additional_info',
+      // Present ⇒ the client is already authenticated and must go straight to
+      // the dashboard. Absent ⇒ continue the wizard.
+      payload: instant ? await this.finalizeLogin(user, meta) : undefined,
     };
   }
 

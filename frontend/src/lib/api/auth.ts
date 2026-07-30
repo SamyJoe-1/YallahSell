@@ -31,7 +31,14 @@ export interface RegisterResult {
   userId: string;
   email: string;
   registrationToken: string;
+  /** 'additional_info' for the full wizard, 'done' when nothing follows. */
   nextStep: string;
+  /**
+   * Only sent when the API runs REGISTRATION_MODE=2 (single-step sign-up):
+   * the account is already active and authenticated, so the caller skips the
+   * remaining steps and goes to the dashboard.
+   */
+  payload?: AuthPayload | null;
 }
 
 const USER_FIELDS = `
@@ -69,9 +76,11 @@ export interface RegisterInput {
 }
 export async function register(input: RegisterInput): Promise<RegisterResult> {
   const { register } = await gql<{ register: RegisterResult }>(
-    `mutation Register($input: RegisterInput!){ register(input:$input){ userId email registrationToken nextStep } }`,
+    `mutation Register($input: RegisterInput!){ register(input:$input){ userId email registrationToken nextStep payload { ${PAYLOAD_FIELDS} } } }`,
     { input },
   );
+  // Single-step mode: registering IS the login, so the session starts here.
+  if (register.payload) authStore.set(register.payload.tokens);
   return register;
 }
 

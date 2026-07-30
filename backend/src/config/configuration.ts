@@ -25,6 +25,21 @@ export interface AppConfig {
     refreshTtl: string;
   };
   otp: { ttlSeconds: number; length: number };
+  /**
+   * Sign-up flow shape.
+   *
+   *   1 (default) — the full wizard: account → business info → KYC → email OTP.
+   *                 The account stays `draft` until the emailed code is verified.
+   *   2           — single step: the account form is the whole registration. No
+   *                 OTP is issued, no email is sent, the account is created
+   *                 `active` and the caller is logged in immediately.
+   *
+   * Mode 2 means the email address is NEVER proved to belong to the signer, so
+   * `emailVerifiedAt` stays null (the DB must not claim a verification that did
+   * not happen) and `twoFactorEmail` is created off — otherwise the very next
+   * login would demand the OTP this mode exists to avoid.
+   */
+  registrationMode: 1 | 2;
   redisUrl: string;
   kafkaBrokers: string;
   smtp: {
@@ -107,6 +122,9 @@ export default (): AppConfig => ({
     ttlSeconds: parseInt(process.env.OTP_TTL_SECONDS ?? '300', 10),
     length: parseInt(process.env.OTP_LENGTH ?? '6', 10),
   },
+  // Anything other than an explicit "2" keeps the verified flow — a typo or an
+  // empty value must never silently disable email verification.
+  registrationMode: process.env.REGISTRATION_MODE?.trim() === '2' ? 2 : 1,
   redisUrl: process.env.REDIS_URL ?? '',
   kafkaBrokers: process.env.KAFKA_BROKERS ?? '',
   smtp: {
