@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
 import { Faq } from "@/components/marketing/sections/Faq";
@@ -13,8 +12,7 @@ import { ArrowEndIcon } from "@/components/marketing/icons";
  * home page — one copy of the Q&A, so the two can never drift apart.
  */
 export function FaqBody() {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
   const p = c.faqPage;
 
   return (

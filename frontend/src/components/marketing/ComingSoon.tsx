@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE } from "@/lib/marketing/content";
+import { SITE } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Button } from "@/components/ui/Button";
 import { TelegramIcon, ArrowEndIcon } from "@/components/marketing/icons";
 import { Reveal } from "@/components/marketing/Reveal";
 
 /** Placeholder body for pages that are intentionally not built yet. */
 export function ComingSoon({ pageTitle }: { pageTitle: string }) {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
 
   return (
     <section

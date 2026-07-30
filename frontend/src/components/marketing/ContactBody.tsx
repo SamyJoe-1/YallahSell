@@ -1,7 +1,7 @@
 "use client";
 
-import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE, SOCIAL_LINKS } from "@/lib/marketing/content";
+import { SITE, SOCIAL_LINKS } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Reveal } from "@/components/marketing/Reveal";
 import {
   SOCIAL_ICONS,
@@ -13,8 +13,7 @@ import {
 } from "@/components/marketing/icons";
 
 export function ContactBody() {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
   const p = c.contactPage;
 
   /**

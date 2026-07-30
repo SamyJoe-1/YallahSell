@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING, type ServiceSlug } from "@/lib/marketing/content";
+import { type ServiceSlug } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { SERVICE_ICONS, CheckIcon, ArrowEndIcon } from "@/components/marketing/icons";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
 
 /** Detail page body for a single service (localized client-side like home). */
 export function ServiceDetail({ slug }: { slug: ServiceSlug }) {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
   const page = c.servicePages[slug];
   const Icon = SERVICE_ICONS[slug];
   const others = c.services.cards.filter((card) => card.slug !== slug);

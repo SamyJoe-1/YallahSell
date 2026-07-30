@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Reveal } from "@/components/marketing/Reveal";
 import {
   NoCostIcon,
@@ -26,8 +25,7 @@ const ICONS = [NoCostIcon, TrendingIcon, InHouseIcon, PayoutIcon];
 const SPANS = ["lg:col-span-2", "", "", "lg:col-span-2"];
 
 export function WhyUs() {
-  const { locale } = useI18n();
-  const w = MARKETING[locale].whyUs;
+  const w = useMarketing().whyUs;
 
   return (
     <section aria-labelledby="whyus-title" className="mk-section bg-[var(--surface-sunken)]">

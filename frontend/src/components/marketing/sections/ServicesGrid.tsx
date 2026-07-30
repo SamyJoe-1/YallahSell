@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { SERVICE_ICONS, ArrowEndIcon } from "@/components/marketing/icons";
 import { Reveal } from "@/components/marketing/Reveal";
 
@@ -12,8 +11,7 @@ import { Reveal } from "@/components/marketing/Reveal";
  * long scroll. Each card links to its dedicated page via a stretched link.
  */
 export function ServicesGrid() {
-  const { locale } = useI18n();
-  const s = MARKETING[locale].services;
+  const s = useMarketing().services;
 
   return (
     <section id="services" aria-labelledby="services-title" className="mk-section">

@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE, GULF_COUNTRIES } from "@/lib/marketing/content";
+import { SITE, GULF_COUNTRIES } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { GulfFlag } from "@/components/marketing/GulfFlag";
 import {
   PlayIcon,
@@ -24,8 +25,9 @@ import { Reveal } from "@/components/marketing/Reveal";
  */
 export function Hero() {
   const { locale } = useI18n();
-  const h = MARKETING[locale].hero;
-  const stats = MARKETING[locale].stats.items;
+  const c = useMarketing();
+  const h = c.hero;
+  const stats = c.stats.items;
   const [playing, setPlaying] = React.useState(false);
 
   return (

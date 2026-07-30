@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
 
@@ -12,8 +11,7 @@ import { Reveal } from "@/components/marketing/Reveal";
  * flush against the footer, which carries the amber top rule.
  */
 export function CtaBanner() {
-  const { locale } = useI18n();
-  const cta = MARKETING[locale].cta;
+  const cta = useMarketing().cta;
 
   return (
     <section aria-labelledby="cta-title" className="mk-container pt-6">

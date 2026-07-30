@@ -1,0 +1,405 @@
+{
+  "topbar": {
+    "whatsapp": "",
+    "language": ""
+  },
+  "nav": {
+    "services": "",
+    "products": "",
+    "affiliate": "",
+    "academy": "",
+    "community": "",
+    "signIn": "",
+    "startNow": "",
+    "openMenu": "",
+    "closeMenu": ""
+  },
+  "hero": {
+    "badge": "",
+    "title": "",
+    "titleAccent": "",
+    "subtitle": "",
+    "ctaPrimary": "",
+    "ctaSecondary": "",
+    "watchVideo": "",
+    "videoTitle": "",
+    "countriesLabel": ""
+  },
+  "services": {
+    "kicker": "",
+    "title": "",
+    "subtitle": "",
+    "learnMore": "",
+    "cards": [
+      {
+        "slug": "dropshipping",
+        "name": "",
+        "tagline": "",
+        "cta": ""
+      },
+      {
+        "slug": "sourcing",
+        "name": "",
+        "tagline": "",
+        "cta": ""
+      },
+      {
+        "slug": "warehousing",
+        "name": "",
+        "tagline": "",
+        "cta": ""
+      },
+      {
+        "slug": "logistics",
+        "name": "",
+        "tagline": "",
+        "cta": ""
+      },
+      {
+        "slug": "call-center",
+        "name": "",
+        "tagline": "",
+        "cta": ""
+      },
+      {
+        "slug": "b2b-sales",
+        "name": "",
+        "tagline": "",
+        "cta": ""
+      }
+    ]
+  },
+  "whyUs": {
+    "kicker": "",
+    "title": "",
+    "subtitle": "",
+    "items": [
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      }
+    ]
+  },
+  "stats": {
+    "title": "",
+    "items": [
+      {
+        "value": "",
+        "label": ""
+      },
+      {
+        "value": "",
+        "label": ""
+      },
+      {
+        "value": "",
+        "label": ""
+      },
+      {
+        "value": "",
+        "label": ""
+      }
+    ]
+  },
+  "faq": {
+    "title": "",
+    "items": [
+      {
+        "q": "",
+        "a": ""
+      },
+      {
+        "q": "",
+        "a": ""
+      },
+      {
+        "q": "",
+        "a": ""
+      },
+      {
+        "q": "",
+        "a": ""
+      },
+      {
+        "q": "",
+        "a": ""
+      }
+    ]
+  },
+  "cta": {
+    "title": "",
+    "body": "",
+    "button": "",
+    "whatsapp": ""
+  },
+  "footer": {
+    "about": "",
+    "followUs": "",
+    "pagesTitle": "",
+    "contactTitle": "",
+    "location": "",
+    "links": [
+      {
+        "label": "",
+        "href": "/"
+      },
+      {
+        "label": "",
+        "href": "/#services"
+      },
+      {
+        "label": "",
+        "href": "/products"
+      },
+      {
+        "label": "",
+        "href": "/affiliate"
+      },
+      {
+        "label": "",
+        "href": "/academy"
+      },
+      {
+        "label": "",
+        "href": "/about"
+      },
+      {
+        "label": "",
+        "href": "/contact"
+      },
+      {
+        "label": "",
+        "href": "/faq"
+      },
+      {
+        "label": "",
+        "href": "/privacy"
+      },
+      {
+        "label": "",
+        "href": "/terms"
+      }
+    ],
+    "rights": ""
+  },
+  "comingSoon": {
+    "title": "",
+    "body": "",
+    "back": ""
+  },
+  "aboutPage": {
+    "kicker": "",
+    "title": "",
+    "intro": "",
+    "missionTitle": "",
+    "missionBody": "",
+    "visionTitle": "",
+    "visionBody": "",
+    "valuesTitle": "",
+    "values": [
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      }
+    ]
+  },
+  "contactPage": {
+    "kicker": "",
+    "title": "",
+    "intro": "",
+    "emailLabel": "",
+    "phoneLabel": "",
+    "whatsappLabel": "",
+    "addressLabel": "",
+    "hoursLabel": "",
+    "hoursValue": "",
+    "responseNote": ""
+  },
+  "faqPage": {
+    "kicker": "",
+    "intro": "",
+    "stillStuck": "",
+    "contactUs": ""
+  },
+  "legal": {
+    "draftNotice": "",
+    "privacyTitle": "",
+    "privacyIntro": "",
+    "privacySections": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "termsTitle": "",
+    "termsIntro": "",
+    "termsSections": [
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
+  },
+  "servicePage": {
+    "kicker": "",
+    "ctaTitle": "",
+    "ctaButton": "",
+    "otherServices": ""
+  },
+  "servicePages": {
+    "dropshipping": {
+      "name": "",
+      "headline": "",
+      "intro": "",
+      "features": [
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        }
+      ]
+    },
+    "sourcing": {
+      "name": "",
+      "headline": "",
+      "intro": "",
+      "features": [
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        }
+      ]
+    },
+    "warehousing": {
+      "name": "",
+      "headline": "",
+      "intro": "",
+      "features": [
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        }
+      ]
+    },
+    "logistics": {
+      "name": "",
+      "headline": "",
+      "intro": "",
+      "features": [
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        }
+      ]
+    },
+    "call-center": {
+      "name": "",
+      "headline": "",
+      "intro": "",
+      "features": [
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        }
+      ]
+    },
+    "b2b-sales": {
+      "name": "",
+      "headline": "",
+      "intro": "",
+      "features": [
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        },
+        {
+          "title": "",
+          "body": ""
+        }
+      ]
+    }
+  }
+}

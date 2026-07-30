@@ -2,8 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE } from "@/lib/marketing/content";
+import { SITE } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Logo } from "@/components/ui/Logo";
 import { Button } from "@/components/ui/Button";
 import { GlassDropdown, DropdownItem } from "@/components/shell/GlassDropdown";
@@ -28,8 +28,7 @@ const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3
  * (the utility TopBar is still visible), turns into a glass bar once scrolled.
  */
 export function MarketingNavbar() {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
   const [scrolled, setScrolled] = React.useState(false);
   const [servicesOpen, setServicesOpen] = React.useState(false);
   const [mobileOpen, setMobileOpen] = React.useState(false);

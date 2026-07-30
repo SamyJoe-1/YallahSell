@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { ChevronDownIcon } from "@/components/marketing/icons";
 import { Reveal } from "@/components/marketing/Reveal";
 
@@ -13,8 +12,7 @@ import { Reveal } from "@/components/marketing/Reveal";
  * stay in the DOM for crawlers.
  */
 export function Faq() {
-  const { locale } = useI18n();
-  const f = MARKETING[locale].faq;
+  const f = useMarketing().faq;
   const [openIndex, setOpenIndex] = React.useState<number | null>(0);
 
   return (

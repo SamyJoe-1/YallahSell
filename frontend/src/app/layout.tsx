@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
 import "./globals.css";
 import { DiagnosticsBoot } from "@/components/dev/DiagnosticsBoot";
+import { ThemeGuard } from "@/components/theme/ThemeGuard";
 import { NavigationLoaderProvider } from "@/components/navigation/NavigationLoader";
 import { NotifyHost } from "@/components/feedback/NotifyHost";
 import { ConnectionWatch } from "@/components/feedback/ConnectionWatch";
@@ -78,6 +79,9 @@ export default function RootLayout({
           <style>{`#cs-boot{display:none}`}</style>
         </noscript>
         <script dangerouslySetInnerHTML={{ __html: bootSplashFailsafe }} />
+        {/* Restores `.dark` if React's root reconciliation drops it — the
+            theme-class counterpart to LocaleProvider's lang/dir re-assert. */}
+        <ThemeGuard />
         <DiagnosticsBoot />
         <NavigationLoaderProvider>{children}</NavigationLoaderProvider>
         {/* Feedback surfaces live OUTSIDE the page tree on purpose: a toast

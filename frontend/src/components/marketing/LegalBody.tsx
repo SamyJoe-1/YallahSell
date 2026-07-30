@@ -1,7 +1,7 @@
 "use client";
 
-import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE } from "@/lib/marketing/content";
+import { SITE } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Reveal } from "@/components/marketing/Reveal";
 import { MailIcon } from "@/components/marketing/icons";
 
@@ -14,8 +14,7 @@ import { MailIcon } from "@/components/marketing/icons";
  * and out of the sitemap until the real copy lands (see `app/sitemap.ts`).
  */
 export function LegalBody({ kind }: { kind: "privacy" | "terms" }) {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
   const l = c.legal;
 
   const title = kind === "privacy" ? l.privacyTitle : l.termsTitle;

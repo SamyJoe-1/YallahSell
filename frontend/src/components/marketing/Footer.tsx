@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE, SOCIAL_LINKS } from "@/lib/marketing/content";
+import { SITE, SOCIAL_LINKS } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Logo } from "@/components/ui/Logo";
 import { SOCIAL_ICONS, MailIcon, PinIcon, PhoneIcon, WhatsappIcon } from "@/components/marketing/icons";
 
@@ -12,8 +12,7 @@ import { SOCIAL_ICONS, MailIcon, PinIcon, PhoneIcon, WhatsappIcon } from "@/comp
  * classes and the project's tokens instead of Bootstrap.
  */
 export function Footer() {
-  const { locale } = useI18n();
-  const f = MARKETING[locale].footer;
+  const f = useMarketing().footer;
   const year = new Date().getFullYear();
 
   const half = Math.ceil(f.links.length / 2);

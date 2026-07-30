@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
 import { StatsBand } from "@/components/marketing/sections/StatsBand";
@@ -18,8 +17,7 @@ import {
 const VALUE_ICONS = [InHouseIcon, TrendingIcon, GlobeIcon, UsersIcon];
 
 export function AboutBody() {
-  const { locale } = useI18n();
-  const c = MARKETING[locale];
+  const c = useMarketing();
   const a = c.aboutPage;
 
   return (

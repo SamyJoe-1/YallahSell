@@ -150,6 +150,14 @@ services:
       HOSTNAME: 0.0.0.0
       # Server-side fetches go straight to the API container, skipping Caddy.
       INTERNAL_GRAPHQL_URL: http://backend:4000/graphql
+      # Where the marketing content editor persists its overrides. Must point
+      # inside the mounted volume below — the container filesystem itself is
+      # rebuilt on every deploy, which would discard every saved edit.
+      CONTENT_DATA_DIR: /data/content
+    volumes:
+      # Survives `docker compose up --build`. Without it the edits made through
+      # /home/mdf/content vanish on the next deploy.
+      - frontend_content:/data/content
     depends_on:
       backend:
         condition: service_healthy
@@ -211,3 +219,5 @@ volumes:
   caddy_config:
   backend_logs:
   backend_uploads:
+  # Marketing copy saved through the content editor. Outlives image rebuilds.
+  frontend_content:

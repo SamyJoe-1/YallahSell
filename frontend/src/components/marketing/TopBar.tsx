@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useI18n, type Locale } from "@/lib/i18n";
-import { MARKETING, SITE } from "@/lib/marketing/content";
+import { SITE } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { GlassDropdown, DropdownItem } from "@/components/shell/GlassDropdown";
 import { ChevronDownIcon, WhatsappIcon } from "@/components/marketing/icons";
 import { GulfFlag } from "@/components/marketing/GulfFlag";
@@ -20,7 +21,7 @@ const LOCALES: Record<Locale, { label: string; flag: string; flagLabel: string }
  */
 export function TopBar() {
   const { locale, setLocale } = useI18n();
-  const t = MARKETING[locale].topbar;
+  const t = useMarketing().topbar;
   const [open, setOpen] = React.useState(false);
 
   return (

@@ -1,7 +1,7 @@
 "use client";
 
-import { LocaleProvider, useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { LocaleProvider } from "@/lib/i18n";
+import { useMarketing } from "@/lib/marketing/content-context";
 import { TopBar } from "@/components/marketing/TopBar";
 import { MarketingNavbar } from "@/components/marketing/MarketingNavbar";
 import { Footer } from "@/components/marketing/Footer";
@@ -33,8 +33,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Reads the locale for the trigger's accessible name (inside the provider). */
+/** Reads the active locale's copy for the trigger's accessible name (inside the provider). */
 function SocialsDock() {
-  const { locale } = useI18n();
-  return <FloatingSocials label={MARKETING[locale].footer.followUs} />;
+  return <FloatingSocials label={useMarketing().footer.followUs} />;
 }

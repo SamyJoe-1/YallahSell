@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useI18n } from "@/lib/i18n";
-import { MARKETING } from "@/lib/marketing/content";
+import { useMarketing } from "@/lib/marketing/content-context";
 import {
   UsersIcon,
   WarehouseStatIcon,
@@ -26,7 +26,7 @@ const ICONS = [UsersIcon, WarehouseStatIcon, BoxIcon, HeadsetChipIcon];
  */
 export function StatsBand() {
   const { locale } = useI18n();
-  const s = MARKETING[locale].stats;
+  const s = useMarketing().stats;
   const rootRef = React.useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {
