@@ -19,6 +19,10 @@ import {
 } from "@/components/marketing/icons";
 import { cn } from "@/lib/cn";
 
+// Catalog storefront — a separate deployment, not a page in this app. Same
+// env var used by (dash)/products/page.tsx.
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
+
 /**
  * Main marketing navbar — sticky. Transparent while the page is at the top
  * (the utility TopBar is still visible), turns into a glass bar once scrolled.
@@ -45,7 +49,7 @@ export function MarketingNavbar() {
   }, []);
 
   const centerLinkCls =
-    "rounded-full px-3.5 py-2 text-sm font-semibold text-[var(--text-body)] transition-colors " +
+    "text-nowrap rounded-full px-3.5 py-2 text-sm font-semibold text-[var(--text-body)] transition-colors " +
     "hover:bg-[var(--brand-soft)] hover:text-[var(--brand)] focus-visible:outline-none " +
     "focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
 
@@ -98,10 +102,15 @@ export function MarketingNavbar() {
             })}
           </GlassDropdown>
 
-          <Link href="/products" className={cn(centerLinkCls, "inline-flex items-center gap-1.5")}>
+          <a
+            href={PRODUCTS_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(centerLinkCls, "inline-flex items-center gap-1.5")}
+          >
             <StoreIcon className="h-4 w-4" />
             {c.nav.products}
-          </Link>
+          </a>
 
           {/*
             Affiliate gets a quiet spotlight — an amber underline that sweeps
@@ -202,9 +211,18 @@ export function MarketingNavbar() {
               </div>
             </div>
 
+            <a
+              href={PRODUCTS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={closeMobile}
+              className="inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--text-heading)] hover:bg-[var(--surface-sunken)]"
+            >
+              <StoreIcon className="h-4 w-4" />
+              {c.nav.products}
+            </a>
             {(
               [
-                { href: "/products", label: c.nav.products, Icon: StoreIcon, featured: false },
                 { href: "/affiliate", label: c.nav.affiliate, Icon: AffiliateIcon, featured: true },
                 { href: "/academy", label: c.nav.academy, Icon: AcademyIcon, featured: false },
               ] as const
