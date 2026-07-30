@@ -147,21 +147,25 @@ export function ImageLightbox({
   const step = React.useCallback(
     (delta: number) => {
       if (count < 2) return;
-      setI((prev) => (prev + delta + count) % count);
+      const next = (i + delta + count) % count;
+      setI(next);
+      onIndexChange?.(next);
     },
-    [count],
+    [count, i, onIndexChange],
   );
 
-  // Reset zoom whenever the shown image changes, and report it upward so the
-  // gallery behind the overlay stays on the same frame after closing.
+  // Reset zoom whenever the shown image changes. This must NOT also echo `i`
+  // back via `onIndexChange`: the effect below seeds `i` from the parent's
+  // `index` every time the overlay opens, using whatever `index` the parent
+  // happens to be on at that instant (e.g. advanced by the gallery's
+  // autoplay while the lightbox was closed). If this effect echoed that back,
+  // the two effects would each "correct" the other's update on every commit —
+  // `i` and the parent's active frame ping-ponging forever (Maximum update
+  // depth exceeded). Callers are notified of an index change only where the
+  // lightbox itself originates one: `step()` and the thumbnail rail below.
   React.useEffect(() => {
     if (!open) return;
     reset(false);
-    onIndexChange?.(i);
-    // `onIndexChange` is intentionally excluded: callers pass an inline arrow,
-    // so including it would re-run this on every parent render and fight the
-    // user's zoom.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [i, open, reset]);
 
   // Sync from the parent when the overlay is (re)opened on a different frame.
@@ -377,7 +381,10 @@ export function ImageLightbox({
                 <button
                   key={src}
                   type="button"
-                  onClick={() => setI(n)}
+                  onClick={() => {
+                    setI(n);
+                    onIndexChange?.(n);
+                  }}
                   aria-label={`Image ${n + 1}`}
                   aria-current={n === i}
                   className={cn(
