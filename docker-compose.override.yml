@@ -1,0 +1,7 @@
+services:
+  frontend:
+    ports:
+      - "127.0.0.1:3016:3000"
+  products-frontend:
+    ports:
+      - "127.0.0.1:3015:3001"
