@@ -641,10 +641,10 @@ export class ProductInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) badge?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) code?: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/) price?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/) compareAtPrice?: string;
+  // No `price`/`compareAtPrice` here on purpose: those columns are DERIVED
+  // from the primary offer's rollup (AdminProductService.syncTopLevelPrice),
+  // never typed directly. A form field for them would recreate the exact
+  // drift bug that method exists to close — see its docblock.
 
   /**
    * "In stock / orderable". Since 009 this does NOT decide marketplace

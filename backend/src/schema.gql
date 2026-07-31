@@ -915,7 +915,6 @@ input ProductInput {
   badge: String
   categoryId: Int
   code: String
-  compareAtPrice: String
   descriptionAr: String
   descriptionEn: String
   descriptionRu: String
@@ -923,7 +922,6 @@ input ProductInput {
   id: Int
   images: [String!]! = []
   offers: [ProductOfferInput!]! = []
-  price: String
   slug: String
   sortOrder: Int! = 0
   supplyModel: String! = "dropshipping"

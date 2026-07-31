@@ -76,7 +76,6 @@ model Country {
   offers                                                       ProductCountryOffer[] @relation("OfferDestination")
   offersShipped                                                ProductCountryOffer[] @relation("OfferSource")
   skus                                                         ProductSku[]          @relation("SkuDestination")
-  skusShipped                                                  ProductSku[]          @relation("SkuSource")
   serviceRequests                                              ServiceRequest[]
   lanesFrom                                                    ShippingLane[]        @relation("LaneFrom")
   lanesTo                                                      ShippingLane[]        @relation("LaneTo")
@@ -429,13 +428,6 @@ model ProductSku {
   /// REQUIRED on platform rows, NULL on seller-owned rows — enforced by
   /// ck_sku_price. A seller's share is proof of stock held, not an offer.
   traderPrice        Decimal?            @map("trader_price") @db.Decimal(12, 2)
-  /// DEPRECATED by 007 — kept only so the backfill is auditable and 007 is
-  /// reversible. `shippingLaneId` is the source of truth for origin AND
-  /// durations; this column is no longer read anywhere. Drop it in 008 once the
-  /// lane data is verified in production. Do NOT write it in new code: two
-  /// columns describing the same fact is exactly how the offer-level ships-from
-  /// drifted out of agreement with the durations rendered beside it.
-  shipsFromCountryId Int?                @map("ships_from_country_id") @db.UnsignedInt
   /// The lane this stock actually travels (007). NULL = inherit the offer's
   /// lane, which is the common case — a destination reachable from one origin
   /// shouldn't make 40 SKU rows restate the same id. Set it when the SKU really
@@ -462,7 +454,6 @@ model ProductSku {
   offer              ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
   users              users?              @relation(fields: [ownerSellerId], references: [id], onDelete: Restrict, map: "fk_sku_owner_seller")
   products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
-  shipsFrom          Country?            @relation("SkuSource", fields: [shipsFromCountryId], references: [id], onDelete: Restrict, map: "fk_sku_ships_from")
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -480,7 +471,6 @@ model ProductSku {
   @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
   @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
   @@index([countryId, productId], map: "idx_sku_offer")
-  @@index([shipsFromCountryId], map: "fk_sku_ships_from")
   @@map("product_skus")
 }
 

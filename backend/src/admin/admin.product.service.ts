@@ -273,8 +273,11 @@ export class AdminProductService {
       video: input.video ?? null,
       badge: input.badge ?? null,
       code: input.code ?? null,
-      price: input.price ?? null,
-      compareAtPrice: input.compareAtPrice ?? null,
+      // `price`/`compareAtPrice` are deliberately absent here — see
+      // `syncTopLevelPrice`. They are never taken from client input; the
+      // current admin form does not even send them, which is exactly how they
+      // used to silently drift to null or a stale value while the real,
+      // SKU-derived price moved on underneath.
       availability: input.availability,
       supplyModel: input.supplyModel as 'dropshipping' | 'shared_stock' | 'seller_owned',
       sortOrder: input.sortOrder,
@@ -304,6 +307,14 @@ export class AdminProductService {
             data: { active: false },
           });
         }
+
+        // Mirror the primary offer's price onto the product row, in the same
+        // transaction as everything that could have changed it (a new/edited
+        // offer, a dropped market, a repriced SKU). This is the ONLY writer of
+        // `products.price`/`compare_at_price` — see the docblock on
+        // `syncTopLevelPrice` for why it must never come from client input.
+        await this.syncTopLevelPrice(tx, product.id);
+
         return product.id;
       },
       // The default 5s is not enough for a 6-market × 40-SKU matrix on a busy
@@ -437,6 +448,40 @@ export class AdminProductService {
         availableUnits: agg._sum.stock ?? 0,
         minTraderPrice: agg._min.traderPrice ?? null,
         maxTraderPrice: agg._max.traderPrice ?? null,
+      },
+    });
+  }
+
+  /**
+   * `products.price`/`compare_at_price` exist so the home page and listing
+   * grid — which read one flat, indexed column per card and sort/filter/
+   * paginate on it (CatalogService, `idx_products_status_price`) — never pay a
+   * live join across offers and SKUs on every request. That is a legitimate,
+   * necessary denormalization at this table's scale.
+   *
+   * The bug it must never regress into: two independently-writable copies of
+   * the same fact. This method is the ONLY place these two columns are
+   * written, and it always DERIVES them — from the PRIMARY offer (lowest
+   * sortOrder, tie-broken by lowest countryId — the identical definition
+   * CatalogService and the public product page use to pick "the" country for
+   * a product) — never from a form field. A product with no active offer has
+   * no price to show, so both columns fall back to null rather than keep
+   * whatever was last typed into a field that no longer exists in the form.
+   */
+  private async syncTopLevelPrice(
+    tx: Prisma.TransactionClient,
+    productId: number,
+  ): Promise<void> {
+    const primary = await tx.productCountryOffer.findFirst({
+      where: { productId, active: true, deletedAt: null },
+      orderBy: [{ sortOrder: 'asc' }, { countryId: 'asc' }],
+      select: { minTraderPrice: true, compareAtPrice: true },
+    });
+    await tx.product.update({
+      where: { id: productId },
+      data: {
+        price: primary?.minTraderPrice ?? null,
+        compareAtPrice: primary?.compareAtPrice ?? null,
       },
     });
   }
