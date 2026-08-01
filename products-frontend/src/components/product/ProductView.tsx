@@ -199,7 +199,7 @@ export function ProductView({ product }: { product: ProductDetail }) {
           sits far off to the side or drops entirely. As inline content it just
           follows the title the way a word does — and if the title fills the
           line, it wraps with it rather than forcing a separate block. */}
-      <h1 className="mt-2 block text-balance text-[22px] font-extrabold leading-tight tracking-tight text-[var(--text-heading)] sm:text-[26px] lg:text-[30px]">
+      <h1 className="mt-2 block text-balance font-extrabold leading-tight tracking-tight text-[var(--text-heading)] sm:text-[26px] lg:text-[30px]">
         {product.title}
         {product.badge && (
           <>
