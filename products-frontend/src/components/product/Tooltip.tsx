@@ -134,28 +134,77 @@ export function Tooltip({
   );
 }
 
+/** How long a tip stays up after a tap before dismissing itself. */
+const TOUCH_DISMISS_MS = 3500;
+
 /**
  * Open/close wiring shared by every tooltip trigger on the product page.
  *
- * Hover and keyboard focus both open it, and because a tap focuses a button,
- * the same handlers surface the tip on touch without a hover event ever firing
- * — which is the whole mobile story. Escape closes it, and it closes on scroll
- * so a stale bubble never floats over an unrelated part of the page.
+ * POINTER TYPE DECIDES THE MODEL, not a media query. A media query asks how wide
+ * the screen is, which is not the question — a touch laptop is wide and a mouse
+ * plugged into a phone is narrow. `e.pointerType` asks what the user actually
+ * touched the screen with, which is the only thing that matters here.
+ *
+ * MOUSE: hover in, hover out. Unchanged.
+ *
+ * TOUCH: the tip opens on the tap and closes ITSELF after {@link
+ * TOUCH_DISMISS_MS}. A finger has no "leave" event, so without this the bubble
+ * has no way to go away — it used to ride on the button's focus, which survives
+ * the tap and keeps a stale tip floating over the page until something else
+ * steals focus. Every tap re-opens and re-arms the countdown, including a tap
+ * that lands while a tip is still up, so tapping the same trigger again just
+ * shows it again with a fresh clock rather than toggling it shut. Reopening is
+ * a plain state flip and the bubble fades via its own transition, so a second
+ * look costs nothing.
+ *
+ * KEYBOARD: focus opens, blur closes — but only for `:focus-visible`, because a
+ * tap focuses a button too and that path is already handled above. Letting both
+ * fire is how you get a tip that reappears the instant the timer kills it.
+ *
+ * Escape closes it, from any input.
  */
 export function useTooltip<T extends HTMLElement>() {
   const ref = React.useRef<T>(null);
   const [open, setOpen] = React.useState(false);
+  const timer = React.useRef<number | null>(null);
+
+  const clearTimer = React.useCallback(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  // A pending timeout that outlives the component would set state on an
+  // unmounted tree — cheap to prevent, noisy to debug.
+  React.useEffect(() => clearTimer, [clearTimer]);
+
+  const close = React.useCallback(() => {
+    clearTimer();
+    setOpen(false);
+  }, [clearTimer]);
 
   const triggerProps = {
     ref,
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === "mouse") return;
+      clearTimer();
+      setOpen(true);
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        setOpen(false);
+      }, TOUCH_DISMISS_MS);
+    },
     onMouseEnter: () => setOpen(true),
-    onMouseLeave: () => setOpen(false),
-    onFocus: () => setOpen(true),
-    onBlur: () => setOpen(false),
+    onMouseLeave: close,
+    onFocus: (e: React.FocusEvent<T>) => {
+      if (e.currentTarget.matches(":focus-visible")) setOpen(true);
+    },
+    onBlur: close,
     onKeyDown: (e: React.KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") close();
     },
   };
 
-  return { ref, open, setOpen, triggerProps };
+  return { ref, open, setOpen, close, triggerProps };
 }
