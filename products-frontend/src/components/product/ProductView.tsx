@@ -5,6 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import type { ProductDetail } from "@/lib/catalog";
+import { stripHtml } from "@/lib/text";
 import {
   activeGroups,
   applyChoice,
@@ -669,7 +670,7 @@ function jsonLd(product: ProductDetail, activeCode: string, locale: string) {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.title,
-    description: product.description ?? undefined,
+    description: product.description ? stripHtml(product.description) : undefined,
     image: product.images.length ? product.images : undefined,
     sku: product.offers
       .find((o) => o.countryCode === activeCode)

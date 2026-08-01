@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import DOMPurify from "isomorphic-dompurify";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import type { ProductDetail } from "@/lib/catalog";
@@ -37,7 +38,26 @@ export function SpecPanel({
   // the toggle is noise.
   const LONG_DESCRIPTION = 260;
   const description = product.description ?? "";
-  const clampable = description.length > LONG_DESCRIPTION;
+  // Length is judged on the rendered text, not the markup — a short caption
+  // wrapped in a few tags shouldn't trigger the clamp.
+  const descriptionText = description.replace(/<[^>]+>/g, "");
+  const clampable = descriptionText.length > LONG_DESCRIPTION;
+  // Sellers write this in a plain textarea: most of it is bare text with
+  // newlines, some of it has hand-typed HTML tags. Convert newlines to <br>
+  // before sanitizing so both styles render as intended, then strip anything
+  // that isn't safe to inject (scripts, event handlers, etc.) — this is
+  // public-facing markup with no auth in front of it.
+  const descriptionHtml = React.useMemo(
+    () =>
+      DOMPurify.sanitize(description.replace(/\n/g, "<br/>"), {
+        ALLOWED_TAGS: [
+          "b", "strong", "i", "em", "u", "s", "br", "p", "ul", "ol", "li",
+          "a", "span", "h3", "h4",
+        ],
+        ALLOWED_ATTR: ["href", "target", "rel"],
+      }),
+    [description],
+  );
   const hasExtras =
     product.specs.length > 0 || product.varieties.length > 0;
   // Something has to be behind the toggle for it to be worth rendering.
@@ -85,7 +105,7 @@ export function SpecPanel({
       </div>
 
       {description && (
-        <p
+        <div
           className={cn(
             "px-4 pt-3 text-[13px] leading-relaxed text-[var(--text-body)]",
             // When nothing follows the prose, the paragraph is the last thing in
@@ -94,10 +114,10 @@ export function SpecPanel({
             // the bottom spacing, so the paragraph stays tight to avoid a double gap.
             collapsible ? "pb-1" : "pb-4",
             clampable && !open && "line-clamp-2",
+            "[&_a]:text-[var(--brand)] [&_a]:underline",
           )}
-        >
-          {description}
-        </p>
+          dangerouslySetInnerHTML={{ __html: descriptionHtml }}
+        />
       )}
 
       {/* Below the prose, not in the header — the control continues the text it

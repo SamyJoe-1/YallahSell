@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { fetchProduct } from "@/lib/catalog";
 import { SITE } from "@/lib/site";
+import { stripHtml } from "@/lib/text";
 import { ProductView } from "@/components/product/ProductView";
 
 /**
@@ -51,7 +52,7 @@ export async function generateMetadata({
 
   const canonical = `/product/${product.slug}`;
   const description =
-    product.description?.slice(0, 155) ??
+    (product.description ? stripHtml(product.description) : "").slice(0, 155) ||
     `${product.title} — supply price, stock and delivery across ${product.offers.length} market${product.offers.length === 1 ? "" : "s"}.`;
 
   return {
