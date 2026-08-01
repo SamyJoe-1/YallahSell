@@ -6,7 +6,9 @@
     "dev": "next dev -p 3001",
     "build": "next build",
     "start": "next start -p 3001",
-    "lint": "eslint"
+    "lint": "eslint",
+    "currency:build": "python scripts/currency-font/build.py --sources scripts/currency-font/sources --out src/app/fonts",
+    "currency:check": "python scripts/currency-font/check_coverage.py --fonts src/app/fonts"
   },
   "dependencies": {
     "clsx": "^2.1.1",

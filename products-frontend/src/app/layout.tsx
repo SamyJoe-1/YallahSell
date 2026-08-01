@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18n";
 import { SITE } from "@/lib/site";
@@ -25,6 +26,39 @@ const tajawal = Tajawal({
   subsets: ["arabic"],
   weight: ["400", "500", "700", "800"],
   display: "swap",
+});
+
+/**
+ * Currency-glyph repair faces.
+ *
+ * `countries.currency_symbol` is free-form data, and several currency signs are
+ * recent Unicode additions that older phones have no glyph for — they render as
+ * a tofu box on a price. These faces supply the missing outlines, scoped by
+ * `unicode-range` so they are consulted for nothing else.
+ *
+ * They sit LAST in the font stack, after Poppins/Tajawal: font matching is
+ * per-character, so a symbol the primary font already has (₹, €) keeps its
+ * properly-matched glyph, and these only step in where there would otherwise be
+ * a box. Repair, not override.
+ *
+ * `preload: false` because most pages contain none of these codepoints — the
+ * unicode-range means the file is fetched only when one is actually on the page.
+ *
+ * Built by scripts/currency-font/build.py; coverage enforced by check_coverage.py.
+ */
+const currencyLatin = localFont({
+  src: "./fonts/currency-latin.woff2",
+  variable: "--font-currency-latin",
+  display: "block", // never paint a box first, then correct
+  preload: false,
+  declarations: [{ prop: "unicode-range", value: "U+20B8-20BA, U+20BD-20C0" }],
+});
+const currencyArabic = localFont({
+  src: "./fonts/currency-arabic.woff2",
+  variable: "--font-currency-arabic",
+  display: "block",
+  preload: false,
+  declarations: [{ prop: "unicode-range", value: "U+060B, U+FDFC" }],
 });
 
 export const metadata: Metadata = {
@@ -59,7 +93,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
