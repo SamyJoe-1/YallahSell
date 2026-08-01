@@ -60,7 +60,7 @@
      --font-currency-* sit LAST, ahead of only the system fallback: font matching
      is per-character, so they are reached only for currency codepoints the
      primary font lacks. See the comment in layout.tsx. */
-  --font-currency: var(--font-currency-latin), var(--font-currency-arabic);
+  --font-currency: var(--font-currency-sar), var(--font-currency-latin), var(--font-currency-arabic);
   --font-sans: var(--font-poppins), var(--font-currency), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-poppins), var(--font-currency), ui-sans-serif, sans-serif;
   --font-mono: var(--font-jetbrains), var(--font-currency), ui-monospace, monospace;

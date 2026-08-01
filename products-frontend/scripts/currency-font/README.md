@@ -42,20 +42,33 @@ curl -sL -o sources/NotoSansArabic-Regular.ttf $B/NotoSansArabic/hinted/ttf/Noto
 
 Both are SIL OFL.
 
-### U+20C1 (Saudi Riyal) is not in either
+### U+20C1 (Saudi Riyal) — source and verification
 
 Verified 2026-08: **no font in the Google Fonts catalog and no Noto build ships
 U+20C1.** The Google CSS API advertises `unicode-range: U+20c1` but the kit
 request returns HTTP 400 — there is no glyph behind it. Noto Sans stops at
-U+20C0 (Som).
+U+20C0 (Som). There is no official SAMA-hosted font download page — a URL for
+one was floated during this work and turned out to be a 404; do not trust that
+claim if it resurfaces.
 
-So the SAR outline must come from a font that genuinely has it — in practice the
-official Saudi Central Bank release. Drop it in `sources/` as `saudi_riyal.woff2`
-and rebuild.
+The outline actually in use comes from
+[emran-alhaddad/Saudi-Riyal-Font](https://github.com/emran-alhaddad/Saudi-Riyal-Font)
+(SIL OFL 1.1, attribution required — see `sources/saudi_riyal.ttf` license before
+redistributing). Verified before adoption, not assumed:
 
-**Check its cmap first.** Most riyal fonts were cut before U+20C1 existed and map
-the glyph to a Latin letter or a Private Use codepoint. If so, remap during the
-build:
+- cmap maps the glyph **natively to U+20C1** — no `--remap` needed.
+- The outline is real: bounds `(50,6)–(1174,1262)` on a 2048-unit em, not an
+  empty `.notdef`.
+- `document.fonts.load('64px "currencySar"', '⃁')` resolves to `status:
+  "loaded"` in a live browser, and the glyph's rendered width differs from a
+  known-tofu reference width — it is not silently falling back to a box.
+
+If this source ever needs replacing, **re-run all three checks above** — do
+not assume a new candidate is correct because its README says so, and do not
+trust a font's claimed Unicode support without checking `getBestCmap()`
+yourself. Most riyal fonts in circulation were cut before U+20C1 existed and
+map the glyph to a Latin letter or a Private Use codepoint; if so, remap during
+the build:
 
 ```bash
 python scripts/currency-font/build.py --sources scripts/currency-font/sources \

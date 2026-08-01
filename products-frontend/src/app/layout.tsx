@@ -60,6 +60,22 @@ const currencyArabic = localFont({
   preload: false,
   declarations: [{ prop: "unicode-range", value: "U+060B, U+FDFC" }],
 });
+/**
+ * SAUDI RIYAL SIGN, U+20C1 (SAMA, Feb 2025). No system font and no Google
+ * Fonts build ships this glyph as of 2026-08 — confirmed by probing Google's
+ * own CSS API, which advertises the unicode-range but returns HTTP 400 for the
+ * actual font file. Source: emran-alhaddad/Saudi-Riyal-Font (SIL OFL 1.1),
+ * which maps the glyph natively to U+20C1 — no remap needed. Verified before
+ * building: real outline, bounds (50,6)–(1174,1262) on a 2048-unit em, not an
+ * empty placeholder.
+ */
+const currencySar = localFont({
+  src: "./fonts/currency-sar.woff2",
+  variable: "--font-currency-sar",
+  display: "block",
+  preload: false,
+  declarations: [{ prop: "unicode-range", value: "U+20C1" }],
+});
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
@@ -93,7 +109,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} ${currencySar.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />
