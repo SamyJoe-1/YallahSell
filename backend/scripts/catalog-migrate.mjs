@@ -22,20 +22,24 @@
  * so on an existing machine they must be recorded as done WITHOUT executing.
  * It writes tracking rows only and touches no schema.
  */
-import 'dotenv/config';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
 import mariadb from 'mariadb';
 
-const DIR = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'prisma',
-  'catalog',
-  'migrations',
-);
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIR = path.join(ROOT, 'prisma', 'catalog', 'migrations');
+
+// `dotenv/config`'s bare import reads `.env` from `process.cwd()`, which is
+// only `backend/` if you happened to `cd` there first. On a box where this is
+// run from a repo root, a deploy script's own cwd, or under a process
+// manager, that silently finds nothing — `DATABASE_URL` stays undefined and
+// `new URL('')` throws a cryptic "Invalid URL" with no hint why. Pointing
+// dotenv at THIS file's own directory makes the lookup independent of
+// whatever directory the command happened to be run from.
+dotenv.config({ path: path.join(ROOT, '.env') });
 
 function connOpts() {
   const raw =
@@ -44,7 +48,19 @@ function connOpts() {
       // Same derivation the app uses (configuration.ts): swap the database name
       // on DATABASE_URL. Keeps this script working on a machine that only ever
       // set the one variable.
-      const u = new URL(process.env.DATABASE_URL ?? '');
+      if (!process.env.DATABASE_URL) {
+        console.error(
+          'Neither CATALOG_DATABASE_URL nor DATABASE_URL is set.\n' +
+            `Looked for them in the environment and in ${path.join(ROOT, '.env')}.\n` +
+            'If this machine injects them another way (PM2 ecosystem file, systemd ' +
+            'EnvironmentFile, Docker env, a secrets manager), export the same values ' +
+            'into this shell first, or add a backend/.env with DATABASE_URL set — the ' +
+            'app can keep getting its env however it already does; this script just ' +
+            'needs its own way to read it when run by hand.',
+        );
+        process.exit(1);
+      }
+      const u = new URL(process.env.DATABASE_URL);
       u.pathname = `/${process.env.CATALOG_DATABASE_NAME ?? 'e_global_trading'}`;
       return u.toString();
     })();

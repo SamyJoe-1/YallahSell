@@ -1,4 +1,5 @@
 import * as React from "react";
+import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
@@ -11,7 +12,13 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="cs-spotlight relative flex min-h-dvh flex-col">
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
-        <Logo />
+        <Link
+          href="/"
+          aria-label="YallaSell — home"
+          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+        >
+          <Logo />
+        </Link>
         <ThemeToggle />
       </header>
 

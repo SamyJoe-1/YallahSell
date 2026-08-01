@@ -6,6 +6,10 @@ import { useMarketing } from "@/lib/marketing/content-context";
 import { Logo } from "@/components/ui/Logo";
 import { SOCIAL_ICONS, MailIcon, PinIcon, PhoneIcon, WhatsappIcon } from "@/components/marketing/icons";
 
+// Catalog storefront is a separate deployment, not a page in this app —
+// same override the navbar applies to its "Products" link.
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
+
 /**
  * Footer — same structure as the current yallasell.store footer (about +
  * socials / quick links / contact chips / copyright), rebuilt with Tailwind
@@ -55,13 +59,26 @@ export function Footer() {
             <div className="grid grid-cols-2 gap-x-6">
               {linkCols.map((col, i) => (
                 <ul key={i} className="flex flex-col gap-2.5">
-                  {col.map((link) => (
-                    <li key={link.href}>
-                      <Link href={link.href} className="mk-footer-link text-sm">
-                        {link.label}
-                      </Link>
-                    </li>
-                  ))}
+                  {col.map((link) =>
+                    link.href === "/products" ? (
+                      <li key={link.href}>
+                        <a
+                          href={PRODUCTS_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mk-footer-link text-sm"
+                        >
+                          {link.label}
+                        </a>
+                      </li>
+                    ) : (
+                      <li key={link.href}>
+                        <Link href={link.href} className="mk-footer-link text-sm">
+                          {link.label}
+                        </Link>
+                      </li>
+                    ),
+                  )}
                 </ul>
               ))}
             </div>
