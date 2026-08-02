@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { fetchProduct } from "@/lib/catalog";
 import { SITE } from "@/lib/site";
 import { stripHtml } from "@/lib/text";
-import { ProductView } from "@/components/product/ProductView";
+import { ProductView as ProductViewV1 } from "@/components/product/v1/ProductView";
+import { ProductView as ProductViewV2 } from "@/components/product/v2/ProductView";
 
 /**
  * Product detail.
@@ -69,12 +70,30 @@ export async function generateMetadata({
   };
 }
 
+/**
+ * LAYOUT VERSIONS. `v1` is what every visitor and every crawler gets. `v2` is
+ * the deal-sheet rebuild, served only when `?version=2` is on the URL, so it can
+ * be reviewed against real products without being shipped to anyone.
+ *
+ * WHY THE QUERY IS SAFE TO READ HERE. This route is already rendered on demand
+ * (no `generateStaticParams`), so touching `searchParams` costs nothing it was
+ * not already paying — and the expensive part, `fetchProduct`, is cached under
+ * the `catalog:product` tag independently of the query string. One upstream
+ * call still serves both layouts.
+ *
+ * WHY THE CANONICAL IS UNCONDITIONAL. `generateMetadata` always points at the
+ * clean `/product/[slug]`, so `?version=2` can never spawn a duplicate URL in
+ * the index — the preview is invisible to search, which is the point.
+ */
 export default async function ProductPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
   const { slug } = await params;
+  const version = (await searchParams).version;
 
   // Deliberately NOT caught. `fetchProduct` returns null for "unknown slug or
   // not publicly listed" and throws only for a real API failure — so a null is
@@ -84,6 +103,8 @@ export default async function ProductPage({
   const product = await fetchProduct(slug, "en");
 
   if (!product) notFound();
+
+  const ProductView = version === "2" ? ProductViewV2 : ProductViewV1;
 
   return <ProductView product={product} />;
 }

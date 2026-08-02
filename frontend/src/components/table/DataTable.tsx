@@ -560,8 +560,11 @@ export function DataTable<Row>({
         </div>
         )}
 
-        {/* ── Row 3: pagination ── */}
-        {page && (
+        {/* ── Row 3: pagination ──
+            Nothing to page through when the table is empty — a disabled
+            "‹ 1 ›" bar under an empty-state graphic is dead chrome, not a
+            control. */}
+        {page && page.pageInfo.total > 0 && (
           <Pagination
             info={page.pageInfo}
             onPage={table.setPage}

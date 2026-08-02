@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { SmartImg } from "@/components/ui/SmartImg";
 import { ImageLightbox } from "./ImageLightbox";
+import { snapTrack, isTrackTransition } from "@/lib/carousel";
 
 /**
  * Product gallery — a drag-to-swap stage over a thumbnail rail.
@@ -50,7 +51,6 @@ export function ProductGallery({
   // `pos` indexes the RENDERED track (clones included): real frame i sits at
   // pos i+1 when looping.
   const [pos, setPos] = React.useState(loop ? 1 : 0);
-  const [noAnim, setNoAnim] = React.useState(false);
   const [pausedUntil, setPausedUntil] = React.useState(0);
   const [hovering, setHovering] = React.useState(false);
   const [lightboxOpen, setLightboxOpen] = React.useState(false);
@@ -85,19 +85,19 @@ export function ProductGallery({
     return () => window.clearInterval(id);
   }, [loop, hovering, pausedUntil, fold]);
 
-  // ── Clone snap ────────────────────────────────────────────────────────────
-  React.useEffect(() => {
-    if (!noAnim) return;
-    const id = setTimeout(() => setNoAnim(false), 0);
-    return () => clearTimeout(id);
-  }, [noAnim]);
-
-  const onTransitionEnd = () => {
-    if (!loop) return;
-    if (pos === 0 || pos === count + 1) {
-      setNoAnim(true);
-      setPos(fold(pos));
-    }
+  /**
+   * ── Clone snap ───────────────────────────────────────────────────────────
+   * Landing on a clone means the track is showing a pixel-identical copy of a
+   * real slide, so it can be moved onto the real one without anybody seeing
+   * it. `snapTrack` does that correction synchronously, right here — see
+   * `lib/carousel` for why it is imperative and not React state.
+   */
+  const onTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
+    if (!loop || !isTrackTransition(e)) return;
+    if (pos !== 0 && pos !== count + 1) return;
+    const real = fold(pos);
+    snapTrack(trackRef.current, -real * 100);
+    setPos(real);
   };
 
   const go = (delta: number) => {
@@ -216,7 +216,7 @@ export function ProductGallery({
             className={cn(
               "flex h-full",
               loop ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in",
-              !noAnim && "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+              "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
             )}
             style={{
               transform: `translate3d(${-pos * 100}%, 0, 0)`,

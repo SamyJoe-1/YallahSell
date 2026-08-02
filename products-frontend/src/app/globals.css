@@ -3135,12 +3135,43 @@ html[lang="ar"] .mk-title {
 }
 .cs-roi-icon { animation: cs-roi-tick 3.6s var(--ease-in-out) infinite; transform-origin: 50% 65%; }
 
+/* ─── Live stock indicator ───────────────────────────────────────────────────
+   The availability figure lost the word "available" (the row is already
+   labelled), so the dot has to carry that meaning on its own. A slow breath
+   reads as "this is a live count", which is exactly what it is — deliberately
+   slow and low-contrast, because a blinking dot beside a number is an alarm,
+   not a status. Never used for out-of-stock: that state must not look alive. */
+@keyframes cs-stock-dot {
+  0%, 100% { opacity: 1;    transform: scale(1); }
+  50%      { opacity: 0.28; transform: scale(0.82); }
+}
+.cs-stock-dot { animation: cs-stock-dot 2.2s var(--ease-in-out) infinite; }
+
+/* ─── Allocation donut ───────────────────────────────────────────────────────
+   The ROI split as an outlined ring instead of a filled bar: the bar was the
+   same shape every competitor draws, and at 30px tall it could not carry its
+   own labels, so it needed a legend underneath anyway. The ring pairs with a
+   legend BESIDE it, which is where the three figures wanted to be all along.
+
+   `pathLength="100"` is what makes this honest arithmetic: every arc is
+   expressed directly in percent, so there is no radius-dependent circumference
+   constant to drift out of sync with the model. Segments animate by
+   transitioning the dash geometry, so they sweep between configurations the
+   way the bar used to grow. */
+.cs-donut-seg {
+  transition:
+    stroke-dasharray 420ms var(--ease-out),
+    stroke-dashoffset 420ms var(--ease-out),
+    stroke 300ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cs-srange-bubble,
   .cs-alloc > span,
+  .cs-donut-seg,
   .cs-settle-fade,
   .cs-srange-input::-webkit-slider-thumb,
   .cs-srange-input::-moz-range-thumb { transition: none; }
-  .cs-roi-sheen, .cs-roi-icon { animation: none; }
+  .cs-roi-sheen, .cs-roi-icon, .cs-stock-dot { animation: none; }
   .cs-roi-sheen { display: none; }
 }

@@ -67,64 +67,102 @@ export function EmptyState({
  */
 function NoMatchArt() {
   return (
-    <svg width="104" height="104" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-      <circle cx="60" cy="60" r="52" className="fill-[var(--surface-muted)]" />
+    <svg width="128" height="128" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+      <ellipse cx="80" cy="132" rx="40" ry="7" className="fill-[var(--surface-muted)]" />
+
+      {/* the same isometric crate as the empty state, so "no results" reads
+          as a sibling of "no data" rather than an unrelated icon */}
+      <g opacity="0.9">
+        <path d="M40 78 100 78 100 118 40 118 Z" className="fill-[var(--surface-muted)]" />
+        <path d="M100 78 122 66 122 106 100 118 Z" className="fill-[var(--surface-muted)] opacity-70" />
+        <path d="M40 78 62 66 122 66 100 78 Z" className="fill-[var(--surface)] stroke-[var(--border)]" strokeWidth="1.5" />
+      </g>
+
+      {/* magnifier, searching the empty crate and coming up short */}
       <circle
-        cx="53"
-        cy="53"
-        r="24"
-        className="stroke-[var(--color-primary)]"
-        strokeWidth="5"
-        fill="none"
-        opacity="0.9"
-      />
-      <path
-        d="M71 71 L88 88"
-        className="stroke-[var(--color-primary)]"
+        cx="88"
+        cy="60"
+        r="26"
+        className="fill-[var(--surface)] stroke-[var(--color-primary)]"
         strokeWidth="6"
-        strokeLinecap="round"
       />
-      {/* the "no match" slash through the lens */}
       <path
-        d="M44 44 L62 62"
-        className="stroke-[var(--color-danger)]"
-        strokeWidth="5"
+        d="M107 79 L126 98"
+        className="stroke-[var(--color-primary)]"
+        strokeWidth="7"
         strokeLinecap="round"
       />
       <path
-        d="M62 44 L44 62"
+        d="M77 49 L99 71"
         className="stroke-[var(--color-danger)]"
-        strokeWidth="5"
+        strokeWidth="4.5"
         strokeLinecap="round"
       />
-      <circle cx="97" cy="30" r="5" className="fill-[var(--color-accent)]" opacity="0.7" />
-      <circle cx="22" cy="92" r="3.5" className="fill-[var(--color-accent)]" opacity="0.5" />
+      <path
+        d="M99 49 L77 71"
+        className="stroke-[var(--color-danger)]"
+        strokeWidth="4.5"
+        strokeLinecap="round"
+      />
+
+      <circle cx="132" cy="34" r="4" className="fill-[var(--color-accent)]" opacity="0.7" />
+      <circle cx="26" cy="52" r="3" className="fill-[var(--color-accent)]" opacity="0.5" />
     </svg>
   );
 }
 
+/**
+ * An open crate, empty, viewed from a slight angle — with a soft contact
+ * shadow so it sits on the page instead of floating on it. Reads as "nothing
+ * has been put here yet" at a glance, in both themes, without a second asset.
+ */
 function EmptyArt() {
   return (
-    <svg width="104" height="104" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-      <circle cx="60" cy="60" r="52" className="fill-[var(--surface-muted)]" />
-      {/* an open, empty tray */}
+    <svg width="128" height="128" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+      <ellipse cx="80" cy="132" rx="46" ry="8" className="fill-[var(--surface-muted)]" />
+
+      {/* back inner walls, so the crate reads as hollow, not a flat card */}
       <path
-        d="M28 52 h64 a4 4 0 0 1 4 4 v26 a6 6 0 0 1 -6 6 H30 a6 6 0 0 1 -6 -6 V56 a4 4 0 0 1 4 -4 z"
+        d="M35 74 80 96 80 132 35 110 Z"
+        className="fill-[var(--surface-muted)]"
+      />
+      <path
+        d="M125 74 80 96 80 132 125 110 Z"
+        className="fill-[var(--surface-muted)] opacity-70"
+      />
+
+      {/* front and side faces */}
+      <path
+        d="M35 74 80 52 125 74 80 96 Z"
         className="fill-[var(--surface)] stroke-[var(--color-primary)]"
         strokeWidth="4"
-      />
-      <path
-        d="M24 68 h22 a4 4 0 0 1 4 4 a4 4 0 0 0 4 4 h12 a4 4 0 0 0 4 -4 a4 4 0 0 1 4 -4 h22"
-        className="stroke-[var(--color-primary)]"
-        strokeWidth="4"
-        fill="none"
         strokeLinejoin="round"
       />
-      {/* the sheets that would have been in it */}
-      <rect x="42" y="26" width="36" height="20" rx="3" className="fill-[var(--color-accent)]" opacity="0.35" />
-      <rect x="48" y="34" width="24" height="4" rx="2" className="fill-[var(--color-accent)]" opacity="0.8" />
-      <circle cx="96" cy="32" r="5" className="fill-[var(--color-accent)]" opacity="0.6" />
-      <circle cx="24" cy="94" r="3.5" className="fill-[var(--color-primary)]" opacity="0.4" />
+      <path
+        d="M35 74 35 110 80 132 80 96 Z"
+        className="fill-[var(--surface)] stroke-[var(--color-primary)]"
+        strokeWidth="4"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M125 74 125 110 80 132 80 96 Z"
+        className="fill-[var(--surface-muted)] stroke-[var(--color-primary)]"
+        strokeWidth="4"
+        strokeLinejoin="round"
+      />
+
+      {/* plank seams, so the faces don't read as flat colour fills */}
+      <path d="M57 63 57 107 M103 63 103 107" className="stroke-[var(--color-primary)]" strokeWidth="1.5" opacity="0.3" />
+      <path d="M52 85 80 101 M108 85 80 101" className="stroke-[var(--color-primary)]" strokeWidth="1.5" opacity="0.3" />
+
+      {/* a lone sheet, mid-fall, the last thing that ever left this crate */}
+      <g transform="rotate(-8 129 40)">
+        <rect x="110" y="18" width="38" height="26" rx="3" className="fill-[var(--surface)] stroke-[var(--color-accent)]" strokeWidth="2.5" />
+        <path d="M117 27h24M117 34h16" className="stroke-[var(--color-accent)]" strokeWidth="2.5" strokeLinecap="round" opacity="0.8" />
+      </g>
+
+      <circle cx="27" cy="40" r="4" className="fill-[var(--color-accent)]" opacity="0.6" />
+      <circle cx="140" cy="98" r="3" className="fill-[var(--color-primary)]" opacity="0.35" />
     </svg>
   );
 }

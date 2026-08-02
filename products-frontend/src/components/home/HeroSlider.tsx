@@ -41,6 +41,7 @@ import type { Banner } from "@/lib/catalog";
 import { SITE } from "@/lib/site";
 import { cn } from "@/lib/cn";
 import { SmartImg } from "@/components/ui/SmartImg";
+import { snapTrack, isTrackTransition } from "@/lib/carousel";
 
 const AUTO_MS = 6000;
 /** Pointer travel beyond which the gesture is a swipe, not a click. */
@@ -59,7 +60,6 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
   // pos i+1 when looping. Kept in state because the settled position is what
   // React paints; the in-flight drag offset is written imperatively.
   const [pos, setPos] = React.useState(loop ? 1 : 0);
-  const [noAnim, setNoAnim] = React.useState(false);
   const [paused, setPaused] = React.useState(false);
 
   const dragging = React.useRef(false);
@@ -107,21 +107,19 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
     return () => clearInterval(id);
   }, [paused, loop, fold]);
 
-  // ── Clone snap ────────────────────────────────────────────────────────────
-  // Runs one tick after the browser has painted the un-transitioned jump, so
-  // the transition can be restored without the snap animating.
-  React.useEffect(() => {
-    if (!noAnim) return;
-    const id = setTimeout(() => setNoAnim(false), 0);
-    return () => clearTimeout(id);
-  }, [noAnim]);
-
-  const onTransitionEnd = () => {
-    if (!loop) return;
-    if (pos === 0 || pos === count + 1) {
-      setNoAnim(true);
-      setPos(fold(pos));
-    }
+  /**
+   * ── Clone snap ───────────────────────────────────────────────────────────
+   * Landing on a clone means the track is showing a pixel-identical copy of a
+   * real slide, so it can be moved onto the real one without anybody seeing
+   * it. `snapTrack` does that correction synchronously, right here — see
+   * `lib/carousel` for why it is imperative and not React state.
+   */
+  const onTransitionEnd = (e: React.TransitionEvent<HTMLDivElement>) => {
+    if (!loop || !isTrackTransition(e)) return;
+    if (pos !== 0 && pos !== count + 1) return;
+    const real = fold(pos);
+    snapTrack(trackRef.current, -real * 100);
+    setPos(real);
   };
 
   /**
@@ -257,7 +255,7 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
           className={cn(
             "flex h-full",
             loop && "cursor-grab active:cursor-grabbing",
-            !noAnim && "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
+            "transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)]",
           )}
           style={{ transform: `translate3d(${-pos * 100}%, 0, 0)`, touchAction: "pan-y" }}
           onTransitionEnd={onTransitionEnd}
