@@ -52,17 +52,18 @@ export function RoiCalculator({
 }) {
   const { t, locale } = useI18n();
 
-  const cost = Number(sku.costToDoor.amount);
-  // The calculator's own markup band, independent of the server's
-  // suggestedMin/suggestedMax: 60%–115% over the floor price. The OPENING
-  // price is the TOP of that band, not the bottom and not an average — a
-  // seller dragging the slider down from the ceiling reads as negotiating a
-  // deal; opening at the low end or a blended figure reads as leaving money
-  // on the table before the calculator has even shown them a number.
-  const openingPrice = React.useMemo(
-    () => roundNice(cost * 2.15),
-    [cost],
-  );
+  // WHOLE UNITS ONLY, same law as the cost band above this panel: cents on a
+  // five-digit planning figure are noise, and a floor price ending in ".99"
+  // here while the sheet above shows the rounded whole unit read as two
+  // different numbers for the same fact.
+  const cost = Math.round(Number(sku.costToDoor.amount));
+  // Opens at the TOP of the server's own recommended range — the same
+  // "Recommended Selling Price" figure shown in the cost band above, not a
+  // locally invented markup. A seller dragging the slider down from there
+  // reads as negotiating a deal; opening anywhere else means this panel's
+  // number and the sheet's number disagree before the calculator has done
+  // anything.
+  const openingPrice = Math.round(Number(sku.suggestedMax.amount));
 
   const [price, setPrice] = React.useState(openingPrice);
   const [roas, setRoas] = React.useState(5);
@@ -141,7 +142,9 @@ export function RoiCalculator({
                 min={0}
                 step={1}
                 value={Number.isFinite(price) ? price : 0}
-                onChange={(e) => setPrice(Math.max(0, Number(e.target.value)))}
+                onChange={(e) =>
+                  setPrice(Math.max(0, Math.round(Number(e.target.value))))
+                }
                 aria-label={t("product.sellingPrice")}
                 className="w-full bg-transparent text-[14px] font-extrabold tabular-nums text-[var(--text-heading)] outline-none"
               />
@@ -564,11 +567,4 @@ function Allocation({
 
 function clamp(n: number, lo: number, hi: number): number {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
-}
-
-/** Opening price nudged to a round figure — nobody advertises at 2241.80. */
-function roundNice(n: number): number {
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  if (n < 100) return Math.round(n);
-  return Math.round(n / 10) * 10 - 1;
 }

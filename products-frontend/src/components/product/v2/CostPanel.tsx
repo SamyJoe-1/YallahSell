@@ -326,7 +326,14 @@ export function LogisticsRow({
               inStock && "cs-stock-dot",
             )}
           />
-          {inStock ? nf.format(stock) : t("product.soldOut")}
+          {inStock ? (
+            <>
+              {nf.format(stock)}
+              <span className="ms-1 font-semibold">{t("product.unit")}</span>
+            </>
+          ) : (
+            t("product.soldOut")
+          )}
         </span>
         {/* `l.shipsFromCode` stays in the payload — see the note above. */}
         <Lane label={t("product.confirmation")} days={l.dispatchDays} />
