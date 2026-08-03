@@ -51,3 +51,6 @@ Thumbs.db
 # Runtime marketing-content overrides written by the content editor.
 # Local dev scratch only; production keeps these on a mounted volume.
 .content-data/
+
+/public/other/
+
