@@ -30,7 +30,9 @@ model Category {
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -70,23 +72,21 @@ model Country {
   /// Since 005 this counts DISTINCT products with an active offer in this
   /// country, not products sourced from it — `products.country_id` is gone.
   productsCount                                                Int                   @default(0) @map("products_count") @db.UnsignedInt
-  clients                                                      clients[]
   fees                                                         CountryFee?
-  country_supplier                                             country_supplier[]
   offers                                                       ProductCountryOffer[] @relation("OfferDestination")
   offersShipped                                                ProductCountryOffer[] @relation("OfferSource")
   skus                                                         ProductSku[]          @relation("SkuDestination")
   serviceRequests                                              ServiceRequest[]
   lanesFrom                                                    ShippingLane[]        @relation("LaneFrom")
   lanesTo                                                      ShippingLane[]        @relation("LaneTo")
-  sourcing_orders_sourcing_orders_dest_country_idTocountries   sourcing_orders[]     @relation("sourcing_orders_dest_country_idTocountries")
-  sourcing_orders_sourcing_orders_source_country_idTocountries sourcing_orders[]     @relation("sourcing_orders_source_country_idTocountries")
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -156,10 +156,10 @@ model Product {
   /// seller taking a share of OUR stock — lives on ProductSku, because that is
   /// where it actually varies.
   ///
-  /// Cross-database: a real FK to clickshare_v2.users(id) exists in MySQL, but
-  /// Prisma cannot model a relation across datasources. Resolved in the
-  /// resolver layer via a batched DataLoader against the auth client — one
-  /// query per request, never per row.
+  /// A real FK to users(id) exists in MySQL (local since the catalog clone).
+  /// Deliberately NOT a Prisma relation: it is resolved in the resolver layer
+  /// via a batched DataLoader against the auth client — one query per request,
+  /// never per row.
   ownerSellerId   BigInt?               @map("owner_seller_id")
   /// Money as DECIMAL. `compareAtPrice` is the pre-discount figure and is NULL
   /// when nothing is discounted. The UI must render the strikethrough only when
@@ -174,6 +174,12 @@ model Product {
   thumbnail       String?               @db.VarChar(255)
   /// JSON array of image URLs, LongText — same treatment as `details`.
   images          String?               @db.LongText
+  /// JSON array of suggested/editable search keywords, VarChar(500) — small
+  /// and bounded (unlike `images`/`details`/`varieties`, it is never a
+  /// user-uploaded blob, just a handful of short tokens), so a LongText
+  /// column would be overkill. Parsed and schema-checked in the service layer
+  /// exactly like the other JSON-in-a-string columns above.
+  keywords        String?               @db.VarChar(500)
   video           String?               @db.VarChar(255)
   /// The single column that decides which homepage rail a product appears in
   /// ("Limited", "Top Selling", anything added later) AND what is printed on the
@@ -193,14 +199,15 @@ model Product {
   offers          ProductCountryOffer[]
   product_skus    ProductSku[]
   category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
-  users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
   serviceRequests ServiceRequest[]
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -241,7 +248,9 @@ model Collection {
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -295,7 +304,9 @@ model Banner {
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -374,7 +385,9 @@ model ProductCountryOffer {
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -415,7 +428,7 @@ model ProductSku {
   /// • that seller's stock = rows where ownerSellerId  (he sees 80)
   /// • uneven shares are free — 30 black-M + 10 white-L is two rows.
   ///
-  /// Real cross-database FK to clickshare_v2.users(id) exists in MySQL
+  /// Real FK to users(id) exists in MySQL (local since the catalog clone)
   /// (ON DELETE RESTRICT — see below); Prisma sees only the scalar.
   ownerSellerId      BigInt?             @map("owner_seller_id")
   /// NULL-collapsed mirror of ownerSellerId (0 = platform). It exists because
@@ -452,14 +465,15 @@ model ProductSku {
   country            Country             @relation("SkuDestination", fields: [countryId], references: [id], map: "fk_sku_country")
   shippingLane       ShippingLane?       @relation(fields: [shippingLaneId, countryId], references: [id, toCountryId], map: "fk_sku_lane")
   offer              ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
-  users              users?              @relation(fields: [ownerSellerId], references: [id], onDelete: Restrict, map: "fk_sku_owner_seller")
   products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -502,7 +516,9 @@ model CountryFee {
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -556,7 +572,9 @@ model ShippingLane {
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -600,13 +618,14 @@ model ServiceRequest {
   updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   country         Country?             @relation(fields: [countryId], references: [id], map: "fk_sr_country")
   product         Product?             @relation(fields: [productId], references: [id], map: "fk_sr_product")
-  users           users?               @relation(fields: [userId], references: [id], map: "fk_sr_user")
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to clickshare-v2.users(id) — never a FK, it crosses databases.
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
   deletedBy    BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -618,395 +637,6 @@ model ServiceRequest {
   @@index([productId, createdAt], map: "idx_sr_product")
   @@index([countryId], map: "fk_sr_country")
   @@map("service_requests")
-}
-
-model cache {
-  key        String @id @db.VarChar(255)
-  value      String @db.MediumText
-  expiration Int
-
-  @@index([expiration], map: "cache_expiration_index")
-}
-
-model cache_locks {
-  key        String @id @db.VarChar(255)
-  owner      String @db.VarChar(255)
-  expiration Int
-
-  @@index([expiration], map: "cache_locks_expiration_index")
-}
-
-model client_payments {
-  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
-  sourcing_order_id BigInt          @db.UnsignedBigInt
-  client_id         BigInt          @db.UnsignedBigInt
-  amount            Decimal         @db.Decimal(14, 2)
-  currency_code     String          @default("USD") @db.VarChar(3)
-  exchange_rate     Decimal         @default(1.000000) @db.Decimal(16, 6)
-  remaining_after   Decimal         @default(0.00) @db.Decimal(14, 2)
-  transaction_ref   String?         @db.VarChar(255)
-  note              String?         @db.Text
-  user_id           BigInt?         @db.UnsignedBigInt
-  created_at        DateTime?       @db.Timestamp(0)
-  clients           clients         @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "client_payments_client_id_foreign")
-  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "client_payments_sourcing_order_id_foreign")
-  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "client_payments_user_id_foreign")
-
-  @@index([client_id, sourcing_order_id], map: "client_payments_client_id_sourcing_order_id_index")
-  @@index([created_at], map: "client_payments_created_at_index")
-  @@index([sourcing_order_id], map: "client_payments_sourcing_order_id_foreign")
-  @@index([user_id], map: "client_payments_user_id_foreign")
-}
-
-model clients {
-  id              BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
-  username        String            @db.VarChar(255)
-  full_name       String?           @db.VarChar(255)
-  phone           String            @unique(map: "clients_phone_unique") @db.VarChar(255)
-  email           String?           @db.VarChar(255)
-  country_id      Int?              @db.UnsignedInt
-  note            String?           @db.Text
-  created_at      DateTime?         @db.Timestamp(0)
-  updated_at      DateTime?         @db.Timestamp(0)
-  client_payments client_payments[]
-  countries       Country?          @relation(fields: [country_id], references: [id], onUpdate: Restrict, map: "clients_country_id_foreign")
-  sourcing_orders sourcing_orders[]
-
-  @@index([country_id], map: "clients_country_id_foreign")
-}
-
-model complaints {
-  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
-  sourcing_order_id BigInt          @unique(map: "complaints_sourcing_order_id_unique") @db.UnsignedBigInt
-  body              String          @db.Text
-  user_id           BigInt?         @db.UnsignedBigInt
-  created_at        DateTime?       @db.Timestamp(0)
-  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "complaints_sourcing_order_id_foreign")
-  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "complaints_user_id_foreign")
-
-  @@index([user_id], map: "complaints_user_id_foreign")
-}
-
-model contact_messages {
-  id         Int                     @id @default(autoincrement()) @db.UnsignedInt
-  name       String                  @db.VarChar(120)
-  email      String                  @db.VarChar(190)
-  phone      String?                 @db.VarChar(50)
-  country    String?                 @db.VarChar(120)
-  notes      String?                 @db.Text
-  status     contact_messages_status @default(new)
-  created_at DateTime                @default(now()) @db.Timestamp(0)
-
-  @@index([created_at], map: "idx_contact_messages_created_at")
-  @@index([status], map: "idx_contact_messages_status")
-}
-
-model country_supplier {
-  supplier_id BigInt    @db.UnsignedBigInt
-  country_id  Int       @db.UnsignedInt
-  countries   Country   @relation(fields: [country_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "country_supplier_country_id_foreign")
-  suppliers   suppliers @relation(fields: [supplier_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "country_supplier_supplier_id_foreign")
-
-  @@id([supplier_id, country_id])
-  @@index([country_id], map: "country_supplier_country_id_foreign")
-}
-
-model external_payments {
-  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
-  sourcing_order_id BigInt          @db.UnsignedBigInt
-  party             String          @db.VarChar(255)
-  direction         String          @db.VarChar(255)
-  amount            Decimal         @db.Decimal(15, 2)
-  currency_code     String          @default("USD") @db.VarChar(255)
-  exchange_rate     Decimal         @default(1.000000) @db.Decimal(15, 6)
-  label             String          @db.VarChar(255)
-  user_id           BigInt?         @db.UnsignedBigInt
-  created_at        DateTime?       @db.Timestamp(0)
-  updated_at        DateTime?       @db.Timestamp(0)
-  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "external_payments_sourcing_order_id_foreign")
-  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "external_payments_user_id_foreign")
-
-  @@index([party], map: "external_payments_party_index")
-  @@index([sourcing_order_id], map: "external_payments_sourcing_order_id_foreign")
-  @@index([user_id], map: "external_payments_user_id_foreign")
-}
-
-model failed_jobs {
-  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
-  uuid       String   @unique(map: "failed_jobs_uuid_unique") @db.VarChar(255)
-  connection String   @db.Text
-  queue      String   @db.Text
-  payload    String   @db.LongText
-  exception  String   @db.LongText
-  failed_at  DateTime @default(now()) @db.Timestamp(0)
-}
-
-model job_batches {
-  id             String  @id @db.VarChar(255)
-  name           String  @db.VarChar(255)
-  total_jobs     Int
-  pending_jobs   Int
-  failed_jobs    Int
-  failed_job_ids String  @db.LongText
-  options        String? @db.MediumText
-  cancelled_at   Int?
-  created_at     Int
-  finished_at    Int?
-}
-
-model jobs {
-  id           BigInt @id @default(autoincrement()) @db.UnsignedBigInt
-  queue        String @db.VarChar(255)
-  payload      String @db.LongText
-  attempts     Int    @db.UnsignedTinyInt
-  reserved_at  Int?   @db.UnsignedInt
-  available_at Int    @db.UnsignedInt
-  created_at   Int    @db.UnsignedInt
-
-  @@index([queue], map: "jobs_queue_index")
-}
-
-model migrations {
-  id        Int    @id @default(autoincrement()) @db.UnsignedInt
-  migration String @db.VarChar(255)
-  batch     Int
-}
-
-model model_has_permissions {
-  permission_id BigInt      @db.UnsignedBigInt
-  model_type    String      @db.VarChar(255)
-  model_id      BigInt      @db.UnsignedBigInt
-  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "model_has_permissions_permission_id_foreign")
-
-  @@id([permission_id, model_id, model_type])
-  @@index([model_id, model_type], map: "model_has_permissions_model_id_model_type_index")
-}
-
-model model_has_roles {
-  role_id    BigInt @db.UnsignedBigInt
-  model_type String @db.VarChar(255)
-  model_id   BigInt @db.UnsignedBigInt
-  roles      roles  @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "model_has_roles_role_id_foreign")
-
-  @@id([role_id, model_id, model_type])
-  @@index([model_id, model_type], map: "model_has_roles_model_id_model_type_index")
-}
-
-model order_logs {
-  id                BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
-  sourcing_order_id BigInt          @db.UnsignedBigInt
-  user_id           BigInt?         @db.UnsignedBigInt
-  action            String          @db.VarChar(255)
-  meta              String?         @db.LongText
-  created_at        DateTime?       @db.Timestamp(0)
-  sourcing_orders   sourcing_orders @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "order_logs_sourcing_order_id_foreign")
-  users             users?          @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "order_logs_user_id_foreign")
-
-  @@index([sourcing_order_id, created_at], map: "order_logs_sourcing_order_id_created_at_index")
-  @@index([user_id], map: "order_logs_user_id_foreign")
-}
-
-model order_receipts {
-  id                        BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
-  sourcing_order_id         BigInt                  @db.UnsignedBigInt
-  sourcing_order_product_id BigInt                  @db.UnsignedBigInt
-  qty                       Int                     @db.UnsignedInt
-  user_id                   BigInt?                 @db.UnsignedBigInt
-  created_at                DateTime?               @db.Timestamp(0)
-  sourcing_orders           sourcing_orders         @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "order_receipts_sourcing_order_id_foreign")
-  sourcing_order_products   sourcing_order_products @relation(fields: [sourcing_order_product_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "order_receipts_sourcing_order_product_id_foreign")
-  users                     users?                  @relation(fields: [user_id], references: [id], onUpdate: Restrict, map: "order_receipts_user_id_foreign")
-
-  @@index([sourcing_order_id], map: "order_receipts_sourcing_order_id_index")
-  @@index([sourcing_order_product_id], map: "order_receipts_sourcing_order_product_id_foreign")
-  @@index([user_id], map: "order_receipts_user_id_foreign")
-}
-
-model password_reset_tokens {
-  email      String    @id @db.VarChar(255)
-  token      String    @db.VarChar(255)
-  created_at DateTime? @db.Timestamp(0)
-}
-
-model permissions {
-  id                    BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
-  name                  String                  @db.VarChar(255)
-  guard_name            String                  @db.VarChar(255)
-  created_at            DateTime?               @db.Timestamp(0)
-  updated_at            DateTime?               @db.Timestamp(0)
-  model_has_permissions model_has_permissions[]
-  role_has_permissions  role_has_permissions[]
-
-  @@unique([name, guard_name], map: "permissions_name_guard_name_unique")
-}
-
-model product_supplier {
-  supplier_id BigInt    @db.UnsignedBigInt
-  product_id  Int       @db.UnsignedInt
-  suppliers   suppliers @relation(fields: [supplier_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "product_supplier_supplier_id_foreign")
-
-  @@id([supplier_id, product_id])
-  @@index([product_id], map: "product_supplier_product_id_foreign")
-}
-
-model requests {
-  id          Int             @id @default(autoincrement()) @db.UnsignedInt
-  name        String          @db.VarChar(120)
-  email       String          @db.VarChar(190)
-  phone       String?         @db.VarChar(50)
-  referral_id String?         @db.VarChar(120)
-  country     String?         @db.VarChar(120)
-  notes       String?         @db.Text
-  products    String          @db.LongText
-  attachments String?         @db.LongText
-  status      requests_status @default(new)
-  created_at  DateTime        @default(now()) @db.Timestamp(0)
-
-  @@index([created_at], map: "idx_requests_created_at")
-  @@index([status], map: "idx_requests_status")
-}
-
-model role_has_permissions {
-  permission_id BigInt      @db.UnsignedBigInt
-  role_id       BigInt      @db.UnsignedBigInt
-  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "role_has_permissions_permission_id_foreign")
-  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "role_has_permissions_role_id_foreign")
-
-  @@id([permission_id, role_id])
-  @@index([role_id], map: "role_has_permissions_role_id_foreign")
-}
-
-model roles {
-  id                   BigInt                 @id @default(autoincrement()) @db.UnsignedBigInt
-  name                 String                 @db.VarChar(255)
-  guard_name           String                 @db.VarChar(255)
-  created_at           DateTime?              @db.Timestamp(0)
-  updated_at           DateTime?              @db.Timestamp(0)
-  model_has_roles      model_has_roles[]
-  role_has_permissions role_has_permissions[]
-
-  @@unique([name, guard_name], map: "roles_name_guard_name_unique")
-}
-
-model sessions {
-  id            String  @id @db.VarChar(255)
-  user_id       BigInt? @db.UnsignedBigInt
-  ip_address    String? @db.VarChar(45)
-  user_agent    String? @db.Text
-  payload       String  @db.LongText
-  last_activity Int
-
-  @@index([last_activity], map: "sessions_last_activity_index")
-  @@index([user_id], map: "sessions_user_id_index")
-}
-
-model sourcing_order_products {
-  id                BigInt           @id @default(autoincrement()) @db.UnsignedBigInt
-  sourcing_order_id BigInt           @db.UnsignedBigInt
-  product_id        Int              @db.UnsignedInt
-  unit              Int              @default(1) @db.UnsignedInt
-  buy_price         Decimal          @default(0.00) @db.Decimal(12, 2)
-  sell_price        Decimal          @default(0.00) @db.Decimal(12, 2)
-  received_units    Int              @default(0) @db.UnsignedInt
-  created_at        DateTime?        @db.Timestamp(0)
-  updated_at        DateTime?        @db.Timestamp(0)
-  order_receipts    order_receipts[]
-  sourcing_orders   sourcing_orders  @relation(fields: [sourcing_order_id], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "sourcing_order_products_sourcing_order_id_foreign")
-
-  @@unique([sourcing_order_id, product_id], map: "sourcing_order_products_sourcing_order_id_product_id_unique")
-  @@index([product_id], map: "sourcing_order_products_product_id_foreign")
-}
-
-model sourcing_orders {
-  id                                                     BigInt                    @id @default(autoincrement()) @db.UnsignedBigInt
-  ref                                                    String                    @unique(map: "sourcing_orders_ref_unique") @db.VarChar(255)
-  client_id                                              BigInt                    @db.UnsignedBigInt
-  supplier_id                                            BigInt?                   @db.UnsignedBigInt
-  source_country_id                                      Int?                      @db.UnsignedInt
-  dest_country_id                                        Int?                      @db.UnsignedInt
-  currency_code                                          String                    @default("USD") @db.VarChar(3)
-  currency_symbol                                        String?                   @db.VarChar(8)
-  exchange_rate                                          Decimal                   @default(1.000000) @db.Decimal(16, 6)
-  transport                                              String?                   @db.VarChar(255)
-  note                                                   String?                   @db.Text
-  status                                                 String                    @default("pending") @db.VarChar(255)
-  supplier_payment                                       Int                       @default(0) @db.UnsignedTinyInt
-  supplier_payment_at                                    DateTime?                 @db.Timestamp(0)
-  supplier_payment_by                                    BigInt?                   @db.UnsignedBigInt
-  supplier_amount                                        Decimal                   @default(0.00) @db.Decimal(14, 2)
-  client_amount                                          Decimal                   @default(0.00) @db.Decimal(14, 2)
-  margin_amount                                          Decimal                   @default(0.00) @db.Decimal(14, 2)
-  received_units                                         Int                       @default(0) @db.UnsignedInt
-  total_units                                            Int                       @default(0) @db.UnsignedInt
-  created_at                                             DateTime?                 @db.Timestamp(0)
-  updated_at                                             DateTime?                 @db.Timestamp(0)
-  deleted_at                                             DateTime?                 @db.Timestamp(0)
-  client_payments                                        client_payments[]
-  complaints                                             complaints?
-  external_payments                                      external_payments[]
-  order_logs                                             order_logs[]
-  order_receipts                                         order_receipts[]
-  sourcing_order_products                                sourcing_order_products[]
-  clients                                                clients                   @relation(fields: [client_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_client_id_foreign")
-  countries_sourcing_orders_dest_country_idTocountries   Country?                  @relation("sourcing_orders_dest_country_idTocountries", fields: [dest_country_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_dest_country_id_foreign")
-  countries_sourcing_orders_source_country_idTocountries Country?                  @relation("sourcing_orders_source_country_idTocountries", fields: [source_country_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_source_country_id_foreign")
-  suppliers                                              suppliers?                @relation(fields: [supplier_id], references: [id], onUpdate: Restrict, map: "sourcing_orders_supplier_id_foreign")
-  users                                                  users?                    @relation(fields: [supplier_payment_by], references: [id], onUpdate: Restrict, map: "sourcing_orders_supplier_payment_by_foreign")
-
-  @@index([client_id], map: "sourcing_orders_client_id_foreign")
-  @@index([dest_country_id], map: "sourcing_orders_dest_country_id_foreign")
-  @@index([source_country_id], map: "sourcing_orders_source_country_id_foreign")
-  @@index([status], map: "sourcing_orders_status_index")
-  @@index([status, supplier_payment], map: "sourcing_orders_status_supplier_payment_index")
-  @@index([supplier_id], map: "sourcing_orders_supplier_id_foreign")
-  @@index([supplier_payment_by], map: "sourcing_orders_supplier_payment_by_foreign")
-  @@index([supplier_payment], map: "sourcing_orders_supplier_payment_index")
-}
-
-model suppliers {
-  id               BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
-  username         String             @db.VarChar(255)
-  full_name        String?            @db.VarChar(255)
-  phone            String             @unique(map: "suppliers_phone_unique") @db.VarChar(255)
-  email            String?            @db.VarChar(255)
-  note             String?            @db.Text
-  created_at       DateTime?          @db.Timestamp(0)
-  updated_at       DateTime?          @db.Timestamp(0)
-  country_supplier country_supplier[]
-  product_supplier product_supplier[]
-  sourcing_orders  sourcing_orders[]
-}
-
-model users {
-  id                BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
-  name              String              @db.VarChar(255)
-  email             String              @unique(map: "users_email_unique") @db.VarChar(255)
-  email_verified_at DateTime?           @db.Timestamp(0)
-  password          String              @db.VarChar(255)
-  remember_token    String?             @db.VarChar(100)
-  created_at        DateTime?           @db.Timestamp(0)
-  updated_at        DateTime?           @db.Timestamp(0)
-  client_payments   client_payments[]
-  complaints        complaints[]
-  external_payments external_payments[]
-  order_logs        order_logs[]
-  order_receipts    order_receipts[]
-  product_skus      ProductSku[]
-  products          Product[]
-  service_requests  ServiceRequest[]
-  sourcing_orders   sourcing_orders[]
-}
-
-model wishlist {
-  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
-  title      String    @db.VarChar(255)
-  name       String    @db.VarChar(255)
-  phone      String    @db.VarChar(255)
-  email      String?   @db.VarChar(255)
-  products   String?   @db.LongText
-  slug       String    @db.VarChar(255)
-  created_at DateTime? @db.Timestamp(0)
-  updated_at DateTime? @db.Timestamp(0)
 }
 
 enum SupplyModel {
@@ -1031,18 +661,6 @@ enum ServiceRequestStatus {
   closed
 
   @@map("service_request_status")
-}
-
-enum contact_messages_status {
-  new
-  reviewed
-  done
-}
-
-enum requests_status {
-  new
-  reviewed
-  done
 }
 
 /// The three-gate approval workflow. See src/catalog/product-status.ts for the

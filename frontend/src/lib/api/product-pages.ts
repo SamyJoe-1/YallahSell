@@ -1,0 +1,299 @@
+import { gql } from "../graphql";
+
+/**
+ * The dedicated product pages' data layer.
+ *
+ * `lib/api/products.ts` next door is the CREATE WIZARD's: one read, one write,
+ * whole tree, because a product that does not exist yet cannot be built in
+ * pieces. This file is the opposite problem — a product that already exists,
+ * edited one page at a time by people who each hold a different grant.
+ *
+ * The rule that shapes every call here: A PAGE SENDS ONLY WHAT IT SHOWS. The
+ * information page has no market in its payload, the markets page has no stock
+ * in its payload, and the stock page sends one SKU at a time. Anything wider is
+ * a page that silently overwrites a tab the user never opened — and no
+ * optimistic-lock token catches that, because the client really did read the
+ * row it is now clobbering.
+ *
+ * MONEY IS A STRING throughout, same as the wizard: `<input type="number">`
+ * yields a double, and a double written into DECIMAL(12,2) is how 12.10 becomes
+ * 12.099999999.
+ */
+
+// ── The shared header ────────────────────────────────────────────────────────
+
+export interface ProductHeader {
+  id: number;
+  titleEn: string;
+  titleAr: string;
+  slug: string;
+  thumbnail?: string;
+  categoryName?: string;
+  status: string;
+  statusLabel: string;
+  availability: boolean;
+  supplyModel: string;
+  marketCount: number;
+  skuCount: number;
+  totalStock: number;
+  fromPrice?: string;
+  currencyCode?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * Loaded ONCE by the product layout and handed to every tab. Four tabs each
+ * asking for the product's title is four queries to paint one heading that does
+ * not change while you are on the product.
+ */
+export async function fetchProductHeader(productId: number): Promise<ProductHeader> {
+  const res = await gql<{ adminProductHeader: ProductHeader }>(
+    `query ProductHeader($productId: Int!) {
+       adminProductHeader(productId: $productId) {
+         id titleEn titleAr slug thumbnail categoryName
+         status statusLabel availability supplyModel
+         marketCount skuCount totalStock fromPrice currencyCode
+         createdAt updatedAt
+       }
+     }`,
+    { productId },
+    { auth: true },
+  );
+  return res.adminProductHeader;
+}
+
+// ── Page 1: information ──────────────────────────────────────────────────────
+
+/**
+ * EXACTLY what the information page sends.
+ *
+ * No price, no market, no stock, no `status` — and not by omission at the call
+ * site but because the type cannot express them. The server input is the same
+ * shape for the same reason.
+ */
+export interface SaveProductContentInput {
+  id: number;
+  updatedAt?: string;
+  titleAr: string;
+  titleEn: string;
+  titleRu: string;
+  slug?: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
+  descriptionRu?: string;
+  categoryId?: number;
+  thumbnail?: string;
+  images: string[];
+  video?: string;
+  keywords?: string;
+}
+
+export async function saveProductContent(input: SaveProductContentInput): Promise<number> {
+  const res = await gql<{ adminSaveProductContent: number }>(
+    `mutation SaveProductContent($input: ProductContentInput!) {
+       adminSaveProductContent(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveProductContent;
+}
+
+// ── Page 2: markets, variants, SKUs ──────────────────────────────────────────
+
+/**
+ * A SKU as the markets page sends it — WITHOUT stock.
+ *
+ * The omission is the contract. That page renders stock as a read-only number
+ * linking to the stock page, so it must not be able to write one back; a SKU
+ * created here starts at zero units until somebody holding `products.stock`
+ * says otherwise.
+ */
+export interface MarketSkuInput {
+  id?: string;
+  code?: string;
+  varietyKey: string;
+  traderPrice?: string;
+  shippingLaneId?: number;
+  active: boolean;
+}
+
+export interface MarketOfferInput {
+  id?: number;
+  countryId: number;
+  shipsFromCountryId: number;
+  defaultTraderPrice?: string;
+  compareAtPrice?: string;
+  deliveryFeeOverride?: string;
+  callcenterFeeOverride?: string;
+  markupMinBp?: number;
+  markupMaxBp?: number;
+  active: boolean;
+  sortOrder: number;
+  skus: MarketSkuInput[];
+}
+
+export interface SaveProductMarketsInput {
+  id: number;
+  updatedAt?: string;
+  /** The option definition. Travels with the offers — see the server input. */
+  varieties?: string;
+  offers: MarketOfferInput[];
+}
+
+/**
+ * Prices in this payload are DISCARDED server-side for a caller without
+ * `products.pricing` — replaced with what the database already holds, not
+ * nulled. That is why the page may safely echo back the values it was shown
+ * even when the money fields are read-only for this user.
+ */
+export async function saveProductMarkets(input: SaveProductMarketsInput): Promise<number> {
+  const res = await gql<{ adminSaveProductMarkets: number }>(
+    `mutation SaveProductMarkets($input: ProductMarketsInput!) {
+       adminSaveProductMarkets(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveProductMarkets;
+}
+
+// ── Page 3: stock ────────────────────────────────────────────────────────────
+
+export interface StockSku {
+  id: string;
+  code: string;
+  varietyKey: string;
+  varietyJson?: string;
+  countryId: number;
+  countryCode: string;
+  /** Real physical units — admin truth, and what orders decrement. */
+  stock: number;
+  /** What the storefront shows. Equal to `stock` unless held back on purpose. */
+  virtualStock: number;
+  active: boolean;
+  /** Non-null = a seller's private share. Read-only to admins. */
+  ownerSellerId?: string;
+  updatedAt: string;
+}
+
+/**
+ * One movement in or out of a SKU.
+ *
+ * `prototype` is TRUE on every row today — there is no `stock_movements` table
+ * yet, so the server serves fixture data in this exact shape and the UI banners
+ * the list. When the real table lands, only the server's loader changes.
+ */
+export interface StockMovement {
+  id: string;
+  /** Signed: positive is units IN, negative is units OUT. Never zero. */
+  delta: number;
+  /** The running total AFTER this movement. */
+  balance: number;
+  kind: string;
+  summary: string;
+  reference?: string;
+  actorLabel?: string;
+  at: string;
+  prototype: boolean;
+}
+
+export interface SkuStockDetail {
+  sku: StockSku;
+  movements: StockMovement[];
+}
+
+const STOCK_SKU_FIELDS = `
+  id code varietyKey varietyJson countryId countryCode
+  stock virtualStock active ownerSellerId updatedAt
+`;
+
+export async function fetchProductStock(productId: number): Promise<StockSku[]> {
+  const res = await gql<{ adminProductStock: StockSku[] }>(
+    `query ProductStock($productId: Int!) {
+       adminProductStock(productId: $productId) { ${STOCK_SKU_FIELDS} }
+     }`,
+    { productId },
+    { auth: true },
+  );
+  return res.adminProductStock;
+}
+
+export async function fetchSkuStock(
+  productId: number,
+  skuId: string,
+): Promise<SkuStockDetail> {
+  const res = await gql<{ adminSkuStock: SkuStockDetail }>(
+    `query SkuStock($productId: Int!, $skuId: ID!) {
+       adminSkuStock(productId: $productId, skuId: $skuId) {
+         sku { ${STOCK_SKU_FIELDS} }
+         movements { id delta balance kind summary reference actorLabel at prototype }
+       }
+     }`,
+    { productId, skuId },
+    { auth: true },
+  );
+  return res.adminSkuStock;
+}
+
+export interface AdjustStockInput {
+  skuId: string;
+  stock: number;
+  virtualStock: number;
+  /**
+   * The `stock` value this page rendered. The server's UPDATE is conditional on
+   * it, so an admin who opened the page at 40 units and types 45 while three
+   * sold underneath them gets a conflict rather than silently resurrecting the
+   * three units that just left the warehouse.
+   */
+  expectedStock: number;
+  reason?: string;
+}
+
+/** Returns the SKU as it now stands — the committed truth, not what was typed. */
+export async function adjustSkuStock(
+  productId: number,
+  input: AdjustStockInput,
+): Promise<StockSku> {
+  const res = await gql<{ adminAdjustSkuStock: StockSku }>(
+    `mutation AdjustSkuStock($productId: Int!, $input: SkuStockInput!) {
+       adminAdjustSkuStock(productId: $productId, input: $input) { ${STOCK_SKU_FIELDS} }
+     }`,
+    { productId, input },
+    { auth: true },
+  );
+  return res.adminAdjustSkuStock;
+}
+
+// ── Shared helpers ───────────────────────────────────────────────────────────
+
+/**
+ * `color:black|size:m` → "Black · M", from the labels the server resolved onto
+ * the row at write time.
+ *
+ * Falls back to the raw key rather than rendering nothing: a SKU whose
+ * `varietyJson` predates the column is still a SKU somebody has to identify in
+ * a list, and "—" identifies nothing.
+ */
+export function describeVariety(sku: Pick<StockSku, "varietyKey" | "varietyJson">): string {
+  if (!sku.varietyKey) return "Single SKU";
+  if (sku.varietyJson) {
+    try {
+      const parsed: unknown = JSON.parse(sku.varietyJson);
+      if (parsed && typeof parsed === "object") {
+        const parts = Object.values(parsed as Record<string, unknown>)
+          .filter((v): v is string => typeof v === "string")
+          .map((v) => v.charAt(0).toUpperCase() + v.slice(1));
+        if (parts.length > 0) return parts.join(" · ");
+      }
+    } catch {
+      // A malformed blob degrades to the raw key — one bad row must never
+      // throw the list that is trying to show it.
+    }
+  }
+  return sku.varietyKey
+    .split("|")
+    .map((p) => p.split(":")[1] ?? p)
+    .join(" · ");
+}

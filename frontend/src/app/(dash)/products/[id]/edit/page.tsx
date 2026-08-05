@@ -2,17 +2,18 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { ProductForm } from "@/components/product/ProductForm";
+import { InformationPage } from "@/components/product/InformationPage";
 import { ErrorState } from "@/components/feedback/ErrorState";
 
 /**
- * Edit Product — the same component as create, with an id.
+ * PART 1 — the product's information.
  *
- * The id is read from the route rather than passed down so the page is
- * deep-linkable and survives a reload mid-edit, which is the whole reason this
- * is a route and not an overlay.
+ * No longer the create wizard with an id attached. Editing a product is three
+ * separate pages with three separate permissions (see `ProductNav`), and this
+ * is the first: title, description, category, thumbnail, gallery, slug,
+ * keywords. Markets, prices and stock each live on their own route.
  */
-export default function EditProductPage() {
+export default function ProductInformationRoute() {
   const params = useParams<{ id: string }>();
   const id = Number(params?.id);
 
@@ -21,5 +22,5 @@ export default function EditProductPage() {
   if (!Number.isInteger(id) || id <= 0) {
     return <ErrorState code={404} />;
   }
-  return <ProductForm productId={id} />;
+  return <InformationPage productId={id} />;
 }

@@ -154,4 +154,95 @@ export class ProductStatusService {
     );
     return to;
   }
+
+  /**
+   * Publish a product straight to `accepted_admin`, for a user holding
+   * `products.publish` — a fourth, standalone grant that does not otherwise
+   * appear in the gate rules.
+   *
+   * This does NOT add a parallel bypass path. It reuses `allowedTransitions`'s
+   * own rule 4 (holding all three gates collapses straight to `accepted_admin`
+   * — see product-status.ts) by unioning the three gate permissions into the
+   * held-set for THIS call only. Every consequence of a real 3-gate approval
+   * therefore still applies unchanged: the seller-owned guard, the atomic
+   * conditional update, the cache bumps, the activity log — the only thing
+   * different is where the extra permissions came from.
+   *
+   * `held` itself (what the user actually has) is never mutated or persisted —
+   * the augmentation lives only in the local Set built below.
+   */
+  async publishDirect(productId: number, actorId: bigint): Promise<ProductStatus> {
+    const row = await this.db.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true, status: true, titleEn: true, supplyModel: true },
+    });
+    if (!row) throw AppException.notFound('That product does not exist.');
+
+    const from = row.status as ProductStatus;
+    const held = await this.authz.getEffectivePermissions(actorId);
+    const augmented = new Set(held);
+    augmented.add(STAGE_PERMISSION.moderator);
+    augmented.add(STAGE_PERMISSION.callcenter);
+    augmented.add(STAGE_PERMISSION.admin);
+
+    const legal = allowedTransitions(from, augmented);
+    const target = legal.find((tr) => tr.to === 'accepted_admin');
+    if (!target) {
+      throw AppException.validation(
+        `"${LABELS[from]}" cannot be published directly — ` +
+          (from === 'accepted_admin'
+            ? 'it is already live.'
+            : from === 'rejected_moderator' ||
+                from === 'rejected_callcenter' ||
+                from === 'rejected_admin'
+              ? 'it was rejected and needs to be reopened for review first.'
+              : 'it cannot reach "Accepted — Live" from its current status.'),
+      );
+    }
+
+    // Same seller-owned guard as `transition()` — a direct publish must not be
+    // able to do what a normal approval cannot.
+    if (row.supplyModel === 'seller_owned') {
+      throw AppException.validation(
+        'Seller-owned products cannot be published to the marketplace.',
+      );
+    }
+
+    // Same atomic conditional update as `transition()` — see its docblock for
+    // why the write is conditioned on the status we just verified.
+    const affected = await this.db.$executeRawUnsafe(
+      `UPDATE products SET status = ?, updated_at = NOW() WHERE id = ? AND status = ?`,
+      'accepted_admin',
+      productId,
+      from,
+    );
+    if (affected === 0) {
+      throw AppException.conflict(
+        'Someone else changed this product’s status a moment ago. Reload to see where it is now.',
+      );
+    }
+
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+    ]);
+
+    this.activity.record({
+      action: 'product.status_changed',
+      entityType: 'product',
+      entityId: productId,
+      entityLabel: row.titleEn,
+      summary: `${row.titleEn}: Published directly (${LABELS[from]} → ${LABELS['accepted_admin']})`,
+      actorId,
+      diff: {
+        status: [from, 'accepted_admin'],
+        directPublish: [null, true] as [unknown, unknown],
+      },
+    });
+
+    ProductStatusService.logger.log(
+      `product ${productId}: ${from} → accepted_admin (direct publish) by user ${actorId}`,
+    );
+    return 'accepted_admin';
+  }
 }

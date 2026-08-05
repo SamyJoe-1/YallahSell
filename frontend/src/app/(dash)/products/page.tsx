@@ -137,6 +137,10 @@ export default function ProductsPage() {
       refreshKey={refreshKey}
       headerActions={[
         { key: "add", label: t("act.addProduct"), href: "/products/create", permission: "products.manage" },
+        // Editing a product is now THREE pages behind three grants (see
+        // ProductNav). The row action lands on the first of them, so it is
+        // gated on that page's grant and the nav hides whichever of the other
+        // two this user does not hold.
         // The public catalog is its own Next app on the products subdomain, so
         // this leaves the dashboard rather than routing within it.
         { key: "market", label: t("act.marketplace"), href: PRODUCTS_URL, variant: "outline" },
@@ -158,9 +162,10 @@ export default function ProductsPage() {
           icon: <TrashIcon />,
           tone: "danger",
           // Archiving a product cascades to its offers and SKUs in one batch —
-          // the dialog shows that count before confirming.
+          // the dialog shows that count before confirming. Its own grant since
+          // the split: retiring a product and editing one are different calls.
           onSelect: remove.show,
-          permission: "products.manage",
+          permission: "products.delete",
         },
       ]}
       />

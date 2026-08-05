@@ -22,6 +22,9 @@ import {
   AdminContentArgs,
   ProductTransitionInput,
   ProductInput,
+  ProductContentInput,
+  ProductMarketsInput,
+  SkuStockInput,
   BannerInput,
   CategoryInput,
   CollectionInput,
@@ -50,6 +53,9 @@ import {
   AdminCategoryPageModel,
   AdminCollectionPageModel,
   AdminProductFormDataModel,
+  AdminProductHeaderModel,
+  AdminSkuStockDetailModel,
+  AdminStockSkuModel,
 } from './admin.models';
 import { AdminUsersService } from './admin.users.service';
 import { AdminCatalogService } from './admin.catalog.service';
@@ -115,8 +121,10 @@ export class AdminResolver {
     category: 'categories.manage',
     collection: 'collections.manage',
     banner: 'banners.manage',
-    product: 'products.manage',
-    offer: 'products.manage',
+    // Retiring a product takes its offers and SKUs down in one cascade batch —
+    // a different decision from editing one, hence a different grant.
+    product: 'products.delete',
+    offer: 'products.delete',
     serviceRequest: 'service-requests.manage',
     role: 'roles.manage',
     permission: 'permissions.manage',
@@ -381,8 +389,11 @@ export class AdminResolver {
   // per step would make each "next" click wait on a round trip for data that
   // does not change while the form is open.
 
+  // `products.view`, not `.manage`: this one query also feeds the markets page,
+  // whose user may hold `products.skus` and nothing else. Reading is uniform
+  // across the product's tabs — see the note above the dedicated pages below.
   @Query(() => AdminProductFormDataModel)
-  @Permissions('products.manage')
+  @Permissions('products.view')
   adminProductForm(
     @Args('productId', { type: () => Int, nullable: true }) productId?: number,
   ): Promise<AdminProductFormDataModel> {
@@ -403,6 +414,102 @@ export class AdminResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<number> {
     return this.products.save(input, me.id);
+  }
+
+  // ── The product's dedicated pages ──────────────────────────────────────────
+  //
+  // `adminProductForm`/`adminSaveProduct` above remain the CREATE wizard, whole
+  // tree in one transaction. Once the product exists it is edited through the
+  // three narrow operations below, one per page, one grant each:
+  //
+  //   information   products.manage    adminSaveProductContent
+  //   markets/SKUs  products.skus      adminSaveProductMarkets  (+ .pricing)
+  //   stock         products.stock     adminAdjustSkuStock
+  //
+  // Reading is `products.view` throughout: whoever may see a product may see
+  // its markets and its stock levels. The split is about who may CHANGE what,
+  // and a per-page read grant would only produce tab bars with holes in them.
+
+  /**
+   * The header the product layout paints once and hands to every tab.
+   * `products.view` because it is strictly less than what the list already
+   * shows for the same product.
+   */
+  @Query(() => AdminProductHeaderModel)
+  @Permissions('products.view')
+  adminProductHeader(
+    @Args('productId', { type: () => Int }) productId: number,
+  ): Promise<AdminProductHeaderModel> {
+    return this.products.header(productId);
+  }
+
+  /** Page 1 — information only. Cannot express a price, a market or a unit. */
+  @Mutation(() => Int)
+  @Permissions('products.manage')
+  adminSaveProductContent(
+    @Args('input') input: ProductContentInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.products.saveContent(input, me.id);
+  }
+
+  /**
+   * Page 2 — markets, variants, SKUs, prices.
+   *
+   * TWO grants, because the page is one form serving two trusts: `products.skus`
+   * to be here at all, `products.pricing` for the money fields. The second is
+   * resolved to a boolean and passed down rather than checked with a decorator
+   * — a decorator can only answer "may this call happen", and the real question
+   * is "may these FIELDS move", which the service answers by discarding the
+   * ones the caller may not write. See `AdminProductService.stripPrices`.
+   */
+  @Mutation(() => Int)
+  @Permissions('products.skus')
+  async adminSaveProductMarkets(
+    @Args('input') input: ProductMarketsInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    const canPrice = await this.authz.hasAll(me.id, ['products.pricing']);
+    return this.products.saveMarkets(input, me.id, canPrice);
+  }
+
+  /** Page 3's list — every SKU of a product with its real and displayed units. */
+  @Query(() => [AdminStockSkuModel])
+  @Permissions('products.view')
+  adminProductStock(
+    @Args('productId', { type: () => Int }) productId: number,
+  ): Promise<AdminStockSkuModel[]> {
+    return this.products.stockList(productId);
+  }
+
+  /**
+   * Page 3's detail — one SKU and its movement ledger.
+   *
+   * The ledger is PROTOTYPE data today (flagged `prototype: true` on every row);
+   * the SKU beside it is real. See `AdminStockMovementModel`.
+   */
+  @Query(() => AdminSkuStockDetailModel)
+  @Permissions('products.view')
+  adminSkuStock(
+    @Args('productId', { type: () => Int }) productId: number,
+    @Args('skuId', { type: () => ID }) skuId: string,
+  ): Promise<AdminSkuStockDetailModel> {
+    return this.products.skuStock(productId, skuId);
+  }
+
+  /**
+   * Page 3's write. Returns the SKU as it now stands so the page renders the
+   * committed truth rather than the value that was typed — those differ exactly
+   * when it matters most.
+   */
+  @Mutation(() => AdminStockSkuModel)
+  @Permissions('products.stock')
+  adminAdjustSkuStock(
+    @Args('productId', { type: () => Int }) productId: number,
+    @Args('input') input: SkuStockInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<AdminStockSkuModel> {
+    return this.products.adjustStock(productId, input, me.id);
   }
 
   // ── Product approval workflow ──────────────────────────────────────────────
@@ -428,6 +535,23 @@ export class AdminResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     return this.status.transition(input.productId, input.to, me.id, input.note);
+  }
+
+  /**
+   * Direct publish — a second, standalone door to `accepted_admin` alongside
+   * the gate-by-gate `adminTransitionProduct` above. Gated by `products.publish`
+   * itself, unlike the gate transitions above (which are gated by `products.view`
+   * and rely on `ProductStatusService` to check the REAL, per-transition
+   * permission) — a direct publish has exactly one caller-facing rule, so the
+   * decorator IS the whole check.
+   */
+  @Mutation(() => String)
+  @Permissions('products.publish')
+  adminPublishProduct(
+    @Args('productId', { type: () => Int }) productId: number,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.status.publishDirect(productId, me.id);
   }
 
   // ── Archive / restore ──────────────────────────────────────────────────────

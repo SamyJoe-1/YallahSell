@@ -4,15 +4,25 @@ export interface Step {
   label: string;
 }
 
-/** Wizard step indicator — numbered circles + connecting progress (guidelines §09). */
+/**
+ * Wizard step indicator — numbered circles + connecting progress (guidelines §09).
+ *
+ * Steps become real `<button>`s ONLY when `onStepClick` is supplied. A wizard
+ * whose later steps depend on earlier ones (registration) must not offer a
+ * shortcut past them, so jumping is opt-in per caller rather than a property of
+ * the indicator.
+ */
 export function Stepper({
   steps,
   current,
   className,
+  onStepClick,
 }: {
   steps: Step[];
   current: number; // 0-based index of active step
   className?: string;
+  /** Supplied = every step is clickable and jumps straight there. */
+  onStepClick?: (index: number) => void;
 }) {
   return (
     <div className={cn("w-full", className)}>
@@ -20,9 +30,24 @@ export function Stepper({
         {steps.map((step, i) => {
           const done = i < current;
           const active = i === current;
+          const Tag = onStepClick ? "button" : "div";
           return (
             <div key={i} className="flex flex-1 items-center last:flex-none">
-              <div className="flex flex-col items-center">
+              <Tag
+                {...(onStepClick
+                  ? {
+                      type: "button" as const,
+                      onClick: () => onStepClick(i),
+                      "aria-label": `Go to step ${i + 1}: ${step.label}`,
+                    }
+                  : {})}
+                aria-current={active ? "step" : undefined}
+                className={cn(
+                  "flex flex-col items-center",
+                  onStepClick &&
+                    "cursor-pointer rounded-[var(--radius-sm)] px-1 py-0.5 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
+                )}
+              >
                 <div
                   className={cn(
                     "grid h-8 w-8 place-items-center rounded-full border-2 text-xs font-semibold transition-colors",
@@ -55,7 +80,7 @@ export function Stepper({
                 >
                   {step.label}
                 </span>
-              </div>
+              </Tag>
               {i < steps.length - 1 && (
                 <div className="mx-2 mb-5 h-0.5 flex-1 rounded bg-[var(--border)]">
                   <div

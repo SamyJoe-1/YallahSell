@@ -50,12 +50,19 @@ const CANONICAL = [
   ['banners.view', 'banners'], ['banners.manage', 'banners'],
   ['service-requests.view', 'service-requests'],
   ['service-requests.manage', 'service-requests'],
+  // The product's four editable areas, one grant each — see seed.mjs for why
+  // each dedicated page is its own trust.
+  ['products.skus', 'products'],
+  ['products.pricing', 'products'],
+  ['products.stock', 'products'],
+  ['products.delete', 'products'],
   // The three approval gates. Separate from products.manage on purpose:
   // editing a product and DECIDING whether it goes live are different
   // trusts, and each gate is a different person in the real workflow.
   ['products.moderate', 'products'],
   ['products.callcenter', 'products'],
   ['products.approve', 'products'],
+  ['products.publish', 'products'],
   ['archive.view', 'archive'], ['archive.restore', 'archive'],
   ['archive.purge', 'archive'],
 ];

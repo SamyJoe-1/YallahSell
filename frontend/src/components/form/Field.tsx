@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { Select, type SelectOption } from "@/components/ui/Select";
 
 /**
  * The form vocabulary every CRUD dialog and page speaks.
@@ -35,6 +36,26 @@ export interface FieldShellProps {
   wide?: boolean;
   children: React.ReactNode;
   htmlFor?: string;
+  /**
+   * Render a labelled GROUP instead of a `<label>`.
+   *
+   * Set it when the field contains more than one thing you can click. A
+   * `<label>` with no `htmlFor` implicitly targets the FIRST labelable element
+   * inside it, and the browser forwards any click in the label — on the caption,
+   * the hint, the whitespace, a nested button — to that one element as the
+   * label's default action.
+   *
+   * For a single input that is exactly right: clicking the caption focuses the
+   * box. For a composite field it is a trap, and `MediaInput` is where it bit —
+   * its mode-toggle button sits before its file input, so every click in the
+   * field flipped drag-and-drop into URL mode instead of doing what was clicked.
+   *
+   * `stopPropagation` in a React handler does NOT fix that: React 17+ listens at
+   * the root container, so by the time a React handler runs the native event has
+   * already bubbled through the label and its activation behaviour has already
+   * fired. The wrapper element itself has to stop being a label.
+   */
+  group?: boolean;
 }
 
 /**
@@ -52,16 +73,18 @@ export function FieldShell({
   wide,
   children,
   htmlFor,
+  group,
 }: FieldShellProps) {
-  return (
-    <label
-      htmlFor={htmlFor}
-      className={`flex flex-col gap-1.5 ${wide ? "sm:col-span-2" : ""}`}
-    >
-      <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-        {label}
-        {required && <span className="ml-0.5 text-danger">*</span>}
-      </span>
+  const className = `flex flex-col gap-1.5 ${wide ? "sm:col-span-2" : ""}`;
+  const caption = (
+    <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+      {label}
+      {required && <span className="ml-0.5 text-danger">*</span>}
+    </span>
+  );
+  const body = (
+    <>
+      {caption}
       {children}
       {hint && !error && (
         <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>
@@ -71,6 +94,23 @@ export function FieldShell({
           {error}
         </span>
       )}
+    </>
+  );
+
+  // `role="group"` + `aria-label` keeps the caption announced with its contents
+  // for assistive tech, which is what the <label> was buying — without the
+  // click-forwarding that comes with it.
+  if (group) {
+    return (
+      <div role="group" aria-label={label} className={className}>
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <label htmlFor={htmlFor} className={className}>
+      {body}
     </label>
   );
 }
@@ -202,6 +242,38 @@ export function SelectField({
   );
 }
 
+/**
+ * The SAME props as `SelectField`, backed by the themed react-select in
+ * `components/ui/Select` so the list is searchable.
+ *
+ * Project rule: every select the user meets is type-to-filter. This adapter
+ * exists so call sites keep passing `value: string` / `onChange(string)` and
+ * a flat `options` array instead of hand-rolling react-select's option-object
+ * contract at each one.
+ */
+export function SearchSelectField({
+  value,
+  onChange,
+  options,
+  disabled,
+  placeholder,
+  ...shell
+}: SelectFieldProps) {
+  const selected = options.find((o) => o.value === value) ?? null;
+  return (
+    <FieldShell {...shell}>
+      <Select
+        value={selected}
+        options={options}
+        isDisabled={disabled}
+        placeholder={placeholder ?? "Select…"}
+        aria-invalid={shell.error ? true : undefined}
+        onChange={(opt: SelectOption | null) => onChange(opt?.value ?? "")}
+      />
+    </FieldShell>
+  );
+}
+
 export interface SwitchFieldProps {
   label: string;
   value: boolean;
@@ -261,11 +333,72 @@ export interface LocalizedFieldProps {
   autoFocus?: boolean;
 }
 
-const LOCALES = [
-  { key: "en" as const, label: "EN" },
-  { key: "ar" as const, label: "AR" },
-  { key: "ru" as const, label: "RU" },
+export type FieldLocale = "en" | "ar" | "ru";
+
+const LOCALES: Array<{ key: FieldLocale; label: string }> = [
+  { key: "en", label: "EN" },
+  { key: "ar", label: "AR" },
+  { key: "ru", label: "RU" },
 ];
+
+/**
+ * The EN / AR / RU switcher, as one exported control.
+ *
+ * ONE definition because it appears on plain localized fields AND on the
+ * rich-text editor, and two copies is how the two drift. Sized as real
+ * buttons (h-9 / px-4 / text-sm / bold) — the previous 11px pills were not
+ * legible to the operations staff who use this form all day. The dot still
+ * carries filled / error state so a missing locale is visible without
+ * opening each tab.
+ */
+export function LocaleTabs({
+  value,
+  onChange,
+  filled,
+  errored,
+}: {
+  value: FieldLocale;
+  onChange: (l: FieldLocale) => void;
+  filled: (l: FieldLocale) => boolean;
+  errored: (l: FieldLocale) => boolean;
+}) {
+  return (
+    <div className="flex gap-2" role="tablist">
+      {LOCALES.map((l) => {
+        const on = value === l.key;
+        return (
+          <button
+            key={l.key}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            aria-label={`${l.label} locale`}
+            onClick={() => onChange(l.key)}
+            className={`flex h-9 items-center gap-2 rounded-[var(--radius-md)] border px-4 text-sm font-bold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] ${
+              on
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-white"
+                : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-body)] hover:border-[var(--border-strong)] hover:text-[var(--text-strong)]"
+            }`}
+          >
+            {l.label}
+            <span
+              aria-hidden
+              className={`h-2 w-2 rounded-full ${
+                errored(l.key)
+                  ? "bg-danger"
+                  : filled(l.key)
+                    ? "bg-success"
+                    : on
+                      ? "bg-white/50"
+                      : "bg-[var(--border-strong)]"
+              }`}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function LocalizedField({
   label,
@@ -277,7 +410,7 @@ export function LocalizedField({
   maxLength,
   autoFocus,
 }: LocalizedFieldProps) {
-  const [tab, setTab] = React.useState<"en" | "ar" | "ru">("en");
+  const [tab, setTab] = React.useState<FieldLocale>("en");
 
   // Tabs rather than three stacked inputs: three locales × six fields is
   // eighteen controls in one dialog, which is a scroll container nobody
@@ -285,43 +418,17 @@ export function LocalizedField({
   // is visible WITHOUT opening each tab.
   return (
     <div className="flex flex-col gap-1.5 sm:col-span-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
           {label}
           {required && <span className="ml-0.5 text-danger">*</span>}
         </span>
-        <div className="flex gap-1" role="tablist">
-          {LOCALES.map((l) => {
-            const filled = value[l.key].trim().length > 0;
-            const bad = Boolean(errors?.[l.key]);
-            return (
-              <button
-                key={l.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === l.key}
-                onClick={() => setTab(l.key)}
-                className={`flex items-center gap-1 rounded-[var(--radius-sm)] px-2 py-0.5 text-[11px] font-semibold transition ${
-                  tab === l.key
-                    ? "bg-[var(--color-primary)] text-white"
-                    : "bg-[var(--surface-2)] text-[var(--text-body)] hover:text-[var(--text-strong)]"
-                }`}
-              >
-                {l.label}
-                <span
-                  aria-hidden
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    bad
-                      ? "bg-danger"
-                      : filled
-                        ? "bg-success"
-                        : "bg-[var(--border)]"
-                  }`}
-                />
-              </button>
-            );
-          })}
-        </div>
+        <LocaleTabs
+          value={tab}
+          onChange={setTab}
+          filled={(l) => value[l].trim().length > 0}
+          errored={(l) => Boolean(errors?.[l])}
+        />
       </div>
 
       {multiline ? (

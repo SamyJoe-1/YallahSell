@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { FieldShell, fieldClass } from "./Field";
-import { uploadMedia } from "@/lib/api/media";
+import { uploadMedia, uploadMediaWithProgress } from "@/lib/api/media";
 
 /**
  * One media field, two ways to fill it — drag/drop OR paste a URL — swapped by
@@ -32,6 +32,15 @@ export interface MediaInputProps {
   kind?: "image" | "video";
   /** Sub-folder on the server, e.g. "products", "banners". */
   folder?: string;
+  /** Overrides the file-picker filter, e.g. "image/*,video/*" for a gallery. */
+  accept?: string;
+}
+
+const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|m4v|avi|mkv)(\?|#|$)/i;
+
+/** A URL with no MIME type attached — the extension is all we have to go on. */
+export function isVideoUrl(url: string): boolean {
+  return VIDEO_EXT.test(url);
 }
 
 function LinkIcon() {
@@ -51,6 +60,31 @@ function UploadIcon() {
   );
 }
 
+/**
+ * The empty dropzone's marker. Big on purpose: the zone used to be centred
+ * text only, which reads as a caption rather than as a target you can throw a
+ * file at.
+ */
+function DropzoneIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-12 w-12 text-[var(--text-muted)]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="4" width="18" height="14" rx="2.5" />
+      <circle cx="8.5" cy="9" r="1.5" />
+      <path d="m4 16 4.5-4.5L13 16" />
+      <path d="M17 21v-7m0 0-2.5 2.5M17 14l2.5 2.5" />
+    </svg>
+  );
+}
+
 export function MediaInput({
   label,
   value,
@@ -62,19 +96,58 @@ export function MediaInput({
   disabled,
   kind = "image",
   folder = "misc",
+  accept: acceptProp,
 }: MediaInputProps) {
   const [mode, setMode] = React.useState<"drop" | "url">("drop");
   const [dragging, setDragging] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [progress, setProgress] = React.useState(0);
+  /** True while the CURRENT upload is the cancellable, progress-reporting one. */
+  const [withProgress, setWithProgress] = React.useState(false);
   const [uploadError, setUploadError] = React.useState<string | null>(null);
   const inputRef = React.useRef<HTMLInputElement | null>(null);
+  const abortRef = React.useRef<AbortController | null>(null);
 
-  const accept = kind === "video" ? "video/*" : "image/*";
+  const accept = acceptProp ?? (kind === "video" ? "video/*" : "image/*");
+  // A URL is all this field stores, so what it PREVIEWS has to be read off the
+  // value when the caller allows both kinds (the gallery does).
+  const shown = kind === "video" || isVideoUrl(value) ? "video" : "image";
 
   const send = React.useCallback(
     async (file: File): Promise<void> => {
       setBusy(true);
       setUploadError(null);
+      setProgress(0);
+
+      // Only images get real progress + cancel — video keeps using the plain,
+      // fire-and-forget upload.
+      const progressive = !file.type.startsWith("video/");
+      setWithProgress(progressive);
+
+      if (progressive) {
+        const controller = new AbortController();
+        abortRef.current = controller;
+        try {
+          const url = await uploadMediaWithProgress(file, folder, {
+            onProgress: setProgress,
+            signal: controller.signal,
+          });
+          onChange(url);
+        } catch (e) {
+          // A user-initiated cancel leaves the field exactly as it was — no
+          // error banner for a click they made on purpose.
+          if (e instanceof DOMException && e.name === "AbortError") {
+            return;
+          }
+          setUploadError(e instanceof Error ? e.message : "Upload failed");
+        } finally {
+          abortRef.current = null;
+          setBusy(false);
+          setProgress(0);
+        }
+        return;
+      }
+
       try {
         const url = await uploadMedia(file, folder);
         onChange(url);
@@ -90,6 +163,10 @@ export function MediaInput({
     [folder, onChange],
   );
 
+  const cancel = React.useCallback(() => {
+    abortRef.current?.abort();
+  }, []);
+
   const onDrop = (e: React.DragEvent): void => {
     e.preventDefault();
     setDragging(false);
@@ -104,6 +181,10 @@ export function MediaInput({
       // The whole feature in one control: press it in either mode to get the
       // other. Labelled and titled because an unlabelled icon that changes the
       // input method is a guessing game.
+      //
+      // THE ONLY thing that switches input method. The shell is a `group`, not
+      // a <label>, precisely so that no other click in this field can reach
+      // here — see the `group` prop below.
       onClick={() => setMode((m) => (m === "drop" ? "url" : "drop"))}
       disabled={disabled}
       title={mode === "drop" ? "Paste a link instead" : "Upload a file instead"}
@@ -121,6 +202,26 @@ export function MediaInput({
       hint={hint}
       required={required}
       wide={wide}
+      /*
+        THE CLICK TRAP, CLOSED WHERE IT LIVES.
+
+        `group` makes the shell render a labelled <div> instead of a <label>.
+        This field holds four clickable things — the mode toggle, the dropzone,
+        Remove, Cancel — and a <label> with no `htmlFor` forwards every click
+        inside it to the first labelable element, which here is the toggle
+        button. That is why clicking the dropzone flipped the field into URL
+        mode instead of opening the file picker.
+
+        Guarding rows with `stopPropagation` (what this component used to do)
+        never actually worked: React 17+ listens at the root container, so by the
+        time a React handler runs the native click has already bubbled through
+        the label and fired its activation behaviour. The wrapper had to stop
+        being a label.
+
+        Switching input method is now what the owner asked for: pressing the
+        small link/upload icon, and nothing else.
+      */
+      group
     >
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
@@ -155,7 +256,7 @@ export function MediaInput({
                 inputRef.current?.click();
               }
             }}
-            className={`flex min-h-[92px] cursor-pointer items-center justify-center gap-3 rounded-[var(--radius-md)] border border-dashed p-3 text-center transition ${
+            className={`flex min-h-[150px] cursor-pointer items-center justify-center gap-3 rounded-[var(--radius-md)] border border-dashed p-4 text-center transition ${
               dragging
                 ? "border-primary-400 bg-[var(--color-primary)]/5"
                 : "border-[var(--border)] bg-[var(--surface)]"
@@ -174,10 +275,37 @@ export function MediaInput({
               }}
             />
             {busy ? (
-              <span className="text-xs text-[var(--text-body)]">Uploading…</span>
+              withProgress ? (
+                <div
+                  className="flex w-full items-center gap-3"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between text-[11px] text-[var(--text-body)]">
+                      <span>Uploading…</span>
+                      <span>{Math.round(progress)}%</span>
+                    </div>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-2)]">
+                      <div
+                        className="h-full rounded-full bg-[var(--color-primary)] transition-[width]"
+                        style={{ width: `${Math.round(progress)}%` }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={cancel}
+                    className="shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-danger hover:bg-danger/10"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <span className="text-xs text-[var(--text-body)]">Uploading…</span>
+              )
             ) : value ? (
               <div className="flex w-full items-center gap-3">
-                {kind === "image" ? (
+                {shown === "image" ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={value}
@@ -209,8 +337,15 @@ export function MediaInput({
                 </button>
               </div>
             ) : (
-              <span className="text-xs text-[var(--text-muted)]">
-                {kind === "video" ? "Drop a video" : "Drop an image"}
+              <span className="flex flex-col items-center gap-2">
+                <DropzoneIcon />
+                <span className="text-xs text-[var(--text-muted)]">
+                  {accept.includes("video/") && accept.includes("image/")
+                    ? "Drop an image or video"
+                    : kind === "video"
+                      ? "Drop a video"
+                      : "Drop an image"}
+                </span>
               </span>
             )}
           </div>
@@ -234,6 +369,7 @@ export function MediaListInput({
   folder = "products",
   max = 12,
   hint,
+  accept = "image/*,video/*",
 }: {
   label: string;
   value: string[];
@@ -241,6 +377,8 @@ export function MediaListInput({
   folder?: string;
   max?: number;
   hint?: string;
+  /** Both kinds by default — the product gallery holds images AND videos. */
+  accept?: string;
 }) {
   const [draft, setDraft] = React.useState("");
 
@@ -261,8 +399,17 @@ export function MediaListInput({
               key={`${url}-${i}`}
               className="group relative h-20 w-20 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)]"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={url} alt="" className="h-full w-full object-cover" />
+              {isVideoUrl(url) ? (
+                <span className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[var(--surface-muted)] text-[var(--text-body)]">
+                  <span aria-hidden className="text-lg">
+                    ▶
+                  </span>
+                  <span className="px-1 text-[9px] font-semibold uppercase">Video</span>
+                </span>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={url} alt="" className="h-full w-full object-cover" />
+              )}
               {i === 0 && (
                 <span className="absolute left-0 top-0 bg-[var(--color-primary)] px-1 text-[9px] font-bold text-white">
                   MAIN
@@ -311,6 +458,7 @@ export function MediaListInput({
           label=""
           value={draft}
           folder={folder}
+          accept={accept}
           onChange={(url) => {
             // Appends and clears, so the control is immediately ready for the
             // next one instead of holding the last upload as if it were unsaved.

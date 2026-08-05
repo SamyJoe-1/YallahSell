@@ -1,4 +1,7 @@
 import { gql } from "../graphql";
+import { authStore } from "../auth-store";
+import { graphqlUrl } from "../api-url";
+import { getPerfHeaders } from "../perf";
 
 /**
  * Upload one file, get back the URL its column stores.
@@ -56,4 +59,115 @@ export async function uploadMedia(file: File, folder: string): Promise<string> {
   return res.uploadMedia.url.startsWith("http")
     ? res.uploadMedia.url
     : `${base}${res.uploadMedia.url}`;
+}
+
+const UPLOAD_MEDIA_MUTATION = `mutation UploadMedia($input: UploadMediaInput!) {
+   uploadMedia(input: $input) { url bytes }
+ }`;
+
+/** Relative path from the API → absolute URL for the browser (same rule as `uploadMedia`). */
+function toAbsolute(url: string): string {
+  const base = process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:4000";
+  return url.startsWith("http") ? url : `${base}${url}`;
+}
+
+/**
+ * Same mutation as `uploadMedia`, over `XMLHttpRequest` instead of `fetch`.
+ *
+ * `fetch` has no upload-progress event and no way to abort mid-flight that
+ * also stops the browser from finishing the encode/send — `XMLHttpRequest`
+ * gives both (`xhr.upload.onprogress`, `xhr.abort()`), which is the entire
+ * reason this second path exists. Same endpoint, same mutation string, same
+ * base64 payload, same 8MB cap, same response shape and URL handling as
+ * `uploadMedia` — the only difference is the transport.
+ */
+export function uploadMediaWithProgress(
+  file: File,
+  folder: string,
+  opts: { onProgress?: (pct: number) => void; signal?: AbortSignal } = {},
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (file.size > MAX_BYTES) {
+      reject(
+        new Error(
+          `${file.name} is ${Math.round(file.size / 1024 / 1024)}MB — the limit is 8MB.`,
+        ),
+      );
+      return;
+    }
+    if (opts.signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
+
+    void toBase64(file).then((data) => {
+      if (opts.signal?.aborted) {
+        reject(new DOMException("Aborted", "AbortError"));
+        return;
+      }
+
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", graphqlUrl(), true);
+      xhr.setRequestHeader("Content-Type", "application/json");
+      const token = authStore.access;
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      const perfHeaders = getPerfHeaders();
+      for (const [k, v] of Object.entries(perfHeaders)) xhr.setRequestHeader(k, v);
+
+      const onAbort = () => xhr.abort();
+      opts.signal?.addEventListener("abort", onAbort);
+
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable || !opts.onProgress) return;
+        opts.onProgress((event.loaded / event.total) * 100);
+      };
+
+      xhr.onerror = () => {
+        opts.signal?.removeEventListener("abort", onAbort);
+        reject(new Error("Unable to reach the server"));
+      };
+
+      xhr.onabort = () => {
+        opts.signal?.removeEventListener("abort", onAbort);
+        reject(new DOMException("Aborted", "AbortError"));
+      };
+
+      xhr.onload = () => {
+        opts.signal?.removeEventListener("abort", onAbort);
+        let json: {
+          data?: { uploadMedia: { url: string; bytes: number } };
+          errors?: Array<{ message: string }>;
+        };
+        try {
+          json = JSON.parse(xhr.responseText);
+        } catch {
+          reject(new Error("The server sent back something unexpected."));
+          return;
+        }
+        if (json.errors?.length) {
+          reject(new Error(json.errors[0].message));
+          return;
+        }
+        if (!json.data) {
+          reject(new Error("The upload did not complete."));
+          return;
+        }
+        resolve(toAbsolute(json.data.uploadMedia.url));
+      };
+
+      xhr.send(
+        JSON.stringify({
+          query: UPLOAD_MEDIA_MUTATION,
+          variables: {
+            input: {
+              filename: file.name,
+              contentType: file.type,
+              data,
+              folder,
+            },
+          },
+        }),
+      );
+    }, reject);
+  });
 }

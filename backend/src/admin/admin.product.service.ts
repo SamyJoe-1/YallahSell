@@ -1,16 +1,87 @@
 import { Injectable, Logger } from '@nestjs/common';
+import sanitizeHtml from 'sanitize-html';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import { LABELS, type ProductStatus } from '../catalog/product-status';
-import type { ProductInput, ProductOfferInput, ProductSkuInput } from './admin.args';
+import type {
+  ProductContentInput,
+  ProductInput,
+  ProductMarketOfferInput,
+  ProductMarketsInput,
+  ProductOfferInput,
+  ProductSkuInput,
+  SkuStockInput,
+} from './admin.args';
 import type {
   AdminProductFormDataModel,
   AdminProductFormModel,
+  AdminProductHeaderModel,
   AdminProductOfferModel,
+  AdminSkuStockDetailModel,
+  AdminStockMovementModel,
+  AdminStockSkuModel,
 } from './admin.models';
+
+/**
+ * Server-side stored-XSS boundary for the three rich-text description fields.
+ * The client's `RichTextField` sends real HTML (bold/italic/lists/links from
+ * `document.execCommand`) — this is the ONLY place that HTML is trusted before
+ * it lands in `data` and is later rendered, unescaped, on the public product
+ * page. A narrow allow-list, not a blocklist: everything not explicitly named
+ * here (including `class`, `style`, every `on*` handler, `<script>`, `<img>`,
+ * `<iframe>`) is stripped, never merely neutered.
+ */
+const DESCRIPTION_SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
+  allowedTags: [
+    'b',
+    'i',
+    'u',
+    'strong',
+    'em',
+    'ul',
+    'ol',
+    'li',
+    'br',
+    'p',
+    'a',
+    // Headings, sup/sub and `span` back the rest of the editor's toolbar.
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'h5',
+    'h6',
+    'sup',
+    'sub',
+    'span',
+  ],
+  allowedAttributes: { a: ['href'], span: ['style'] },
+  // `styleWithCSS` makes the colour buttons emit `<span style="color:…">`, so
+  // `style` has to survive on `span` — but ONLY these two properties, and only
+  // as a colour literal. Anything else (`position`, `url(...)`, `expression`)
+  // is dropped: an unrestricted `style` is a defacement primitive, not styling.
+  allowedStyles: {
+    span: {
+      color: [/^#[0-9a-f]{3,8}$/i, /^rgba?\((?:[\d.\s]+,){2}[\d.\s]+\)$/i],
+      'background-color': [
+        /^#[0-9a-f]{3,8}$/i,
+        /^rgba?\((?:[\d.\s]+,){2}[\d.\s]+\)$/i,
+      ],
+    },
+  },
+  // Belt and braces beyond the allow-list above: an `href` surviving the tag
+  // filter could still be `javascript:...` — only http(s)/relative are kept.
+  allowedSchemes: ['http', 'https'],
+  allowProtocolRelative: false,
+};
+
+/** Exported for the sanitize-boundary unit test — not used outside this module. */
+export function sanitizeDescription(raw: string): string {
+  return sanitizeHtml(raw, DESCRIPTION_SANITIZE_OPTIONS);
+}
 
 /**
  * The product form's read and write — the one save in this dashboard that spans
@@ -47,6 +118,8 @@ import type {
 export class AdminProductService {
   private readonly logger = new Logger(AdminProductService.name);
   private static readonly LOOKUP_TTL = 600;
+  /** Short: the header is re-read on every tab change, and it is all rollups. */
+  private static readonly HEADER_TTL = 60;
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -191,6 +264,7 @@ export class AdminProductService {
       descriptionRu: row.descriptionRu ?? undefined,
       details: row.details ?? undefined,
       varieties: row.varieties ?? undefined,
+      keywords: row.keywords ?? undefined,
       categoryId: row.categoryId ?? undefined,
       thumbnail: row.thumbnail ?? undefined,
       images: parseImages(row.images),
@@ -215,6 +289,16 @@ export class AdminProductService {
     const groups = parseVarietyGroups(input.varieties);
     if (input.details !== undefined && input.details !== null) {
       assertJsonArray(input.details, 'details');
+    }
+    if (input.keywords !== undefined && input.keywords !== null) {
+      assertJsonArray(input.keywords, 'keywords');
+    }
+    // Category is REQUIRED. Enforced here rather than by making the column NOT
+    // NULL: existing rows predate the rule, and a migration that rejects them
+    // would break editing the very products that need fixing. New and edited
+    // products both have to carry one.
+    if (!input.categoryId) {
+      throw AppException.validation('A product needs a category.');
     }
 
     // Shape the whole tree BEFORE opening the transaction. Every validation
@@ -262,11 +346,15 @@ export class AdminProductService {
       titleEn: input.titleEn.trim(),
       titleRu: input.titleRu.trim(),
       slug,
-      descriptionAr: input.descriptionAr ?? null,
-      descriptionEn: input.descriptionEn ?? null,
-      descriptionRu: input.descriptionRu ?? null,
+      // Sanitized before they ever reach storage — this is the last point
+      // before `data` is written, and the public product page renders these
+      // fields unescaped. See `DESCRIPTION_SANITIZE_OPTIONS`.
+      descriptionAr: input.descriptionAr ? sanitizeDescription(input.descriptionAr) : null,
+      descriptionEn: input.descriptionEn ? sanitizeDescription(input.descriptionEn) : null,
+      descriptionRu: input.descriptionRu ? sanitizeDescription(input.descriptionRu) : null,
       details: input.details ?? null,
       varieties: input.varieties ?? null,
+      keywords: input.keywords ?? null,
       categoryId: input.categoryId ?? null,
       thumbnail: input.thumbnail ?? null,
       images: input.images.length ? JSON.stringify(input.images) : null,
@@ -293,7 +381,7 @@ export class AdminProductService {
           : await tx.product.create({ data });
 
         for (const [i, offer] of offers.entries()) {
-          await this.writeOffer(tx, product.id, offer, i);
+          await this.writeOffer(tx, product.id, offer, i, data.titleEn);
         }
 
         // Markets dropped from the form are UNLISTED, not destroyed (rule 4).
@@ -322,11 +410,7 @@ export class AdminProductService {
       { timeout: 20_000 },
     );
 
-    await Promise.all([
-      this.cache.bumpVersion('catalog'),
-      this.cache.bumpVersion('admincount'),
-      this.cache.bumpVersion('export'),
-    ]);
+    await this.invalidate();
 
     this.activity.record({
       action: input.id ? 'product.updated' : 'product.created',
@@ -340,7 +424,481 @@ export class AdminProductService {
     return productId;
   }
 
+  // ── The dedicated pages ────────────────────────────────────────────────────
+  //
+  // `save()` above is the CREATE wizard: one transaction, whole tree, because a
+  // product that does not exist yet cannot be built in pieces. Everything below
+  // edits a product that already exists, one page at a time, and each method is
+  // the only writer of the columns its page shows. See the note above
+  // `ProductContentInput` in admin.args.ts for why editing had to stop reusing
+  // the wizard's input.
+
+  /**
+   * The shared header, for the layout that wraps every product sub-page.
+   *
+   * Cached (60s) because it is re-read on every tab change and every field on
+   * it is either immutable-ish (title, slug) or a rollup (counts) — never a
+   * value somebody is mid-edit. The tabs' own loaders below are uncached, for
+   * the same reason `readProduct` is: you must not re-save a cached copy of the
+   * thing you are editing.
+   */
+  async header(id: number): Promise<AdminProductHeaderModel> {
+    const v = await this.cache.version('catalog');
+    return this.cache.getOrLoad(
+      `admin:v${v}:product:${id}:header`,
+      AdminProductService.HEADER_TTL,
+      async () => {
+        const row = await this.db.product.findFirst({
+          where: { id, deletedAt: null },
+          select: {
+            id: true,
+            titleEn: true,
+            titleAr: true,
+            slug: true,
+            thumbnail: true,
+            status: true,
+            availability: true,
+            supplyModel: true,
+            price: true,
+            createdAt: true,
+            updatedAt: true,
+            category: { select: { nameEn: true } },
+            offers: {
+              where: { deletedAt: null, active: true },
+              orderBy: [{ sortOrder: 'asc' }, { countryId: 'asc' }],
+              select: {
+                skuCount: true,
+                availableUnits: true,
+                country: { select: { currencyCode: true } },
+              },
+            },
+          },
+        });
+        if (!row) throw AppException.notFound('That product does not exist.');
+
+        // Summed from the rollups the SKU writes already maintain — never a
+        // live COUNT/SUM over product_skus. Those columns exist precisely so
+        // that painting a product header is a single indexed read.
+        const skuCount = row.offers.reduce((n, o) => n + o.skuCount, 0);
+        const totalStock = row.offers.reduce((n, o) => n + o.availableUnits, 0);
+        const status = row.status as ProductStatus;
+
+        return {
+          id: row.id,
+          titleEn: row.titleEn,
+          titleAr: row.titleAr,
+          slug: row.slug,
+          thumbnail: row.thumbnail ?? undefined,
+          categoryName: row.category?.nameEn ?? undefined,
+          status,
+          statusLabel: LABELS[status],
+          availability: row.availability,
+          supplyModel: row.supplyModel,
+          marketCount: row.offers.length,
+          skuCount,
+          totalStock,
+          fromPrice: row.price === null ? undefined : row.price.toFixed(2),
+          // The PRIMARY offer's currency — the same "first active offer by
+          // sortOrder then countryId" definition `syncTopLevelPrice` uses to
+          // pick the price it sits next to. Two different definitions would
+          // eventually print one country's number under another's symbol.
+          currencyCode: row.offers[0]?.country.currencyCode,
+          createdAt: row.createdAt.toISOString(),
+          updatedAt: row.updatedAt.toISOString(),
+        };
+      },
+    );
+  }
+
+  /**
+   * Page 1 — product information.
+   *
+   * Writes ONE row and nothing else. No transaction: there is no second table
+   * to keep consistent with it, and a transaction around a single UPDATE is
+   * ceremony that buys a row lock nobody needed.
+   */
+  async saveContent(input: ProductContentInput, actorId: bigint | null): Promise<number> {
+    if (input.keywords !== undefined && input.keywords !== null) {
+      assertJsonArray(input.keywords, 'keywords');
+    }
+    if (!input.categoryId) {
+      throw AppException.validation('A product needs a category.');
+    }
+
+    const before = await this.db.product.findFirst({ where: { id: input.id, deletedAt: null } });
+    if (!before) throw AppException.notFound('That product does not exist.');
+    this.assertUnchanged(input.updatedAt, before.updatedAt);
+
+    const slug = await this.uniqueSlug(input.slug?.trim() || input.titleEn, input.id);
+
+    const data = {
+      titleAr: input.titleAr.trim(),
+      titleEn: input.titleEn.trim(),
+      titleRu: input.titleRu.trim(),
+      slug,
+      // The stored-XSS boundary. Same allow-list as `save()` — these three
+      // fields are rendered unescaped on the public product page, and this is
+      // the last point before they land in storage.
+      descriptionAr: input.descriptionAr ? sanitizeDescription(input.descriptionAr) : null,
+      descriptionEn: input.descriptionEn ? sanitizeDescription(input.descriptionEn) : null,
+      descriptionRu: input.descriptionRu ? sanitizeDescription(input.descriptionRu) : null,
+      keywords: input.keywords ?? null,
+      categoryId: input.categoryId,
+      thumbnail: input.thumbnail ?? null,
+      images: input.images.length ? JSON.stringify(input.images) : null,
+      video: input.video ?? null,
+      // Absent, and structurally unable to be present: `status`, `availability`,
+      // `supplyModel`, `price`, `varieties`, and every offer/SKU column. This
+      // page owns the product's DESCRIPTION of itself, nothing about what it
+      // costs, where it sells, or whether it is live.
+    };
+
+    await this.db.product.update({ where: { id: input.id }, data });
+    await this.invalidate();
+
+    this.activity.record({
+      action: 'product.updated',
+      entityType: 'product',
+      entityId: input.id,
+      entityLabel: data.titleEn,
+      summary: `Updated product information for ${data.titleEn}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return input.id;
+  }
+
+  /**
+   * Page 2 — markets, variants, SKUs and (permission allowing) their prices.
+   *
+   * `canPrice` comes from the resolver's permission check rather than from a
+   * second mutation, because the page is one form: a user with `products.skus`
+   * but not `products.pricing` edits the matrix and the money fields simply do
+   * not move. Enforced HERE and not only in the UI — a hidden input is a
+   * suggestion, and this is the line the request actually has to cross.
+   */
+  async saveMarkets(
+    input: ProductMarketsInput,
+    actorId: bigint | null,
+    canPrice: boolean,
+  ): Promise<number> {
+    const groups = parseVarietyGroups(input.varieties);
+
+    const before = await this.db.product.findFirst({
+      where: { id: input.id, deletedAt: null },
+      select: { id: true, titleEn: true, updatedAt: true, varieties: true },
+    });
+    if (!before) throw AppException.notFound('That product does not exist.');
+    this.assertUnchanged(input.updatedAt, before.updatedAt);
+
+    const offers = input.offers.map((o) => this.prepareOffer(this.widen(o), groups));
+
+    const countryIds = new Set<number>();
+    for (const o of offers) {
+      if (countryIds.has(o.countryId)) {
+        throw AppException.validation(
+          'The same destination country is listed twice — one offer per market.',
+        );
+      }
+      countryIds.add(o.countryId);
+    }
+
+    // Prices that the caller may not set are DROPPED before the write rather
+    // than rejected: the client legitimately echoes back the values it was
+    // shown, so refusing the whole save would make the page unusable for
+    // exactly the user the split exists to support. What must never happen is
+    // those echoed values being WRITTEN, and stripping them here is what makes
+    // that true regardless of what the client sent.
+    const priced = canPrice
+      ? offers
+      : await this.stripPrices(input.id, offers);
+
+    const productId = await this.db.$transaction(
+      async (tx) => {
+        await tx.product.update({
+          where: { id: input.id },
+          data: { varieties: input.varieties ?? null },
+        });
+
+        for (const [i, offer] of priced.entries()) {
+          await this.writeOffer(tx, input.id, offer, i, before.titleEn);
+        }
+
+        if (priced.length > 0) {
+          // Markets dropped from the page are UNLISTED, not destroyed — the
+          // SKUs under them carry stock and order history.
+          await tx.productCountryOffer.updateMany({
+            where: {
+              productId: input.id,
+              deletedAt: null,
+              countryId: { notIn: [...countryIds] },
+            },
+            data: { active: false },
+          });
+        }
+
+        await this.syncTopLevelPrice(tx, input.id);
+        return input.id;
+      },
+      { timeout: 20_000 },
+    );
+
+    await this.invalidate();
+
+    this.activity.record({
+      action: 'product.updated',
+      entityType: 'product',
+      entityId: productId,
+      entityLabel: before.titleEn,
+      summary: `Updated markets & SKUs for ${before.titleEn} (${offers.length} market${offers.length === 1 ? '' : 's'})`,
+      actorId,
+      diff:
+        before.varieties === (input.varieties ?? null)
+          ? {}
+          : { varieties: [before.varieties, input.varieties ?? null] },
+    });
+    return productId;
+  }
+
+  /**
+   * Every SKU of a product, from the warehouse's side. Page 3's list.
+   *
+   * Uncached and unpaginated, both deliberately: stock is the one number on
+   * this product nobody may read a stale copy of, and the row count is bounded
+   * by construction at ~40 SKUs per market — the same bound `readProduct`
+   * relies on.
+   */
+  async stockList(productId: number): Promise<AdminStockSkuModel[]> {
+    const rows = await this.db.productSku.findMany({
+      where: { productId, deletedAt: null },
+      orderBy: [{ countryId: 'asc' }, { ownerKey: 'asc' }, { varietyKey: 'asc' }],
+      include: { country: { select: { code: true } } },
+    });
+    if (rows.length === 0) {
+      // Distinguishes "product has no SKUs" from "product does not exist" —
+      // the first is a legitimate empty page, the second is a 404.
+      const exists = await this.db.product.findFirst({
+        where: { id: productId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!exists) throw AppException.notFound('That product does not exist.');
+    }
+    return rows.map(toStockSku);
+  }
+
+  /**
+   * One SKU and its movement ledger.
+   *
+   * The SKU is real. The ledger is NOT — see `AdminStockMovementModel`. Every
+   * movement returned here is derived fixture data flagged `prototype: true`,
+   * and the only thing that changes when `stock_movements` exists is this
+   * method's second half.
+   */
+  async skuStock(productId: number, skuId: string): Promise<AdminSkuStockDetailModel> {
+    const row = await this.db.productSku.findFirst({
+      // `productId` is in the WHERE, not just the path: without it, any SKU id
+      // in the system resolves through any product's URL, and the permission
+      // check on the product above it stops meaning anything.
+      where: { id: BigInt(skuId), productId, deletedAt: null },
+      include: { country: { select: { code: true } } },
+    });
+    if (!row) throw AppException.notFound('That SKU does not exist on this product.');
+    const sku = toStockSku(row);
+    return { sku, movements: prototypeMovements(sku) };
+  }
+
+  /**
+   * Page 3's write — one SKU's real and displayed stock.
+   *
+   * THE ONE THING THIS METHOD IS: an atomic conditional UPDATE. The new value
+   * lands only if the row still holds `expectedStock`, in a single statement
+   * with no read-then-write window. Two admins adjusting the same SKU in the
+   * same second do not both succeed, and an admin typing 45 while three units
+   * are being sold underneath them does not resurrect those three units — the
+   * update matches zero rows and they are told to reload.
+   *
+   * This is `affected_rows = 0 → reject`, the same shape the order path uses to
+   * decrement, and the reason neither can oversell.
+   */
+  async adjustStock(
+    productId: number,
+    input: SkuStockInput,
+    actorId: bigint | null,
+  ): Promise<AdminStockSkuModel> {
+    if (input.virtualStock > input.stock) {
+      throw AppException.validation(
+        `Displayed stock (${input.virtualStock}) is higher than real stock (${input.stock}) — the storefront would promise units that do not exist.`,
+      );
+    }
+
+    const id = BigInt(input.skuId);
+    const current = await this.db.productSku.findFirst({
+      where: { id, productId, deletedAt: null },
+      select: { id: true, code: true, ownerKey: true, stock: true },
+    });
+    if (!current) throw AppException.notFound('That SKU does not exist on this product.');
+    // Read only to say WHY. The guarantee is `ownerKey: 0` in the update's
+    // WHERE below, which holds even if this row changed hands in between.
+    if (current.ownerKey !== 0n) {
+      throw AppException.forbidden(
+        "That SKU is a seller's own stock. Their units are their record of goods physically held, not ours to edit.",
+      );
+    }
+
+    const updated = await this.db.$transaction(async (tx) => {
+      const res = await tx.productSku.updateMany({
+        // Every condition here is load-bearing. `stock: expectedStock` is the
+        // compare-and-swap; `ownerKey: 0` keeps a seller's share out of reach
+        // even under a concurrent transfer; `deletedAt: null` stops an archived
+        // SKU being restocked back into the rollups.
+        where: { id, productId, ownerKey: 0, deletedAt: null, stock: input.expectedStock },
+        data: { stock: input.stock, virtualStock: input.virtualStock },
+      });
+      if (res.count === 0) {
+        throw AppException.conflict(
+          `Stock for ${current.code} moved while this page was open — it is no longer ${input.expectedStock}. Reload to see the current figure before adjusting it.`,
+        );
+      }
+
+      const row = await tx.productSku.findUniqueOrThrow({
+        where: { id },
+        include: { country: { select: { code: true } } },
+      });
+
+      // The offer's `availableUnits` rollup is what the storefront and the
+      // products list read. Recomputed from the rows in the SAME transaction as
+      // the change that invalidated it — an accumulated +5 that drifts is a
+      // product that claims stock it does not have, and nothing ever notices
+      // because nothing ever recomputes it.
+      const agg = await tx.productSku.aggregate({
+        where: {
+          productId,
+          countryId: row.countryId,
+          ownerKey: 0,
+          active: true,
+          deletedAt: null,
+        },
+        _sum: { stock: true },
+      });
+      await tx.productCountryOffer.update({
+        where: { productId_countryId: { productId, countryId: row.countryId } },
+        data: { availableUnits: agg._sum.stock ?? 0 },
+      });
+
+      return row;
+    });
+
+    await this.invalidate();
+
+    const delta = input.stock - input.expectedStock;
+    this.activity.record({
+      action: 'sku.stock_changed',
+      entityType: 'sku',
+      entityId: input.skuId,
+      entityLabel: current.code,
+      summary:
+        `${current.code}: ${input.expectedStock} → ${input.stock} units ` +
+        `(${delta >= 0 ? '+' : ''}${delta})` +
+        (input.reason ? ` — ${input.reason}` : ''),
+      actorId,
+      diff: {
+        stock: [input.expectedStock, input.stock],
+        ...(input.virtualStock === updated.virtualStock && input.virtualStock === input.stock
+          ? {}
+          : { virtualStock: [null, input.virtualStock] }),
+      },
+    });
+
+    return toStockSku(updated);
+  }
+
   // ── Internals ──────────────────────────────────────────────────────────────
+
+  /**
+   * Lost-update guard, shared by all three edit pages.
+   *
+   * Compared to the SECOND because MySQL TIMESTAMP(0) holds no sub-second part
+   * and the ISO string round-trips through the client, where a millisecond
+   * would be invented and then never match.
+   */
+  private assertUnchanged(seenIso: string | undefined, stored: Date): void {
+    if (!seenIso) return;
+    const seen = new Date(seenIso).getTime();
+    if (Number.isNaN(seen)) throw AppException.validation('Malformed updatedAt token.');
+    if (Math.floor(seen / 1000) !== Math.floor(stored.getTime() / 1000)) {
+      throw AppException.conflict(
+        'This product was changed by someone else while you were editing. Reload to see their version before saving yours.',
+      );
+    }
+  }
+
+  /** Markets-page offer → the shape `prepareOffer` validates. */
+  private widen(o: ProductMarketOfferInput): AnyOfferInput {
+    return { ...o, skus: o.skus.map((s) => ({ ...s })) };
+  }
+
+  /**
+   * Replace every money field with what the database already holds.
+   *
+   * For a caller without `products.pricing`. Reading the stored values back —
+   * rather than nulling them — matters: the offer upsert writes whole rows, so
+   * a dropped field would not be "left alone", it would be written as NULL, and
+   * a user editing the variant matrix would wipe every price on the product.
+   */
+  private async stripPrices(
+    productId: number,
+    offers: PreparedOffer[],
+  ): Promise<PreparedOffer[]> {
+    const stored = await this.db.productCountryOffer.findMany({
+      where: { productId, deletedAt: null },
+      select: {
+        countryId: true,
+        defaultTraderPrice: true,
+        compareAtPrice: true,
+        deliveryFeeOverride: true,
+        callcenterFeeOverride: true,
+        markupMinBp: true,
+        markupMaxBp: true,
+        skus: {
+          where: { deletedAt: null, ownerKey: 0 },
+          select: { varietyKey: true, traderPrice: true },
+        },
+      },
+    });
+    const byCountry = new Map(stored.map((o) => [o.countryId, o]));
+    const money = (d: Prisma.Decimal | null): string | undefined =>
+      d === null ? undefined : d.toFixed(2);
+
+    return offers.map((offer) => {
+      const prev = byCountry.get(offer.countryId);
+      const prices = new Map(prev?.skus.map((s) => [s.varietyKey, s.traderPrice]) ?? []);
+      return {
+        ...offer,
+        defaultTraderPrice: money(prev?.defaultTraderPrice ?? null),
+        compareAtPrice: money(prev?.compareAtPrice ?? null),
+        deliveryFeeOverride: money(prev?.deliveryFeeOverride ?? null),
+        callcenterFeeOverride: money(prev?.callcenterFeeOverride ?? null),
+        markupMinBp: prev?.markupMinBp ?? undefined,
+        markupMaxBp: prev?.markupMaxBp ?? undefined,
+        skus: offer.skus.map((s) => ({
+          ...s,
+          // A NEW combination has no stored price to preserve, so it is created
+          // priceless and stays that way until someone who may price it does.
+          traderPrice: money(prices.get(s.varietyKey) ?? null),
+        })),
+      };
+    });
+  }
+
+  /** The three version bumps every product write performs, in one place. */
+  private async invalidate(): Promise<void> {
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+      this.cache.bumpVersion('export'),
+    ]);
+  }
+
 
   /**
    * One market and its SKU rows.
@@ -354,6 +912,7 @@ export class AdminProductService {
     productId: number,
     offer: PreparedOffer,
     sortOrder: number,
+    titleEn: string,
   ): Promise<void> {
     const offerData = {
       shipsFromCountryId: offer.shipsFromCountryId,
@@ -387,14 +946,23 @@ export class AdminProductService {
     const byKey = new Map(existing.map((s) => [s.varietyKey, s.id]));
     const wanted = new Set<string>();
 
+    // Looked up at most once per offer, and only if a new SKU is actually
+    // created — most saves touch zero new rows (they are edits to existing
+    // SKUs), so this stays off the hot path.
+    let countryCode: string | undefined;
+
     for (const sku of offer.skus) {
       wanted.add(sku.varietyKey);
       const id = byKey.get(sku.varietyKey);
       const skuData = {
         varietyJson: sku.varietyJson,
         traderPrice: sku.traderPrice ?? null,
-        stock: sku.stock,
-        virtualStock: sku.virtualStock,
+        // OMITTED, not defaulted, when the caller does not own stock. Writing
+        // `stock: 0` here because the markets page never sent one is how a
+        // catalog edit silently empties a warehouse.
+        ...(sku.stock === undefined
+          ? {}
+          : { stock: sku.stock, virtualStock: sku.virtualStock ?? sku.stock }),
         shippingLaneId: sku.shippingLaneId ?? null,
         active: sku.active,
       };
@@ -404,13 +972,27 @@ export class AdminProductService {
         // it is printed on picking slips and referenced by orders.
         await tx.productSku.update({ where: { id }, data: skuData });
       } else {
+        if (countryCode === undefined) {
+          const country = await tx.country.findUnique({
+            where: { id: offer.countryId },
+            select: { code: true },
+          });
+          // A missing country here would already have failed FK validation on
+          // the offer upsert above — this fallback only guards a defensive
+          // read, never a real code path.
+          countryCode = country?.code ?? 'XX';
+        }
         await tx.productSku.create({
           data: {
             productId,
             countryId: offer.countryId,
-            code: sku.code ?? this.skuCode(productId, offer.countryId, sku.varietyKey),
+            code: sku.code ?? (await this.skuCode(tx, productId, countryCode, titleEn)),
             varietyKey: sku.varietyKey,
             ownerKey: 0,
+            // A brand-new combination holds nothing until the warehouse says
+            // it does; `skuData` overrides these when the caller owns stock.
+            stock: 0,
+            virtualStock: 0,
             ...skuData,
           },
         });
@@ -494,7 +1076,7 @@ export class AdminProductService {
    * unreachable from the picker, invisible in the UI, and still counted in the
    * rollups the storefront prices from.
    */
-  private prepareOffer(offer: ProductOfferInput, groups: VarietyGroup[]): PreparedOffer {
+  private prepareOffer(offer: AnyOfferInput, groups: VarietyGroup[]): PreparedOffer {
     if (
       offer.markupMinBp !== undefined &&
       offer.markupMaxBp !== undefined &&
@@ -512,7 +1094,9 @@ export class AdminProductService {
         );
       }
       seen.add(key);
-      if (s.virtualStock > s.stock) {
+      // Only the callers that actually SEND stock can violate this; the markets
+      // page sends neither number, so there is nothing to compare.
+      if (s.stock !== undefined && s.virtualStock !== undefined && s.virtualStock > s.stock) {
         throw AppException.validation(
           `Displayed stock (${s.virtualStock}) is higher than real stock (${s.stock}) — the storefront would promise units that do not exist.`,
         );
@@ -528,10 +1112,47 @@ export class AdminProductService {
     return { ...offer, skus };
   }
 
-  /** `P{product}-{country}-{combination}`, deterministic and ≤64 chars. */
-  private skuCode(productId: number, countryId: number, varietyKey: string): string {
-    const tail = varietyKey.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '') || 'std';
-    return `P${productId}-C${countryId}-${tail}`.slice(0, 64).toUpperCase();
+  /**
+   * `{countryCode}-{titleInitials}-{random101-999}{productId}`, e.g.
+   * `SA-WH-542107` for "Wireless Headphones", country SA, product 107.
+   *
+   * `titleInitials` is the first alphanumeric character of each word in the
+   * English title, uppercased — punctuation-only "words" contribute nothing.
+   * Falls back to `X` for a title with no alphanumeric characters at all
+   * (never actually reachable past `titleEn`'s own `@IsString` validation,
+   * but a code generator must not throw on a weird title).
+   *
+   * `ProductSku.code` is globally UNIQUE, so this retries with a fresh random
+   * suffix on collision — same retry-loop shape as `uniqueSlug()` — checked
+   * against `tx` so it sees rows created earlier in this same transaction,
+   * not just what was committed before it started.
+   */
+  private async skuCode(
+    tx: Prisma.TransactionClient,
+    productId: number,
+    countryCode: string,
+    titleEn: string,
+  ): Promise<string> {
+    const titleInitials =
+      titleEn
+        .split(/\s+/)
+        .map((word) => word.replace(/[^a-zA-Z0-9]/g, ''))
+        .filter((word) => word.length > 0)
+        .map((word) => word.charAt(0).toUpperCase())
+        .join('') || 'X';
+
+    for (let n = 0; n < 50; n++) {
+      const random = 101 + Math.floor(Math.random() * 899); // 101–999 inclusive
+      const candidate = `${countryCode}-${titleInitials}-${random}${productId}`
+        .slice(0, 64)
+        .toUpperCase();
+      const clash = await tx.productSku.findFirst({
+        where: { code: candidate },
+        select: { id: true },
+      });
+      if (!clash) return candidate;
+    }
+    throw AppException.validation('Could not derive a unique SKU code.');
   }
 
   private async uniqueSlug(desired: string, excludeId?: number): Promise<string> {
@@ -582,8 +1203,126 @@ interface VarietyGroup {
   values: VarietyValue[];
 }
 
-type PreparedSku = ProductSkuInput & { varietyJson: string | null };
+/**
+ * A SKU shaped for `writeOffer`, from either of its two callers.
+ *
+ * `stock`/`virtualStock` are OPTIONAL, and that is the only difference between
+ * the create wizard's SKU and the markets page's. Undefined means "this caller
+ * does not own stock": an existing row keeps whatever the warehouse says it
+ * holds, and a new row starts at zero. See `ProductMarketSkuInput`.
+ */
+type PreparedSku = Omit<ProductSkuInput, 'stock' | 'virtualStock'> & {
+  varietyJson: string | null;
+  stock?: number;
+  virtualStock?: number;
+};
 type PreparedOffer = Omit<ProductOfferInput, 'skus'> & { skus: PreparedSku[] };
+
+/**
+ * What `prepareOffer` accepts: either wizard input or markets-page input. The
+ * two differ only in whether their SKUs carry stock, so one preparer validates
+ * both rather than the variety-key canonicalisation existing in two copies that
+ * eventually disagree about what "black" means.
+ */
+type AnyOfferInput = Omit<ProductOfferInput, 'skus'> & {
+  skus: Array<Omit<ProductSkuInput, 'stock' | 'virtualStock'> & {
+    stock?: number;
+    virtualStock?: number;
+  }>;
+};
+
+/** A `product_skus` row (with its country joined) as the stock page sees it. */
+function toStockSku(row: {
+  id: bigint;
+  code: string;
+  varietyKey: string;
+  varietyJson: string | null;
+  countryId: number;
+  stock: number;
+  virtualStock: number;
+  active: boolean;
+  ownerSellerId: bigint | null;
+  updatedAt: Date;
+  country: { code: string };
+}): AdminStockSkuModel {
+  return {
+    id: String(row.id),
+    code: row.code,
+    varietyKey: row.varietyKey,
+    varietyJson: row.varietyJson ?? undefined,
+    countryId: row.countryId,
+    countryCode: row.country.code,
+    stock: row.stock,
+    virtualStock: row.virtualStock,
+    active: row.active,
+    ownerSellerId: row.ownerSellerId === null ? undefined : String(row.ownerSellerId),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+/**
+ * PROTOTYPE LEDGER. Delete this function when `stock_movements` exists.
+ *
+ * It fabricates a plausible history that ARRIVES AT the SKU's real current
+ * stock, walking backwards from it so the last row's balance is always the
+ * number shown above the table. A ledger whose final balance disagreed with the
+ * live figure would train everyone to distrust the column that matters most.
+ *
+ * Deterministic in the SKU id, not random: a list that reshuffles itself on
+ * every refresh reads as a bug, and the UI work this exists to unblock — sort
+ * order, running balances, in/out styling, the empty state — needs a stable
+ * fixture to be judged against.
+ *
+ * What the real implementation must preserve: append-only, keyed on the SKU,
+ * one row written INSIDE the same transaction as every stock change (the order
+ * decrement, `adjustStock` above, returns, transfers), and `balance` stored
+ * rather than summed at read time.
+ */
+function prototypeMovements(sku: AdminStockSkuModel): AdminStockMovementModel[] {
+  const KINDS = [
+    ['restock', 'Warehouse intake'],
+    ['order', 'Sold on order'],
+    ['return', 'Customer return'],
+    ['damage', 'Written off — damaged'],
+    ['correction', 'Stock count correction'],
+  ] as const;
+  const ACTORS = ['admin@clickshare.store', 'warehouse-ops', 'system'];
+
+  // Cheap deterministic PRNG seeded from the SKU id — same SKU, same history.
+  let seed = Number(BigInt(sku.id) % 9973n) + 7;
+  const next = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed % n;
+  };
+
+  const rows: AdminStockMovementModel[] = [];
+  let balance = sku.stock;
+  const day = 86_400_000;
+  const count = 5 + next(4);
+
+  for (let i = 0; i < count; i++) {
+    const [kind, label] = KINDS[next(KINDS.length)];
+    const inbound = kind === 'restock' || kind === 'return';
+    const size = inbound ? 5 + next(46) : -(1 + next(12));
+    // Never walk the history below zero — a balance of −8 in the fixture would
+    // have people reporting the prototype as the bug.
+    const delta = balance - size < 0 ? Math.abs(size) : size;
+
+    rows.push({
+      id: `proto-${sku.id}-${i}`,
+      delta,
+      balance,
+      kind,
+      summary: `${label} · ${delta > 0 ? '+' : ''}${delta} units`,
+      reference: kind === 'order' ? `#${40_000 + next(9_000)}` : undefined,
+      actorLabel: ACTORS[next(ACTORS.length)],
+      at: new Date(Date.now() - (i * 2 + next(3)) * day).toISOString(),
+      prototype: true,
+    });
+    balance -= delta; // walking backwards in time
+  }
+  return rows;
+}
 
 function parseImages(raw: string | null): string[] {
   if (!raw) return [];

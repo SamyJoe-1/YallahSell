@@ -17,11 +17,26 @@ import {
  * ones. Conflating the two is how a picker offers a selection that maps to no
  * row.
  *
- * The machine value and the label are separate fields on purpose. The value is
- * what the canonical key — and therefore the UNIQUE index, and therefore every
- * existing SKU — is built from, so renaming a label must stay free while
- * renaming a value is a real migration of the rows beneath it.
+ * A property is a KEY plus an EN and an AR label; each of its values is an EN
+ * and an AR label. Nothing else — there is no render-type and no colour
+ * picker, because the storefront decides how to draw a value, not the person
+ * typing it.
+ *
+ * THE MACHINE VALUE IS DERIVED, NEVER TYPED. The canonical key — and therefore
+ * the UNIQUE index, and therefore every existing SKU — is built from it, so it
+ * is slugified from the English label rather than being a fourth box someone
+ * can fill inconsistently.
  */
+
+/** "Dark Blue" → "dark-blue". Stable, lowercase, ASCII-safe. */
+function slugValue(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 export function VarietyEditor({
   groups,
   onChange,
@@ -52,7 +67,14 @@ export function VarietyEditor({
           onClick={() =>
             onChange([
               ...groups,
-              { key: "", label: "", type: "chip", values: [{ v: "", label: "" }] },
+              {
+                key: "",
+                label: "",
+                labelAr: "",
+                // Kept only so the stored shape stays valid — never shown.
+                type: "chip",
+                values: [{ v: "", label: "", labelAr: "" }],
+              },
             ])
           }
         >
@@ -74,10 +96,7 @@ export function VarietyEditor({
           className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-3"
         >
           <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[9rem] flex-1 flex-col gap-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
-                Key
-              </span>
+            <Cell label="Key">
               <input
                 className={fieldClass}
                 value={g.key}
@@ -85,11 +104,8 @@ export function VarietyEditor({
                 placeholder="color"
                 onChange={(e) => patch(i, { key: e.target.value })}
               />
-            </label>
-            <label className="flex min-w-[9rem] flex-1 flex-col gap-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
-                Label
-              </span>
+            </Cell>
+            <Cell label="Key label (EN)">
               <input
                 className={fieldClass}
                 value={g.label}
@@ -97,24 +113,17 @@ export function VarietyEditor({
                 placeholder="Colour"
                 onChange={(e) => patch(i, { label: e.target.value })}
               />
-            </label>
-            <label className="flex w-32 flex-col gap-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
-                Renders as
-              </span>
-              <select
+            </Cell>
+            <Cell label="Key label (AR)">
+              <input
                 className={fieldClass}
-                value={g.type}
+                dir="rtl"
+                value={g.labelAr ?? ""}
                 disabled={disabled}
-                onChange={(e) =>
-                  patch(i, { type: e.target.value as VarietyGroupDraft["type"] })
-                }
-              >
-                <option value="chip">Chip</option>
-                <option value="swatch">Swatch</option>
-                <option value="image">Image</option>
-              </select>
-            </label>
+                placeholder="اللون"
+                onChange={(e) => patch(i, { labelAr: e.target.value })}
+              />
+            </Cell>
             <Button
               size="sm"
               variant="outline"
@@ -127,56 +136,52 @@ export function VarietyEditor({
 
           <ul className="mt-3 flex flex-col gap-2">
             {g.values.map((v, vi) => (
-              <li key={vi} className="flex flex-wrap items-center gap-2">
-                <input
-                  className={`${fieldClass} w-32 flex-1`}
-                  value={v.v}
-                  disabled={disabled}
-                  placeholder="black"
-                  onChange={(e) =>
-                    patch(i, {
-                      values: g.values.map((x, j) =>
-                        j === vi ? { ...x, v: e.target.value } : x,
-                      ),
-                    })
-                  }
-                />
-                <input
-                  className={`${fieldClass} w-32 flex-1`}
-                  value={v.label}
-                  disabled={disabled}
-                  placeholder="Black"
-                  onChange={(e) =>
-                    patch(i, {
-                      values: g.values.map((x, j) =>
-                        j === vi ? { ...x, label: e.target.value } : x,
-                      ),
-                    })
-                  }
-                />
-                {g.type === "swatch" && (
+              <li key={vi} className="flex flex-wrap items-end gap-2">
+                <Cell label="Value (EN)">
                   <input
-                    type="color"
-                    aria-label={`${v.label || v.v} colour`}
-                    className="h-10 w-12 shrink-0 cursor-pointer rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)]"
-                    value={v.hex ?? "#111111"}
+                    className={fieldClass}
+                    value={v.label}
                     disabled={disabled}
+                    placeholder="Black"
                     onChange={(e) =>
                       patch(i, {
                         values: g.values.map((x, j) =>
-                          j === vi ? { ...x, hex: e.target.value } : x,
+                          j === vi
+                            ? {
+                                ...x,
+                                label: e.target.value,
+                                v: slugValue(e.target.value),
+                              }
+                            : x,
                         ),
                       })
                     }
                   />
-                )}
+                </Cell>
+                <Cell label="Value (AR)">
+                  <input
+                    className={fieldClass}
+                    dir="rtl"
+                    value={v.labelAr ?? ""}
+                    disabled={disabled}
+                    placeholder="أسود"
+                    onChange={(e) =>
+                      patch(i, {
+                        values: g.values.map((x, j) =>
+                          j === vi ? { ...x, labelAr: e.target.value } : x,
+                        ),
+                      })
+                    }
+                  />
+                </Cell>
                 <button
                   type="button"
+                  aria-label="Remove value"
                   disabled={disabled || g.values.length === 1}
                   onClick={() =>
                     patch(i, { values: g.values.filter((_, j) => j !== vi) })
                   }
-                  className="h-9 rounded-[var(--radius-md)] bg-neutral-500 px-2.5 text-xs font-semibold text-white disabled:opacity-40"
+                  className="h-10 rounded-[var(--radius-md)] bg-neutral-500 px-2.5 text-xs font-semibold text-white disabled:opacity-40"
                 >
                   ✕
                 </button>
@@ -189,12 +194,25 @@ export function VarietyEditor({
             variant="ghost"
             className="mt-2"
             disabled={disabled}
-            onClick={() => patch(i, { values: [...g.values, { v: "", label: "" }] })}
+            onClick={() =>
+              patch(i, { values: [...g.values, { v: "", label: "", labelAr: "" }] })
+            }
           >
             + Add value
           </Button>
         </div>
       ))}
     </div>
+  );
+}
+
+function Cell({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="flex min-w-[9rem] flex-1 flex-col gap-1">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+        {label}
+      </span>
+      {children}
+    </label>
   );
 }

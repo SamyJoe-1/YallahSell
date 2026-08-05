@@ -13,7 +13,10 @@
 export interface VarietyValueDraft {
   /** Machine value — lowercased, stable. This is what the key is built from. */
   v: string;
+  /** English label. */
   label: string;
+  /** Arabic label. */
+  labelAr?: string;
   /** Swatches only. A colour NAME cannot be turned into a colour by code. */
   hex?: string;
   image?: string;
@@ -21,7 +24,10 @@ export interface VarietyValueDraft {
 
 export interface VarietyGroupDraft {
   key: string;
+  /** English label. */
   label: string;
+  /** Arabic label. */
+  labelAr?: string;
   type: "swatch" | "chip" | "image";
   values: VarietyValueDraft[];
 }
@@ -32,11 +38,17 @@ export function serializeVarieties(groups: VarietyGroupDraft[]): string | undefi
     .map((g) => ({
       key: g.key.trim().toLowerCase(),
       type: g.type,
-      label: { en: g.label.trim() || g.key.trim() },
+      label: {
+        en: g.label.trim() || g.key.trim(),
+        ...(g.labelAr?.trim() ? { ar: g.labelAr.trim() } : {}),
+      },
       values: g.values
         .map((v) => ({
           v: v.v.trim().toLowerCase(),
-          label: { en: v.label.trim() || v.v.trim() },
+          label: {
+            en: v.label.trim() || v.v.trim(),
+            ...(v.labelAr?.trim() ? { ar: v.labelAr.trim() } : {}),
+          },
           ...(v.hex ? { hex: v.hex } : {}),
           ...(v.image ? { image: v.image } : {}),
         }))
@@ -67,6 +79,7 @@ export function parseVarieties(raw?: string | null): VarietyGroupDraft[] {
     out.push({
       key,
       label: text(rec.label) || key,
+      labelAr: textIn(rec.label, "ar"),
       type:
         rec.type === "swatch" || rec.type === "image" || rec.type === "chip"
           ? rec.type
@@ -80,6 +93,7 @@ export function parseVarieties(raw?: string | null): VarietyGroupDraft[] {
           return {
             v: value,
             label: text(vr.label) || value,
+            labelAr: textIn(vr.label, "ar"),
             hex: typeof vr.hex === "string" ? vr.hex : undefined,
             image: typeof vr.image === "string" ? vr.image : undefined,
           };
@@ -88,6 +102,13 @@ export function parseVarieties(raw?: string | null): VarietyGroupDraft[] {
     });
   }
   return out;
+}
+
+/** One specific locale out of `{en, ar, …}`, or undefined if it is not there. */
+function textIn(v: unknown, locale: string): string | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const rec = v as Record<string, unknown>;
+  return typeof rec[locale] === "string" ? rec[locale] : undefined;
 }
 
 /** `{en: "Black"}` or `"Black"` → `"Black"`. */

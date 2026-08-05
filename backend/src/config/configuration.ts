@@ -73,12 +73,27 @@ export interface AppConfig {
   };
 }
 
-/** Reuse the main DB credentials against the catalog schema on the same host. */
+/**
+ * Derive the catalog connection from the main one.
+ *
+ * The catalog tables used to live in a second schema (`e_global_trading`),
+ * shared with the two e-global projects. They were cloned into the main
+ * database so this app depends on exactly ONE database — a change in the
+ * e-global schema can no longer break this site. The default is therefore the
+ * main database itself; `CATALOG_DATABASE_NAME` remains as an escape hatch for
+ * an environment that still wants the catalog in a schema of its own.
+ *
+ * The two Prisma clients stay separate on purpose — see CatalogPrismaService.
+ * Same database, still two pools, so catalog/crawler traffic cannot starve
+ * login of connections.
+ */
 function deriveCatalogUrl(main: string | undefined): string {
   if (!main) return '';
+  const override = process.env.CATALOG_DATABASE_NAME;
+  if (!override) return main;
   try {
     const u = new URL(main);
-    u.pathname = `/${process.env.CATALOG_DATABASE_NAME ?? 'e_global_trading'}`;
+    u.pathname = `/${override}`;
     return u.toString();
   } catch {
     return '';

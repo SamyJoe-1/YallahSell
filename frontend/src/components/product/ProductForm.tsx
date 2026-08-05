@@ -2,34 +2,48 @@
 
 import * as React from "react";
 import Link from "next/link";
+import CreatableSelect from "react-select/creatable";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { Button } from "@/components/ui/Button";
 import { Stepper } from "@/components/ui/Stepper";
-import { Spinner } from "@/components/ui/Modal";
+import { Modal, Spinner } from "@/components/ui/Modal";
+import { cn } from "@/lib/cn";
 import {
+  fieldClass,
   LocalizedField,
-  NumberField,
-  SelectField,
-  SwitchField,
+  SearchSelectField,
   TextField,
 } from "@/components/form/Field";
+import { RichTextField } from "@/components/form/RichTextField";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
-import { OfferEditor } from "./OfferEditor";
+import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
 import { StatusPanel } from "./StatusPanel";
+import { DevicePreview } from "./DevicePreview";
 import {
   fetchProductForm,
   saveProduct,
+  publishProduct,
   type ProductFormData,
   type ProductOfferForm,
 } from "@/lib/api/products";
 import {
   combinations,
+  describeKey,
   MAX_COMBINATIONS,
   parseVarieties,
   serializeVarieties,
   type VarietyGroupDraft,
 } from "@/lib/product-varieties";
+import {
+  clearDraft,
+  draftKeyFor,
+  DRAFT_VERSION,
+  readDraft,
+  writeDraft,
+  type ProductDraft,
+} from "@/lib/product-draft";
 
 /**
  * Create and edit a product — ONE component for both.
@@ -38,36 +52,40 @@ import {
  * only difference between the modes is what the loader returns and whether the
  * approval panel has a product to talk about, which is a prop, not a file.
  *
- * WHY A PAGE AND NOT A DIALOG (the rule the rest of the dashboard follows in
- * reverse): a dialog is for a form you can hold in your head and finish in one
- * sitting. This one carries three locales, an option matrix, per-market pricing
- * and a SKU grid, with steps that depend on each other — varieties must exist
- * before combinations can be generated. In an overlay that means no URL to
- * return to, no deep link to step 4, and a scroll container fighting the list
- * behind it.
+ * WHAT EACH STEP HOLDS is a closed list, not a suggestion:
+ *   1. title, description, category
+ *   2. thumbnail, media gallery
+ *   3. per market: country, shipping profile, SKU, price, stock, −15%
+ *   4. the option properties and the combination × market SKU grid
+ *   5. slug, keywords, preview
+ * Anything not on that list is not on the screen. `code`, `badge`,
+ * `supplyModel`, `sortOrder`, `details`, `video`, `availability`, the markup
+ * band and the fee overrides were all removed — the server has defaults for
+ * every one of them, so the payload simply omits the keys.
  *
- * WHAT THIS FORM CANNOT DO: set `status`. Visibility moves only through the
- * approval workflow (the panel below), which enforces per-gate permissions. A
- * save that could also publish would make "fix a typo" a way past the gates.
+ * WHAT THIS FORM CANNOT DO: set `status` by editing. Visibility moves only
+ * through the approval workflow (the panel below) or the "Publish" action on
+ * the last step — both permission-gated server-side, and both hidden here when
+ * the signed-in user holds neither permission, so this component never offers a
+ * button the server will refuse.
  */
 
 const STEPS = [
-  { label: "Basics" },
-  { label: "Content" },
-  { label: "Options" },
-  { label: "Markets" },
-  { label: "Media" },
-  { label: "Review" },
+  { label: "Basic Info" },
+  { label: "Thumbnail & Media" },
+  { label: "Market Handling" },
+  { label: "Variants" },
+  { label: "Review & Publish" },
 ];
 
-const SUPPLY_MODELS = [
-  { value: "dropshipping", label: "Dropshipping — our stock, public" },
-  { value: "shared_stock", label: "Shared stock — sellers may hold shares" },
-  { value: "seller_owned", label: "Seller owned — never public" },
-];
+const LAST_STEP = STEPS.length - 1;
 
 export function ProductForm({ productId }: { productId?: number }) {
   const router = useAppRouter();
+  const user = useDashboardUser();
+  const permissions = user?.permissions ?? [];
+  const canManage = permissions.includes("products.manage");
+  const canPublish = permissions.includes("products.publish");
 
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -76,104 +94,343 @@ export function ProductForm({ productId }: { productId?: number }) {
   const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
+  /** Which write action the confirmation dialog is currently asking about. */
+  const [confirming, setConfirming] = React.useState<"review" | "publish" | null>(null);
+  const [draftRestored, setDraftRestored] = React.useState(false);
 
   // ── Fields ──
   const [title, setTitle] = React.useState({ ar: "", en: "", ru: "" });
   const [description, setDescription] = React.useState({ ar: "", en: "", ru: "" });
   const [slug, setSlug] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const [badge, setBadge] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
-  const [supplyModel, setSupplyModel] = React.useState("dropshipping");
-  const [sortOrder, setSortOrder] = React.useState(0);
-  const [availability, setAvailability] = React.useState(true);
   const [thumbnail, setThumbnail] = React.useState("");
   const [images, setImages] = React.useState<string[]>([]);
-  const [video, setVideo] = React.useState("");
-  const [details, setDetails] = React.useState<Array<{ key: string; value: string }>>([]);
   const [groups, setGroups] = React.useState<VarietyGroupDraft[]>([]);
   const [offers, setOffers] = React.useState<ProductOfferForm[]>([]);
+  const [keywords, setKeywords] = React.useState<string[]>([]);
   const [updatedAt, setUpdatedAt] = React.useState<string | undefined>();
+  /** Set the moment the slug is typed in — auto-derivation stops for good. */
+  const [slugTouched, setSlugTouched] = React.useState(false);
 
-  const load = React.useCallback(() => {
-    // Nothing is set synchronously here: the effect that calls this runs on
-    // every mount, and a setState in its body is a second render before the
-    // first has painted.
-    fetchProductForm(productId)
-      .then((d) => {
-        setLoadError(null);
-        setData(d);
-        const p = d.product;
-        if (!p) return;
-        setTitle({ ar: p.titleAr, en: p.titleEn, ru: p.titleRu });
-        setDescription({
-          ar: p.descriptionAr ?? "",
-          en: p.descriptionEn ?? "",
-          ru: p.descriptionRu ?? "",
+  const suggestedKeywordsRef = React.useRef(false);
+  /** Blocks the autosave until the first load/restore has settled. */
+  const hydratedRef = React.useRef(false);
+
+  const draftKey = draftKeyFor(productId);
+
+  const applyDraft = React.useCallback((d: ProductDraft): void => {
+    setTitle(d.title);
+    setDescription(d.description);
+    setSlug(d.slug);
+    setSlugTouched(d.slugTouched);
+    setCategoryId(d.categoryId);
+    setThumbnail(d.thumbnail);
+    setImages(d.images);
+    setGroups(d.groups);
+    setOffers(d.offers);
+    setKeywords(d.keywords);
+    setStep(d.step);
+  }, []);
+
+  const load = React.useCallback(
+    (ignoreDraft = false) => {
+      // Nothing is set synchronously here: the effect that calls this runs on
+      // every mount, and a setState in its body is a second render before the
+      // first has painted.
+      fetchProductForm(productId)
+        .then((d) => {
+          setLoadError(null);
+          setData(d);
+          const p = d.product;
+          if (p) {
+            setTitle({ ar: p.titleAr, en: p.titleEn, ru: p.titleRu });
+            setDescription({
+              ar: p.descriptionAr ?? "",
+              en: p.descriptionEn ?? "",
+              ru: p.descriptionRu ?? "",
+            });
+            setSlug(p.slug);
+            // A saved product already has a slug somebody accepted; deriving
+            // over it from the title would silently change a live URL.
+            setSlugTouched(Boolean(p.slug));
+            setCategoryId(p.categoryId ? String(p.categoryId) : "");
+            setThumbnail(p.thumbnail ?? "");
+            setImages(p.images);
+            setGroups(parseVarieties(p.varieties));
+            setOffers(p.offers.map((o) => hydrateOffer(o, d)));
+            setKeywords(parseKeywords(p.keywords));
+            setUpdatedAt(p.updatedAt);
+          }
+
+          // THE DRAFT WINS ONLY IF IT IS NEWER. On create there is nothing to
+          // compare against, so it always wins; on edit a draft older than the
+          // row is somebody else's finished work and gets dropped rather than
+          // replayed over it.
+          const draft = ignoreDraft ? null : readDraft(draftKey);
+          const fresher =
+            draft !== null &&
+            (!p?.updatedAt || Date.parse(draft.savedAt) > Date.parse(p.updatedAt));
+          if (draft && fresher) {
+            applyDraft(draft);
+            setDraftRestored(true);
+          } else if (draft) {
+            clearDraft(draftKey);
+          }
+          hydratedRef.current = true;
+        })
+        .catch((e: unknown) => {
+          hydratedRef.current = true;
+          setLoadError(e instanceof Error ? e.message : "Could not load the form.");
         });
-        setSlug(p.slug);
-        setCode(p.code ?? "");
-        setBadge(p.badge ?? "");
-        setCategoryId(p.categoryId ? String(p.categoryId) : "");
-        setSupplyModel(p.supplyModel);
-        setSortOrder(p.sortOrder);
-        setAvailability(p.availability);
-        setThumbnail(p.thumbnail ?? "");
-        setImages(p.images);
-        setVideo(p.video ?? "");
-        setDetails(parseDetails(p.details));
-        setGroups(parseVarieties(p.varieties));
-        setOffers(p.offers);
-        setUpdatedAt(p.updatedAt);
-      })
-      .catch((e: unknown) =>
-        setLoadError(e instanceof Error ? e.message : "Could not load the form."),
-      );
-  }, [productId]);
+    },
+    [productId, draftKey, applyDraft],
+  );
 
-  React.useEffect(load, [load]);
+  React.useEffect(() => {
+    load();
+  }, [load]);
+
+  // ── Local draft, on disk, never on the wire ──
+  //
+  // Debounced so a burst of keystrokes is one write, and gated on
+  // `hydratedRef` so the empty initial state can never overwrite the very
+  // draft we are about to restore.
+  React.useEffect(() => {
+    if (!hydratedRef.current) return;
+    const id = window.setTimeout(() => {
+      writeDraft(draftKey, {
+        v: DRAFT_VERSION,
+        savedAt: new Date().toISOString(),
+        step,
+        title,
+        description,
+        slug,
+        slugTouched,
+        categoryId,
+        thumbnail,
+        images,
+        groups,
+        offers,
+        keywords,
+      });
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [
+    draftKey,
+    step,
+    title,
+    description,
+    slug,
+    slugTouched,
+    categoryId,
+    thumbnail,
+    images,
+    groups,
+    offers,
+    keywords,
+  ]);
+
+  const discardDraft = (): void => {
+    clearDraft(draftKey);
+    setDraftRestored(false);
+    hydratedRef.current = false;
+    load(true);
+  };
+
+  /** Typing a title derives the slug — until somebody edits the slug by hand. */
+  const changeTitle = (v: { ar: string; en: string; ru: string }): void => {
+    setTitle(v);
+    if (!slugTouched) setSlug(slugify(v.en));
+  };
+
+  const changeSlug = (v: string): void => {
+    setSlugTouched(true);
+    setSlug(v);
+  };
+
+  /**
+   * Changing the option properties changes the SKU set, so every market's rows
+   * are rebuilt in the SAME update. Doing it here rather than in an effect
+   * keeps `offers` a pure function of what the user just did — an effect would
+   * paint one frame with a stale grid.
+   */
+  const changeGroups = (next: VarietyGroupDraft[]): void => {
+    setGroups(next);
+    const keys = combinations(next);
+    setOffers((prev) => prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys) })));
+  };
+
+  /** Edits one derived SKU row (step 4's grid — code and stock only). */
+  const patchSku = (
+    countryId: number,
+    varietyKey: string,
+    next: { code?: string; stock?: number },
+  ): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.map((s) => {
+                if (s.varietyKey !== varietyKey || s.ownerSellerId) return s;
+                const stock = next.stock ?? s.stock;
+                // Display stock IS real stock — never a second input.
+                return { ...s, ...next, stock, virtualStock: stock };
+              }),
+            },
+      ),
+    );
+  };
+
+  // ── Keyword auto-suggestion ──
+  //
+  // Only for a brand-new product, only the first time the Review step is
+  // reached, and only if nothing has been typed into the field yet — a
+  // returning edit must never silently overwrite what someone already chose.
+  const maybeSuggestKeywords = (nextStep: number): void => {
+    if (nextStep !== LAST_STEP) return;
+    if (productId) return;
+    if (suggestedKeywordsRef.current) return;
+    if (keywords.length > 0) return;
+    suggestedKeywordsRef.current = true;
+
+    const categoryLabel =
+      data?.categories.find((c) => String(c.id) === categoryId)?.label ?? "";
+    const descWords = stripHtml(description.en).trim().split(/\s+/).filter(Boolean).slice(0, 15);
+    const titleWords = title.en.trim().split(/\s+/).filter(Boolean);
+    const categoryWords = categoryLabel.trim().split(/\s+/).filter(Boolean);
+
+    const suggested = Array.from(
+      new Set(
+        [...titleWords, ...categoryWords, ...descWords]
+          .map((w) => w.toLowerCase().replace(/[^a-z0-9]/g, ""))
+          .filter((w) => w.length > 1),
+      ),
+    ).slice(0, 10);
+
+    if (suggested.length > 0) setKeywords(suggested);
+  };
+
+  const goNext = (): void => {
+    const next = step + 1;
+    maybeSuggestKeywords(next);
+    setStep(next);
+  };
 
   // ── Validation ──
   //
   // Runs against the WHOLE form, not the visible step: a wizard that validates
   // per step lets you reach Review with an empty step 1 and discover it from a
-  // server error. Each message names the step it belongs to so the fix is one
-  // click away.
+  // server error.
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
     if (!title.en.trim()) e.titleEn = "Required";
     if (!title.ar.trim()) e.titleAr = "Required";
     if (!title.ru.trim()) e.titleRu = "Required";
+    if (!categoryId) e.categoryId = "Required";
+    if (!thumbnail.trim()) e.thumbnail = "Required";
     if (offers.length === 0) e.offers = "A product needs at least one market.";
     if (combinations(groups).length > MAX_COMBINATIONS) {
       e.varieties = `Too many combinations (limit ${MAX_COMBINATIONS}).`;
     }
     for (const g of groups) {
       if (!g.key.trim()) e.varieties = "Every option group needs a key.";
-      if (g.values.some((v) => !v.v.trim())) {
-        e.varieties = "Every option value needs a machine value.";
+      if (g.values.length === 0) e.varieties = "Every option group needs a value.";
+      if (g.values.some((v) => !v.label.trim())) {
+        e.varieties = "Every option value needs an English label.";
       }
     }
     for (const o of offers) {
-      const own = o.skus.filter((s) => !s.ownerSellerId);
-      if (own.length === 0) {
+      // ck_sku_price: a platform row without a price is rejected by MySQL, so
+      // catching it here is the difference between a field message and a 500.
+      if (!o.defaultTraderPrice || !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)) {
+        e.offers = "Every market needs a price like 12.50.";
+      }
+      if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
         e.offers = "Every market needs at least one SKU.";
       }
-      for (const s of own) {
-        // ck_sku_price: a platform row without a price is rejected by MySQL, so
-        // catching it here is the difference between a field message and a 500.
-        if (!s.traderPrice || !/^\d+(\.\d{1,2})?$/.test(s.traderPrice)) {
-          e.offers = "Every platform SKU needs a price like 12.50.";
-        }
-        if (s.virtualStock > s.stock) {
-          e.offers = "Displayed stock cannot exceed real stock.";
-        }
+      if (o.skus.some((s) => !s.ownerSellerId && s.stock < 0)) {
+        e.offers = "Stock cannot be negative.";
       }
     }
     return e;
   };
 
+  const buildPayload = () => ({
+    ...(productId ? { id: productId, updatedAt } : {}),
+    titleAr: title.ar.trim(),
+    titleEn: title.en.trim(),
+    titleRu: title.ru.trim(),
+    slug: slug.trim() || undefined,
+    descriptionAr: description.ar.trim() || undefined,
+    descriptionEn: description.en.trim() || undefined,
+    descriptionRu: description.ru.trim() || undefined,
+    varieties: serializeVarieties(groups),
+    categoryId: categoryId ? Number(categoryId) : undefined,
+    thumbnail: thumbnail.trim() || undefined,
+    images,
+    keywords: serializeKeywords(keywords),
+    // No UI for either. The columns are NOT NULL and the input type requires
+    // them, so they are pinned here rather than offered as a question nobody
+    // in operations should be answering.
+    availability: true,
+    supplyModel: "dropshipping",
+    offers: offers.map((o) => ({
+      id: o.id,
+      countryId: o.countryId,
+      shipsFromCountryId: o.shipsFromCountryId,
+      defaultTraderPrice: o.defaultTraderPrice || undefined,
+      compareAtPrice: o.compareAtPrice || undefined,
+      active: true,
+      sortOrder: o.sortOrder,
+      // A seller's private share is his record of goods held. It is never
+      // sent from this form, so it can never be repriced or zeroed by an
+      // admin editing the product around it.
+      skus: o.skus
+        .filter((s) => !s.ownerSellerId)
+        .map((s) => ({
+          id: s.id,
+          code: s.code,
+          varietyKey: s.varietyKey,
+          traderPrice: o.defaultTraderPrice,
+          stock: s.stock,
+          // The storefront reads virtualStock and treats 0 as out of stock.
+          virtualStock: s.stock,
+          shippingLaneId: o.laneId,
+          active: true,
+        })),
+    })),
+  });
+
+  /** Shared post-save navigation for BOTH "Send to review" and "Publish". */
+  const afterSave = (id: number): void => {
+    // The database now holds this, so the disk copy has nothing left to
+    // protect — and keeping it would resurrect pre-save values on the next
+    // visit.
+    clearDraft(draftKey);
+    // On create the form is about to become `/products/<id>/edit`, whose key is
+    // a different one — clear it too so a stale draft from an earlier edit of
+    // this product cannot resurrect itself over what was just saved.
+    clearDraft(draftKeyFor(id));
+    setDraftRestored(false);
+    if (!productId) {
+      // Straight to the edit route: the product now has an id, an approval
+      // panel and a URL worth keeping. Leaving the user on /create would show
+      // a form that would create a SECOND product on the next save.
+      router.replace(`/products/${id}/edit`);
+      return;
+    }
+    setSaved(true);
+    // Re-read rather than trust local state: the server derived the slug,
+    // generated SKU codes and recomputed the rollups, and the next save needs
+    // the fresh `updatedAt` or it will be refused as a stale edit.
+    load(true);
+    setBusy(false);
+  };
+
   const submit = async (): Promise<void> => {
+    setConfirming(null);
     const e = validate();
     setFieldErrors(e);
     if (Object.keys(e).length > 0) {
@@ -183,71 +440,37 @@ export function ProductForm({ productId }: { productId?: number }) {
     setBusy(true);
     setError(null);
     try {
-      const id = await saveProduct({
-        ...(productId ? { id: productId, updatedAt } : {}),
-        titleAr: title.ar.trim(),
-        titleEn: title.en.trim(),
-        titleRu: title.ru.trim(),
-        slug: slug.trim() || undefined,
-        descriptionAr: description.ar.trim() || undefined,
-        descriptionEn: description.en.trim() || undefined,
-        descriptionRu: description.ru.trim() || undefined,
-        details: serializeDetails(details),
-        varieties: serializeVarieties(groups),
-        categoryId: categoryId ? Number(categoryId) : undefined,
-        thumbnail: thumbnail.trim() || undefined,
-        images,
-        video: video.trim() || undefined,
-        badge: badge.trim() || undefined,
-        code: code.trim() || undefined,
-        availability,
-        supplyModel,
-        sortOrder,
-        offers: offers.map((o) => ({
-          id: o.id,
-          countryId: o.countryId,
-          shipsFromCountryId: o.shipsFromCountryId,
-          defaultTraderPrice: o.defaultTraderPrice || undefined,
-          compareAtPrice: o.compareAtPrice || undefined,
-          deliveryFeeOverride: o.deliveryFeeOverride || undefined,
-          callcenterFeeOverride: o.callcenterFeeOverride || undefined,
-          markupMinBp: o.markupMinBp,
-          markupMaxBp: o.markupMaxBp,
-          active: o.active,
-          sortOrder: o.sortOrder,
-          // A seller's private share is his record of goods held. It is never
-          // sent from this form, so it can never be repriced or zeroed by an
-          // admin editing the product around it.
-          skus: o.skus
-            .filter((s) => !s.ownerSellerId)
-            .map((s) => ({
-              id: s.id,
-              code: s.code,
-              varietyKey: s.varietyKey,
-              traderPrice: s.traderPrice,
-              stock: s.stock,
-              virtualStock: s.virtualStock,
-              shippingLaneId: s.shippingLaneId,
-              active: s.active,
-            })),
-        })),
-      });
-
-      if (!productId) {
-        // Straight to the edit route: the product now has an id, an approval
-        // panel and a URL worth keeping. Leaving the user on /create would show
-        // a form that would create a SECOND product on the next save.
-        router.replace(`/products/${id}/edit`);
-        return;
-      }
-      setSaved(true);
-      // Re-read rather than trust local state: the server derived the slug,
-      // generated SKU codes and recomputed the rollups, and the next save needs
-      // the fresh `updatedAt` or it will be refused as a stale edit.
-      load();
-      setBusy(false);
+      const id = await saveProduct(buildPayload());
+      afterSave(id);
     } catch (err) {
       setError(err instanceof Error ? err.message : "The save failed.");
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Save, then walk straight through the approval gates to `accepted_admin`
+   * in one action — the same two-step "persist, then move status" shape as
+   * `StatusPanel`, just chained instead of two separate clicks. A save that
+   * fails leaves status untouched; a publish that fails after a successful
+   * save leaves the product exactly where "Send to review" would have.
+   */
+  const publish = async (): Promise<void> => {
+    setConfirming(null);
+    const e = validate();
+    setFieldErrors(e);
+    if (Object.keys(e).length > 0) {
+      setError("Some fields need attention — see the messages above.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const id = await saveProduct(buildPayload());
+      await publishProduct(id);
+      afterSave(id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The publish failed.");
       setBusy(false);
     }
   };
@@ -256,7 +479,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     return (
       <div className="rounded-[var(--radius-lg)] border border-[var(--border)] p-8 text-center">
         <p className="text-sm text-danger">{loadError}</p>
-        <Button size="sm" variant="outline" className="mt-3" onClick={load}>
+        <Button size="sm" variant="outline" className="mt-3" onClick={() => load()}>
           Retry
         </Button>
       </div>
@@ -276,6 +499,8 @@ export function ProductForm({ productId }: { productId?: number }) {
     );
   }
 
+  const lookups = data;
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -294,10 +519,32 @@ export function ProductForm({ productId }: { productId?: number }) {
         </Link>
       </div>
 
-      {productId && <StatusPanel productId={productId} onMoved={load} />}
+      {productId && <StatusPanel productId={productId} onMoved={() => load(true)} />}
+
+      {draftRestored && (
+        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs">
+          <span className="font-medium">Restored unsaved draft.</span>
+          <span className="text-[var(--text-body)]">
+            Nothing has been saved to the database yet.
+          </span>
+          <div className="ms-auto flex items-center gap-2">
+            <Button size="sm" variant="outline" onClick={discardDraft}>
+              Discard draft
+            </Button>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setDraftRestored(false)}
+              className="rounded p-1 text-[var(--text-body)] hover:bg-[var(--surface)]"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        <Stepper steps={STEPS} current={step} className="mb-5" />
+        <Stepper steps={STEPS} current={step} className="mb-5" onStepClick={setStep} />
 
         {step === 0 && (
           <div className="grid gap-4 sm:grid-cols-2">
@@ -306,7 +553,7 @@ export function ProductForm({ productId }: { productId?: number }) {
               required
               autoFocus
               value={title}
-              onChange={setTitle}
+              onChange={changeTitle}
               maxLength={255}
               errors={{
                 ar: fieldErrors.titleAr,
@@ -314,85 +561,52 @@ export function ProductForm({ productId }: { productId?: number }) {
                 ru: fieldErrors.titleRu,
               }}
             />
-            <TextField
-              label="Slug"
-              value={slug}
-              onChange={setSlug}
-              hint="Blank derives it from the English title"
-              maxLength={200}
-            />
-            <SelectField
+            <RichTextField label="Description" value={description} onChange={setDescription} />
+            <SearchSelectField
               label="Category"
+              required
+              wide
               value={categoryId}
               onChange={setCategoryId}
-              placeholder="Uncategorised"
-              options={data.categories.map((c) => ({
+              error={fieldErrors.categoryId}
+              placeholder="Search categories…"
+              options={lookups.categories.map((c) => ({
                 value: String(c.id),
                 label: c.label,
               }))}
-            />
-            <TextField label="Code" value={code} onChange={setCode} maxLength={255} />
-            <TextField
-              label="Badge"
-              value={badge}
-              onChange={setBadge}
-              hint="Decides which homepage rail this appears in"
-              maxLength={120}
-            />
-            <SelectField
-              label="Supply model"
-              value={supplyModel}
-              onChange={setSupplyModel}
-              options={SUPPLY_MODELS}
-              hint={
-                supplyModel === "seller_owned"
-                  ? "Seller-owned products can never reach the public marketplace."
-                  : undefined
-              }
-            />
-            <NumberField
-              label="Sort order"
-              value={sortOrder}
-              onChange={setSortOrder}
-              min={0}
-            />
-            <SwitchField
-              label="In stock / orderable"
-              value={availability}
-              onChange={setAvailability}
-              hint="This is availability, not visibility — the approval status decides what the marketplace shows."
             />
           </div>
         )}
 
         {step === 1 && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <LocalizedField
-              label="Description"
-              multiline
-              value={description}
-              onChange={setDescription}
+            <MediaInput
+              label="Thumbnail"
+              required
+              wide
+              value={thumbnail}
+              onChange={setThumbnail}
+              error={fieldErrors.thumbnail}
+              folder="products"
             />
-            <DetailRows rows={details} onChange={setDetails} />
+            <MediaListInput
+              label="Gallery"
+              value={images}
+              onChange={setImages}
+              folder="products"
+              accept="image/*,video/*"
+            />
           </div>
         )}
 
         {step === 2 && (
           <>
-            <VarietyEditor groups={groups} onChange={setGroups} />
-            {fieldErrors.varieties && (
-              <p className="mt-3 text-xs text-danger">{fieldErrors.varieties}</p>
-            )}
-          </>
-        )}
-
-        {step === 3 && (
-          <>
             <OfferEditor
               offers={offers}
               onChange={setOffers}
-              lookups={data}
+              lookups={lookups}
               groups={groups}
+              titleEn={title.en}
             />
             {fieldErrors.offers && (
               <p className="mt-3 text-xs text-danger">{fieldErrors.offers}</p>
@@ -400,38 +614,94 @@ export function ProductForm({ productId }: { productId?: number }) {
           </>
         )}
 
-        {step === 4 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <MediaInput
-              label="Thumbnail"
-              value={thumbnail}
-              onChange={setThumbnail}
-              folder="products"
-            />
-            <TextField
-              label="Video URL"
-              value={video}
-              onChange={setVideo}
-              maxLength={255}
-            />
-            <MediaListInput
-              label="Gallery"
-              value={images}
-              onChange={setImages}
-              folder="products"
-              hint="The first image is the gallery's opening frame."
-            />
+        {step === 3 && (
+          <div className="flex flex-col gap-5">
+            <p className="text-xs text-[var(--text-body)]">
+              Optional — a product with no option groups sells as a single SKU
+              per market. Skip this step if it does not need variants.
+            </p>
+
+            <MarketSummary offers={offers} lookups={lookups} />
+
+            <VarietyEditor groups={groups} onChange={changeGroups} />
+
+            {groups.length > 0 && (
+              <CombinationGrid
+                offers={offers}
+                groups={groups}
+                lookups={lookups}
+                onPatch={patchSku}
+              />
+            )}
+
+            {fieldErrors.varieties && (
+              <p className="text-xs text-danger">{fieldErrors.varieties}</p>
+            )}
           </div>
         )}
 
-        {step === 5 && (
+        {step === 4 && (
           <Review
             title={title.en}
+            slug={slug}
+            onSlugChange={changeSlug}
+            keywords={keywords}
+            onKeywordsChange={setKeywords}
             offers={offers}
-            data={data}
+            data={lookups}
             groupCount={groups.length}
             combinationCount={combinations(groups).length}
             errors={fieldErrors}
+            preview={{
+              title: title.en,
+              categoryName: lookups.categories.find((c) => String(c.id) === categoryId)
+                ?.label,
+              thumbnail,
+              images,
+              description: description.en,
+              groups,
+              // Flattened HERE rather than inside the preview: the wizard's offer
+              // shape is a form concern (base price, discount percent, lane id),
+              // and the preview must only ever see what the storefront would.
+              offers: offers.map((o) => {
+                const country = lookups.countries.find((c) => c.id === o.countryId);
+                const delivery = Number(o.deliveryFeeOverride ?? "");
+                const callcenter = Number(o.callcenterFeeOverride ?? "");
+                // Same rule as `catalog.product.service`: the pair overrides the
+                // country fee only when BOTH are set. One override alone is not a
+                // fulfillment fee, so the preview says "country default" instead
+                // of inventing half of one.
+                const feeKnown =
+                  Number.isFinite(delivery) &&
+                  Number.isFinite(callcenter) &&
+                  Boolean(o.deliveryFeeOverride) &&
+                  Boolean(o.callcenterFeeOverride);
+                return {
+                  countryCode: country?.code ?? String(o.countryId),
+                  countryName: country?.name ?? String(o.countryId),
+                  currencyCode: country?.currencyCode ?? "",
+                  currencySymbol: country?.currencySymbol,
+                  fulfillmentFee: feeKnown
+                    ? (delivery + callcenter).toFixed(2)
+                    : undefined,
+                  minBp: o.markupMinBp ?? 22000,
+                  maxBp: o.markupMaxBp ?? 27000,
+                  laneLabel: lookups.lanes.find((l) => l.id === o.laneId)?.label,
+                  shipsFromCode: lookups.countries.find(
+                    (c) => c.id === o.shipsFromCountryId,
+                  )?.code,
+                  skus: o.skus
+                    .filter((s) => !s.ownerSellerId)
+                    .map((s) => ({
+                      varietyKey: s.varietyKey,
+                      code: s.code,
+                      price: s.traderPrice ?? o.defaultTraderPrice,
+                      compareAtPrice: o.compareAtPrice,
+                      stock: s.stock,
+                    })),
+                };
+              }),
+            }}
           />
         )}
 
@@ -448,17 +718,86 @@ export function ProductForm({ productId }: { productId?: number }) {
             {saved && (
               <span className="text-xs font-semibold text-success">Saved</span>
             )}
-            {step < STEPS.length - 1 && (
-              <Button size="sm" variant="outline" onClick={() => setStep((s) => s + 1)}>
+            {step < LAST_STEP && (
+              <Button size="sm" variant="outline" onClick={goNext}>
                 Next →
               </Button>
             )}
-            <Button size="sm" disabled={busy} onClick={() => void submit()}>
-              {busy && <Spinner />}
-              {productId ? "Save changes" : "Create product"}
-            </Button>
+            {/*
+              The two write actions belong to the LAST step and nowhere else —
+              they save the whole tree, and a "Publish" button on step 1 invites
+              someone to publish a product they have not finished describing.
+
+              Hidden, not merely disabled, per the same rule `StatusPanel`
+              follows: offering an action the server will 403 is the same defect
+              as no check at all, only discovered later and more confusingly.
+            */}
+            {step === LAST_STEP && canManage && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirming("review")}
+              >
+                {busy && <Spinner />}
+                Send to Review
+              </Button>
+            )}
+            {step === LAST_STEP && canPublish && canManage && (
+              <Button size="sm" disabled={busy} onClick={() => setConfirming("publish")}>
+                {busy && <Spinner />}
+                Publish
+              </Button>
+            )}
           </div>
         </div>
+
+        {/*
+          Both write actions are confirmed before they run. "Publish" walks a
+          product past three approval gates in one click and "Send to review"
+          hands it to other people's queues — neither is a keystroke away from
+          being undone, so each states what it is about to do first.
+        */}
+        <Modal
+          open={confirming !== null}
+          onClose={() => setConfirming(null)}
+          busy={busy}
+          size="sm"
+          title={confirming === "publish" ? "Publish this product?" : "Send for review?"}
+          description={
+            confirming === "publish"
+              ? "It saves, then walks straight to accepted_admin and becomes visible on the marketplace."
+              : "It saves and enters the approval gates. Only accepted_admin is visible on the marketplace."
+          }
+          footer={
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setConfirming(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  void (confirming === "publish" ? publish() : submit())
+                }
+              >
+                {busy && <Spinner />}
+                {confirming === "publish" ? "Publish" : "Send to Review"}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-[var(--text-body)]">
+            {confirming === "publish"
+              ? "Everything on all five steps is written to the database and the product goes live."
+              : "Everything on all five steps is written to the database. Visibility does not change until a reviewer accepts it."}
+          </p>
+        </Modal>
 
         {error && (
           <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
@@ -473,77 +812,173 @@ export function ProductForm({ productId }: { productId?: number }) {
 // ── Steps that are too small for their own file ──────────────────────────────
 
 /**
- * `products.details` — free-form spec rows for the description panel.
+ * Rebuilds the client-only market fields from the SKU rows the server sent.
  *
- * Not the variety definition, and deliberately not stored as one: these rows
- * have no role in SKU selection, and overloading one column with both is what
- * migration 005 existed to undo.
+ * Step 3 asks for the code, the price, the stock and the lane ONCE per market
+ * and derives the rows from them; on the way back in there are only rows, so
+ * the template is read off the first non-seller one.
  */
-function DetailRows({
-  rows,
-  onChange,
+function hydrateOffer(offer: ProductOfferForm, data: ProductFormData): ProductOfferForm {
+  const first = offer.skus.find((s) => !s.ownerSellerId);
+  const lane =
+    data.lanes.find((l) => l.id === first?.shippingLaneId) ??
+    pickLane(data.lanes, offer.countryId);
+  return {
+    ...offer,
+    baseSku: first?.code ?? "",
+    baseStock: first?.stock ?? 0,
+    laneId: lane?.id,
+    ...hydratePricing(offer),
+  };
+}
+
+/** Step 4's read-only recap of what step 3 produced. */
+function MarketSummary({
+  offers,
+  lookups,
 }: {
-  rows: Array<{ key: string; value: string }>;
-  onChange: (r: Array<{ key: string; value: string }>) => void;
+  offers: ProductOfferForm[];
+  lookups: ProductFormData;
 }) {
+  if (offers.length === 0) {
+    return (
+      <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--border)] px-3 py-6 text-center text-xs text-[var(--text-body)]">
+        No markets yet — add one on the previous step.
+      </p>
+    );
+  }
   return (
-    <div className="flex flex-col gap-2 sm:col-span-2">
-      <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-        Specifications
-      </span>
-      {rows.map((r, i) => (
-        <div key={i} className="flex items-center gap-2">
-          <TextField
-            label=""
-            value={r.key}
-            placeholder="Material"
-            onChange={(v) =>
-              onChange(rows.map((x, j) => (j === i ? { ...x, key: v } : x)))
-            }
-          />
-          <TextField
-            label=""
-            value={r.value}
-            placeholder="Cotton"
-            onChange={(v) =>
-              onChange(rows.map((x, j) => (j === i ? { ...x, value: v } : x)))
-            }
-          />
-          <button
-            type="button"
-            onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            className="h-10 shrink-0 rounded-[var(--radius-md)] bg-neutral-500 px-2.5 text-xs font-semibold text-white"
+    <ul className="flex flex-col gap-1.5">
+      {offers.map((o) => {
+        const country = lookups.countries.find((c) => c.id === o.countryId);
+        const lane = lookups.lanes.find((l) => l.id === o.laneId);
+        return (
+          <li
+            key={o.countryId}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2 text-sm"
           >
-            ✕
-          </button>
-        </div>
-      ))}
-      <Button
-        size="sm"
-        variant="outline"
-        className="self-start"
-        onClick={() => onChange([...rows, { key: "", value: "" }])}
-      >
-        + Add row
-      </Button>
+            <span className="font-medium">{country?.name ?? o.countryId}</span>
+            <span className="text-xs text-[var(--text-body)]">{lane?.label ?? "—"}</span>
+            <span className="font-mono text-xs text-[var(--text-body)]">
+              {o.baseSku || "—"}
+            </span>
+            <span className="text-xs text-[var(--text-body)]">
+              {o.defaultTraderPrice ?? "—"} {country?.currencyCode}
+            </span>
+            <span className="text-xs text-[var(--text-body)]">
+              {o.baseStock ?? 0} in stock
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Combination × market. Two editable columns, and only two: the code and the
+ * stock. Price belongs to the market, not to the row, so it is set once on
+ * step 3 and never re-asked here.
+ */
+function CombinationGrid({
+  offers,
+  groups,
+  lookups,
+  onPatch,
+}: {
+  offers: ProductOfferForm[];
+  groups: VarietyGroupDraft[];
+  lookups: ProductFormData;
+  onPatch: (
+    countryId: number,
+    varietyKey: string,
+    next: { code?: string; stock?: number },
+  ) => void;
+}) {
+  const keys = combinations(groups);
+  if (offers.length === 0 || keys.length > MAX_COMBINATIONS) return null;
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[36rem] border-collapse text-sm">
+        <thead>
+          <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wide text-[var(--text-body)]">
+            <th className="px-2 py-2 text-start">Market</th>
+            <th className="px-2 py-2 text-start">Combination</th>
+            <th className="px-2 py-2 text-start">SKU</th>
+            <th className="px-2 py-2 text-end">Stock</th>
+          </tr>
+        </thead>
+        <tbody>
+          {offers.flatMap((o) => {
+            const country = lookups.countries.find((c) => c.id === o.countryId);
+            return keys.map((key) => {
+              const sku = o.skus.find((s) => s.varietyKey === key && !s.ownerSellerId);
+              return (
+                <tr
+                  key={`${o.countryId}-${key}`}
+                  className="border-b border-[var(--border)] last:border-0"
+                >
+                  <td className="px-2 py-1.5">{country?.name ?? o.countryId}</td>
+                  <td className="px-2 py-1.5 font-medium">
+                    {describeKey(key, groups)}
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input
+                      aria-label={`SKU for ${country?.name ?? o.countryId} ${describeKey(key, groups)}`}
+                      className={`${fieldClass} h-9 font-mono text-xs`}
+                      value={sku?.code ?? ""}
+                      onChange={(e) => onPatch(o.countryId, key, { code: e.target.value })}
+                    />
+                  </td>
+                  <td className="px-2 py-1.5">
+                    <input
+                      aria-label={`Stock for ${country?.name ?? o.countryId} ${describeKey(key, groups)}`}
+                      type="number"
+                      min={0}
+                      className={`${fieldClass} h-9 w-24 text-end`}
+                      value={sku?.stock ?? 0}
+                      onChange={(e) =>
+                        onPatch(o.countryId, key, {
+                          stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                        })
+                      }
+                    />
+                  </td>
+                </tr>
+              );
+            });
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
 
 function Review({
   title,
+  slug,
+  onSlugChange,
+  keywords,
+  onKeywordsChange,
   offers,
   data,
   groupCount,
   combinationCount,
   errors,
+  preview,
 }: {
   title: string;
+  slug: string;
+  onSlugChange: (v: string) => void;
+  keywords: string[];
+  onKeywordsChange: (v: string[]) => void;
   offers: ProductOfferForm[];
   data: ProductFormData;
   groupCount: number;
   combinationCount: number;
   errors: Record<string, string>;
+  preview: React.ComponentProps<typeof DevicePreview>;
 }) {
   const problems = Object.values(errors);
   const skuTotal = offers.reduce(
@@ -551,8 +986,23 @@ function Review({
     0,
   );
 
+  /**
+   * TWO SIDES, NOT TWO ROWS. The fields and the preview are read TOGETHER —
+   * you type a slug and look at the page it produces — so stacking the
+   * simulation under the form put the two halves of one decision a scroll apart.
+   *
+   * The split is `flex-wrap` on declared bases (320px of fields, 460px of
+   * scene), not a breakpoint: it is the SPACE THIS PANEL HAS that decides,
+   * which stays correct when the dashboard sidebar collapses. Below
+   * 320+24+460 = 804px they stack — under that the scene would be too small to
+   * read AND the fields too narrow to fill, so a row helps neither.
+   *
+   * The preview is sticky while it is a column — it is the reference you check
+   * each edit against, and a reference that scrolls away is a screenshot.
+   */
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-wrap items-start gap-6">
+      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
       {problems.length > 0 && (
         <ul className="rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
           {problems.map((p) => (
@@ -560,6 +1010,22 @@ function Review({
           ))}
         </ul>
       )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextField
+          label="Slug"
+          value={slug}
+          onChange={onSlugChange}
+          hint="Blank derives it from the English title"
+          maxLength={200}
+        />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+            Keywords
+          </span>
+          <KeywordsSelect value={keywords} onChange={onKeywordsChange} />
+        </div>
+      </div>
 
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <Row label="Title" value={title || "—"} />
@@ -578,12 +1044,7 @@ function Review({
               key={o.countryId}
               className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2"
             >
-              <span className="font-medium">
-                {c?.name ?? o.countryId}
-                {!o.active && (
-                  <span className="ms-2 text-xs text-[var(--text-muted)]">(inactive)</span>
-                )}
-              </span>
+              <span className="font-medium">{c?.name ?? o.countryId}</span>
               <span className="text-xs text-[var(--text-body)]">
                 {own.length} SKU{own.length === 1 ? "" : "s"} · {units} units ·{" "}
                 {c?.currencyCode}
@@ -592,13 +1053,81 @@ function Review({
           );
         })}
       </ul>
+      </div>
 
-      <p className="text-xs text-[var(--text-body)]">
-        Saving does not publish. The product moves through the approval gates
-        above, and only <code>accepted_admin</code> is visible on the
-        marketplace.
-      </p>
+      <div className="min-w-0 flex-[1_1_460px] lg:sticky lg:top-4">
+        <DevicePreview {...preview} />
+      </div>
     </div>
+  );
+}
+
+/**
+ * The keywords field, themed exactly like `components/ui/Select`.
+ *
+ * react-select ships light-mode colours of its own; left unstyled it renders
+ * near-white chips on the dark surface. `unstyled` + the SAME classNames map as
+ * the shared Select (plus the multi-value entries that control has no need
+ * for) is what makes it legible in both themes, because both then read the same
+ * CSS variables.
+ */
+function KeywordsSelect({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (v: string[]) => void;
+}) {
+  const id = React.useId();
+
+  return (
+    <CreatableSelect
+      isMulti
+      instanceId={id}
+      unstyled
+      // No `menuPortalTarget` here, unlike the shared Select: that one has to
+      // escape modals and overflow-hidden table cells. This field sits in the
+      // wizard card, which clips nothing — and portalling would mean a
+      // mounted-flag effect for the SSR pass, i.e. state churn for no gain.
+      menuPosition="absolute"
+      value={value.map((k) => ({ value: k, label: k }))}
+      onChange={(selected) => onChange(selected.map((s) => s.value))}
+      placeholder="Type a keyword and press enter…"
+      classNames={{
+        control: ({ isFocused }) =>
+          cn(
+            "min-h-11 rounded-[var(--radius-md)] border bg-[var(--surface)] px-2 text-sm text-[var(--text)] transition-colors",
+            isFocused
+              ? "border-primary-500 ring-2 ring-[var(--ring)]/30"
+              : "border-[var(--border)]",
+          ),
+        valueContainer: () => "px-1.5 gap-1 py-1",
+        placeholder: () => "text-[var(--text-muted)]",
+        input: () => "text-[var(--text)]",
+        indicatorsContainer: () => "text-[var(--text-muted)]",
+        indicatorSeparator: () => "bg-[var(--border)]",
+        dropdownIndicator: () => "px-1.5",
+        clearIndicator: () => "px-1.5",
+        multiValue: () =>
+          "rounded-[var(--radius-xs)] border border-[var(--border)] bg-[var(--surface-muted)] overflow-hidden",
+        multiValueLabel: () => "px-2 py-0.5 text-xs text-[var(--text)]",
+        multiValueRemove: () =>
+          "px-1.5 text-[var(--text-muted)] hover:bg-danger/15 hover:text-danger",
+        menu: () =>
+          "mt-1.5 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-lg",
+        menuList: () => "p-1 max-h-64",
+        option: ({ isFocused, isSelected }) =>
+          cn(
+            "cursor-pointer rounded-[var(--radius-xs)] px-3 py-2 text-sm",
+            isSelected
+              ? "bg-primary-600 text-white"
+              : isFocused
+                ? "bg-[var(--surface-muted)] text-[var(--text)]"
+                : "text-[var(--text)]",
+          ),
+        noOptionsMessage: () => "px-3 py-2 text-sm text-[var(--text-muted)]",
+      }}
+    />
   );
 }
 
@@ -613,32 +1142,35 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-// ── details ⇄ JSON ───────────────────────────────────────────────────────────
+// ── slug ─────────────────────────────────────────────────────────────────────
 
-function parseDetails(raw?: string | null): Array<{ key: string; value: string }> {
+/** "Wireless  Ear-Buds!" → "wireless-ear-buds". */
+function slugify(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+// ── keywords ⇄ JSON ──────────────────────────────────────────────────────────
+
+function parseKeywords(raw?: string | null): string[] {
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed
-      .map((r): { key: string; value: string } | null => {
-        if (typeof r !== "object" || r === null) return null;
-        const rec = r as Record<string, unknown>;
-        const key = typeof rec.key === "string" ? rec.key : "";
-        const value = typeof rec.value === "string" ? rec.value : "";
-        return key || value ? { key, value } : null;
-      })
-      .filter((r): r is { key: string; value: string } => r !== null);
+    return parsed.filter((k): k is string => typeof k === "string" && k.trim() !== "");
   } catch {
     return [];
   }
 }
 
-function serializeDetails(
-  rows: Array<{ key: string; value: string }>,
-): string | undefined {
-  const clean = rows
-    .map((r) => ({ key: r.key.trim(), value: r.value.trim() }))
-    .filter((r) => r.key !== "" && r.value !== "");
+function serializeKeywords(keywords: string[]): string | undefined {
+  const clean = Array.from(new Set(keywords.map((k) => k.trim()).filter((k) => k !== "")));
   return clean.length === 0 ? undefined : JSON.stringify(clean);
+}
+
+/** Rich-text HTML → plain text, for keyword suggestion only (not sanitisation). */
+function stripHtml(html: string): string {
+  return html.replace(/<[^>]*>/g, " ");
 }

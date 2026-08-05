@@ -45,6 +45,27 @@ export interface ProductOfferForm {
   active: boolean;
   sortOrder: number;
   skus: ProductSkuForm[];
+  /**
+   * CLIENT-ONLY market fields. The form asks for these once per market and
+   * derives every SKU row from them (`reconcileSkus` in `OfferEditor`), which
+   * is why they are not part of the mutation input — the server receives the
+   * derived rows, not the template they came from.
+   */
+  /** The SKU code new rows default to. */
+  baseSku?: string;
+  /** The stock new rows default to. */
+  baseStock?: number;
+  /**
+   * The BEFORE price the pricing trio is driven from. `compareAtPrice` is this
+   * value once a discount is applied, and `defaultTraderPrice` is always the
+   * AFTER price — that mapping is what the storefront reads, so the editable
+   * "before" is kept here rather than inferred back out of two columns.
+   */
+  basePrice?: string;
+  /** Discount percent as typed, 0–100. Empty while the field is being cleared. */
+  discountPct?: string;
+  /** Chosen shipping profile; `shipsFromCountryId` is read off it. */
+  laneId?: number;
 }
 
 export interface ProductForm {
@@ -69,6 +90,8 @@ export interface ProductForm {
   availability: boolean;
   supplyModel: string;
   sortOrder: number;
+  /** JSON array of strings — see `parseKeywords`/`serializeKeywords` in `ProductForm.tsx`. */
+  keywords?: string;
   /** Read-only. Status moves only through the approval workflow. */
   status: string;
   statusLabel: string;
@@ -99,6 +122,7 @@ const FORM_QUERY = `
         details varieties categoryId
         thumbnail images video badge code
         price compareAtPrice availability supplyModel sortOrder
+        keywords
         status statusLabel updatedAt
         offers {
           id countryId countryCode currencyCode shipsFromCountryId
@@ -128,6 +152,15 @@ export async function fetchProductForm(productId?: number): Promise<ProductFormD
   return res.adminProductForm;
 }
 
+/**
+ * EXACTLY what the wizard sends — no more.
+ *
+ * `code`, `badge`, `sortOrder`, `details` and `video` are deliberately absent:
+ * the form has no input for them and the server column defaults cover them, so
+ * a key here would only be a way to send a value nobody typed.
+ * `availability` and `supplyModel` stay because the input type requires them,
+ * and both are hardcoded at the one call site.
+ */
 export interface SaveProductInput {
   id?: number;
   updatedAt?: string;
@@ -138,20 +171,25 @@ export interface SaveProductInput {
   descriptionAr?: string;
   descriptionEn?: string;
   descriptionRu?: string;
-  details?: string;
   varieties?: string;
   categoryId?: number;
   thumbnail?: string;
   images: string[];
-  video?: string;
-  badge?: string;
-  code?: string;
-  price?: string;
-  compareAtPrice?: string;
   availability: boolean;
   supplyModel: string;
-  sortOrder: number;
-  offers: Array<Omit<ProductOfferForm, "countryCode" | "currencyCode">>;
+  keywords?: string;
+  offers: Array<
+    Omit<
+      ProductOfferForm,
+      | "countryCode"
+      | "currencyCode"
+      | "baseSku"
+      | "baseStock"
+      | "laneId"
+      | "basePrice"
+      | "discountPct"
+    >
+  >;
 }
 
 export async function saveProduct(input: SaveProductInput): Promise<number> {
@@ -195,6 +233,23 @@ export async function fetchProductStatus(productId: number): Promise<ProductStat
     { auth: true },
   );
   return res.adminProductStatus;
+}
+
+/**
+ * Direct publish — a second, standalone door to `accepted_admin` alongside
+ * gate-by-gate `transitionProduct`, gated by `products.publish` rather than
+ * any of the three approval-gate permissions. See `admin.resolver.ts`
+ * `adminPublishProduct` for the server-side rule this wraps.
+ */
+export async function publishProduct(productId: number): Promise<string> {
+  const res = await gql<{ adminPublishProduct: string }>(
+    `mutation PublishProduct($productId: Int!) {
+       adminPublishProduct(productId: $productId)
+     }`,
+    { productId },
+    { auth: true },
+  );
+  return res.adminPublishProduct;
 }
 
 export async function transitionProduct(

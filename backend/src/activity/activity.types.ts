@@ -28,6 +28,11 @@ export type ActivityAction =
   | `${string}.purged`
   // Specific verbs where "updated" would lose the thing worth auditing.
   | 'product.status_changed'
+  // Filed under `sku.` and not `product.` on purpose: stock is the one thing on
+  // a product that moves without anybody editing the product, and folding it
+  // into `product.updated` would bury every warehouse movement in a feed of
+  // description tweaks. The dedicated stock page reads `LIKE 'sku.%'`.
+  | 'sku.stock_changed'
   | 'user.roles_changed'
   | 'role.permissions_changed'
   | 'country.rate_changed'

@@ -118,6 +118,41 @@ export async function getEditableContent(
   return getContent(locale);
 }
 
+const BACKUP_DIR = path.join(DATA_DIR, "backups");
+
+/** Backups kept per locale. Each save is small (a few KB); 50 is generous headroom. */
+const MAX_BACKUPS_PER_LOCALE = 50;
+
+/**
+ * Copy the just-written file into `backups/` with a timestamped name, then
+ * prune older backups for that locale beyond the retention cap.
+ *
+ * Runs on every save, in-process — no cron, no external job. A bad save (or a
+ * future infra mistake against the live file) is always one `docker cp` away
+ * from a good prior version instead of being the only copy that ever existed.
+ * Failure here must never fail the save itself: the override write already
+ * succeeded and is the thing the editor is waiting on.
+ */
+async function writeBackup(locale: EditableLocale, raw: string): Promise<void> {
+  try {
+    await fs.mkdir(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    await fs.writeFile(path.join(BACKUP_DIR, `${locale}.${stamp}.json`), raw, "utf8");
+
+    const entries = await fs.readdir(BACKUP_DIR);
+    const prefix = `${locale}.`;
+    const forLocale = entries.filter((f) => f.startsWith(prefix)).sort();
+    const excess = forLocale.length - MAX_BACKUPS_PER_LOCALE;
+    if (excess > 0) {
+      await Promise.all(
+        forLocale.slice(0, excess).map((f) => fs.unlink(path.join(BACKUP_DIR, f))),
+      );
+    }
+  } catch (err) {
+    console.error(`[content-store] backup write failed for locale "${locale}":`, err);
+  }
+}
+
 /** Persist a full content object for one locale. Atomic: never leaves a half-written file. */
 export async function saveContent(
   locale: EditableLocale,
@@ -125,9 +160,11 @@ export async function saveContent(
 ): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   const target = overridePath(locale);
+  const raw = JSON.stringify(content, null, 2) + "\n";
   // Same-directory temp + rename, so a crash mid-write cannot leave the public
   // site reading a truncated file.
   const tmp = `${target}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(content, null, 2) + "\n", "utf8");
+  await fs.writeFile(tmp, raw, "utf8");
   await fs.rename(tmp, target);
+  await writeBackup(locale, raw);
 }

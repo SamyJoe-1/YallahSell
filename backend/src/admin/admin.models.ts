@@ -522,6 +522,8 @@ export class AdminProductFormModel {
   /** Raw JSON text, exactly as stored. Parsed by the form, never by GraphQL. */
   @Field({ nullable: true }) details?: string;
   @Field({ nullable: true }) varieties?: string;
+  /** Raw JSON text, exactly as stored — same tolerant read as `details` above. */
+  @Field({ nullable: true }) keywords?: string;
   @Field(() => Int, { nullable: true }) categoryId?: number;
   @Field({ nullable: true }) thumbnail?: string;
   @Field(() => [String]) images!: string[];
@@ -566,6 +568,108 @@ export class AdminLaneOptionModel {
   @Field(() => Int) fromCountryId!: number;
   @Field(() => Int) toCountryId!: number;
   @Field() label!: string;
+}
+
+// ── The product hub and its dedicated pages ──────────────────────────────────
+
+/**
+ * The header every product sub-page shares: who this product is, what state it
+ * is in, and the counts the tab bar badges.
+ *
+ * Loaded ONCE by the layout and handed down, rather than re-fetched per tab.
+ * Four tabs each asking for the product's title is four queries to render one
+ * heading that never changes while you are on the product.
+ *
+ * Cache policy — key `admin:v{catalog}:product:{id}:header`, TTL 60s,
+ * invalidated by the `catalog` version bump every product write already
+ * performs. Short TTL rather than none because the counts are rollups, not the
+ * values being edited: the tab badge saying "6 markets" one refresh late is
+ * cosmetic, and this is the one query that fires on every tab change.
+ */
+@ObjectType('AdminProductHeader')
+export class AdminProductHeaderModel {
+  @Field(() => Int) id!: number;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+  @Field() slug!: string;
+  @Field({ nullable: true }) thumbnail?: string;
+  @Field({ nullable: true }) categoryName?: string;
+  @Field() status!: string;
+  @Field() statusLabel!: string;
+  /** "In stock / orderable" — NOT marketplace visibility. `status` is that. */
+  @Field() availability!: boolean;
+  @Field() supplyModel!: string;
+  /** Active markets. The Markets & SKUs tab's badge. */
+  @Field(() => Int) marketCount!: number;
+  /** Active PLATFORM SKUs across every market. The SKU tab's badge. */
+  @Field(() => Int) skuCount!: number;
+  /** Real units, platform rows only. The Stock tab's badge. */
+  @Field(() => Int) totalStock!: number;
+  /** The primary offer's price, already formatted with its currency's code. */
+  @Field({ nullable: true }) fromPrice?: string;
+  @Field({ nullable: true }) currencyCode?: string;
+  @Field() createdAt!: string;
+  @Field() updatedAt!: string;
+}
+
+/**
+ * One SKU on the STOCK page — the same row as `AdminProductSkuModel` seen from
+ * the warehouse rather than the catalog, so it carries where the units are
+ * (country, lane) and not what they cost.
+ */
+@ObjectType('AdminStockSku')
+export class AdminStockSkuModel {
+  @Field(() => ID) id!: string;
+  @Field() code!: string;
+  @Field() varietyKey!: string;
+  /** Resolved labels for the combination, as stored. Display only. */
+  @Field({ nullable: true }) varietyJson?: string;
+  @Field(() => Int) countryId!: number;
+  @Field() countryCode!: string;
+  /** Real physical units — what orders decrement. */
+  @Field(() => Int) stock!: number;
+  /** What the storefront shows. Equal to `stock` unless held back on purpose. */
+  @Field(() => Int) virtualStock!: number;
+  @Field() active!: boolean;
+  /** Non-null = a seller's private share. Read-only to admins. */
+  @Field({ nullable: true }) ownerSellerId?: string;
+  @Field() updatedAt!: string;
+}
+
+/**
+ * One movement in or out of a SKU.
+ *
+ * PROTOTYPE. There is no stock-movement table yet, so `AdminProductService`
+ * serves fixture rows for this type and `prototype` is true on every one of
+ * them. The SHAPE is real and is what the eventual `stock_movements` table has
+ * to produce — an append-only ledger keyed on the SKU, written in the same
+ * transaction as the stock change that caused it — so wiring the real table in
+ * later replaces the loader and touches no UI.
+ */
+@ObjectType('AdminStockMovement')
+export class AdminStockMovementModel {
+  @Field(() => ID) id!: string;
+  /** Signed: positive is units IN, negative is units OUT. Never zero. */
+  @Field(() => Int) delta!: number;
+  /** The running total AFTER this movement — what the ledger column shows. */
+  @Field(() => Int) balance!: number;
+  /** restock | order | return | damage | correction | transfer */
+  @Field() kind!: string;
+  /** Human sentence for the row. Built server-side, never assembled in the UI. */
+  @Field() summary!: string;
+  /** The order/transfer this movement belongs to, when there is one. */
+  @Field({ nullable: true }) reference?: string;
+  @Field({ nullable: true }) actorLabel?: string;
+  @Field() at!: string;
+  /** TRUE while this row is fixture data. The UI banners the list when set. */
+  @Field() prototype!: boolean;
+}
+
+/** The stock page for one SKU: the row, and its ledger. */
+@ObjectType('AdminSkuStockDetail')
+export class AdminSkuStockDetailModel {
+  @Field(() => AdminStockSkuModel) sku!: AdminStockSkuModel;
+  @Field(() => [AdminStockMovementModel]) movements!: AdminStockMovementModel[];
 }
 
 /** Everything the product form needs to paint, in one response. */

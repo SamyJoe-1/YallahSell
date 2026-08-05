@@ -1,0 +1,112 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/Button";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
+
+/**
+ * The buttons that move between a product's dedicated pages.
+ *
+ * Each page owns one part of the product and one permission. A part the signed
+ * in user may not edit is NOT RENDERED — not disabled, not greyed. Offering a
+ * button the server will refuse is the same defect as no check at all, only
+ * discovered later and more confusingly (the rule `StatusPanel` already
+ * follows).
+ *
+ * Reading is uniform (`products.view`): whoever may open the product may see
+ * every tab. The permissions below decide who may CHANGE what, and a per-page
+ * read grant would only produce a nav bar with holes in it.
+ */
+
+const PARTS = [
+  {
+    key: "edit",
+    label: "Information",
+    href: (id: number) => `/products/${id}/edit`,
+    permission: "products.manage",
+    hint: "Title, description, category, thumbnail, gallery, slug, keywords",
+  },
+  {
+    key: "skus",
+    label: "Markets & SKUs",
+    href: (id: number) => `/products/${id}/skus`,
+    permission: "products.skus",
+    hint: "Countries, variants, SKU codes, shipping profiles, prices",
+  },
+  {
+    key: "stock",
+    label: "Stock",
+    href: (id: number) => `/products/${id}/stock`,
+    permission: "products.stock",
+    hint: "Units in and out, per SKU, with its movement log",
+  },
+  {
+    key: "status",
+    label: "Status",
+    href: (id: number) => `/products/${id}/status`,
+    // `products.view`, unlike its three neighbours. The approval workflow is
+    // gated PER TRANSITION inside ProductStatusService — which gate the product
+    // currently sits at decides which permission a move needs, and that is not
+    // knowable from here. A reviewer who may not act simply sees an empty list
+    // of moves, so the tab itself is open to anyone who may see the product.
+    permission: "products.view",
+    hint: "Approval workflow — where this product stands and who may move it",
+  },
+] as const;
+
+export function ProductNav({ productId }: { productId: number }) {
+  const pathname = usePathname() ?? "";
+  const user = useDashboardUser();
+  const permissions = user?.permissions ?? [];
+
+  const visible = PARTS.filter((p) => permissions.includes(p.permission));
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex flex-wrap items-stretch overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-xs)]">
+        {visible.map((p) => {
+          const href = p.href(productId);
+          // `startsWith`, so /stock/842 keeps the Stock button lit rather than
+          // dropping the whole strip's active state on a detail page.
+          const active = pathname === href || pathname.startsWith(`${href}/`);
+          return (
+            <Link
+              key={p.key}
+              href={href}
+              title={p.hint}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                // `--brand`, not `--color-primary` — the latter is not a token
+                // (only the -50…-950 steps are), so it resolved to nothing and
+                // the active tab rendered as white text on the plain surface.
+                "h-9 border-e border-[var(--border)] px-4 text-xs font-semibold leading-9 transition last:border-e-0",
+                active
+                  ? "bg-[var(--brand)] text-white shadow-[inset_0_-2px_0_0_rgba(0,0,0,0.18)]"
+                  : "text-[var(--text-body)] hover:bg-[var(--surface-muted)] hover:text-[var(--text-heading)]",
+              )}
+            >
+              {p.label}
+            </Link>
+          );
+        })}
+      </div>
+
+      <Link href="/products" className="ms-auto">
+        <Button size="sm" variant="outline">
+          ← Products
+        </Button>
+      </Link>
+    </div>
+  );
+}
+
+/**
+ * The four product pages used to share a title block above their content —
+ * "Part 1 — Information", the product's name, its status line. It was removed
+ * on the owner's call: the same three facts were already on every page below it
+ * (the title field, the Status tab, the SKU counts), and the lit tab now says
+ * which part you are on. The nav alone is the page header.
+ */

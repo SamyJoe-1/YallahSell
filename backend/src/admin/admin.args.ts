@@ -632,6 +632,12 @@ export class ProductInput {
    */
   @Field({ nullable: true }) @IsOptional() @IsString() details?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() varieties?: string;
+  /**
+   * Suggested/editable search keywords, same tolerant JSON-array-as-string
+   * treatment as `details`/`varieties` above — a bounded VARCHAR(500) column,
+   * not a user-uploaded blob, but validated the same way for consistency.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) keywords?: string;
 
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) thumbnail?: string;
@@ -660,4 +666,154 @@ export class ProductInput {
   @Field(() => [ProductOfferInput], { defaultValue: [] })
   @IsOptional()
   offers: ProductOfferInput[] = [];
+}
+
+// ── The three dedicated product pages ────────────────────────────────────────
+//
+// `ProductInput` above stays exactly as it is: it is the CREATE wizard's input,
+// where the whole tree has to land in one transaction because a product with a
+// price and nothing to sell is not a product.
+//
+// EDITING is a different problem. Once the product exists, its information, its
+// markets and its stock are three separate screens owned by three separate
+// grants, and each has to save on its own. Sending the whole tree from the SKU
+// page to change one price would mean that page also writes the title, the
+// gallery and every stock level it merely happened to have loaded — so a save
+// from the SKU tab would silently revert whatever someone changed on the
+// information tab thirty seconds earlier. That is a lost update with extra
+// steps, and no optimistic-lock token can catch it, because the client really
+// did read the row it is now overwriting.
+//
+// Hence three narrow inputs. Each carries ONLY the fields its page owns, so a
+// field a page cannot see is a field that page cannot write.
+
+/**
+ * Page 1 — product information.
+ *
+ * No money, no markets, no stock, no `status`: this input physically cannot
+ * express them. That is the point — the guarantee is structural, not a rule
+ * somebody has to remember to enforce in the service.
+ */
+@InputType()
+export class ProductContentInput {
+  @Field(() => Int) @IsInt() id!: number;
+  /** The `updatedAt` the page was loaded with. See ProductInput.updatedAt. */
+  @Field({ nullable: true }) @IsOptional() @IsString() updatedAt?: string;
+
+  @Field() @IsString() @MaxLength(255) titleAr!: string;
+  @Field() @IsString() @MaxLength(255) titleEn!: string;
+  @Field() @IsString() @MaxLength(255) titleRu!: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) slug?: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() descriptionAr?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() descriptionEn?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() descriptionRu?: string;
+
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) thumbnail?: string;
+  /** Ordered — `images[0]` is the gallery's first frame. */
+  @Field(() => [String], { defaultValue: [] }) @IsOptional() images: string[] = [];
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) video?: string;
+  /** JSON array as a string, same tolerant treatment as everywhere else. */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) keywords?: string;
+}
+
+/**
+ * One SKU as the MARKETS page knows it — which is to say, without its stock.
+ *
+ * `stock`/`virtualStock` are absent on purpose, and their absence is the whole
+ * contract: the markets page renders stock as a read-only number linking to the
+ * stock page, so it must not be able to write one back. A SKU created here
+ * starts at zero units and stays there until somebody with `products.stock`
+ * says otherwise.
+ */
+@InputType()
+export class ProductMarketSkuInput {
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) code?: string;
+  @Field({ defaultValue: '' }) @IsString() @MaxLength(255) varietyKey: string = '';
+  /** Money as a STRING all the way to the DECIMAL column. Never a Float. */
+  @Field({ nullable: true })
+  @IsOptional() @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'traderPrice must be an amount like 12.50' })
+  traderPrice?: string;
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() shippingLaneId?: number;
+  @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+}
+
+@InputType()
+export class ProductMarketOfferInput {
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
+  @Field(() => Int) @IsInt() countryId!: number;
+  @Field(() => Int) @IsInt() shipsFromCountryId!: number;
+  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  defaultTraderPrice?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  compareAtPrice?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  deliveryFeeOverride?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  callcenterFeeOverride?: string;
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)
+  markupMinBp?: number;
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)
+  markupMaxBp?: number;
+  @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+  @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
+  @Field(() => [ProductMarketSkuInput], { defaultValue: [] })
+  @IsOptional()
+  skus: ProductMarketSkuInput[] = [];
+}
+
+/**
+ * Page 2 — markets, variants and SKUs.
+ *
+ * `varieties` travels with the offers rather than on the information page
+ * because the option DEFINITION and the SKU rows that reference it have to be
+ * validated against each other in one transaction. Split across two saves,
+ * deleting the "Size" option on one page would orphan every SKU on the other.
+ *
+ * The money fields are permission-gated in the resolver, not omitted here: the
+ * same page owns them, just not for every user. See `adminSaveProductMarkets`.
+ */
+@InputType()
+export class ProductMarketsInput {
+  @Field(() => Int) @IsInt() id!: number;
+  @Field({ nullable: true }) @IsOptional() @IsString() updatedAt?: string;
+  /** The option definition. JSON array as a string. */
+  @Field({ nullable: true }) @IsOptional() @IsString() varieties?: string;
+  @Field(() => [ProductMarketOfferInput], { defaultValue: [] })
+  @IsOptional()
+  offers: ProductMarketOfferInput[] = [];
+}
+
+/**
+ * Page 3 — one SKU's stock.
+ *
+ * DELIBERATELY ONE SKU AT A TIME, and deliberately absolute values rather than
+ * deltas. Stock is the number the order path decrements with an atomic
+ * conditional UPDATE; a bulk "save all rows" here would be a single transaction
+ * holding row locks across every SKU of a 6-market × 40-variant product while
+ * customers are trying to buy them.
+ *
+ * `expectedStock` is what makes an absolute value safe: the write only lands if
+ * the row still holds the number this page displayed. Without it, an admin who
+ * opened the page when stock was 40, and types 45 while 3 units sold, silently
+ * re-creates the 3 units that just left the warehouse.
+ */
+@InputType()
+export class SkuStockInput {
+  @Field(() => ID) @IsString() skuId!: string;
+  /** Real physical units — admin truth, and what orders decrement. */
+  @Field(() => Int) @IsInt() @Min(0) stock!: number;
+  /**
+   * What the storefront shows. Defaults to equal to `stock` on a new SKU and
+   * may be set lower deliberately (scarcity, a buffer held back for an existing
+   * order pipeline). Never higher — see the check in the service.
+   */
+  @Field(() => Int) @IsInt() @Min(0) virtualStock!: number;
+  /** The `stock` value the page rendered. The write refuses if it moved. */
+  @Field(() => Int) @IsInt() @Min(0) expectedStock!: number;
+  /** Why. Free text, recorded on the activity entry — never on the row. */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) reason?: string;
 }

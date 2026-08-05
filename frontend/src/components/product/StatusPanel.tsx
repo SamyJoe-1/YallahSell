@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/form/Field";
+import { StatusFlow } from "./StatusFlow";
 import {
   fetchProductStatus,
   transitionProduct,
@@ -26,9 +27,16 @@ import {
 export function StatusPanel({
   productId,
   onMoved,
+  flow = false,
 }: {
   productId: number;
   onMoved?: () => void;
+  /**
+   * Draw the whole pipeline instead of the one-line label. On for the dedicated
+   * Status page, off inside the edit form — there, status is context beside the
+   * fields, and a four-node rail above a form is noise.
+   */
+  flow?: boolean;
 }) {
   const [state, setState] = React.useState<ProductStatus | null>(null);
   const [note, setNote] = React.useState("");
@@ -66,19 +74,28 @@ export function StatusPanel({
 
   return (
     <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
-            Approval
+      {flow ? (
+        <>
+          <p className="mb-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+            Approval workflow
           </p>
-          <p className="text-sm font-semibold">{state?.label ?? "…"}</p>
+          <StatusFlow status={state?.status ?? null} />
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+              Approval
+            </p>
+            <p className="text-sm font-semibold">{state?.label ?? "…"}</p>
+          </div>
+          {state?.status === "accepted_admin" && (
+            <span className="rounded-full bg-success px-2.5 py-1 text-xs font-semibold text-white">
+              Live on the marketplace
+            </span>
+          )}
         </div>
-        {state?.status === "accepted_admin" && (
-          <span className="rounded-full bg-success px-2.5 py-1 text-xs font-semibold text-white">
-            Live on the marketplace
-          </span>
-        )}
-      </div>
+      )}
 
       {state && state.transitions.length === 0 && (
         <p className="mt-3 text-xs text-[var(--text-body)]">

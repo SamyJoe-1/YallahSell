@@ -50,12 +50,50 @@ const PERMISSIONS = [
   // may archive a country is not automatically someone who may un-archive one:
   // restore is the operation that can silently republish retired content to the
   // public storefront, so it is granted on its own.
+  // ── The product's four editable areas, one grant each ──────────────────────
+  // A product is not one thing that one person owns. `products.manage` used to
+  // mean "may change anything about a product", which put the person who fixes
+  // a typo in the description and the person who moves 4,000 units of stock on
+  // the same grant. Each dedicated page below is therefore its own trust:
+  //
+  //   products.manage   → the INFORMATION page (title, description, category,
+  //                       thumbnail, gallery, slug, keywords) and create.
+  //                       Kept under its existing key so no role loses its
+  //                       primary product grant in the split.
+  //   products.skus     → the MARKETS & SKUS page: which countries this sells
+  //                       into, the option matrix, SKU codes, shipping lanes.
+  //                       Everything on that page EXCEPT money and stock.
+  //   products.pricing  → the money fields on that same page. Split because a
+  //                       catalog operator building out a variant matrix and
+  //                       whoever is allowed to set the selling price are
+  //                       routinely two different people — and the price is the
+  //                       field that costs money when it is wrong.
+  //   products.stock    → the STOCK page: real units in and out. Deliberately
+  //                       NOT part of `products.skus`: creating a SKU row is a
+  //                       catalog act, declaring that 4,000 physical units
+  //                       exist is a warehouse one.
+  //
+  // Backfilled below: every role that held `products.manage` before this split
+  // receives all four, so the rename changes vocabulary and not one person's
+  // access on the day it ships.
+  ['products.skus', 'products'],
+  ['products.pricing', 'products'],
+  ['products.stock', 'products'],
+  // Archiving a product takes its offers and SKUs down with it (one cascade
+  // batch). Editing a product and retiring one are not the same decision, and
+  // until now both rode `products.manage`.
+  ['products.delete', 'products'],
   // The three approval gates. Separate from products.manage on purpose:
   // editing a product and DECIDING whether it goes live are different
   // trusts, and each gate is a different person in the real workflow.
   ['products.moderate', 'products'],
   ['products.callcenter', 'products'],
   ['products.approve', 'products'],
+  // Direct publish — collapses all three gates in one click (ProductStatusService
+  // #publishDirect). Distinct from `products.moderate/callcenter/approve`: those
+  // are per-gate reviewer trusts, this is "skip the pipeline entirely", which is
+  // its own, narrower grant.
+  ['products.publish', 'products'],
   ['archive.view', 'archive'],
   ['archive.restore', 'archive'],
   // Force delete. The one irreversible act in the platform, and the reason it
@@ -111,6 +149,37 @@ async function main() {
   };
   await linkRolePerms(superAdmin.id, PERMISSIONS.map(([k]) => k));
   await linkRolePerms(merchant.id, SELLER_PERMS);
+
+  // ── One-time backfill for the products.manage split ────────────────────────
+  //
+  // Before the split, `products.manage` meant "may change anything about a
+  // product". Splitting it into four narrower grants must not quietly REVOKE
+  // access on deploy day, so every role that already held it receives all four.
+  //
+  // Guarded by a marker setting rather than relying on the upsert being
+  // idempotent: an upsert is idempotent but not *inert*. Once an admin has
+  // deliberately revoked `products.stock` from a role, the next unguarded seed
+  // run would hand it straight back, and a permission that reappears by itself
+  // is worse than one that was never split.
+  const BACKFILL_KEY = 'products_perm_split_backfilled';
+  const marker = await prisma.appSetting.findUnique({ where: { key: BACKFILL_KEY } });
+  if (!marker) {
+    const SPLIT_OFF = ['products.skus', 'products.pricing', 'products.stock', 'products.delete'];
+    const managers = await prisma.rolePermission.findMany({
+      where: { permissionId: permByKey['products.manage'].id },
+      select: { roleId: true },
+    });
+    for (const { roleId } of managers) await linkRolePerms(roleId, SPLIT_OFF);
+    await prisma.appSetting.create({
+      data: {
+        key: BACKFILL_KEY,
+        value: true,
+        description:
+          'Internal marker: the one-time grant of products.skus/pricing/stock/delete to every role that held products.manage before the split. Never re-run — see prisma/seed.mjs.',
+      },
+    });
+    console.log(`Backfilled the products.manage split onto ${managers.length} role(s).`);
+  }
 
   // Platform settings (super-admin managed). Never clobber existing values.
   const SETTINGS = [

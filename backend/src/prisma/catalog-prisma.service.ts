@@ -10,21 +10,29 @@ import { Prisma, PrismaClient } from './catalog/generated';
 import { perfContext } from '../perf/perf-log';
 
 /**
- * Second Prisma client — the CATALOG database (e_global_trading).
+ * Second Prisma client — the CATALOG tables.
  *
- * Why a separate client at all (CLAUDE.md §5):
- *   Prisma allows one datasource per schema and cannot express a relation
- *   across two databases. Two clients is the correct shape, not a workaround.
- *   Anything that needs data from both databases joins in the resolver layer,
- *   batched — never row-by-row across two pools.
+ * These tables used to live in a separate database (`e_global_trading`) shared
+ * with the two e-global projects. They were cloned into `clickshare-v2` so this
+ * app owns its data outright: nothing here can be broken by a schema change on
+ * the e-global side. The clone is a COPY, not a link — edits made in the
+ * e-global dashboard do NOT appear here, and vice versa.
+ *
+ * Why a separate client even though it is now one database (CLAUDE.md §5):
+ *   Two clients keep two pools. That isolation is the point — see below. It
+ *   also keeps the catalog schema reviewed and migrated on its own track,
+ *   independent of the auth schema, and leaves the door open to splitting the
+ *   catalog back onto its own host without touching a single call site.
+ *   Anything needing both slices joins in the resolver layer, batched — never
+ *   row-by-row across two pools.
  *
  * Pool sizing (`connectionLimit: 20` vs the auth client's 10):
  *   This is the public, unauthenticated catalog. It absorbs crawler traffic and
  *   anonymous browsing, so its read concurrency is expected to exceed the auth
  *   database's by a wide margin. The two pools are separate on purpose: a spike
  *   in catalog browsing must not be able to starve login of connections. That
- *   isolation is the main operational reason to keep them apart even while both
- *   databases sit on the same MySQL instance.
+ *   isolation is the main operational reason to keep them apart, and it still
+ *   holds now that both clients address the same database.
  *
  * Read-only by contract:
  *   Nothing in the public products app writes here. Content changes come from

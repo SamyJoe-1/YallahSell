@@ -186,6 +186,7 @@ type AdminProductForm {
   details: String
   id: Int!
   images: [String!]!
+  keywords: String
   offers: [AdminProductOffer!]!
   price: String
   slug: String!
@@ -207,6 +208,26 @@ type AdminProductFormData {
   countries: [AdminCountryOption!]!
   lanes: [AdminLaneOption!]!
   product: AdminProductForm
+}
+
+type AdminProductHeader {
+  availability: Boolean!
+  categoryName: String
+  createdAt: String!
+  currencyCode: String
+  fromPrice: String
+  id: Int!
+  marketCount: Int!
+  skuCount: Int!
+  slug: String!
+  status: String!
+  statusLabel: String!
+  supplyModel: String!
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
+  totalStock: Int!
+  updatedAt: String!
 }
 
 type AdminProductOffer {
@@ -283,6 +304,37 @@ type AdminRoleRow {
   permissionIds: [String!]!
   scope: String!
   userCount: Int!
+}
+
+type AdminSkuStockDetail {
+  movements: [AdminStockMovement!]!
+  sku: AdminStockSku!
+}
+
+type AdminStockMovement {
+  actorLabel: String
+  at: String!
+  balance: Int!
+  delta: Int!
+  id: ID!
+  kind: String!
+  prototype: Boolean!
+  reference: String
+  summary: String!
+}
+
+type AdminStockSku {
+  active: Boolean!
+  code: String!
+  countryCode: String!
+  countryId: Int!
+  id: ID!
+  ownerSellerId: String
+  stock: Int!
+  updatedAt: String!
+  varietyJson: String
+  varietyKey: String!
+  virtualStock: Int!
 }
 
 type AdminUserPage {
@@ -751,10 +803,12 @@ type Money {
 }
 
 type Mutation {
+  adminAdjustSkuStock(input: SkuStockInput!, productId: Int!): AdminStockSku!
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
+  adminPublishProduct(productId: Int!): String!
   adminPurge(batchId: String!): ArchiveResultModel!
   adminRestore(batchId: String!): ArchiveResultModel!
   adminSaveBanner(input: BannerInput!): Int!
@@ -764,6 +818,8 @@ type Mutation {
   adminSaveLane(input: LaneInput!): Int!
   adminSavePermission(input: PermissionInput!): ID!
   adminSaveProduct(input: ProductInput!): Int!
+  adminSaveProductContent(input: ProductContentInput!): Int!
+  adminSaveProductMarkets(input: ProductMarketsInput!): Int!
   adminSaveRole(input: RoleInput!): ID!
   adminSaveUser(input: UserInput!): ID!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
@@ -893,6 +949,23 @@ type ProductConnection {
   totalCountRounded: Int!
 }
 
+input ProductContentInput {
+  categoryId: Int
+  descriptionAr: String
+  descriptionEn: String
+  descriptionRu: String
+  id: Int!
+  images: [String!]! = []
+  keywords: String
+  slug: String
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
+  titleRu: String!
+  updatedAt: String
+  video: String
+}
+
 type ProductDetail {
   badge: String
   badgeColor: BadgeColor
@@ -921,6 +994,7 @@ input ProductInput {
   details: String
   id: Int
   images: [String!]! = []
+  keywords: String
   offers: [ProductOfferInput!]! = []
   slug: String
   sortOrder: Int! = 0
@@ -932,6 +1006,37 @@ input ProductInput {
   updatedAt: String
   varieties: String
   video: String
+}
+
+input ProductMarketOfferInput {
+  active: Boolean! = true
+  callcenterFeeOverride: String
+  compareAtPrice: String
+  countryId: Int!
+  defaultTraderPrice: String
+  deliveryFeeOverride: String
+  id: Int
+  markupMaxBp: Int
+  markupMinBp: Int
+  shipsFromCountryId: Int!
+  skus: [ProductMarketSkuInput!]! = []
+  sortOrder: Int! = 0
+}
+
+input ProductMarketSkuInput {
+  active: Boolean! = true
+  code: String
+  id: ID
+  shippingLaneId: Int
+  traderPrice: String
+  varietyKey: String! = ""
+}
+
+input ProductMarketsInput {
+  id: Int!
+  offers: [ProductMarketOfferInput!]! = []
+  updatedAt: String
+  varieties: String
 }
 
 input ProductOfferInput {
@@ -1036,12 +1141,15 @@ type Query {
   adminPermissionGroups: [String!]!
   adminPermissions(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, group: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
   adminProductForm(productId: Int): AdminProductFormData!
+  adminProductHeader(productId: Int!): AdminProductHeader!
   adminProductStatus(productId: Int!): ProductStatusModel!
+  adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, inStock: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRoleOptions: [AdminRoleChip!]!
   adminRoles(dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
   adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
+  adminSkuStock(productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminUsers(countryCode: String, dateFrom: String, datePreset: DatePreset! = this_month, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
@@ -1196,6 +1304,14 @@ input SetUserRolesInput {
 type SkuSelection {
   key: String!
   value: String!
+}
+
+input SkuStockInput {
+  expectedStock: Int!
+  reason: String
+  skuId: ID!
+  stock: Int!
+  virtualStock: Int!
 }
 
 enum SortDir {
