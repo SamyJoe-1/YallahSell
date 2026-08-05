@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import express from 'express';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import path from 'node:path';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -64,7 +65,26 @@ function installProcessGuards(): void {
 
 async function bootstrap() {
   installProcessGuards();
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  /*
+    THE JSON BODY LIMIT — the media upload's real ceiling.
+
+    Express defaults to 100kb. `uploadMedia` accepts 8MB of DECODED file, which
+    arrives as base64 (+33%) inside a JSON envelope — so every image over ~70kb
+    was rejected by body-parser BEFORE any resolver ran, with a plain HTTP 413
+    that carries no `errors` array. The client saw a JSON body with no `data`
+    and could only say "the upload did not complete", which is why the failure
+    looked like a mystery rather than a size limit.
+
+    12mb = 8MB × 1.33 base64 + envelope, i.e. exactly what the resolver's own
+    cap allows through and not one request larger. The resolver still rejects
+    on the encoded length first (see media.resolver.ts), so this raises the
+    ceiling for uploads without turning every other mutation into an
+    unbounded-payload DoS surface.
+  */
+  app.useBodyParser('json', { limit: '12mb' });
+  app.useBodyParser('urlencoded', { limit: '12mb', extended: true });
 
   // Serve uploaded media. `storage/uploads` only — NOT `storage`, which also
   // holds export jobs that are generated per-user and must not be reachable by

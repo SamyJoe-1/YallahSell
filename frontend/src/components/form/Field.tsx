@@ -331,6 +331,18 @@ export interface LocalizedFieldProps {
   multiline?: boolean;
   maxLength?: number;
   autoFocus?: boolean;
+  /**
+   * Locales the form does NOT require, and what they fall back to.
+   *
+   * A localized field marked `required` used to mean "all three, no
+   * exceptions", which is how an optional translation ended up rejected with a
+   * bare "Required" on a tab the user never opened. Naming the optional
+   * locales here lets the label say so on the tab itself, instead of leaving it
+   * to be discovered at save time.
+   */
+  optionalLocales?: FieldLocale[];
+  /** Shown as the placeholder of an empty optional locale: what will be stored. */
+  fallbackFrom?: FieldLocale;
 }
 
 export type FieldLocale = "en" | "ar" | "ru";
@@ -409,8 +421,15 @@ export function LocalizedField({
   multiline,
   maxLength,
   autoFocus,
+  optionalLocales,
+  fallbackFrom = "en",
 }: LocalizedFieldProps) {
   const [tab, setTab] = React.useState<FieldLocale>("en");
+  const tabOptional = optionalLocales?.includes(tab) ?? false;
+  // An empty optional locale is not empty in the database — it stores the
+  // fallback. Showing that value as the placeholder says exactly what will be
+  // saved, so nobody has to guess whether blank means blank.
+  const placeholder = tabOptional ? value[fallbackFrom] : undefined;
 
   // Tabs rather than three stacked inputs: three locales × six fields is
   // eighteen controls in one dialog, which is a scroll container nobody
@@ -422,11 +441,22 @@ export function LocalizedField({
         <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
           {label}
           {required && <span className="ml-0.5 text-danger">*</span>}
+          {tabOptional && (
+            <span className="ms-2 font-normal normal-case text-[var(--text-muted)]">
+              optional — leave empty to use {fallbackFrom.toUpperCase()}
+            </span>
+          )}
         </span>
         <LocaleTabs
           value={tab}
           onChange={setTab}
-          filled={(l) => value[l].trim().length > 0}
+          // An optional locale counts as filled once its fallback is: nothing
+          // is missing there, so a warning dot would be a false alarm.
+          filled={(l) =>
+            (value[l].trim() ||
+              (optionalLocales?.includes(l) ? value[fallbackFrom].trim() : "")
+            ).length > 0
+          }
           errored={(l) => Boolean(errors?.[l])}
         />
       </div>
@@ -436,6 +466,7 @@ export function LocalizedField({
           data-autofocus={autoFocus && tab === "en" ? true : undefined}
           rows={3}
           dir={tab === "ar" ? "rtl" : "ltr"}
+          placeholder={placeholder}
           maxLength={maxLength}
           className={`${fieldClass} h-auto resize-y py-2`}
           value={value[tab]}
@@ -447,6 +478,7 @@ export function LocalizedField({
           // Arabic must render right-to-left while being typed, or the author
           // cannot tell correct text from mangled text.
           dir={tab === "ar" ? "rtl" : "ltr"}
+          placeholder={placeholder}
           maxLength={maxLength}
           className={fieldClass}
           value={value[tab]}

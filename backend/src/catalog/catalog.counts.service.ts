@@ -6,6 +6,16 @@ import {
 } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
+import { publicProductSql } from './product-status';
+
+/**
+ * These counts are printed on public tiles ("Phones · 42 products"), so they
+ * must count exactly what the listing behind the tile will show. Counting on
+ * `availability` alone made every draft and rejected product visible as a
+ * number — a tile promising 42 products that opens onto 37, and a leak of how
+ * many unapproved products exist. Same gate as every other storefront read.
+ */
+const VISIBLE_SQL_P = publicProductSql('p');
 
 /**
  * Keeps the denormalized `products_count` columns truthful.
@@ -63,7 +73,9 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
         UPDATE categories c
            SET c.products_count = (
                  SELECT COUNT(*) FROM products p
-                  WHERE p.category_id = c.id AND p.availability = 1
+                  WHERE p.category_id = c.id
+                    AND ${VISIBLE_SQL_P}
+                    AND p.availability = 1
                )
       `;
       await this.db.$executeRaw`
@@ -74,6 +86,7 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                    JOIN products p ON p.id = o.product_id
                   WHERE o.country_id = co.id
                     AND o.active = 1
+                    AND ${VISIBLE_SQL_P}
                     AND p.availability = 1
                )
       `;
@@ -82,7 +95,9 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
            SET cl.products_count = (
                  SELECT COUNT(*) FROM collection_products cp
                    JOIN products p ON p.id = cp.product_id
-                  WHERE cp.collection_id = cl.id AND p.availability = 1
+                  WHERE cp.collection_id = cl.id
+                    AND ${VISIBLE_SQL_P}
+                    AND p.availability = 1
                )
       `;
       // Counts changed ⇒ every cached document embedding them is stale.

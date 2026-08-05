@@ -203,6 +203,13 @@ export function RichTextField({
         <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
           {label}
           {required && <span className="ml-0.5 text-danger">*</span>}
+          {tab === "ru" && (
+            // Same rule as the title: an empty Russian description is stored as
+            // the English one, so the tab says so rather than looking unfinished.
+            <span className="ms-2 font-normal normal-case text-[var(--text-muted)]">
+              optional — leave empty to use EN
+            </span>
+          )}
         </span>
         <LocaleTabs
           value={tab}

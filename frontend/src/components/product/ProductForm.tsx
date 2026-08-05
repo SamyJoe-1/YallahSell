@@ -80,6 +80,24 @@ const STEPS = [
 
 const LAST_STEP = STEPS.length - 1;
 
+/**
+ * Which step every validation key lives on, and what to call it in a summary.
+ *
+ * A wizard that validates the WHOLE form (which this one does, on purpose —
+ * see `validate`) owes the user the location of each problem. Without this map
+ * the save button said "see the messages above" while the message sat two
+ * steps away, on a tab that was not open. This is the map that makes the
+ * summary clickable.
+ */
+const FIELD_LOCATION: Record<string, { step: number; label: string }> = {
+  titleEn: { step: 0, label: "Title · EN" },
+  titleAr: { step: 0, label: "Title · AR" },
+  categoryId: { step: 0, label: "Category" },
+  thumbnail: { step: 1, label: "Thumbnail" },
+  offers: { step: 2, label: "Market handling" },
+  varieties: { step: 3, label: "Variants" },
+};
+
 export function ProductForm({ productId }: { productId?: number }) {
   const router = useAppRouter();
   const user = useDashboardUser();
@@ -325,11 +343,17 @@ export function ProductForm({ productId }: { productId?: number }) {
   // server error.
   const validate = (): Record<string, string> => {
     const e: Record<string, string> = {};
-    if (!title.en.trim()) e.titleEn = "Required";
-    if (!title.ar.trim()) e.titleAr = "Required";
-    if (!title.ru.trim()) e.titleRu = "Required";
-    if (!categoryId) e.categoryId = "Required";
-    if (!thumbnail.trim()) e.thumbnail = "Required";
+    // Every message names the FIELD and what is wrong with it. "Required" on
+    // its own is not a validation message: on a five-step wizard with three
+    // locale tabs it does not say which field, which tab, or which step — the
+    // user is told there is a problem and left to find it.
+    if (!title.en.trim()) e.titleEn = "Enter the English title — it names the product everywhere.";
+    if (!title.ar.trim()) e.titleAr = "Enter the Arabic title.";
+    // RU is deliberately NOT checked: it falls back to the English title (see
+    // buildPayload). The column is NOT NULL, so a value is still sent — it is
+    // just not a value the user has to type.
+    if (!categoryId) e.categoryId = "Pick a category — it decides where the product is browsed from.";
+    if (!thumbnail.trim()) e.thumbnail = "Add a thumbnail — it is the image on every product card.";
     if (offers.length === 0) e.offers = "A product needs at least one market.";
     if (combinations(groups).length > MAX_COMBINATIONS) {
       e.varieties = `Too many combinations (limit ${MAX_COMBINATIONS}).`;
@@ -361,11 +385,19 @@ export function ProductForm({ productId }: { productId?: number }) {
     ...(productId ? { id: productId, updatedAt } : {}),
     titleAr: title.ar.trim(),
     titleEn: title.en.trim(),
-    titleRu: title.ru.trim(),
+    // RUSSIAN FALLS BACK TO ENGLISH, here and nowhere else.
+    //
+    // `title_ru` is NOT NULL, so something must be sent — but requiring a human
+    // to type it is a different decision from requiring the column to be
+    // filled. A Russian title typed by hand wins; an empty one stores the
+    // English text, which is what a visitor on the RU storefront would rather
+    // read than a blank card. Applied at the payload boundary so the field, the
+    // draft and the preview all keep showing the empty box the user left.
+    titleRu: title.ru.trim() || title.en.trim(),
     slug: slug.trim() || undefined,
     descriptionAr: description.ar.trim() || undefined,
     descriptionEn: description.en.trim() || undefined,
-    descriptionRu: description.ru.trim() || undefined,
+    descriptionRu: description.ru.trim() || description.en.trim() || undefined,
     varieties: serializeVarieties(groups),
     categoryId: categoryId ? Number(categoryId) : undefined,
     thumbnail: thumbnail.trim() || undefined,
@@ -429,14 +461,31 @@ export function ProductForm({ productId }: { productId?: number }) {
     setBusy(false);
   };
 
+  /**
+   * Shared failure handling for both write actions: show the problems, and
+   * MOVE to the first step that has one. Reporting an error on a step the user
+   * is not looking at is the same as not reporting it.
+   */
+  const reportInvalid = (e: Record<string, string>): void => {
+    setFieldErrors(e);
+    const steps = Object.keys(e)
+      .map((k) => FIELD_LOCATION[k]?.step)
+      .filter((s): s is number => s !== undefined);
+    const first = steps.length > 0 ? Math.min(...steps) : null;
+    setError(
+      `${Object.keys(e).length} ${Object.keys(e).length === 1 ? "field needs" : "fields need"} attention before this can be saved.`,
+    );
+    if (first !== null) setStep(first);
+  };
+
   const submit = async (): Promise<void> => {
     setConfirming(null);
     const e = validate();
-    setFieldErrors(e);
     if (Object.keys(e).length > 0) {
-      setError("Some fields need attention — see the messages above.");
+      reportInvalid(e);
       return;
     }
+    setFieldErrors({});
     setBusy(true);
     setError(null);
     try {
@@ -458,11 +507,11 @@ export function ProductForm({ productId }: { productId?: number }) {
   const publish = async (): Promise<void> => {
     setConfirming(null);
     const e = validate();
-    setFieldErrors(e);
     if (Object.keys(e).length > 0) {
-      setError("Some fields need attention — see the messages above.");
+      reportInvalid(e);
       return;
     }
+    setFieldErrors({});
     setBusy(true);
     setError(null);
     try {
@@ -552,6 +601,9 @@ export function ProductForm({ productId }: { productId?: number }) {
               label="Title"
               required
               autoFocus
+              // RU is not asked for: an empty Russian title is saved as the
+              // English one, so the tab says so instead of failing at save.
+              optionalLocales={["ru"]}
               value={title}
               onChange={changeTitle}
               maxLength={255}
@@ -800,9 +852,39 @@ export function ProductForm({ productId }: { productId?: number }) {
         </Modal>
 
         {error && (
-          <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger"
+          >
+            <p className="font-semibold">{error}</p>
+            {/*
+              THE LIST IS THE FIX for the old "see the messages above".
+              Each row says which step, which field and what is actually wrong,
+              and clicking it goes there — so the user never has to open five
+              steps and three locale tabs hunting for a red asterisk.
+            */}
+            {Object.keys(fieldErrors).length > 0 && (
+              <ul className="mt-1.5 flex flex-col gap-1">
+                {Object.entries(fieldErrors).map(([key, message]) => {
+                  const at = FIELD_LOCATION[key];
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        onClick={() => at && setStep(at.step)}
+                        className="text-start underline-offset-2 hover:underline"
+                      >
+                        <span className="font-medium">
+                          {at ? `${STEPS[at.step].label} → ${at.label}` : key}:
+                        </span>{" "}
+                        {message}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         )}
       </div>
     </div>

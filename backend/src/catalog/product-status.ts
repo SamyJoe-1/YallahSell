@@ -28,6 +28,8 @@
  * hide anything.
  */
 
+import { Prisma } from '../prisma/catalog/generated';
+
 export const PRODUCT_STATUSES = [
   'moderator_approval',
   'rejected_moderator',
@@ -163,4 +165,33 @@ export const PUBLIC_STATUS: ProductStatus = 'accepted_admin';
 
 export function isProductStatus(v: string): v is ProductStatus {
   return (PRODUCT_STATUSES as readonly string[]).includes(v);
+}
+
+/**
+ * The marketplace gate as a SQL fragment, for the queries Prisma's `where`
+ * cannot express (FULLTEXT search, the count rollups).
+ *
+ * IT EXISTS BECAUSE THE GATE WAS MISSED TWICE. Every Prisma-built read on the
+ * storefront pushes `{ status: PUBLIC_STATUS }` through one choke point
+ * (`CatalogService.buildWhere`), but the raw-SQL paths were written against
+ * `availability = 1` — the pre-009 meaning of "visible" — and so kept showing
+ * drafts and rejected products in the search dropdown and counting them in
+ * every category/country/collection badge. One exported fragment means the
+ * next raw query cannot re-invent a weaker rule.
+ *
+ * Three predicates, matching `catalog.product.service.build()` exactly:
+ *   • status  — only `accepted_admin` is public.
+ *   • deleted_at — archived products leave the catalog entirely.
+ *   • supply_model — `seller_owned` is his stock in his warehouse, never ours
+ *     to list.
+ *
+ * `availability` is deliberately NOT here: it means "in stock", and an
+ * out-of-stock product is still a visible product. Callers add it themselves
+ * where being orderable is what they actually mean.
+ */
+export function publicProductSql(alias?: string): Prisma.Sql {
+  const p = Prisma.raw(alias ? `${alias}.` : '');
+  return Prisma.sql`${p}status = ${PUBLIC_STATUS}
+    AND ${p}deleted_at IS NULL
+    AND ${p}supply_model <> 'seller_owned'`;
 }

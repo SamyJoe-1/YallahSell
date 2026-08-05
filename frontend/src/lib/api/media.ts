@@ -134,14 +134,46 @@ export function uploadMediaWithProgress(
 
       xhr.onload = () => {
         opts.signal?.removeEventListener("abort", onAbort);
+
+        /*
+          THE HTTP STATUS IS READ FIRST, and it is not optional.
+
+          A GraphQL body is only one of the things this endpoint can answer
+          with. Body-parser rejects an oversized payload at the HTTP layer with
+          413 and a `{ statusCode, message }` body — no `errors` array, no
+          `data` — and the auth layer answers 401 the same shape. Reading only
+          `json.data` turned both of those into "The upload did not complete.",
+          a sentence that names no cause and points at no fix. Status first
+          means the user is told which wall they hit.
+        */
+        if (xhr.status === 413) {
+          reject(
+            new Error(
+              `${file.name} is too large to send (${Math.round(file.size / 1024 / 1024)}MB). The limit is 8MB.`,
+            ),
+          );
+          return;
+        }
+        if (xhr.status === 401 || xhr.status === 403) {
+          reject(new Error("Your session expired — reload the page and sign in again."));
+          return;
+        }
+
         let json: {
           data?: { uploadMedia: { url: string; bytes: number } };
           errors?: Array<{ message: string }>;
+          message?: string;
         };
         try {
           json = JSON.parse(xhr.responseText);
         } catch {
-          reject(new Error("The server sent back something unexpected."));
+          reject(
+            new Error(
+              xhr.status >= 500
+                ? `The server failed while saving the file (${xhr.status}).`
+                : "The server sent back something unexpected.",
+            ),
+          );
           return;
         }
         if (json.errors?.length) {
@@ -149,7 +181,15 @@ export function uploadMediaWithProgress(
           return;
         }
         if (!json.data) {
-          reject(new Error("The upload did not complete."));
+          // Anything else non-GraphQL: surface whatever the layer that refused
+          // us actually said, with the status, instead of a generic sentence.
+          reject(
+            new Error(
+              json.message
+                ? `${json.message} (HTTP ${xhr.status})`
+                : `The upload did not complete (HTTP ${xhr.status}).`,
+            ),
+          );
           return;
         }
         resolve(toAbsolute(json.data.uploadMedia.url));

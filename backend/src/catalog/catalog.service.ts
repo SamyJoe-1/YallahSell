@@ -425,6 +425,12 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     // filter, so no argument combination can surface an unapproved product.
     and.push({ status: PUBLIC_STATUS });
 
+    // `seller_owned` is his stock in his warehouse — we sell him the
+    // confirmation call, not the product. The product PAGE has always refused
+    // to render one (catalog.product.service.build), but the listing did not
+    // exclude them, so one could be reached from a card that led to a 404.
+    and.push({ supplyModel: { not: 'seller_owned' } });
+
     // `availableOnly` is now a genuine IN-STOCK filter rather than the
     // visibility gate it used to be: unchecking it shows out-of-stock products,
     // it does not reveal unapproved ones.

@@ -4,6 +4,19 @@ import { CacheService } from '../cache/cache.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { Locale, SearchSuggestionModel } from './catalog.models';
 import { pickLocale } from './catalog.mappers';
+import { publicProductSql } from './product-status';
+
+/**
+ * The marketplace gate, for the two FULLTEXT queries below.
+ *
+ * Both used to filter on `availability = 1` alone — the pre-009 definition of
+ * "visible" — so a product sitting in moderator approval, or one an admin had
+ * rejected, appeared in the suggestion dropdown and in the listing's text
+ * search while every other storefront query hid it. Same rule as
+ * `CatalogService.buildWhere`, now stated once in `product-status.ts`.
+ */
+const VISIBLE_SQL_P = publicProductSql('p');
+const VISIBLE_SQL = publicProductSql();
 
 interface SearchRow {
   id: number;
@@ -85,7 +98,8 @@ export class CatalogSearchService {
                  AGAINST (${expr} IN BOOLEAN MODE) AS score
           FROM products p
           LEFT JOIN categories c ON c.id = p.category_id
-         WHERE p.availability = 1
+         WHERE ${VISIBLE_SQL_P}
+           AND p.availability = 1
            AND MATCH(p.title_ar, p.title_en, p.title_ru)
                  AGAINST (${expr} IN BOOLEAN MODE)
          ORDER BY score DESC, p.sort_order ASC, p.id ASC
@@ -152,7 +166,8 @@ export class CatalogSearchService {
         const rows = await this.db.$queryRaw<{ id: number }[]>`
           SELECT id
             FROM products
-           WHERE availability = 1
+           WHERE ${VISIBLE_SQL}
+             AND availability = 1
              AND MATCH(title_ar, title_en, title_ru)
                    AGAINST (${expr} IN BOOLEAN MODE)
            LIMIT ${Prisma.raw(String(CatalogSearchService.MATCH_CAP))}
