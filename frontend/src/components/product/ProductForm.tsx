@@ -25,6 +25,7 @@ import {
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
 import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
+import { SkuGrid } from "./SkusPage";
 import { StatusPanel } from "./StatusPanel";
 import { DevicePreview } from "./DevicePreview";
 import {
@@ -304,7 +305,9 @@ export function ProductForm({ productId }: { productId?: number }) {
   const changeGroups = (next: VarietyGroupDraft[]): void => {
     setGroups(next);
     const keys = combinations(next);
-    setOffers((prev) => prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys) })));
+    setOffers((prev) =>
+      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping) })),
+    );
   };
 
   /** Edits one derived SKU row (step 4's grid — code and stock only). */
@@ -325,6 +328,77 @@ export function ProductForm({ productId }: { productId?: number }) {
                 // Display stock IS real stock — never a second input.
                 return { ...s, ...next, stock, virtualStock: stock };
               }),
+            },
+      ),
+    );
+  };
+
+  /**
+   * Give a merchant wholesale rows for every combination of one market.
+   *
+   * The SAME action as on the Markets & SKUs page, deliberately — a product
+   * created with a merchant and a product given one afterwards must produce
+   * identical rows, and two implementations of that is how they stop doing so.
+   */
+  const addMerchant = (countryId: number, merchantId: string): void => {
+    const keys = combinations(groups);
+    setOffers((prev) =>
+      prev.map((o) => {
+        if (o.countryId !== countryId) return o;
+        if (o.skus.some((s) => s.saleType === "wholesale" && s.merchantId === merchantId)) {
+          return o;
+        }
+        const rows = keys.map((key) => ({
+          varietyKey: key,
+          code: undefined,
+          traderPrice: undefined,
+          stock: 0,
+          virtualStock: 0,
+          shippingLaneId: o.laneId,
+          active: true,
+          saleType: "wholesale" as const,
+          merchantId,
+        }));
+        return { ...o, skus: [...o.skus, ...rows] };
+      }),
+    );
+  };
+
+  const removeMerchant = (countryId: number, merchantId: string): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.filter(
+                (s) => !(s.saleType === "wholesale" && s.merchantId === merchantId),
+              ),
+            },
+      ),
+    );
+  };
+
+  /** Edits one SKU's code, addressed by (market, combination, merchant). */
+  const patchSkuCode = (
+    countryId: number,
+    varietyKey: string,
+    merchantId: string | undefined,
+    code: string,
+  ): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.map((s) =>
+                s.varietyKey !== varietyKey ||
+                s.ownerSellerId ||
+                (s.merchantId ?? undefined) !== merchantId
+                  ? s
+                  : { ...s, code },
+              ),
             },
       ),
     );
@@ -754,7 +828,6 @@ export function ProductForm({ productId }: { productId?: number }) {
                 groups={groups}
                 titleEn={title.en}
                 isDropshipping={isDropshipping}
-                isWholesale={isWholesale}
               />
               {fieldErrors.offers && (
                 <p className="mt-3 text-xs text-danger">{fieldErrors.offers}</p>
@@ -780,6 +853,40 @@ export function ProductForm({ productId }: { productId?: number }) {
                 lookups={lookups}
                 onPatch={patchSku}
               />
+            )}
+
+            {/*
+              WHOLESALE SKUs, in the create wizard.
+
+              The SAME component the Markets & SKUs page uses — not a second
+              grid built to look like it. A merchant added here and a merchant
+              added after the product exists must produce identical rows, and
+              two implementations is exactly how that stops being true.
+
+              Only rendered when the product actually sells wholesale: a
+              drop-shipping product has no merchant to attribute anything to,
+              and an empty "add a merchant" box on every product is the noise
+              the single-type rule exists to avoid.
+            */}
+            {isWholesale && offers.length > 0 && (
+              <div className="space-y-3">
+                {/* "SKUs", not "Wholesale merchants": this block holds BOTH
+                    groups on a both-types product, and heading it "Wholesale"
+                    put a wholesale title over the platform's table. */}
+                <h3 className="text-sm font-semibold text-[var(--text-strong)]">
+                  SKUs
+                </h3>
+                <SkuGrid
+                  offers={offers}
+                  groups={groups}
+                  lookups={lookups}
+                  productId={productId ?? 0}
+                  onCodeChange={patchSkuCode}
+                  onAddMerchant={addMerchant}
+                  onRemoveMerchant={removeMerchant}
+                  bothTypes={isDropshipping && isWholesale}
+                />
+              </div>
             )}
 
             {fieldErrors.varieties && (

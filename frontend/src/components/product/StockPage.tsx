@@ -10,7 +10,8 @@ import {
   type StockSku,
 } from "@/lib/api/product-pages";
 import {
-  SaleTypeSection,
+  PLATFORM_OWNER,
+  SkuGroupCard,
   splitBySaleType,
 } from "./SaleTypeSections";
 
@@ -98,11 +99,23 @@ function StockTables({ productId, rows }: { productId: number; rows: StockSku[] 
   return (
     <div className="space-y-5">
       {sections.map((section) => (
-        <SaleTypeSection
+        <SkuGroupCard
           key={section.saleType}
           saleType={section.saleType}
+          /*
+            One merchant → name him in the header, exactly like the SKUs page.
+            Several → the header cannot name them all, so it says so and the
+            per-row Merchant column below carries the detail. Either way the
+            slot is filled: an empty Owner is what made the two tables
+            indistinguishable in the first place.
+          */
+          owner={
+            section.saleType === "dropshipping"
+              ? PLATFORM_OWNER
+              : ownerLabel(section.rows)
+          }
+          skuCount={section.rows.length}
           split={split}
-          count={section.rows.length}
         >
           <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
           <table className="w-full min-w-[46rem] text-sm">
@@ -182,8 +195,14 @@ function StockTables({ productId, rows }: { productId: number; rows: StockSku[] 
             </tbody>
           </table>
           </div>
-        </SaleTypeSection>
+        </SkuGroupCard>
       ))}
     </div>
   );
+}
+
+/** "Demo Seller" for one merchant, "3 merchants" for several. */
+function ownerLabel(rows: StockSku[]): string {
+  const names = [...new Set(rows.map((r) => r.merchantName ?? "Merchant missing"))];
+  return names.length === 1 ? names[0] : `${names.length} merchants`;
 }

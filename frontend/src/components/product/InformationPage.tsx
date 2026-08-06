@@ -5,7 +5,6 @@ import CreatableSelect from "react-select/creatable";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import {
-  fieldClass,
   FieldShell,
   LocalizedField,
   SearchSelectField,

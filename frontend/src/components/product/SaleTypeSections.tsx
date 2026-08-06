@@ -3,48 +3,54 @@
 import * as React from "react";
 
 /**
- * SPLIT BY SALE TYPE — but only when there is something to split.
+ * SKU groups, split by who owns the stock.
  *
- * The rule, from the owner, and it is a rule about restraint as much as about
- * structure:
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THE RULE: ONE CARD SHAPE, ONE DIFFERENCE
+ * ─────────────────────────────────────────────────────────────────────────────
+ * The wholesale group is the drop-shipping group CLONED. Same card, same header
+ * layout, same columns, same order. Exactly one thing differs, and it is the
+ * thing that actually differs in the business:
  *
- *   • Product sells ONE way  → render exactly what was rendered before. No
- *                              heading, no wrapper, no visual change at all.
- *   • Product sells BOTH     → two sections, each with a title saying which
- *                              stock it is.
+ *     WHO OWNS THESE UNITS.
  *
- * The second case is not cosmetic. Drop-shipping units are the platform's and
- * wholesale units are a merchant's; stacked in one table they read as a single
- * running total, and the first time someone acts on that total they are moving
- * somebody else's goods. A heading is the cheapest possible fix for that, and
- * the only place the two can safely appear together.
+ * So both headers carry an OWNER, always, in the same slot: "Platform" for
+ * drop-shipping, the merchant's name for wholesale. Not a merchant strip bolted
+ * onto one of them — that made the two read as different kinds of object and
+ * left the drop-shipping table looking like it was missing something.
  *
- * The first case is equally deliberate: a product that is only drop-shipping
- * gains nothing from a "Drop-shipping" heading over its only table — it is
- * noise that makes every single-type product look like it is missing half its
- * content.
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHY THE HEADER SAYS "2 SKUs" AND NOT "2"
+ * ─────────────────────────────────────────────────────────────────────────────
+ * A bare number in a pill next to a title is read as an index, a step number, or
+ * decoration. The word is three characters wider and removes the question
+ * entirely. Same reason the type is a filled badge rather than bold text: on a
+ * page with two near-identical tables, the label telling them apart has to be
+ * the loudest thing in the row, not the same weight as everything around it.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * SINGLE-TYPE PRODUCTS ARE UNTOUCHED
+ * ─────────────────────────────────────────────────────────────────────────────
+ * `split={false}` renders the children bare — no card, no header, no badge.
+ * A product that only sells one way gains nothing from a heading over its only
+ * table, and every such product would suddenly look like it was missing half
+ * its content.
  */
 
 export type SaleType = "dropshipping" | "wholesale";
 
-export const SALE_TYPE_TITLE: Record<SaleType, string> = {
-  dropshipping: "Drop-shipping stock",
-  wholesale: "Wholesale stock",
-};
-
-const SALE_TYPE_NOTE: Record<SaleType, string> = {
-  dropshipping: "The platform's own units — what the marketplace sells.",
-  wholesale: "Merchants' own units, held against this product.",
+export const SALE_TYPE_LABEL: Record<SaleType, string> = {
+  dropshipping: "Drop-shipping",
+  wholesale: "Wholesale",
 };
 
 /**
  * Decide the sections to render from what is actually present.
  *
- * Driven by THE ROWS, not by the product's flags. A product can be flagged
- * "both" while holding only drop-shipping SKUs, and showing an empty
- * "Wholesale stock" table in that case is the same noise the single-type rule
- * exists to avoid. Order is fixed — drop-shipping first — so the page does not
- * reshuffle itself as rows are added.
+ * Driven by THE ROWS, not by the product's flags: a product can be flagged
+ * "both" while holding only drop-shipping SKUs, and an empty "Wholesale" table
+ * in that case is the same noise the single-type rule exists to avoid. Order is
+ * fixed — drop-shipping first — so the page never reshuffles itself.
  */
 export function splitBySaleType<T extends { saleType: SaleType }>(
   rows: T[],
@@ -57,83 +63,81 @@ export function splitBySaleType<T extends { saleType: SaleType }>(
   return sections;
 }
 
+/** The type badge. Loud on purpose — it is what tells two identical tables apart. */
+export function SaleTypeBadge({ saleType }: { saleType: SaleType }) {
+  const wholesale = saleType === "wholesale";
+  return (
+    <span
+      className={[
+        "inline-flex shrink-0 items-center rounded-full px-2.5 py-1",
+        "text-[11px] font-bold uppercase tracking-wide",
+        wholesale
+          ? "bg-warning text-[#1b1200]"
+          : "bg-[var(--color-primary)] text-white",
+      ].join(" ")}
+    >
+      {SALE_TYPE_LABEL[saleType]}
+    </span>
+  );
+}
+
 /**
- * Wraps one section's content with a heading — or with nothing at all.
+ * One SKU group: header + whatever table the caller renders.
  *
- * `split` is passed in rather than inferred here so every caller makes the same
- * decision from the same fact (`sections.length > 1`) and a page cannot end up
- * headed on one tab and unheaded on the next.
+ * `owner` is REQUIRED, for both types. See the file docblock — it is the single
+ * axis the two groups differ on, so it cannot be optional on one of them.
  */
-export function SaleTypeSection({
+export function SkuGroupCard({
   saleType,
+  owner,
+  skuCount,
   split,
-  count,
+  actions,
   children,
 }: {
   saleType: SaleType;
-  /** False ⇒ render `children` bare, exactly as before this component existed. */
+  /** "Platform" for drop-shipping, the merchant's name for wholesale. */
+  owner: React.ReactNode;
+  skuCount: number;
+  /** False ⇒ render `children` bare, exactly as a single-type product always did. */
   split: boolean;
-  /** Row count for the heading's badge. Omit to hide it. */
-  count?: number;
+  /** Right-aligned controls (e.g. Remove). Omitted on drop-shipping. */
+  actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   if (!split) return <>{children}</>;
 
+  const wholesale = saleType === "wholesale";
   return (
-    <section className="space-y-2">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h3 className="text-sm font-semibold text-[var(--text-strong)]">
-          {SALE_TYPE_TITLE[saleType]}
-        </h3>
-        {count !== undefined && (
-          <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-body)]">
-            {count}
+    <section
+      className={[
+        "overflow-hidden rounded-[var(--radius-lg)] border",
+        // A tint, not just a border colour: two outlined cards stacked read as
+        // one continuous table at a glance, which is the exact confusion the
+        // split exists to prevent.
+        wholesale
+          ? "border-warning/40 bg-warning/[0.04]"
+          : "border-[var(--color-primary)]/40 bg-[var(--color-primary)]/[0.04]",
+      ].join(" ")}
+    >
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--border)] px-3 py-2.5">
+        <SaleTypeBadge saleType={saleType} />
+        <span className="flex items-baseline gap-1.5 text-sm">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+            Owner
           </span>
-        )}
-        <span className="text-[11px] text-[var(--text-muted)]">
-          {SALE_TYPE_NOTE[saleType]}
+          <span className="font-medium text-[var(--text-strong)]">{owner}</span>
         </span>
-      </div>
+        {/* Spelled out — a lone "2" in a pill reads as a step number. */}
+        <span className="text-xs font-semibold text-[var(--text-body)]">
+          {skuCount} {skuCount === 1 ? "SKU" : "SKUs"}
+        </span>
+        {actions && <span className="ms-auto flex items-center gap-2">{actions}</span>}
+      </header>
       {children}
     </section>
   );
 }
 
-/**
- * The inline mark on a single row.
- *
- * Used where rows of both types share one table (the wizard's per-market grid,
- * where splitting into two tables per market would be four tables on screen for
- * a two-market product). A badge on the row is the compromise: the type is
- * still never inferred, it is just carried per row instead of per table.
- */
-export function SaleTypeBadge({
-  saleType,
-  merchantName,
-}: {
-  saleType: SaleType;
-  merchantName?: string;
-}) {
-  const wholesale = saleType === "wholesale";
-  return (
-    <span
-      title={
-        wholesale
-          ? `Wholesale — ${merchantName ?? "merchant not set"}`
-          : "The platform's own stock"
-      }
-      className={[
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5",
-        "text-[10px] font-semibold uppercase tracking-wide",
-        wholesale
-          ? "bg-warning/15 text-warning"
-          : "bg-[var(--surface-muted)] text-[var(--text-body)]",
-      ].join(" ")}
-    >
-      {wholesale ? "Wholesale" : "Drop-shipping"}
-      {wholesale && merchantName && (
-        <span className="font-normal normal-case opacity-80">· {merchantName}</span>
-      )}
-    </span>
-  );
-}
+/** "Owner" value for a drop-shipping group. One string, one place. */
+export const PLATFORM_OWNER = "Platform";

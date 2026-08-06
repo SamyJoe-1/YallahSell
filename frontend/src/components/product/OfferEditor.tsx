@@ -37,7 +37,6 @@ export function OfferEditor({
   showStock = true,
   pricesReadOnly = false,
   isDropshipping = true,
-  isWholesale = false,
 }: {
   offers: ProductOfferForm[];
   onChange: (o: ProductOfferForm[]) => void;
@@ -55,15 +54,12 @@ export function OfferEditor({
   /** TRUE for a user with `products.skus` but not `products.pricing`. */
   pricesReadOnly?: boolean;
   /**
-   * The product's sale types. They decide which SKU tables this editor offers:
-   * a drop-shipping-only product sees exactly what it saw before, and a product
-   * that also sells wholesale gains a second, merchant-attributed table.
-   *
-   * Defaulted so the Markets & SKUs page, which passes the product's real
-   * flags, and any caller that does not, both behave sensibly.
+   * FALSE on a wholesale-only product, and then this editor generates NO
+   * platform SKU rows — see `reconcileSkus`. Wholesale rows are added by
+   * merchant in `SkuGrid`, not here, because they are keyed on a person rather
+   * than on the market.
    */
   isDropshipping?: boolean;
-  isWholesale?: boolean;
 }) {
   const keys = React.useMemo(() => combinations(groups), [groups]);
   const used = new Set(offers.map((o) => o.countryId));
@@ -95,7 +91,7 @@ export function OfferEditor({
       offers.map((o, j) => {
         if (j !== i) return o;
         const merged = { ...o, ...next };
-        return { ...merged, skus: reconcileSkus(merged, keys) };
+        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping) };
       }),
     );
 
@@ -117,7 +113,7 @@ export function OfferEditor({
       sortOrder: offers.length,
       skus: [],
     };
-    onChange([...offers, { ...draft, skus: reconcileSkus(draft, keys) }]);
+    onChange([...offers, { ...draft, skus: reconcileSkus(draft, keys, isDropshipping) }]);
   };
 
   const changeCountry = (i: number, countryId: number): void => {
@@ -435,6 +431,16 @@ export function hydratePricing(offer: ProductOfferForm): Partial<ProductOfferFor
 export function reconcileSkus(
   offer: ProductOfferForm,
   keys: string[],
+  /**
+   * FALSE on a wholesale-only product, and then NO platform rows are generated.
+   *
+   * Without this the form silently produced drop-shipping SKUs for a product
+   * that is not sold drop-shipping, and the server refused the save with
+   * "there are drop-shipping SKUs here but the product is not marked
+   * Drop-shipping" — an error about rows the user never asked for and cannot
+   * see. A wholesale-only product's rows come from its merchants instead.
+   */
+  isDropshipping = true,
 ): ProductSkuForm[] {
   const owned = offer.skus.filter((s) => s.ownerSellerId);
   /*
@@ -456,7 +462,7 @@ export function reconcileSkus(
 
   const single = keys.length === 1 && keys[0] === "";
 
-  const rows = keys.map((key): ProductSkuForm => {
+  const rows = (isDropshipping ? keys : []).map((key): ProductSkuForm => {
     const existing = mine.find((s) => s.varietyKey === key);
     const stock = single
       ? Math.max(0, offer.baseStock ?? 0)
