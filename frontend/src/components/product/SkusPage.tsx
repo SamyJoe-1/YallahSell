@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { fieldClass } from "@/components/form/Field";
+import { Select, type SelectOption } from "@/components/ui/Select";
 import { ProductNav } from "./ProductNav";
 import { PLATFORM_OWNER, SkuGroupCard } from "./SaleTypeSections";
 import { VarietyEditor } from "./VarietyEditor";
@@ -678,6 +679,10 @@ export function SkuGrid({
  *
  * Merchants already on this market are filtered out by the caller, so the list
  * only ever offers something that will actually do something.
+ *
+ * Type-to-filter (react-select) rather than a native dropdown: this list is
+ * people, and a people list only grows. Scrolling to "Youssef" past 400 names
+ * is not a thing we ask anybody to do.
  */
 function AddMerchantRow({
   merchants,
@@ -687,6 +692,11 @@ function AddMerchantRow({
   onAdd: (merchantId: string) => void;
 }) {
   const [picked, setPicked] = React.useState("");
+  // Above the early return — hooks cannot live behind a conditional.
+  const options = React.useMemo<SelectOption[]>(
+    () => merchants.map((m) => ({ value: m.id, label: m.label })),
+    [merchants],
+  );
 
   if (merchants.length === 0) {
     return (
@@ -701,18 +711,15 @@ function AddMerchantRow({
       <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
         Add wholesale merchant
       </span>
-      <select
-        className={`${fieldClass} h-8 w-56 text-xs`}
-        value={picked}
-        onChange={(e) => setPicked(e.target.value)}
-      >
-        <option value="">Choose a merchant…</option>
-        {merchants.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.label}
-          </option>
-        ))}
-      </select>
+      <div className="w-56">
+        <Select
+          aria-label="Add wholesale merchant"
+          placeholder="Choose a merchant…"
+          options={options}
+          value={options.find((o) => o.value === picked) ?? null}
+          onChange={(opt: SelectOption | null) => setPicked(opt?.value ?? "")}
+        />
+      </div>
       <Button
         size="sm"
         variant="outline"

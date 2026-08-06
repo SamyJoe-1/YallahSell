@@ -4,7 +4,7 @@ import * as React from "react";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
-import { NumberField, SelectField, SwitchField } from "@/components/form/Field";
+import { NumberField, SearchSelectField, SwitchField } from "@/components/form/Field";
 import { saveLane } from "@/lib/api/admin-mutations";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 
@@ -131,7 +131,7 @@ export function LaneFormDialog({
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <SelectField
+        <SearchSelectField
           label="Ships from"
           required
           wide

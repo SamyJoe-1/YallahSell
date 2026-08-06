@@ -7,6 +7,7 @@ import { Spinner } from "@/components/ui/Modal";
 import {
   fieldClass,
   FieldShell,
+  SearchSelectField,
   SelectField,
   SwitchField,
   TextField,
@@ -233,7 +234,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             hint={t("form.profileNameHint")}
           />
 
-          <SelectField
+          <SearchSelectField
             label={t("col.country")}
             required
             value={countryId}
