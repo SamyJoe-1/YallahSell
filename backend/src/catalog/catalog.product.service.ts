@@ -185,7 +185,7 @@ export class CatalogProductService {
         slug: true,
         deletedAt: true,
         status: true,
-        supplyModel: true,
+        isDropshipping: true,
         titleAr: true,
         titleEn: true,
         titleRu: true,
@@ -265,9 +265,11 @@ export class CatalogProductService {
     // An out-of-stock product still has a product page; an unapproved one does
     // not exist as far as the public is concerned.
     //
-    // `supplyModel` is checked here too: seller-owned goods used to be excluded
-    // by carrying availability = false, and that exclusion had to move
-    // somewhere real when availability stopped gating.
+    // `isDropshipping` is checked here too (012): the marketplace is 100%
+    // drop-shipping, so a wholesale-only product has no public page at all —
+    // it 404s exactly like a product that does not exist. It replaced the
+    // `supplyModel !== 'seller_owned'` check, which asked a weaker version of
+    // the same question.
     // `deletedAt` is checked HERE rather than in the where clause above,
     // because findUnique accepts only the unique field. An archived product
     // must 404 exactly like a non-existent one — never render, never redirect,
@@ -275,7 +277,7 @@ export class CatalogProductService {
     if (
       !row ||
       row.status !== PUBLIC_STATUS ||
-      row.supplyModel === 'seller_owned' ||
+      !row.isDropshipping ||
       row.deletedAt !== null
     ) {
       return null;

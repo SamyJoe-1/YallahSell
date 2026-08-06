@@ -233,6 +233,7 @@ async function main(): Promise<void> {
 
     const seller = await auth.user.create({
       data: { firstName: TAG, lastName: 'Seller', email: `${TAG}-seller@test.local`,
+        username: `${TAG.toLowerCase()}-seller`,
         status: 'active' },
     });
     const role = await auth.role.create({

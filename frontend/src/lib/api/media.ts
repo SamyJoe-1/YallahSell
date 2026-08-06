@@ -65,6 +65,39 @@ const UPLOAD_MEDIA_MUTATION = `mutation UploadMedia($input: UploadMediaInput!) {
    uploadMedia(input: $input) { url bytes }
  }`;
 
+/** 2MB and three raster formats — the server's avatar limits, mirrored. */
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+const AVATAR_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/**
+ * A user's own profile picture.
+ *
+ * A SEPARATE MUTATION from `uploadMedia`, not a folder argument to it, because
+ * `uploadMedia` is guarded by `products.manage` — a merchant changing their own
+ * avatar holds nothing of the sort. The limits are checked here as well as on
+ * the server: rejecting a 40MB drop client-side costs nothing, while
+ * base64-encoding it first freezes the tab before the server gets to say no.
+ */
+export async function uploadAvatar(file: File): Promise<string> {
+  if (!AVATAR_TYPES.includes(file.type)) {
+    throw new Error("Use a JPG, PNG or WebP image.");
+  }
+  if (file.size > AVATAR_MAX_BYTES) {
+    throw new Error(
+      `${file.name} is ${Math.round(file.size / 1024 / 1024)}MB — the limit is 2MB.`,
+    );
+  }
+  const data = await toBase64(file);
+  const res = await gql<{ uploadAvatar: { url: string; bytes: number } }>(
+    `mutation UploadAvatar($input: UploadAvatarInput!) {
+       uploadAvatar(input: $input) { url bytes }
+     }`,
+    { input: { filename: file.name, contentType: file.type, data } },
+    { auth: true },
+  );
+  return toAbsolute(res.uploadAvatar.url);
+}
+
 /** Relative path from the API → absolute URL for the browser (same rule as `uploadMedia`). */
 function toAbsolute(url: string): string {
   const base = process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:4000";

@@ -81,7 +81,7 @@ export class ProductStatusService {
 
     const row = await this.db.product.findFirst({
       where: { id: productId, deletedAt: null },
-      select: { id: true, status: true, titleEn: true, supplyModel: true },
+      select: { id: true, status: true, titleEn: true, isDropshipping: true },
     });
     if (!row) throw AppException.notFound('That product does not exist.');
 
@@ -104,13 +104,18 @@ export class ProductStatusService {
       );
     }
 
-    // A seller's own goods are never published to the marketplace. Enforced
-    // here because `availability` no longer excludes them (see migration 009) —
-    // without this rule, approving one would put private stock on the public
-    // storefront.
-    if (to === 'accepted_admin' && row.supplyModel === 'seller_owned') {
+    // THE BLACKLIST, enforced at the gate rather than only at the read.
+    //
+    // The marketplace is 100% drop-shipping, so a wholesale-only product must
+    // not merely be filtered out of the storefront queries — it must be unable
+    // to reach the status that means "public" in the first place. Two
+    // independent defences: a wholesale-only product cannot become
+    // `accepted_admin` here, and every public read filters `isDropshipping`
+    // anyway. Either alone would be enough; having both means neither a missed
+    // query nor a direct status write can put one on the storefront.
+    if (to === 'accepted_admin' && !row.isDropshipping) {
       throw AppException.validation(
-        'Seller-owned products cannot be published to the marketplace.',
+        'This is a wholesale-only product — the marketplace is drop-shipping only. Tick Drop-shipping on the product before publishing it.',
       );
     }
 
@@ -164,7 +169,7 @@ export class ProductStatusService {
    * own rule 4 (holding all three gates collapses straight to `accepted_admin`
    * — see product-status.ts) by unioning the three gate permissions into the
    * held-set for THIS call only. Every consequence of a real 3-gate approval
-   * therefore still applies unchanged: the seller-owned guard, the atomic
+   * therefore still applies unchanged: the wholesale-only guard, the atomic
    * conditional update, the cache bumps, the activity log — the only thing
    * different is where the extra permissions came from.
    *
@@ -174,7 +179,7 @@ export class ProductStatusService {
   async publishDirect(productId: number, actorId: bigint): Promise<ProductStatus> {
     const row = await this.db.product.findFirst({
       where: { id: productId, deletedAt: null },
-      select: { id: true, status: true, titleEn: true, supplyModel: true },
+      select: { id: true, status: true, titleEn: true, isDropshipping: true },
     });
     if (!row) throw AppException.notFound('That product does not exist.');
 
@@ -200,11 +205,13 @@ export class ProductStatusService {
       );
     }
 
-    // Same seller-owned guard as `transition()` — a direct publish must not be
-    // able to do what a normal approval cannot.
-    if (row.supplyModel === 'seller_owned') {
+    // Same blacklist guard as `transition()` — a direct publish must not be
+    // able to do what a normal approval cannot. This is the path the form's
+    // "Publish" button takes, so without it the one-click route would be the
+    // one hole in the rule.
+    if (!row.isDropshipping) {
       throw AppException.validation(
-        'Seller-owned products cannot be published to the marketplace.',
+        'This is a wholesale-only product — the marketplace is drop-shipping only. Tick Drop-shipping on the product before publishing it.',
       );
     }
 

@@ -57,6 +57,27 @@ export function OfferEditor({
   const used = new Set(offers.map((o) => o.countryId));
   const available = lookups.countries.filter((c) => !used.has(c.id));
 
+  // Only one market's discount popover is ever open — closing on outside
+  // click needs just the one ref, not one per row.
+  const [discountOpenFor, setDiscountOpenFor] = React.useState<number | null>(null);
+  const popoverRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (discountOpenFor === null) return;
+    const onDown = (e: MouseEvent) => {
+      if (!popoverRef.current?.contains(e.target as Node)) setDiscountOpenFor(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDiscountOpenFor(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [discountOpenFor]);
+
   const patch = (i: number, next: Partial<ProductOfferForm>): void =>
     onChange(
       offers.map((o, j) => {
@@ -160,7 +181,7 @@ export function OfferEditor({
               </button>
             </div>
 
-            <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-5">
               <Cell label="Country">
                 <Select
                   aria-label="Country"
@@ -209,8 +230,8 @@ export function OfferEditor({
                 />
               </Cell>
 
-              <Cell label={`Product price (${country?.currencyCode ?? ""})`}>
-                <div className="flex items-center gap-1.5">
+              <Cell label={`Price (${country?.currencyCode ?? ""})`}>
+                <div className="relative flex items-center gap-1.5">
                   <input
                     aria-label="Product price before discount"
                     className={fieldClass}
@@ -223,42 +244,57 @@ export function OfferEditor({
                     onChange={(e) => patch(i, repriced(offer, { base: e.target.value }))}
                   />
                   <DiscountButton
+                    active={Boolean(offer.discountPct) || discountOpenFor === i}
                     disabled={disabled || pricesReadOnly || !offer.basePrice}
-                    onClick={() => patch(i, repriced(offer, { pct: "15" }))}
+                    onClick={() =>
+                      setDiscountOpenFor(discountOpenFor === i ? null : i)
+                    }
                   />
+                  {discountOpenFor === i && (
+                    <div
+                      ref={popoverRef}
+                      className="absolute end-0 top-full z-20 mt-1.5 w-56 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg"
+                    >
+                      <div className="flex flex-col gap-2">
+                        <Cell label="Discount %">
+                          <input
+                            autoFocus
+                            className={fieldClass}
+                            type="number"
+                            min={0}
+                            max={100}
+                            step="0.01"
+                            value={offer.discountPct ?? ""}
+                            disabled={disabled || pricesReadOnly}
+                            placeholder="0"
+                            onChange={(e) =>
+                              patch(i, repriced(offer, { pct: e.target.value }))
+                            }
+                          />
+                        </Cell>
+                        <Cell label={`Final price (${country?.currencyCode ?? ""})`}>
+                          <input
+                            className={fieldClass}
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={offer.defaultTraderPrice ?? ""}
+                            disabled={disabled || pricesReadOnly}
+                            placeholder="0.00"
+                            onChange={(e) =>
+                              patch(i, repriced(offer, { final: e.target.value }))
+                            }
+                          />
+                          {savedAmount(offer) !== undefined && (
+                            <span className="text-[11px] font-medium text-success">
+                              saves {savedAmount(offer)} {country?.currencyCode ?? ""}
+                            </span>
+                          )}
+                        </Cell>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </Cell>
-
-              <Cell label="Discount %">
-                <input
-                  className={fieldClass}
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.01"
-                  value={offer.discountPct ?? ""}
-                  disabled={disabled || pricesReadOnly}
-                  placeholder="0"
-                  onChange={(e) => patch(i, repriced(offer, { pct: e.target.value }))}
-                />
-              </Cell>
-
-              <Cell label={`Final price (${country?.currencyCode ?? ""})`}>
-                <input
-                  className={fieldClass}
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={offer.defaultTraderPrice ?? ""}
-                  disabled={disabled || pricesReadOnly}
-                  placeholder="0.00"
-                  onChange={(e) => patch(i, repriced(offer, { final: e.target.value }))}
-                />
-                {savedAmount(offer) !== undefined && (
-                  <span className="text-[11px] font-medium text-success">
-                    saves {savedAmount(offer)} {country?.currencyCode ?? ""}
-                  </span>
-                )}
               </Cell>
 
               {showStock && (
@@ -452,24 +488,29 @@ function Cell({
 }
 
 /**
- * Applies the −15% preset: moves the current price into `compareAtPrice` (the
- * "before") and sets the new price to `price × 0.85` (the "after"). A brief
- * scale/rotate on click is just feedback that the click landed —
- * `framer-motion` is already a dependency, so no new one is added for it.
+ * Toggles the discount popover (Discount % + Final price). Lit up whenever a
+ * discount is already applied, so the icon doubles as a status indicator even
+ * while its popover is closed. A brief scale/rotate on click is just feedback
+ * that the click landed — `framer-motion` is already a dependency, so no new
+ * one is added for it.
  */
 function DiscountButton({
   onClick,
   disabled,
+  active,
 }: {
   onClick: () => void;
   disabled?: boolean;
+  active?: boolean;
 }) {
   const [pulse, setPulse] = React.useState(0);
   return (
     <motion.button
       type="button"
-      title="Apply −15% discount"
-      aria-label="Apply −15% discount"
+      title="Discount"
+      aria-label="Edit discount"
+      aria-haspopup="true"
+      aria-expanded={active}
       disabled={disabled}
       onClick={() => {
         setPulse((p) => p + 1);
@@ -478,7 +519,11 @@ function DiscountButton({
       animate={{ scale: [1, 1.25, 1], rotate: [0, -12, 0] }}
       transition={{ duration: 0.35 }}
       key={pulse}
-      className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] text-[var(--color-primary)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40"
+      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-md)] border transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40 ${
+        active
+          ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-primary)]"
+          : "border-[var(--border)] bg-[var(--surface)] text-[var(--color-primary)]"
+      }`}
     >
       <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
         <path d="M20.59 13.41 12 22l-10-10V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />

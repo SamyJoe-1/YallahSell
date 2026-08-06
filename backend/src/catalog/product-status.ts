@@ -182,8 +182,9 @@ export function isProductStatus(v: string): v is ProductStatus {
  * Three predicates, matching `catalog.product.service.build()` exactly:
  *   • status  — only `accepted_admin` is public.
  *   • deleted_at — archived products leave the catalog entirely.
- *   • supply_model — `seller_owned` is his stock in his warehouse, never ours
- *     to list.
+ *   • is_dropshipping — the marketplace is 100% drop-shipping (012). A
+ *     wholesale-only product is not filtered out of the storefront; it is not
+ *     a storefront product.
  *
  * `availability` is deliberately NOT here: it means "in stock", and an
  * out-of-stock product is still a visible product. Callers add it themselves
@@ -193,5 +194,5 @@ export function publicProductSql(alias?: string): Prisma.Sql {
   const p = Prisma.raw(alias ? `${alias}.` : '');
   return Prisma.sql`${p}status = ${PUBLIC_STATUS}
     AND ${p}deleted_at IS NULL
-    AND ${p}supply_model <> 'seller_owned'`;
+    AND ${p}is_dropshipping = 1`;
 }

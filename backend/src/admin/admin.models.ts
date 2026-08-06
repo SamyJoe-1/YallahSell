@@ -81,7 +81,14 @@ export class AdminProductRowModel {
   @Field() title!: string;
   @Field({ nullable: true }) thumbnail?: string;
   @Field({ nullable: true }) categoryName?: string;
-  @Field() supplyModel!: string;
+  /**
+   * How this product is sold (012). Two independent flags, not one string:
+   * a product can be drop-shipping, wholesale, or both, and `isDropshipping`
+   * is half the marketplace gate — the list renders it as a badge so an
+   * operator can see at a glance which rows the storefront can even show.
+   */
+  @Field() isDropshipping!: boolean;
+  @Field() isWholesale!: boolean;
   @Field() availability!: boolean;
   /** ISO codes of every country this product is offered in. */
   @Field(() => [String]) countryCodes!: string[];
@@ -489,6 +496,13 @@ export class AdminProductSkuModel {
    * admin silently repricing or zeroing them is a data-loss bug wearing a form.
    */
   @Field({ nullable: true }) ownerSellerId?: string;
+  /**
+   * `dropshipping` | `wholesale` (012) — which tab of the SKU editor this row
+   * belongs to. Always present, never inferred client-side.
+   */
+  @Field() saleType!: string;
+  /** The merchant who owns this wholesale stock. Null on drop-shipping rows. */
+  @Field({ nullable: true }) merchantId?: string;
 }
 
 @ObjectType('AdminProductOffer')
@@ -533,7 +547,9 @@ export class AdminProductFormModel {
   @Field({ nullable: true }) price?: string;
   @Field({ nullable: true }) compareAtPrice?: string;
   @Field() availability!: boolean;
-  @Field() supplyModel!: string;
+  /** See AdminProductRow — the sale-type flags the form's type picker edits. */
+  @Field() isDropshipping!: boolean;
+  @Field() isWholesale!: boolean;
   @Field(() => Int) sortOrder!: number;
   /** Read-only here. Status moves ONLY through adminTransitionProduct. */
   @Field() status!: string;
@@ -598,7 +614,9 @@ export class AdminProductHeaderModel {
   @Field() statusLabel!: string;
   /** "In stock / orderable" — NOT marketplace visibility. `status` is that. */
   @Field() availability!: boolean;
-  @Field() supplyModel!: string;
+  /** See AdminProductRow. */
+  @Field() isDropshipping!: boolean;
+  @Field() isWholesale!: boolean;
   /** Active markets. The Markets & SKUs tab's badge. */
   @Field(() => Int) marketCount!: number;
   /** Active PLATFORM SKUs across every market. The SKU tab's badge. */

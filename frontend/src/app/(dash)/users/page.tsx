@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { DataTable } from "@/components/table/DataTable";
 import {
@@ -17,6 +18,7 @@ import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin
 import { groupFor } from "@/lib/dashboard/user-groups";
 import { useI18n } from "@/lib/i18n";
 import { EditIcon, TrashIcon } from "@/components/table/cells";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { UserFormDialog } from "./UserFormDialog";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
@@ -30,8 +32,19 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
  * works because it matches on the query string, so "Finance" stays active
  * rather than falling back to "All Users".
  */
+/** Matches the stroke weight of EditIcon / TrashIcon in `components/table/cells`. */
+function ProfileIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="8" r="3.5" />
+      <path d="M5 20a7 7 0 0 1 14 0" />
+    </svg>
+  );
+}
+
 export default function UsersPage() {
   const { t } = useI18n();
+  const router = useAppRouter();
   const params = useSearchParams();
   const group = groupFor(params.get("group"));
 
@@ -63,12 +76,20 @@ export default function UsersPage() {
         render: (u) => (
           <TwoLine
             primary={
-              // firstName is null for a viewer without users.viewPii — the API
-              // omits it rather than the client hiding it. The username is the
-              // non-PII identity that always renders.
-              u.firstName ? `${u.firstName} ${u.lastName ?? ""}`.trim() : u.username
+              // The name is the obvious thing to click to open someone, so it
+              // is the link — the Profile row action exists for discoverability,
+              // not as the only way in.
+              <Link
+                href={`/users/${u.id}`}
+                className="hover:text-[var(--color-primary)] hover:underline"
+              >
+                {/* firstName is null for a viewer without users.viewPii — the
+                    API omits it rather than the client hiding it. The username
+                    is the non-PII identity that always renders. */}
+                {u.firstName ? `${u.firstName} ${u.lastName ?? ""}`.trim() : u.username}
+              </Link>
             }
-            secondary={u.firstName ? u.username : undefined}
+            secondary={u.firstName ? `@${u.username}` : undefined}
           />
         ),
       },
@@ -134,7 +155,7 @@ export default function UsersPage() {
 
   const filters: FilterDef[] = React.useMemo(
     () => [
-      { key: "search", label: t("table.filters"), kind: "search", placeholder: "name, email, phone…" },
+      { key: "search", label: t("table.filters"), kind: "search", placeholder: "handle, name, email, phone…" },
       {
         key: "roleKeys",
         label: t("col.roles"),
@@ -196,6 +217,17 @@ export default function UsersPage() {
         },
       ]}
       rowActions={[
+        {
+          key: "profile",
+          label: "Profile",
+          icon: <ProfileIcon />,
+          tone: "default",
+          onSelect: (u) => router.push(`/users/${u.id}`),
+          // `users.view` — the same grant that produced this row. An action
+          // that opens a read-only page must not demand `users.manage`, or the
+          // only way to LOOK at someone is to be able to change them.
+          permission: "users.view",
+        },
         {
           key: "edit",
           label: t("act.edit"),

@@ -74,6 +74,18 @@ model User {
   id              BigInt     @id @default(autoincrement())
   firstName       String     @map("first_name") @db.VarChar(120)
   lastName        String     @map("last_name") @db.VarChar(120)
+  /// The public handle. UNIQUE, immutable to its owner, changeable by an admin.
+  ///
+  /// It exists because every screen needs a way to NAME a user that is not their
+  /// email address: the users list, the profile page, an audit line, a mention.
+  /// Until now that was `profile.store_name || "user#" + id`, which is neither
+  /// unique nor stable — two merchants may pick the same store name, and a user
+  /// with no profile row rendered as an opaque id.
+  ///
+  /// DISPLAY ONLY. Sign-in remains email + password; making this a second login
+  /// identifier would widen the credential-stuffing surface for nothing, since
+  /// the handle is public by design.
+  username        String     @unique @db.VarChar(60)
   email           String     @unique @db.VarChar(191)
   emailVerifiedAt DateTime?  @map("email_verified_at")
   phone           String?    @db.VarChar(32)
@@ -108,6 +120,7 @@ model User {
   role            Role?            @relation("PrimaryRole", fields: [roleId], references: [id], onDelete: SetNull)
   roles           UserRole[]
   profile         UserProfile?
+  socials         UserSocial[]
   identities      UserIdentity[]
   oauthAccounts   UserOAuth[]
   permissions     UserPermission[]
@@ -310,6 +323,43 @@ model UserProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_profiles")
+}
+
+/// One social link a user chose to publish. ONE ROW PER PLATFORM, not one wide
+/// row with a column per network.
+///
+/// The wide shape (`website`, `snapchat`, `tiktok`, …) makes "we also support
+/// Telegram now" a schema migration on a table that grows with the user count,
+/// and forces every read to carry seven mostly-NULL columns. Rows instead: a
+/// platform is data, adding one costs an INSERT, and a user who filled in two
+/// networks stores two rows rather than five NULLs.
+///
+/// ABSENCE IS THE FEATURE. A platform the user did not fill in has no row, and
+/// the profile renders no icon for it — the UI never has to distinguish "empty
+/// string" from "not set", because only one of those can exist.
+///
+/// `platform` is validated against SOCIAL_PLATFORMS (profile/social-platforms.ts)
+/// in the service, not by an enum column: the allowed set changes with the UI
+/// that draws the icons, and a MySQL ENUM would make that a migration.
+model UserSocial {
+  id        BigInt   @id @default(autoincrement())
+  userId    BigInt   @map("user_id")
+  /// Lowercase key from SOCIAL_PLATFORMS — `website`, `instagram`, `tiktok`, …
+  platform  String   @db.VarChar(32)
+  /// Absolute http(s) URL. Normalized and scheme-checked before it is stored.
+  url       String   @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// One link per network per user — the upsert key, and the reason the form
+  /// cannot produce two conflicting Instagram rows by double-submitting.
+  /// Also serves every "this user's socials" read as a leftmost-prefix scan,
+  /// so no separate index on `user_id` is warranted (doctrine §5: writes here
+  /// are rare, reads are one bounded range per profile view).
+  @@unique([userId, platform])
+  @@map("user_socials")
 }
 
 // ── Register Step 3: KYC documents ───────────────────────────────────────────

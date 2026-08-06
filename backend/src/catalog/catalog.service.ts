@@ -35,6 +35,32 @@ import {
  * into a Redis value, to render a thumbnail and a title. The listing select is
  * narrow on purpose; the full row is read only on the product detail page.
  */
+/**
+ * WHAT "PUBLIC" MEANS, in one object, for every query in this file.
+ *
+ * Three facts, all required, none optional:
+ *   status = accepted_admin  — the approval workflow said yes (009)
+ *   isDropshipping = true    — the marketplace is 100% drop-shipping (012); a
+ *                              wholesale-only product is not a marketplace
+ *                              product, so this is a blacklist, not a filter
+ *   deletedAt = null         — archived products leave the catalog entirely (008)
+ *
+ * It is spread into the rails, the facets and the sitemap rather than retyped,
+ * because the last two times this rule changed, a query was missed — the
+ * search suggestions and the count rollups kept a stale definition of "public"
+ * and leaked unapproved products for exactly that reason. One object, one
+ * place to change, nothing to forget.
+ *
+ * `buildWhere` pushes the same three predicates for the listing; it stays a
+ * push rather than a spread so the unconditional-before-caller-filters
+ * ordering is visible at the point it matters.
+ */
+const PUBLIC_PRODUCT = {
+  status: PUBLIC_STATUS,
+  isDropshipping: true,
+  deletedAt: null,
+} satisfies Prisma.ProductWhereInput;
+
 const CARD_SELECT = {
   id: true,
   slug: true,
@@ -295,9 +321,8 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     const where: Prisma.ProductWhereInput = {
       // `status`, not `availability` — marketplace visibility is the approval
       // gate. An out-of-stock product still appears on a homepage rail.
-      status: PUBLIC_STATUS,
+      ...PUBLIC_PRODUCT,
       badge,
-      deletedAt: null,
     };
 
     const [rows, totalCount] = await Promise.all([
@@ -425,11 +450,11 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     // filter, so no argument combination can surface an unapproved product.
     and.push({ status: PUBLIC_STATUS });
 
-    // `seller_owned` is his stock in his warehouse — we sell him the
-    // confirmation call, not the product. The product PAGE has always refused
-    // to render one (catalog.product.service.build), but the listing did not
-    // exclude them, so one could be reached from a card that led to a 404.
-    and.push({ supplyModel: { not: 'seller_owned' } });
+    // THE SECOND HALF OF THE GATE (012). The marketplace is 100%
+    // drop-shipping: a wholesale-only product is not hidden here, it is not a
+    // marketplace product at all. Unconditional and before any caller-supplied
+    // filter, exactly like `status`, so no argument combination can surface one.
+    and.push({ isDropshipping: true });
 
     // `availableOnly` is now a genuine IN-STOCK filter rather than the
     // visibility gate it used to be: unchecking it shows out-of-stock products,
@@ -637,11 +662,11 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
         // loose index scan over a handful of distinct values.
         this.db.product.groupBy({
           by: ['badge'],
-          where: { status: PUBLIC_STATUS, badge: { not: null }, deletedAt: null },
+          where: { ...PUBLIC_PRODUCT, badge: { not: null } },
           _count: { _all: true },
         }),
         this.db.product.aggregate({
-          where: { status: PUBLIC_STATUS, price: { not: null }, deletedAt: null },
+          where: { ...PUBLIC_PRODUCT, price: { not: null } },
           _min: { price: true },
           _max: { price: true },
         }),
@@ -698,7 +723,7 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     return this.db.product.findMany({
       // The sitemap is the one place a leak is permanent: search engines index
       // the URL and keep requesting it long after the row is archived.
-      where: { status: PUBLIC_STATUS, id: { gt: afterId }, deletedAt: null },
+      where: { ...PUBLIC_PRODUCT, id: { gt: afterId } },
       orderBy: { id: 'asc' },
       take,
       select: { id: true, slug: true, updatedAt: true },

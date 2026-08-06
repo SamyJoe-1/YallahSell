@@ -18,7 +18,14 @@ import type { DatePreset, FilterDef, TableState } from "./types";
  */
 
 const DEFAULT_PER_PAGE = 25;
-const DEFAULT_PRESET: DatePreset = "this_month";
+/**
+ * `all`, not `this_month`. See the note on AdminListArgs.datePreset: a
+ * this-month default empties every list on the 1st of each month, with no error
+ * to explain it. The three defaults (here, api/admin.ts, AdminListArgs) must
+ * agree — a mismatch means the date chip shows one window while the server
+ * applies another.
+ */
+const DEFAULT_PRESET: DatePreset = "all";
 
 export interface UseTableStateResult {
   state: TableState;

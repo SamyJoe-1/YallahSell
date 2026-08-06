@@ -130,6 +130,24 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // Finance holds what the platform CHARGES, as opposed to Countries,
+        // which holds what it costs us. A toggler with one child today because
+        // Wallet, Payouts and Invoices land under this same header — putting
+        // Profile Fees at the top level would mean moving its URL later, and a
+        // dashboard URL people have bookmarked is not free to move.
+        key: "finance",
+        labelKey: "nav.finance",
+        icon: "wallet",
+        children: [
+          {
+            key: "finance-profile-fees",
+            labelKey: "nav.profileFees",
+            href: "/profile-fees",
+            permission: "profile-fees.view",
+          },
+        ],
+      },
+      {
         // ONE toggler, not two sidebar rows: Roles and Permissions are the
         // same domain (who can do what) viewed from two angles, so they share
         // one "Access Control" group the way Countries shares one group
@@ -149,6 +167,12 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.settings",
         icon: "settings",
         children: [
+          // UNGATED, and it is the only child here that is. Everybody has an
+          // account, so requiring a permission would mean granting `users.view`
+          // — the staff-directory grant — to every merchant just to let them
+          // see their own page. It also gives `/account` a breadcrumb, which a
+          // route absent from this tree does not get.
+          { key: "my-account", labelKey: "nav.myAccount", href: "/account" },
           { key: "settings-general", labelKey: "nav.settings", href: "/dashboard/settings", permission: "settings.manage" },
           { key: "app-logs", labelKey: "nav.appLogs", href: "/dashboard/logs", permission: "logs.view" },
           { key: "perf-logs", labelKey: "nav.perfLogs", href: "/dashboard/perf-logs", permission: "logs.view" },

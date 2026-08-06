@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import pkg from '@prisma/client';
 import argon2 from 'argon2';
+import { PERMISSIONS, SELLER_PERMS } from './permissions.mjs';
 
 const { PrismaClient } = pkg;
 const url = new URL(process.env.DATABASE_URL);
@@ -14,98 +15,6 @@ const adapter = new PrismaMariaDb({
 });
 const prisma = new PrismaClient({ adapter });
 
-const PERMISSIONS = [
-  ['dashboard.view', 'dashboard'],
-  ['orders.view', 'orders'], ['orders.manage', 'orders'],
-  ['products.view', 'products'], ['products.manage', 'products'],
-  ['leads.view', 'leads'], ['leads.manage', 'leads'],
-  ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
-  ['users.view', 'users'], ['users.manage', 'users'],
-  ['roles.view', 'roles'], ['roles.manage', 'roles'],
-  ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
-  ['countries.view', 'countries'], ['countries.manage', 'countries'],
-  ['settings.manage', 'settings'],
-  ['profile.manage', 'profile'],
-  ['logs.view', 'logs'],
-  // Reading logs is diagnostic; deleting them destroys the evidence of an
-  // incident. Anyone investigating should be able to look without also being
-  // able to erase what they are looking at.
-  ['logs.manage', 'logs'],
-  // Separate from settings.manage on purpose: flushing a namespace on a busy
-  // marketplace is a capacity event, so it is granted to whoever runs data
-  // fixes without also handing them the debug/telemetry switches.
-  ['cache.flush', 'cache'],
-  ['exports.create', 'exports'],
-  // ── Catalog content (dashboard sections) ───────────────────────────────────
-  // Split view/manage like every pair above: "can see the category tree" and
-  // "can rename a category the whole storefront navigates by" are not the same
-  // trust.
-  ['categories.view', 'categories'], ['categories.manage', 'categories'],
-  ['collections.view', 'collections'], ['collections.manage', 'collections'],
-  ['banners.view', 'banners'], ['banners.manage', 'banners'],
-  ['service-requests.view', 'service-requests'],
-  ['service-requests.manage', 'service-requests'],
-  // ── Archive ────────────────────────────────────────────────────────────────
-  // Deliberately NOT folded into the per-section `.manage` grants. Someone who
-  // may archive a country is not automatically someone who may un-archive one:
-  // restore is the operation that can silently republish retired content to the
-  // public storefront, so it is granted on its own.
-  // ── The product's four editable areas, one grant each ──────────────────────
-  // A product is not one thing that one person owns. `products.manage` used to
-  // mean "may change anything about a product", which put the person who fixes
-  // a typo in the description and the person who moves 4,000 units of stock on
-  // the same grant. Each dedicated page below is therefore its own trust:
-  //
-  //   products.manage   → the INFORMATION page (title, description, category,
-  //                       thumbnail, gallery, slug, keywords) and create.
-  //                       Kept under its existing key so no role loses its
-  //                       primary product grant in the split.
-  //   products.skus     → the MARKETS & SKUS page: which countries this sells
-  //                       into, the option matrix, SKU codes, shipping lanes.
-  //                       Everything on that page EXCEPT money and stock.
-  //   products.pricing  → the money fields on that same page. Split because a
-  //                       catalog operator building out a variant matrix and
-  //                       whoever is allowed to set the selling price are
-  //                       routinely two different people — and the price is the
-  //                       field that costs money when it is wrong.
-  //   products.stock    → the STOCK page: real units in and out. Deliberately
-  //                       NOT part of `products.skus`: creating a SKU row is a
-  //                       catalog act, declaring that 4,000 physical units
-  //                       exist is a warehouse one.
-  //
-  // Backfilled below: every role that held `products.manage` before this split
-  // receives all four, so the rename changes vocabulary and not one person's
-  // access on the day it ships.
-  ['products.skus', 'products'],
-  ['products.pricing', 'products'],
-  ['products.stock', 'products'],
-  // Archiving a product takes its offers and SKUs down with it (one cascade
-  // batch). Editing a product and retiring one are not the same decision, and
-  // until now both rode `products.manage`.
-  ['products.delete', 'products'],
-  // The three approval gates. Separate from products.manage on purpose:
-  // editing a product and DECIDING whether it goes live are different
-  // trusts, and each gate is a different person in the real workflow.
-  ['products.moderate', 'products'],
-  ['products.callcenter', 'products'],
-  ['products.approve', 'products'],
-  // Direct publish — collapses all three gates in one click (ProductStatusService
-  // #publishDirect). Distinct from `products.moderate/callcenter/approve`: those
-  // are per-gate reviewer trusts, this is "skip the pipeline entirely", which is
-  // its own, narrower grant.
-  ['products.publish', 'products'],
-  ['archive.view', 'archive'],
-  ['archive.restore', 'archive'],
-  // Force delete. The one irreversible act in the platform, and the reason it
-  // is a THIRD grant rather than part of `archive.restore`: undoing a delete
-  // and making it permanent are opposite decisions, and the person trusted with
-  // the first is not automatically trusted with the second.
-  ['archive.purge', 'archive'],
-];
-
-const SELLER_PERMS = [
-  'dashboard.view', 'orders.view', 'products.view', 'wallet.view', 'profile.manage',
-];
 
 async function main() {
   // Permissions
@@ -201,6 +110,9 @@ async function main() {
       update: { roleId, status: 'active', emailVerifiedAt: new Date() },
       create: {
         firstName: first, lastName: last, email, password: hash,
+        // The handle is NOT NULL and unique; the email's local part is the same
+        // derivation the migration and the register flow use.
+        username: email.split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, ''),
         status: 'active', emailVerifiedAt: new Date(), twoFactorEmail: false,
         countryCode: 'MA', roleId,
       },

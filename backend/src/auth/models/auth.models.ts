@@ -6,6 +6,8 @@ registerEnumType(IdentityType, { name: 'IdentityType' });
 @ObjectType()
 export class AuthUser {
   @Field(() => ID) id!: string;
+  /** Public handle — what the navbar links to and what "My account" is keyed on. */
+  @Field() username!: string;
   @Field() firstName!: string;
   @Field() lastName!: string;
   @Field() email!: string;

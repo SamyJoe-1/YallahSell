@@ -10,6 +10,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumberString,
   IsOptional,
   IsString,
   Matches,
@@ -101,13 +102,30 @@ export class AdminListArgs {
   dir: SortDir = SortDir.desc;
 
   /**
-   * Default `this_month`, matching the UI. An admin list with no date bound is
-   * a full-table read the first time the table gets large; the default window
-   * is what keeps the untouched page cheap.
+   * Default `all`. It used to be `this_month`, and that was a bug with a
+   * calendar for a trigger.
+   *
+   * WHAT IT DID: on the 1st of every month, every admin list emptied itself.
+   * Users 0 of 8, products 2 of 1091, roles 0 of 2 — no error, no warning, just
+   * a dashboard reporting that the business had no data. It presents as "the
+   * database is gone", which is the single most alarming way for a filter
+   * default to fail, and it recurs twelve times a year.
+   *
+   * WHY THE OLD REASONING WAS WRONG: the window was defended as keeping an
+   * untouched page cheap, but these queries are already `ORDER BY <indexed
+   * column> LIMIT 25`. Removing the `created_at` range does not make them read
+   * the table — it lets the optimizer walk the index in order and stop after 25
+   * rows, which is if anything cheaper than seeking into a range first.
+   *
+   * A time window is the right DEFAULT for a genuine time series (orders,
+   * logs), where "recent" is what the screen is for. It is the wrong default
+   * for a reference list: nobody opens Users to ask who registered this month,
+   * they open it to ask who the users are. Those screens can set their own
+   * preset — this is the floor, not a policy.
    */
-  @Field(() => DatePreset, { defaultValue: DatePreset.this_month })
+  @Field(() => DatePreset, { defaultValue: DatePreset.all })
   @IsIn(Object.values(DatePreset))
-  datePreset: DatePreset = DatePreset.this_month;
+  datePreset: DatePreset = DatePreset.all;
 
   /** ISO date (YYYY-MM-DD). Read only when datePreset = custom. */
   @Field({ nullable: true })
@@ -196,6 +214,26 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsOptional()
   @IsBoolean()
   inStock?: boolean;
+
+  /**
+   * "This merchant's products" — products carrying at least one live wholesale
+   * SKU owned by him.
+   *
+   * A STRING, not an Int: user ids are BIGINT and JavaScript numbers stop being
+   * exact above 2^53. Every other user id on this API crosses the wire as a
+   * string for the same reason, and one endpoint quietly disagreeing is how a
+   * filter starts matching the wrong merchant on a large table.
+   */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  merchantId?: string;
+
+  /** `dropshipping` | `wholesale`. A Both product matches either. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['dropshipping', 'wholesale'])
+  saleType?: string;
 }
 
 @ArgsType()
@@ -461,6 +499,13 @@ export class UserInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
   @Field() @IsString() @MaxLength(120) firstName!: string;
   @Field() @IsString() @MaxLength(120) lastName!: string;
+  /**
+   * The public handle. Optional ON CREATE ONLY — omitted, the server derives
+   * one from the email and de-duplicates it, which is what the migration did
+   * for every existing row. On edit, omitting it leaves the current handle
+   * alone; it is never cleared, because the column is NOT NULL.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(60) username?: string;
   @Field() @IsString() @MaxLength(191) email!: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phone?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
@@ -548,10 +593,29 @@ export class ProductSkuInput {
   /** Absent = new SKU. */
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
   /**
-   * UNIQUE across the whole table. Left blank the server generates one — a
-   * 20-SKU variety matrix is not something anyone should be typing codes for.
+   * Unique per (code, saleType, merchant) since 012 — so one code may exist
+   * once as drop-shipping and once per merchant as wholesale, and a second use
+   * inside one of those scopes is a validation error. Left blank the server
+   * generates one: a 20-SKU variety matrix is not something anyone should be
+   * typing codes for.
    */
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) code?: string;
+  /**
+   * WHICH TAB THIS ROW CAME FROM. `dropshipping` is the default because a
+   * product with no declared type has no place anywhere — and because every
+   * SKU that existed before 012 is one.
+   */
+  @Field({ defaultValue: 'dropshipping' })
+  @IsIn(['dropshipping', 'wholesale'])
+  saleType: string = 'dropshipping';
+  /**
+   * REQUIRED on a wholesale row, REFUSED on a drop-shipping one — there is no
+   * wholesale stock without a merchant to attribute it to, which is why the
+   * form makes you pick the merchant before it will show you a SKU grid.
+   *
+   * String for the same BIGINT-precision reason as `AdminProductsArgs.merchantId`.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   /**
    * Canonical `color:black|size:m`, lowercased and key-sorted. Empty string for
    * a product with no varieties, so option-less products take the identical
@@ -658,9 +722,20 @@ export class ProductInput {
    * never set directly from this form.
    */
   @Field({ defaultValue: true }) @IsBoolean() availability: boolean = true;
-  @Field({ defaultValue: 'dropshipping' })
-  @IsString() @IsIn(['dropshipping', 'shared_stock', 'seller_owned'])
-  supplyModel: string = 'dropshipping';
+  /**
+   * HOW THIS PRODUCT IS SOLD (012) — the multi-select on step 1.
+   *
+   * Defaults to drop-shipping-only: that is the business default, and it means
+   * every existing caller and every existing product keeps its exact behaviour
+   * without sending the field.
+   *
+   * "At least one" is NOT validated here by a decorator, because the rule spans
+   * two fields — it is checked in the service (with a message naming the fix)
+   * and again by `ck_products_sale_type` in the database, which is what holds
+   * under a concurrent write or a hand-written SQL edit.
+   */
+  @Field({ defaultValue: true }) @IsBoolean() isDropshipping: boolean = true;
+  @Field({ defaultValue: false }) @IsBoolean() isWholesale: boolean = false;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
 
   @Field(() => [ProductOfferInput], { defaultValue: [] })

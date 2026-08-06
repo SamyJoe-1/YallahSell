@@ -41,8 +41,15 @@ import type {
 
 export interface DataTableProps<Row> {
   title: string;
-  /** Export kind — must match a key in the server's column registry. */
-  exportKind: string;
+  /**
+   * Export kind — must match a key in the server's column registry.
+   *
+   * OPTIONAL, and omitting it hides the Export button entirely. A table whose
+   * kind the server does not know would render a button that opens a dialog
+   * that fails — worse than no button. Configuration tables (Profile Fees) have
+   * no export because a twenty-row price list is read on screen, not in Excel.
+   */
+  exportKind?: string;
   columns: Array<Column<Row>>;
   filters: FilterDef[];
   headerActions?: HeaderAction[];
@@ -299,10 +306,12 @@ export function DataTable<Row>({
             />
           )}
 
-          <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
-            <ExportIcon />
-            {t("table.export")}
-          </Button>
+          {exportKind && (
+            <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
+              <ExportIcon />
+              {t("table.export")}
+            </Button>
+          )}
         </div>
 
         {/* Mobile-only bulk strip: selection lives at the top, as specified. */}
@@ -579,7 +588,7 @@ export function DataTable<Row>({
         <MobileActionBar
           onFilters={() => setFilterOpen(true)}
           onSearch={() => setSearchOpen(true)}
-          onExport={() => setExportOpen(true)}
+          onExport={exportKind ? () => setExportOpen(true) : undefined}
           actions={visibleHeaderActions}
           activeFilters={table.activeCount}
           searchActive={Boolean(state.values.search)}
@@ -610,9 +619,9 @@ export function DataTable<Row>({
       />
 
       <ExportDialog
-        open={exportOpen}
+        open={exportOpen && Boolean(exportKind)}
         onClose={() => setExportOpen(false)}
-        kind={exportKind}
+        kind={exportKind ?? ""}
         state={state}
         showDate={showDate}
         total={page?.pageInfo.total}

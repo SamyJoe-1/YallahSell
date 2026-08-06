@@ -73,6 +73,7 @@ model Country {
   /// country, not products sourced from it — `products.country_id` is gone.
   productsCount                                                Int                   @default(0) @map("products_count") @db.UnsignedInt
   fees                                                         CountryFee?
+  feeProfiles                                                  ProfileFee[]
   offers                                                       ProductCountryOffer[] @relation("OfferDestination")
   offersShipped                                                ProductCountryOffer[] @relation("OfferSource")
   skus                                                         ProductSku[]          @relation("SkuDestination")
@@ -143,15 +144,25 @@ model Product {
   /// "in stock / orderable" and an unavailable product is still VISIBLE.
   /// Conflating the two is the bug 009 exists to undo.
   status          ProductStatus         @default(moderator_approval)
-  /// The platform's commercial relationship to this product.
-  /// dropshipping — our stock, public, any seller can sell it
-  /// shared_stock — same, but sellers may hold private shares (ProductSku.ownerSellerId)
-  /// seller_owned — his goods in his warehouse; we sell him the confirmation
-  /// call. Never public.
+  /// HOW this product is sold (012). At least one of the two is always true —
+  /// `ck_products_sale_type` refuses a row with neither, because an untyped
+  /// product belongs neither on the marketplace nor in wholesale.
   ///
-  /// Deliberately UNINDEXED: three values over ~25k rows — MySQL would ignore
-  /// the index. Exclusion rides `availability` instead (see above).
-  supplyModel     SupplyModel           @default(dropshipping) @map("supply_model")
+  /// `isDropshipping` is HALF THE MARKETPLACE GATE, beside `status`:
+  ///
+  ///     public  ⇔  status = accepted_admin  AND  isDropshipping = true
+  ///
+  /// A wholesale-only product is not "filtered out" of the storefront — it is
+  /// not a storefront product, and no argument combination can surface one.
+  ///
+  /// Replaced `supplyModel`, which mixed a commercial relationship with a
+  /// visibility rule and had to be consulted alongside `status` to answer one
+  /// question. Two booleans instead of an enum so the gate stays an EQUALITY
+  /// predicate inside the composite indexes — see 012 for why an
+  /// `IN ('dropshipping','both')` range would cost the listing its index-ordered
+  /// sort.
+  isDropshipping  Boolean               @default(true) @map("is_dropshipping")
+  isWholesale     Boolean               @default(false) @map("is_wholesale")
   /// Whole-product ownership (the seller_owned case). PER-SKU ownership — a
   /// seller taking a share of OUR stock — lives on ProductSku, because that is
   /// where it actually varies.
@@ -217,12 +228,17 @@ model Product {
   @@index([categoryId], map: "idx_products_category_id")
   @@index([status], map: "idx_products_status")
   @@index([sortOrder], map: "idx_products_sort_order")
-  @@index([status, categoryId, sortOrder], map: "idx_products_status_cat_sort")
+  /// The storefront composites carry `isDropshipping` in second position (012):
+  /// both it and `status` are equalities, so the trailing column keeps serving
+  /// the ORDER BY, and the gate never costs a row read that is thrown away.
+  @@index([status, isDropshipping, categoryId, sortOrder], map: "idx_products_status_cat_sort")
   @@index([ownerSellerId, availability], map: "idx_products_owner")
-  @@index([status, badge, sortOrder], map: "idx_products_status_badge_sort")
-  @@index([status, createdAt], map: "idx_products_status_created")
+  @@index([status, isDropshipping, badge, sortOrder], map: "idx_products_status_badge_sort")
+  @@index([status, isDropshipping, createdAt], map: "idx_products_status_created")
+  /// The APPROVAL QUEUES, which span every type — deliberately left on `status`
+  /// alone.
   @@index([status, updatedAt], map: "idx_products_status_queue")
-  @@index([status, price], map: "idx_products_status_price")
+  @@index([status, isDropshipping, price], map: "idx_products_status_price")
   @@index([updatedAt], map: "idx_products_updated_at")
   @@fulltext([titleAr, titleEn, titleRu], map: "ft_products_titles")
   @@map("products")
@@ -408,7 +424,9 @@ model ProductSku {
   id                 BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
   productId          Int                 @map("product_id") @db.UnsignedInt
   countryId          Int                 @map("country_id") @db.UnsignedInt
-  code               String              @unique(map: "uq_sku_code") @db.VarChar(64)
+  /// NOT globally unique any more (012): unique per (code, saleType,
+  /// merchantKey) — see `uq_sku_code_scope` at the bottom of the model.
+  code               String              @db.VarChar(64)
   /// Canonical, lowercased, key-sorted encoding of the combination:
   /// `color:black|size:m`. Empty string when the product has no varieties, so
   /// option-less products take the identical code path — no special case
@@ -421,6 +439,31 @@ model ProductSku {
   /// Resolved labels/hex for this combination so the SKU list renders without
   /// re-parsing Product.varieties. Never queried, never indexed.
   varietyJson        String?             @map("variety_json") @db.VarChar(512)
+  /// WHICH SIDE OF THE BUSINESS this row belongs to (012).
+  ///
+  /// `dropshipping` — our stock, the only kind the marketplace ever reads.
+  /// `wholesale`    — a merchant's OWN stock, isolated: not an allocation of
+  ///                  ours, not linked to any other merchant's row, and never
+  ///                  public. Two merchants holding the same combination are
+  ///                  two rows with two stock numbers.
+  ///
+  /// Part of BOTH unique keys, which is the whole feature: one code may exist
+  /// once as drop-shipping and once per merchant as wholesale.
+  saleType           SaleType            @default(dropshipping) @map("sale_type")
+  /// The merchant whose stock this is. REQUIRED on wholesale rows, NULL on
+  /// drop-shipping rows — `ck_sku_merchant` enforces both directions, so a
+  /// wholesale row can never be unattributable and a drop-shipping row can
+  /// never be secretly a merchant's.
+  ///
+  /// Distinct from `ownerSellerId` ON PURPOSE: that one means "a seller's
+  /// private share OF OUR stock". Overloading it would make
+  /// `ownerSellerId IS NOT NULL` ambiguous for every stock query.
+  merchantId         BigInt?             @map("merchant_id") @db.UnsignedBigInt
+  /// NULL-collapsed mirror of `merchantId` (0 = no merchant), for exactly the
+  /// reason `ownerKey` exists: MySQL treats NULLs as DISTINCT in a UNIQUE
+  /// index, so `merchantId` alone in the key would allow unlimited duplicate
+  /// drop-shipping rows. Held honest by `ck_sku_merchant_key`.
+  merchantKey        BigInt              @default(0) @map("merchant_key") @db.UnsignedBigInt
   /// NULL = PLATFORM stock (public, any dropshipper). Non-NULL = a seller's
   /// private share, which is a SEPARATE ROW for the same combination rather
   /// than an allocation pointing at ours. Consequences:
@@ -478,12 +521,20 @@ model ProductSku {
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
 
-  @@unique([productId, countryId, varietyKey, ownerKey], map: "uq_sku_combo")
+  /// One code per (type, merchant). The same code may be a drop-shipping SKU
+  /// AND one merchant's wholesale SKU; reusing it twice inside one scope is the
+  /// validation error the owner asked for, refused by the database itself.
+  @@unique([code, saleType, merchantKey], map: "uq_sku_code_scope")
+  @@unique([productId, countryId, varietyKey, ownerKey, saleType, merchantKey], map: "uq_sku_combo")
   @@index([deletedAt], map: "idx_sku_deleted")
   @@index([deletedBatch], map: "idx_sku_batch")
   @@index([shippingLaneId, countryId], map: "idx_sku_lane")
   @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
   @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
+  /// "Which products does this merchant stock?" — the Products-page merchant
+  /// filter and the Products tab of his profile, both served as an index-only
+  /// semi-join. Sparse: only wholesale rows carry a merchantId.
+  @@index([merchantId, active, productId], map: "idx_sku_merchant")
   @@index([countryId, productId], map: "idx_sku_offer")
   @@map("product_skus")
 }
@@ -639,12 +690,75 @@ model ServiceRequest {
   @@map("service_requests")
 }
 
-enum SupplyModel {
-  dropshipping
-  shared_stock
-  seller_owned
+/// A named, per-country price list for the services we perform on an order
+/// (013). Set up once and read forever — a few hundred rows at its largest,
+/// every read served from cache.
+///
+/// `details` holds the fee lines as ONE JSON document rather than a child
+/// table: the billable-event list grows over time, nothing ever reads one line
+/// without its profile, and the keys are validated on write against the code
+/// registry in `src/finance/fee-options.ts`. Amounts are STRINGS inside that
+/// document — JSON numbers are doubles, and 12.10 does not survive one.
+/// See 013_profile_fees.sql for the full reasoning.
+///
+/// Cache policy: the whole table is loaded into `cat:pfees:all` (TTL 1h) and
+/// invalidated by an explicit `del` on every write below. No timestamps and no
+/// soft-delete columns — this is configuration, not an Archive section.
+model ProfileFee {
+  id        Int              @id @default(autoincrement()) @db.UnsignedInt
+  /// What the operator picks it by. `operation` is not a name — a country will
+  /// hold several call-center profiles once private ones exist.
+  name      String           @db.VarChar(120)
+  countryId Int              @map("country_id") @db.UnsignedInt
+  operation ProfileOperation
+  /// Meaningless when `operation` is call_center, and ck_pfees_callcenter makes
+  /// that unstorable rather than merely un-rendered.
+  payment   Boolean          @default(false)
+  inventory Boolean          @default(false)
+  /// TRUE = a standard price list. FALSE = negotiated for one client.
+  public    Boolean          @default(true)
+  /// `{ "call_center": { "order.confirmed": "12.00" }, "logistic": { … } }`
+  /// Key present = charged. Key absent = not charged.
+  details   Json
+  country   Country          @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_pfees_country")
 
-  @@map("supply_model")
+  /// Generated column, never written by the app. It collapses every PRIVATE row
+  /// to NULL so `uq_pfees_public` constrains only the public ones — MariaDB has
+  /// no partial indexes, but its UNIQUE keys treat NULLs as distinct. Same
+  /// trick as `owner_key`/`merchant_key` on ProductSku.
+  ///
+  /// The rule it enforces: at most ONE public profile per (country, operation).
+  /// Two would make the fee charged depend on which row the optimizer returned.
+  publicKey String?          @map("public_key") @db.VarChar(16)
+
+  @@unique([countryId, publicKey], map: "uq_pfees_public")
+  @@index([countryId, operation, public], map: "idx_pfees_country_op")
+  @@map("profile_fees")
+}
+
+/// Which side of the business a profile prices (013).
+///
+/// `full_operation` is a first-class value, not a label over two booleans
+/// (contrast ServiceRequest, which records two independently-requested
+/// services): a profile IS one price list, so "the list for clients who take
+/// both" is one thing to name, pick, and edit.
+enum ProfileOperation {
+  call_center
+  logistic
+  full_operation
+
+  @@map("profile_operation")
+}
+
+/// Which side of the business a SKU row belongs to (012). Replaced
+/// `SupplyModel`, whose three values mixed a commercial relationship with a
+/// visibility rule; the marketplace side of that question now lives on
+/// `Product.isDropshipping`.
+enum SaleType {
+  dropshipping
+  wholesale
+
+  @@map("sale_type")
 }
 
 enum BadgeColor {

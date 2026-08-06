@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
@@ -581,9 +582,17 @@ export class AdminCrudService {
         })
       : null;
 
+    // The handle. Kept as-is when the form did not send one, derived from the
+    // email when creating — so this dialog never has to ask for it, while the
+    // NOT NULL column is always satisfied.
+    const username = input.username?.trim()
+      ? this.normalizeUsername(input.username)
+      : (before?.username ?? (await this.deriveUsername(email)));
+
     const data = {
       firstName: input.firstName,
       lastName: input.lastName,
+      username,
       email,
       phone: input.phone ?? null,
       countryCode: input.countryCode?.toUpperCase() ?? null,
@@ -592,47 +601,55 @@ export class AdminCrudService {
       roleId: input.primaryRoleId ? BigInt(input.primaryRoleId) : null,
     };
 
-    const userId = await this.prisma.$transaction(async (tx) => {
-      const user = input.id
-        ? await tx.user.update({ where: { id: BigInt(input.id) }, data })
-        : await tx.user.create({ data });
+    const userId = await this.withUniqueHandle(username, async () =>
+      this.prisma.$transaction(async (tx) => {
+        const user = input.id
+          ? await tx.user.update({ where: { id: BigInt(input.id) }, data })
+          : await tx.user.create({ data });
 
-      if (input.roleIds) {
-        const want = new Set(input.roleIds.map((r) => BigInt(r)));
-        // The primary role is a DISTINGUISHED MEMBER of the set, never a second
-        // source of truth. Adding it here keeps the invariant the auth spec
-        // relies on: every non-null roleId also exists as a UserRole row.
-        if (data.roleId) want.add(data.roleId);
+        if (input.roleIds) {
+          const want = new Set(input.roleIds.map((r) => BigInt(r)));
+          // The primary role is a DISTINGUISHED MEMBER of the set, never a
+          // second source of truth. Adding it here keeps the invariant the auth
+          // spec relies on: every non-null roleId also exists as a UserRole row.
+          if (data.roleId) want.add(data.roleId);
 
-        const have = new Set(
-          (
-            await tx.userRole.findMany({
-              where: { userId: user.id },
-              select: { roleId: true },
-            })
-          ).map((r) => r.roleId),
-        );
-        const toAdd = [...want].filter((r) => !have.has(r));
-        const toRemove = [...have].filter((r) => !want.has(r));
+          const have = new Set(
+            (
+              await tx.userRole.findMany({
+                where: { userId: user.id },
+                select: { roleId: true },
+              })
+            ).map((r) => r.roleId),
+          );
+          const toAdd = [...want].filter((r) => !have.has(r));
+          const toRemove = [...have].filter((r) => !want.has(r));
 
-        if (toRemove.length) {
-          await tx.userRole.deleteMany({
-            where: { userId: user.id, roleId: { in: toRemove } },
-          });
+          if (toRemove.length) {
+            await tx.userRole.deleteMany({
+              where: { userId: user.id, roleId: { in: toRemove } },
+            });
+          }
+          if (toAdd.length) {
+            await tx.userRole.createMany({
+              data: toAdd.map((roleId) => ({ userId: user.id, roleId })),
+              skipDuplicates: true,
+            });
+          }
         }
-        if (toAdd.length) {
-          await tx.userRole.createMany({
-            data: toAdd.map((roleId) => ({ userId: user.id, roleId })),
-            skipDuplicates: true,
-          });
-        }
-      }
-      return user.id;
-    });
+        return user.id;
+      }),
+    );
 
     // This user's permission set only — not a global bump. A single user's role
     // change must not cost every other session a cache miss.
     await this.authz.invalidateUserPerms(userId);
+    // …and the two SNAPSHOTS that embed the columns just written. `me()` holds
+    // firstName/lastName/avatar/status and the profile page holds all of them;
+    // without this an admin's edit appears not to have taken for up to five
+    // minutes, which reliably produces a second edit on top of the first.
+    const v = await this.cache.version('authz');
+    await this.cache.del(`auth:v${v}:me:u${userId}`, `auth:v${v}:profile:u${userId}`);
     await this.cache.bumpVersion('admincount');
 
     this.activity.record({
@@ -655,5 +672,76 @@ export class AdminCrudService {
       },
     });
     return String(userId);
+  }
+
+  /**
+   * Same rules as ProfileService.normalizeUsername — the handle reaches a URL
+   * path and an activity-log label from both entry points, so both apply the
+   * same allow-list.
+   */
+  private normalizeUsername(raw: string): string {
+    const v = raw.trim().toLowerCase();
+    if (v.length < 3) {
+      throw AppException.validation('A handle needs at least 3 characters.');
+    }
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(v)) {
+      throw AppException.validation(
+        'A handle may use letters, numbers, dots, underscores and hyphens, and must start with a letter or number.',
+      );
+    }
+    return v;
+  }
+
+  /**
+   * A handle for a user the form did not give one, from the email's local part
+   * — the same derivation the migration applied to every existing row, so a
+   * user created today looks like one created before the column existed.
+   *
+   * The SELECT here is a HINT, not a guarantee: two admins creating
+   * `sam@a.com` and `sam@b.com` in the same millisecond both see the base free.
+   * `withUniqueHandle` below is what actually settles it.
+   */
+  private async deriveUsername(email: string): Promise<string> {
+    const base =
+      email
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, '')
+        .replace(/^[^a-z0-9]+/, '')
+        .slice(0, 40) || 'user';
+
+    const taken = await this.prisma.user.findUnique({
+      where: { username: base },
+      select: { id: true },
+    });
+    if (!taken) return base;
+    // Suffix from the sequence, not a random number: it stays short and it is
+    // still deterministic enough to recognise.
+    return `${base}${Date.now().toString(36).slice(-4)}`;
+  }
+
+  /**
+   * Run a write, and turn a handle collision into a message rather than a
+   * driver error.
+   *
+   * The unique index is the authority (doctrine §5): a pre-flight SELECT cannot
+   * hold across the INSERT, so the only place "is this handle free" is truly
+   * decided is inside the database. This translates its answer.
+   */
+  private async withUniqueHandle<T>(
+    username: string,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await run();
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        const target = String(e.meta?.target ?? '');
+        if (target.includes('username')) {
+          throw AppException.conflict(`The handle “${username}” is taken.`);
+        }
+      }
+      throw e;
+    }
   }
 }

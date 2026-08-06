@@ -249,6 +249,11 @@ export class AdminProductService {
         shippingLaneId: s.shippingLaneId ?? undefined,
         active: s.active,
         ownerSellerId: s.ownerSellerId === null ? undefined : String(s.ownerSellerId),
+        // What the form splits its two tabs on. Sent for EVERY row, including
+        // drop-shipping ones, so the client never has to infer a lane from the
+        // absence of a merchant.
+        saleType: s.saleType,
+        merchantId: s.merchantId === null ? undefined : String(s.merchantId),
       })),
     }));
 
@@ -274,7 +279,8 @@ export class AdminProductService {
       price: money(row.price),
       compareAtPrice: money(row.compareAtPrice),
       availability: row.availability,
-      supplyModel: row.supplyModel,
+      isDropshipping: row.isDropshipping,
+      isWholesale: row.isWholesale,
       sortOrder: row.sortOrder,
       status,
       statusLabel: LABELS[status],
@@ -301,10 +307,78 @@ export class AdminProductService {
       throw AppException.validation('A product needs a category.');
     }
 
+    // A TYPE IS MANDATORY. An untyped product cannot be sold anywhere: it is
+    // barred from the marketplace (which reads `isDropshipping`) and has no
+    // wholesale side either, so its SKUs would describe stock nobody can buy.
+    // The database says the same thing through `ck_products_sale_type`; this
+    // says it with a message that names the fix.
+    if (!input.isDropshipping && !input.isWholesale) {
+      throw AppException.validation(
+        'Pick how this product is sold — Drop-shipping, Wholesale, or both.',
+      );
+    }
+
     // Shape the whole tree BEFORE opening the transaction. Every validation
     // failure here is a field error; none of them should be discovered halfway
     // through a write that then has to roll back.
     const offers = input.offers.map((o) => this.prepareOffer(o, groups));
+
+    // ── The rules that tie SKUs to the product's declared types ──────────────
+    //
+    // Checked here, over the WHOLE tree, before anything is written: a rule
+    // discovered mid-transaction is a rollback, and a rule discovered per-offer
+    // reports the second problem only after the first is fixed.
+    const skus = offers.flatMap((o) => o.skus.map((s) => ({ ...s, countryId: o.countryId })));
+
+    for (const s of skus) {
+      // A SKU cannot exist in a type the product is not sold in — that is the
+      // "no SKU without a type" rule, applied per row rather than only to the
+      // product as a whole.
+      if (s.saleType === 'wholesale' && !input.isWholesale) {
+        throw AppException.validation(
+          'There are wholesale SKUs here but the product is not marked Wholesale. Tick Wholesale, or remove those SKUs.',
+        );
+      }
+      if (s.saleType === 'dropshipping' && !input.isDropshipping) {
+        throw AppException.validation(
+          'There are drop-shipping SKUs here but the product is not marked Drop-shipping. Tick Drop-shipping, or remove those SKUs.',
+        );
+      }
+      // Belt to the database's braces (`ck_sku_merchant`), with a message that
+      // says which tab is wrong instead of quoting a constraint name.
+      if (s.saleType === 'wholesale' && !s.merchantId) {
+        throw AppException.validation(
+          'Every wholesale SKU belongs to a merchant — choose the merchant before adding stock.',
+        );
+      }
+      if (s.saleType === 'dropshipping' && s.merchantId) {
+        throw AppException.validation(
+          'A drop-shipping SKU cannot belong to a merchant — that row belongs under Wholesale.',
+        );
+      }
+    }
+
+    // THE UNIQUENESS RULE, IN THE SHAPE THE OWNER STATED IT: the same code may
+    // exist once as drop-shipping and once per merchant as wholesale, so the
+    // scope is (code, saleType, merchant) — not the code alone.
+    //
+    // Checked in memory across the submitted tree because the database's
+    // `uq_sku_code_scope` only sees one row at a time: two identical rows in
+    // the SAME payload would otherwise surface as a raw duplicate-key error
+    // naming an index instead of a field.
+    const seen = new Set<string>();
+    for (const s of skus) {
+      if (!s.code) continue;
+      const scope = `${s.code.toLowerCase()}|${s.saleType}|${s.merchantId ?? 0}`;
+      if (seen.has(scope)) {
+        throw AppException.validation(
+          s.saleType === 'wholesale'
+            ? `SKU "${s.code}" is used twice for the same merchant under Wholesale. The same code may be reused for a DIFFERENT merchant or under Drop-shipping, but not twice in one place.`
+            : `SKU "${s.code}" is used twice under Drop-shipping. The same code may be reused under Wholesale, but not twice in one place.`,
+        );
+      }
+      seen.add(scope);
+    }
 
     const countryIds = new Set<number>();
     for (const o of offers) {
@@ -323,6 +397,41 @@ export class AdminProductService {
       : null;
     if (input.id && !before) {
       throw AppException.notFound('That product does not exist.');
+    }
+
+    /*
+      A TYPE THAT HOLDS STOCK CANNOT BE UNTICKED. Refused, never auto-cleaned.
+
+      Removing the badge while SKUs still sit under it would leave rows nothing
+      can reach: invisible to the tab that was just turned off, still counted by
+      any query that does not filter on the flag, and — for wholesale — still
+      attributed to a merchant who would have no way to see his own goods. The
+      alternatives are worse: silently deleting his stock because someone
+      unticked a checkbox is not a save, it is data loss with a friendly UI.
+
+      So the save is refused and says exactly what to remove first. Counted per
+      type in ONE grouped query rather than two counts, and only when a flag is
+      actually being turned off — an ordinary save pays nothing for this rule.
+    */
+    if (before && ((before.isWholesale && !input.isWholesale) || (before.isDropshipping && !input.isDropshipping))) {
+      const held = await this.db.productSku.groupBy({
+        by: ['saleType'],
+        where: { productId: input.id, active: true, deletedAt: null },
+        _count: { _all: true },
+      });
+      const countOf = (t: string): number =>
+        held.find((h) => h.saleType === t)?._count._all ?? 0;
+
+      if (before.isWholesale && !input.isWholesale && countOf('wholesale') > 0) {
+        throw AppException.validation(
+          `This product still has ${countOf('wholesale')} wholesale SKU(s). Remove them under the Wholesale tab before turning Wholesale off — unticking it here would strand a merchant's stock.`,
+        );
+      }
+      if (before.isDropshipping && !input.isDropshipping && countOf('dropshipping') > 0) {
+        throw AppException.validation(
+          `This product still has ${countOf('dropshipping')} drop-shipping SKU(s). Remove them under the Drop-shipping tab before turning Drop-shipping off.`,
+        );
+      }
     }
     // Lost-update guard. Compared to the SECOND because MySQL TIMESTAMP(0)
     // holds no sub-second part and the ISO string round-trips through the
@@ -367,7 +476,8 @@ export class AdminProductService {
       // used to silently drift to null or a stale value while the real,
       // SKU-derived price moved on underneath.
       availability: input.availability,
-      supplyModel: input.supplyModel as 'dropshipping' | 'shared_stock' | 'seller_owned',
+      isDropshipping: input.isDropshipping,
+      isWholesale: input.isWholesale,
       sortOrder: input.sortOrder,
       // `status` is absent on purpose — see the class docblock. A new product
       // takes the schema default (`moderator_approval`) and moves only through
@@ -458,7 +568,8 @@ export class AdminProductService {
             thumbnail: true,
             status: true,
             availability: true,
-            supplyModel: true,
+            isDropshipping: true,
+            isWholesale: true,
             price: true,
             createdAt: true,
             updatedAt: true,
@@ -493,7 +604,8 @@ export class AdminProductService {
           status,
           statusLabel: LABELS[status],
           availability: row.availability,
-          supplyModel: row.supplyModel,
+          isDropshipping: row.isDropshipping,
+          isWholesale: row.isWholesale,
           marketCount: row.offers.length,
           skuCount,
           totalStock,
@@ -621,7 +733,10 @@ export class AdminProductService {
         });
 
         for (const [i, offer] of priced.entries()) {
-          await this.writeOffer(tx, input.id, offer, i, before.titleEn);
+          // The markets page has no Wholesale tab: it never sends those rows,
+          // so it must not be able to retire them. Without this it would
+          // deactivate every merchant's stock on its first save.
+          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping']);
         }
 
         if (priced.length > 0) {
@@ -834,7 +949,14 @@ export class AdminProductService {
 
   /** Markets-page offer → the shape `prepareOffer` validates. */
   private widen(o: ProductMarketOfferInput): AnyOfferInput {
-    return { ...o, skus: o.skus.map((s) => ({ ...s })) };
+    return {
+      ...o,
+      // The markets page edits drop-shipping stock and has no Wholesale tab, so
+      // its rows are pinned to that lane here rather than defaulted somewhere
+      // deeper — an untyped SKU reaching `writeOffer` would match the wrong
+      // existing row.
+      skus: o.skus.map((s) => ({ ...s, saleType: 'dropshipping' as const })),
+    };
   }
 
   /**
@@ -913,6 +1035,13 @@ export class AdminProductService {
     offer: PreparedOffer,
     sortOrder: number,
     titleEn: string,
+    /**
+     * The sale types this caller's payload is authoritative for. Only rows of
+     * these types may be deactivated when the payload stops mentioning them —
+     * see the `gone` computation below for why a caller that cannot see a tab
+     * must not be allowed to retire it.
+     */
+    reconcile: readonly string[] = ['dropshipping', 'wholesale'],
   ): Promise<void> {
     const offerData = {
       shipsFromCountryId: offer.shipsFromCountryId,
@@ -941,9 +1070,22 @@ export class AdminProductService {
     // this comparison and therefore can never be deactivated by it.
     const existing = await tx.productSku.findMany({
       where: { productId, countryId: offer.countryId, ownerKey: 0, deletedAt: null },
-      select: { id: true, varietyKey: true },
+      select: { id: true, varietyKey: true, saleType: true, merchantKey: true },
     });
-    const byKey = new Map(existing.map((s) => [s.varietyKey, s.id]));
+    /**
+     * THE MATCHING KEY IS THE LANE, NOT THE COMBINATION (012).
+     *
+     * "Black / M" can now be up to N+1 rows in one market: ours, plus one per
+     * merchant. Keying this map on `varietyKey` alone would make the first of
+     * them shadow the rest — the second merchant's stock would overwrite the
+     * first merchant's row instead of creating its own, and one of them would
+     * lose his goods to an edit of somebody else's.
+     */
+    const laneOf = (saleType: string, merchantKey: bigint, varietyKey: string): string =>
+      `${saleType}|${merchantKey}|${varietyKey}`;
+    const byKey = new Map(
+      existing.map((s) => [laneOf(s.saleType, s.merchantKey, s.varietyKey), s.id]),
+    );
     const wanted = new Set<string>();
 
     // Looked up at most once per offer, and only if a new SKU is actually
@@ -952,8 +1094,10 @@ export class AdminProductService {
     let countryCode: string | undefined;
 
     for (const sku of offer.skus) {
-      wanted.add(sku.varietyKey);
-      const id = byKey.get(sku.varietyKey);
+      const merchantKey = sku.merchantId ? BigInt(sku.merchantId) : 0n;
+      const lane = laneOf(sku.saleType, merchantKey, sku.varietyKey);
+      wanted.add(lane);
+      const id = byKey.get(lane);
       const skuData = {
         varietyJson: sku.varietyJson,
         traderPrice: sku.traderPrice ?? null,
@@ -986,9 +1130,26 @@ export class AdminProductService {
           data: {
             productId,
             countryId: offer.countryId,
-            code: sku.code ?? (await this.skuCode(tx, productId, countryCode, titleEn)),
+            code:
+              sku.code ??
+              (await this.skuCode(
+                tx,
+                productId,
+                countryCode,
+                titleEn,
+                sku.saleType,
+                merchantKey,
+              )),
             varietyKey: sku.varietyKey,
             ownerKey: 0,
+            // The type and its owner are set ONLY on create. A row cannot
+            // change lanes by being edited: moving stock from drop-shipping to
+            // a merchant, or between merchants, is a transfer of goods, not a
+            // form field — and doing it silently on save would rewrite who owns
+            // physical units.
+            saleType: sku.saleType as 'dropshipping' | 'wholesale',
+            merchantId: sku.merchantId ? BigInt(sku.merchantId) : null,
+            merchantKey,
             // A brand-new combination holds nothing until the warehouse says
             // it does; `skuData` overrides these when the caller owns stock.
             stock: 0,
@@ -999,7 +1160,25 @@ export class AdminProductService {
       }
     }
 
-    const gone = existing.filter((s) => !wanted.has(s.varietyKey)).map((s) => s.id);
+    /*
+      WHAT THIS CALLER IS ALLOWED TO RETIRE.
+
+      Reconciliation deactivates rows the payload no longer mentions — correct
+      when the payload IS the whole picture, catastrophic when it is not. The
+      product form sends both tabs, so it owns both lanes. The markets page
+      sends drop-shipping SKUs only, and without this scoping its first save
+      would silently deactivate every merchant's wholesale stock on the product
+      simply because it never had a wholesale tab to send.
+
+      So a caller can only retire rows of a type it actually submits.
+    */
+    const gone = existing
+      .filter(
+        (s) =>
+          reconcile.includes(s.saleType) &&
+          !wanted.has(laneOf(s.saleType, s.merchantKey, s.varietyKey)),
+      )
+      .map((s) => s.id);
     if (gone.length > 0) {
       // Deactivated, not deleted — the row carries stock and order history.
       await tx.productSku.updateMany({ where: { id: { in: gone } }, data: { active: false } });
@@ -1014,6 +1193,15 @@ export class AdminProductService {
         productId,
         countryId: offer.countryId,
         ownerKey: 0,
+        // DROP-SHIPPING ONLY, and this is load-bearing (012).
+        //
+        // These rollups are what the storefront reads: `minTraderPrice` becomes
+        // the card's "from" price and `availableUnits` becomes its stock. A
+        // merchant's wholesale price is a number negotiated privately with him
+        // — letting it into this aggregate would publish it as our public price
+        // the moment it happened to be the lowest, and would advertise his
+        // warehouse as our availability.
+        saleType: 'dropshipping',
         active: true,
         deletedAt: null,
       },
@@ -1088,12 +1276,22 @@ export class AdminProductService {
     const seen = new Set<string>();
     const skus = offer.skus.map((s) => {
       const { key, json } = canonicalVarietyKey(s.varietyKey, groups);
-      if (seen.has(key)) {
+      // THE COMBINATION IS ONLY UNIQUE WITHIN ITS OWN LANE (012).
+      //
+      // "Black / M in Saudi Arabia" is legitimately three different rows: ours
+      // to drop-ship, merchant A's wholesale stock, and merchant B's. They are
+      // separate physical stock owned by separate people — which is why
+      // `uq_sku_combo` now carries `sale_type` and `merchant_key` too. Deduping
+      // on the variety key alone would reject the feature as if it were a typo.
+      const lane = `${s.saleType}|${s.merchantId ?? 0}|${key}`;
+      if (seen.has(lane)) {
         throw AppException.validation(
-          `Two SKUs describe the same combination (${key || 'no options'}) in one market.`,
+          s.saleType === 'wholesale'
+            ? `Two wholesale SKUs describe the same combination (${key || 'no options'}) for the same merchant in one market.`
+            : `Two SKUs describe the same combination (${key || 'no options'}) in one market.`,
         );
       }
-      seen.add(key);
+      seen.add(lane);
       // Only the callers that actually SEND stock can violate this; the markets
       // page sends neither number, so there is nothing to compare.
       if (s.stock !== undefined && s.virtualStock !== undefined && s.virtualStock > s.stock) {
@@ -1122,16 +1320,21 @@ export class AdminProductService {
    * (never actually reachable past `titleEn`'s own `@IsString` validation,
    * but a code generator must not throw on a weird title).
    *
-   * `ProductSku.code` is globally UNIQUE, so this retries with a fresh random
-   * suffix on collision — same retry-loop shape as `uniqueSlug()` — checked
-   * against `tx` so it sees rows created earlier in this same transaction,
-   * not just what was committed before it started.
+   * `ProductSku.code` is unique per (code, saleType, merchant) since 012, so
+   * the collision check is scoped the same way — a generated drop-shipping code
+   * that happens to equal one merchant's wholesale code is NOT a collision, and
+   * treating it as one would spend retries avoiding a legal value. Retries with
+   * a fresh random suffix on a real clash — same retry-loop shape as
+   * `uniqueSlug()` — checked against `tx` so it sees rows created earlier in
+   * this same transaction, not just what was committed before it started.
    */
   private async skuCode(
     tx: Prisma.TransactionClient,
     productId: number,
     countryCode: string,
     titleEn: string,
+    saleType: string,
+    merchantKey: bigint,
   ): Promise<string> {
     const titleInitials =
       titleEn
@@ -1147,7 +1350,11 @@ export class AdminProductService {
         .slice(0, 64)
         .toUpperCase();
       const clash = await tx.productSku.findFirst({
-        where: { code: candidate },
+        where: {
+          code: candidate,
+          saleType: saleType as 'dropshipping' | 'wholesale',
+          merchantKey,
+        },
         select: { id: true },
       });
       if (!clash) return candidate;

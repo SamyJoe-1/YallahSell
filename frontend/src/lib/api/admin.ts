@@ -34,7 +34,10 @@ function baseVars(q: URLSearchParams): Record<string, unknown> {
     search: q.get("search") || undefined,
     sort: q.get("sort") || undefined,
     dir: q.get("dir") === "asc" ? "asc" : "desc",
-    datePreset: q.get("date") || "this_month",
+    // `all` — must match DEFAULT_PRESET in useTableState and the server's
+    // AdminListArgs default. A this-month default emptied every list on the 1st
+    // of the month; see the note on AdminListArgs.datePreset.
+    datePreset: q.get("date") || "all",
     dateFrom: q.get("from") || undefined,
     dateTo: q.get("to") || undefined,
   };
@@ -114,7 +117,12 @@ export interface AdminProductRow {
   title: string;
   thumbnail?: string | null;
   categoryName?: string | null;
-  supplyModel: string;
+  /**
+   * How the product is sold (012). Two flags replaced the old `supplyModel`
+   * string; `isDropshipping` is half the marketplace visibility gate.
+   */
+  isDropshipping: boolean;
+  isWholesale: boolean;
   availability: boolean;
   countryCodes: string[];
   skuCount: number;
@@ -134,7 +142,7 @@ export async function fetchProducts(
                          $availability: Boolean, $inStock: Boolean) {
        adminProducts(${LIST_ARGS}, countryCode: $countryCode,
                      availability: $availability, inStock: $inStock) {
-         rows { id slug title thumbnail categoryName supplyModel availability
+         rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 countryCodes skuCount availableUnits fromPrice currencyCode createdAt }
          ${PAGE_INFO}
        }

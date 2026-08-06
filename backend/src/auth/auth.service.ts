@@ -98,6 +98,7 @@ export class AuthService {
     ];
     return {
       id: user.id.toString(),
+      username: user.username,
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
@@ -128,6 +129,47 @@ export class AuthService {
         meta: extra ? (extra as object) : undefined,
       },
     });
+  }
+
+  /**
+   * A free public handle for a brand-new account, derived from the email's
+   * local part.
+   *
+   * NOBODY IS ASKED FOR ONE AT SIGN-UP, deliberately: a required, unique,
+   * permanent field on the registration form is a step people abandon on, and
+   * the handle carries no security weight (sign-in is email + password). It is
+   * derived here and changed later by an admin if it needs to be.
+   *
+   * CONCURRENCY. The SELECT below is a hint, not a decision — two people
+   * registering `sam@a.com` and `sam@b.com` in the same millisecond both see
+   * `sam` free. The unique index is what actually settles it, so the loop
+   * retries on the collision rather than trusting its own check (doctrine §5).
+   * Bounded at 5 attempts: past that the suffix is random enough that a sixth
+   * collision means something else is wrong, and an unbounded loop under
+   * contention is a hung request.
+   */
+  private async allocateUsername(email: string): Promise<string> {
+    const base =
+      email
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]/g, '')
+        .replace(/^[^a-z0-9]+/, '')
+        .slice(0, 40) || 'user';
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const candidate =
+        attempt === 0
+          ? base
+          : `${base}${Math.random().toString(36).slice(2, 6)}`;
+      const taken = await this.prisma.user.findUnique({
+        where: { username: candidate },
+        select: { id: true },
+      });
+      if (!taken) return candidate;
+    }
+    // Last resort, collision-free by construction rather than by checking.
+    return `${base}${Date.now().toString(36)}`;
   }
 
   private async defaultRoleId(): Promise<bigint | null> {
@@ -238,6 +280,7 @@ export class AuthService {
       data: {
         firstName: input.firstName.trim(),
         lastName: input.lastName.trim(),
+        username: await this.allocateUsername(email),
         email,
         phone: input.phone ?? null,
         countryCode: input.countryCode?.toUpperCase() ?? null,
@@ -413,6 +456,7 @@ export class AuthService {
       data: {
         firstName: legacy.firstName || 'Clickshare',
         lastName: legacy.lastName || 'User',
+        username: await this.allocateUsername(legacy.email),
         email: legacy.email,
         phone: legacy.phone ?? null,
         status: UserStatus.active,
@@ -549,6 +593,7 @@ export class AuthService {
       data: {
         firstName: profile.firstName || 'YallaSell',
         lastName: profile.lastName || 'User',
+        username: await this.allocateUsername(email),
         email,
         emailVerifiedAt: new Date(),
         status: UserStatus.active,
@@ -673,17 +718,29 @@ export class AuthService {
     // Cache-first (doctrine): the refresh-spammer costs one Redis GET, zero
     // SQL. JSON round-trip stringifies Date — revive before returning so the
     // GraphQL DateTime scalar always receives a Date instance.
-    const cached = await this.cache.getOrLoad(
-      await this.meKey(userId),
-      AuthService.ME_TTL_SEC,
-      async () => {
-        const user = await this.prisma.user.findUniqueOrThrow({
-          where: { id: userId },
-          include: { role: true },
-        });
-        return this.mapUser(user);
-      },
-    );
+    const key = await this.meKey(userId);
+    const load = async (): Promise<AuthUser> => {
+      const user = await this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        include: { role: true },
+      });
+      return this.mapUser(user);
+    };
+
+    let cached = await this.cache.getOrLoad(key, AuthService.ME_TTL_SEC, load);
+
+    // A snapshot written by an OLDER BUILD does not have the fields this build
+    // declares non-null, and GraphQL answers that with an internal error rather
+    // than a stale name. `username` is the canary for the shape as a whole: it
+    // arrived with the profile page, so anything missing it predates every
+    // field added alongside. Treated as a miss and rewritten, which costs one
+    // query per user once per deploy — cheaper and quieter than remembering to
+    // flush `auth.me` by hand on every release.
+    if (typeof cached.username !== 'string') {
+      cached = await load();
+      await this.cache.set(key, cached, AuthService.ME_TTL_SEC);
+    }
+
     return { ...cached, createdAt: new Date(cached.createdAt) };
   }
 

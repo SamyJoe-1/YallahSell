@@ -48,7 +48,10 @@ export class AdminCatalogService {
     slug: (dir) => ({ slug: dir }),
     category: (dir) => ({ category: { nameEn: dir } }),
     listed: (dir) => ({ availability: dir }),
-    supply: (dir) => ({ supplyModel: dir }),
+    // Sorting by "type" means grouping the marketplace-eligible rows together,
+    // which is the drop-shipping flag — the wholesale flag is the secondary
+    // key so Both and Wholesale do not interleave arbitrarily.
+    supply: (dir) => ({ isDropshipping: dir }),
     // `skus` and `stock` sort on the OFFER rollups, which is why those columns
     // are denormalized in the first place: a live SUM() over product_skus per
     // row cannot be an ORDER BY on a ten-million-row table.
@@ -85,6 +88,26 @@ export class AdminCatalogService {
         some: { active: true, country: { code: args.countryCode.toUpperCase() } },
       };
     }
+    // "Show me this merchant's products." A merchant is on a product when he
+    // has at least one live wholesale SKU on it — the same definition the
+    // Products tab of his profile uses, so the two screens can never disagree
+    // about what he stocks.
+    //
+    // `some` compiles to an EXISTS over idx_sku_merchant (merchant_id, active,
+    // product_id): index-only, and it stops at the first matching row rather
+    // than counting his whole catalog to answer a yes/no question.
+    if (args.merchantId) {
+      where.product_skus = {
+        some: { merchantId: BigInt(args.merchantId), active: true, deletedAt: null },
+      };
+    }
+    if (args.saleType) {
+      // A deliberate OR-free pair of equalities: "wholesale" means "has the
+      // wholesale flag", NOT "is wholesale-only" — a Both product belongs in
+      // both filters, because it genuinely is both.
+      if (args.saleType === 'dropshipping') where.isDropshipping = true;
+      if (args.saleType === 'wholesale') where.isWholesale = true;
+    }
     if (args.inStock !== undefined) {
       where.offers = {
         ...(where.offers as Prisma.ProductCountryOfferListRelationFilter),
@@ -115,7 +138,8 @@ export class AdminCatalogService {
         slug: true,
         titleEn: true,
         thumbnail: true,
-        supplyModel: true,
+        isDropshipping: true,
+        isWholesale: true,
         availability: true,
         createdAt: true,
         category: { select: { nameEn: true } },
@@ -149,7 +173,8 @@ export class AdminCatalogService {
           title: p.titleEn,
           thumbnail: p.thumbnail ?? undefined,
           categoryName: p.category?.nameEn ?? undefined,
-          supplyModel: p.supplyModel,
+          isDropshipping: p.isDropshipping,
+          isWholesale: p.isWholesale,
           availability: p.availability,
           countryCodes: p.offers.map((o) => o.country.code.toUpperCase()),
           skuCount: p.offers.reduce((n, o) => n + o.skuCount, 0),

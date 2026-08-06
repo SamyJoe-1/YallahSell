@@ -32,7 +32,8 @@ export interface ProductHeader {
   status: string;
   statusLabel: string;
   availability: boolean;
-  supplyModel: string;
+  isDropshipping: boolean;
+  isWholesale: boolean;
   marketCount: number;
   skuCount: number;
   totalStock: number;
@@ -52,7 +53,7 @@ export async function fetchProductHeader(productId: number): Promise<ProductHead
     `query ProductHeader($productId: Int!) {
        adminProductHeader(productId: $productId) {
          id titleEn titleAr slug thumbnail categoryName
-         status statusLabel availability supplyModel
+         status statusLabel availability isDropshipping isWholesale
          marketCount skuCount totalStock fromPrice currencyCode
          createdAt updatedAt
        }

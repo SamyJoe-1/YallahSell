@@ -69,6 +69,22 @@ const MAX_BYTES = 8 * 1024 * 1024;
 /** Folders the dashboard may write to. Not a free-text path. */
 const FOLDERS = ['products', 'categories', 'collections', 'banners', 'countries', 'misc'];
 
+/**
+ * Avatars are the ONE upload every signed-in user may perform, so they get
+ * their own mutation, their own folder and their own limits.
+ *
+ * They cannot go through `uploadMedia`: that is guarded by `products.manage`,
+ * and a merchant setting their own profile picture holds nothing of the sort.
+ * Widening `uploadMedia` to "logged in" instead would hand every account an
+ * 8MB write into the product image folder — which is the actual attack, not a
+ * hypothetical one.
+ */
+const AVATAR_FOLDER = 'avatars';
+/** 2MB, not 8. A profile picture is displayed at 128px; nothing else is needed. */
+const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+/** No SVG. See the XSS note above — and an avatar has no need to be vector. */
+const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
 @InputType()
 export class UploadMediaInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
@@ -80,6 +96,24 @@ export class UploadMediaInput {
   @Field() @IsString() data!: string;
 
   @Field() @IsString() @IsIn(FOLDERS) folder!: string;
+}
+
+/**
+ * Deliberately NOT `UploadMediaInput` with a narrower folder.
+ *
+ * The type IS the limit here: there is no `folder` to send, and `contentType`
+ * is validated against the avatar allow-list by the schema itself. A shared
+ * input with the folder pinned in the resolver would leave a field on the wire
+ * that only a comment forbids.
+ */
+@InputType()
+export class UploadAvatarInput {
+  @Field() @IsString() @MaxLength(255) filename!: string;
+
+  @Field() @IsString() @IsIn(AVATAR_TYPES)
+  contentType!: string;
+
+  @Field() @IsString() data!: string;
 }
 
 @ObjectType()
@@ -102,21 +136,54 @@ export class MediaResolver {
   // may edit a banner could not upload its image — a permission that forbids
   // half of a single action.
   @Permissions('products.manage')
-  async uploadMedia(
+  uploadMedia(
     @Args('input') input: UploadMediaInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
+    return this.store(input, input.folder, MAX_BYTES, me);
+  }
+
+  /**
+   * A user's own profile picture. Authenticated, NOT permissioned — see the
+   * note on AVATAR_FOLDER for why this is a separate door rather than a wider
+   * one on `uploadMedia`.
+   *
+   * It stores a file and returns a URL; it does NOT touch `users.avatar`. The
+   * profile save owns that column, so an upload the user then abandons leaves
+   * an orphaned file rather than a changed account.
+   */
+  @Mutation(() => UploadedMediaModel)
+  uploadAvatar(
+    @Args('input') input: UploadAvatarInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    return this.store(input, AVATAR_FOLDER, AVATAR_MAX_BYTES, me);
+  }
+
+  /**
+   * Validate and write one file. Every security check lives HERE, once, so a
+   * second entry point cannot be added with one of them missing — which is the
+   * only reason `uploadAvatar` above is safe to expose without a permission.
+   */
+  private async store(
+    input: { filename: string; contentType: string; data: string },
+    folder: string,
+    maxBytes: number,
+    me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    const limitMb = Math.round(maxBytes / 1024 / 1024);
+
     // Reject on the ENCODED length first, before allocating the decoded buffer.
     // Checking after decode means a 100MB payload is already in memory by the
     // time it is refused — which is the denial-of-service, not the disk write.
-    if (input.data.length > MAX_BYTES * 1.4) {
-      throw AppException.validation('File is too large (8MB maximum).');
+    if (input.data.length > maxBytes * 1.4) {
+      throw AppException.validation(`File is too large (${limitMb}MB maximum).`);
     }
 
     const buf = Buffer.from(input.data, 'base64');
     if (buf.length === 0) throw AppException.validation('File is empty.');
-    if (buf.length > MAX_BYTES) {
-      throw AppException.validation('File is too large (8MB maximum).');
+    if (buf.length > maxBytes) {
+      throw AppException.validation(`File is too large (${limitMb}MB maximum).`);
     }
 
     const check = MAGIC[input.contentType];
@@ -140,11 +207,11 @@ export class MediaResolver {
     const ext = MIME_EXT[input.contentType];
     // UUID name: nothing the client sent reaches the filesystem.
     const name = `${randomUUID()}.${ext}`;
-    const dir = path.join(process.cwd(), 'storage', 'uploads', input.folder);
+    const dir = path.join(process.cwd(), 'storage', 'uploads', folder);
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, name), buf);
 
-    const url = `/uploads/${input.folder}/${name}`;
+    const url = `/uploads/${folder}/${name}`;
 
     this.activity.record({
       action: 'media.created',

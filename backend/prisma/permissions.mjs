@@ -1,0 +1,117 @@
+/**
+ * The platform's permission vocabulary — the ONE list.
+ *
+ * Extracted from seed.mjs so that `scripts/sync-permissions.mjs` can add new
+ * keys to a live database without running the full seed (which also rewrites
+ * demo-user password hashes). Two copies of this list is how a permission ends
+ * up enforced in code but absent from the database — see the note on
+ * `users.viewPii` for what that costs.
+ *
+ * Each entry is `[key, group]`. `group` is the section heading the Permissions
+ * screen files it under.
+ */
+
+export const PERMISSIONS = [
+  ['dashboard.view', 'dashboard'],
+  ['orders.view', 'orders'], ['orders.manage', 'orders'],
+  ['products.view', 'products'], ['products.manage', 'products'],
+  ['leads.view', 'leads'], ['leads.manage', 'leads'],
+  ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
+  ['users.view', 'users'], ['users.manage', 'users'],
+  // Reading other people's email address and phone number. Checked in six
+  // places (AdminUsersService, ProfileService) and, until now, NEVER SEEDED —
+  // so the row did not exist, nobody could hold it, and every contact column in
+  // the dashboard rendered blank for everyone including super-admin. A
+  // permission that is enforced but not seeded is not a security control, it is
+  // an outage: the check works perfectly and the answer is always no.
+  ['users.viewPii', 'users'],
+  ['roles.view', 'roles'], ['roles.manage', 'roles'],
+  ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
+  ['countries.view', 'countries'], ['countries.manage', 'countries'],
+  ['settings.manage', 'settings'],
+  ['profile.manage', 'profile'],
+  ['logs.view', 'logs'],
+  // Reading logs is diagnostic; deleting them destroys the evidence of an
+  // incident. Anyone investigating should be able to look without also being
+  // able to erase what they are looking at.
+  ['logs.manage', 'logs'],
+  // Separate from settings.manage on purpose: flushing a namespace on a busy
+  // marketplace is a capacity event, so it is granted to whoever runs data
+  // fixes without also handing them the debug/telemetry switches.
+  ['cache.flush', 'cache'],
+  ['exports.create', 'exports'],
+  // ── Catalog content (dashboard sections) ───────────────────────────────────
+  // Split view/manage like every pair above: "can see the category tree" and
+  // "can rename a category the whole storefront navigates by" are not the same
+  // trust.
+  ['categories.view', 'categories'], ['categories.manage', 'categories'],
+  ['collections.view', 'collections'], ['collections.manage', 'collections'],
+  ['banners.view', 'banners'], ['banners.manage', 'banners'],
+  ['service-requests.view', 'service-requests'],
+  ['service-requests.manage', 'service-requests'],
+  // ── Finance ────────────────────────────────────────────────────────────────
+  // Split like every pair above, and the split matters more here than most:
+  // reading the price list is what an operator does to answer a client's
+  // question; editing it changes what everybody is billed.
+  ['profile-fees.view', 'finance'], ['profile-fees.manage', 'finance'],
+  // ── Archive ────────────────────────────────────────────────────────────────
+  // Deliberately NOT folded into the per-section `.manage` grants. Someone who
+  // may archive a country is not automatically someone who may un-archive one:
+  // restore is the operation that can silently republish retired content to the
+  // public storefront, so it is granted on its own.
+  // ── The product's four editable areas, one grant each ──────────────────────
+  // A product is not one thing that one person owns. `products.manage` used to
+  // mean "may change anything about a product", which put the person who fixes
+  // a typo in the description and the person who moves 4,000 units of stock on
+  // the same grant. Each dedicated page below is therefore its own trust:
+  //
+  //   products.manage   → the INFORMATION page (title, description, category,
+  //                       thumbnail, gallery, slug, keywords) and create.
+  //                       Kept under its existing key so no role loses its
+  //                       primary product grant in the split.
+  //   products.skus     → the MARKETS & SKUS page: which countries this sells
+  //                       into, the option matrix, SKU codes, shipping lanes.
+  //                       Everything on that page EXCEPT money and stock.
+  //   products.pricing  → the money fields on that same page. Split because a
+  //                       catalog operator building out a variant matrix and
+  //                       whoever is allowed to set the selling price are
+  //                       routinely two different people — and the price is the
+  //                       field that costs money when it is wrong.
+  //   products.stock    → the STOCK page: real units in and out. Deliberately
+  //                       NOT part of `products.skus`: creating a SKU row is a
+  //                       catalog act, declaring that 4,000 physical units
+  //                       exist is a warehouse one.
+  //
+  // Backfilled below: every role that held `products.manage` before this split
+  // receives all four, so the rename changes vocabulary and not one person's
+  // access on the day it ships.
+  ['products.skus', 'products'],
+  ['products.pricing', 'products'],
+  ['products.stock', 'products'],
+  // Archiving a product takes its offers and SKUs down with it (one cascade
+  // batch). Editing a product and retiring one are not the same decision, and
+  // until now both rode `products.manage`.
+  ['products.delete', 'products'],
+  // The three approval gates. Separate from products.manage on purpose:
+  // editing a product and DECIDING whether it goes live are different
+  // trusts, and each gate is a different person in the real workflow.
+  ['products.moderate', 'products'],
+  ['products.callcenter', 'products'],
+  ['products.approve', 'products'],
+  // Direct publish — collapses all three gates in one click (ProductStatusService
+  // #publishDirect). Distinct from `products.moderate/callcenter/approve`: those
+  // are per-gate reviewer trusts, this is "skip the pipeline entirely", which is
+  // its own, narrower grant.
+  ['products.publish', 'products'],
+  ['archive.view', 'archive'],
+  ['archive.restore', 'archive'],
+  // Force delete. The one irreversible act in the platform, and the reason it
+  // is a THIRD grant rather than part of `archive.restore`: undoing a delete
+  // and making it permanent are opposite decisions, and the person trusted with
+  // the first is not automatically trusted with the second.
+  ['archive.purge', 'archive'],
+];
+
+export const SELLER_PERMS = [
+  'dashboard.view', 'orders.view', 'products.view', 'wallet.view', 'profile.manage',
+];

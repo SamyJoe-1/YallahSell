@@ -156,7 +156,8 @@ const SIDE_SLOT = "w-[44px] shrink-0 min-[360px]:w-[56px]";
 export interface MobileActionBarProps {
   onFilters: () => void;
   onSearch: () => void;
-  onExport: () => void;
+  /** Omitted when the table has no export kind — the button is then hidden. */
+  onExport?: () => void;
   /** Header actions, permission-filtered. First is the raised centre button. */
   actions: HeaderAction[];
   activeFilters: number;
@@ -234,9 +235,11 @@ export function MobileActionBar({
 
             {/* end: export + search */}
             <div className="flex items-center gap-0 min-[360px]:gap-1">
-              <BarButton onClick={onExport} label={t("table.export")}>
-                <ExportIcon />
-              </BarButton>
+              {onExport && (
+                <BarButton onClick={onExport} label={t("table.export")}>
+                  <ExportIcon />
+                </BarButton>
+              )}
               <BarButton
                 onClick={onSearch}
                 label={t("table.search")}

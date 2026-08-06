@@ -107,7 +107,10 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     description:
       'Homepage documents, product lists, counts, facets, search results and section config. One atomic version bump — instant regardless of key count. The homepage is re-warmed immediately so no visitor pays the rebuild.',
     strategy: { kind: 'version', ns: 'catalog', orphanPrefixes: ['catalog'] },
-    inspect: async (ctx) => [`${await catalogPrefix(ctx)}:*`, 'catalog:sections'],
+    inspect: async (ctx) => [
+      `${await catalogPrefix(ctx)}:*`,
+      'catalog:sections',
+    ],
     rewarm: true,
     nextTags: ['catalog'],
     impact: 'medium',
@@ -216,7 +219,7 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     id: 'authz',
     label: 'Permissions (all users)',
     description:
-      'Every user\'s effective permission set AND every cached me() snapshot — they share one namespace version because me() embeds permissions. Use after editing roles, role_permissions or the permissions table directly in SQL.',
+      "Every user's effective permission set AND every cached me() snapshot — they share one namespace version because me() embeds permissions. Use after editing roles, role_permissions or the permissions table directly in SQL.",
     // Both prefixes: bumping `authz` orphans the permission sets AND every
     // cached me() snapshot, because me() keys are built from the same version.
     strategy: {
@@ -227,6 +230,7 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     inspect: async (ctx) => [
       `${await authzPrefix(ctx)}:perms:*`,
       `${await authPrefix(ctx)}:me:*`,
+      `${await authPrefix(ctx)}:profile:*`,
     ],
     impact: 'high',
   },
@@ -234,10 +238,17 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     id: 'auth.me',
     label: 'User profile snapshots',
     description:
-      'Cached me() responses only, leaving permission sets warm. Use after editing users rows (name, status, avatar) without touching roles.',
+      'Cached me() responses AND profile-page snapshots, leaving permission sets warm. Use after editing users rows (name, status, avatar, handle, social links) without touching roles.',
     strategy: {
       kind: 'pattern',
-      patterns: async (ctx) => [`${await authPrefix(ctx)}:me:*`],
+      patterns: async (ctx) => [
+        `${await authPrefix(ctx)}:me:*`,
+        // The profile page's DB snapshot. It shares the `auth` prefix and the
+        // `authz` version with me() ON PURPOSE — both hold columns of the same
+        // users row, so anything that stales one stales the other, and a
+        // separate namespace would be a second thing to remember to flush.
+        `${await authPrefix(ctx)}:profile:*`,
+      ],
     },
     impact: 'low',
   },
@@ -245,12 +256,31 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     id: 'user',
     label: 'One user (permissions + profile)',
     description:
-      'Genuinely per-item: both keys carry the user id, so flushing user 42 touches exactly two keys and nobody else is affected. This is the surgical one.',
+      'Genuinely per-item: all three keys carry the user id, so flushing user 42 touches exactly three keys and nobody else is affected. This is the surgical one.',
     strategy: { kind: 'noop' },
     itemKeys: async (id, ctx) => [
       `${await authzPrefix(ctx)}:perms:u${id}`,
       `${await authPrefix(ctx)}:me:u${id}`,
+      `${await authPrefix(ctx)}:profile:u${id}`,
     ],
+    impact: 'low',
+  },
+
+  // ── Finance ───────────────────────────────────────────────────────────────
+  {
+    id: 'finance.profileFees',
+    label: 'Fee profiles',
+    description:
+      'The per-country fee price lists, cached as ONE document holding the whole table (a few hundred rows). Flush after editing profile_fees directly in SQL — the dashboard already flushes it on every save. Rebuild is a single indexed query, so this is as cheap as a flush gets.',
+    strategy: {
+      kind: 'pattern',
+      // An exact key, expressed as a pattern because that is the only strategy
+      // that takes a literal. NOT versioned: one key does not need a namespace
+      // version to orphan, and a version would make the fee engine's hot lookup
+      // pay a `ver:` GET before every read of a value that changes monthly.
+      patterns: async () => ['finance:pfees:all'],
+    },
+    inspect: async () => ['finance:pfees:all'],
     impact: 'low',
   },
 ] as const;

@@ -88,7 +88,8 @@ export interface ProductForm {
   price?: string;
   compareAtPrice?: string;
   availability: boolean;
-  supplyModel: string;
+  isDropshipping: boolean;
+  isWholesale: boolean;
   sortOrder: number;
   /** JSON array of strings — see `parseKeywords`/`serializeKeywords` in `ProductForm.tsx`. */
   keywords?: string;
@@ -121,7 +122,7 @@ const FORM_QUERY = `
         descriptionAr descriptionEn descriptionRu
         details varieties categoryId
         thumbnail images video badge code
-        price compareAtPrice availability supplyModel sortOrder
+        price compareAtPrice availability isDropshipping isWholesale sortOrder
         keywords
         status statusLabel updatedAt
         offers {
@@ -158,8 +159,8 @@ export async function fetchProductForm(productId?: number): Promise<ProductFormD
  * `code`, `badge`, `sortOrder`, `details` and `video` are deliberately absent:
  * the form has no input for them and the server column defaults cover them, so
  * a key here would only be a way to send a value nobody typed.
- * `availability` and `supplyModel` stay because the input type requires them,
- * and both are hardcoded at the one call site.
+ * `availability`, `isDropshipping` and `isWholesale` stay because the input
+ * type requires them, and all three are hardcoded at the one call site.
  */
 export interface SaveProductInput {
   id?: number;
@@ -176,7 +177,8 @@ export interface SaveProductInput {
   thumbnail?: string;
   images: string[];
   availability: boolean;
-  supplyModel: string;
+  isDropshipping: boolean;
+  isWholesale: boolean;
   keywords?: string;
   offers: Array<
     Omit<

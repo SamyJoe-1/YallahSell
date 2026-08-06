@@ -80,6 +80,7 @@ export class AdminUsersService {
       take,
       select: {
         id: true,
+        username: true,
         firstName: true,
         lastName: true,
         email: true,
@@ -110,6 +111,7 @@ export class AdminUsersService {
   private toRow(
     u: {
       id: bigint;
+      username: string;
       firstName: string;
       lastName: string;
       email: string;
@@ -141,11 +143,12 @@ export class AdminUsersService {
 
     return {
       id: String(u.id),
-      // `users` has no username column (see the note in the module README):
-      // the store name is the merchant-facing handle, and `user#id` is the
-      // non-PII fallback so a row is always identifiable without granting
-      // anyone the right to read an email address.
-      username: u.profile?.storeName?.trim() || `user#${u.id}`,
+      // The real column now (migration 20260805000000). It used to be derived
+      // from `store_name` with a `user#id` fallback, which was neither unique
+      // nor stable — two merchants could pick the same store name, and a user
+      // with no profile row rendered as an opaque number. It remains the
+      // non-PII identity: safe to show to a viewer without `users.viewPii`.
+      username: u.username,
       firstName: canViewPii ? u.firstName : undefined,
       lastName: canViewPii ? u.lastName : undefined,
       email: canViewPii ? u.email : undefined,
@@ -187,6 +190,10 @@ export class AdminUsersService {
       // B-tree prefix, so this is a scan on a large table — which is exactly
       // why the date window defaults to this_month and bounds it.
       where.OR = [
+        // Username first: it is the only one of these a viewer without
+        // `users.viewPii` can actually see on screen, so searching for what is
+        // in front of them has to work.
+        { username: { contains: q } },
         { firstName: { contains: q } },
         { lastName: { contains: q } },
         { email: { contains: q } },

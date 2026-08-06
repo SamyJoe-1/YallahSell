@@ -23,6 +23,8 @@ import { MediaModule } from './media/media.module';
 import { ActivityModule } from './activity/activity.module';
 import { SoftDeleteModule } from './soft-delete/soft-delete.module';
 import { AdminModule } from './admin/admin.module';
+import { ProfileModule } from './profile/profile.module';
+import { FinanceModule } from './finance/finance.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
 
@@ -67,6 +69,8 @@ import { HealthModule } from './health/health.module';
     MediaModule,
     SoftDeleteModule,
     AdminModule,
+    ProfileModule,
+    FinanceModule,
     CacheAdminModule,
     PerfModule,
     LoggingModule,

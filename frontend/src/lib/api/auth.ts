@@ -3,12 +3,15 @@ import { authStore, type Tokens } from "../auth-store";
 
 export interface AuthUser {
   id: string;
+  /** Public handle. Read-only to its owner — see the backend model. */
+  username: string;
   firstName: string;
   lastName: string;
   email: string;
   emailVerified: boolean;
   phone?: string | null;
   countryCode?: string | null;
+  avatar?: string | null;
   status: string;
   twoFactorEmail: boolean;
   roleKey?: string | null;
@@ -42,8 +45,8 @@ export interface RegisterResult {
 }
 
 const USER_FIELDS = `
-  id firstName lastName email emailVerified phone countryCode status
-  twoFactorEmail roleKey permissions createdAt`;
+  id username firstName lastName email emailVerified phone countryCode avatar
+  status twoFactorEmail roleKey permissions createdAt`;
 const PAYLOAD_FIELDS = `user { ${USER_FIELDS} } tokens { accessToken refreshToken accessExpiresIn refreshExpiresAt } legacyLoginUrl`;
 
 export async function login(identifier: string, password: string): Promise<LoginResult> {

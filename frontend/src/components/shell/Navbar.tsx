@@ -8,6 +8,7 @@ import { useI18n, type Locale } from "@/lib/i18n";
 import { breadcrumbFor } from "@/lib/nav";
 import type { AuthUser } from "@/lib/api/auth";
 import { Icon } from "./icons";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { GlassDropdown, DropdownItem, DropdownDivider } from "./GlassDropdown";
 import { SearchBox } from "./SearchBox";
 import { BrandLogo } from "./Sidebar";
@@ -159,6 +160,7 @@ export function Navbar({
   onLogout: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
+  const router = useAppRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { dark, set: setTheme } = useTheme();
@@ -330,13 +332,33 @@ export function Navbar({
       >
         <div className="px-3 pb-1.5 pt-2">
           <p className="truncate text-[13px] font-bold text-[var(--text-heading)]">{fullName}</p>
+          {/* The handle, not the id: it is what the profile page titles itself
+              with and what other people see, so this row and that page agree. */}
+          {user?.username && (
+            <p className="truncate text-[11.5px] text-[var(--text-muted)]">@{user.username}</p>
+          )}
           <UserIdRow id={user?.id} />
         </div>
         <DropdownDivider />
-        <DropdownItem icon={<Icon name="user" size={14} />} onClick={() => setProfileOpen(false)}>
+        <DropdownItem
+          icon={<Icon name="user" size={14} />}
+          onClick={() => {
+            setProfileOpen(false);
+            // `/account`, never `/users/<my id>`: the latter is gated by
+            // `users.view` — the staff-directory grant — which a merchant does
+            // not hold and must not need to reach their own page.
+            router.push("/account");
+          }}
+        >
           {t("shell.profile")}
         </DropdownItem>
-        <DropdownItem icon={<Icon name="settings" size={14} />} onClick={() => setProfileOpen(false)}>
+        <DropdownItem
+          icon={<Icon name="settings" size={14} />}
+          onClick={() => {
+            setProfileOpen(false);
+            router.push("/dashboard/settings");
+          }}
+        >
           {t("nav.settings")}
         </DropdownItem>
         {/* Mobile-only: theme switch lives here to save navbar space */}

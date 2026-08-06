@@ -59,7 +59,7 @@ import {
  *   4. the option properties and the combination × market SKU grid
  *   5. slug, keywords, preview
  * Anything not on that list is not on the screen. `code`, `badge`,
- * `supplyModel`, `sortOrder`, `details`, `video`, `availability`, the markup
+ * the sale-type flags, `sortOrder`, `details`, `video`, `availability`, the markup
  * band and the fee overrides were all removed — the server has defaults for
  * every one of them, so the payload simply omits the keys.
  *
@@ -407,7 +407,11 @@ export function ProductForm({ productId }: { productId?: number }) {
     // them, so they are pinned here rather than offered as a question nobody
     // in operations should be answering.
     availability: true,
-    supplyModel: "dropshipping",
+    // Every product this form creates is a marketplace product. `is_wholesale`
+    // is set from the SKU tab, where a merchant's own stock is actually
+    // recorded — there is nothing to answer here.
+    isDropshipping: true,
+    isWholesale: false,
     offers: offers.map((o) => ({
       id: o.id,
       countryId: o.countryId,
