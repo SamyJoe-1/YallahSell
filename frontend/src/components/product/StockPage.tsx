@@ -9,6 +9,10 @@ import {
   fetchProductStock,
   type StockSku,
 } from "@/lib/api/product-pages";
+import {
+  SaleTypeSection,
+  splitBySaleType,
+} from "./SaleTypeSections";
 
 /**
  * PART 3 (list) — every SKU of this product, and what it holds.
@@ -74,20 +78,49 @@ export function StockPage({ productId }: { productId: number }) {
           </Link>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+        <StockTables productId={productId} rows={rows} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * One table, or two.
+ *
+ * See SaleTypeSections: a product selling one way renders exactly what it
+ * always did; a product selling both gets a titled section per type, because a
+ * merchant's units and the platform's must never read as one running total.
+ */
+function StockTables({ productId, rows }: { productId: number; rows: StockSku[] }) {
+  const sections = splitBySaleType(rows);
+  const split = sections.length > 1;
+
+  return (
+    <div className="space-y-5">
+      {sections.map((section) => (
+        <SaleTypeSection
+          key={section.saleType}
+          saleType={section.saleType}
+          split={split}
+          count={section.rows.length}
+        >
+          <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
           <table className="w-full min-w-[46rem] text-sm">
             <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
               <tr>
                 <th className="px-4 py-2.5 text-start font-semibold">SKU</th>
                 <th className="px-4 py-2.5 text-start font-semibold">Combination</th>
                 <th className="px-4 py-2.5 text-start font-semibold">Market</th>
+                {section.saleType === "wholesale" && (
+                  <th className="px-4 py-2.5 text-start font-semibold">Merchant</th>
+                )}
                 <th className="px-4 py-2.5 text-end font-semibold">Stock</th>
                 <th className="px-4 py-2.5 text-end font-semibold">Public</th>
                 <th className="px-4 py-2.5 text-end font-semibold" />
               </tr>
             </thead>
             <tbody>
-              {rows.map((sku) => (
+              {section.rows.map((sku) => (
                 <tr key={sku.id} className="border-t border-[var(--border)]">
                   <td className="px-4 py-2.5 font-mono text-xs">
                     {sku.code}
@@ -102,6 +135,15 @@ export function StockPage({ productId }: { productId: number }) {
                   </td>
                   <td className="px-4 py-2.5">{describeVariety(sku)}</td>
                   <td className="px-4 py-2.5">{sku.countryCode}</td>
+                  {section.saleType === "wholesale" && (
+                    <td className="px-4 py-2.5">
+                      {/* Never blank: an attributed row with no name shown reads
+                          as unowned stock, which is the opposite of the truth. */}
+                      {sku.merchantName ?? (
+                        <span className="text-xs text-danger">Merchant missing</span>
+                      )}
+                    </td>
+                  )}
                   <td className="px-4 py-2.5 text-end">
                     {sku.stock === 0 ? (
                       <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-semibold text-danger">
@@ -139,8 +181,9 @@ export function StockPage({ productId }: { productId: number }) {
               ))}
             </tbody>
           </table>
-        </div>
-      )}
+          </div>
+        </SaleTypeSection>
+      ))}
     </div>
   );
 }

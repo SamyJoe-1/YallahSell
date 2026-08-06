@@ -6,11 +6,17 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import {
   fieldClass,
+  FieldShell,
   LocalizedField,
   SearchSelectField,
   TextField,
 } from "@/components/form/Field";
 import { RichTextField } from "@/components/form/RichTextField";
+import {
+  SALE_TYPE_CHIPS,
+  saleTypeSelection,
+  ToggleChips,
+} from "@/components/form/ToggleChips";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { ProductNav } from "./ProductNav";
 import { fetchProductForm, type ProductFormData } from "@/lib/api/products";
@@ -51,6 +57,13 @@ export function InformationPage({ productId }: { productId: number }) {
   const [slug, setSlug] = React.useState("");
   const [slugTouched, setSlugTouched] = React.useState(false);
   const [categoryId, setCategoryId] = React.useState("");
+  /**
+   * Sale type (012). Editable here and not only in the wizard — a product
+   * typed wrong at creation would otherwise have to be deleted and rebuilt.
+   * The server refuses to untick a type that still holds SKUs.
+   */
+  const [isDropshipping, setIsDropshipping] = React.useState(true);
+  const [isWholesale, setIsWholesale] = React.useState(false);
   const [thumbnail, setThumbnail] = React.useState("");
   const [images, setImages] = React.useState<string[]>([]);
   const [keywords, setKeywords] = React.useState<string[]>([]);
@@ -74,6 +87,8 @@ export function InformationPage({ productId }: { productId: number }) {
         // it from the title would silently change a live URL.
         setSlugTouched(Boolean(p.slug));
         setCategoryId(p.categoryId ? String(p.categoryId) : "");
+        setIsDropshipping(p.isDropshipping);
+        setIsWholesale(p.isWholesale);
         setThumbnail(p.thumbnail ?? "");
         setImages(p.images);
         setKeywords(parseKeywords(p.keywords));
@@ -98,6 +113,9 @@ export function InformationPage({ productId }: { productId: number }) {
     if (!title.ar.trim()) e.titleAr = "Required";
     if (!title.ru.trim()) e.titleRu = "Required";
     if (!categoryId) e.categoryId = "Required";
+    if (!isDropshipping && !isWholesale) {
+      e.saleType = "Pick at least one sale type.";
+    }
     if (!thumbnail.trim()) e.thumbnail = "Required";
     return e;
   };
@@ -124,6 +142,8 @@ export function InformationPage({ productId }: { productId: number }) {
         descriptionEn: description.en.trim() || undefined,
         descriptionRu: description.ru.trim() || undefined,
         categoryId: categoryId ? Number(categoryId) : undefined,
+        isDropshipping,
+        isWholesale,
         thumbnail: thumbnail.trim() || undefined,
         images,
         keywords: JSON.stringify(keywords),
@@ -209,6 +229,19 @@ export function InformationPage({ productId }: { productId: number }) {
               label: c.label,
             }))}
           />
+
+          <FieldShell label="Sale type" required wide group error={fieldErrors.saleType}>
+            <ToggleChips
+              ariaLabel="Sale type"
+              options={SALE_TYPE_CHIPS}
+              selected={saleTypeSelection(isDropshipping, isWholesale)}
+              disabled={!canEdit}
+              onChange={(next) => {
+                setIsDropshipping(next.includes("dropshipping"));
+                setIsWholesale(next.includes("wholesale"));
+              }}
+            />
+          </FieldShell>
         </div>
 
         <Divider>Media</Divider>

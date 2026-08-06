@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { fieldClass } from "@/components/form/Field";
 import { ProductNav } from "./ProductNav";
+import { SaleTypeSection } from "./SaleTypeSections";
 import { VarietyEditor } from "./VarietyEditor";
 import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -161,6 +162,11 @@ export function SkusPage({ productId }: { productId: number }) {
           skus: o.skus
             .filter((s) => !s.ownerSellerId)
             .map((s) => ({
+              // Carried from the row: the server matches an existing SKU on
+              // (saleType, merchant, varietyKey), so a wrong type here does not
+              // fail — it silently writes over a DIFFERENT merchant's row.
+              saleType: s.saleType,
+              merchantId: s.saleType === "wholesale" ? s.merchantId : undefined,
               id: s.id,
               code: s.code,
               varietyKey: s.varietyKey,
@@ -244,7 +250,19 @@ export function SkusPage({ productId }: { productId: number }) {
         <VarietyEditor groups={groups} onChange={changeGroups} disabled={!canEdit} />
       </section>
 
-      {groups.length > 0 && (
+      {/*
+        Shown when there are OPTIONS, or when any wholesale row exists.
+
+        The grid used to appear only for a product with option groups: an
+        option-less product sells one SKU per market, and that one code is
+        already editable on the market card above. That reasoning holds for the
+        platform's row and breaks completely for wholesale — a merchant's units
+        have no field on the market card, so on a single-SKU product they were
+        stored, counted, and invisible. Stock nobody can see is stock nobody
+        reconciles.
+      */}
+      {(groups.length > 0 ||
+        offers.some((o) => o.skus.some((s) => s.saleType === "wholesale"))) && (
         <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
           <SectionTitle>SKUs</SectionTitle>
           <SkuGrid
@@ -301,11 +319,38 @@ function SkuGrid({
     <div className="flex flex-col gap-4">
       {offers.map((offer) => {
         const country = lookups.countries.find((c) => c.id === offer.countryId);
+        /*
+          SPLIT PER MARKET, not per page: the tables are already one-per-market,
+          so the type sections nest inside each. A market holding only
+          drop-shipping rows renders exactly as it did before — see
+          SaleTypeSections for why the single-type case must stay untouched.
+
+          Merchants are grouped so one merchant's units are one block. Reading
+          two merchants' rows interleaved is how somebody ships the wrong
+          person's goods.
+        */
+        const platformRows = offer.skus.filter(
+          (s) => !s.ownerSellerId && s.saleType !== "wholesale",
+        );
+        const wholesaleRows = offer.skus.filter(
+          (s) => !s.ownerSellerId && s.saleType === "wholesale",
+        );
+        const byMerchant = new Map<string, typeof wholesaleRows>();
+        for (const r of wholesaleRows) {
+          const k = r.merchantId ?? "";
+          byMerchant.set(k, [...(byMerchant.get(k) ?? []), r]);
+        }
+        const split = platformRows.length > 0 && wholesaleRows.length > 0;
         return (
-          <div key={offer.countryId}>
+          <div key={offer.countryId} className="space-y-3">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
               {country?.name ?? `Country #${offer.countryId}`}
             </p>
+            <SaleTypeSection
+              saleType="dropshipping"
+              split={split}
+              count={platformRows.length}
+            >
             <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)]">
               <table className="w-full min-w-[34rem] text-sm">
                 <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
@@ -358,6 +403,63 @@ function SkuGrid({
                 </tbody>
               </table>
             </div>
+            </SaleTypeSection>
+
+            {[...byMerchant.entries()].map(([merchantId, rows]) => (
+              <SaleTypeSection
+                key={merchantId}
+                saleType="wholesale"
+                split={split || wholesaleRows.length > 0}
+                count={rows.length}
+              >
+                <div className="overflow-x-auto rounded-[var(--radius-md)] border border-warning/30">
+                  <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/5 px-3 py-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                      Merchant
+                    </span>
+                    {/* The owner is stated on the block, not inferred from a
+                        column somebody has to scan across. A wholesale row
+                        without one is a data fault, and it says so. */}
+                    <span className="text-sm font-medium">
+                      {rows[0]?.merchantName ??
+                        lookups.merchants.find((m) => m.id === merchantId)?.label ?? (
+                          <span className="text-danger">Merchant missing</span>
+                        )}
+                    </span>
+                  </div>
+                  <table className="w-full min-w-[34rem] text-sm">
+                    <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
+                      <tr>
+                        <th className="px-3 py-2 text-start font-semibold">Combination</th>
+                        <th className="px-3 py-2 text-start font-semibold">SKU code</th>
+                        <th className="px-3 py-2 text-end font-semibold">Stock</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((sku) => (
+                        <tr key={sku.id ?? sku.varietyKey} className="border-t border-[var(--border)]">
+                          <td className="px-3 py-2">{describeKey(sku.varietyKey, groups)}</td>
+                          <td className="px-3 py-2 font-mono text-xs">{sku.code ?? "auto"}</td>
+                          <td className="px-3 py-2 text-end">
+                            {sku.id ? (
+                              <Link
+                                href={`/products/${productId}/stock/${sku.id}`}
+                                className="font-medium text-[var(--color-primary)] hover:underline"
+                                title="Open this SKU's stock page"
+                              >
+                                {sku.stock}
+                              </Link>
+                            ) : (
+                              <span className="text-[var(--text-muted)]">0</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </SaleTypeSection>
+            ))}
           </div>
         );
       })}

@@ -503,6 +503,15 @@ export class AdminProductSkuModel {
   @Field() saleType!: string;
   /** The merchant who owns this wholesale stock. Null on drop-shipping rows. */
   @Field({ nullable: true }) merchantId?: string;
+  /**
+   * Resolved display name for `merchantId`, batched server-side.
+   *
+   * Sent rather than looked up in the browser: the SKU grid renders one row per
+   * (market × combination × merchant), and a client-side lookup would either
+   * need the whole user list shipped to every product page or one request per
+   * row. Null when the row is drop-shipping, or when the merchant is gone.
+   */
+  @Field({ nullable: true }) merchantName?: string;
 }
 
 @ObjectType('AdminProductOffer')
@@ -561,6 +570,22 @@ export class AdminProductFormModel {
    */
   @Field() updatedAt!: string;
   @Field(() => [AdminProductOfferModel]) offers!: AdminProductOfferModel[];
+}
+
+/**
+ * A merchant a wholesale SKU can be attributed to.
+ *
+ * `id` is a STRING, unlike AdminOptionModel's Int: user ids are BIGINT and a
+ * JavaScript number stops being exact above 2^53. Every user id on this API
+ * crosses the wire as a string, and a picker quietly disagreeing is how stock
+ * gets attributed to the wrong merchant on a large table.
+ */
+@ObjectType('AdminMerchantOption')
+export class AdminMerchantOptionModel {
+  @Field(() => ID) id!: string;
+  /** Real name when there is one, handle otherwise. Never empty. */
+  @Field() label!: string;
+  @Field({ nullable: true }) username?: string;
 }
 
 @ObjectType('AdminOption')
@@ -651,6 +676,15 @@ export class AdminStockSkuModel {
   @Field() active!: boolean;
   /** Non-null = a seller's private share. Read-only to admins. */
   @Field({ nullable: true }) ownerSellerId?: string;
+  /**
+   * `dropshipping` | `wholesale` (012). The Stock page splits its table on this
+   * when the product carries both types — a merchant's units and the
+   * platform's are two different people's stock and must never be read as one
+   * running total.
+   */
+  @Field() saleType!: string;
+  @Field({ nullable: true }) merchantId?: string;
+  @Field({ nullable: true }) merchantName?: string;
   @Field() updatedAt!: string;
 }
 
@@ -699,4 +733,10 @@ export class AdminProductFormDataModel {
   @Field(() => [AdminOptionModel]) categories!: AdminOptionModel[];
   @Field(() => [AdminCountryOptionModel]) countries!: AdminCountryOptionModel[];
   @Field(() => [AdminLaneOptionModel]) lanes!: AdminLaneOptionModel[];
+  /**
+   * Who a wholesale SKU may be attributed to. Shipped with the rest of the
+   * form's lookups for the same reason they are: the alternative is a second
+   * round trip the moment somebody ticks Wholesale, mid-typing.
+   */
+  @Field(() => [AdminMerchantOptionModel]) merchants!: AdminMerchantOptionModel[];
 }

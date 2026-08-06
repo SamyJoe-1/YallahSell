@@ -112,6 +112,16 @@ export async function fetchProfileFees(
   };
 }
 
+/** One profile, for the edit page. */
+export async function fetchProfileFee(id: number): Promise<ProfileFeeRow> {
+  const res = await gql<{ profileFee: ProfileFeeRow }>(
+    `query ProfileFee($id: ID!) { profileFee(id: $id) { ${ROW_FIELDS} } }`,
+    { id: String(id) },
+    { auth: true },
+  );
+  return res.profileFee;
+}
+
 /**
  * The billable events the form renders, FROM THE SERVER.
  *

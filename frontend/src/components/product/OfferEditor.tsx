@@ -36,6 +36,8 @@ export function OfferEditor({
   titleEn,
   showStock = true,
   pricesReadOnly = false,
+  isDropshipping = true,
+  isWholesale = false,
 }: {
   offers: ProductOfferForm[];
   onChange: (o: ProductOfferForm[]) => void;
@@ -52,6 +54,16 @@ export function OfferEditor({
   showStock?: boolean;
   /** TRUE for a user with `products.skus` but not `products.pricing`. */
   pricesReadOnly?: boolean;
+  /**
+   * The product's sale types. They decide which SKU tables this editor offers:
+   * a drop-shipping-only product sees exactly what it saw before, and a product
+   * that also sells wholesale gains a second, merchant-attributed table.
+   *
+   * Defaulted so the Markets & SKUs page, which passes the product's real
+   * flags, and any caller that does not, both behave sensibly.
+   */
+  isDropshipping?: boolean;
+  isWholesale?: boolean;
 }) {
   const keys = React.useMemo(() => combinations(groups), [groups]);
   const used = new Set(offers.map((o) => o.countryId));
@@ -425,7 +437,22 @@ export function reconcileSkus(
   keys: string[],
 ): ProductSkuForm[] {
   const owned = offer.skus.filter((s) => s.ownerSellerId);
-  const mine = offer.skus.filter((s) => !s.ownerSellerId);
+  /*
+    WHOLESALE ROWS ARE PASSED THROUGH, NOT REGENERATED.
+
+    This function rebuilds the PLATFORM's grid from the market defaults. A
+    merchant's rows are his goods, keyed on (merchant × combination), and
+    regenerating them from an offer-level default would reassign or wipe stock
+    that was never this form's to touch — the same reason `ownerSellerId` rows
+    are held aside above. They are edited explicitly in the wholesale table or
+    not at all.
+  */
+  const wholesale = offer.skus.filter(
+    (s) => !s.ownerSellerId && s.saleType === "wholesale",
+  );
+  const mine = offer.skus.filter(
+    (s) => !s.ownerSellerId && s.saleType !== "wholesale",
+  );
 
   const single = keys.length === 1 && keys[0] === "";
 
@@ -448,10 +475,11 @@ export function reconcileSkus(
       virtualStock: stock,
       shippingLaneId: offer.laneId,
       active: true,
+      saleType: "dropshipping",
     };
   });
 
-  return [...rows, ...owned];
+  return [...rows, ...wholesale, ...owned];
 }
 
 /**

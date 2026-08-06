@@ -11,11 +11,17 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import {
   fieldClass,
+  FieldShell,
   LocalizedField,
   SearchSelectField,
   TextField,
 } from "@/components/form/Field";
 import { RichTextField } from "@/components/form/RichTextField";
+import {
+  SALE_TYPE_CHIPS,
+  saleTypeSelection,
+  ToggleChips,
+} from "@/components/form/ToggleChips";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
 import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
@@ -121,6 +127,21 @@ export function ProductForm({ productId }: { productId?: number }) {
   const [description, setDescription] = React.useState({ ar: "", en: "", ru: "" });
   const [slug, setSlug] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
+  /**
+   * Sale type (012), as TWO booleans rather than one select.
+   *
+   * "Both" is a real and common answer — the same goods sold on the
+   * marketplace and in bulk to a merchant — and it is the reason the database
+   * carries two flags instead of an enum. A three-option select would have to
+   * invent a "both" value that then has to be decoded everywhere; two
+   * checkboxes say it directly and map 1:1 onto the columns.
+   *
+   * `isDropshipping` is also half the marketplace visibility gate (with
+   * `status = accepted_admin`), which is why unticking it is a decision worth
+   * making explicitly rather than a default nobody sees.
+   */
+  const [isDropshipping, setIsDropshipping] = React.useState(true);
+  const [isWholesale, setIsWholesale] = React.useState(false);
   const [thumbnail, setThumbnail] = React.useState("");
   const [images, setImages] = React.useState<string[]>([]);
   const [groups, setGroups] = React.useState<VarietyGroupDraft[]>([]);
@@ -142,6 +163,8 @@ export function ProductForm({ productId }: { productId?: number }) {
     setSlug(d.slug);
     setSlugTouched(d.slugTouched);
     setCategoryId(d.categoryId);
+    setIsDropshipping(d.isDropshipping);
+    setIsWholesale(d.isWholesale);
     setThumbnail(d.thumbnail);
     setImages(d.images);
     setGroups(d.groups);
@@ -172,6 +195,8 @@ export function ProductForm({ productId }: { productId?: number }) {
             // over it from the title would silently change a live URL.
             setSlugTouched(Boolean(p.slug));
             setCategoryId(p.categoryId ? String(p.categoryId) : "");
+            setIsDropshipping(p.isDropshipping);
+            setIsWholesale(p.isWholesale);
             setThumbnail(p.thumbnail ?? "");
             setImages(p.images);
             setGroups(parseVarieties(p.varieties));
@@ -225,6 +250,8 @@ export function ProductForm({ productId }: { productId?: number }) {
         slug,
         slugTouched,
         categoryId,
+        isDropshipping,
+        isWholesale,
         thumbnail,
         images,
         groups,
@@ -241,6 +268,8 @@ export function ProductForm({ productId }: { productId?: number }) {
     slug,
     slugTouched,
     categoryId,
+    isDropshipping,
+    isWholesale,
     thumbnail,
     images,
     groups,
@@ -353,6 +382,11 @@ export function ProductForm({ productId }: { productId?: number }) {
     // buildPayload). The column is NOT NULL, so a value is still sent — it is
     // just not a value the user has to type.
     if (!categoryId) e.categoryId = "Pick a category — it decides where the product is browsed from.";
+    // ck_products_sale_type refuses an untyped row, so this is the friendly
+    // half of a rule the database enforces regardless.
+    if (!isDropshipping && !isWholesale) {
+      e.saleType = "Pick at least one sale type — an untyped product belongs nowhere.";
+    }
     if (!thumbnail.trim()) e.thumbnail = "Add a thumbnail — it is the image on every product card.";
     if (offers.length === 0) e.offers = "A product needs at least one market.";
     if (combinations(groups).length > MAX_COMBINATIONS) {
@@ -406,12 +440,11 @@ export function ProductForm({ productId }: { productId?: number }) {
     // No UI for either. The columns are NOT NULL and the input type requires
     // them, so they are pinned here rather than offered as a question nobody
     // in operations should be answering.
+    // No UI for availability: the column is NOT NULL and the input requires
+    // it, and "in stock" is answered by the SKU rows, not by a checkbox here.
     availability: true,
-    // Every product this form creates is a marketplace product. `is_wholesale`
-    // is set from the SKU tab, where a merchant's own stock is actually
-    // recorded — there is nothing to answer here.
-    isDropshipping: true,
-    isWholesale: false,
+    isDropshipping,
+    isWholesale,
     offers: offers.map((o) => ({
       id: o.id,
       countryId: o.countryId,
@@ -435,6 +468,11 @@ export function ProductForm({ productId }: { productId?: number }) {
           virtualStock: s.stock,
           shippingLaneId: o.laneId,
           active: true,
+          // Carried from the row, never defaulted here: the server matches an
+          // existing SKU on (saleType, merchant, varietyKey), so a wrong type
+          // does not fail — it silently updates a DIFFERENT row.
+          saleType: s.saleType,
+          merchantId: s.saleType === "wholesale" ? s.merchantId : undefined,
         })),
     })),
   });
@@ -631,6 +669,18 @@ export function ProductForm({ productId }: { productId?: number }) {
                 label: c.label,
               }))}
             />
+
+            <FieldShell label="Sale type" required wide group error={fieldErrors.saleType}>
+              <ToggleChips
+                ariaLabel="Sale type"
+                options={SALE_TYPE_CHIPS}
+                selected={saleTypeSelection(isDropshipping, isWholesale)}
+                onChange={(next) => {
+                  setIsDropshipping(next.includes("dropshipping"));
+                  setIsWholesale(next.includes("wholesale"));
+                }}
+              />
+            </FieldShell>
           </div>
         )}
 
@@ -655,20 +705,62 @@ export function ProductForm({ productId }: { productId?: number }) {
           </div>
         )}
 
-        {step === 2 && (
-          <>
-            <OfferEditor
-              offers={offers}
-              onChange={setOffers}
-              lookups={lookups}
-              groups={groups}
-              titleEn={title.en}
-            />
-            {fieldErrors.offers && (
-              <p className="mt-3 text-xs text-danger">{fieldErrors.offers}</p>
-            )}
-          </>
-        )}
+        {step === 2 &&
+          (!isDropshipping && !isWholesale ? (
+            /*
+              A DEAD END, MADE FIXABLE IN PLACE.
+
+              Every SKU carries a sale type, so with none selected there is
+              nothing this step can create — the grid would render, accept
+              input, and be refused on save. Sending the user back to step 1
+              with an error would work but costs them the trip; the choice is
+              two words wide, so it is offered right here and the step opens the
+              moment it is answered.
+            */
+            <div className="rounded-[var(--radius-lg)] border border-warning/40 bg-warning/5 p-6">
+              <h3 className="text-sm font-semibold text-[var(--text-strong)]">
+                Pick a sale type first
+              </h3>
+              <p className="mt-1 max-w-prose text-xs text-[var(--text-body)]">
+                Every SKU belongs to one — drop-shipping stock is the
+                platform&apos;s, wholesale stock is a merchant&apos;s. Until the
+                product has a type there is no market or SKU that can be added.
+              </p>
+              <div className="mt-4">
+                <ToggleChips
+                  ariaLabel="Sale type"
+                  options={SALE_TYPE_CHIPS}
+                  selected={saleTypeSelection(isDropshipping, isWholesale)}
+                  onChange={(next) => {
+                    setIsDropshipping(next.includes("dropshipping"));
+                    setIsWholesale(next.includes("wholesale"));
+                  }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setStep(0)}
+                className="mt-4 text-xs font-semibold text-[var(--color-primary)] hover:underline"
+              >
+                ← Back to Basic Info
+              </button>
+            </div>
+          ) : (
+            <>
+              <OfferEditor
+                offers={offers}
+                onChange={setOffers}
+                lookups={lookups}
+                groups={groups}
+                titleEn={title.en}
+                isDropshipping={isDropshipping}
+                isWholesale={isWholesale}
+              />
+              {fieldErrors.offers && (
+                <p className="mt-3 text-xs text-danger">{fieldErrors.offers}</p>
+              )}
+            </>
+          ))}
 
         {step === 3 && (
           <div className="flex flex-col gap-5">

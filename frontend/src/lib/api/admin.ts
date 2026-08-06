@@ -139,9 +139,11 @@ export async function fetchProducts(
     adminProducts: { rows: AdminProductRow[]; pageInfo: PageInfo };
   }>(
     `query AdminProducts(${LIST_VARS}, $countryCode: String,
-                         $availability: Boolean, $inStock: Boolean) {
+                         $availability: Boolean, $inStock: Boolean,
+                         $saleType: String, $merchantId: String) {
        adminProducts(${LIST_ARGS}, countryCode: $countryCode,
-                     availability: $availability, inStock: $inStock) {
+                     availability: $availability, inStock: $inStock,
+                     saleType: $saleType, merchantId: $merchantId) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 countryCodes skuCount availableUnits fromPrice currencyCode createdAt }
          ${PAGE_INFO}
@@ -152,10 +154,39 @@ export async function fetchProducts(
       countryCode: q.get("countryCode") || undefined,
       availability: bool(q.get("availability")),
       inStock: bool(q.get("inStock")),
+      saleType: q.get("saleType") || undefined,
+      // A STRING on the wire: user ids are BIGINT and a JS number stops being
+      // exact above 2^53.
+      merchantId: q.get("merchantId") || undefined,
     },
     { auth: true },
   );
   return res.adminProducts;
+}
+
+/** A merchant a wholesale SKU can be attributed to. */
+export interface MerchantOption {
+  id: string;
+  label: string;
+  username?: string | null;
+}
+
+/**
+ * The merchant picker's options.
+ *
+ * Served by the product form's lookup bundle — the same cached list the SKU
+ * editor uses — rather than an endpoint of its own, so "who may own wholesale
+ * stock" is answered in exactly one place.
+ */
+export async function fetchMerchantOptions(): Promise<MerchantOption[]> {
+  const res = await gql<{ adminProductForm: { merchants: MerchantOption[] } }>(
+    `query MerchantOptions {
+       adminProductForm { merchants { id label username } }
+     }`,
+    {},
+    { auth: true },
+  );
+  return res.adminProductForm.merchants;
 }
 
 // ── Countries ────────────────────────────────────────────────────────────────

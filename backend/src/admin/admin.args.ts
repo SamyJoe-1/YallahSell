@@ -791,6 +791,18 @@ export class ProductContentInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) video?: string;
   /** JSON array as a string, same tolerant treatment as everywhere else. */
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) keywords?: string;
+
+  /**
+   * Sale type (012), editable from the Information page as well as the wizard.
+   *
+   * DEFAULTS MATCH THE COLUMN DEFAULTS, and that matters more here than on the
+   * wizard input: an older client that does not send these fields would
+   * otherwise silently rewrite a wholesale product into a drop-shipping one.
+   * `AdminProductService.assertSaleTypeChangeSafe` still refuses to untick a
+   * type that holds SKUs, so the worst such a client can do is be refused.
+   */
+  @Field({ defaultValue: true }) @IsBoolean() isDropshipping: boolean = true;
+  @Field({ defaultValue: false }) @IsBoolean() isWholesale: boolean = false;
 }
 
 /**
@@ -806,6 +818,25 @@ export class ProductContentInput {
 export class ProductMarketSkuInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) code?: string;
+  /**
+   * Which table on the Markets page this row came from.
+   *
+   * Defaults to `dropshipping` so a client that predates the Wholesale table
+   * behaves exactly as it did — see `AdminProductService.widen`, which used to
+   * pin every row to that value and no longer can.
+   */
+  @Field({ defaultValue: 'dropshipping' })
+  @IsIn(['dropshipping', 'wholesale'])
+  saleType: string = 'dropshipping';
+  /**
+   * REQUIRED on a wholesale row, REFUSED on a drop-shipping one. Enforced in
+   * `AdminProductService.save`, by `ck_sku_merchant` in MySQL, and by the form
+   * — three layers, because unattributed wholesale stock is a merchant's goods
+   * with no owner.
+   *
+   * String for BIGINT precision, like every other user id on this API.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   @Field({ defaultValue: '' }) @IsString() @MaxLength(255) varietyKey: string = '';
   /** Money as a STRING all the way to the DECIMAL column. Never a Float. */
   @Field({ nullable: true })

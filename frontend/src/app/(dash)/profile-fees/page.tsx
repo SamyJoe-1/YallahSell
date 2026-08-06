@@ -11,16 +11,10 @@ import {
 } from "@/lib/api/finance";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n, type MessageKey } from "@/lib/i18n";
-import { ProfileFeeFormDialog } from "./ProfileFeeFormDialog";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-
-/** Operation → its label key. One map, used by the table and the dialog. */
-export const OPERATION_LABEL: Record<ProfileFeeRow["operation"], MessageKey> = {
-  call_center: "op.callCenter",
-  logistic: "op.logistic",
-  full_operation: "op.fullOperation",
-};
+import { OPERATION_LABEL } from "@/components/finance/ProfileFeeForm";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 
 /**
  * Finance → Profile Fees.
@@ -36,9 +30,7 @@ export const OPERATION_LABEL: Record<ProfileFeeRow["operation"], MessageKey> = {
  */
 export default function ProfileFeesPage() {
   const { t } = useI18n();
-  const [editing, setEditing] = React.useState<ProfileFeeRow | null | undefined>(
-    undefined,
-  );
+  const router = useAppRouter();
   const [removing, setRemoving] = React.useState<ProfileFeeRow | null>(null);
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -164,7 +156,9 @@ export default function ProfileFeesPage() {
           {
             key: "add",
             label: t("act.addProfileFee"),
-            onSelect: () => setEditing(null),
+            // `href`, not an onSelect that opens an overlay: the form is a page
+            // now, so this is an ordinary link and middle-click works.
+            href: "/profile-fees/create",
             variant: "primary",
             permission: "profile-fees.manage",
           },
@@ -175,7 +169,7 @@ export default function ProfileFeesPage() {
             label: t("act.edit"),
             icon: <EditIcon />,
             tone: "primary",
-            onSelect: (r) => setEditing(r),
+            onSelect: (r) => router.push(`/profile-fees/${r.id}/edit`),
             permission: "profile-fees.manage",
           },
           {
@@ -187,13 +181,6 @@ export default function ProfileFeesPage() {
             permission: "profile-fees.manage",
           },
         ]}
-      />
-
-      <ProfileFeeFormDialog
-        open={editing !== undefined}
-        initial={editing ?? null}
-        onClose={() => setEditing(undefined)}
-        onSaved={() => setRefreshKey((k) => k + 1)}
       />
 
       <DeleteProfileDialog

@@ -142,6 +142,12 @@ type AdminLaneRow {
   unreachable: Boolean!
 }
 
+type AdminMerchantOption {
+  id: ID!
+  label: String!
+  username: String
+}
+
 type AdminOption {
   id: Int!
   label: String!
@@ -208,6 +214,7 @@ type AdminProductFormData {
   categories: [AdminOption!]!
   countries: [AdminCountryOption!]!
   lanes: [AdminLaneOption!]!
+  merchants: [AdminMerchantOption!]!
   product: AdminProductForm
 }
 
@@ -276,6 +283,7 @@ type AdminProductSku {
   code: String!
   id: ID!
   merchantId: String
+  merchantName: String
   ownerSellerId: String
   saleType: String!
   shippingLaneId: Int
@@ -334,7 +342,10 @@ type AdminStockSku {
   countryCode: String!
   countryId: Int!
   id: ID!
+  merchantId: String
+  merchantName: String
   ownerSellerId: String
+  saleType: String!
   stock: Int!
   updatedAt: String!
   varietyJson: String
@@ -974,6 +985,8 @@ input ProductContentInput {
   descriptionRu: String
   id: Int!
   images: [String!]! = []
+  isDropshipping: Boolean! = true
+  isWholesale: Boolean! = false
   keywords: String
   slug: String
   thumbnail: String
@@ -1046,6 +1059,8 @@ input ProductMarketSkuInput {
   active: Boolean! = true
   code: String
   id: ID
+  merchantId: String
+  saleType: String! = "dropshipping"
   shippingLaneId: Int
   traderPrice: String
   varietyKey: String! = ""

@@ -28,6 +28,17 @@ export interface ProductSkuForm {
   active: boolean;
   /** Present = a seller's private share. Rendered read-only. */
   ownerSellerId?: string;
+  /**
+   * `dropshipping` | `wholesale` (012). ALWAYS present on a row from the
+   * server; new rows created in the form set it explicitly. Never inferred
+   * from the absence of a merchant — that guess is wrong for exactly the row
+   * that matters.
+   */
+  saleType: "dropshipping" | "wholesale";
+  /** Required on a wholesale row, absent on a drop-shipping one. */
+  merchantId?: string;
+  /** Resolved server-side for display. Never sent back on save. */
+  merchantName?: string;
 }
 
 export interface ProductOfferForm {
@@ -112,6 +123,8 @@ export interface ProductFormData {
     currencySymbol?: string;
   }>;
   lanes: Array<{ id: number; fromCountryId: number; toCountryId: number; label: string }>;
+  /** Who a wholesale SKU may be attributed to. See AdminMerchantOption. */
+  merchants: Array<{ id: string; label: string; username?: string | null }>;
 }
 
 const FORM_QUERY = `
@@ -133,12 +146,14 @@ const FORM_QUERY = `
           skus {
             id code varietyKey traderPrice stock virtualStock
             shippingLaneId active ownerSellerId
+            saleType merchantId merchantName
           }
         }
       }
       categories { id label }
       countries { id code name currencyCode currencySymbol }
       lanes { id fromCountryId toCountryId label }
+      merchants { id label username }
     }
   }
 `;

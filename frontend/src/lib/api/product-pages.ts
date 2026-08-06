@@ -84,6 +84,10 @@ export interface SaveProductContentInput {
   descriptionEn?: string;
   descriptionRu?: string;
   categoryId?: number;
+  /** Sale type (012). Always sent — an omitted flag defaults to the column
+   *  default server-side, which would silently retype the product. */
+  isDropshipping: boolean;
+  isWholesale: boolean;
   thumbnail?: string;
   images: string[];
   video?: string;
@@ -118,6 +122,10 @@ export interface MarketSkuInput {
   traderPrice?: string;
   shippingLaneId?: number;
   active: boolean;
+  /** Which table the row came from. Always sent — see ProductMarketSkuInput. */
+  saleType: "dropshipping" | "wholesale";
+  /** Required on a wholesale row, absent on a drop-shipping one. */
+  merchantId?: string;
 }
 
 export interface MarketOfferInput {
@@ -176,6 +184,11 @@ export interface StockSku {
   active: boolean;
   /** Non-null = a seller's private share. Read-only to admins. */
   ownerSellerId?: string;
+  /** `dropshipping` | `wholesale` (012). The Stock page splits its table on it. */
+  saleType: "dropshipping" | "wholesale";
+  merchantId?: string;
+  /** Resolved server-side; the browser never joins users to SKUs itself. */
+  merchantName?: string;
   updatedAt: string;
 }
 
@@ -208,6 +221,7 @@ export interface SkuStockDetail {
 const STOCK_SKU_FIELDS = `
   id code varietyKey varietyJson countryId countryCode
   stock virtualStock active ownerSellerId updatedAt
+  saleType merchantId merchantName
 `;
 
 export async function fetchProductStock(productId: number): Promise<StockSku[]> {

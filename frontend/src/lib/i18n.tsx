@@ -234,6 +234,12 @@ const en = {
   "cell.days": "days",
   "cell.skusPinned": "{n} SKUs",
 
+  // ── Sale type (012) ────────────────────────────────────────────────────────
+  "col.saleType": "Sale type",
+  "col.merchant": "Merchant",
+  "cell.dropshipping": "Drop-shipping",
+  "cell.wholesale": "Wholesale",
+
   // ── Finance · Profile Fees ─────────────────────────────────────────────────
   "nav.profileFees": "Profile fees",
   "page.profileFees": "Profile fees",
@@ -490,6 +496,11 @@ const ar: Record<MessageKey, string> = {
   "cell.delivery": "التوصيل",
   "cell.days": "أيام",
   "cell.skusPinned": "{n} صنف",
+
+  "col.saleType": "نوع البيع",
+  "col.merchant": "التاجر",
+  "cell.dropshipping": "دروبشيبينغ",
+  "cell.wholesale": "جملة",
 
   // ── المالية · ملفات الرسوم ─────────────────────────────────────────────────
   "nav.profileFees": "ملفات الرسوم",

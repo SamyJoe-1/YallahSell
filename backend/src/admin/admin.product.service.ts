@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import sanitizeHtml from 'sanitize-html';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
@@ -125,6 +126,8 @@ export class AdminProductService {
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
+    /** Auth database — merchants live in `users`, SKUs in the catalog. */
+    private readonly prisma: PrismaService,
   ) {}
 
   // ── Read ───────────────────────────────────────────────────────────────────
@@ -151,7 +154,7 @@ export class AdminProductService {
       `admin:v${v}:productform:lookups`,
       AdminProductService.LOOKUP_TTL,
       async () => {
-        const [categories, countries, lanes] = await Promise.all([
+        const [categories, countries, lanes, merchants] = await Promise.all([
           this.db.category.findMany({
             where: { deletedAt: null },
             select: { id: true, nameEn: true },
@@ -178,6 +181,32 @@ export class AdminProductService {
               toCountry: { select: { code: true } },
             },
           }),
+          /*
+            WHO MAY OWN WHOLESALE STOCK: active users holding the `merchant`
+            role, by KEY rather than by id — keys survive a re-seed, ids do not.
+
+            Matched through `user_roles` (the many side) and not `users.role_id`:
+            the primary role is one of possibly several, and a user whose
+            primary role is "Operations" while also carrying "Merchant" is still
+            a merchant. `roles.some` compiles to an EXISTS over the indexed
+            join, so this stays one indexed lookup however many roles exist.
+
+            Cached with the rest of the lookups (TTL above), so the picker costs
+            nothing per product page.
+          */
+          this.prisma.user.findMany({
+            where: {
+              deletedAt: null,
+              status: 'active',
+              roles: { some: { role: { key: 'merchant' } } },
+            },
+            select: { id: true, username: true, firstName: true, lastName: true },
+            orderBy: [{ firstName: 'asc' }, { username: 'asc' }],
+            // Bounded: a picker is not a user directory. When merchant counts
+            // outgrow this, it becomes a searchable async select against
+            // adminUsers rather than a bigger list shipped to every form.
+            take: 500,
+          }),
         ]);
 
         return {
@@ -194,6 +223,13 @@ export class AdminProductService {
             fromCountryId: l.fromCountryId,
             toCountryId: l.toCountryId,
             label: `${l.fromCountry.code} → ${l.toCountry.code}`,
+          })),
+          merchants: merchants.map((m) => ({
+            id: String(m.id),
+            label:
+              [m.firstName, m.lastName].filter(Boolean).join(' ').trim() ||
+              m.username,
+            username: m.username,
           })),
         };
       },
@@ -225,6 +261,11 @@ export class AdminProductService {
     const money = (d: Prisma.Decimal | null): string | undefined =>
       d === null ? undefined : d.toFixed(2);
 
+    // One lookup for every wholesale row on the product, before the map below.
+    const merchantNames = await this.merchantNames(
+      row.offers.flatMap((o) => o.skus.map((s) => s.merchantId)),
+    );
+
     const offers: AdminProductOfferModel[] = row.offers.map((o) => ({
       id: o.id,
       countryId: o.countryId,
@@ -254,6 +295,8 @@ export class AdminProductService {
         // absence of a merchant.
         saleType: s.saleType,
         merchantId: s.merchantId === null ? undefined : String(s.merchantId),
+        merchantName:
+          s.merchantId === null ? undefined : merchantNames.get(String(s.merchantId)),
       })),
     }));
 
@@ -413,26 +456,7 @@ export class AdminProductService {
       type in ONE grouped query rather than two counts, and only when a flag is
       actually being turned off — an ordinary save pays nothing for this rule.
     */
-    if (before && ((before.isWholesale && !input.isWholesale) || (before.isDropshipping && !input.isDropshipping))) {
-      const held = await this.db.productSku.groupBy({
-        by: ['saleType'],
-        where: { productId: input.id, active: true, deletedAt: null },
-        _count: { _all: true },
-      });
-      const countOf = (t: string): number =>
-        held.find((h) => h.saleType === t)?._count._all ?? 0;
-
-      if (before.isWholesale && !input.isWholesale && countOf('wholesale') > 0) {
-        throw AppException.validation(
-          `This product still has ${countOf('wholesale')} wholesale SKU(s). Remove them under the Wholesale tab before turning Wholesale off — unticking it here would strand a merchant's stock.`,
-        );
-      }
-      if (before.isDropshipping && !input.isDropshipping && countOf('dropshipping') > 0) {
-        throw AppException.validation(
-          `This product still has ${countOf('dropshipping')} drop-shipping SKU(s). Remove them under the Drop-shipping tab before turning Drop-shipping off.`,
-        );
-      }
-    }
+    await this.assertSaleTypeChangeSafe(before, input.id, input);
     // Lost-update guard. Compared to the SECOND because MySQL TIMESTAMP(0)
     // holds no sub-second part and the ISO string round-trips through the
     // client, where a millisecond would be invented and then never match.
@@ -629,6 +653,60 @@ export class AdminProductService {
    * to keep consistent with it, and a transaction around a single UPDATE is
    * ceremony that buys a row lock nobody needed.
    */
+  /**
+   * A TYPE IS MANDATORY, AND A TYPE THAT HOLDS STOCK CANNOT BE UNTICKED.
+   *
+   * Extracted so the create wizard (`save`) and the Information page
+   * (`saveContent`) enforce the SAME rule from the same code. Two copies is how
+   * one screen ends up able to strand a merchant's stock that the other screen
+   * refuses to touch.
+   *
+   * Removing the flag while SKUs still sit under it would leave rows nothing
+   * can reach: invisible to the tab that was just turned off, still counted by
+   * any query that does not filter on the flag, and — for wholesale — still
+   * attributed to a merchant who would have no way to see his own goods. The
+   * alternative, silently deleting that stock, is not a save; it is data loss
+   * with a friendly UI. So the save is refused and names what to remove first.
+   *
+   * Counted per type in ONE grouped query, and only when a flag is actually
+   * being turned off — an ordinary save pays nothing for this rule.
+   */
+  private async assertSaleTypeChangeSafe(
+    before: { isDropshipping: boolean; isWholesale: boolean } | null,
+    productId: number | undefined,
+    next: { isDropshipping: boolean; isWholesale: boolean },
+  ): Promise<void> {
+    if (!next.isDropshipping && !next.isWholesale) {
+      throw AppException.validation(
+        'Pick how this product is sold — Drop-shipping, Wholesale, or both.',
+      );
+    }
+    if (!before || !productId) return;
+    const turningOff =
+      (before.isWholesale && !next.isWholesale) ||
+      (before.isDropshipping && !next.isDropshipping);
+    if (!turningOff) return;
+
+    const held = await this.db.productSku.groupBy({
+      by: ['saleType'],
+      where: { productId, active: true, deletedAt: null },
+      _count: { _all: true },
+    });
+    const countOf = (t: string): number =>
+      held.find((h) => h.saleType === t)?._count._all ?? 0;
+
+    if (before.isWholesale && !next.isWholesale && countOf('wholesale') > 0) {
+      throw AppException.validation(
+        `This product still has ${countOf('wholesale')} wholesale SKU(s). Remove them under the Wholesale tab before turning Wholesale off — unticking it here would strand a merchant's stock.`,
+      );
+    }
+    if (before.isDropshipping && !next.isDropshipping && countOf('dropshipping') > 0) {
+      throw AppException.validation(
+        `This product still has ${countOf('dropshipping')} drop-shipping SKU(s). Remove them under the Drop-shipping tab before turning Drop-shipping off.`,
+      );
+    }
+  }
+
   async saveContent(input: ProductContentInput, actorId: bigint | null): Promise<number> {
     if (input.keywords !== undefined && input.keywords !== null) {
       assertJsonArray(input.keywords, 'keywords');
@@ -640,6 +718,7 @@ export class AdminProductService {
     const before = await this.db.product.findFirst({ where: { id: input.id, deletedAt: null } });
     if (!before) throw AppException.notFound('That product does not exist.');
     this.assertUnchanged(input.updatedAt, before.updatedAt);
+    await this.assertSaleTypeChangeSafe(before, input.id, input);
 
     const slug = await this.uniqueSlug(input.slug?.trim() || input.titleEn, input.id);
 
@@ -659,8 +738,14 @@ export class AdminProductService {
       thumbnail: input.thumbnail ?? null,
       images: input.images.length ? JSON.stringify(input.images) : null,
       video: input.video ?? null,
-      // Absent, and structurally unable to be present: `status`, `availability`,
-      // `supplyModel`, `price`, `varieties`, and every offer/SKU column. This
+      // The sale type IS editable here, unlike everything else omitted below.
+      // It is not a commercial term — it is what KIND of thing the product is,
+      // which belongs with the description of itself. Making it create-only
+      // would mean a mistyped product has to be deleted and rebuilt.
+      isDropshipping: input.isDropshipping,
+      isWholesale: input.isWholesale,
+      // Absent, and structurally unable to be present: `status`,
+      // `availability`, `price`, `varieties`, and every offer/SKU column. This
       // page owns the product's DESCRIPTION of itself, nothing about what it
       // costs, where it sells, or whether it is live.
     };
@@ -798,7 +883,37 @@ export class AdminProductService {
       });
       if (!exists) throw AppException.notFound('That product does not exist.');
     }
-    return rows.map(toStockSku);
+    const names = await this.merchantNames(rows.map((r) => r.merchantId));
+    return rows.map((r) => toStockSku(r, names));
+  }
+
+  /**
+   * merchant id → display name, in ONE query for the whole page.
+   *
+   * A cross-DATABASE lookup: `product_skus` lives in the catalog and `users` in
+   * the auth database, so this cannot be a Prisma relation and is resolved here
+   * instead — the same batched pattern the resolver layer uses for `deletedBy`.
+   * One query per page, never one per row, and never the whole user table
+   * shipped to the browser so it can do the join itself.
+   */
+  private async merchantNames(
+    ids: Array<bigint | null>,
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(ids.filter((i): i is bigint => i !== null))];
+    if (unique.length === 0) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, username: true, firstName: true, lastName: true },
+    });
+    return new Map(
+      users.map((u) => [
+        String(u.id),
+        // Real name when we have one, handle otherwise. `username` is NOT NULL,
+        // so there is always something to render — a merchant column reading
+        // "—" on a row that definitely has an owner looks like a data bug.
+        [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.username,
+      ]),
+    );
   }
 
   /**
@@ -951,11 +1066,18 @@ export class AdminProductService {
   private widen(o: ProductMarketOfferInput): AnyOfferInput {
     return {
       ...o,
-      // The markets page edits drop-shipping stock and has no Wholesale tab, so
-      // its rows are pinned to that lane here rather than defaulted somewhere
-      // deeper — an untyped SKU reaching `writeOffer` would match the wrong
-      // existing row.
-      skus: o.skus.map((s) => ({ ...s, saleType: 'dropshipping' as const })),
+      // The markets page now carries BOTH lanes, so the row's own `saleType` is
+      // authoritative. It used to be pinned to 'dropshipping' here because that
+      // page had no Wholesale table — with one, pinning would silently rewrite
+      // every merchant's row into a platform row on the next save, which is the
+      // worst possible way for stock to change owner.
+      //
+      // The default still lands on 'dropshipping' (ProductMarketSkuInput), so an
+      // older client that sends no type behaves exactly as before.
+      skus: o.skus.map((s) => ({
+        ...s,
+        saleType: s.saleType as 'dropshipping' | 'wholesale',
+      })),
     };
   }
 
@@ -1449,9 +1571,11 @@ function toStockSku(row: {
   virtualStock: number;
   active: boolean;
   ownerSellerId: bigint | null;
+  saleType: string;
+  merchantId: bigint | null;
   updatedAt: Date;
   country: { code: string };
-}): AdminStockSkuModel {
+}, merchantNames?: Map<string, string>): AdminStockSkuModel {
   return {
     id: String(row.id),
     code: row.code,
@@ -1463,6 +1587,12 @@ function toStockSku(row: {
     virtualStock: row.virtualStock,
     active: row.active,
     ownerSellerId: row.ownerSellerId === null ? undefined : String(row.ownerSellerId),
+    saleType: row.saleType,
+    merchantId: row.merchantId === null ? undefined : String(row.merchantId),
+    merchantName:
+      row.merchantId === null
+        ? undefined
+        : merchantNames?.get(String(row.merchantId)),
     updatedAt: row.updatedAt.toISOString(),
   };
 }

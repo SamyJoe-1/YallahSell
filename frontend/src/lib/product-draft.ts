@@ -28,7 +28,7 @@ export interface ProductDraft {
    * same state, which is a crash on someone's unsaved work. A mismatch is
    * dropped silently instead.
    */
-  v: 1;
+  v: 2;
   /** ISO timestamp. Compared against the row's `updatedAt` on edit. */
   savedAt: string;
   step: number;
@@ -37,6 +37,9 @@ export interface ProductDraft {
   slug: string;
   slugTouched: boolean;
   categoryId: string;
+  /** Sale type (012). Added in draft v2 — hence the version bump above. */
+  isDropshipping: boolean;
+  isWholesale: boolean;
   thumbnail: string;
   images: string[];
   groups: VarietyGroupDraft[];
@@ -44,7 +47,7 @@ export interface ProductDraft {
   keywords: string[];
 }
 
-export const DRAFT_VERSION = 1;
+export const DRAFT_VERSION = 2;
 
 /** `product-draft:new` while creating, `product-draft:<id>` while editing. */
 export function draftKeyFor(productId?: number): string {

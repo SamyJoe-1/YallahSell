@@ -13,7 +13,12 @@ import {
   TwoLine,
 } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
-import { fetchProducts, type AdminProductRow } from "@/lib/api/admin";
+import {
+  fetchMerchantOptions,
+  fetchProducts,
+  type AdminProductRow,
+  type MerchantOption,
+} from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
@@ -36,6 +41,17 @@ export default function ProductsPage() {
   const remove = useRowDialog<AdminProductRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // The merchant filter's options. Loaded once from the product form's lookup
+  // bundle, which already serves this exact list (and is cached server-side) —
+  // a second endpoint for the same question would be a second thing to keep in
+  // agreement with who may own wholesale stock.
+  const [merchants, setMerchants] = React.useState<MerchantOption[]>([]);
+  React.useEffect(() => {
+    fetchMerchantOptions()
+      .then(setMerchants)
+      .catch(() => setMerchants([]));
+  }, []);
 
   const columns: Array<Column<AdminProductRow>> = React.useMemo(
     () => [
@@ -119,10 +135,32 @@ export default function ProductsPage() {
     () => [
       { key: "search", label: t("table.filters"), kind: "search", placeholder: "title, slug, code…" },
       { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: [] },
+      // A Both product matches EITHER value — the server reads the flag, not an
+      // enum, so "wholesale" means `is_wholesale = 1` rather than "wholesale
+      // only". Filtering to "wholesale" and not seeing a Both product would be
+      // the surprising answer, not the strict one.
+      {
+        key: "saleType",
+        label: t("col.saleType"),
+        kind: "select",
+        options: [
+          { value: "dropshipping", label: t("cell.dropshipping") },
+          { value: "wholesale", label: t("cell.wholesale") },
+        ],
+      },
+      // "This merchant's products" — products carrying at least one live
+      // wholesale SKU of his. Searchable because the list is people.
+      {
+        key: "merchantId",
+        label: t("col.merchant"),
+        kind: "select",
+        searchable: true,
+        options: merchants.map((m) => ({ value: m.id, label: m.label })),
+      },
       { key: "availability", label: t("col.listed"), kind: "bool" },
       { key: "inStock", label: t("col.stock"), kind: "bool" },
     ],
-    [t],
+    [t, merchants],
   );
 
   return (
