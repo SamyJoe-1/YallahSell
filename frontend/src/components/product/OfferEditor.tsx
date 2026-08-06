@@ -443,16 +443,6 @@ export function reconcileSkus(
   isDropshipping = true,
 ): ProductSkuForm[] {
   const owned = offer.skus.filter((s) => s.ownerSellerId);
-  /*
-    WHOLESALE ROWS ARE PASSED THROUGH, NOT REGENERATED.
-
-    This function rebuilds the PLATFORM's grid from the market defaults. A
-    merchant's rows are his goods, keyed on (merchant × combination), and
-    regenerating them from an offer-level default would reassign or wipe stock
-    that was never this form's to touch — the same reason `ownerSellerId` rows
-    are held aside above. They are edited explicitly in the wholesale table or
-    not at all.
-  */
   const wholesale = offer.skus.filter(
     (s) => !s.ownerSellerId && s.saleType === "wholesale",
   );
@@ -485,7 +475,39 @@ export function reconcileSkus(
     };
   });
 
-  return [...rows, ...wholesale, ...owned];
+  /*
+    EACH MERCHANT GETS A ROW PER COMBINATION, exactly like the platform.
+
+    Adding an option group after a merchant is on the product must give him the
+    new combinations too — otherwise he is stocking "the product" while the
+    platform stocks "black / white / red", and the SKU tables stop lining up.
+
+    EXISTING ROWS ARE MATCHED ON (merchant, combination) AND CARRIED OVER
+    WHOLE — id, code and stock. Regenerating them from a default would reassign
+    or zero a merchant's real units, which is the one thing this form must never
+    do; a combination that disappears takes only its own row with it.
+  */
+  const merchants = [...new Set(wholesale.map((s) => s.merchantId ?? ""))];
+  const wholesaleRows = merchants.flatMap((merchantId) =>
+    keys.map((key): ProductSkuForm => {
+      const existing = wholesale.find(
+        (s) => (s.merchantId ?? "") === merchantId && s.varietyKey === key,
+      );
+      return (
+        existing ?? {
+          varietyKey: key,
+          stock: 0,
+          virtualStock: 0,
+          shippingLaneId: offer.laneId,
+          active: true,
+          saleType: "wholesale",
+          merchantId: merchantId || undefined,
+        }
+      );
+    }),
+  );
+
+  return [...rows, ...wholesaleRows, ...owned];
 }
 
 /**

@@ -832,6 +832,27 @@ export function ProductForm({ productId }: { productId?: number }) {
               {fieldErrors.offers && (
                 <p className="mt-3 text-xs text-danger">{fieldErrors.offers}</p>
               )}
+
+            {isWholesale && offers.length > 0 && (
+              <div className="space-y-3">
+                {/* "SKUs", not "Wholesale merchants": this block holds BOTH
+                    groups on a both-types product, and heading it "Wholesale"
+                    put a wholesale title over the platform's table. */}
+                <h3 className="text-sm font-semibold text-[var(--text-strong)]">
+                  SKUs
+                </h3>
+                <SkuGrid
+                  offers={offers}
+                  groups={groups}
+                  lookups={lookups}
+                  productId={productId ?? 0}
+                  onCodeChange={patchSkuCode}
+                  onAddMerchant={addMerchant}
+                  onRemoveMerchant={removeMerchant}
+                  bothTypes={isDropshipping && isWholesale}
+                />
+              </div>
+            )}
             </>
           ))}
 
@@ -868,27 +889,6 @@ export function ProductForm({ productId }: { productId?: number }) {
               and an empty "add a merchant" box on every product is the noise
               the single-type rule exists to avoid.
             */}
-            {isWholesale && offers.length > 0 && (
-              <div className="space-y-3">
-                {/* "SKUs", not "Wholesale merchants": this block holds BOTH
-                    groups on a both-types product, and heading it "Wholesale"
-                    put a wholesale title over the platform's table. */}
-                <h3 className="text-sm font-semibold text-[var(--text-strong)]">
-                  SKUs
-                </h3>
-                <SkuGrid
-                  offers={offers}
-                  groups={groups}
-                  lookups={lookups}
-                  productId={productId ?? 0}
-                  onCodeChange={patchSkuCode}
-                  onAddMerchant={addMerchant}
-                  onRemoveMerchant={removeMerchant}
-                  bothTypes={isDropshipping && isWholesale}
-                />
-              </div>
-            )}
-
             {fieldErrors.varieties && (
               <p className="text-xs text-danger">{fieldErrors.varieties}</p>
             )}
