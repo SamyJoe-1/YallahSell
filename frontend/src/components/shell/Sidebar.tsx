@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import { visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
+import { NAV_SECTIONS, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
 import { ContactWidget } from "./ContactWidget";
 
@@ -121,6 +121,93 @@ function hrefMatches(
   return keys.every((k) => (hrefParams.get(k) ?? "") === (params.get(k) ?? ""));
 }
 
+/** Key of the group holding the current route, or null on a top-level page. */
+function activeGroupKey(
+  pathname: string,
+  params: { get(key: string): string | null },
+): string | null {
+  for (const s of NAV_SECTIONS) {
+    for (const e of s.entries) {
+      if (!isGroup(e)) continue;
+      const keys = distinguishingKeys(e.children);
+      if (e.children.some((c) => hrefMatches(pathname, params, c.href, keys))) return e.key;
+    }
+  }
+  return null;
+}
+
+/**
+ * Accordion controller for the sidebar togglers.
+ *
+ * Each group used to own its own `open` boolean, so five expanded groups could
+ * pile up and push everything below them off-screen. The rule now: **at most
+ * two groups are open — the one holding the current route, and at most one the
+ * user opened by hand.**
+ *
+ * Two pieces of state express that, and neither is a per-group map (a map is
+ * how "only one open" quietly becomes "all of them open again"):
+ *
+ * - `openKey` — the single hand-opened group. Opening another replaces it,
+ *   which is what closes the previous one.
+ * - `closedActive` — the active group is expanded by default, so the only
+ *   thing worth remembering about it is that the user collapsed it. Opening an
+ *   unrelated group never touches this flag: the active group keeps its state,
+ *   open or closed, because it shows where you ARE, not where you're browsing.
+ *
+ * Both reset on navigation (render-phase adjustment, not an effect), so the
+ * newly active group expands and the stale hand-opened one lets go.
+ */
+type NavAccordion = {
+  isOpen: (key: string, childActive: boolean) => boolean;
+  toggle: (key: string, childActive: boolean) => void;
+  open: (key: string, childActive: boolean) => void;
+};
+
+const AccordionContext = React.createContext<NavAccordion | null>(null);
+
+function NavAccordionProvider({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // Reset is keyed on WHICH GROUP is active, not on the raw URL: paginating,
+  // sorting or filtering inside a page changes the query on every click, and
+  // resetting there would snap a hand-opened group shut mid-browse.
+  const activeKey = activeGroupKey(pathname, searchParams);
+
+  const [openKey, setOpenKey] = React.useState<string | null>(null);
+  const [closedActive, setClosedActive] = React.useState(false);
+  const [prevActiveKey, setPrevActiveKey] = React.useState(activeKey);
+  if (activeKey !== prevActiveKey) {
+    setPrevActiveKey(activeKey);
+    // A group the user hand-opened and then navigated INTO is now the active
+    // one; anything else they left open goes away with the page it belonged to.
+    setClosedActive(false);
+    setOpenKey(null);
+  }
+
+  const value = React.useMemo<NavAccordion>(
+    () => ({
+      isOpen: (key, childActive) => (childActive ? !closedActive : openKey === key),
+      toggle: (key, childActive) => {
+        if (childActive) setClosedActive((c) => !c);
+        else setOpenKey((k) => (k === key ? null : key));
+      },
+      open: (key, childActive) => {
+        if (childActive) setClosedActive(false);
+        else setOpenKey(key);
+      },
+    }),
+    [openKey, closedActive],
+  );
+
+  return <AccordionContext.Provider value={value}>{children}</AccordionContext.Provider>;
+}
+
+function useNavAccordion(): NavAccordion {
+  const ctx = React.useContext(AccordionContext);
+  if (!ctx) throw new Error("useNavAccordion must be used inside <NavAccordionProvider>");
+  return ctx;
+}
+
 function GroupEntry({
   entry,
   collapsed,
@@ -135,16 +222,10 @@ function GroupEntry({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { t } = useI18n();
+  const accordion = useNavAccordion();
   const keys = React.useMemo(() => distinguishingKeys(entry.children), [entry.children]);
   const childActive = entry.children.some((c) => hrefMatches(pathname, searchParams, c.href, keys));
-  // Auto-expanded whenever a child route is active; user can still toggle.
-  // State-adjustment-during-render pattern (not an effect) per React docs.
-  const [open, setOpen] = React.useState(childActive);
-  const [prevChildActive, setPrevChildActive] = React.useState(childActive);
-  if (childActive !== prevChildActive) {
-    setPrevChildActive(childActive);
-    if (childActive) setOpen(true);
-  }
+  const open = accordion.isOpen(entry.key, childActive);
 
   // Collapsed: no chevron, no badge, no sub-list — so the wrapper <div> has
   // nothing left to hold, and having one actively hurt: it owned the row's
@@ -188,7 +269,7 @@ function GroupEntry({
         <Link
           href={entry.children[0].href}
           onClick={() => {
-            setOpen(true);
+            accordion.open(entry.key, childActive);
             onNavigate?.();
           }}
           className="flex min-w-0 flex-1 items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
@@ -205,7 +286,7 @@ function GroupEntry({
           type="button"
           aria-label={t(entry.labelKey)}
           aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => accordion.toggle(entry.key, childActive)}
           className={cn(
             "grid h-5 w-5 shrink-0 place-items-center rounded-md transition-transform duration-200",
             // On the gradient the faint grey chevron is barely visible, so
@@ -378,6 +459,9 @@ export function Sidebar({
           isCollapsed && "px-1 [scrollbar-gutter:stable_both-edges]",
         )}
       >
+        {/* One provider per sidebar instance (desktop + mobile drawer keep
+            their own accordion state — they are never visible at once). */}
+        <NavAccordionProvider>
         {sections.map((s) => (
           <div key={s.key}>
             {!isCollapsed ? (
@@ -394,6 +478,7 @@ export function Sidebar({
             </div>
           </div>
         ))}
+        </NavAccordionProvider>
       </nav>
 
       {/* Bottom: permanent contact widget (Logout now lives only in the navbar
