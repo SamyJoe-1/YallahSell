@@ -3,13 +3,29 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
-import { fieldClass } from "@/components/form/Field";
+import { controlClass } from "@/components/form/Field";
+import {
+  required,
+  reportValidation,
+  validateValues,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { StatusFlow } from "./StatusFlow";
 import {
   fetchProductStatus,
   transitionProduct,
   type ProductStatus,
 } from "@/lib/api/products";
+
+interface StatusValues extends Record<string, unknown> {
+  note: string;
+}
+
+const STATUS_SCHEMA: FormSchema<StatusValues> = {
+  note: { label: "Rejection reason", rules: [required()] },
+};
 
 /**
  * Where the product sits in the approval workflow, and the moves THIS user may
@@ -41,30 +57,47 @@ export function StatusPanel({
   const [state, setState] = React.useState<ProductStatus | null>(null);
   const [note, setNote] = React.useState("");
   const [pending, setPending] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  /** LOAD failure only — a panel with no status has nothing to render. */
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  /** Set when a rejection was attempted with no reason typed. */
+  const [noteInvalid, setNoteInvalid] = React.useState(false);
 
   const load = React.useCallback(() => {
     fetchProductStatus(productId)
       .then(setState)
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : "Could not read the status."),
+        setLoadError(friendlyMessage(e).message),
       );
   }, [productId]);
 
   React.useEffect(load, [load]);
 
-  const move = async (to: string): Promise<void> => {
+  const move = async (to: string, kind: string): Promise<void> => {
+    // A rejection without a reason leaves whoever has to fix the product with
+    // nothing to act on, so it is validated like any other required field —
+    // message, red outline and focus — rather than only disabling the button.
+    if (kind === "reject") {
+      const found = validateValues(STATUS_SCHEMA, { note });
+      setNoteInvalid(found.length > 0);
+      if (!reportValidation(found)) return;
+    }
+
     setPending(to);
-    setError(null);
     try {
       await transitionProduct(productId, to, note.trim() || undefined);
       setNote("");
+      setNoteInvalid(false);
+      notify.success("Status updated");
       load();
       onMoved?.();
     } catch (e) {
       // A refusal here is usually "someone else moved it first" — the server
       // makes the transition conditional on the status it was computed against.
-      setError(e instanceof Error ? e.message : "That move was refused.");
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, {
+        title: "That move was refused",
+        reference: reference ?? undefined,
+      });
     } finally {
       setPending(null);
     }
@@ -104,13 +137,20 @@ export function StatusPanel({
       )}
 
       {needsNote && (
-        <textarea
-          className={`${fieldClass} mt-3 h-auto resize-y py-2`}
-          rows={2}
-          value={note}
-          placeholder="Reason — required on a rejection, so whoever fixes the product knows what was wrong."
-          onChange={(e) => setNote(e.target.value)}
-        />
+        <div data-field="note">
+          <textarea
+            className={controlClass(noteInvalid, "mt-3 h-auto resize-y py-2")}
+            rows={2}
+            value={note}
+            aria-label="Rejection reason"
+            aria-invalid={noteInvalid ? true : undefined}
+            placeholder="Reason — required on a rejection, so whoever fixes the product knows what was wrong."
+            onChange={(e) => {
+              setNote(e.target.value);
+              setNoteInvalid(false);
+            }}
+          />
+        </div>
       )}
 
       {state && state.transitions.length > 0 && (
@@ -119,8 +159,8 @@ export function StatusPanel({
             <button
               key={t.to}
               type="button"
-              disabled={pending !== null || (t.kind === "reject" && note.trim() === "")}
-              onClick={() => void move(t.to)}
+              disabled={pending !== null}
+              onClick={() => void move(t.to, t.kind)}
               className={cn(
                 "h-9 border-e border-black/15 px-3 text-xs font-semibold text-white transition-[filter] last:border-e-0 dark:border-white/15",
                 "disabled:cursor-not-allowed disabled:opacity-45",
@@ -137,9 +177,9 @@ export function StatusPanel({
         </div>
       )}
 
-      {error && (
+      {loadError && (
         <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
+          {loadError}
         </p>
       )}
 

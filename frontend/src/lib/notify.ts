@@ -30,6 +30,21 @@
 
 export type NotifyType = "error" | "success" | "info" | "warning";
 
+/**
+ * Which corner a toast docks to. Chosen per call, or once for the whole app
+ * via `configureNotify`.
+ *
+ * The stack is direction-aware in CSS (`start`/`end` rather than left/right is
+ * NOT used here on purpose): an operator who has learned that errors appear
+ * top-right must find them top-right in Arabic too, because the position is a
+ * spatial habit, not a reading-order concern. Only the slide-in vector flips.
+ */
+export type ToastPosition =
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right";
+
 export interface ToastOptions {
   /** Bold line above the message. Falls back to a per-type default. */
   title?: string;
@@ -39,6 +54,8 @@ export interface ToastOptions {
   reference?: string;
   /** Optional inline action, e.g. { label: "Retry", onClick: refetch }. */
   action?: { label: string; onClick: () => void };
+  /** Corner to dock to. Defaults to the app-wide setting. */
+  position?: ToastPosition;
 }
 
 export interface ToastItem extends ToastOptions {
@@ -48,6 +65,19 @@ export interface ToastItem extends ToastOptions {
   /** How many identical notices collapsed into this one (1 = just the one). */
   count: number;
   createdAt: number;
+  /** Resolved corner — never undefined once the toast is in the store. */
+  position: ToastPosition;
+  /** Resolved auto-dismiss in ms; 0 = sticky. Drives the countdown bar. */
+  duration: number;
+  /**
+   * Dismissal has started but the exit animation has not finished.
+   *
+   * The store keeps the item for EXIT_MS after `dismissToast` so React can
+   * animate it out. Without this the element is unmounted on the same frame as
+   * the click and there is nothing left to transition — which is exactly why
+   * toasts used to vanish rather than leave.
+   */
+  leaving?: boolean;
 }
 
 export interface PopupOptions extends ToastOptions {
@@ -64,6 +94,8 @@ export interface PopupItem extends PopupOptions {
   type: NotifyType;
   message: string;
   resolve: (ok: boolean) => void;
+  /** Closing, but still animating out. See ToastItem.leaving. */
+  leaving?: boolean;
 }
 
 interface NotifyState {
@@ -77,6 +109,13 @@ type Listener = (state: NotifyState) => void;
 const MAX_TOASTS = 4;
 /** Identical notices within this window collapse into one. */
 const COALESCE_MS = 4_000;
+/**
+ * How long the exit animation runs. MUST stay in sync with the LONGER of
+ * `cs-toast--leaving` (320ms) and `cs-popup--leaving` (260ms) in globals.css:
+ * too short and the element is unmounted mid-flight, too long and a dismissed
+ * toast occupies its slot after it is invisible.
+ */
+export const EXIT_MS = 320;
 
 const DEFAULT_DURATION: Record<NotifyType, number> = {
   // Errors linger: the user needs time to read a reference id and decide.
@@ -86,9 +125,26 @@ const DEFAULT_DURATION: Record<NotifyType, number> = {
   success: 3_500,
 };
 
+/**
+ * App-wide toast corner. Set once at boot; individual calls may still override
+ * it (a form's validation toast has no reason to differ, but a full-screen
+ * editor might want the opposite corner from its own toolbar).
+ */
+let defaultPosition: ToastPosition = "top-right";
+
+export function configureNotify(options: { position?: ToastPosition }): void {
+  if (options.position) defaultPosition = options.position;
+}
+
+export function getDefaultPosition(): ToastPosition {
+  return defaultPosition;
+}
+
 let state: NotifyState = { toasts: [], popup: null };
 const listeners = new Set<Listener>();
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
+/** Exit-animation timers, kept apart so a dismiss cannot cancel a removal. */
+const exitTimers = new Map<number, ReturnType<typeof setTimeout>>();
 let nextId = 1;
 
 function emit(): void {
@@ -120,17 +176,66 @@ function armDismiss(id: number, duration: number): void {
   );
 }
 
-export function dismissToast(id: number): void {
+/** Drop a toast from the store outright, with no exit animation. */
+function removeToast(id: number): void {
+  const exit = exitTimers.get(id);
+  if (exit) clearTimeout(exit);
+  exitTimers.delete(id);
   const timer = timers.get(id);
   if (timer) clearTimeout(timer);
   timers.delete(id);
   set({ toasts: state.toasts.filter((t) => t.id !== id) });
 }
 
+/**
+ * Begin dismissing a toast: it is flagged `leaving` now and removed once the
+ * exit animation has played. Calling it twice is a no-op rather than a second
+ * removal timer, so a user clicking × on an already-expiring toast cannot cut
+ * the animation short or double-fire.
+ */
+export function dismissToast(id: number): void {
+  const item = state.toasts.find((t) => t.id === id);
+  if (!item || item.leaving) return;
+
+  // The auto-dismiss timer has done its job (or been pre-empted by a click);
+  // either way it must not fire again against an id that is on its way out.
+  const timer = timers.get(id);
+  if (timer) clearTimeout(timer);
+  timers.delete(id);
+
+  set({
+    toasts: state.toasts.map((t) => (t.id === id ? { ...t, leaving: true } : t)),
+  });
+  exitTimers.set(
+    id,
+    setTimeout(() => removeToast(id), EXIT_MS),
+  );
+}
+
 export function dismissAllToasts(): void {
-  for (const timer of timers.values()) clearTimeout(timer);
-  timers.clear();
-  set({ toasts: [] });
+  for (const t of state.toasts) dismissToast(t.id);
+}
+
+/**
+ * Hold the countdown while the pointer is over a toast.
+ *
+ * A notice that expires while it is being read is a notice that was never
+ * delivered. The CSS bar pauses on `:hover` in the same breath (see
+ * `.cs-toast:hover .cs-toast-bar`), so the visible countdown and the real timer
+ * stay in agreement instead of the bar draining against a frozen clock.
+ */
+export function pauseToast(id: number): void {
+  const timer = timers.get(id);
+  if (!timer) return;
+  clearTimeout(timer);
+  timers.delete(id);
+}
+
+/** Restart a paused countdown from the full duration. */
+export function resumeToast(id: number): void {
+  const item = state.toasts.find((t) => t.id === id);
+  if (!item || item.leaving || item.duration <= 0) return;
+  armDismiss(id, item.duration);
 }
 
 function pushToast(
@@ -139,10 +244,17 @@ function pushToast(
   options: ToastOptions = {},
 ): number {
   const now = Date.now();
+  const position = options.position ?? defaultPosition;
+  const duration = options.duration ?? DEFAULT_DURATION[type];
+
   const duplicate = state.toasts.find(
     (t) =>
       t.type === type &&
       t.message === message &&
+      t.position === position &&
+      // A toast already animating out is not a live slot to merge into — doing
+      // so would resurrect an element mid-exit and strand its removal timer.
+      !t.leaving &&
       now - t.createdAt < COALESCE_MS,
   );
   if (duplicate) {
@@ -150,7 +262,7 @@ function pushToast(
     set({
       toasts: state.toasts.map((t) => (t.id === duplicate.id ? merged : t)),
     });
-    armDismiss(duplicate.id, options.duration ?? DEFAULT_DURATION[type]);
+    armDismiss(duplicate.id, duration);
     return duplicate.id;
   }
 
@@ -162,17 +274,21 @@ function pushToast(
     message,
     count: 1,
     createdAt: now,
+    position,
+    duration,
   };
-  const next = [...state.toasts, item].slice(-MAX_TOASTS);
-  // Anything squeezed out by the cap must lose its timer too, or it fires
-  // later against an id that no longer exists.
-  for (const dropped of state.toasts.filter((t) => !next.includes(t))) {
-    const timer = timers.get(dropped.id);
-    if (timer) clearTimeout(timer);
-    timers.delete(dropped.id);
-  }
-  set({ toasts: next });
-  armDismiss(id, options.duration ?? DEFAULT_DURATION[type]);
+
+  // The cap is PER CORNER: four toasts bottom-right and four top-left is eight
+  // on screen, but each column is still readable. Counting globally would let a
+  // burst in one corner silently evict a lone notice in another.
+  const live = state.toasts.filter((t) => t.position === position && !t.leaving);
+  const overflow = live.slice(0, Math.max(0, live.length + 1 - MAX_TOASTS));
+  // Evicted toasts leave through the same animated path as a click, so a burst
+  // does not make the oldest one blink out of existence.
+  for (const dropped of overflow) dismissToast(dropped.id);
+
+  set({ toasts: [...state.toasts, item] });
+  armDismiss(id, duration);
   return id;
 }
 
@@ -183,19 +299,40 @@ function openPopup(
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
     // Only one modal at a time — a stack of dialogs is a trap, not a UI. A
-    // second request resolves the first as dismissed.
-    state.popup?.resolve(false);
+    // second request resolves the first as dismissed and replaces it outright:
+    // there is no room to animate one dialog out while another arrives in the
+    // same spot, so the swap is instant by design.
+    if (state.popup) {
+      state.popup.resolve(false);
+      if (popupExitTimer) clearTimeout(popupExitTimer);
+      popupExitTimer = null;
+    }
     set({
       popup: { ...options, id: nextId++, type, message, resolve },
     });
   });
 }
 
+let popupExitTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Resolve the dialog NOW, unmount it once it has animated out.
+ *
+ * The promise settles on the same tick as the click — a caller awaiting
+ * `popup.confirm` must not be made to wait on a CSS animation before it can
+ * start the delete it just got permission for.
+ */
 export function closePopup(ok: boolean): void {
   const current = state.popup;
-  if (!current) return;
-  set({ popup: null });
+  if (!current || current.leaving) return;
+  set({ popup: { ...current, leaving: true } });
   current.resolve(ok);
+  popupExitTimer = setTimeout(() => {
+    popupExitTimer = null;
+    // Guard against a NEW popup having opened during the exit window; clearing
+    // unconditionally would erase a dialog the user is already looking at.
+    if (state.popup?.id === current.id) set({ popup: null });
+  }, EXIT_MS);
 }
 
 // ---------------------------------------------------------------------------

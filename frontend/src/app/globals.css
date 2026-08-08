@@ -1921,20 +1921,121 @@ html[lang="ar"] .mk-title {
  * *visual* edge it docks to, not from across the screen.
  */
 
-@keyframes cs-toast-in {
-  from {
+/*
+ * Toasts slide in from the edge they dock to, and leave the same way. The
+ * direction is a physical left/right (not a logical start/end) because the
+ * corner is a spatial habit: an operator who has learned "errors appear on the
+ * right" must still find them on the right in the Arabic UI.
+ *
+ * The entrance OVERSHOOTS past its resting scale/position before settling —
+ * that overshoot, not just a longer duration, is what makes a pop-in read as
+ * "soft" rather than "fast". A plain ease-out that never crosses 100% always
+ * looks like it arrived a little too abruptly, no matter how long it runs.
+ *
+ * Both keyframe pairs animate ONLY `transform` and `opacity`, so entrance and
+ * exit run on the compositor and never reflow the page behind the stack.
+ */
+@keyframes cs-toast-in-right {
+  0% {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateX(40px) scale(0.9);
   }
-  to {
+  60% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateX(-4px) scale(1.015);
+  }
+  100% {
+    transform: translateX(0) scale(1);
   }
 }
 
-.cs-toast {
-  animation: cs-toast-in 320ms var(--ease-spring) both;
-  border-inline-start-style: solid;
+@keyframes cs-toast-in-left {
+  0% {
+    opacity: 0;
+    transform: translateX(-40px) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translateX(4px) scale(1.015);
+  }
+  100% {
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes cs-toast-out-right {
+  to {
+    opacity: 0;
+    transform: translateX(32px) scale(0.92);
+  }
+}
+
+@keyframes cs-toast-out-left {
+  to {
+    opacity: 0;
+    transform: translateX(-32px) scale(0.92);
+  }
+}
+
+.cs-toast--from-right {
+  animation: cs-toast-in-right 560ms var(--ease-out) both;
+}
+
+.cs-toast--from-left {
+  animation: cs-toast-in-left 560ms var(--ease-out) both;
+}
+
+/*
+ * `--leaving` wins on specificity AND collapses the element's own box, so the
+ * toasts below it slide up into the gap instead of waiting for the unmount.
+ * Duration must stay in step with EXIT_MS in lib/notify.ts.
+ */
+.cs-toast--leaving.cs-toast--from-right {
+  animation: cs-toast-out-right 320ms var(--ease-out) both;
+}
+
+.cs-toast--leaving.cs-toast--from-left {
+  animation: cs-toast-out-left 320ms var(--ease-out) both;
+}
+
+.cs-toast--leaving {
+  pointer-events: none;
+}
+
+/*
+ * The countdown bar. `scaleX` from a docked origin rather than an animated
+ * `width`: width is a layout property and would relayout the toast on every
+ * frame of every visible notice. This is one compositor-only transform.
+ */
+@keyframes cs-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.cs-toast-bar {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 3px;
+  transform-origin: left center;
+  animation-name: cs-toast-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  opacity: 0.9;
+}
+
+[dir="rtl"] .cs-toast-bar {
+  transform-origin: right center;
+}
+
+/* Hovering a toast holds its timer (see pauseToast) — the bar must agree. */
+.cs-toast:hover .cs-toast-bar,
+.cs-toast:focus-within .cs-toast-bar {
+  animation-play-state: paused;
 }
 
 @keyframes cs-popup-scrim-in {
@@ -1946,36 +2047,108 @@ html[lang="ar"] .mk-title {
   }
 }
 
+/*
+ * The SweetAlert2 pop: scale OVERSHOOTS twice — up past 100%, back down under
+ * it, then settles — instead of arriving in one smooth ease. That double
+ * correction is what reads as a soft, weighted object landing rather than a
+ * box that was simply faded up. No translateY: SweetAlert2's dialog only
+ * scales, and adding a vertical slide on top of the bounce is what made the
+ * previous version feel like two motions fighting each other.
+ */
 @keyframes cs-popup-in {
-  from {
+  0% {
     opacity: 0;
-    transform: translateY(10px) scale(0.94);
+    transform: scale(0.7);
   }
-  to {
+  45% {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: scale(1.05);
+  }
+  80% {
+    transform: scale(0.95);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes cs-popup-scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cs-popup-out {
+  to {
+    opacity: 0;
+    transform: scale(0.78);
   }
 }
 
 .cs-popup-scrim {
-  animation: cs-popup-scrim-in 180ms var(--ease-out) both;
+  animation: cs-popup-scrim-in 240ms var(--ease-out) both;
   -webkit-backdrop-filter: blur(3px);
   backdrop-filter: blur(3px);
 }
 
 .cs-popup {
-  animation: cs-popup-in 300ms var(--ease-spring) both;
+  animation: cs-popup-in 520ms ease both;
+}
+
+.cs-popup-scrim--leaving {
+  animation: cs-popup-scrim-out 260ms var(--ease-out) both;
+  /* The dialog is resolved the instant it is clicked; nothing behind it should
+     be reachable during the 260ms it spends fading. */
+  pointer-events: none;
+}
+
+.cs-popup--leaving {
+  animation: cs-popup-out 260ms var(--ease-out) both;
 }
 
 /*
- * Status glyph: the ring sweeps around first, then the mark draws itself.
- * `stroke-dasharray` is set generously (the longest path is well under 160
- * units) so a single rule covers every glyph without measuring each path.
+ * Status glyph — a continuous drawn gesture, not a slideshow.
+ *
+ * WHY THIS LOOKED LIKE FOUR STILL FRAMES BEFORE
+ * Every shape used a hardcoded `stroke-dasharray: 60` while the real paths
+ * are nothing like 60 units long — the checkmark's tip segment is ~10.3, the
+ * ring's circumference ~144.5. A 60-unit dash on a 10.3-unit path is hidden
+ * only while the offset is above ~50, so the stroke snapped fully visible in
+ * the first 17% of its animation and then sat frozen for the other 83%.
+ * Stagger four of those and you get four still frames shown in sequence,
+ * which is precisely how it looked.
+ *
+ * THE FIX lives in StatusIcon.tsx: every shape carries `pathLength="1"`,
+ * renormalising its length to 1 for dash maths. One `stroke-dasharray: 1` +
+ * `dashoffset: 1 -> 0` then draws ANY of them perfectly linearly across its
+ * full duration, whatever the real geometry — no per-path measuring, no dead
+ * time, no snap.
+ *
+ * The two things taken from SweetAlert2's own shipped CSS:
+ *   1. The ring is FULLY OPAQUE while it reveals, not a faint low-alpha
+ *      whisper. A 35%-alpha stroke on a 36px toast icon is invisible.
+ *   2. The mark OVERSHOOTS its final size before springing back. That
+ *      overcorrection, not duration, is what makes a reveal read as alive.
+ *
+ * Stages OVERLAP by design — each starts before the previous has landed, so
+ * there is never a frame where nothing is moving. That overlap is the
+ * difference between "one gesture" and "a sequence of events".
+ *
+ * Success (~1.18s):
+ *   0ms    ring sweeps around the circle                    (620ms)
+ *   340ms  the tick draws as ONE stroke through the elbow   (520ms)
+ *   820ms  the tick springs past full size and settles      (360ms)
+ *
+ * Error is the same shape, compressed and punchier — an alarm should feel
+ * abrupt where a success feels gentle. See `.cs-icon-mark-group--snap`.
  */
 @keyframes cs-icon-ring-draw {
   from {
-    stroke-dashoffset: 160;
+    stroke-dashoffset: 1;
     opacity: 0;
+  }
+  20% {
+    opacity: 1;
   }
   to {
     stroke-dashoffset: 0;
@@ -1985,7 +2158,7 @@ html[lang="ar"] .mk-title {
 
 @keyframes cs-icon-mark-draw {
   from {
-    stroke-dashoffset: 60;
+    stroke-dashoffset: 1;
   }
   to {
     stroke-dashoffset: 0;
@@ -1998,7 +2171,7 @@ html[lang="ar"] .mk-title {
     opacity: 0;
   }
   60% {
-    transform: scale(1.12);
+    transform: scale(1.06);
   }
   100% {
     transform: scale(1);
@@ -2006,33 +2179,103 @@ html[lang="ar"] .mk-title {
   }
 }
 
-.cs-status-icon {
-  animation: cs-icon-pop 380ms var(--ease-spring) both;
+/*
+ * The overshoot spring on the drawn mark: past 100%, back under it, then
+ * rest — the same double-correction SweetAlert2's checkmark width animation
+ * makes, expressed as a scale on the whole group instead of a width on
+ * individual bars. It STARTS BEFORE THE DRAW ENDS so the mark is still
+ * growing as it begins to push, which is what blends the two into one motion
+ * instead of "draw, pause, then bounce".
+ */
+@keyframes cs-icon-mark-spring {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.22);
+  }
+  70% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
 }
 
+.cs-status-icon {
+  animation: cs-icon-pop 340ms var(--ease-spring) both;
+}
+
+/*
+ * `cubic-bezier(0.45, 0, 0.25, 1)` rather than a hard ease-out: a pen stroke
+ * accelerates a little before it settles. A pure ease-out dumps most of the
+ * travel into the first few frames, which reintroduces exactly the "it was
+ * already there" feeling this rewrite is fixing.
+ */
 .cs-icon-ring {
-  stroke-dasharray: 160;
+  stroke-dasharray: 1;
   transform-origin: 50% 50%;
+  /* Start the sweep at 12 o'clock rather than 3 o'clock. */
   transform: rotate(-90deg);
-  animation: cs-icon-ring-draw 520ms var(--ease-out) both;
+  animation: cs-icon-ring-draw 620ms cubic-bezier(0.45, 0, 0.25, 1) both;
 }
 
 .cs-icon-mark {
-  stroke-dasharray: 60;
-  animation: cs-icon-mark-draw 300ms var(--ease-out) 260ms both;
+  stroke-dasharray: 1;
+  animation: cs-icon-mark-draw 520ms cubic-bezier(0.45, 0, 0.25, 1) 340ms both;
 }
 
-/* Second stroke of the X trails the first, so it reads as a drawn cross. */
-.cs-icon-mark--2 {
-  animation-delay: 400ms;
+.cs-icon-mark-group {
+  transform-origin: 50% 50%;
+  animation: cs-icon-mark-spring 360ms ease-out 820ms both;
 }
 
-/* Dots have no length to draw — they pop instead. */
+/*
+ * Error is punchier throughout — an alarm should feel abrupt where a success
+ * feels gentle.
+ *
+ * Its two diagonals draw TOGETHER, not staggered: SweetAlert2 animates its
+ * x-mark as a single unit, and a cross whose arms arrive one after the other
+ * reads as two events rather than one refusal. The rule below deliberately
+ * catches BOTH strokes (`.cs-icon-mark` matches `.cs-icon-mark--2` too), which
+ * is why there is no separate second-stroke rule here.
+ */
+.cs-icon-mark-group--snap {
+  animation-duration: 300ms;
+  animation-delay: 700ms;
+}
+.cs-icon-mark-group--snap .cs-icon-mark {
+  animation-duration: 300ms;
+  animation-delay: 300ms;
+}
+
+/*
+ * The dot has no length to draw, so it POPS from nothing rather than
+ * sweeping in — starting genuinely invisible (scale 0), not just "springing"
+ * from an already-visible state the way the checkmark group does.
+ */
+@keyframes cs-icon-dot-pop {
+  0% {
+    transform: scale(0);
+    opacity: 0;
+  }
+  55% {
+    transform: scale(1.45);
+    opacity: 1;
+  }
+  78% {
+    transform: scale(0.85);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .cs-icon-mark--dot {
   stroke-dasharray: none;
-  stroke-width: 4.2;
+  stroke-width: 4.4;
   transform-origin: 50% 50%;
-  animation: cs-icon-pop 260ms var(--ease-spring) 380ms both;
+  animation: cs-icon-dot-pop 340ms ease-out 720ms both;
 }
 
 /*
@@ -2041,15 +2284,27 @@ html[lang="ar"] .mk-title {
  */
 @media (prefers-reduced-motion: reduce) {
   .cs-toast,
+  .cs-toast--from-left,
+  .cs-toast--from-right,
+  .cs-toast--leaving.cs-toast--from-left,
+  .cs-toast--leaving.cs-toast--from-right,
   .cs-popup,
+  .cs-popup--leaving,
   .cs-popup-scrim,
+  .cs-popup-scrim--leaving,
   .cs-status-icon,
   .cs-icon-ring,
   .cs-icon-mark,
+  .cs-icon-mark-group,
+  .cs-icon-mark-group--snap,
   .cs-icon-mark--dot {
     animation-duration: 1ms !important;
     animation-delay: 0ms !important;
   }
+  /* `.cs-toast-bar` is deliberately absent: the countdown is INFORMATION, not
+     decoration — it is the only signal of how long the notice has left. It
+     neither moves the layout nor flashes, which is what this query protects
+     against. */
 }
 
 /* ─── Skeletons ──────────────────────────────────────────────────────────────

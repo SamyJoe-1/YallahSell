@@ -15,7 +15,8 @@ import {
   type FlushResult,
   type RedisStats,
 } from "@/lib/api/cache";
-import { GraphQLError } from "@/lib/graphql";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { cn } from "@/lib/cn";
 
 /**
@@ -60,7 +61,12 @@ function StatTile({ label, value }: { label: string; value: string }) {
 export default function CacheManagementPage() {
   const [stats, setStats] = React.useState<RedisStats | null>(null);
   const [groups, setGroups] = React.useState<CacheGroup[] | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  /**
+   * LOAD failures only — the page has nothing to show without the overview.
+   * The two ACTIONS below (preview, flush) toast instead: the panel that
+   * triggered them is still on screen and still explains itself.
+   */
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   const [selected, setSelected] = React.useState<CacheGroup | null>(null);
   const [itemId, setItemId] = React.useState("");
@@ -81,9 +87,9 @@ export default function CacheManagementPage() {
       const data = await fetchCacheOverview();
       setStats(data.redisStats);
       setGroups(data.cacheGroups);
-      setError(null);
+      setLoadError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load cache overview");
+      setLoadError(friendlyMessage(e).message);
     }
   }, []);
 
@@ -100,20 +106,22 @@ export default function CacheManagementPage() {
     if (result) resultRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
   }, [result]);
 
-  const describe = (e: unknown): string =>
-    e instanceof GraphQLError ? `${e.message} (${e.code})` : e instanceof Error ? e.message : "Request failed";
+  /** One failure shape for both actions on this page. */
+  const fail = (e: unknown, title: string): void => {
+    const { message, reference } = friendlyMessage(e);
+    notify.error(message, { title, reference: reference ?? undefined });
+  };
 
   const preview = async (group: CacheGroup) => {
     setSelected(group);
     setResult(null);
     setPlan(null);
     setPlanning(true);
-    setError(null);
     try {
       const id = group.itemAddressable && itemId.trim() ? itemId.trim() : undefined;
       setPlan(await fetchFlushPlan(group.id, id));
     } catch (e) {
-      setError(describe(e));
+      fail(e, "Could not read the flush plan");
     } finally {
       setPlanning(false);
     }
@@ -122,16 +130,16 @@ export default function CacheManagementPage() {
   const confirm = async () => {
     if (!selected || !plan) return;
     setFlushing(true);
-    setError(null);
     try {
       const res = await flushCache(selected.id, plan.itemId ?? undefined);
       setResult(res);
       setPlan(null);
+      notify.success(`Flushed ${selected.label}`);
       // Key counts just changed — re-read them rather than showing stale numbers
       // on a page whose entire job is telling the truth about cache state.
       await load();
     } catch (e) {
-      setError(describe(e));
+      fail(e, "The flush failed");
     } finally {
       setFlushing(false);
     }
@@ -155,9 +163,9 @@ export default function CacheManagementPage() {
         </p>
       </div>
 
-      {error && (
+      {loadError && (
         <Alert tone="error" title="Something went wrong">
-          {error}
+          {loadError}
         </Alert>
       )}
 
@@ -330,7 +338,7 @@ export default function CacheManagementPage() {
         })}
       </div>
 
-      {!groups && !error && (
+      {!groups && !loadError && (
         <SkeletonCards count={6} label="Loading cache map…" />
       )}
 

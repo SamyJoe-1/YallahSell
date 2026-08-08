@@ -5,6 +5,16 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { NumberField, SearchSelectField, SwitchField } from "@/components/form/Field";
+import {
+  custom,
+  max,
+  min,
+  notLessThan,
+  required,
+  useEntityForm,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
 import { saveLane } from "@/lib/api/admin-mutations";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 
@@ -20,6 +30,50 @@ import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
  * days"). A single number would force every screen to invent the range
  * differently.
  */
+
+interface LaneValues extends Record<string, unknown> {
+  fromCountryId: string;
+  dispatchMinDays: number;
+  dispatchMaxDays: number;
+  deliveryMinDays: number;
+  deliveryMaxDays: number;
+  active: boolean;
+}
+
+const DAYS = [min(0), max(255)];
+
+function buildSchema(toCountryId: number): FormSchema<LaneValues> {
+  return {
+    fromCountryId: {
+      label: "Ships from",
+      rules: [
+        required(),
+        // A domestic route is expressed by an offer whose shipsFrom equals its
+        // destination, not by a self-referencing lane row. The server refuses
+        // it too; saying so here saves the round trip.
+        custom((value, { label }) =>
+          Number(value) === toCountryId
+            ? `${label} must be a different country from the destination`
+            : null,
+        ),
+      ],
+    },
+    dispatchMinDays: { label: "Dispatch min (days)", rules: DAYS },
+    dispatchMaxDays: {
+      label: "Dispatch max (days)",
+      // Reported on the MAX field: it is the one the user can raise to fix the
+      // range without contradicting the minimum they deliberately set.
+      rules: [...DAYS, notLessThan("dispatchMinDays", "dispatch min")],
+    },
+    deliveryMinDays: { label: "Delivery min (days)", rules: DAYS },
+    deliveryMaxDays: {
+      label: "Delivery max (days)",
+      rules: [...DAYS, notLessThan("deliveryMinDays", "delivery min")],
+    },
+    active: { label: "Active", rules: [] },
+  };
+}
+
 export function LaneFormDialog({
   open,
   toCountryId,
@@ -45,69 +99,59 @@ export function LaneFormDialog({
 }) {
   const { t } = useI18n();
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
-  const [fromCountryId, setFromCountryId] = React.useState("");
-  const [dMin, setDMin] = React.useState(0);
-  const [dMax, setDMax] = React.useState(1);
-  const [vMin, setVMin] = React.useState(1);
-  const [vMax, setVMax] = React.useState(3);
-  const [active, setActive] = React.useState(true);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
+  const schema = React.useMemo(() => buildSchema(toCountryId), [toCountryId]);
+
+  const form = useEntityForm<LaneValues>({
+    initial: {
+      fromCountryId: "",
+      dispatchMinDays: 0,
+      dispatchMaxDays: 1,
+      deliveryMinDays: 1,
+      deliveryMaxDays: 3,
+      active: true,
+    },
+    schema,
+    source: "shipping-lanes",
+    successMessage: initial ? "Lane updated" : "Lane added",
+    onSubmit: async (v) => {
+      await saveLane({
+        fromCountryId: Number(v.fromCountryId),
+        toCountryId,
+        dispatchMinDays: v.dispatchMinDays,
+        dispatchMaxDays: v.dispatchMaxDays,
+        deliveryMinDays: v.deliveryMinDays,
+        deliveryMaxDays: v.deliveryMaxDays,
+        active: v.active,
+      });
+    },
+  });
+
+  const { reset } = form;
   React.useEffect(() => {
     if (!open) return;
-    setBusy(false);
-    setError(null);
-    setFromCountryId(initial ? String(initial.fromCountryId) : "");
-    setDMin(initial?.dispatchMinDays ?? 0);
-    setDMax(initial?.dispatchMaxDays ?? 1);
-    setVMin(initial?.deliveryMinDays ?? 1);
-    setVMax(initial?.deliveryMaxDays ?? 3);
-    setActive(initial?.active ?? true);
-  }, [open, initial]);
+    reset({
+      fromCountryId: initial ? String(initial.fromCountryId) : "",
+      dispatchMinDays: initial?.dispatchMinDays ?? 0,
+      dispatchMaxDays: initial?.dispatchMaxDays ?? 1,
+      deliveryMinDays: initial?.deliveryMinDays ?? 1,
+      deliveryMaxDays: initial?.deliveryMaxDays ?? 3,
+      active: initial?.active ?? true,
+    });
+  }, [open, initial, reset]);
 
   React.useEffect(() => {
     if (!open || countries.length > 0) return;
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
     fetchCountries(q)
       .then((p) => setCountries(p.rows))
-      .catch(() => setError("Could not load the country list."));
+      .catch(() => notify.warning("Could not load the country list."));
   }, [open, countries.length]);
 
   const save = async (): Promise<void> => {
-    const from = Number(fromCountryId);
-    if (!from) {
-      setError("Choose an origin country.");
-      return;
-    }
-    if (from === toCountryId) {
-      // A domestic route is expressed by an offer whose shipsFrom equals its
-      // destination, not by a self-referencing lane row. The server refuses it
-      // too; saying so here saves the round trip.
-      setError("A lane must connect two different countries.");
-      return;
-    }
-    if (dMin > dMax || vMin > vMax) {
-      setError("Minimum days cannot exceed maximum days.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await saveLane({
-        fromCountryId: from,
-        toCountryId,
-        dispatchMinDays: dMin,
-        dispatchMaxDays: dMax,
-        deliveryMinDays: vMin,
-        deliveryMaxDays: vMax,
-        active,
-      });
+    if (await form.submit()) {
       onSaved();
       onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.error"));
-      setBusy(false);
     }
   };
 
@@ -115,16 +159,16 @@ export function LaneFormDialog({
     <Modal
       open={open}
       onClose={onClose}
-      busy={busy}
+      busy={form.busy}
       title={initial ? "Edit lane" : "Add origin"}
       description={`Into ${toCountryName}`}
       footer={
         <>
-          <Button size="sm" variant="outline" onClick={onClose} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={onClose} disabled={form.busy}>
             {t("common.cancel")}
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner />}
+          <Button size="sm" onClick={() => void save()} disabled={form.busy}>
+            {form.busy && <Spinner />}
             {t("common.save")}
           </Button>
         </>
@@ -132,11 +176,10 @@ export function LaneFormDialog({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <SearchSelectField
-          label="Ships from"
-          required
+          {...form.field("fromCountryId")}
           wide
-          value={fromCountryId}
-          onChange={setFromCountryId}
+          value={form.values.fromCountryId}
+          onChange={(v) => form.setValue("fromCountryId", v)}
           // Editing an existing lane cannot change its origin: (from, to) is the
           // natural key, so changing it is creating a different lane.
           disabled={Boolean(initial)}
@@ -146,25 +189,43 @@ export function LaneFormDialog({
             .map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }))}
         />
 
-        <NumberField label="Dispatch min (days)" value={dMin} onChange={setDMin} min={0} max={255} />
-        <NumberField label="Dispatch max (days)" value={dMax} onChange={setDMax} min={0} max={255} />
-        <NumberField label="Delivery min (days)" value={vMin} onChange={setVMin} min={0} max={255} />
-        <NumberField label="Delivery max (days)" value={vMax} onChange={setVMax} min={0} max={255} />
+        <NumberField
+          {...form.field("dispatchMinDays")}
+          value={form.values.dispatchMinDays}
+          onChange={(v) => form.setValue("dispatchMinDays", v)}
+          min={0}
+          max={255}
+        />
+        <NumberField
+          {...form.field("dispatchMaxDays")}
+          value={form.values.dispatchMaxDays}
+          onChange={(v) => form.setValue("dispatchMaxDays", v)}
+          min={0}
+          max={255}
+        />
+        <NumberField
+          {...form.field("deliveryMinDays")}
+          value={form.values.deliveryMinDays}
+          onChange={(v) => form.setValue("deliveryMinDays", v)}
+          min={0}
+          max={255}
+        />
+        <NumberField
+          {...form.field("deliveryMaxDays")}
+          value={form.values.deliveryMaxDays}
+          onChange={(v) => form.setValue("deliveryMaxDays", v)}
+          min={0}
+          max={255}
+        />
 
         <SwitchField
           label={t("col.active")}
           wide
-          value={active}
-          onChange={setActive}
+          value={form.values.active}
+          onChange={(v) => form.setValue("active", v)}
           hint="Inactive lanes stay configured but are not offered to sellers"
         />
       </div>
-
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

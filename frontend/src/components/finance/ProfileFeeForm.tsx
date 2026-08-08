@@ -5,13 +5,19 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import {
-  fieldClass,
-  FieldShell,
+  controlClass,
   SearchSelectField,
   SelectField,
   SwitchField,
   TextField,
 } from "@/components/form/Field";
+import {
+  custom,
+  maxLength,
+  required,
+  useEntityForm,
+  type FormSchema,
+} from "@/lib/form";
 import { useI18n, type MessageKey, type Translate } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
@@ -55,6 +61,99 @@ import { ErrorState } from "@/components/feedback/ErrorState";
  * ("12.10")` is a double, and a double through JSON is 12.099999999999999 — on
  * a value multiplied by order volume.
  */
+interface FeeValues extends Record<string, unknown> {
+  name: string;
+  countryId: string;
+  operation: ProfileOperation;
+  payment: boolean;
+  inventory: boolean;
+  isPublic: boolean;
+  /** feeKey → amount string. A key PRESENT here is a ticked box. */
+  amounts: Record<string, string>;
+}
+
+const EMPTY_FEE: FeeValues = {
+  name: "",
+  countryId: "",
+  operation: "call_center",
+  payment: false,
+  inventory: false,
+  isPublic: true,
+  amounts: {},
+};
+
+/** Amount rows are addressed `fee:<key>` so each priced line owns its error. */
+const feeFieldName = (key: string): string => `fee:${key}`;
+
+/** Which fee groups an operation is allowed to price. One definition. */
+function groupsFor(op: ProfileOperation): Array<"call_center" | "logistic"> {
+  return op === "full_operation"
+    ? ["call_center", "logistic"]
+    : [op as "call_center" | "logistic"];
+}
+
+/**
+ * The schema grows with the form.
+ *
+ * Fee lines are not known at authoring time — they come from
+ * `fetchFeeOptions()` — so the rules for them are built from the loaded
+ * options rather than written out. Each line validates independently and
+ * reports under its own key, because "one of these ten amounts is wrong" is
+ * not something anybody can act on.
+ *
+ * The schema depends on the OPTIONS only, never on which boxes are ticked. A
+ * schema rebuilt on every tick would need a mirror of the form's own state to
+ * build from, and two copies of "which fees are priced" is one copy too many —
+ * so the rule reads the live values and excuses the lines that are not in play.
+ */
+function buildFeeSchema(
+  options: FeeOption[],
+  t: Translate,
+): FormSchema<FeeValues> {
+  const schema: FormSchema<FeeValues> = {
+    name: {
+      label: t("form.profileName"),
+      rules: [required(), maxLength(120)],
+    },
+    countryId: { label: t("col.country"), rules: [required()] },
+    operation: { label: t("col.operation"), rules: [required()] },
+    payment: { label: t("cell.payment"), rules: [] },
+    inventory: { label: t("cell.inventory"), rules: [] },
+    isPublic: { label: t("cell.publicProfile"), rules: [] },
+    amounts: { label: "Fees", rules: [] },
+  };
+
+  for (const option of options) {
+    const label = t(option.labelKey as MessageKey);
+    schema[feeFieldName(option.key)] = {
+      label,
+      rules: [
+        // The value lives in the nested `amounts` map, so the rule reads it off
+        // the form rather than off its own slot — which is empty by design.
+        custom((_value, ctx) => {
+          const amounts = ctx.values.amounts as Record<string, string>;
+          // Unticked: there is no amount to be wrong.
+          if (!(option.key in amounts)) return null;
+          // Ticked, but in a group this operation cannot price. The submit
+          // drops these lines rather than posting them, so blocking on one
+          // would strand the user on a fee that is never sent.
+          const operation = ctx.values.operation as ProfileOperation;
+          if (!groupsFor(operation).includes(option.group)) return null;
+
+          const raw = amounts[option.key].trim();
+          if (raw.length === 0) return `${label} needs an amount`;
+          // DECIMAL(10,4): ten digits, four decimals. Matches the column, so
+          // nothing the form accepts can be truncated by the driver.
+          return /^\d{1,10}(\.\d{1,4})?$/.test(raw)
+            ? null
+            : `${label} must be an amount like 12.00`;
+        }),
+      ],
+    };
+  }
+  return schema;
+}
+
 export function ProfileFeeForm({ profileId }: { profileId?: number }) {
   const { t } = useI18n();
   const router = useAppRouter();
@@ -64,19 +163,43 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
 
-  const [name, setName] = React.useState("");
-  const [countryId, setCountryId] = React.useState("");
-  const [operation, setOperation] = React.useState<ProfileOperation>("call_center");
-  const [payment, setPayment] = React.useState(false);
-  const [inventory, setInventory] = React.useState(false);
-  const [isPublic, setIsPublic] = React.useState(true);
-  /** feeKey → amount string. A key PRESENT here is a ticked box. */
-  const [amounts, setAmounts] = React.useState<Record<string, string>>({});
+  const schema = React.useMemo(() => buildFeeSchema(options, t), [options, t]);
 
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
+  const form = useEntityForm<FeeValues>({
+    initial: EMPTY_FEE,
+    schema,
+    source: "profile-fees",
+    successMessage: profileId ? "Fee profile updated" : "Fee profile created",
+    onSubmit: async (v) => {
+      // Only lines whose group this operation may price. Dropped here rather
+      // than posted and refused, so switching operation mid-edit stays
+      // coherent.
+      const groupOf = new Map(options.map((o) => [o.key, o.group]));
+      const allowed = groupsFor(v.operation);
+      const lines = Object.entries(v.amounts)
+        .filter(([key]) => {
+          const g = groupOf.get(key);
+          return g !== undefined && allowed.includes(g);
+        })
+        .map(([key, amount]) => ({ key, amount: amount.trim() }));
 
+      await saveProfileFee({
+        id: profileId ? String(profileId) : undefined,
+        name: v.name.trim(),
+        countryId: Number(v.countryId),
+        operation: v.operation,
+        // A call-center profile collects no payment and holds no stock — the
+        // same rule `ck_pfees_callcenter` enforces in the database.
+        payment: v.operation === "call_center" ? false : v.payment,
+        inventory: v.operation === "call_center" ? false : v.inventory,
+        public: v.isPublic,
+        lines,
+      });
+      router.push("/profile-fees");
+    },
+  });
+
+  const { reset } = form;
   React.useEffect(() => {
     // Nothing set synchronously in the effect body: a setState there is a
     // second render before the first has painted.
@@ -90,13 +213,18 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
         setCountries(cs);
         setOptions(opts);
         if (row) {
-          setName(row.name);
-          setCountryId(String(row.countryId));
-          setOperation(row.operation);
-          setPayment(row.payment);
-          setInventory(row.inventory);
-          setIsPublic(row.public);
-          setAmounts(Object.fromEntries(row.lines.map((l) => [l.key, l.amount])));
+          const amounts = Object.fromEntries(
+            row.lines.map((l) => [l.key, l.amount]),
+          );
+          reset({
+            name: row.name,
+            countryId: String(row.countryId),
+            operation: row.operation,
+            payment: row.payment,
+            inventory: row.inventory,
+            isPublic: row.public,
+            amounts,
+          });
         }
         setLoadError(null);
         setLoading(false);
@@ -105,7 +233,7 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
         setLoadError(e instanceof Error ? e.message : "Could not load this page.");
         setLoading(false);
       });
-  }, [profileId]);
+  }, [profileId, reset]);
 
   /**
    * A call-center profile collects no payment and holds no stock.
@@ -117,75 +245,31 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
    * "not applicable" should mean. The database says the same thing through
    * `ck_pfees_callcenter`.
    */
-  const callCenterOnly = operation === "call_center";
-  const effectivePayment = callCenterOnly ? false : payment;
-  const effectiveInventory = callCenterOnly ? false : inventory;
+  const callCenterOnly = form.values.operation === "call_center";
+  const effectivePayment = callCenterOnly ? false : form.values.payment;
+  const effectiveInventory = callCenterOnly ? false : form.values.inventory;
 
-  const allowedGroups: Array<"call_center" | "logistic"> =
-    operation === "full_operation"
-      ? ["call_center", "logistic"]
-      : [operation as "call_center" | "logistic"];
+  const allowedGroups = groupsFor(form.values.operation);
 
   const toggle = (key: string, on: boolean): void => {
-    setAmounts((prev) => {
-      const next = { ...prev };
-      if (on) next[key] = prev[key] ?? "";
-      else delete next[key];
-      return next;
-    });
+    const next = { ...form.values.amounts };
+    if (on) next[key] = next[key] ?? "";
+    else delete next[key];
+    form.setValue("amounts", next);
+    // Unticking a line retires its error with it — the row is gone, so a red
+    // outline pointing at nothing would outlive the thing it described.
+    if (!on) form.setFieldError(feeFieldName(key), null);
+  };
+
+  const setAmount = (key: string, value: string): void => {
+    form.setValue("amounts", { ...form.values.amounts, [key]: value });
+    // `setValue` clears the error for the key it was given — here that is
+    // `amounts`, not the per-line slot the message actually lives under.
+    form.setFieldError(feeFieldName(key), null);
   };
 
   const currency =
-    countries.find((c) => String(c.id) === countryId)?.currencyCode ?? "";
-
-  const save = async (): Promise<void> => {
-    const errs: Record<string, string> = {};
-    if (!name.trim()) errs.name = "Name this profile — it is what operators pick it by.";
-    if (!countryId) errs.countryId = "Pick the country this price list applies to.";
-
-    // Only lines whose group this operation may price. Dropped here rather than
-    // posted and refused, so switching operation mid-edit stays coherent.
-    const groupOf = new Map(options.map((o) => [o.key, o.group]));
-    const lines = Object.entries(amounts)
-      .filter(([key]) => {
-        const g = groupOf.get(key);
-        return g !== undefined && allowedGroups.includes(g);
-      })
-      .map(([key, amount]) => ({ key, amount: amount.trim() }));
-
-    // Named per fee, not "a field is invalid": this form can show ten amount
-    // boxes and "one of them is wrong" is not something anybody can act on.
-    for (const l of lines) {
-      if (!/^\d{1,10}(\.\d{1,4})?$/.test(l.amount)) {
-        errs[`fee:${l.key}`] = "Use a number like 12.00";
-      }
-    }
-
-    setFieldErrors(errs);
-    if (Object.keys(errs).length > 0) {
-      setError("Some fields need attention — see the messages above.");
-      return;
-    }
-
-    setBusy(true);
-    setError(null);
-    try {
-      await saveProfileFee({
-        id: profileId ? String(profileId) : undefined,
-        name: name.trim(),
-        countryId: Number(countryId),
-        operation,
-        payment: effectivePayment,
-        inventory: effectiveInventory,
-        public: isPublic,
-        lines,
-      });
-      router.push("/profile-fees");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.error"));
-      setBusy(false);
-    }
-  };
+    countries.find((c) => String(c.id) === form.values.countryId)?.currencyCode ?? "";
 
   if (loadError) return <ErrorState code={500} description={loadError} />;
 
@@ -207,7 +291,9 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold tracking-tight">
-            {profileId ? name || `Profile #${profileId}` : t("act.addProfileFee")}
+            {profileId
+              ? form.values.name || `Profile #${profileId}`
+              : t("act.addProfileFee")}
           </h1>
           <p className="mt-0.5 text-sm text-[var(--text-body)]">
             {t("page.profileFees")}
@@ -223,23 +309,19 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
       <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
-            label={t("form.profileName")}
-            required
+            {...form.field("name")}
             wide
             autoFocus
-            value={name}
-            onChange={setName}
+            value={form.values.name}
+            onChange={(v) => form.setValue("name", v)}
             maxLength={120}
-            error={fieldErrors.name}
             hint={t("form.profileNameHint")}
           />
 
           <SearchSelectField
-            label={t("col.country")}
-            required
-            value={countryId}
-            onChange={setCountryId}
-            error={fieldErrors.countryId}
+            {...form.field("countryId")}
+            value={form.values.countryId}
+            onChange={(v) => form.setValue("countryId", v)}
             placeholder="Choose a country"
             options={countries.map((c) => ({
               value: String(c.id),
@@ -248,10 +330,9 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
           />
 
           <SelectField
-            label={t("col.operation")}
-            required
-            value={operation}
-            onChange={(v) => setOperation(v as ProfileOperation)}
+            {...form.field("operation")}
+            value={form.values.operation}
+            onChange={(v) => form.setValue("operation", v as ProfileOperation)}
             options={(["call_center", "logistic", "full_operation"] as const).map(
               (o) => ({ value: o, label: t(OPERATION_LABEL[o]) }),
             )}
@@ -260,14 +341,14 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
           <SwitchField
             label={t("cell.payment")}
             value={effectivePayment}
-            onChange={setPayment}
+            onChange={(v) => form.setValue("payment", v)}
             disabled={callCenterOnly}
             hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.paymentHint")}
           />
           <SwitchField
             label={t("cell.inventory")}
             value={effectiveInventory}
-            onChange={setInventory}
+            onChange={(v) => form.setValue("inventory", v)}
             disabled={callCenterOnly}
             hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.inventoryHint")}
           />
@@ -275,8 +356,8 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
           <SwitchField
             label={t("cell.publicProfile")}
             wide
-            value={isPublic}
-            onChange={setIsPublic}
+            value={form.values.isPublic}
+            onChange={(v) => form.setValue("isPublic", v)}
             hint={t("form.visibilityHint")}
           />
         </div>
@@ -287,28 +368,22 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             title={g === "call_center" ? t("form.feesCallCenter") : t("form.feesLogistic")}
             currency={currency}
             options={options.filter((o) => o.group === g)}
-            amounts={amounts}
-            errors={fieldErrors}
+            amounts={form.values.amounts}
+            errors={form.errors}
             onToggle={toggle}
-            onAmount={(key, v) => setAmounts((p) => ({ ...p, [key]: v }))}
+            onAmount={setAmount}
             t={t}
           />
         ))}
 
-        {error && (
-          <p className="mt-4 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-            {error}
-          </p>
-        )}
-
         <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
           <Link href="/profile-fees">
-            <Button size="sm" variant="outline" disabled={busy}>
+            <Button size="sm" variant="outline" disabled={form.busy}>
               {t("common.cancel")}
             </Button>
           </Link>
-          <Button size="sm" onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner />}
+          <Button size="sm" onClick={() => void form.submit()} disabled={form.busy}>
+            {form.busy && <Spinner />}
             {t("common.save")}
           </Button>
         </div>
@@ -345,7 +420,7 @@ function FeeGroup({
   currency: string;
   options: FeeOption[];
   amounts: Record<string, string>;
-  errors: Record<string, string>;
+  errors: Partial<Record<string, string>>;
   onToggle: (key: string, on: boolean) => void;
   onAmount: (key: string, value: string) => void;
   t: Translate;
@@ -357,9 +432,16 @@ function FeeGroup({
       <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)]">
         {options.map((o) => {
           const on = o.key in amounts;
-          const err = errors[`fee:${o.key}`];
+          const err = errors[feeFieldName(o.key)];
           return (
-            <li key={o.key} className="flex flex-wrap items-center gap-3 px-3 py-2">
+            <li
+              key={o.key}
+              // The anchor the form scrolls to when THIS line's amount is
+              // rejected — on a ten-fee profile the offending row is usually
+              // below the fold.
+              data-field={feeFieldName(o.key)}
+              className="flex flex-wrap items-center gap-3 px-3 py-2"
+            >
               <input
                 type="checkbox"
                 id={`fee-${o.key}`}
@@ -383,13 +465,17 @@ function FeeGroup({
                   aria-label={`${t(o.labelKey as MessageKey)} — ${t("form.pickAmount")}`}
                   aria-invalid={err ? true : undefined}
                   onChange={(e) => onAmount(o.key, e.target.value)}
-                  className={`${fieldClass} h-9 w-28 text-end`}
+                  className={controlClass(Boolean(err), "h-9 w-28 text-end")}
                 />
                 {currency && (
                   <span className="w-9 text-[11px] text-[var(--text-muted)]">{currency}</span>
                 )}
               </div>
-              {err && <p className="w-full text-xs text-danger">{err}</p>}
+              {err && (
+                <p role="alert" className="sr-only">
+                  {err}
+                </p>
+              )}
             </li>
           );
         })}

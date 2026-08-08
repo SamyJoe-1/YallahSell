@@ -2,7 +2,22 @@
 
 import * as React from "react";
 import { saveContentAction } from "./actions";
+import {
+  required,
+  reportValidation,
+  validateValues,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
 import type { MarketingContent } from "@/lib/marketing/content";
+
+interface ContentValues extends Record<string, unknown> {
+  passphrase: string;
+}
+
+const CONTENT_SCHEMA: FormSchema<ContentValues> = {
+  passphrase: { label: "Password", rules: [required()] },
+};
 
 /**
  * Recursive editor over the marketing content tree. It walks whatever shape the
@@ -191,9 +206,8 @@ export function ContentEditor({
   const [data, setData] = React.useState(initial);
   const [locale, setLocale] = React.useState<EditableLocale>("en");
   const [passphrase, setPassphrase] = React.useState("");
-  const [status, setStatus] = React.useState<{ ok: boolean; message: string } | null>(
-    null,
-  );
+  /** Set when the password was rejected or missing — outlines the box red. */
+  const [passphraseInvalid, setPassphraseInvalid] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [filter, setFilter] = React.useState("");
 
@@ -208,16 +222,17 @@ export function ContentEditor({
         [locale]: setAtPath(prev[locale], path, next) as MarketingContent,
       }));
       setDirty((prev) => new Set(prev).add(locale));
-      setStatus(null);
     },
     [locale],
   );
 
   async function handleSave() {
-    if (!passphrase) {
-      setStatus({ ok: false, message: "Enter the password first." });
-      return;
-    }
+    // Same shape as every other form: the reason goes to a toast, the offending
+    // control goes red, and focus lands on it.
+    const found = validateValues(CONTENT_SCHEMA, { passphrase });
+    setPassphraseInvalid(found.length > 0);
+    if (!reportValidation(found)) return;
+
     setSaving(true);
     const result = await saveContentAction(
       locale,
@@ -225,14 +240,23 @@ export function ContentEditor({
       JSON.stringify(data[locale]),
     );
     setSaving(false);
-    setStatus(result);
-    if (result.ok) {
-      setDirty((prev) => {
-        const next = new Set(prev);
-        next.delete(locale);
-        return next;
-      });
+
+    if (!result.ok) {
+      // The action's only failure modes are a wrong password and a write that
+      // did not land; both are worth outlining the one control the operator
+      // can actually change.
+      setPassphraseInvalid(true);
+      notify.error(result.message, { title: `Save ${LOCALE_LABEL[locale]}` });
+      return;
     }
+
+    setPassphraseInvalid(false);
+    notify.success(result.message);
+    setDirty((prev) => {
+      const next = new Set(prev);
+      next.delete(locale);
+      return next;
+    });
   }
 
   const current = data[locale];
@@ -262,7 +286,10 @@ export function ContentEditor({
             type="button"
             onClick={() => {
               setLocale(l);
-              setStatus(null);
+              // A rejected password is about the password, not the locale, so
+              // it survives the switch — but the red outline should not follow
+              // the operator into a tab they have not tried to save yet.
+              setPassphraseInvalid(false);
             }}
             className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
               l === locale
@@ -314,14 +341,25 @@ export function ContentEditor({
 
       {/* Sticky so the password + save stay reachable in a very long form. */}
       <div className="sticky bottom-0 mt-6 flex flex-wrap items-center gap-3 border-t border-neutral-300 bg-white/95 py-4 backdrop-blur dark:border-neutral-600 dark:bg-neutral-950/95">
-        <input
-          type="password"
-          value={passphrase}
-          onChange={(e) => setPassphrase(e.target.value)}
-          placeholder="Password"
-          autoComplete="off"
-          className="w-56 rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-600 dark:bg-neutral-900"
-        />
+        <div data-field="passphrase">
+          <input
+            type="password"
+            value={passphrase}
+            onChange={(e) => {
+              setPassphrase(e.target.value);
+              setPassphraseInvalid(false);
+            }}
+            placeholder="Password"
+            autoComplete="off"
+            aria-invalid={passphraseInvalid ? true : undefined}
+            aria-label="Password"
+            className={`w-56 rounded-md border px-3 py-2 text-sm dark:bg-neutral-900 ${
+              passphraseInvalid
+                ? "border-red-600 ring-2 ring-red-600/35 dark:border-red-500"
+                : "border-neutral-300 dark:border-neutral-600"
+            }`}
+          />
+        </div>
         <button
           type="button"
           onClick={handleSave}
@@ -330,18 +368,6 @@ export function ContentEditor({
         >
           {saving ? "Saving…" : `Save ${LOCALE_LABEL[locale]}`}
         </button>
-        {status && (
-          <span
-            role="status"
-            className={`text-sm font-medium ${
-              status.ok
-                ? "text-green-700 dark:text-green-400"
-                : "text-red-700 dark:text-red-400"
-            }`}
-          >
-            {status.message}
-          </span>
-        )}
       </div>
     </div>
   );

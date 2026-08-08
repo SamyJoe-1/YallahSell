@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { FieldShell, fieldClass } from "./Field";
+import { FieldShell, controlClass } from "./Field";
+import { notify } from "@/lib/notify";
 import { uploadMedia, uploadMediaWithProgress } from "@/lib/api/media";
 
 /**
@@ -26,6 +27,10 @@ export interface MediaInputProps {
   error?: string | null;
   hint?: string;
   required?: boolean;
+  /** Flag the dropzone red. Comes from `form.field(key)`. */
+  invalid?: boolean;
+  /** Schema key — the anchor `useEntityForm` scrolls to. */
+  name?: string;
   wide?: boolean;
   disabled?: boolean;
   /** `image` shows a thumbnail preview; `video` shows a filename chip. */
@@ -92,6 +97,8 @@ export function MediaInput({
   error,
   hint,
   required,
+  invalid,
+  name,
   wide,
   disabled,
   kind = "image",
@@ -112,6 +119,20 @@ export function MediaInput({
   // A URL is all this field stores, so what it PREVIEWS has to be read off the
   // value when the caller allows both kinds (the gallery does).
   const shown = kind === "video" || isVideoUrl(value) ? "video" : "image";
+
+  /**
+   * A failed upload is announced, not just recorded.
+   *
+   * The message is kept in state for the sr-only slot and the red outline, but
+   * the visible explanation is the toast — since the inline error text was
+   * removed everywhere, a silent `setUploadError` would leave the user looking
+   * at an unchanged dropzone with no idea the upload died.
+   */
+  const failed = React.useCallback((e: unknown): void => {
+    const message = e instanceof Error ? e.message : "Upload failed";
+    setUploadError(message);
+    notify.error(message, { title: "Upload failed" });
+  }, []);
 
   const send = React.useCallback(
     async (file: File): Promise<void> => {
@@ -139,7 +160,7 @@ export function MediaInput({
           if (e instanceof DOMException && e.name === "AbortError") {
             return;
           }
-          setUploadError(e instanceof Error ? e.message : "Upload failed");
+          failed(e);
         } finally {
           abortRef.current = null;
           setBusy(false);
@@ -201,6 +222,10 @@ export function MediaInput({
       error={error ?? uploadError}
       hint={hint}
       required={required}
+      // An upload that failed leaves the field empty, so it is flagged for the
+      // same reason a missing value is — the user has to act either way.
+      invalid={(invalid ?? Boolean(error)) || Boolean(uploadError)}
+      name={name}
       wide={wide}
       /*
         THE CLICK TRAP, CLOSED WHERE IT LIVES.
@@ -233,7 +258,9 @@ export function MediaInput({
 
         {mode === "url" ? (
           <input
-            className={fieldClass}
+            className={controlClass(
+              (invalid ?? Boolean(error)) || Boolean(uploadError),
+            )}
             value={value}
             disabled={disabled}
             placeholder="https://…"

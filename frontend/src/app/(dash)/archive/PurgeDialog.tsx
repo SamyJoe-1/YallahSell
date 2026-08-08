@@ -3,7 +3,9 @@
 import * as React from "react";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { fieldClass } from "@/components/form/Field";
+import { controlClass } from "@/components/form/Field";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import type { useRowDialog } from "@/components/table/useRowDialog";
 import type { ArchiveBatchRow } from "@/lib/api/admin";
 import {
@@ -53,7 +55,13 @@ export function PurgeDialog({
   const [state, setState] = React.useState<{
     id: string;
     preview?: PurgePreview;
-    error?: string;
+    /**
+     * The PREVIEW's failure only. Without a count there is nothing on this
+     * screen to read and the delete button is disabled, so the reason replaces
+     * the missing content. A refused DELETE toasts instead — the dialog is
+     * still up, still showing what was about to happen.
+     */
+    previewError?: string;
     done?: number;
   } | null>(null);
   const [typed, setTyped] = React.useState<{ id: string; text: string }>({
@@ -64,7 +72,7 @@ export function PurgeDialog({
 
   const current = row && state?.id === row.id ? state : null;
   const preview = current?.preview ?? null;
-  const error = current?.error ?? null;
+  const previewError = current?.previewError ?? null;
   const done = current?.done ?? null;
   const confirmed = row !== null && typed.id === row.id && typed.text === "DELETE";
 
@@ -78,10 +86,7 @@ export function PurgeDialog({
       })
       .catch((e: unknown) => {
         if (alive) {
-          setState({
-            id,
-            error: e instanceof Error ? e.message : "Could not read the batch.",
-          });
+          setState({ id, previewError: friendlyMessage(e).message });
         }
       });
     return () => {
@@ -100,12 +105,13 @@ export function PurgeDialog({
     try {
       const res = await purgeBatch(id);
       setState({ id, done: res.total });
+      notify.success(`${res.total} record(s) permanently deleted.`);
       onDone();
     } catch (e) {
-      setState({
-        id,
-        preview: preview ?? undefined,
-        error: e instanceof Error ? e.message : "The delete was refused.",
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, {
+        title: "The delete was refused",
+        reference: reference ?? undefined,
       });
     } finally {
       setBusy(false);
@@ -177,7 +183,11 @@ export function PurgeDialog({
                 Type DELETE to confirm
               </span>
               <input
-                className={fieldClass}
+                // Outlined red once they have typed something that is not the
+                // word — an empty box is not a mistake, a wrong one is.
+                className={controlClass(
+                  typed.id === row?.id && typed.text.length > 0 && !confirmed,
+                )}
                 value={typed.id === row?.id ? typed.text : ""}
                 onChange={(e) => setTyped({ id: row?.id ?? "", text: e.target.value })}
                 placeholder="DELETE"
@@ -189,9 +199,9 @@ export function PurgeDialog({
         </div>
       )}
 
-      {error && (
+      {previewError && (
         <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
+          {previewError}
         </p>
       )}
     </Modal>

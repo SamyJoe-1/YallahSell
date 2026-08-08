@@ -4,7 +4,20 @@ import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { TextField, FieldShell, fieldClass } from "@/components/form/Field";
+import {
+  email as emailRule,
+  failuresToErrors,
+  maxLength,
+  pattern,
+  required,
+  reportValidation,
+  validateValues,
+  type FormSchema,
+  type ServerFieldRule,
+} from "@/lib/form";
 import { notify } from "@/lib/notify";
+import { GraphQLError } from "@/lib/graphql";
+import { friendlyMessage } from "@/lib/useResource";
 import { uploadAvatar } from "@/lib/api/media";
 import { Avatar } from "./Avatar";
 import { SocialIcon } from "./social-icons";
@@ -14,6 +27,59 @@ import {
   type SocialPlatformOption,
   type UserProfile,
 } from "@/lib/api/profile";
+
+interface ProfileValues extends Record<string, unknown> {
+  firstName: string;
+  lastName: string;
+  username: string;
+  email: string;
+  phone: string;
+  countryCode: string;
+  storeName: string;
+}
+
+/**
+ * `canEditIdentity` is a schema INPUT, not a branch inside the save.
+ *
+ * The handle and the address are omitted from the payload entirely when the
+ * viewer may not change them, so validating a locked field would block the
+ * save on a value that is never sent — and the value in the box is the
+ * server's own, which it has already accepted.
+ */
+function buildProfileSchema(canEditIdentity: boolean): FormSchema<ProfileValues> {
+  return {
+    firstName: { label: "First name", rules: [required(), maxLength(120)] },
+    lastName: { label: "Last name", rules: [required(), maxLength(120)] },
+    ...(canEditIdentity
+      ? {
+          username: {
+            label: "Username",
+            // Mirrors the server's column and its allow-list, so the common
+            // mistakes are caught before a round trip rather than after one.
+            rules: [
+              required(),
+              pattern(
+                /^[a-z0-9][a-z0-9._-]{2,59}$/i,
+                "3–60 characters, starting with a letter or number, using only letters, numbers, dots, underscores or hyphens",
+              ),
+            ],
+          },
+          email: {
+            label: "Email",
+            rules: [required(), emailRule(), maxLength(191)],
+          },
+        }
+      : {}),
+    phone: { label: "Phone", rules: [maxLength(32)] },
+    countryCode: { label: "Country", rules: [] },
+    storeName: { label: "Store name", rules: [maxLength(120)] },
+  };
+}
+
+const PROFILE_SERVER_FIELDS: Array<ServerFieldRule<ProfileValues>> = [
+  { match: /handle .* is taken/i, field: "username" },
+  { match: /is already registered|email .* (taken|in use)/i, field: "email" },
+];
 
 /**
  * INFORMATION — the editable half of a profile.
@@ -103,22 +169,17 @@ export function ProfileInformation({
   }, []);
 
   const save = async (): Promise<void> => {
-    const e: Record<string, string> = {};
-    if (!firstName.trim()) e.firstName = "Required";
-    if (!lastName.trim()) e.lastName = "Required";
-    if (profile.canEditIdentity) {
-      // Mirrors the server's column and its allow-list, so the common mistakes
-      // are caught before a round trip rather than after one.
-      if (!/^[a-z0-9][a-z0-9._-]{2,59}$/.test(username.trim().toLowerCase())) {
-        e.username =
-          "3–60 characters: letters, numbers, dots, underscores or hyphens.";
-      }
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
-        e.email = "A valid email address";
-      }
-    }
-    setErrors(e);
-    if (Object.keys(e).length) return;
+    const found = validateValues(buildProfileSchema(profile.canEditIdentity), {
+      firstName,
+      lastName,
+      username,
+      email,
+      phone,
+      countryCode,
+      storeName,
+    });
+    setErrors(failuresToErrors(found));
+    if (!reportValidation(found)) return;
 
     setBusy(true);
     try {
@@ -149,7 +210,19 @@ export function ProfileInformation({
       notify.success("Profile saved.");
       onSaved();
     } catch (err) {
-      notify.error(err instanceof Error ? err.message : "The save failed.");
+      // A handle or an address the server already knows is a FIELD problem, so
+      // it lands on that field rather than in a generic failure notice.
+      const rule =
+        err instanceof GraphQLError
+          ? PROFILE_SERVER_FIELDS.find((r) => r.match.test(err.message))
+          : undefined;
+      const { message, reference } = friendlyMessage(err);
+      if (rule) {
+        setErrors({ [rule.field]: message });
+        notify.error(message, { title: "Check this field" });
+      } else {
+        notify.error(message, { reference: reference ?? undefined });
+      }
     } finally {
       setBusy(false);
     }
@@ -174,6 +247,7 @@ export function ProfileInformation({
 
         <TextField
           label="First name"
+          name="firstName"
           required
           value={firstName}
           onChange={setFirstName}
@@ -183,6 +257,7 @@ export function ProfileInformation({
         />
         <TextField
           label="Last name"
+          name="lastName"
           required
           value={lastName}
           onChange={setLastName}
@@ -193,6 +268,7 @@ export function ProfileInformation({
 
         <TextField
           label="Username"
+          name="username"
           value={username}
           onChange={(v) => setUsername(v.toLowerCase())}
           // Locked for its owner, open to an admin. `disabled` rather than
@@ -205,6 +281,7 @@ export function ProfileInformation({
         />
         <TextField
           label="Email"
+          name="email"
           mode="email"
           value={email}
           onChange={setEmail}

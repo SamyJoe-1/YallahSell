@@ -26,12 +26,48 @@ export const fieldClass =
   "focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] " +
   "disabled:cursor-not-allowed disabled:opacity-60";
 
+/**
+ * The invalid state, as a CLASS on the control rather than text under it.
+ *
+ * The message itself is spoken by the toast and kept sr-only in the DOM (see
+ * FieldShell); what stays on screen is this outline. It is a border AND a ring
+ * because a border-colour change alone is roughly a 1px cue that fails at a
+ * glance on a dense form — and, for the ~8% of men with a red/green deficiency,
+ * a colour cue with no second signal is no cue at all. The ring gives it
+ * weight; the toast gives it words.
+ */
+export const invalidClass =
+  "!border-danger ring-2 ring-danger/35 focus:!border-danger focus:ring-danger/50";
+
+/** Control chrome for a field that may be flagged. Use everywhere. */
+export function controlClass(invalid?: boolean, extra = ""): string {
+  return `${fieldClass}${invalid ? ` ${invalidClass}` : ""}${extra ? ` ${extra}` : ""}`;
+}
+
 export interface FieldShellProps {
   label: string;
-  /** Field-level message. Rendered under the control, never as an alert. */
+  /**
+   * Why this field is invalid.
+   *
+   * Rendered `sr-only` — it occupies no space and moves no layout, but a
+   * screen-reader user still hears which field is wrong and why. Sighted users
+   * get the red outline plus the toast the form raised; a visible "Required"
+   * under the control is exactly the pattern this replaced.
+   */
   error?: string | null;
   hint?: string;
   required?: boolean;
+  /**
+   * Flag the control red. Normally comes straight from `form.field(key)`;
+   * defaults to "there is an error" so a caller passing only `error` still
+   * gets the outline.
+   */
+  invalid?: boolean;
+  /**
+   * Field key. Rendered as `data-field`, which is how `useEntityForm` finds
+   * the control to focus and scroll to when validation fails.
+   */
+  name?: string;
   /** Span both columns of the two-column grid. */
   wide?: boolean;
   children: React.ReactNode;
@@ -70,14 +106,21 @@ export function FieldShell({
   error,
   hint,
   required,
+  invalid,
+  name,
   wide,
   children,
   htmlFor,
   group,
 }: FieldShellProps) {
   const className = `flex flex-col gap-1.5 ${wide ? "sm:col-span-2" : ""}`;
+  const flagged = invalid ?? Boolean(error);
   const caption = (
-    <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+    <span
+      className={`text-xs font-semibold uppercase tracking-wide ${
+        flagged ? "text-danger" : "text-[var(--text-body)]"
+      }`}
+    >
       {label}
       {required && <span className="ml-0.5 text-danger">*</span>}
     </span>
@@ -86,11 +129,14 @@ export function FieldShell({
     <>
       {caption}
       {children}
-      {hint && !error && (
-        <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>
-      )}
+      {/* The hint survives an error — it usually says what a VALID value looks
+          like, which is the most useful thing on screen at that moment. */}
+      {hint && <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>}
       {error && (
-        <span role="alert" className="text-[11px] font-medium text-danger">
+        // `sr-only`: absolutely positioned, 1px, clipped. It contributes no
+        // height, so flagging a field never reflows the form and never moves
+        // the Save button out from under the user's cursor.
+        <span role="alert" className="sr-only">
           {error}
         </span>
       )}
@@ -102,14 +148,14 @@ export function FieldShell({
   // click-forwarding that comes with it.
   if (group) {
     return (
-      <div role="group" aria-label={label} className={className}>
+      <div role="group" aria-label={label} data-field={name} className={className}>
         {body}
       </div>
     );
   }
 
   return (
-    <label htmlFor={htmlFor} className={className}>
+    <label htmlFor={htmlFor} data-field={name} className={className}>
       {body}
     </label>
   );
@@ -140,6 +186,7 @@ export function TextField({
   rows = 3,
   ...shell
 }: TextFieldProps) {
+  const flagged = shell.invalid ?? Boolean(shell.error);
   const common = {
     value,
     placeholder,
@@ -151,7 +198,7 @@ export function TextField({
     ...(autoFocus ? { "data-autofocus": true } : {}),
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange(e.target.value),
-    "aria-invalid": shell.error ? true : undefined,
+    "aria-invalid": flagged ? true : undefined,
   };
   return (
     <FieldShell {...shell}>
@@ -159,13 +206,13 @@ export function TextField({
         <textarea
           {...common}
           rows={rows}
-          className={`${fieldClass} h-auto resize-y py-2`}
+          className={controlClass(flagged, "h-auto resize-y py-2")}
         />
       ) : (
         <input
           {...common}
           inputMode={mode === "text" ? undefined : mode}
-          className={fieldClass}
+          className={controlClass(flagged)}
         />
       )}
     </FieldShell>
@@ -192,7 +239,7 @@ export function NumberField({
     <FieldShell {...shell}>
       <input
         type="number"
-        className={fieldClass}
+        className={controlClass(shell.invalid ?? Boolean(shell.error))}
         value={Number.isFinite(value) ? value : 0}
         min={min}
         max={max}
@@ -200,7 +247,49 @@ export function NumberField({
         // Empty input parses to NaN, which would reach the API as null and fail
         // an @IsInt() validator with a message about the wrong thing.
         onChange={(e) => onChange(Number(e.target.value) || 0)}
-        aria-invalid={shell.error ? true : undefined}
+        aria-invalid={shell.invalid ?? Boolean(shell.error) ? true : undefined}
+      />
+    </FieldShell>
+  );
+}
+
+export interface DateTimeFieldProps extends Omit<FieldShellProps, "children"> {
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+  /** `datetime-local` (default) or a plain calendar date. */
+  granularity?: "datetime" | "date";
+}
+
+/**
+ * A date/time input that looks like every other field.
+ *
+ * It exists because the Banners dialog hand-rolled two `datetime-local` inputs
+ * with a copy of the field chrome pasted inline — which is how they missed the
+ * disabled state, the invalid outline, and the focus anchor the form needs to
+ * scroll to them.
+ *
+ * The value stays in the browser's LOCAL wire format (`YYYY-MM-DDTHH:mm`), not
+ * an ISO instant: the control refuses to display anything else, and converting
+ * to UTC belongs at the submit boundary where the timezone intent is known.
+ */
+export function DateTimeField({
+  value,
+  onChange,
+  disabled,
+  granularity = "datetime",
+  ...shell
+}: DateTimeFieldProps) {
+  const flagged = shell.invalid ?? Boolean(shell.error);
+  return (
+    <FieldShell {...shell}>
+      <input
+        type={granularity === "date" ? "date" : "datetime-local"}
+        className={controlClass(flagged)}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={flagged ? true : undefined}
       />
     </FieldShell>
   );
@@ -225,11 +314,11 @@ export function SelectField({
   return (
     <FieldShell {...shell}>
       <select
-        className={fieldClass}
+        className={controlClass(shell.invalid ?? Boolean(shell.error))}
         value={value}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
-        aria-invalid={shell.error ? true : undefined}
+        aria-invalid={shell.invalid ?? Boolean(shell.error) ? true : undefined}
       >
         {placeholder && <option value="">{placeholder}</option>}
         {options.map((o) => (
@@ -267,7 +356,7 @@ export function SearchSelectField({
         options={options}
         isDisabled={disabled}
         placeholder={placeholder ?? "Select…"}
-        aria-invalid={shell.error ? true : undefined}
+        invalid={shell.invalid ?? Boolean(shell.error)}
         onChange={(opt: SelectOption | null) => onChange(opt?.value ?? "")}
       />
     </FieldShell>
@@ -343,6 +432,15 @@ export interface LocalizedFieldProps {
   optionalLocales?: FieldLocale[];
   /** Shown as the placeholder of an empty optional locale: what will be stored. */
   fallbackFrom?: FieldLocale;
+  /**
+   * Schema keys this one control stands in for, keyed by locale — e.g.
+   * `{ en: "nameEn", ar: "nameAr", ru: "nameRu" }`.
+   *
+   * Declared so `useEntityForm` can scroll to this field when the failure is on
+   * a locale that is not the visible tab. Without it a validation error on the
+   * Russian name is a red dot on a tab nobody scrolled to.
+   */
+  names?: Record<FieldLocale, string>;
 }
 
 export type FieldLocale = "en" | "ar" | "ru";
@@ -423,8 +521,29 @@ export function LocalizedField({
   autoFocus,
   optionalLocales,
   fallbackFrom = "en",
+  names,
 }: LocalizedFieldProps) {
   const [tab, setTab] = React.useState<FieldLocale>("en");
+
+  /**
+   * Jump to the first failing locale when the form flags this field.
+   *
+   * The red dot on a tab says WHICH locale is wrong, but only once you look at
+   * the tabs. Since the form has just scrolled here and raised a toast naming
+   * this exact locale, the tab it names should already be the one open —
+   * otherwise the user is told "Name (Russian) is required" while staring at a
+   * filled English box.
+   */
+  const errorKey = LOCALES.map((l) => (errors?.[l.key] ? l.key : "")).join("");
+  React.useEffect(() => {
+    const failing = LOCALES.find((l) => errors?.[l.key]);
+    if (failing) setTab(failing.key);
+    // Keyed on WHICH locales are failing, not the error objects themselves —
+    // a parent re-render that rebuilds an equivalent `errors` literal must not
+    // yank the tab back while the user is typing in another one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [errorKey]);
+
   const tabOptional = optionalLocales?.includes(tab) ?? false;
   // An empty optional locale is not empty in the database — it stores the
   // fallback. Showing that value as the placeholder says exactly what will be
@@ -435,10 +554,21 @@ export function LocalizedField({
   // eighteen controls in one dialog, which is a scroll container nobody
   // finishes. The dot marks which locales are already filled so a missing one
   // is visible WITHOUT opening each tab.
+  const flagged = Boolean(errors?.[tab]);
+
   return (
-    <div className="flex flex-col gap-1.5 sm:col-span-2">
+    <div
+      className="flex flex-col gap-1.5 sm:col-span-2"
+      data-field-group={names ? Object.values(names).join(" ") : undefined}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+        <span
+          className={`text-xs font-semibold uppercase tracking-wide ${
+            errors?.en || errors?.ar || errors?.ru
+              ? "text-danger"
+              : "text-[var(--text-body)]"
+          }`}
+        >
           {label}
           {required && <span className="ml-0.5 text-danger">*</span>}
           {tabOptional && (
@@ -468,7 +598,8 @@ export function LocalizedField({
           dir={tab === "ar" ? "rtl" : "ltr"}
           placeholder={placeholder}
           maxLength={maxLength}
-          className={`${fieldClass} h-auto resize-y py-2`}
+          aria-invalid={flagged ? true : undefined}
+          className={controlClass(flagged, "h-auto resize-y py-2")}
           value={value[tab]}
           onChange={(e) => onChange({ ...value, [tab]: e.target.value })}
         />
@@ -480,13 +611,14 @@ export function LocalizedField({
           dir={tab === "ar" ? "rtl" : "ltr"}
           placeholder={placeholder}
           maxLength={maxLength}
-          className={fieldClass}
+          aria-invalid={flagged ? true : undefined}
+          className={controlClass(flagged)}
           value={value[tab]}
           onChange={(e) => onChange({ ...value, [tab]: e.target.value })}
         />
       )}
       {errors?.[tab] && (
-        <span role="alert" className="text-[11px] font-medium text-danger">
+        <span role="alert" className="sr-only">
           {errors[tab]}
         </span>
       )}

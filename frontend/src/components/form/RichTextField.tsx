@@ -335,8 +335,10 @@ export function RichTextField({
         />
       </div>
 
+      {/* sr-only, like every other field: the visible signal is the outline on
+          the editor, the spoken one is the form's toast. */}
       {errors?.[tab] && (
-        <span role="alert" className="text-[11px] font-medium text-danger">
+        <span role="alert" className="sr-only">
           {errors[tab]}
         </span>
       )}

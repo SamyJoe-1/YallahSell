@@ -18,6 +18,15 @@ import {
 } from "@/lib/api/products";
 import { saveProductMarkets } from "@/lib/api/product-pages";
 import {
+  custom,
+  failuresToErrors,
+  reportValidation,
+  validateValues,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
+import {
   combinations,
   describeKey,
   MAX_COMBINATIONS,
@@ -25,6 +34,65 @@ import {
   serializeVarieties,
   type VarietyGroupDraft,
 } from "@/lib/product-varieties";
+
+interface SkusValues extends Record<string, unknown> {
+  offers: ProductOfferForm[];
+  varieties: VarietyGroupDraft[];
+}
+
+/**
+ * The market and variant rules, shared in spirit with the create wizard's
+ * `PRODUCT_SCHEMA` — the same two blocks, minus the stock check this page
+ * cannot break (it never sends a `stock` key at all).
+ */
+function buildSkusSchema(canPrice: boolean): FormSchema<SkusValues> {
+  return {
+    offers: {
+      label: "Markets",
+      rules: [
+        custom((value) => {
+          const offers = value as ProductOfferForm[];
+          if (offers.length === 0) return "A product needs at least one market";
+          for (const o of offers) {
+            // ck_sku_price: a platform row without a price is rejected by
+            // MySQL, so catching it here is the difference between a field
+            // message and a 500.
+            if (
+              canPrice &&
+              (!o.defaultTraderPrice ||
+                !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice))
+            ) {
+              return "Every market needs a price like 12.50";
+            }
+            if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
+              return "Every market needs at least one SKU";
+            }
+          }
+          return null;
+        }),
+      ],
+    },
+    varieties: {
+      label: "Variants",
+      rules: [
+        custom((value) => {
+          const groups = value as VarietyGroupDraft[];
+          if (combinations(groups).length > MAX_COMBINATIONS) {
+            return `Variants produce too many combinations (limit ${MAX_COMBINATIONS})`;
+          }
+          for (const g of groups) {
+            if (!g.key.trim()) return "Every option group needs a key";
+            if (g.values.length === 0) return "Every option group needs a value";
+            if (g.values.some((v) => !v.label.trim())) {
+              return "Every option value needs an English label";
+            }
+          }
+          return null;
+        }),
+      ],
+    },
+  };
+}
 
 /**
  * PART 2 — markets, countries, variants, SKUs and their prices.
@@ -53,8 +121,8 @@ export function SkusPage({ productId }: { productId: number }) {
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
+  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
   const [groups, setGroups] = React.useState<VarietyGroupDraft[]>([]);
   const [offers, setOffers] = React.useState<ProductOfferForm[]>([]);
@@ -197,42 +265,24 @@ export function SkusPage({ productId }: { productId: number }) {
     );
   };
 
-  const validate = (): string | null => {
-    if (offers.length === 0) return "A product needs at least one market.";
-    if (combinations(groups).length > MAX_COMBINATIONS) {
-      return `Too many combinations (limit ${MAX_COMBINATIONS}).`;
-    }
-    for (const g of groups) {
-      if (!g.key.trim()) return "Every option group needs a key.";
-      if (g.values.length === 0) return "Every option group needs a value.";
-      if (g.values.some((v) => !v.label.trim())) {
-        return "Every option value needs an English label.";
-      }
-    }
-    for (const o of offers) {
-      // ck_sku_price: a platform row without a price is rejected by MySQL, so
-      // catching it here is the difference between a field message and a 500.
-      // Only enforced for a user who may actually set one — for anyone else the
-      // server preserves the stored price and this check would block a save on
-      // a field they cannot edit.
-      if (canPrice && (!o.defaultTraderPrice || !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice))) {
-        return "Every market needs a price like 12.50.";
-      }
-      if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
-        return "Every market needs at least one SKU.";
-      }
-    }
-    return null;
-  };
-
+  /**
+   * Same engine as every other form, and the same two anchors the create
+   * wizard uses (`offers`, `varieties`) so a failure lands on the block that
+   * caused it rather than in a banner at the bottom of a long page.
+   *
+   * `canPrice` is a rule INPUT rather than a branch around the rules: the
+   * server preserves the stored price for a user who may not set one, so
+   * enforcing a price on them would block a save on a field they cannot edit.
+   */
   const submit = async (): Promise<void> => {
-    const problem = validate();
-    if (problem) {
-      setError(problem);
-      return;
-    }
+    const found = validateValues(buildSkusSchema(canPrice), {
+      offers,
+      varieties: groups,
+    });
+    setFieldErrors(failuresToErrors(found));
+    if (!reportValidation(found)) return;
+
     setBusy(true);
-    setError(null);
     setSaved(false);
     try {
       await saveProductMarkets({
@@ -269,11 +319,13 @@ export function SkusPage({ productId }: { productId: number }) {
         })),
       });
       setSaved(true);
+      notify.success("Markets & SKUs saved");
       // Re-read: the server generated SKU codes and moved `updatedAt`, and the
       // next save needs the fresh token or it is refused as a stale edit.
       load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The save failed.");
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
     } finally {
       setBusy(false);
     }
@@ -314,7 +366,14 @@ export function SkusPage({ productId }: { productId: number }) {
         </p>
       )}
 
-      <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <section
+        data-field="offers"
+        className={`rounded-[var(--radius-lg)] border bg-[var(--surface)] p-4 ${
+          fieldErrors.offers
+            ? "border-danger ring-2 ring-danger/35"
+            : "border-[var(--border)]"
+        }`}
+      >
         <SectionTitle>Markets</SectionTitle>
         <OfferEditor
           offers={offers}
@@ -329,7 +388,14 @@ export function SkusPage({ productId }: { productId: number }) {
         />
       </section>
 
-      <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
+      <section
+        data-field="varieties"
+        className={`rounded-[var(--radius-lg)] border bg-[var(--surface)] p-4 ${
+          fieldErrors.varieties
+            ? "border-danger ring-2 ring-danger/35"
+            : "border-[var(--border)]"
+        }`}
+      >
         <SectionTitle>Variants</SectionTitle>
         <p className="mb-3 text-xs text-[var(--text-body)]">
           Optional — a product with no option groups sells as a single SKU per
@@ -376,7 +442,6 @@ export function SkusPage({ productId }: { productId: number }) {
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {saved && <span className="text-xs font-semibold text-success">Saved</span>}
-        {error && <span className="text-xs font-medium text-danger">{error}</span>}
         {canEdit && (
           <Button size="sm" disabled={busy} onClick={() => void submit()}>
             {busy && <Spinner />}

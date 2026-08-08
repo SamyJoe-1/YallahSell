@@ -16,6 +16,17 @@ import {
   SearchSelectField,
   TextField,
 } from "@/components/form/Field";
+import {
+  custom,
+  failuresToErrors,
+  reportValidation,
+  required,
+  validateValues,
+  type FormFailure,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { RichTextField } from "@/components/form/RichTextField";
 import {
   SALE_TYPE_CHIPS,
@@ -100,9 +111,126 @@ const FIELD_LOCATION: Record<string, { step: number; label: string }> = {
   titleEn: { step: 0, label: "Title · EN" },
   titleAr: { step: 0, label: "Title · AR" },
   categoryId: { step: 0, label: "Category" },
+  saleType: { step: 0, label: "Sale type" },
   thumbnail: { step: 1, label: "Thumbnail" },
   offers: { step: 2, label: "Market handling" },
   varieties: { step: 3, label: "Variants" },
+};
+
+/**
+ * The subset of this form's state that gets VALIDATED, flattened into the shape
+ * the shared engine expects.
+ *
+ * Not the whole form: description, keywords, images and slug carry no rules, so
+ * including them would be noise in a structure whose only job is to be checked.
+ */
+interface ProductValidationValues extends Record<string, unknown> {
+  titleEn: string;
+  titleAr: string;
+  categoryId: string;
+  /** Already reduced to "is at least one sale type ticked". */
+  saleType: boolean;
+  thumbnail: string;
+  offers: ProductOfferForm[];
+  varieties: VarietyGroupDraft[];
+}
+
+/**
+ * Every message names the FIELD and what is wrong with it. "Required" on its
+ * own is not a validation message: on a five-step wizard with three locale tabs
+ * it does not say which field, which tab, or which step — the user is told
+ * there is a problem and left to find it.
+ */
+const PRODUCT_SCHEMA: FormSchema<ProductValidationValues> = {
+  titleEn: {
+    label: "Title (English)",
+    rules: [
+      custom((v, { label }) =>
+        String(v ?? "").trim()
+          ? null
+          : `${label} field is required — it names the product everywhere`,
+      ),
+    ],
+  },
+  titleAr: { label: "Title (Arabic)", rules: [required()] },
+  categoryId: {
+    label: "Category",
+    rules: [
+      custom((v, { label }) =>
+        v
+          ? null
+          : `${label} field is required — it decides where the product is browsed from`,
+      ),
+    ],
+  },
+  saleType: {
+    label: "Sale type",
+    // ck_products_sale_type refuses an untyped row, so this is the friendly
+    // half of a rule the database enforces regardless.
+    rules: [
+      custom((v, { label }) =>
+        v === true
+          ? null
+          : `${label} needs at least one option — an untyped product belongs nowhere`,
+      ),
+    ],
+  },
+  thumbnail: {
+    label: "Thumbnail",
+    rules: [
+      custom((v, { label }) =>
+        String(v ?? "").trim()
+          ? null
+          : `${label} field is required — it is the image on every product card`,
+      ),
+    ],
+  },
+  offers: {
+    label: "Market handling",
+    rules: [
+      custom((value) => {
+        const offers = value as ProductOfferForm[];
+        if (offers.length === 0) return "A product needs at least one market";
+        for (const o of offers) {
+          // ck_sku_price: a platform row without a price is rejected by MySQL,
+          // so catching it here is the difference between a field message and
+          // a 500.
+          if (
+            !o.defaultTraderPrice ||
+            !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)
+          ) {
+            return "Every market needs a price like 12.50";
+          }
+          if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
+            return "Every market needs at least one SKU";
+          }
+          if (o.skus.some((s) => !s.ownerSellerId && s.stock < 0)) {
+            return "Stock cannot be negative";
+          }
+        }
+        return null;
+      }),
+    ],
+  },
+  varieties: {
+    label: "Variants",
+    rules: [
+      custom((value) => {
+        const groups = value as VarietyGroupDraft[];
+        if (combinations(groups).length > MAX_COMBINATIONS) {
+          return `Variants produce too many combinations (limit ${MAX_COMBINATIONS})`;
+        }
+        for (const g of groups) {
+          if (!g.key.trim()) return "Every option group needs a key";
+          if (g.values.length === 0) return "Every option group needs a value";
+          if (g.values.some((v) => !v.label.trim())) {
+            return "Every option value needs an English label";
+          }
+        }
+        return null;
+      }),
+    ],
+  },
 };
 
 export function ProductForm({ productId }: { productId?: number }) {
@@ -116,7 +244,6 @@ export function ProductForm({ productId }: { productId?: number }) {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [step, setStep] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
   /** Which write action the confirmation dialog is currently asking about. */
@@ -444,50 +571,28 @@ export function ProductForm({ productId }: { productId?: number }) {
   // Runs against the WHOLE form, not the visible step: a wizard that validates
   // per step lets you reach Review with an empty step 1 and discover it from a
   // server error.
-  const validate = (): Record<string, string> => {
-    const e: Record<string, string> = {};
-    // Every message names the FIELD and what is wrong with it. "Required" on
-    // its own is not a validation message: on a five-step wizard with three
-    // locale tabs it does not say which field, which tab, or which step — the
-    // user is told there is a problem and left to find it.
-    if (!title.en.trim()) e.titleEn = "Enter the English title — it names the product everywhere.";
-    if (!title.ar.trim()) e.titleAr = "Enter the Arabic title.";
-    // RU is deliberately NOT checked: it falls back to the English title (see
+  //
+  // This form does NOT use `useEntityForm`, and that is deliberate: its values
+  // live across twenty pieces of state tied to a wizard, a restorable disk
+  // draft and two nested editors, which the hook does not own. It uses the
+  // hook's ENGINE instead — the same rules, the same wording, the same toast
+  // and the same red outline — by assembling a values object and running the
+  // shared `validateValues`. Nothing about the user-facing behaviour differs.
+  const validationValues = (): ProductValidationValues => ({
+    titleEn: title.en,
+    titleAr: title.ar,
+    // RU is deliberately absent: it falls back to the English title (see
     // buildPayload). The column is NOT NULL, so a value is still sent — it is
     // just not a value the user has to type.
-    if (!categoryId) e.categoryId = "Pick a category — it decides where the product is browsed from.";
-    // ck_products_sale_type refuses an untyped row, so this is the friendly
-    // half of a rule the database enforces regardless.
-    if (!isDropshipping && !isWholesale) {
-      e.saleType = "Pick at least one sale type — an untyped product belongs nowhere.";
-    }
-    if (!thumbnail.trim()) e.thumbnail = "Add a thumbnail — it is the image on every product card.";
-    if (offers.length === 0) e.offers = "A product needs at least one market.";
-    if (combinations(groups).length > MAX_COMBINATIONS) {
-      e.varieties = `Too many combinations (limit ${MAX_COMBINATIONS}).`;
-    }
-    for (const g of groups) {
-      if (!g.key.trim()) e.varieties = "Every option group needs a key.";
-      if (g.values.length === 0) e.varieties = "Every option group needs a value.";
-      if (g.values.some((v) => !v.label.trim())) {
-        e.varieties = "Every option value needs an English label.";
-      }
-    }
-    for (const o of offers) {
-      // ck_sku_price: a platform row without a price is rejected by MySQL, so
-      // catching it here is the difference between a field message and a 500.
-      if (!o.defaultTraderPrice || !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)) {
-        e.offers = "Every market needs a price like 12.50.";
-      }
-      if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
-        e.offers = "Every market needs at least one SKU.";
-      }
-      if (o.skus.some((s) => !s.ownerSellerId && s.stock < 0)) {
-        e.offers = "Stock cannot be negative.";
-      }
-    }
-    return e;
-  };
+    categoryId,
+    saleType: isDropshipping || isWholesale,
+    thumbnail,
+    offers,
+    varieties: groups,
+  });
+
+  const validate = (): FormFailure[] =>
+    validateValues(PRODUCT_SCHEMA, validationValues());
 
   const buildPayload = () => ({
     ...(productId ? { id: productId, updatedAt } : {}),
@@ -582,33 +687,38 @@ export function ProductForm({ productId }: { productId?: number }) {
    * MOVE to the first step that has one. Reporting an error on a step the user
    * is not looking at is the same as not reporting it.
    */
-  const reportInvalid = (e: Record<string, string>): void => {
-    setFieldErrors(e);
-    const steps = Object.keys(e)
-      .map((k) => FIELD_LOCATION[k]?.step)
-      .filter((s): s is number => s !== undefined);
-    const first = steps.length > 0 ? Math.min(...steps) : null;
-    setError(
-      `${Object.keys(e).length} ${Object.keys(e).length === 1 ? "field needs" : "fields need"} attention before this can be saved.`,
-    );
-    if (first !== null) setStep(first);
+  const reportInvalid = (found: FormFailure[]): void => {
+    setFieldErrors(failuresToErrors(found));
+    // The toast names the first problem; this moves the wizard to the step it
+    // is on. Reporting an error on a step the user is not looking at is the
+    // same as not reporting it — and `reportValidation` defers the focus by a
+    // frame precisely so the step below has rendered before it lands.
+    reportValidation(found, {
+      onBeforeFocus: (failures) => {
+        const steps = failures
+          .map((f) => FIELD_LOCATION[f.field]?.step)
+          .filter((s): s is number => s !== undefined);
+        if (steps.length > 0) setStep(Math.min(...steps));
+      },
+    });
   };
 
   const submit = async (): Promise<void> => {
     setConfirming(null);
-    const e = validate();
-    if (Object.keys(e).length > 0) {
-      reportInvalid(e);
+    const found = validate();
+    if (found.length > 0) {
+      reportInvalid(found);
       return;
     }
     setFieldErrors({});
     setBusy(true);
-    setError(null);
     try {
       const id = await saveProduct(buildPayload());
+      notify.success("Product saved");
       afterSave(id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The save failed.");
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
       setBusy(false);
     }
   };
@@ -622,20 +732,21 @@ export function ProductForm({ productId }: { productId?: number }) {
    */
   const publish = async (): Promise<void> => {
     setConfirming(null);
-    const e = validate();
-    if (Object.keys(e).length > 0) {
-      reportInvalid(e);
+    const found = validate();
+    if (found.length > 0) {
+      reportInvalid(found);
       return;
     }
     setFieldErrors({});
     setBusy(true);
-    setError(null);
     try {
       const id = await saveProduct(buildPayload());
       await publishProduct(id);
+      notify.success("Product published");
       afterSave(id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The publish failed.");
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
       setBusy(false);
     }
   };
@@ -723,6 +834,7 @@ export function ProductForm({ productId }: { productId?: number }) {
               value={title}
               onChange={changeTitle}
               maxLength={255}
+              names={{ en: "titleEn", ar: "titleAr", ru: "titleRu" }}
               errors={{
                 ar: fieldErrors.titleAr,
                 en: fieldErrors.titleEn,
@@ -734,6 +846,7 @@ export function ProductForm({ productId }: { productId?: number }) {
               label="Category"
               required
               wide
+              name="categoryId"
               value={categoryId}
               onChange={setCategoryId}
               error={fieldErrors.categoryId}
@@ -744,7 +857,14 @@ export function ProductForm({ productId }: { productId?: number }) {
               }))}
             />
 
-            <FieldShell label="Sale type" required wide group error={fieldErrors.saleType}>
+            <FieldShell
+              label="Sale type"
+              required
+              wide
+              group
+              name="saleType"
+              error={fieldErrors.saleType}
+            >
               <ToggleChips
                 ariaLabel="Sale type"
                 options={SALE_TYPE_CHIPS}
@@ -764,6 +884,7 @@ export function ProductForm({ productId }: { productId?: number }) {
               label="Thumbnail"
               required
               wide
+              name="thumbnail"
               value={thumbnail}
               onChange={setThumbnail}
               error={fieldErrors.thumbnail}
@@ -821,16 +942,30 @@ export function ProductForm({ productId }: { productId?: number }) {
             </div>
           ) : (
             <>
-              <OfferEditor
-                offers={offers}
-                onChange={setOffers}
-                lookups={lookups}
-                groups={groups}
-                titleEn={title.en}
-                isDropshipping={isDropshipping}
-              />
+              {/* The whole editor is the "field": a market problem can be a
+                  missing price on the third country, so the anchor has to be
+                  the block, and the toast carries the specifics. */}
+              <div
+                data-field="offers"
+                className={
+                  fieldErrors.offers
+                    ? "rounded-[var(--radius-md)] ring-2 ring-danger/35"
+                    : undefined
+                }
+              >
+                <OfferEditor
+                  offers={offers}
+                  onChange={setOffers}
+                  lookups={lookups}
+                  groups={groups}
+                  titleEn={title.en}
+                  isDropshipping={isDropshipping}
+                />
+              </div>
               {fieldErrors.offers && (
-                <p className="mt-3 text-xs text-danger">{fieldErrors.offers}</p>
+                <p role="alert" className="sr-only">
+                  {fieldErrors.offers}
+                </p>
               )}
 
             {isWholesale && offers.length > 0 && (
@@ -865,7 +1000,16 @@ export function ProductForm({ productId }: { productId?: number }) {
 
             <MarketSummary offers={offers} lookups={lookups} />
 
-            <VarietyEditor groups={groups} onChange={changeGroups} />
+            <div
+              data-field="varieties"
+              className={
+                fieldErrors.varieties
+                  ? "rounded-[var(--radius-md)] ring-2 ring-danger/35"
+                  : undefined
+              }
+            >
+              <VarietyEditor groups={groups} onChange={changeGroups} />
+            </div>
 
             {groups.length > 0 && (
               <CombinationGrid
@@ -890,7 +1034,9 @@ export function ProductForm({ productId }: { productId?: number }) {
               the single-type rule exists to avoid.
             */}
             {fieldErrors.varieties && (
-              <p className="text-xs text-danger">{fieldErrors.varieties}</p>
+              <p role="alert" className="sr-only">
+                {fieldErrors.varieties}
+              </p>
             )}
           </div>
         )}
@@ -906,7 +1052,6 @@ export function ProductForm({ productId }: { productId?: number }) {
             data={lookups}
             groupCount={groups.length}
             combinationCount={combinations(groups).length}
-            errors={fieldErrors}
             preview={{
               title: title.en,
               categoryName: lookups.categories.find((c) => String(c.id) === categoryId)
@@ -1054,41 +1199,21 @@ export function ProductForm({ productId }: { productId?: number }) {
           </p>
         </Modal>
 
-        {error && (
-          <div
-            role="alert"
-            className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger"
-          >
-            <p className="font-semibold">{error}</p>
-            {/*
-              THE LIST IS THE FIX for the old "see the messages above".
-              Each row says which step, which field and what is actually wrong,
-              and clicking it goes there — so the user never has to open five
-              steps and three locale tabs hunting for a red asterisk.
-            */}
-            {Object.keys(fieldErrors).length > 0 && (
-              <ul className="mt-1.5 flex flex-col gap-1">
-                {Object.entries(fieldErrors).map(([key, message]) => {
-                  const at = FIELD_LOCATION[key];
-                  return (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        onClick={() => at && setStep(at.step)}
-                        className="text-start underline-offset-2 hover:underline"
-                      >
-                        <span className="font-medium">
-                          {at ? `${STEPS[at.step].label} → ${at.label}` : key}:
-                        </span>{" "}
-                        {message}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        )}
+        {/*
+          There is no error banner here, and that is the point.
+
+          This form used to end with a red block listing every problem with a
+          "go to step" link per row — a fifth distinct error surface in an app
+          that already had four. What it was really buying was NAVIGATION: on a
+          five-step wizard the offending field is usually on a step you are not
+          looking at.
+
+          `reportInvalid` buys the same thing without the surface: it switches
+          to the earliest failing step, scrolls the control into view and
+          focuses it, while the toast says which field and why and the control
+          itself is outlined red. The user is taken to the problem instead of
+          being handed a directory of problems.
+        */}
       </div>
     </div>
   );
@@ -1250,7 +1375,6 @@ function Review({
   data,
   groupCount,
   combinationCount,
-  errors,
   preview,
 }: {
   title: string;
@@ -1262,10 +1386,8 @@ function Review({
   data: ProductFormData;
   groupCount: number;
   combinationCount: number;
-  errors: Record<string, string>;
   preview: React.ComponentProps<typeof DevicePreview>;
 }) {
-  const problems = Object.values(errors);
   const skuTotal = offers.reduce(
     (n, o) => n + o.skus.filter((s) => !s.ownerSellerId).length,
     0,
@@ -1288,14 +1410,6 @@ function Review({
   return (
     <div className="flex flex-wrap items-start gap-6">
       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
-      {problems.length > 0 && (
-        <ul className="rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {problems.map((p) => (
-            <li key={p}>• {p}</li>
-          ))}
-        </ul>
-      )}
-
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           label="Slug"

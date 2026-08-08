@@ -12,7 +12,44 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { LocalizedField, NumberField, SwitchField, TextField } from "@/components/form/Field";
 import { MediaInput } from "@/components/form/MediaInput";
+import {
+  maxLength,
+  required,
+  slug as slugRule,
+  useEntityForm,
+  type FormSchema,
+} from "@/lib/form";
 import { saveCollection } from "@/lib/api/admin-mutations";
+
+interface CollectionValues extends Record<string, unknown> {
+  nameEn: string;
+  nameAr: string;
+  nameRu: string;
+  slug: string;
+  image: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+const COLLECTION_SCHEMA: FormSchema<CollectionValues> = {
+  nameEn: { label: "Name (English)", rules: [required(), maxLength(150)] },
+  nameAr: { label: "Name (Arabic)", rules: [required(), maxLength(150)] },
+  nameRu: { label: "Name (Russian)", rules: [required(), maxLength(150)] },
+  slug: { label: "Slug", rules: [slugRule(), maxLength(150)] },
+  image: { label: "Image", rules: [] },
+  active: { label: "Active", rules: [] },
+  sortOrder: { label: "Sort order", rules: [] },
+};
+
+const EMPTY_COLLECTION: CollectionValues = {
+  nameEn: "",
+  nameAr: "",
+  nameRu: "",
+  slug: "",
+  image: "",
+  active: true,
+  sortOrder: 0,
+};
 
 /**
  * Collections — editorial grouping, orthogonal to Category.
@@ -157,57 +194,49 @@ function CollectionFormDialog({
   onSaved: () => void;
 }) {
   const { t } = useI18n();
-  const [name, setName] = React.useState({ ar: "", en: "", ru: "" });
-  const [slug, setSlug] = React.useState("");
-  const [image, setImage] = React.useState("");
-  const [active, setActive] = React.useState(true);
-  const [sortOrder, setSortOrder] = React.useState(0);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
-  React.useEffect(() => {
-    if (!open) return;
-    setBusy(false);
-    setError(null);
-    setFieldErrors({});
-    // The list row carries all three locales precisely so this is a pure
-    // in-memory populate — no fetch, no spinner, no empty first frame.
-    setName({ ar: row?.nameAr ?? "", en: row?.nameEn ?? "", ru: row?.nameRu ?? "" });
-    setSlug(row?.slug ?? "");
-    setImage(row?.image ?? "");
-    setActive(row?.active ?? true);
-    setSortOrder(row?.sortOrder ?? 0);
-  }, [open, row]);
-
-  const save = async (): Promise<void> => {
-    const e: Record<string, string> = {};
-    if (!name.en.trim()) e.nameEn = "Required";
-    if (!name.ar.trim()) e.nameAr = "Required";
-    if (!name.ru.trim()) e.nameRu = "Required";
-    setFieldErrors(e);
-    if (Object.keys(e).length) return;
-
-    setBusy(true);
-    setError(null);
-    try {
+  const form = useEntityForm<CollectionValues>({
+    initial: EMPTY_COLLECTION,
+    schema: COLLECTION_SCHEMA,
+    source: "collections",
+    successMessage: row ? "Collection updated" : "Collection created",
+    serverFields: [{ match: /slug .* (is already|taken)/i, field: "slug" }],
+    onSubmit: async (v) => {
       await saveCollection({
         ...(row ? { id: Number(row.id) } : {}),
-        nameAr: name.ar.trim(),
-        nameEn: name.en.trim(),
-        nameRu: name.ru.trim(),
+        nameAr: v.nameAr.trim(),
+        nameEn: v.nameEn.trim(),
+        nameRu: v.nameRu.trim(),
         // Blank slug means "derive it from the English name" — the server
         // generates and de-duplicates it, so the field is genuinely optional.
-        slug: slug.trim() || undefined,
-        image: image.trim() || undefined,
-        active,
-        sortOrder,
+        slug: v.slug.trim() || undefined,
+        image: v.image.trim() || undefined,
+        active: v.active,
+        sortOrder: v.sortOrder,
       });
+    },
+  });
+
+  const { reset } = form;
+  React.useEffect(() => {
+    if (!open) return;
+    // The list row carries all three locales precisely so this is a pure
+    // in-memory populate — no fetch, no spinner, no empty first frame.
+    reset({
+      nameAr: row?.nameAr ?? "",
+      nameEn: row?.nameEn ?? "",
+      nameRu: row?.nameRu ?? "",
+      slug: row?.slug ?? "",
+      image: row?.image ?? "",
+      active: row?.active ?? true,
+      sortOrder: row?.sortOrder ?? 0,
+    });
+  }, [open, row, reset]);
+
+  const save = async (): Promise<void> => {
+    if (await form.submit()) {
       onSaved();
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.error"));
-      setBusy(false);
     }
   };
 
@@ -215,17 +244,17 @@ function CollectionFormDialog({
     <Modal
       open={open}
       onClose={onClose}
-      busy={busy}
+      busy={form.busy}
       size="lg"
       title={row ? row.nameEn : "New collection"}
       description="Collections"
       footer={
         <>
-          <Button size="sm" variant="outline" onClick={onClose} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={onClose} disabled={form.busy}>
             {t("common.cancel")}
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner />}
+          <Button size="sm" onClick={() => void save()} disabled={form.busy}>
+            {form.busy && <Spinner />}
             {t("common.save")}
           </Button>
         </>
@@ -236,33 +265,48 @@ function CollectionFormDialog({
           label="Name"
           required
           autoFocus
-          value={name}
-          onChange={setName}
           maxLength={150}
-          errors={{ ar: fieldErrors.nameAr, en: fieldErrors.nameEn, ru: fieldErrors.nameRu }}
+          names={{ en: "nameEn", ar: "nameAr", ru: "nameRu" }}
+          value={{
+            en: form.values.nameEn,
+            ar: form.values.nameAr,
+            ru: form.values.nameRu,
+          }}
+          onChange={(v) =>
+            form.patch({ nameEn: v.en, nameAr: v.ar, nameRu: v.ru })
+          }
+          errors={{
+            en: form.errors.nameEn,
+            ar: form.errors.nameAr,
+            ru: form.errors.nameRu,
+          }}
         />
         <TextField
-          label="Slug"
-          value={slug}
-          onChange={setSlug}
+          {...form.field("slug")}
+          value={form.values.slug}
+          onChange={(v) => form.setValue("slug", v)}
           hint="Leave blank to generate from the English name"
           maxLength={150}
         />
-        <NumberField label="Sort order" value={sortOrder} onChange={setSortOrder} min={0} />
-        <SwitchField label={t("col.active")} value={active} onChange={setActive} />
+        <NumberField
+          {...form.field("sortOrder")}
+          value={form.values.sortOrder}
+          onChange={(v) => form.setValue("sortOrder", v)}
+          min={0}
+        />
+        <SwitchField
+          label={t("col.active")}
+          value={form.values.active}
+          onChange={(v) => form.setValue("active", v)}
+        />
         <MediaInput
-          label="Image"
+          {...form.field("image")}
           wide
-          value={image}
-          onChange={setImage}
+          value={form.values.image}
+          onChange={(v) => form.setValue("image", v)}
           folder="collections"
         />
       </div>
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

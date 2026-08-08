@@ -15,6 +15,8 @@ import {
   type PerfLogEntry,
 } from "@/lib/api/perf";
 import { cn } from "@/lib/cn";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 
 const PAGE_SIZE = 200;
 
@@ -85,6 +87,11 @@ export default function PerfLogsPage() {
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [clearing, setClearing] = React.useState(false);
+  /**
+   * LOAD failures only. The CLEAR action toasts (below), like every other
+   * mutation — the page is still on screen and does not need a banner to
+   * explain a button the user just pressed.
+   */
   const [error, setError] = React.useState<string | null>(null);
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
 
@@ -98,7 +105,7 @@ export default function PerfLogsPage() {
         setDays(d);
         setDay((prev) => prev || d[0] || "");
       })
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load log days"));
+      .catch((e) => setError(friendlyMessage(e).message));
   }, [canView]);
 
   React.useEffect(() => {
@@ -157,7 +164,7 @@ export default function PerfLogsPage() {
         if (!ignore) applyResult(res, false);
       })
       .catch((e: unknown) => {
-        if (!ignore) setError(e instanceof Error ? e.message : "Failed to load entries");
+        if (!ignore) setError(friendlyMessage(e).message);
       })
       .finally(() => {
         if (!ignore) setLoading(false);
@@ -173,7 +180,7 @@ export default function PerfLogsPage() {
     fetchPerfLogEntries(buildFilter(offset))
       .then((res) => applyResult(res, append))
       .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : "Failed to load entries"),
+        setError(friendlyMessage(e).message),
       )
       .finally(() => setLoading(false));
   };
@@ -197,8 +204,13 @@ export default function PerfLogsPage() {
       setDays(d);
       setDay(d[0] ?? "");
       setError(null);
+      notify.success("Performance logs cleared");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to clear logs");
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, {
+        title: "Could not clear the logs",
+        reference: reference ?? undefined,
+      });
     } finally {
       setClearing(false);
     }

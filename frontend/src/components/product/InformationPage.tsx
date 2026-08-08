@@ -17,10 +17,74 @@ import {
   ToggleChips,
 } from "@/components/form/ToggleChips";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
+import {
+  custom,
+  failuresToErrors,
+  maxLength,
+  required,
+  reportValidation,
+  validateValues,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { ProductNav } from "./ProductNav";
 import { fetchProductForm, type ProductFormData } from "@/lib/api/products";
 import { saveProductContent } from "@/lib/api/product-pages";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+
+interface InformationValues extends Record<string, unknown> {
+  titleEn: string;
+  titleAr: string;
+  titleRu: string;
+  categoryId: string;
+  saleType: boolean;
+  thumbnail: string;
+}
+
+/**
+ * Unlike the create wizard, the Russian title IS required here.
+ *
+ * The wizard writes `title_ru` from the English one when it is left blank, so a
+ * product can legitimately arrive with an untranslated Russian title. This page
+ * is where that gets finished — it edits an existing row, so the fallback has
+ * already been spent and asking for the real translation is the point.
+ */
+const INFORMATION_SCHEMA: FormSchema<InformationValues> = {
+  titleEn: { label: "Title (English)", rules: [required(), maxLength(255)] },
+  titleAr: { label: "Title (Arabic)", rules: [required(), maxLength(255)] },
+  titleRu: { label: "Title (Russian)", rules: [required(), maxLength(255)] },
+  categoryId: {
+    label: "Category",
+    rules: [
+      custom((v, { label }) =>
+        v
+          ? null
+          : `${label} field is required — it decides where the product is browsed from`,
+      ),
+    ],
+  },
+  saleType: {
+    label: "Sale type",
+    rules: [
+      custom((v, { label }) =>
+        v === true
+          ? null
+          : `${label} needs at least one option — an untyped product belongs nowhere`,
+      ),
+    ],
+  },
+  thumbnail: {
+    label: "Thumbnail",
+    rules: [
+      custom((v, { label }) =>
+        String(v ?? "").trim()
+          ? null
+          : `${label} field is required — it is the image on every product card`,
+      ),
+    ],
+  },
+};
 
 /**
  * PART 1 — the product's information, and nothing else.
@@ -47,7 +111,6 @@ export function InformationPage({ productId }: { productId: number }) {
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
@@ -106,28 +169,26 @@ export function InformationPage({ productId }: { productId: number }) {
     if (!slugTouched) setSlug(slugify(v.en));
   };
 
-  const validate = (): Record<string, string> => {
-    const e: Record<string, string> = {};
-    if (!title.en.trim()) e.titleEn = "Required";
-    if (!title.ar.trim()) e.titleAr = "Required";
-    if (!title.ru.trim()) e.titleRu = "Required";
-    if (!categoryId) e.categoryId = "Required";
-    if (!isDropshipping && !isWholesale) {
-      e.saleType = "Pick at least one sale type.";
-    }
-    if (!thumbnail.trim()) e.thumbnail = "Required";
-    return e;
-  };
-
+  /**
+   * The same schema shape as the create wizard, run through the same engine.
+   *
+   * This page and step 0 of `ProductForm` edit the SAME columns, so they must
+   * agree on what is acceptable — they used to disagree, and this one said
+   * `"Required"` where the wizard explained itself.
+   */
   const submit = async (): Promise<void> => {
-    const e = validate();
-    setFieldErrors(e);
-    if (Object.keys(e).length > 0) {
-      setError("Some fields need attention — see the messages above.");
-      return;
-    }
+    const found = validateValues(INFORMATION_SCHEMA, {
+      titleEn: title.en,
+      titleAr: title.ar,
+      titleRu: title.ru,
+      categoryId,
+      saleType: isDropshipping || isWholesale,
+      thumbnail,
+    });
+    setFieldErrors(failuresToErrors(found));
+    if (!reportValidation(found)) return;
+
     setBusy(true);
-    setError(null);
     setSaved(false);
     try {
       await saveProductContent({
@@ -148,12 +209,14 @@ export function InformationPage({ productId }: { productId: number }) {
         keywords: JSON.stringify(keywords),
       });
       setSaved(true);
+      notify.success("Information saved");
       // Re-read rather than trust local state: the server derived the slug and
       // moved `updatedAt`, and the next save needs the fresh token or it will
       // be refused as a stale edit.
       load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The save failed.");
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
     } finally {
       setBusy(false);
     }
@@ -203,6 +266,7 @@ export function InformationPage({ productId }: { productId: number }) {
             value={title}
             onChange={changeTitle}
             maxLength={255}
+            names={{ en: "titleEn", ar: "titleAr", ru: "titleRu" }}
             errors={{
               ar: fieldErrors.titleAr,
               en: fieldErrors.titleEn,
@@ -218,6 +282,7 @@ export function InformationPage({ productId }: { productId: number }) {
             label="Category"
             required
             wide
+            name="categoryId"
             value={categoryId}
             onChange={setCategoryId}
             disabled={!canEdit}
@@ -229,7 +294,14 @@ export function InformationPage({ productId }: { productId: number }) {
             }))}
           />
 
-          <FieldShell label="Sale type" required wide group error={fieldErrors.saleType}>
+          <FieldShell
+            label="Sale type"
+            required
+            wide
+            group
+            name="saleType"
+            error={fieldErrors.saleType}
+          >
             <ToggleChips
               ariaLabel="Sale type"
               options={SALE_TYPE_CHIPS}
@@ -250,6 +322,7 @@ export function InformationPage({ productId }: { productId: number }) {
             label="Thumbnail"
             required
             wide
+            name="thumbnail"
             value={thumbnail}
             onChange={setThumbnail}
             disabled={!canEdit}
@@ -301,7 +374,6 @@ export function InformationPage({ productId }: { productId: number }) {
 
         <div className="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
           {saved && <span className="text-xs font-semibold text-success">Saved</span>}
-          {error && <span className="text-xs font-medium text-danger">{error}</span>}
           {/*
             Hidden rather than disabled for a user without `products.manage` —
             the same rule the nav follows. Every field above is already

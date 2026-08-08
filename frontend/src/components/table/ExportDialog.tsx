@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { startExport, pollExportJob, type ExportJob } from "@/lib/api/exports";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { authStore } from "@/lib/auth-store";
 import { downloadUrl } from "@/lib/api-url";
 import { DATE_PRESETS, type DatePreset, type TableState } from "./types";
@@ -52,8 +54,20 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
   const [from, setFrom] = React.useState(state.dateFrom ?? "");
   const [to, setTo] = React.useState(state.dateTo ?? "");
   const [job, setJob] = React.useState<ExportJob | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
+
+  /**
+   * Every failure here is announced as a toast, like every other failed action
+   * in the app — this dialog used to draw its own red block.
+   *
+   * `fail` keeps that in ONE place because there are four ways an export can
+   * die (start refused, poll timeout, server-reported failure, download 401)
+   * and they were four different shapes of the same message.
+   */
+  const fail = React.useCallback((message: string): void => {
+    notify.error(message, { title: t("table.export") });
+    setBusy(false);
+  }, [t]);
 
   // One live timer, cleared on unmount and on close. A poll that outlives the
   // dialog writes into an unmounted component and keeps hitting the API for a
@@ -71,7 +85,6 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
       setFrom(state.dateFrom ?? "");
       setTo(state.dateTo ?? "");
       setJob(null);
-      setError(null);
       setBusy(false);
     } else {
       stop();
@@ -82,7 +95,6 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
 
   const run = async (): Promise<void> => {
     setBusy(true);
-    setError(null);
     try {
       const started = await startExport(kind, {
         ...state,
@@ -96,8 +108,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
       const tick = async (): Promise<void> => {
         polls += 1;
         if (polls > MAX_POLLS) {
-          setError(t("export.timeout"));
-          setBusy(false);
+          fail(t("export.timeout"));
           return;
         }
         try {
@@ -108,8 +119,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
             return;
           }
           if (next.status === "failed") {
-            setError(next.error ?? t("export.failed"));
-            setBusy(false);
+            fail(next.error ?? t("export.failed"));
             return;
           }
           timer.current = setTimeout(() => void tick(), POLL_MS);
@@ -121,8 +131,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
       };
       timer.current = setTimeout(() => void tick(), POLL_MS);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("export.failed"));
-      setBusy(false);
+      fail(friendlyMessage(e).message);
     }
   };
 
@@ -147,7 +156,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
       URL.revokeObjectURL(url);
       onClose();
     } catch {
-      setError(t("export.downloadFailed"));
+      fail(t("export.downloadFailed"));
     }
   };
 
@@ -265,11 +274,6 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
             </div>
           )}
 
-          {error && (
-            <p className="rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-              {error}
-            </p>
-          )}
         </div>
 
         <footer className="flex justify-end gap-2 border-t border-[var(--border)] px-5 py-3">

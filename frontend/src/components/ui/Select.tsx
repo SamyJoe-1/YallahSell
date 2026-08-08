@@ -11,16 +11,24 @@ export interface SelectOption {
 
 interface SelectProps extends Omit<RSProps<SelectOption, false>, "classNames" | "unstyled"> {
   label?: string;
+  /**
+   * Why the selection is invalid. Rendered sr-only — the visible signal is the
+   * red control, the spoken one is the form's toast. Matches FieldShell so a
+   * flagged select and a flagged text input look and behave identically.
+   */
   error?: string;
+  /** Flag the control red. Defaults to "there is an error". */
+  invalid?: boolean;
 }
 
 /**
  * External component (react-select) themed to the YallaSell guidelines — same
  * field height, radius, border and focus ring as our text inputs, light + dark.
  */
-export function Select({ label, error, id, ...props }: SelectProps) {
+export function Select({ label, error, invalid, id, ...props }: SelectProps) {
   const autoId = React.useId();
   const selId = id ?? autoId;
+  const flagged = invalid ?? Boolean(error);
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => setMounted(true), []);
 
@@ -40,10 +48,15 @@ export function Select({ label, error, id, ...props }: SelectProps) {
           control: ({ isFocused }) =>
             cn(
               "min-h-11 rounded-[var(--radius-md)] border bg-[var(--surface)] px-2 text-sm text-[var(--text)] transition-colors",
-              isFocused
-                ? "border-primary-500 ring-2 ring-[var(--ring)]/30"
-                : error
-                  ? "border-danger"
+              // Invalid outranks focus: focusing the control the form just
+              // flagged must not erase the flag while the user reads it.
+              flagged
+                ? cn(
+                    "border-danger ring-2",
+                    isFocused ? "ring-danger/50" : "ring-danger/35",
+                  )
+                : isFocused
+                  ? "border-primary-500 ring-2 ring-[var(--ring)]/30"
                   : "border-[var(--border)]",
             ),
           valueContainer: () => "px-1.5 gap-1",
@@ -69,7 +82,11 @@ export function Select({ label, error, id, ...props }: SelectProps) {
         }}
         {...props}
       />
-      {error && <p className="mt-1.5 text-xs text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="sr-only">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

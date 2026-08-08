@@ -10,6 +10,8 @@ import { useRowDialog } from "@/components/table/useRowDialog";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { restoreBatch } from "@/lib/api/admin-mutations";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { PurgeDialog } from "./PurgeDialog";
 
 /**
@@ -234,13 +236,11 @@ function RestoreDialog({
   const { t } = useI18n();
   const row = dialog.row;
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [drift, setDrift] = React.useState<string[]>([]);
 
   React.useEffect(() => {
     if (dialog.open) {
       setBusy(false);
-      setError(null);
       setDrift([]);
     }
   }, [dialog.open]);
@@ -248,7 +248,6 @@ function RestoreDialog({
   const run = async (): Promise<void> => {
     if (!row) return;
     setBusy(true);
-    setError(null);
     try {
       const res = await restoreBatch(row.id);
       if (res.drift.length > 0) {
@@ -260,10 +259,14 @@ function RestoreDialog({
         onDone();
         return;
       }
+      notify.success(`${row.totalRows} record(s) restored`);
       onDone();
       dialog.close();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.error"));
+      // The dialog stays open holding the record list; the reason goes to a
+      // toast, like every other failed mutation in the app.
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
       setBusy(false);
     }
   };
@@ -325,11 +328,6 @@ function RestoreDialog({
         </div>
       )}
 
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

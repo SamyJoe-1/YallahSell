@@ -10,9 +10,85 @@ import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { NumberField, SwitchField, TextField } from "@/components/form/Field";
+import {
+  DateTimeField,
+  NumberField,
+  SwitchField,
+  TextField,
+} from "@/components/form/Field";
 import { MediaInput } from "@/components/form/MediaInput";
+import {
+  maxLength,
+  notBefore,
+  useEntityForm,
+  type FormSchema,
+} from "@/lib/form";
 import { saveBanner } from "@/lib/api/admin-mutations";
+
+interface BannerValues extends Record<string, unknown> {
+  altAr: string;
+  altEn: string;
+  altRu: string;
+  imageAr: string;
+  imageEn: string;
+  imageRu: string;
+  imageMobileAr: string;
+  imageMobileEn: string;
+  imageMobileRu: string;
+  href: string;
+  startsAt: string;
+  endsAt: string;
+  isExternal: boolean;
+  active: boolean;
+  sortOrder: number;
+}
+
+/**
+ * Nothing here is required, and that is correct: artwork is per-locale because
+ * banners have text baked into the image, so a campaign legitimately ships one
+ * language at a time and a half-filled banner is a valid draft.
+ *
+ * The one real constraint is the window — a schedule that ends before it starts
+ * is a banner that never shows, which is silent breakage rather than an error.
+ */
+const ALT = { rules: [maxLength(255)] };
+const MEDIA = { rules: [] };
+
+const BANNER_SCHEMA: FormSchema<BannerValues> = {
+  altEn: { label: "Alt text (English)", ...ALT },
+  altAr: { label: "Alt text (Arabic)", ...ALT },
+  altRu: { label: "Alt text (Russian)", ...ALT },
+  imageEn: { label: "Desktop art (English)", ...MEDIA },
+  imageAr: { label: "Desktop art (Arabic)", ...MEDIA },
+  imageRu: { label: "Desktop art (Russian)", ...MEDIA },
+  imageMobileEn: { label: "Mobile art (English)", ...MEDIA },
+  imageMobileAr: { label: "Mobile art (Arabic)", ...MEDIA },
+  imageMobileRu: { label: "Mobile art (Russian)", ...MEDIA },
+  href: { label: "Link", rules: [maxLength(500)] },
+  startsAt: { label: "Starts", rules: [] },
+  endsAt: { label: "Ends", rules: [notBefore("startsAt", "the start date")] },
+  isExternal: { label: "External link", rules: [] },
+  active: { label: "Active", rules: [] },
+  sortOrder: { label: "Sort order", rules: [] },
+};
+
+const EMPTY_BANNER: BannerValues = {
+  altAr: "",
+  altEn: "",
+  altRu: "",
+  imageAr: "",
+  imageEn: "",
+  imageRu: "",
+  imageMobileAr: "",
+  imageMobileEn: "",
+  imageMobileRu: "",
+  href: "",
+  startsAt: "",
+  endsAt: "",
+  isExternal: false,
+  active: true,
+  sortOrder: 0,
+};
 
 /**
  * Hero banners.
@@ -184,25 +260,41 @@ function BannerFormDialog({
   onSaved: () => void;
 }) {
   const { t } = useI18n();
-  // Nine media slots and three alt texts. Held as one flat record keyed exactly
-  // like the API fields, so the submit is a spread instead of twelve lines that
-  // can each be mistyped.
-  const [f, setF] = React.useState<Record<string, string>>({});
-  const [isExternal, setIsExternal] = React.useState(false);
-  const [active, setActive] = React.useState(true);
-  const [sortOrder, setSortOrder] = React.useState(0);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
   const [tab, setTab] = React.useState<"En" | "Ar" | "Ru">("En");
 
-  const set = (k: string) => (v: string) => setF((p) => ({ ...p, [k]: v }));
+  const form = useEntityForm<BannerValues>({
+    initial: EMPTY_BANNER,
+    schema: BANNER_SCHEMA,
+    source: "banners",
+    successMessage: row ? "Banner updated" : "Banner created",
+    onSubmit: async (v) => {
+      const opt = (s: string): string | undefined => s.trim() || undefined;
+      await saveBanner({
+        ...(row ? { id: Number(row.id) } : {}),
+        altAr: opt(v.altAr),
+        altEn: opt(v.altEn),
+        altRu: opt(v.altRu),
+        imageAr: opt(v.imageAr),
+        imageEn: opt(v.imageEn),
+        imageRu: opt(v.imageRu),
+        imageMobileAr: opt(v.imageMobileAr),
+        imageMobileEn: opt(v.imageMobileEn),
+        imageMobileRu: opt(v.imageMobileRu),
+        href: opt(v.href),
+        isExternal: v.isExternal,
+        active: v.active,
+        sortOrder: v.sortOrder,
+        startsAt: v.startsAt ? new Date(v.startsAt).toISOString() : undefined,
+        endsAt: v.endsAt ? new Date(v.endsAt).toISOString() : undefined,
+      });
+    },
+  });
 
+  const { reset } = form;
   React.useEffect(() => {
     if (!open) return;
-    setBusy(false);
-    setError(null);
     setTab("En");
-    setF({
+    reset({
       altAr: row?.altAr ?? "",
       altEn: row?.altEn ?? "",
       altRu: row?.altRu ?? "",
@@ -216,62 +308,43 @@ function BannerFormDialog({
       // `datetime-local` wants `YYYY-MM-DDTHH:mm`; the API returns full ISO.
       startsAt: row?.startsAt?.slice(0, 16) ?? "",
       endsAt: row?.endsAt?.slice(0, 16) ?? "",
+      isExternal: row?.isExternal ?? false,
+      active: row?.active ?? true,
+      sortOrder: row?.sortOrder ?? 0,
     });
-    setIsExternal(row?.isExternal ?? false);
-    setActive(row?.active ?? true);
-    setSortOrder(row?.sortOrder ?? 0);
-  }, [open, row]);
+  }, [open, row, reset]);
 
   const save = async (): Promise<void> => {
-    if (f.startsAt && f.endsAt && new Date(f.endsAt) < new Date(f.startsAt)) {
-      setError("The end date is before the start date.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const opt = (k: string): string | undefined => f[k]?.trim() || undefined;
-      await saveBanner({
-        ...(row ? { id: Number(row.id) } : {}),
-        altAr: opt("altAr"),
-        altEn: opt("altEn"),
-        altRu: opt("altRu"),
-        imageAr: opt("imageAr"),
-        imageEn: opt("imageEn"),
-        imageRu: opt("imageRu"),
-        imageMobileAr: opt("imageMobileAr"),
-        imageMobileEn: opt("imageMobileEn"),
-        imageMobileRu: opt("imageMobileRu"),
-        href: opt("href"),
-        isExternal,
-        active,
-        sortOrder,
-        startsAt: f.startsAt ? new Date(f.startsAt).toISOString() : undefined,
-        endsAt: f.endsAt ? new Date(f.endsAt).toISOString() : undefined,
-      });
+    if (await form.submit()) {
       onSaved();
       onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.error"));
-      setBusy(false);
     }
   };
+
+  /**
+   * The nine media slots and three alt texts are addressed by locale suffix.
+   * A cast is needed because the key is assembled at runtime — it is checked
+   * against the schema by `form.field`, which throws on an unknown key, so a
+   * typo here fails loudly on render rather than silently skipping validation.
+   */
+  const localized = (base: string): keyof BannerValues & string =>
+    `${base}${tab}` as keyof BannerValues & string;
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      busy={busy}
+      busy={form.busy}
       size="lg"
       title={row ? (row.altEn ?? `Banner ${row.id}`) : "New banner"}
       description="Banners"
       footer={
         <>
-          <Button size="sm" variant="outline" onClick={onClose} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={onClose} disabled={form.busy}>
             {t("common.cancel")}
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner />}
+          <Button size="sm" onClick={() => void save()} disabled={form.busy}>
+            {form.busy && <Spinner />}
             {t("common.save")}
           </Button>
         </>
@@ -301,73 +374,64 @@ function BannerFormDialog({
         </div>
 
         <TextField
-          label={`Alt text (${tab})`}
+          {...form.field(localized("alt"))}
           wide
-          value={f[`alt${tab}`] ?? ""}
-          onChange={set(`alt${tab}`)}
+          value={String(form.values[localized("alt")])}
+          onChange={(v) => form.setValue(localized("alt"), v)}
           maxLength={255}
           hint="Describes the image for screen readers and when art fails to load"
         />
         <MediaInput
-          label={`Desktop art (${tab})`}
-          value={f[`image${tab}`] ?? ""}
-          onChange={set(`image${tab}`)}
+          {...form.field(localized("image"))}
+          value={String(form.values[localized("image")])}
+          onChange={(v) => form.setValue(localized("image"), v)}
           folder="banners"
         />
         <MediaInput
-          label={`Mobile art (${tab})`}
-          value={f[`imageMobile${tab}`] ?? ""}
-          onChange={set(`imageMobile${tab}`)}
+          {...form.field(localized("imageMobile"))}
+          value={String(form.values[localized("imageMobile")])}
+          onChange={(v) => form.setValue(localized("imageMobile"), v)}
           folder="banners"
         />
 
         <TextField
-          label="Link"
+          {...form.field("href")}
           wide
-          value={f.href ?? ""}
-          onChange={set("href")}
+          value={form.values.href}
+          onChange={(v) => form.setValue("href", v)}
           maxLength={500}
         />
         <SwitchField
           label="External link"
           wide
-          value={isExternal}
-          onChange={setIsExternal}
+          value={form.values.isExternal}
+          onChange={(v) => form.setValue("isExternal", v)}
           hint="Links into the dropshipping app rather than a route in this site"
         />
 
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-            Starts
-          </span>
-          <input
-            type="datetime-local"
-            className="h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
-            value={f.startsAt ?? ""}
-            onChange={(e) => set("startsAt")(e.target.value)}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-            Ends
-          </span>
-          <input
-            type="datetime-local"
-            className="h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
-            value={f.endsAt ?? ""}
-            onChange={(e) => set("endsAt")(e.target.value)}
-          />
-        </label>
+        <DateTimeField
+          {...form.field("startsAt")}
+          value={form.values.startsAt}
+          onChange={(v) => form.setValue("startsAt", v)}
+        />
+        <DateTimeField
+          {...form.field("endsAt")}
+          value={form.values.endsAt}
+          onChange={(v) => form.setValue("endsAt", v)}
+        />
 
-        <NumberField label="Sort order" value={sortOrder} onChange={setSortOrder} min={0} />
-        <SwitchField label={t("col.active")} value={active} onChange={setActive} />
+        <NumberField
+          {...form.field("sortOrder")}
+          value={form.values.sortOrder}
+          onChange={(v) => form.setValue("sortOrder", v)}
+          min={0}
+        />
+        <SwitchField
+          label={t("col.active")}
+          value={form.values.active}
+          onChange={(v) => form.setValue("active", v)}
+        />
       </div>
-
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

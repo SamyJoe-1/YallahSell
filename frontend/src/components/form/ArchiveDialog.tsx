@@ -4,6 +4,8 @@ import * as React from "react";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { archiveEntity, archivePreview, type DeletePreview } from "@/lib/api/admin-mutations";
 
 /**
@@ -44,13 +46,22 @@ export function ArchiveDialog({
   const [preview, setPreview] = React.useState<DeletePreview | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  /**
+   * The PREVIEW's failure, and only that.
+   *
+   * It stays inline because it replaces content that should have been on this
+   * screen — without the blast radius there is nothing here to read, and the
+   * Archive button is disabled anyway. The confirm's failure toasts instead:
+   * the dialog is still up and still explains itself, so the reason belongs
+   * where every other failed mutation puts it.
+   */
+  const [previewError, setPreviewError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open || !id) return;
     let cancelled = false;
     setPreview(null);
-    setError(null);
+    setPreviewError(null);
     setBusy(false);
     setLoading(true);
     archivePreview(entity, id)
@@ -58,9 +69,7 @@ export function ArchiveDialog({
         if (!cancelled) setPreview(p);
       })
       .catch((e: unknown) => {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : t("common.error"));
-        }
+        if (!cancelled) setPreviewError(friendlyMessage(e).message);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -68,18 +77,21 @@ export function ArchiveDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, id, entity, t]);
+  }, [open, id, entity]);
 
   const confirm = async (): Promise<void> => {
     if (!id) return;
     setBusy(true);
-    setError(null);
     try {
       await archiveEntity(entity, id);
+      notify.success(
+        `${preview?.label ?? name ?? "Record"} archived — restore it from the Archive section.`,
+      );
       onDone();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.error"));
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
       setBusy(false);
     }
   };
@@ -152,9 +164,9 @@ export function ArchiveDialog({
         </div>
       )}
 
-      {error && (
+      {previewError && (
         <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
+          {previewError}
         </p>
       )}
     </Modal>

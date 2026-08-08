@@ -13,6 +13,8 @@ import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { OPERATION_LABEL } from "@/components/finance/ProfileFeeForm";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 
@@ -215,24 +217,23 @@ function DeleteProfileDialog({
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (row) {
-      setBusy(false);
-      setError(null);
-    }
+    if (row) setBusy(false);
   }, [row]);
 
   const confirm = async (): Promise<void> => {
     if (!row) return;
     setBusy(true);
-    setError(null);
     try {
       await deleteProfileFee(row.id);
+      notify.success(`${row.name} deleted`);
       onDone();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.error"));
+      // The dialog stays open holding the context; the reason goes to a toast,
+      // like every other failed mutation.
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
       setBusy(false);
     }
   };
@@ -263,11 +264,6 @@ function DeleteProfileDialog({
           ? `Its ${row.lineCount} priced fees go with it. This cannot be undone — fee profiles are not archived.`
           : "This cannot be undone — fee profiles are not archived."}
       </p>
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

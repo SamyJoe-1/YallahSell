@@ -3,6 +3,8 @@
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { ProductNav } from "./ProductNav";
 import { StatusPanel } from "./StatusPanel";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -35,19 +37,18 @@ export function StatusPage({ productId }: { productId: number }) {
   const canPublish = (user?.permissions ?? []).includes("products.publish");
 
   const [header, setHeader] = React.useState<ProductHeader | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  /** LOAD failure only; the publish action toasts like every other mutation. */
+  const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [confirming, setConfirming] = React.useState(false);
 
   const load = React.useCallback(() => {
     fetchProductHeader(productId)
       .then((h) => {
-        setError(null);
+        setLoadError(null);
         setHeader(h);
       })
-      .catch((e: unknown) =>
-        setError(e instanceof Error ? e.message : "Could not load the product."),
-      );
+      .catch((e: unknown) => setLoadError(friendlyMessage(e).message));
   }, [productId]);
 
   React.useEffect(load, [load]);
@@ -60,12 +61,16 @@ export function StatusPage({ productId }: { productId: number }) {
   const publish = async (): Promise<void> => {
     setConfirming(false);
     setBusy(true);
-    setError(null);
     try {
       await publishProduct(productId);
+      notify.success("Product published");
       load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "The publish failed.");
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, {
+        title: "The publish failed",
+        reference: reference ?? undefined,
+      });
     } finally {
       setBusy(false);
     }
@@ -77,9 +82,9 @@ export function StatusPage({ productId }: { productId: number }) {
     <div className="space-y-4">
       <ProductNav productId={productId} />
 
-      {error && (
+      {loadError && (
         <p className="rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
+          {loadError}
         </p>
       )}
 

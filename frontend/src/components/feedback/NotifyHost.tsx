@@ -6,10 +6,13 @@ import { cn } from "@/lib/cn";
 import {
   closePopup,
   dismissToast,
+  pauseToast,
+  resumeToast,
   subscribeNotify,
   type NotifyType,
   type PopupItem,
   type ToastItem,
+  type ToastPosition,
 } from "@/lib/notify";
 import { StatusIcon, statusColor } from "./StatusIcon";
 
@@ -22,12 +25,37 @@ import { StatusIcon, statusColor } from "./StatusIcon";
  * stacking context of whatever component happened to trigger it. That is the
  * classic reason "the toast didn't show" — it showed, clipped inside a
  * scrolling panel, behind the sidebar.
+ *
+ * NOTHING IN THIS FILE IS MEANT TO BE EDITED PER FEATURE. A screen that needs
+ * different feedback passes different OPTIONS (`position`, `duration`, `title`,
+ * `action`) to `notify` / `popup`. If a requirement cannot be expressed as an
+ * option, the option belongs in `lib/notify.ts` — not a second toast component.
  */
 const TITLE: Record<NotifyType, string> = {
   error: "Something went wrong",
   success: "Done",
   info: "Heads up",
   warning: "Careful",
+};
+
+/**
+ * Every corner is rendered, always — four empty, pointer-transparent columns
+ * cost nothing and mean a toast never waits a frame for its container to
+ * mount. Bottom corners stack in reverse so the NEWEST notice is the one
+ * nearest the screen edge, matching the top corners' reading order.
+ */
+const POSITIONS: ToastPosition[] = [
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+];
+
+const STACK_CLASS: Record<ToastPosition, string> = {
+  "top-left": "top-0 left-0 items-start flex-col",
+  "top-right": "top-0 right-0 items-end flex-col",
+  "bottom-left": "bottom-0 left-0 items-start flex-col-reverse",
+  "bottom-right": "bottom-0 right-0 items-end flex-col-reverse",
 };
 
 export function NotifyHost() {
@@ -46,7 +74,13 @@ export function NotifyHost() {
   if (!mounted) return null;
   return createPortal(
     <>
-      <ToastStack toasts={toasts} />
+      {POSITIONS.map((position) => (
+        <ToastStack
+          key={position}
+          position={position}
+          toasts={toasts.filter((t) => t.position === position)}
+        />
+      ))}
       {popup && <PopupDialog item={popup} />}
     </>,
     document.body,
@@ -55,12 +89,21 @@ export function NotifyHost() {
 
 /* ── Toasts ───────────────────────────────────────────────────────────── */
 
-function ToastStack({ toasts }: { toasts: ToastItem[] }) {
+function ToastStack({
+  position,
+  toasts,
+}: {
+  position: ToastPosition;
+  toasts: ToastItem[];
+}) {
   return (
     <div
       // `pointer-events-none` on the stack, re-enabled per toast: the empty
-      // column above the toasts must never swallow clicks on the page beneath.
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-[120] flex flex-col items-center gap-2 p-4 sm:items-end sm:p-6"
+      // column around the toasts must never swallow clicks on the page beneath.
+      className={cn(
+        "pointer-events-none fixed z-[120] flex w-full max-w-[min(100vw,26rem)] gap-2 p-4 sm:p-6",
+        STACK_CLASS[position],
+      )}
       role="region"
       aria-label="Notifications"
     >
@@ -73,14 +116,23 @@ function ToastStack({ toasts }: { toasts: ToastItem[] }) {
 
 function ToastCard({ toast }: { toast: ToastItem }) {
   const color = statusColor(toast.type);
+  const fromLeft = toast.position.endsWith("left");
+
   return (
     <div
       className={cn(
-        "cs-toast cs-glass pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-[var(--radius-lg)] p-3.5 pe-4",
+        "cs-toast cs-glass pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-[var(--radius-lg)] p-3.5 pe-4",
+        fromLeft ? "cs-toast--from-left" : "cs-toast--from-right",
+        toast.leaving && "cs-toast--leaving",
       )}
-      style={{ borderInlineStartColor: color, borderInlineStartWidth: 3 }}
       role={toast.type === "error" ? "alert" : "status"}
       aria-live={toast.type === "error" ? "assertive" : "polite"}
+      // Reading a notice must not race its own countdown.
+      onMouseEnter={() => pauseToast(toast.id)}
+      onMouseLeave={() => resumeToast(toast.id)}
+      // A keyboard user tabbing to the dismiss button gets the same reprieve.
+      onFocus={() => pauseToast(toast.id)}
+      onBlur={() => resumeToast(toast.id)}
     >
       <StatusIcon type={toast.type} size={36} />
 
@@ -134,6 +186,22 @@ function ToastCard({ toast }: { toast: ToastItem }) {
           <path d="M18 6 6 18M6 6l12 12" />
         </svg>
       </button>
+
+      {toast.duration > 0 && !toast.leaving && (
+        // Keyed on `createdAt` so a COALESCED repeat restarts the bar without
+        // remounting the card (which would replay the slide-in). The animation
+        // is a `scaleX` on the compositor — no layout, no paint, no timer in
+        // JS keeping a width in state at 60fps.
+        <span
+          key={toast.createdAt}
+          className="cs-toast-bar"
+          style={{
+            background: color,
+            animationDuration: `${toast.duration}ms`,
+          }}
+          aria-hidden
+        />
+      )}
     </div>
   );
 }
@@ -163,7 +231,10 @@ function PopupDialog({ item }: { item: PopupItem }) {
 
   return (
     <div
-      className="cs-popup-scrim fixed inset-0 z-[130] grid place-items-center p-5"
+      className={cn(
+        "cs-popup-scrim fixed inset-0 z-[130] grid place-items-center p-5",
+        item.leaving && "cs-popup-scrim--leaving",
+      )}
       style={{ background: "var(--scrim)" }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) closePopup(false);
@@ -173,7 +244,10 @@ function PopupDialog({ item }: { item: PopupItem }) {
         role="alertdialog"
         aria-modal="true"
         aria-label={item.title ?? TITLE[item.type]}
-        className="cs-popup cs-glass w-full max-w-sm rounded-[var(--radius-xl)] p-6 text-center"
+        className={cn(
+          "cs-popup cs-glass w-full max-w-sm rounded-[var(--radius-xl)] p-6 text-center",
+          item.leaving && "cs-popup--leaving",
+        )}
       >
         <div className="flex justify-center">
           <StatusIcon type={item.type} size={64} />

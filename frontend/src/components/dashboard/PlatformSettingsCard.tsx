@@ -6,7 +6,8 @@ import { Switch } from "@/components/ui/Switch";
 import { Alert } from "@/components/ui/Alert";
 import { Skeleton } from "@/components/shell/Skeleton";
 import { fetchAppSettings, updateAppSetting, type AppSetting } from "@/lib/api/settings";
-import { GraphQLError } from "@/lib/graphql";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import { setRuntimeConfig, getRuntimeConfig } from "@/lib/runtime-config";
 
 const FLAG_LABELS: Record<string, { title: string; hint: string }> = {
@@ -32,17 +33,28 @@ const FLAG_LABELS: Record<string, { title: string; hint: string }> = {
 export function PlatformSettingsCard() {
   const [settings, setSettings] = React.useState<AppSetting[] | null>(null);
   const [saving, setSaving] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  /**
+   * LOAD failures only.
+   *
+   * A panel that could not load owes the reader an inline explanation where the
+   * content should have been — the same split `useResource` makes. A failed
+   * TOGGLE is different: the switch is still on screen and still says what it
+   * says, so the failure is announced as a toast (below) rather than as a
+   * banner the user has to connect back to the switch they just clicked.
+   */
+  const [loadError, setLoadError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     fetchAppSettings()
       .then(setSettings)
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load settings"));
+      .catch((e) => setLoadError(friendlyMessage(e).message));
   }, []);
 
   const onToggle = async (setting: AppSetting, next: boolean) => {
+    // The human name, not the column key: a toast reading "Could not change
+    // perf_log_mode" names a database identifier at somebody reading a screen.
+    const title = FLAG_LABELS[setting.key]?.title ?? setting.key;
     setSaving(setting.key);
-    setError(null);
     try {
       const updated = await updateAppSetting(setting.key, next);
       setSettings((prev) =>
@@ -54,10 +66,13 @@ export function PlatformSettingsCard() {
       if (setting.key === "diagnostics_mode") cfg.diagnosticsMode = next;
       if (setting.key === "perf_log_mode") cfg.perfLogMode = next;
       setRuntimeConfig(cfg);
+      notify.success(`${title} ${next ? "enabled" : "disabled"}`);
     } catch (e) {
-      const msg =
-        e instanceof GraphQLError ? `${e.message} (${e.code})` : "Failed to save setting";
-      setError(msg);
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, {
+        title: `Could not change ${title}`,
+        reference: reference ?? undefined,
+      });
     } finally {
       setSaving(null);
     }
@@ -73,9 +88,9 @@ export function PlatformSettingsCard() {
           </CardDescription>
         </div>
 
-        {error && <Alert tone="error">{error}</Alert>}
+        {loadError && <Alert tone="error">{loadError}</Alert>}
 
-        {!settings && !error && (
+        {!settings && !loadError && (
           <div
             role="status"
             aria-busy="true"

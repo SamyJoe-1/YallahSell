@@ -3,6 +3,8 @@
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { Modal, Spinner } from "@/components/ui/Modal";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
 import type { Translate } from "@/lib/i18n";
 
 /**
@@ -46,26 +48,24 @@ export function ConfirmDialog({
   t: Translate;
 }) {
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    if (open) {
-      setBusy(false);
-      setError(null);
-    }
+    if (open) setBusy(false);
   }, [open]);
 
   const run = async (): Promise<void> => {
     setBusy(true);
-    setError(null);
     try {
       await onConfirm();
       onClose();
     } catch (e) {
       // The dialog STAYS OPEN on failure, holding the context the user needs
-      // to decide what to do. Closing and firing a toast throws away the one
-      // screen that explains what they were doing.
-      setError(e instanceof Error ? e.message : t("common.error"));
+      // to decide what to do — closing it would throw away the one screen that
+      // explains what they were doing. What CHANGED is where the reason is
+      // written: a toast, like every other failed mutation in the app, instead
+      // of a red block that only this component knows how to draw.
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
       setBusy(false);
     }
   };
@@ -97,11 +97,6 @@ export function ConfirmDialog({
       }
     >
       <p className="text-sm text-[var(--text-body)]">{body}</p>
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

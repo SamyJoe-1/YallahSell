@@ -5,8 +5,32 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { SelectField, TextField } from "@/components/form/Field";
+import {
+  maxLength,
+  required,
+  slug,
+  useEntityForm,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
 import { saveRole } from "@/lib/api/admin-mutations";
 import { fetchPermissions, type AdminPermissionRow, type AdminRoleRow } from "@/lib/api/admin";
+
+interface RoleValues extends Record<string, unknown> {
+  name: string;
+  key: string;
+  scope: string;
+  description: string;
+  permissionIds: Set<string>;
+}
+
+const SCHEMA: FormSchema<RoleValues> = {
+  name: { label: "Name", rules: [required(), maxLength(120)] },
+  key: { label: "Key", rules: [required(), slug(), maxLength(120)] },
+  scope: { label: "Scope", rules: [required()] },
+  description: { label: "Description", rules: [maxLength(255)] },
+  permissionIds: { label: "Permissions", rules: [] },
+};
 
 /**
  * Role create/edit, including the permission matrix.
@@ -35,26 +59,44 @@ export function RoleFormDialog({
   const { t } = useI18n();
   const isEdit = row !== null;
 
-  const [name, setName] = React.useState("");
-  const [key, setKey] = React.useState("");
-  const [scope, setScope] = React.useState("admin");
-  const [description, setDescription] = React.useState("");
-  const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [all, setAll] = React.useState<AdminPermissionRow[]>([]);
   const [loadingPerms, setLoadingPerms] = React.useState(false);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
 
+  const form = useEntityForm<RoleValues>({
+    initial: {
+      name: "",
+      key: "",
+      scope: "admin",
+      description: "",
+      permissionIds: new Set(),
+    },
+    schema: SCHEMA,
+    source: "roles",
+    successMessage: isEdit ? "Role updated" : "Role created",
+    serverFields: [{ match: /role key .* is taken/i, field: "key" }],
+    onSubmit: async (v) => {
+      await saveRole({
+        ...(row ? { id: row.id } : {}),
+        name: v.name.trim(),
+        key: v.key.trim(),
+        scope: v.scope,
+        description: v.description.trim() || undefined,
+        permissionIds: [...v.permissionIds],
+      });
+    },
+  });
+
+  const { reset } = form;
   React.useEffect(() => {
     if (!open) return;
-    setBusy(false);
-    setError(null);
-    setName(row?.name ?? "");
-    setKey(row?.key ?? "");
-    setScope(row?.scope ?? "admin");
-    setDescription(row?.description ?? "");
-    setSelected(new Set(row?.permissionIds ?? []));
-  }, [open, row]);
+    reset({
+      name: row?.name ?? "",
+      key: row?.key ?? "",
+      scope: row?.scope ?? "admin",
+      description: row?.description ?? "",
+      permissionIds: new Set(row?.permissionIds ?? []),
+    });
+  }, [open, row, reset]);
 
   // The full permission list is not on the row — it is the same for every role,
   // so it is fetched once when the dialog opens rather than shipped with every
@@ -65,7 +107,7 @@ export function RoleFormDialog({
     const q = new URLSearchParams({ page: "1", perPage: "500", date: "all" });
     fetchPermissions(q)
       .then((p) => setAll(p.rows))
-      .catch(() => setError("Could not load the permission list."))
+      .catch(() => notify.warning("Could not load the permission list."))
       .finally(() => setLoadingPerms(false));
   }, [open, all.length]);
 
@@ -79,46 +121,29 @@ export function RoleFormDialog({
     return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [all]);
 
-  const toggle = (id: string): void =>
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
+  const selected = form.values.permissionIds;
 
-  const toggleGroup = (perms: AdminPermissionRow[]): void =>
-    setSelected((s) => {
-      const n = new Set(s);
-      const allOn = perms.every((p) => n.has(p.id));
-      for (const p of perms) {
-        if (allOn) n.delete(p.id);
-        else n.add(p.id);
-      }
-      return n;
-    });
+  const toggle = (id: string): void => {
+    const next = new Set(selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    form.setValue("permissionIds", next);
+  };
+
+  const toggleGroup = (perms: AdminPermissionRow[]): void => {
+    const next = new Set(selected);
+    const allOn = perms.every((p) => next.has(p.id));
+    for (const p of perms) {
+      if (allOn) next.delete(p.id);
+      else next.add(p.id);
+    }
+    form.setValue("permissionIds", next);
+  };
 
   const save = async (): Promise<void> => {
-    if (!name.trim() || !key.trim()) {
-      setError("Name and key are both required.");
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await saveRole({
-        ...(row ? { id: row.id } : {}),
-        name: name.trim(),
-        key: key.trim(),
-        scope,
-        description: description.trim() || undefined,
-        permissionIds: [...selected],
-      });
+    if (await form.submit()) {
       onSaved();
       onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.error"));
-      setBusy(false);
     }
   };
 
@@ -126,46 +151,53 @@ export function RoleFormDialog({
     <Modal
       open={open}
       onClose={onClose}
-      busy={busy}
+      busy={form.busy}
       size="lg"
       title={isEdit ? row.name : "New role"}
       description={t("page.roles")}
       footer={
         <>
-          <Button size="sm" variant="outline" onClick={onClose} disabled={busy}>
+          <Button size="sm" variant="outline" onClick={onClose} disabled={form.busy}>
             {t("common.cancel")}
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner />}
+          <Button size="sm" onClick={() => void save()} disabled={form.busy}>
+            {form.busy && <Spinner />}
             {t("common.save")}
           </Button>
         </>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Name" required autoFocus value={name} onChange={setName} maxLength={120} />
         <TextField
-          label="Key"
-          required
-          value={key}
-          onChange={(v) => setKey(v.toLowerCase().replace(/[^a-z0-9-]/g, "-"))}
+          {...form.field("name")}
+          autoFocus
+          value={form.values.name}
+          onChange={(v) => form.setValue("name", v)}
+          maxLength={120}
+        />
+        <TextField
+          {...form.field("key")}
+          value={form.values.key}
+          onChange={(v) =>
+            form.setValue("key", v.toLowerCase().replace(/[^a-z0-9-]/g, "-"))
+          }
           disabled={isEdit}
           hint={isEdit ? "Permanent — code references it" : "lowercase-with-dashes"}
           maxLength={120}
         />
         <SelectField
-          label="Scope"
-          value={scope}
-          onChange={setScope}
+          {...form.field("scope")}
+          value={form.values.scope}
+          onChange={(v) => form.setValue("scope", v)}
           options={[
             { value: "admin", label: "Admin dashboard" },
             { value: "user", label: "Seller dashboard" },
           ]}
         />
         <TextField
-          label="Description"
-          value={description}
-          onChange={setDescription}
+          {...form.field("description")}
+          value={form.values.description}
+          onChange={(v) => form.setValue("description", v)}
           maxLength={255}
         />
 
@@ -223,12 +255,6 @@ export function RoleFormDialog({
           </div>
         </div>
       </div>
-
-      {error && (
-        <p className="mt-3 rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
-          {error}
-        </p>
-      )}
     </Modal>
   );
 }

@@ -4,7 +4,18 @@ import * as React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
-import { fieldClass } from "@/components/form/Field";
+import { controlClass } from "@/components/form/Field";
+import {
+  custom,
+  failuresToErrors,
+  maxLength,
+  reportValidation,
+  validateValues,
+  type FormSchema,
+} from "@/lib/form";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
+
 import { ProductNav } from "./ProductNav";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
@@ -13,6 +24,29 @@ import {
   fetchSkuStock,
   type SkuStockDetail,
 } from "@/lib/api/product-pages";
+
+interface StockValues extends Record<string, unknown> {
+  stock: number;
+  virtual: number;
+  reason: string;
+}
+
+const STOCK_SCHEMA: FormSchema<StockValues> = {
+  stock: { label: "Real stock", rules: [] },
+  virtual: {
+    label: "Public stock",
+    // Reported on `virtual` rather than `stock`: the storefront figure is the
+    // one the operator chose to hold, so it is the one they can safely lower.
+    rules: [
+      custom((value, { values }) =>
+        Number(value) > Number(values.stock)
+          ? `Public stock (${value}) cannot be higher than real stock (${values.stock}) — the storefront would promise units that do not exist`
+          : null,
+      ),
+    ],
+  },
+  reason: { label: "Reason", rules: [maxLength(255)] },
+};
 
 /**
  * PART 3 (detail) — one SKU's stock, and every unit that moved in or out of it.
@@ -50,7 +84,7 @@ export function SkuStockPage({
   const [detail, setDetail] = React.useState<SkuStockDetail | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
   const [saved, setSaved] = React.useState(false);
 
   const [stock, setStock] = React.useState("0");
@@ -90,14 +124,12 @@ export function SkuStockPage({
   const submit = async (): Promise<void> => {
     const s = Math.max(0, Math.floor(Number(stock) || 0));
     const v = Math.max(0, Math.floor(Number(virtual) || 0));
-    if (v > s) {
-      setError(
-        `Public stock (${v}) cannot be higher than real stock (${s}) — the storefront would promise units that do not exist.`,
-      );
-      return;
-    }
+
+    const found = validateValues(STOCK_SCHEMA, { stock: s, virtual: v, reason });
+    setFieldErrors(failuresToErrors(found));
+    if (!reportValidation(found)) return;
+
     setBusy(true);
-    setError(null);
     setSaved(false);
     try {
       const updated = await adjustSkuStock(productId, {
@@ -109,11 +141,13 @@ export function SkuStockPage({
       });
       setSaved(true);
       setReason("");
+      notify.success("Stock adjusted");
       expectedRef.current = updated.stock;
       // Re-read for the ledger, which now has one more entry to show.
       load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The adjustment failed.");
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
     } finally {
       setBusy(false);
     }
@@ -178,9 +212,10 @@ export function SkuStockPage({
           <Cell
             label="Real stock"
             hint="Ours. What orders decrement. Never shown to buyers."
+            name="stock"
           >
             <input
-              className={fieldClass}
+              className={controlClass(Boolean(fieldErrors.stock))}
               type="number"
               min={0}
               step={1}
@@ -193,14 +228,17 @@ export function SkuStockPage({
           <Cell
             label="Public stock"
             hint="What the storefront shows. Equal by default; may be held lower."
+            name="virtual"
+            error={fieldErrors.virtual}
           >
             <input
-              className={fieldClass}
+              className={controlClass(Boolean(fieldErrors.virtual))}
               type="number"
               min={0}
               step={1}
               value={virtual}
               disabled={!editable}
+              aria-invalid={fieldErrors.virtual ? true : undefined}
               onChange={(e) => setVirtual(e.target.value)}
             />
           </Cell>
@@ -221,9 +259,14 @@ export function SkuStockPage({
             </div>
           </Cell>
 
-          <Cell label="Reason" hint="Recorded on the activity log, not the row.">
+          <Cell
+            label="Reason"
+            hint="Recorded on the activity log, not the row."
+            name="reason"
+            error={fieldErrors.reason}
+          >
             <input
-              className={fieldClass}
+              className={controlClass(Boolean(fieldErrors.reason))}
               value={reason}
               disabled={!editable}
               placeholder="Restock, count correction…"
@@ -234,7 +277,6 @@ export function SkuStockPage({
 
         <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] pt-4">
           {saved && <span className="text-xs font-semibold text-success">Saved</span>}
-          {error && <span className="text-xs font-medium text-danger">{error}</span>}
           {editable && (
             <Button size="sm" disabled={busy || delta === 0 && virtual === String(sku.virtualStock)} onClick={() => void submit()}>
               {busy && <Spinner />}
@@ -306,22 +348,41 @@ export function SkuStockPage({
   );
 }
 
+/**
+ * A labelled cell in the Units row. Not `FieldShell` — one of these holds a
+ * computed figure rather than a control — but it carries the same two hooks
+ * the form layer needs: a `data-field` anchor to scroll to, and an sr-only
+ * error slot.
+ */
 function Cell({
   label,
   hint,
+  name,
+  error,
   children,
 }: {
   label: string;
   hint?: string;
+  name?: string;
+  error?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-1">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+    <div className="flex flex-col gap-1" data-field={name}>
+      <span
+        className={`text-[11px] font-semibold uppercase tracking-wide ${
+          error ? "text-danger" : "text-[var(--text-body)]"
+        }`}
+      >
         {label}
       </span>
       {children}
       {hint && <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>}
+      {error && (
+        <span role="alert" className="sr-only">
+          {error}
+        </span>
+      )}
     </div>
   );
 }

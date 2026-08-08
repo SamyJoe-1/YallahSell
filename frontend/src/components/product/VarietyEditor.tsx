@@ -82,8 +82,18 @@ export function VarietyEditor({
         </Button>
       </div>
 
+      {/*
+        A LIVE warning, not a validation result — it appears while the matrix is
+        being built, before anything is submitted. Toned as a warning rather
+        than an error so it does not read as a second error surface next to the
+        red outline the form puts on this block when a save is actually
+        refused. The same limit is enforced as a rule at submit.
+      */}
       {tooMany && (
-        <p className="rounded-[var(--radius-md)] bg-danger/10 px-3 py-2 text-xs text-danger">
+        <p
+          role="status"
+          className="rounded-[var(--radius-md)] bg-warning/10 px-3 py-2 text-xs text-warning"
+        >
           {count} combinations exceeds the {MAX_COMBINATIONS} this form will
           generate. That many SKUs is a data-entry problem, not a form problem —
           split the product or reduce the options.
