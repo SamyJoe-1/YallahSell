@@ -124,11 +124,16 @@ export class AdminCrudService {
   // ── Countries ──────────────────────────────────────────────────────────────
 
   /**
-   * Country + its fee row, in ONE transaction.
+   * IDENTITY ONLY — name, code, artwork, ordering. Currency/exchange and fees
+   * are written by `AdminMutationsService.updateCountryCurrency` /
+   * `updateCountryFees` on their own screens; see `CountryInput`'s docblock for
+   * why they were split out of this one.
    *
-   * A country whose `country_fees` row failed to write renders a 0.00
-   * fulfillment fee on the public product page — a wrong PRICE, not a missing
-   * setting. The two writes therefore succeed or fail together.
+   * A brand-new row still ends up fully usable without this method touching
+   * currency at all: `currencyCode`/`exchangeRate` carry schema defaults
+   * (`USD`, `1.000000`) the moment the columns are simply absent from `data`,
+   * and `country_fees` has no row until the Fees screen creates one — read
+   * paths already treat a missing fee row as "unconfigured", not as an error.
    */
   async saveCountry(input: CountryInput, actorId: bigint | null): Promise<number> {
     const code = input.code.toUpperCase();
@@ -151,41 +156,16 @@ export class AdminCrudService {
       nameEn: input.nameEn,
       nameRu: input.nameRu,
       code,
-      currencyCode: input.currencyCode.toUpperCase(),
-      currencySymbol: input.currencySymbol ?? null,
-      exchangeRate: input.exchangeRate ?? '1.000000',
       flagSvg: input.flagSvg,
       image: input.image ?? null,
       active: input.active,
       sortOrder: input.sortOrder,
     };
 
-    const id = await this.db.$transaction(async (tx) => {
-      const row = input.id
-        ? await tx.country.update({ where: { id: input.id }, data })
-        : await tx.country.create({ data });
-
-      // Fees are optional on the form; absent means "leave as configured",
-      // which for a NEW country means the schema defaults rather than zeros
-      // invented here.
-      if (input.deliveryFee !== undefined || input.callcenterFee !== undefined) {
-        await tx.countryFee.upsert({
-          where: { countryId: row.id },
-          create: {
-            countryId: row.id,
-            deliveryFee: input.deliveryFee ?? '0.00',
-            callcenterFee: input.callcenterFee ?? '0.00',
-          },
-          update: {
-            ...(input.deliveryFee !== undefined && { deliveryFee: input.deliveryFee }),
-            ...(input.callcenterFee !== undefined && {
-              callcenterFee: input.callcenterFee,
-            }),
-          },
-        });
-      }
-      return row.id;
-    });
+    const row = input.id
+      ? await this.db.country.update({ where: { id: input.id }, data })
+      : await this.db.country.create({ data });
+    const id = row.id;
 
     await this.invalidateCatalog();
     this.activity.record({

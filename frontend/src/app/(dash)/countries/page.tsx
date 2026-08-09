@@ -13,14 +13,23 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 /**
  * All Countries — identity and reach.
  *
+ * Create and edit stay a DIALOG here — unlike Users/Content, which moved to
+ * their own routes. A country is a short form, and this section keeps its
+ * pop-up shape by explicit instruction; what changed is that the dialog now
+ * edits IDENTITY ONLY (name, ISO code, artwork, ordering). Currency/exchange
+ * lives on the Exchange Rates screen, fees on Shipping Lanes: three short forms
+ * instead of one that mixed what a country is called with what it costs to
+ * fulfil. The archive confirmation is its own dialog too — a yes/no about a
+ * cascade, not a form.
+ *
  * `showDate={false}`: `countries` has no `created_at`, so a date filter would
  * be a control that changes nothing. An inert filter is worse than a missing
  * one, because someone will eventually use it to explain a result.
  */
 export default function CountriesPage() {
   const { t } = useI18n();
-  const edit = useRowDialog<AdminCountryRow>();
   const create = useDialog();
+  const edit = useRowDialog<AdminCountryRow>();
   const remove = useRowDialog<AdminCountryRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
@@ -102,44 +111,42 @@ export default function CountriesPage() {
   return (
     <>
       <DataTable<AdminCountryRow>
-      title={t("page.countries")}
-      exportKind="countries"
-      columns={columns}
-      filters={filters}
-      rowKey={(c) => c.id}
-      load={fetchCountries}
-      showDate={false}
-      refreshKey={refreshKey}
-      headerActions={[
-        {
-          key: "create",
-          label: "Add country",
-          permission: "countries.manage",
-          onSelect: create.show,
-        },
-      ]}
-      rowActions={[
-        {
-          key: "edit",
-          label: t("act.edit"),
-          icon: <EditIcon />,
-          tone: "primary",
-          // Synchronous. The row is already in memory from the table, so the
-          // dialog paints populated on the next frame — nothing to await.
-          onSelect: edit.show,
-          permission: "countries.manage",
-        },
-        {
-          key: "delete",
-          label: t("act.delete"),
-          icon: <TrashIcon />,
-          tone: "danger",
-          // "Delete" archives. The dialog shows the cascade before confirming,
-          // and the Archive section restores it — nothing here is destructive.
-          onSelect: remove.show,
-          permission: "countries.manage",
-        },
-      ]}
+        title={t("page.countries")}
+        exportKind="countries"
+        columns={columns}
+        filters={filters}
+        rowKey={(c) => c.id}
+        load={fetchCountries}
+        showDate={false}
+        refreshKey={refreshKey}
+        headerActions={[
+          {
+            key: "create",
+            label: "Add country",
+            permission: "countries.manage",
+            onSelect: create.show,
+          },
+        ]}
+        rowActions={[
+          {
+            key: "edit",
+            label: t("act.edit"),
+            icon: <EditIcon />,
+            tone: "primary",
+            onSelect: edit.show,
+            permission: "countries.manage",
+          },
+          {
+            key: "delete",
+            label: t("act.delete"),
+            icon: <TrashIcon />,
+            tone: "danger",
+            // "Delete" archives. The dialog shows the cascade before confirming,
+            // and the Archive section restores it — nothing here is destructive.
+            onSelect: remove.show,
+            permission: "countries.manage",
+          },
+        ]}
       />
 
       <CountryFormDialog
@@ -165,4 +172,3 @@ export default function CountriesPage() {
     </>
   );
 }
-

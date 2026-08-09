@@ -74,6 +74,23 @@ type AdminCollectionRowModel {
   sortOrder: Int!
 }
 
+type AdminCountryDetail {
+  active: Boolean!
+  callcenterFee: String
+  code: String!
+  currencyCode: String!
+  currencySymbol: String
+  deliveryFee: String
+  exchangeRate: String!
+  flagSvg: String
+  id: String!
+  image: String
+  nameAr: String!
+  nameEn: String!
+  nameRu: String!
+  sortOrder: Int!
+}
+
 type AdminCountryOption {
   code: String!
   currencyCode: String!
@@ -608,12 +625,7 @@ type CollectionTile {
 
 input CountryInput {
   active: Boolean! = true
-  callcenterFee: String
   code: String!
-  currencyCode: String!
-  currencySymbol: String
-  deliveryFee: String
-  exchangeRate: String
   flagSvg: String!
   id: Int
   image: String
@@ -850,7 +862,8 @@ type Mutation {
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
   adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
   adminTransitionProduct(input: ProductTransitionInput!): String!
-  adminUpdateCountry(input: UpdateCountryInput!): Boolean!
+  adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
+  adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
   adminUpsertLane(input: UpsertLaneInput!): Int!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
@@ -1224,6 +1237,7 @@ type Query {
   adminCollection(id: ID!): AdminCollectionRowModel!
   adminCollections(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCollectionPageModel!
   adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!
+  adminCountry(id: Int!): AdminCountryDetail!
   adminExportJob(id: ID!): ExportJob!
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
   adminPermissionGroups: [String!]!
@@ -1456,11 +1470,16 @@ input UpdateAppSettingInput {
   value: Boolean!
 }
 
-input UpdateCountryInput {
-  active: Boolean
+input UpdateCountryCurrencyInput {
+  currencyCode: String!
+  currencySymbol: String
+  exchangeRate: String!
+  id: Int!
+}
+
+input UpdateCountryFeesInput {
   callcenterFee: String
   deliveryFee: String
-  exchangeRate: String
   id: Int!
 }
 

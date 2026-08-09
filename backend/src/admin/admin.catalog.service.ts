@@ -7,6 +7,7 @@ import {
   AdminProductsArgs,
 } from './admin.args';
 import {
+  AdminCountryDetailModel,
   AdminCountryPageModel,
   AdminLanePageModel,
   AdminLaneRowModel,
@@ -14,6 +15,7 @@ import {
 } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
+import { AppException } from '../common/errors/app.exception';
 
 /** "0–1" / "3" — one formatter, so no screen invents its own range. */
 function range(min: number, max: number): string {
@@ -286,6 +288,55 @@ export class AdminCatalogService {
           : undefined,
       })),
       pageInfo: info,
+    };
+  }
+
+  /**
+   * ONE country, in the full shape `AdminCountryDetailModel` declares — for
+   * the three edit screens that moved off a single combined dialog onto their
+   * own routes/forms (identity, currency, fees). Each screen reads only the
+   * slice it needs and writes back through its own mutation; see
+   * `CountryInput`'s docblock for why the write side is split this way.
+   */
+  async country(id: number): Promise<AdminCountryDetailModel> {
+    const row = await this.db.country.findFirst({
+      // Soft-deleted countries are gone from every admin surface; editing one
+      // through a stale bookmark would write fields onto a row the Archive
+      // screen owns.
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        nameAr: true,
+        nameEn: true,
+        nameRu: true,
+        code: true,
+        flagSvg: true,
+        image: true,
+        active: true,
+        sortOrder: true,
+        currencyCode: true,
+        currencySymbol: true,
+        exchangeRate: true,
+        fees: { select: { deliveryFee: true, callcenterFee: true } },
+      },
+    });
+    if (!row) throw AppException.notFound('That country does not exist.');
+
+    return {
+      id: String(row.id),
+      nameAr: row.nameAr,
+      nameEn: row.nameEn,
+      nameRu: row.nameRu,
+      code: row.code.toUpperCase(),
+      flagSvg: row.flagSvg || undefined,
+      image: row.image ?? undefined,
+      active: row.active,
+      sortOrder: row.sortOrder,
+      currencyCode: row.currencyCode,
+      currencySymbol: row.currencySymbol ?? undefined,
+      exchangeRate: row.exchangeRate.toFixed(6),
+      deliveryFee: row.fees?.deliveryFee.toFixed(2),
+      callcenterFee: row.fees?.callcenterFee.toFixed(2),
     };
   }
 

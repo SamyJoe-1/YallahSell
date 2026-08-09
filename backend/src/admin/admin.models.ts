@@ -128,6 +128,35 @@ export class AdminCountryRowModel {
   @Field({ nullable: true }) fulfillmentFee?: string;
 }
 
+/**
+ * ONE country, with every field any of the three edit screens needs —
+ * identity, currency, and fees together in one shape, even though no single
+ * screen writes all of them. The list row (`AdminCountryRowModel`) carries only
+ * `nameEn` (as `name`) and a summed `fulfillmentFee`; a form needs the three
+ * locales, `sortOrder`, `image`, and the two fees split apart to edit them
+ * individually. Reusing the list model would either force a second server round
+ * trip per locale or leak a summed number into a field meant to hold one half
+ * of it.
+ */
+@ObjectType('AdminCountryDetail')
+export class AdminCountryDetailModel {
+  @Field() id!: string;
+  @Field() nameAr!: string;
+  @Field() nameEn!: string;
+  @Field() nameRu!: string;
+  @Field() code!: string;
+  @Field({ nullable: true }) flagSvg?: string;
+  @Field({ nullable: true }) image?: string;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+  @Field() currencyCode!: string;
+  @Field({ nullable: true }) currencySymbol?: string;
+  @Field() exchangeRate!: string;
+  /** Null when `country_fees` has no row yet — the fee screen shows "0.00". */
+  @Field({ nullable: true }) deliveryFee?: string;
+  @Field({ nullable: true }) callcenterFee?: string;
+}
+
 @ObjectType('AdminCountryPage')
 export class AdminCountryPageModel {
   @Field(() => [AdminCountryRowModel]) rows!: AdminCountryRowModel[];

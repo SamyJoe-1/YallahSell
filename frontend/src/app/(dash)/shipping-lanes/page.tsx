@@ -8,6 +8,7 @@ import { fetchLanes, type AdminLaneRow, type LaneOrigin } from "@/lib/api/admin"
 import { useI18n, type Translate } from "@/lib/i18n";
 import { TrashIcon } from "@/components/table/cells";
 import { LaneFormDialog } from "./LaneFormDialog";
+import { CountryFeesForm } from "./CountryFeesForm";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -169,6 +170,7 @@ function LaneDetail({
             ✕
           </button>
         </header>
+        <CountryFeesForm countryId={row.countryId} countryName={row.countryName} />
         <ul className="max-h-[60vh] divide-y divide-[var(--border)] overflow-y-auto">
           {row.origins.map((o: LaneOrigin) => (
             <li key={o.id} className="flex items-center gap-3 px-5 py-3">

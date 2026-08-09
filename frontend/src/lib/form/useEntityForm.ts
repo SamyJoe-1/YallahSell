@@ -425,12 +425,23 @@ export function useEntityForm<V extends Record<string, unknown>>(
 
     Both are the same rule: persist what the user CHANGED, never what they were
     handed.
+
+    `savedRef` IS RE-CHECKED INSIDE THE CALLBACK, not only when the timer is
+    scheduled. Typing schedules this 400ms write; a Save click landing before
+    it fires runs `submit()`, which clears the draft and sets `savedRef`
+    synchronously — but that does not change `values`, so this effect never
+    re-runs and the already-scheduled timer is never cancelled. Without the
+    second check here, that stale timer fires anyway and writes the
+    just-submitted values right back to disk a moment after the successful
+    save cleared them — the draft banner would then greet the very next open
+    of a form that has nothing unsaved.
   */
   const draftKey = draft?.key ?? null;
   const draftVersion = draft?.version;
   React.useEffect(() => {
     if (!draftKey || !seededRef.current || savedRef.current) return;
     const id = window.setTimeout(() => {
+      if (savedRef.current) return;
       const current = latest.current.values;
       if (sameValues(current, seedRef.current)) clearFormDraft(draftKey);
       else writeFormDraft(draftKey, current, { version: draftVersion });

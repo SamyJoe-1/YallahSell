@@ -285,23 +285,45 @@ export class AdminPermissionsArgs extends AdminListArgs {
  * enough to matter, and the value is written straight into a DECIMAL column
  * that the entire pricing chain reads. The string is parsed into Prisma.Decimal
  * server-side; the wire format never gets a chance to round it.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHY CURRENCY IS ITS OWN INPUT, SEPARATE FROM `CountryInput` AND FROM FEES
+ * ─────────────────────────────────────────────────────────────────────────────
+ * This used to ride inside one combined country form. The owner's instruction
+ * was explicit: identity (name/code/artwork), currency/exchange, and fees are
+ * THREE forms, on three screens, because a screen that mixes "what is this
+ * country called" with "what does the call centre cost" makes every edit touch
+ * fields the editor did not come to change. This input is the Exchange Rates
+ * screen's own — nothing else writes these three columns.
  */
 @InputType()
-export class UpdateCountryInput {
+export class UpdateCountryCurrencyInput {
   @Field(() => Int)
   @IsInt()
   id!: number;
 
-  @Field({ nullable: true })
-  @IsOptional()
+  @Field() @IsString() @MaxLength(3) currencyCode!: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(8) currencySymbol?: string;
+
+  @Field()
   @IsString()
   @Matches(/^\d+(\.\d{1,6})?$/, { message: 'exchangeRate must be a positive decimal' })
-  exchangeRate?: string;
+  exchangeRate!: string;
+}
 
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsBoolean()
-  active?: boolean;
+/**
+ * The Shipping Lanes screen's own fee fields — delivery and call-centre, the
+ * two the owner asked to sit "below the lane rows" on that page rather than on
+ * the country identity form. `country_fees` also carries a markup band, but no
+ * screen currently edits it here, so it is left untouched by this input the
+ * same way it always was: `updateCountryFees` preserves whatever is already on
+ * the row.
+ */
+@InputType()
+export class UpdateCountryFeesInput {
+  @Field(() => Int)
+  @IsInt()
+  id!: number;
 
   @Field({ nullable: true })
   @IsOptional()
@@ -356,6 +378,21 @@ export class SetUserRolesInput {
 // create. Two near-identical types would drift the moment a column is added to
 // one and forgotten in the other.
 
+/**
+ * IDENTITY ONLY: name in three locales, ISO code, artwork, ordering.
+ *
+ * Deliberately does NOT carry currency, exchange rate, or fees — those write
+ * through `UpdateCountryCurrencyInput` and `UpdateCountryFeesInput` on their
+ * own screens (Exchange Rates, Shipping Lanes). This is the split the owner
+ * asked for: three short forms instead of one form that mixes what a country
+ * is called with what it costs to fulfil.
+ *
+ * `currencyCode`/`exchangeRate` are absent from the write on purpose, not just
+ * from this DTO — see `saveCountry`. A brand-new country still gets a working
+ * row: the columns carry schema defaults (`USD`, rate `1.000000`) until the
+ * Exchange Rates screen sets the real ones, so nothing downstream ever reads a
+ * NULL currency.
+ */
 @InputType()
 export class CountryInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
@@ -372,33 +409,10 @@ export class CountryInput {
   @Field() @IsString() @Matches(/^[A-Za-z]{2}$/, { message: 'code must be 2 letters' })
   code!: string;
 
-  @Field() @IsString() @MaxLength(3) currencyCode!: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(8) currencySymbol?: string;
-
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @Matches(/^\d+(\.\d{1,6})?$/, { message: 'exchangeRate must be a positive decimal' })
-  exchangeRate?: string;
-
   @Field() @IsString() @MaxLength(255) flagSvg!: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) image?: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
-
-  // Fees live in `country_fees`, but an admin thinks of them as properties of
-  // the country — so they ride the same form and are written in the same
-  // transaction. Splitting them across two dialogs would let a rate save while
-  // its fee failed.
-  @Field({ nullable: true })
-  @IsOptional() @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'deliveryFee must be a positive amount' })
-  deliveryFee?: string;
-
-  @Field({ nullable: true })
-  @IsOptional() @IsString()
-  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'callcenterFee must be a positive amount' })
-  callcenterFee?: string;
 }
 
 @InputType()

@@ -6,6 +6,8 @@ import { EditIcon, FlagCell, Num, Pill, StatusPill } from "@/components/table/ce
 import type { Column, FilterDef } from "@/components/table/types";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
+import { useRowDialog } from "@/components/table/useRowDialog";
+import { ExchangeRateFormDialog } from "./ExchangeRateFormDialog";
 
 /**
  * Exchange Rate — the same six rows as All Countries, read as currency.
@@ -21,6 +23,9 @@ import { useI18n } from "@/lib/i18n";
  */
 export default function ExchangeRatesPage() {
   const { t } = useI18n();
+  const edit = useRowDialog<AdminCountryRow>();
+  const [refreshKey, setRefreshKey] = React.useState(0);
+  const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const columns: Array<Column<AdminCountryRow>> = React.useMemo(
     () => [
@@ -94,24 +99,37 @@ export default function ExchangeRatesPage() {
   );
 
   return (
-    <DataTable<AdminCountryRow>
-      title={t("page.rates")}
-      exportKind="countries"
-      columns={columns}
-      filters={filters}
-      rowKey={(c) => c.id}
-      load={fetchCountries}
-      showDate={false}
-      rowActions={[
-        {
-          key: "edit",
-          label: t("act.edit"),
-          icon: <EditIcon />,
-          tone: "primary",
-          onSelect: () => undefined,
-          permission: "countries.manage",
-        },
-      ]}
-    />
+    <>
+      <DataTable<AdminCountryRow>
+        title={t("page.rates")}
+        exportKind="countries"
+        columns={columns}
+        filters={filters}
+        rowKey={(c) => c.id}
+        load={fetchCountries}
+        showDate={false}
+        refreshKey={refreshKey}
+        rowActions={[
+          {
+            key: "edit",
+            label: t("act.edit"),
+            icon: <EditIcon />,
+            tone: "primary",
+            // Synchronous. The row is already in memory from the table, so
+            // the dialog paints populated on the next frame — nothing to
+            // await.
+            onSelect: edit.show,
+            permission: "countries.manage",
+          },
+        ]}
+      />
+
+      <ExchangeRateFormDialog
+        open={edit.open}
+        row={edit.row}
+        onClose={edit.close}
+        onSaved={refresh}
+      />
+    </>
   );
 }

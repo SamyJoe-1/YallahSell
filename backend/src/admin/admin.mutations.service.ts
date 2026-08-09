@@ -48,35 +48,60 @@ export class AdminMutationsService {
   // ── Countries ──────────────────────────────────────────────────────────────
 
   /**
-   * Exchange rate / active / fees.
-   *
-   * Fees live in a separate table (`country_fees`) with its own history row, so
-   * the two writes are ONE TRANSACTION: a rate that saved while the fee failed
-   * would leave the country priced from two different edits, and nothing in the
-   * UI would reveal it.
+   * Currency, symbol and exchange rate — the Exchange Rates screen's own
+   * write, and nothing else's. Split out of what used to be one combined
+   * "update country" mutation because the owner's instruction was explicit:
+   * currency/exchange gets its own short form, separate from fees and from
+   * identity (`saveCountry`).
    */
-  async updateCountry(input: {
+  async updateCountryCurrency(input: {
     id: number;
-    exchangeRate?: string;
-    active?: boolean;
+    currencyCode: string;
+    currencySymbol?: string;
+    exchangeRate: string;
+  }): Promise<void> {
+    const rate = new Prisma.Decimal(input.exchangeRate);
+    // A zero or negative rate makes every converted price either infinite or
+    // negative. Rejected here rather than rendered as "—" forever.
+    if (rate.lessThanOrEqualTo(0)) {
+      throw AppException.validation('Exchange rate must be greater than zero.');
+    }
+
+    const found = await this.db.country.findUnique({
+      where: { id: input.id },
+      select: { id: true },
+    });
+    if (!found) throw AppException.notFound('Country not found.');
+
+    await this.db.country.update({
+      where: { id: input.id },
+      data: {
+        currencyCode: input.currencyCode.toUpperCase(),
+        currencySymbol: input.currencySymbol ?? null,
+        exchangeRate: rate,
+      },
+    });
+
+    await this.invalidateCatalog();
+  }
+
+  /**
+   * Delivery + call-centre fee — the Shipping Lanes screen's own write.
+   *
+   * Fees live in a separate table (`country_fees`) with its own history row,
+   * written in the SAME transaction: a fee change whose history row failed to
+   * write would leave an edit nobody can account for later.
+   */
+  async updateCountryFees(input: {
+    id: number;
     deliveryFee?: string;
     callcenterFee?: string;
     actorId: bigint;
   }): Promise<void> {
     const { id, actorId } = input;
-
-    const rate =
-      input.exchangeRate === undefined
-        ? undefined
-        : new Prisma.Decimal(input.exchangeRate);
-    // A zero or negative rate makes every converted price either infinite or
-    // negative. Rejected here rather than rendered as "—" forever.
-    if (rate !== undefined && rate.lessThanOrEqualTo(0)) {
-      throw AppException.validation('Exchange rate must be greater than zero.');
+    if (input.deliveryFee === undefined && input.callcenterFee === undefined) {
+      return;
     }
-
-    const fees =
-      input.deliveryFee !== undefined || input.callcenterFee !== undefined;
 
     await this.db.$transaction(async (tx) => {
       const current = await tx.country.findUnique({
@@ -85,53 +110,43 @@ export class AdminMutationsService {
       });
       if (!current) throw AppException.notFound('Country not found.');
 
-      await tx.country.update({
-        where: { id },
-        data: {
-          ...(rate !== undefined && { exchangeRate: rate }),
-          ...(input.active !== undefined && { active: input.active }),
+      const delivery = new Prisma.Decimal(
+        input.deliveryFee ?? current.fees?.deliveryFee?.toFixed(2) ?? '0.00',
+      );
+      const callcenter = new Prisma.Decimal(
+        input.callcenterFee ?? current.fees?.callcenterFee?.toFixed(2) ?? '0.00',
+      );
+      if (delivery.isNegative() || callcenter.isNegative()) {
+        throw AppException.validation('Fees cannot be negative.');
+      }
+
+      const minBp = current.fees?.markupMinBp ?? 22000;
+      const maxBp = current.fees?.markupMaxBp ?? 27000;
+
+      await tx.countryFee.upsert({
+        where: { countryId: id },
+        create: {
+          countryId: id,
+          deliveryFee: delivery,
+          callcenterFee: callcenter,
+          markupMinBp: minBp,
+          markupMaxBp: maxBp,
         },
+        update: { deliveryFee: delivery, callcenterFee: callcenter },
       });
 
-      if (fees) {
-        const delivery = new Prisma.Decimal(
-          input.deliveryFee ?? current.fees?.deliveryFee?.toFixed(2) ?? '0.00',
-        );
-        const callcenter = new Prisma.Decimal(
-          input.callcenterFee ?? current.fees?.callcenterFee?.toFixed(2) ?? '0.00',
-        );
-        if (delivery.isNegative() || callcenter.isNegative()) {
-          throw AppException.validation('Fees cannot be negative.');
-        }
-
-        const minBp = current.fees?.markupMinBp ?? 22000;
-        const maxBp = current.fees?.markupMaxBp ?? 27000;
-
-        await tx.countryFee.upsert({
-          where: { countryId: id },
-          create: {
-            countryId: id,
-            deliveryFee: delivery,
-            callcenterFee: callcenter,
-            markupMinBp: minBp,
-            markupMaxBp: maxBp,
-          },
-          update: { deliveryFee: delivery, callcenterFee: callcenter },
-        });
-
-        // Fee history is written INSIDE the transaction. An audit row that can
-        // be missing when the change succeeded is not an audit trail.
-        await tx.countryFeeHistory.create({
-          data: {
-            countryId: id,
-            deliveryFee: delivery,
-            callcenterFee: callcenter,
-            markupMinBp: minBp,
-            markupMaxBp: maxBp,
-            changedBy: actorId,
-          },
-        });
-      }
+      // Fee history is written INSIDE the transaction. An audit row that can
+      // be missing when the change succeeded is not an audit trail.
+      await tx.countryFeeHistory.create({
+        data: {
+          countryId: id,
+          deliveryFee: delivery,
+          callcenterFee: callcenter,
+          markupMinBp: minBp,
+          markupMaxBp: maxBp,
+          changedBy: actorId,
+        },
+      });
     });
 
     await this.invalidateCatalog();

@@ -109,6 +109,21 @@ function distinguishingKeys(children: Array<{ href: string }>): string[] {
   return [...keys];
 }
 
+/**
+ * A section's SUB-ROUTES belong to that section. `/users/create`,
+ * `/users/12/edit` and `/users/12/information` have no sidebar row of their
+ * own — and never will, they are detail screens — but they are unmistakably
+ * inside "Users", so the sidebar must say so. Matching on `pathname === path`
+ * meant the whole sidebar went dark the moment you opened any create/edit
+ * page, which reads as "you have navigated out of the app".
+ *
+ * The prefix is compared on a SEGMENT boundary (`path + "/"`), never as a raw
+ * string: without that, a future `/user-groups` route would light up `/users`.
+ */
+function pathMatches(pathname: string, path: string): boolean {
+  return pathname === path || pathname.startsWith(path + "/");
+}
+
 function hrefMatches(
   pathname: string,
   params: { get(key: string): string | null },
@@ -116,7 +131,7 @@ function hrefMatches(
   keys: string[],
 ): boolean {
   const [path, query = ""] = href.split("?");
-  if (pathname !== path) return false;
+  if (!pathMatches(pathname, path)) return false;
   const hrefParams = new URLSearchParams(query);
   return keys.every((k) => (hrefParams.get(k) ?? "") === (params.get(k) ?? ""));
 }
@@ -348,7 +363,7 @@ function Entry({
     return <GroupEntry entry={entry} collapsed={collapsed} badge={badge} onNavigate={onNavigate} />;
   }
 
-  const active = pathname === entry.href || (entry.href !== "/dashboard" && pathname.startsWith(entry.href + "/"));
+  const active = entry.href === "/dashboard" ? pathname === entry.href : pathMatches(pathname, entry.href);
   return (
     <Link
       href={entry.href}

@@ -7,14 +7,6 @@ import { gql } from "../graphql";
  * mutation never gates the dialog opening. See components/ui/Modal.tsx.
  */
 
-export interface UpdateCountryInput {
-  id: number;
-  exchangeRate?: string;
-  active?: boolean;
-  deliveryFee?: string;
-  callcenterFee?: string;
-}
-
 /**
  * Rates and money go up as STRINGS.
  *
@@ -23,10 +15,39 @@ export interface UpdateCountryInput {
  * chain reads is how a rate becomes 3.7499999999999996. The field value is
  * already a string in the DOM — it just must not be parsed on the way out.
  */
-export async function updateCountry(input: UpdateCountryInput): Promise<void> {
-  await gql<{ adminUpdateCountry: boolean }>(
-    `mutation UpdateCountry($input: UpdateCountryInput!) {
-       adminUpdateCountry(input: $input)
+export interface UpdateCountryCurrencyInput {
+  id: number;
+  currencyCode: string;
+  currencySymbol?: string;
+  exchangeRate: string;
+}
+
+/** The Exchange Rates screen's own write — currency, symbol, rate. */
+export async function updateCountryCurrency(
+  input: UpdateCountryCurrencyInput,
+): Promise<void> {
+  await gql<{ adminUpdateCountryCurrency: boolean }>(
+    `mutation UpdateCountryCurrency($input: UpdateCountryCurrencyInput!) {
+       adminUpdateCountryCurrency(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+}
+
+export interface UpdateCountryFeesInput {
+  id: number;
+  deliveryFee?: string;
+  callcenterFee?: string;
+}
+
+/** The Shipping Lanes screen's own write — delivery + call-centre fee. */
+export async function updateCountryFees(
+  input: UpdateCountryFeesInput,
+): Promise<void> {
+  await gql<{ adminUpdateCountryFees: boolean }>(
+    `mutation UpdateCountryFees($input: UpdateCountryFeesInput!) {
+       adminUpdateCountryFees(input: $input)
      }`,
     { input },
     { auth: true },
@@ -100,21 +121,23 @@ export async function setUserRoles(input: {
 // and a generic call would erase the type that catches a missing required field
 // at compile time instead of at the API.
 
+/**
+ * IDENTITY ONLY: name in three locales, ISO code, artwork, ordering.
+ *
+ * Currency/exchange and fees are NOT here — they write through
+ * `updateCountryCurrency`/`updateCountryFees` on their own screens. See the
+ * server-side `CountryInput` docblock for why.
+ */
 export interface CountryInput {
   id?: number;
   nameAr: string;
   nameEn: string;
   nameRu: string;
   code: string;
-  currencyCode: string;
-  currencySymbol?: string;
-  exchangeRate?: string;
   flagSvg: string;
   image?: string;
   active: boolean;
   sortOrder: number;
-  deliveryFee?: string;
-  callcenterFee?: string;
 }
 
 export async function saveCountry(input: CountryInput): Promise<number> {

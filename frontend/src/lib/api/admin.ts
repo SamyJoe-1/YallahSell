@@ -246,6 +246,46 @@ export async function fetchCountries(
   return res.adminCountries;
 }
 
+/**
+ * ONE country, in the full shape every edit screen might need.
+ *
+ * The list row above carries only `name` (English) and a summed
+ * `fulfillmentFee` — enough for a table, not enough to seed a form that needs
+ * three name locales, `sortOrder`, `image`, or the two fees apart. This is for
+ * `/countries/[id]/edit`, the Exchange Rates screen's dialog, and the Shipping
+ * Lanes fee fields — each reads only the slice it uses.
+ */
+export interface AdminCountryDetail {
+  id: string;
+  nameAr: string;
+  nameEn: string;
+  nameRu: string;
+  code: string;
+  flagSvg?: string | null;
+  image?: string | null;
+  active: boolean;
+  sortOrder: number;
+  currencyCode: string;
+  currencySymbol?: string | null;
+  exchangeRate: string;
+  deliveryFee?: string | null;
+  callcenterFee?: string | null;
+}
+
+export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
+  const res = await gql<{ adminCountry: AdminCountryDetail }>(
+    `query AdminCountry($id: Int!) {
+       adminCountry(id: $id) {
+         id nameAr nameEn nameRu code flagSvg image active sortOrder
+         currencyCode currencySymbol exchangeRate deliveryFee callcenterFee
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.adminCountry;
+}
+
 // ── Shipping lanes ───────────────────────────────────────────────────────────
 
 export interface LaneOrigin {

@@ -15,7 +15,8 @@ import {
   AdminRolesArgs,
   AdminUsersArgs,
   SetUserRolesInput,
-  UpdateCountryInput,
+  UpdateCountryCurrencyInput,
+  UpdateCountryFeesInput,
   UpsertLaneInput,
   ArchiveInput,
   AdminArchiveArgs,
@@ -47,6 +48,7 @@ import {
   AdminBannerRowModel,
   AdminCategoryRowModel,
   AdminCollectionRowModel,
+  AdminCountryDetailModel,
   ExportJobModel,
   AdminArchivePageModel,
   ArchiveResultModel,
@@ -208,6 +210,20 @@ export class AdminResolver {
     return this.catalog.countries(args);
   }
 
+  /**
+   * ONE country, for the three edit screens (identity, currency, fees) that
+   * moved off one combined dialog. `.view`, not `.manage` — a read is not
+   * gated behind the write permission any of the three save mutations already
+   * enforce on their own.
+   */
+  @Query(() => AdminCountryDetailModel)
+  @Permissions('countries.view')
+  adminCountry(
+    @Args('id', { type: () => Int }) id: number,
+  ): Promise<AdminCountryDetailModel> {
+    return this.catalog.country(id);
+  }
+
   @Query(() => AdminLanePageModel)
   @Permissions('countries.view')
   adminShippingLanes(@Args() args: AdminLanesArgs): Promise<AdminLanePageModel> {
@@ -318,13 +334,24 @@ export class AdminResolver {
   // countries table" and "can change an exchange rate" are not the same trust,
   // and collapsing them is how a support agent ends up able to reprice a market.
 
+  /** The Exchange Rates screen's own write — currency, symbol, rate. */
   @Mutation(() => Boolean)
   @Permissions('countries.manage')
-  async adminUpdateCountry(
-    @Args('input') input: UpdateCountryInput,
+  async adminUpdateCountryCurrency(
+    @Args('input') input: UpdateCountryCurrencyInput,
+  ): Promise<boolean> {
+    await this.writes.updateCountryCurrency(input);
+    return true;
+  }
+
+  /** The Shipping Lanes screen's own write — delivery + call-centre fee. */
+  @Mutation(() => Boolean)
+  @Permissions('countries.manage')
+  async adminUpdateCountryFees(
+    @Args('input') input: UpdateCountryFeesInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
-    await this.writes.updateCountry({ ...input, actorId: me.id });
+    await this.writes.updateCountryFees({ ...input, actorId: me.id });
     return true;
   }
 
