@@ -43,6 +43,10 @@ import {
   RoleChipModel,
   AdminRolePageModel,
   AdminUserPageModel,
+  AdminUserRowModel,
+  AdminBannerRowModel,
+  AdminCategoryRowModel,
+  AdminCollectionRowModel,
   ExportJobModel,
   AdminArchivePageModel,
   ArchiveResultModel,
@@ -69,6 +73,21 @@ import { SoftDeleteService } from '../soft-delete/soft-delete.service';
 import { AuthzService } from '../authz/authz.service';
 import { CASCADE_PLANS, isEntityKey, type EntityKey } from '../soft-delete/cascade-plan';
 import { AppException } from '../common/errors/app.exception';
+
+/**
+ * A content id from a URL segment, validated before it is parsed.
+ *
+ * `Number("abc")` is `NaN`, which Prisma would happily send to MySQL as a
+ * comparison that matches nothing — so the failure would surface as an empty
+ * result rather than a bad request. Rejecting it here makes a typo'd URL answer
+ * the same "does not exist" a real miss does.
+ */
+function contentId(id: string, entity: string): number {
+  if (!/^\d+$/.test(id)) {
+    throw AppException.notFound(`That ${entity} does not exist.`);
+  }
+  return Number(id);
+}
 import {
   AdminExportService,
   type ExportColumn,
@@ -151,6 +170,30 @@ export class AdminResolver {
     return this.users.list(args, me.id);
   }
 
+  /**
+   * ONE user, for the create/edit form now that it lives on its own route
+   * rather than in a modal over the table.
+   *
+   * `users.view`, not `users.manage`: this is a read. The form that consumes it
+   * is behind `users.manage`, and `adminSaveUser` enforces that on the write —
+   * gating the READ on manage would mean the only way to look at a user's
+   * record is to be able to change it.
+   */
+  @Query(() => AdminUserRowModel)
+  @Permissions('users.view')
+  adminUser(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<AdminUserRowModel> {
+    // Guarded rather than passed straight to `BigInt`, which throws a raw
+    // SyntaxError on anything non-numeric — a typo'd URL segment would surface
+    // as a 500 instead of "that user does not exist".
+    if (!/^\d+$/.test(id)) {
+      throw AppException.notFound('That user does not exist.');
+    }
+    return this.users.one(BigInt(id), me.id);
+  }
+
   @Query(() => AdminProductPageModel)
   @Permissions('products.view')
   adminProducts(@Args() args: AdminProductsArgs): Promise<AdminProductPageModel> {
@@ -220,6 +263,41 @@ export class AdminResolver {
   }
 
   // ── Filter option sources ──────────────────────────────────────────────────
+
+  /*
+    ONE RECORD, for the create/edit forms that moved off modals onto their own
+    routes. Reads are gated on `.view`, not `.manage`: the form behind them is
+    permission-gated and the write is enforced by its own mutation — requiring
+    `manage` to READ would mean the only way to look at a record is to be able
+    to change it.
+
+    Ids are guarded before `Number`/`BigInt` so a typo'd URL segment answers
+    "does not exist" instead of throwing a raw parse error as a 500.
+  */
+
+  @Query(() => AdminCategoryRowModel)
+  @Permissions('categories.view')
+  adminCategory(
+    @Args('id', { type: () => ID }) id: string,
+  ): Promise<AdminCategoryRowModel> {
+    return this.content.category(contentId(id, 'category'));
+  }
+
+  @Query(() => AdminCollectionRowModel)
+  @Permissions('collections.view')
+  adminCollection(
+    @Args('id', { type: () => ID }) id: string,
+  ): Promise<AdminCollectionRowModel> {
+    return this.content.collection(contentId(id, 'collection'));
+  }
+
+  @Query(() => AdminBannerRowModel)
+  @Permissions('banners.view')
+  adminBanner(
+    @Args('id', { type: () => ID }) id: string,
+  ): Promise<AdminBannerRowModel> {
+    return this.content.banner(contentId(id, 'banner'));
+  }
 
   @Query(() => [RoleChipModel])
   @Permissions('users.view')

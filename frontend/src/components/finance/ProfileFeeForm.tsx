@@ -75,9 +75,9 @@ interface FeeValues extends Record<string, unknown> {
 const EMPTY_FEE: FeeValues = {
   name: "",
   countryId: "",
-  operation: "call_center",
-  payment: false,
-  inventory: false,
+  operation: "full_operation",
+  payment: true,
+  inventory: true,
   isPublic: true,
   amounts: {},
 };
@@ -338,28 +338,28 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             )}
           />
 
-          <SwitchField
-            label={t("cell.payment")}
-            value={effectivePayment}
-            onChange={(v) => form.setValue("payment", v)}
-            disabled={callCenterOnly}
-            hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.paymentHint")}
-          />
-          <SwitchField
-            label={t("cell.inventory")}
-            value={effectiveInventory}
-            onChange={(v) => form.setValue("inventory", v)}
-            disabled={callCenterOnly}
-            hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.inventoryHint")}
-          />
-
-          <SwitchField
-            label={t("cell.publicProfile")}
-            wide
-            value={form.values.isPublic}
-            onChange={(v) => form.setValue("isPublic", v)}
-            hint={t("form.visibilityHint")}
-          />
+          <div className="flex flex-wrap gap-x-6 gap-y-3 sm:col-span-2">
+            <SwitchField
+              label={t("cell.payment")}
+              value={effectivePayment}
+              onChange={(v) => form.setValue("payment", v)}
+              disabled={callCenterOnly}
+              hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.paymentHint")}
+            />
+            <SwitchField
+              label={t("cell.inventory")}
+              value={effectiveInventory}
+              onChange={(v) => form.setValue("inventory", v)}
+              disabled={callCenterOnly}
+              hint={callCenterOnly ? t("form.lockedByCallCenter") : t("form.inventoryHint")}
+            />
+            <SwitchField
+              label={t("cell.publicProfile")}
+              value={form.values.isPublic}
+              onChange={(v) => form.setValue("isPublic", v)}
+              hint={t("form.visibilityHint")}
+            />
+          </div>
         </div>
 
         {allowedGroups.map((g) => (
@@ -429,7 +429,7 @@ function FeeGroup({
     <section className="mt-6">
       <h2 className="text-sm font-semibold text-[var(--text-strong)]">{title}</h2>
       <p className="mb-2 text-[11px] text-[var(--text-muted)]">{t("form.feeGroupHint")}</p>
-      <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-md)] border border-[var(--border)]">
+      <ul className="grid grid-cols-[repeat(auto-fill,minmax(220px,320px))] gap-2">
         {options.map((o) => {
           const on = o.key in amounts;
           const err = errors[feeFieldName(o.key)];
@@ -440,7 +440,9 @@ function FeeGroup({
               // rejected — on a ten-fee profile the offending row is usually
               // below the fold.
               data-field={feeFieldName(o.key)}
-              className="flex flex-wrap items-center gap-3 px-3 py-2"
+              // Each cell caps at 320px; the grid fits as many as the device's
+              // width allows (1–5 per row) and wraps the rest to the next row.
+              className="flex max-w-[320px] items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2"
             >
               <input
                 type="checkbox"
@@ -449,10 +451,10 @@ function FeeGroup({
                 onChange={(e) => onToggle(o.key, e.target.checked)}
                 className="h-4 w-4 shrink-0 accent-[var(--color-primary)]"
               />
-              <label htmlFor={`fee-${o.key}`} className="flex-1 text-sm text-[var(--text)]">
+              <label htmlFor={`fee-${o.key}`} className="min-w-0 flex-1 truncate text-sm text-[var(--text)]">
                 {t(o.labelKey as MessageKey)}
               </label>
-              <div className="flex items-center gap-1.5">
+              <div className="flex shrink-0 items-center gap-1.5">
                 <input
                   // `inputMode="decimal"`, NOT `type="number"`: a number input
                   // returns a coerced value and, on some locales, accepts a
@@ -465,7 +467,7 @@ function FeeGroup({
                   aria-label={`${t(o.labelKey as MessageKey)} — ${t("form.pickAmount")}`}
                   aria-invalid={err ? true : undefined}
                   onChange={(e) => onAmount(o.key, e.target.value)}
-                  className={controlClass(Boolean(err), "h-9 w-28 text-end")}
+                  className={controlClass(Boolean(err), "h-9 w-[65px] max-w-[65px] text-end px-1.5")}
                 />
                 {currency && (
                   <span className="w-9 text-[11px] text-[var(--text-muted)]">{currency}</span>

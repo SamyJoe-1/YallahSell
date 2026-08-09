@@ -100,6 +100,27 @@ export async function fetchUsers(
   return res.adminUsers;
 }
 
+/**
+ * ONE user, in the same shape a table row has.
+ *
+ * For `/users/[id]/edit`, which — unlike the modal it replaced — can be reached
+ * by URL with nothing in memory but the id.
+ */
+export async function fetchUser(id: string): Promise<AdminUserRow> {
+  const res = await gql<{ adminUser: AdminUserRow }>(
+    `query AdminUser($id: ID!) {
+       adminUser(id: $id) {
+         id username firstName lastName email phone avatar countryCode
+         status emailVerified phoneVerified twoFactorEmail overrideCount
+         storeName createdAt roles { id key name scope }
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.adminUser;
+}
+
 export async function fetchRoleOptions(): Promise<RoleChip[]> {
   const res = await gql<{ adminRoleOptions: RoleChip[] }>(
     `query AdminRoleOptions { adminRoleOptions { id key name scope } }`,
@@ -483,6 +504,53 @@ export interface ArchiveBatchRow {
   /** Non-null = force deleted. The batch row survives its own rows. */
   purgedAt?: string | null;
   purgedRows: number;
+}
+
+/*
+ * ONE record each, for the create/edit routes that replaced the content
+ * modals. A route can be reached by URL with nothing in memory but the id, so
+ * seeding from a table row is not available the way it was inside a dialog.
+ */
+
+export async function fetchCategory(id: string): Promise<AdminCategoryRow> {
+  const res = await gql<{ adminCategory: AdminCategoryRow }>(
+    `query AdminCategory($id: ID!) {
+       adminCategory(id: $id) {
+         id nameAr nameEn nameRu slug image icon active sortOrder productsCount
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.adminCategory;
+}
+
+export async function fetchCollection(id: string): Promise<AdminCollectionRow> {
+  const res = await gql<{ adminCollection: AdminCollectionRow }>(
+    `query AdminCollection($id: ID!) {
+       adminCollection(id: $id) {
+         id nameAr nameEn nameRu slug image active sortOrder productsCount
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.adminCollection;
+}
+
+export async function fetchBanner(id: string): Promise<AdminBannerRow> {
+  const res = await gql<{ adminBanner: AdminBannerRow }>(
+    `query AdminBanner($id: ID!) {
+       adminBanner(id: $id) {
+         id altAr altEn altRu imageAr imageEn imageRu
+         imageMobileAr imageMobileEn imageMobileRu
+         href isExternal active sortOrder startsAt endsAt live
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.adminBanner;
 }
 
 export async function fetchArchive(

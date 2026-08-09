@@ -5,6 +5,7 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { TextField } from "@/components/form/Field";
+import { DraftNotice } from "@/components/form/DraftNotice";
 import {
   maxLength,
   pattern,
@@ -65,6 +66,7 @@ export function PermissionFormDialog({
     schema: SCHEMA,
     source: "permissions",
     successMessage: row ? "Permission updated" : "Permission created",
+    draft: { key: row ? `permission:${row.id}` : "permission:new" },
     serverFields: [{ match: /already exists/i, field: "key" }],
     onSubmit: async (v) => {
       await savePermission({
@@ -112,6 +114,8 @@ export function PermissionFormDialog({
         </>
       }
     >
+      <DraftNotice show={form.draftRestored} onDiscard={form.discardDraft} />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           {...form.field("key")}

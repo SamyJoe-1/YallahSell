@@ -5,6 +5,7 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { NumberField, SearchSelectField, SwitchField } from "@/components/form/Field";
+import { DraftNotice } from "@/components/form/DraftNotice";
 import {
   custom,
   max,
@@ -114,6 +115,12 @@ export function LaneFormDialog({
     schema,
     source: "shipping-lanes",
     successMessage: initial ? "Lane updated" : "Lane added",
+    // A lane has no id of its own here — it is identified by the pair it
+    // connects, which is exactly what makes the key unique: editing SA→KW and
+    // adding a new origin into KW are two different drafts.
+    draft: {
+      key: `lane:${toCountryId}:${initial ? initial.fromCountryId : "new"}`,
+    },
     onSubmit: async (v) => {
       await saveLane({
         fromCountryId: Number(v.fromCountryId),
@@ -174,6 +181,8 @@ export function LaneFormDialog({
         </>
       }
     >
+      <DraftNotice show={form.draftRestored} onDiscard={form.discardDraft} />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <SearchSelectField
           {...form.field("fromCountryId")}

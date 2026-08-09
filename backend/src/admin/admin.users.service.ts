@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import { AdminCountService } from './admin.count.service';
+import { AppException } from '../common/errors/app.exception';
 import { AdminUsersArgs } from './admin.args';
 import { AdminUserPageModel, AdminUserRowModel } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
@@ -78,35 +79,77 @@ export class AdminUsersService {
       ),
       skip,
       take,
-      select: {
-        id: true,
-        username: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        phone: true,
-        avatar: true,
-        countryCode: true,
-        status: true,
-        emailVerifiedAt: true,
-        phoneVerifiedAt: true,
-        twoFactorEmail: true,
-        createdAt: true,
-        roleId: true,
-        profile: { select: { storeName: true } },
-        roles: {
-          select: {
-            roleId: true,
-            role: { select: { id: true, key: true, name: true, scope: true } },
-          },
-        },
-        // One aggregate in the same round trip beats a query per row.
-        _count: { select: { permissions: true } },
-      },
+      select: AdminUsersService.ROW_SELECT,
     });
 
     return { rows: rows.map((u) => this.toRow(u, canViewPii)), pageInfo: info };
   }
+
+  /**
+   * ONE user, in exactly the shape the list returns.
+   *
+   * Exists because the create/edit form moved off a modal onto its own route
+   * (`/users/[id]/edit`). A dialog opened from the table already had the row in
+   * memory; a page reached by URL — bookmarked, refreshed, opened in a new tab
+   * — has nothing but the id, and there was no way to ask for a single user.
+   *
+   * Returns `AdminUserRowModel` rather than a new "user detail" model so the
+   * form's existing `seed(row)` keeps working untouched. A second shape for the
+   * same record is a second place to forget a field.
+   *
+   * `userProfile` was NOT reusable here: it exposes `roleNames`, and the form
+   * needs role IDs to drive the membership checkboxes and the primary-role
+   * pointer.
+   *
+   * PII is resolved the same way the list resolves it, so a viewer without
+   * `users.viewPii` cannot reach the hidden columns by loading the edit route
+   * directly instead of the table.
+   */
+  async one(id: bigint, viewerId: bigint): Promise<AdminUserRowModel> {
+    const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
+    const user = await this.prisma.user.findFirst({
+      // `deletedAt: null` for the same reason the list filters it: a
+      // soft-deleted user is gone, and editing one through a stale bookmark
+      // would resurrect fields on a row the Archive screen owns.
+      where: { id, deletedAt: null },
+      select: AdminUsersService.ROW_SELECT,
+    });
+    if (!user) throw AppException.notFound('That user does not exist.');
+    return this.toRow(user, canViewPii);
+  }
+
+  /**
+   * The column set behind BOTH `list` and `one`.
+   *
+   * Shared rather than copied: `toRow` is typed against this exact shape, so a
+   * column added for the list and forgotten here would either drop out of the
+   * edit form silently or fail to compile — and the second is what we want.
+   */
+  private static readonly ROW_SELECT = {
+    id: true,
+    username: true,
+    firstName: true,
+    lastName: true,
+    email: true,
+    phone: true,
+    avatar: true,
+    countryCode: true,
+    status: true,
+    emailVerifiedAt: true,
+    phoneVerifiedAt: true,
+    twoFactorEmail: true,
+    createdAt: true,
+    roleId: true,
+    profile: { select: { storeName: true } },
+    roles: {
+      select: {
+        roleId: true,
+        role: { select: { id: true, key: true, name: true, scope: true } },
+      },
+    },
+    // One aggregate in the same round trip beats a query per row.
+    _count: { select: { permissions: true } },
+  } satisfies Prisma.UserSelect;
 
   private toRow(
     u: {

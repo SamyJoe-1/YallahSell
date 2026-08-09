@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { LocalizedField, NumberField, SwitchField, TextField } from "@/components/form/Field";
 import { MediaInput } from "@/components/form/MediaInput";
+import { DraftNotice } from "@/components/form/DraftNotice";
 import {
   decimal,
   exactLength,
@@ -132,6 +133,10 @@ export function CountryFormDialog({
     schema: SCHEMA,
     source: "countries",
     successMessage: isEdit ? "Country updated" : "Country created",
+    // Close this by mistake — backdrop, Escape, wrong key — and the values are
+    // still here an hour later. Keyed per row so the create form and an edit of
+    // Morocco cannot restore into each other.
+    draft: { key: row ? `country:${row.id}` : "country:new" },
     // The API answers a duplicate ISO code with prose and no field name. This
     // pins it to the input that caused it, so the user gets the same red
     // outline they would get from a local rule.
@@ -189,6 +194,8 @@ export function CountryFormDialog({
         </>
       }
     >
+      <DraftNotice show={form.draftRestored} onDiscard={form.discardDraft} />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <LocalizedField
           label="Name"

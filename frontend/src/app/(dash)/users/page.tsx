@@ -19,8 +19,7 @@ import { groupFor } from "@/lib/dashboard/user-groups";
 import { useI18n } from "@/lib/i18n";
 import { EditIcon, TrashIcon } from "@/components/table/cells";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
-import { UserFormDialog } from "./UserFormDialog";
+import { useRowDialog } from "@/components/table/useRowDialog";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -180,8 +179,9 @@ export default function UsersPage() {
     [t, roleOptions],
   );
 
-  const create = useDialog();
-  const edit = useRowDialog<AdminUserRow>();
+  // Create and edit are ROUTES now, not dialogs — see `UserForm`. Only the
+  // archive confirmation is still a dialog, and it stays one: it is a yes/no
+  // about a cascade, not a form.
   const remove = useRowDialog<AdminUserRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
@@ -213,7 +213,7 @@ export default function UsersPage() {
           key: "create",
           label: "Add user",
           permission: "users.manage",
-          onSelect: create.show,
+          onSelect: () => router.push("/users/create"),
         },
       ]}
       rowActions={[
@@ -233,7 +233,7 @@ export default function UsersPage() {
           label: t("act.edit"),
           icon: <EditIcon />,
           tone: "primary",
-          onSelect: edit.show,
+          onSelect: (u) => router.push(`/users/${u.id}/edit`),
           permission: "users.manage",
         },
         {
@@ -250,18 +250,6 @@ export default function UsersPage() {
       ]}
     />
 
-      <UserFormDialog
-        open={create.open}
-        row={null}
-        onClose={create.close}
-        onSaved={refresh}
-      />
-      <UserFormDialog
-        open={edit.open}
-        row={edit.row}
-        onClose={edit.close}
-        onSaved={refresh}
-      />
       <ArchiveDialog
         open={remove.open}
         onClose={remove.close}

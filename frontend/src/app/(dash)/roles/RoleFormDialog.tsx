@@ -5,6 +5,7 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { SelectField, TextField } from "@/components/form/Field";
+import { DraftNotice } from "@/components/form/DraftNotice";
 import {
   maxLength,
   required,
@@ -73,6 +74,7 @@ export function RoleFormDialog({
     schema: SCHEMA,
     source: "roles",
     successMessage: isEdit ? "Role updated" : "Role created",
+    draft: { key: row ? `role:${row.id}` : "role:new" },
     serverFields: [{ match: /role key .* is taken/i, field: "key" }],
     onSubmit: async (v) => {
       await saveRole({
@@ -167,6 +169,8 @@ export function RoleFormDialog({
         </>
       }
     >
+      <DraftNotice show={form.draftRestored} onDiscard={form.discardDraft} />
+
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField
           {...form.field("name")}

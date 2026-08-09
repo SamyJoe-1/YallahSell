@@ -5,6 +5,13 @@ import { GraphQLError } from "../graphql";
 import { notify } from "../notify";
 import { friendlyMessage } from "../useResource";
 import { reportClientError } from "../api/report";
+import {
+  clearFormDraft,
+  encodeDraftValue,
+  purgeExpiredDrafts,
+  readFormDraft,
+  writeFormDraft,
+} from "./draft";
 import type { Rule, RuleContext } from "./rules";
 
 /**
@@ -60,6 +67,32 @@ export interface ServerFieldRule<V> {
   message?: string;
 }
 
+/**
+ * Opt-in disk persistence for unsaved values. See `lib/form/draft.ts`.
+ *
+ * A form declares WHERE its draft lives and this hook does the rest: restore on
+ * `reset`, debounced write while typing, clear on a successful save.
+ */
+export interface DraftOptions {
+  /**
+   * Unique per form AND per row — `"country:new"`, `"country:12"`. Two dialogs
+   * sharing a key would restore each other's values into the wrong form.
+   *
+   * `null` disables drafting entirely, which is the right answer for a
+   * destructive confirmation (archive, purge): remembering a half-typed
+   * "delete this" across an hour is a footgun, not a feature.
+   */
+  key: string | null;
+  /** Defaults to one hour. */
+  ttlMs?: number;
+  /**
+   * Fingerprint of the server row this draft was started against, normally its
+   * `updatedAt`. When it stops matching, the draft is dropped rather than
+   * replayed over somebody else's newer save. Omit on create forms.
+   */
+  version?: string;
+}
+
 export interface EntityFormOptions<V extends Record<string, unknown>> {
   initial: V;
   schema: FormSchema<V>;
@@ -69,6 +102,8 @@ export interface EntityFormOptions<V extends Record<string, unknown>> {
   serverFields?: ServerFieldRule<V>[];
   /** Section name for the classified client error log. */
   source?: string;
+  /** Omit to keep the form's values in memory only. */
+  draft?: DraftOptions;
 }
 
 export interface FieldBinding {
@@ -86,8 +121,23 @@ export interface EntityForm<V extends Record<string, unknown>> {
   values: V;
   setValue: <K extends keyof V>(key: K, value: V[K]) => void;
   patch: (values: Partial<V>) => void;
-  /** Re-seed the whole form — used when a dialog opens on a different row. */
-  reset: (next?: V) => void;
+  /**
+   * Re-seed the whole form — used when a dialog opens on a different row.
+   *
+   * DRAFT-AWARE, and that is the whole integration. Every dialog in this app
+   * already runs `useEffect(() => { if (open) reset(seed(row)) }, [open, row])`,
+   * so restoring here means a form opts into disk persistence by declaring a
+   * `draft.key` and changing nothing else. Restoring anywhere earlier (on
+   * mount) would simply be overwritten by that effect a frame later.
+   *
+   * Pass `{ ignoreDraft: true }` for "give me the server's values, discard
+   * mine" — what `discardDraft` is built on.
+   */
+  reset: (next?: V, options?: { ignoreDraft?: boolean }) => void;
+  /** TRUE when the values on screen came off the disk rather than the seed. */
+  draftRestored: boolean;
+  /** Throw the draft away and fall back to the last seed. */
+  discardDraft: () => void;
   errors: Partial<Record<keyof V & string, string>>;
   /** Schema-ordered, so "the first error" is stable and top-to-bottom. */
   errorList: Array<{ field: string; message: string }>;
@@ -210,10 +260,35 @@ function focusField(name: string): void {
   target.focus({ preventScroll: true });
 }
 
+/** Module-scoped: the expired-draft sweep is per session, not per form. */
+let purgedThisSession = false;
+
+/**
+ * "Has anything actually changed since the form was seeded?"
+ *
+ * Per-key rather than one stringify of each object, because key ORDER differs
+ * between the seed and a restored draft (`{ ...seed, ...stored }` preserves the
+ * seed's order, but a value replaced by `setValue` does not always land back in
+ * the same slot). Comparing whole-object JSON would report a change that is
+ * purely a reordering, and the draft would never be cleaned up.
+ *
+ * `encodeDraftValue`, NOT `JSON.stringify` — it is the same encoder the draft
+ * is written with. A bare stringify turns every `Set` into `"{}"`, so a user
+ * form whose only change was ticking three roles would compare EQUAL to its
+ * seed and have its draft deleted as "nothing changed".
+ */
+function sameValues<V extends Record<string, unknown>>(a: V, b: V): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    if (encodeDraftValue(a[k]) !== encodeDraftValue(b[k])) return false;
+  }
+  return true;
+}
+
 export function useEntityForm<V extends Record<string, unknown>>(
   options: EntityFormOptions<V>,
 ): EntityForm<V> {
-  const { initial, schema, onSubmit, successMessage, serverFields, source } =
+  const { initial, schema, onSubmit, successMessage, serverFields, source, draft } =
     options;
 
   const [values, setValues] = React.useState<V>(initial);
@@ -221,14 +296,45 @@ export function useEntityForm<V extends Record<string, unknown>>(
     Partial<Record<keyof V & string, string>>
   >({});
   const [busy, setBusy] = React.useState(false);
+  const [draftRestored, setDraftRestored] = React.useState(false);
 
   // The caller re-creates `schema`, `onSubmit` and `serverFields` on every
   // render (they are object/arrow literals at the call site). Holding them in
   // refs keeps `submit` stable without forcing every form to wrap its handler
   // in useCallback — the kind of ceremony that gets skipped, and then the
   // stale-closure bug is someone's afternoon.
-  const latest = React.useRef({ schema, onSubmit, serverFields, values });
-  latest.current = { schema, onSubmit, serverFields, values };
+  const latest = React.useRef({ schema, onSubmit, serverFields, values, draft });
+  latest.current = { schema, onSubmit, serverFields, values, draft };
+
+  /** The last values `reset` was seeded with, so a discard has somewhere to go. */
+  const seedRef = React.useRef<V>(initial);
+  /**
+   * Blocks the writer until the first `reset` has settled.
+   *
+   * Without it the empty mount-time state is written to disk immediately and
+   * overwrites the very draft the next `reset` is about to restore — the form
+   * would reliably eat its own draft on open.
+   */
+  const seededRef = React.useRef(false);
+  /**
+   * Set after a successful save, cleared by the next `reset`.
+   *
+   * The debounced writer is still armed when `submit` clears the draft, and a
+   * dialog usually stays mounted (with its values intact) after it closes. So
+   * without this the timer fires ~400ms later and writes the just-saved values
+   * straight back to disk, resurrecting a draft for a row that no longer needs
+   * one.
+   */
+  const savedRef = React.useRef(false);
+
+  // Once per session, not per form: sweeps drafts for dialogs the user never
+  // reopened, which would otherwise sit there until they push a LIVE draft
+  // over the storage quota. See `purgeExpiredDrafts`.
+  React.useEffect(() => {
+    if (purgedThisSession) return;
+    purgedThisSession = true;
+    purgeExpiredDrafts();
+  }, []);
 
   const setValue = React.useCallback(
     <K extends keyof V>(key: K, value: V[K]): void => {
@@ -257,10 +363,34 @@ export function useEntityForm<V extends Record<string, unknown>>(
   }, []);
 
   const reset = React.useCallback(
-    (next?: V): void => {
-      setValues(next ?? initial);
+    (next?: V, resetOptions?: { ignoreDraft?: boolean }): void => {
+      const seed = next ?? initial;
+      seedRef.current = seed;
+      savedRef.current = false;
+
+      const cfg = latest.current.draft;
+      let applied = seed;
+      let restored = false;
+      if (cfg?.key && !resetOptions?.ignoreDraft) {
+        const stored = readFormDraft<Partial<V>>(cfg.key, {
+          ttlMs: cfg.ttlMs,
+          version: cfg.version,
+        });
+        if (stored) {
+          // MERGED OVER THE SEED, not swapped for it. A draft written before a
+          // field was added to this form would otherwise restore that field as
+          // `undefined`, which is an uncontrolled-input warning at best and a
+          // blank required field the user cannot see at worst.
+          applied = { ...seed, ...stored };
+          restored = true;
+        }
+      }
+
+      setValues(applied);
+      setDraftRestored(restored);
       setErrors({});
       setBusy(false);
+      seededRef.current = true;
     },
     // `initial` is a literal at most call sites; depending on it would reset
     // the form on every parent render. The ref-free choice here is deliberate:
@@ -269,6 +399,44 @@ export function useEntityForm<V extends Record<string, unknown>>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  const discardDraft = React.useCallback((): void => {
+    const cfg = latest.current.draft;
+    if (cfg?.key) clearFormDraft(cfg.key);
+    reset(seedRef.current, { ignoreDraft: true });
+  }, [reset]);
+
+  /*
+    THE WRITER. Debounced, so a burst of keystrokes is one write rather than
+    one per character — `localStorage.setItem` is synchronous and on the main
+    thread, and a form that serialises its whole state on every keypress is a
+    form that drops frames while you type in it.
+
+    A DRAFT EQUAL TO THE SEED IS NOT A DRAFT — it is deleted instead of
+    written. This is not an optimisation, it is what makes the feature honest
+    in two cases that otherwise misbehave:
+
+      • Discard. `discardDraft` clears the key and resets to the seed, but this
+        timer is still armed and fires ~400ms later — writing the freshly
+        emptied form straight back to disk. The next open would then announce
+        "Restored your unsaved changes" over nothing at all.
+      • Open, look, close. Never typed a character, yet the dialog is now
+        flagged as having unsaved work forever after.
+
+    Both are the same rule: persist what the user CHANGED, never what they were
+    handed.
+  */
+  const draftKey = draft?.key ?? null;
+  const draftVersion = draft?.version;
+  React.useEffect(() => {
+    if (!draftKey || !seededRef.current || savedRef.current) return;
+    const id = window.setTimeout(() => {
+      const current = latest.current.values;
+      if (sameValues(current, seedRef.current)) clearFormDraft(draftKey);
+      else writeFormDraft(draftKey, current, { version: draftVersion });
+    }, 400);
+    return () => window.clearTimeout(id);
+  }, [draftKey, draftVersion, values]);
 
   const clearErrors = React.useCallback(() => setErrors({}), []);
 
@@ -312,6 +480,15 @@ export function useEntityForm<V extends Record<string, unknown>>(
     setBusy(true);
     try {
       await latest.current.onSubmit(latest.current.values);
+      // The database holds this now, so the disk copy has nothing left to
+      // protect — and keeping it would replay pre-save values over the saved
+      // row the next time this dialog opens.
+      const cfg = latest.current.draft;
+      if (cfg?.key) {
+        clearFormDraft(cfg.key);
+        savedRef.current = true;
+        setDraftRestored(false);
+      }
       if (successMessage) notify.success(successMessage);
       return true;
     } catch (e) {
@@ -390,6 +567,8 @@ export function useEntityForm<V extends Record<string, unknown>>(
     setValue,
     patch,
     reset,
+    draftRestored,
+    discardDraft,
     errors,
     errorList,
     field,
