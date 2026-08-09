@@ -26,12 +26,19 @@ import { CacheService } from '../cache/cache.service';
  * not one per request. This is the same stampede protection the catalog read
  * path uses, applied to the query that needs it most.
  *
- * WHY A SHORT TTL AND NOT INVALIDATION
- * A count is the one value where staleness is genuinely harmless: "1,284,301
- * products" being 30 seconds old changes no decision anyone makes, and nothing
- * is ever WRITTEN based on it. Wiring every product insert to invalidate every
- * filter combination's count is both impossible (the key space is the filter
- * space) and pointless. TTL is the correct tool here, not a bump.
+ * TTL AND INVALIDATION
+ * This used to run a 30s TTL with no invalidation, on the argument that
+ * wiring every insert to invalidate every filter combination's count is
+ * impossible (the keyspace IS the filter space). The first half of that is
+ * still true and the conclusion was still wrong: the counts live under the
+ * `admincount` NAMESPACE VERSION, and every admin write already bumps it. One
+ * INCR orphans every filter combination at once, which is exactly the thing
+ * that was called impossible — it just is not done per key.
+ *
+ * So invalidation is event-driven like everywhere else, and the TTL is 24h: a
+ * backstop for a missed bump and a reclaim path for filter combinations nobody
+ * revisits. At 30s an operator paging through a list paid for a fresh COUNT
+ * every time they came back to it, on a table that gains tens of rows a week.
  *
  * WHAT IT IS NOT
  * Never used for a mutation decision — doctrine §5.1's hard limit. It renders
@@ -43,12 +50,8 @@ export class AdminCountService {
   private readonly logger = new Logger(AdminCountService.name);
 
   private static readonly NS = 'admincount';
-  /**
-   * 30s. Long enough that a burst of operators shares one scan; short enough
-   * that a list someone is actively adding rows to looks alive. Tuned for the
-   * refresh habit, not for a cache-hit-rate metric.
-   */
-  private static readonly TTL_SEC = 30;
+  /** 24h — same tier and same namespace as `AdminReadCacheService`. */
+  private static readonly TTL_SEC = 86_400;
 
   constructor(private readonly cache: CacheService) {}
 

@@ -5,6 +5,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { AppException } from '../common/errors/app.exception';
 import { LABELS, type ProductStatus } from '../catalog/product-status';
 import type {
@@ -111,16 +112,29 @@ export function sanitizeDescription(raw: string): string {
  *
  * Cache policy — key: none (this is a write path plus an admin-only read that
  * must show DB truth, never a cached copy of the thing being edited); the
- * LOOKUP lists are cached under `admin:v{n}:productform:lookups` (TTL 10m,
- * invalidated by the `catalog` version bump every catalog write already does).
+ * LOOKUP lists are cached under `admin:v{admincount}:productform:lookups`
+ * (TTL 30d, invalidated by the `admincount` version bump every catalog write
+ * already performs alongside its `catalog` bump).
  * The save invalidates `catalog`, `admincount` and `export`, in the same flow.
  */
 @Injectable()
 export class AdminProductService {
   private readonly logger = new Logger(AdminProductService.name);
-  private static readonly LOOKUP_TTL = 600;
-  /** Short: the header is re-read on every tab change, and it is all rollups. */
-  private static readonly HEADER_TTL = 60;
+  /**
+   * 30d. Reference tier — the product form's pickers (categories, countries,
+   * collections, badges). Keyed under the `catalog` version, which every
+   * admin write bumps, so an added category shows up in the picker on the
+   * next request rather than up to 10 minutes later.
+   */
+  private static readonly LOOKUP_TTL = 2_592_000;
+  /**
+   * 24h. The header is re-read on every tab change inside the product editor,
+   * which is exactly why it must NOT expire in a minute — the third tab you
+   * open should not cost a query. It is keyed under the `catalog` version and
+   * every product write bumps that, so editing the title updates the heading
+   * on the next request; the TTL never decides freshness here.
+   */
+  private static readonly HEADER_TTL = 86_400;
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -128,6 +142,7 @@ export class AdminProductService {
     private readonly activity: ActivityService,
     /** Auth database — merchants live in `users`, SKUs in the catalog. */
     private readonly prisma: PrismaService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
 
   // ── Read ───────────────────────────────────────────────────────────────────
@@ -149,7 +164,19 @@ export class AdminProductService {
   }
 
   private async lookups(): Promise<Omit<AdminProductFormDataModel, 'product'>> {
-    const v = await this.cache.version('catalog');
+    // `admincount`, NOT `catalog`, even though the data is catalog data.
+    //
+    // The key carries the `admin:` PREFIX, and the cache registry's orphan
+    // sweep reclaims a stranded generation by matching prefix against the
+    // namespace it was bumped under. A key named `admin:*` whose version came
+    // from `catalog` belongs to neither sweep: the catalog sweep looks for
+    // `catalog:*` and skips it, and the admin sweep sees a version number that
+    // is not the live `admincount` one. It leaked until TTL — invisible at the
+    // old 10-minute TTL, a real orphan pile at 30 days.
+    //
+    // Every write that bumps `catalog` bumps `admincount` in the same call, so
+    // the invalidation behaviour is unchanged; only the reclaim now works.
+    const v = await this.cache.version('admincount');
     return this.cache.getOrLoad(
       `admin:v${v}:productform:lookups`,
       AdminProductService.LOOKUP_TTL,
@@ -577,7 +604,8 @@ export class AdminProductService {
    * thing you are editing.
    */
   async header(id: number): Promise<AdminProductHeaderModel> {
-    const v = await this.cache.version('catalog');
+    // `admincount` — see the note in `lookups` for why this is not `catalog`.
+    const v = await this.cache.version('admincount');
     return this.cache.getOrLoad(
       `admin:v${v}:product:${id}:header`,
       AdminProductService.HEADER_TTL,
@@ -1149,13 +1177,22 @@ export class AdminProductService {
     });
   }
 
-  /** The three version bumps every product write performs, in one place. */
+  /**
+   * The three version bumps every product write performs, plus the storefront
+   * publish, in one place.
+   *
+   * This is the method behind "I changed the title and the marketplace still
+   * showed the old one". The bumps made the API correct immediately and always
+   * did; what was missing was the second tier — `products-frontend` caches the
+   * API's responses itself, and nothing told it to drop them.
+   */
   private async invalidate(): Promise<void> {
     await Promise.all([
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
       this.cache.bumpVersion('export'),
     ]);
+    this.storefront.publish(['catalog']);
   }
 
 

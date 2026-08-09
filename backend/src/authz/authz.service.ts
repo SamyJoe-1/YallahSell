@@ -12,17 +12,26 @@ import { CacheService } from '../cache/cache.service';
  * without editing the role. (auth spec)
  *
  * Caching (doctrine: reads hit Redis, not MySQL):
- * - `authz:v{N}:perms:u{id}` — the resolved permission set, TTL 5min.
+ * - `authz:v{N}:perms:u{id}` — the resolved permission set, TTL 24h.
  *   Every guard check and me() reads THIS, so a user refreshing every second
  *   costs one Redis GET, not a 5-query MySQL chain per resolver.
  * - Invalidation: user-level grant/deny writes call `invalidateUserPerms`;
  *   role/role_permission writes call `invalidateAllPerms` (version bump —
  *   no wildcard scans). TTL is the safety net if an invalidation is missed.
+ *
+ * WHY 24h AND NOT LONGER
+ * This is the one namespace where a long TTL is a SECURITY decision, not a
+ * performance one. Every other cached slice degrades to "a stale label"; this
+ * one degrades to "a revoked admin still has admin". The invalidation path is
+ * complete and tested, so 24h is the blast radius of a bug in it — a bad day,
+ * not a standing hole. That is why permissions do not get the 7–30 day windows
+ * the catalog and reference tiers get, even though roles change far less often
+ * than products do.
  */
 @Injectable()
 export class AuthzService {
   private static readonly NS = 'authz';
-  private static readonly PERMS_TTL_SEC = 300;
+  private static readonly PERMS_TTL_SEC = 86_400;
 
   constructor(
     private readonly prisma: PrismaService,

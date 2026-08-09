@@ -650,11 +650,11 @@ export class AdminLaneOptionModel {
  * Four tabs each asking for the product's title is four queries to render one
  * heading that never changes while you are on the product.
  *
- * Cache policy — key `admin:v{catalog}:product:{id}:header`, TTL 60s,
- * invalidated by the `catalog` version bump every product write already
- * performs. Short TTL rather than none because the counts are rollups, not the
- * values being edited: the tab badge saying "6 markets" one refresh late is
- * cosmetic, and this is the one query that fires on every tab change.
+ * Cache policy — key `admin:v{admincount}:product:{id}:header`, TTL 24h,
+ * invalidated by the `admincount` version bump every product write already
+ * performs. The TTL is a backstop, not a freshness control: this is the one
+ * query that fires on every tab change, so expiring it in a minute meant the
+ * editor paid MySQL to re-read a heading that had not moved.
  */
 @ObjectType('AdminProductHeader')
 export class AdminProductHeaderModel {

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { AdminCountService } from './admin.count.service';
+import { AdminReadCacheService } from './admin.read-cache.service';
 import { orderBy, paginate } from './admin.util';
 import type { AdminListArgs } from './admin.args';
 import { AppException } from '../common/errors/app.exception';
@@ -30,6 +31,7 @@ export class AdminContentService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly counts: AdminCountService,
+    private readonly reads: AdminReadCacheService,
   ) {}
 
   /**
@@ -54,7 +56,21 @@ export class AdminContentService {
     active: (dir) => ({ active: dir }),
   };
 
+  /**
+   * Cache policy — `admin:v{admincount}:read:categories.list:{hash}`, TTL 24h,
+   * invalidated by the `admincount` bump every admin write performs. These
+   * three tables are the most static in the product; they were also, until
+   * this pass, re-queried on every single page view.
+   */
   async categories(
+    args: AdminListArgs & { active?: boolean },
+  ): Promise<AdminCategoryPageModel> {
+    return this.reads.read('categories.list', args, [], () =>
+      this.loadCategories(args),
+    );
+  }
+
+  private async loadCategories(
     args: AdminListArgs & { active?: boolean },
   ): Promise<AdminCategoryPageModel> {
     const where: Prisma.CategoryWhereInput = { deletedAt: null };
@@ -101,17 +117,31 @@ export class AdminContentService {
    * needs no second shape to keep in agreement.
    */
   async category(id: number): Promise<AdminCategoryRowModel> {
-    const row = await this.db.category.findFirst({
-      // Soft-deleted content is gone; editing one through a stale bookmark
-      // would write fields onto a row the Archive screen owns.
-      where: { id, deletedAt: null },
-      select: CATEGORY_SELECT,
+    // The not-found throw stays INSIDE the loader: `getOrLoad` caches resolved
+    // values only, so a 404 is never stored and a row created right after a
+    // mistyped id is found immediately.
+    return this.reads.read('categories.one', { id }, [], async () => {
+      const row = await this.db.category.findFirst({
+        // Soft-deleted content is gone; editing one through a stale bookmark
+        // would write fields onto a row the Archive screen owns.
+        where: { id, deletedAt: null },
+        select: CATEGORY_SELECT,
+      });
+      if (!row) throw AppException.notFound('That category does not exist.');
+      return toCategoryRow(row);
     });
-    if (!row) throw AppException.notFound('That category does not exist.');
-    return toCategoryRow(row);
   }
 
+  /** Cache policy — as `categories`. TTL 24h, `admincount` namespace. */
   async collections(
+    args: AdminListArgs & { active?: boolean },
+  ): Promise<AdminCollectionPageModel> {
+    return this.reads.read('collections.list', args, [], () =>
+      this.loadCollections(args),
+    );
+  }
+
+  private async loadCollections(
     args: AdminListArgs & { active?: boolean },
   ): Promise<AdminCollectionPageModel> {
     const where: Prisma.CollectionWhereInput = { deletedAt: null };
@@ -144,15 +174,47 @@ export class AdminContentService {
 
   /** ONE collection. See `category` for why this exists. */
   async collection(id: number): Promise<AdminCollectionRowModel> {
-    const row = await this.db.collection.findFirst({
-      where: { id, deletedAt: null },
-      select: COLLECTION_SELECT,
+    return this.reads.read('collections.one', { id }, [], async () => {
+      const row = await this.db.collection.findFirst({
+        where: { id, deletedAt: null },
+        select: COLLECTION_SELECT,
+      });
+      if (!row) throw AppException.notFound('That collection does not exist.');
+      return toCollectionRow(row);
     });
-    if (!row) throw AppException.notFound('That collection does not exist.');
-    return toCollectionRow(row);
   }
 
+  /**
+   * Cache policy — TTL 24h, `admincount` namespace, WITH ONE TWIST.
+   *
+   * A banner row carries `live`, which is not a column: it is
+   * `active && startsAt <= now && endsAt >= now`, evaluated against the clock.
+   * Caching that alongside the row would freeze it — a banner scheduled to
+   * start at noon would keep reporting "scheduled" for up to a day after it
+   * had actually gone live, and an expired one would keep reporting "live".
+   * The cache would be serving a value that was true when it was written and
+   * is false when it is read, which is the one thing a cache must never do.
+   *
+   * So the CLOCK-DEPENDENT FIELD IS RECOMPUTED OUTSIDE THE CACHE. What is
+   * cached is the durable part of the row (including the raw `startsAt` /
+   * `endsAt` timestamps); `live` is derived per request from those, against a
+   * fresh `now`. Cheap — a comparison per row — and it makes the cached
+   * document time-invariant, which is what made it safe to cache for a day.
+   */
   async banners(
+    args: AdminListArgs & { active?: boolean },
+  ): Promise<AdminBannerPageModel> {
+    const page = await this.reads.read('banners.list', args, [], () =>
+      this.loadBanners(args),
+    );
+    const now = new Date();
+    return {
+      ...page,
+      rows: page.rows.map((b) => ({ ...b, live: isLive(b, now) })),
+    };
+  }
+
+  private async loadBanners(
     args: AdminListArgs & { active?: boolean },
   ): Promise<AdminBannerPageModel> {
     const where: Prisma.BannerWhereInput = { deletedAt: null };
@@ -178,14 +240,46 @@ export class AdminContentService {
     return { rows: rows.map((b) => toBannerRow(b, now)), pageInfo: info };
   }
 
-  /** ONE banner. See `category` for why this exists. */
+  /**
+   * ONE banner. See `category` for why this exists, and `banners` for why
+   * `live` is recomputed after the cache read rather than inside it.
+   */
   async banner(id: number): Promise<AdminBannerRowModel> {
-    const row = await this.db.banner.findFirst({
-      where: { id, deletedAt: null },
+    const row = await this.reads.read('banners.one', { id }, [], async () => {
+      const found = await this.db.banner.findFirst({
+        where: { id, deletedAt: null },
+      });
+      if (!found) throw AppException.notFound('That banner does not exist.');
+      return toBannerRow(found, new Date());
     });
-    if (!row) throw AppException.notFound('That banner does not exist.');
-    return toBannerRow(row, new Date());
+    return { ...row, live: isLive(row, new Date()) };
   }
+}
+
+/**
+ * Is this banner showing RIGHT NOW?
+ *
+ * Operates on the serialised row (ISO strings), not the database row, because
+ * it runs on the way OUT of the cache — see `banners` above. `Date.parse` on
+ * an ISO-8601 string is unambiguous and UTC-anchored, so this agrees with the
+ * database comparison it replaces.
+ */
+function isLive(
+  b: {
+    active: boolean;
+    // Nullable AND optional: the GraphQL model marks these `?`, and a value
+    // that round-tripped through JSON has already lost any `undefined` key.
+    startsAt?: string | null;
+    endsAt?: string | null;
+  },
+  now: Date,
+): boolean {
+  const t = now.getTime();
+  return (
+    b.active &&
+    (!b.startsAt || Date.parse(b.startsAt) <= t) &&
+    (!b.endsAt || Date.parse(b.endsAt) >= t)
+  );
 }
 
 /* ── Row mappers ──────────────────────────────────────────────────────────

@@ -5,6 +5,7 @@ import { AdminPermissionsArgs, AdminRolesArgs } from './admin.args';
 import { AdminPermissionPageModel, AdminRolePageModel } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
+import { AdminReadCacheService } from './admin.read-cache.service';
 
 /**
  * Roles & Permissions.
@@ -19,6 +20,7 @@ export class AdminAccessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly counts: AdminCountService,
+    private readonly reads: AdminReadCacheService,
   ) {}
 
   private static readonly ROLE_SORTS: Record<
@@ -34,7 +36,32 @@ export class AdminAccessService {
     system: (dir) => ({ isSystem: dir }),
   };
 
+  /**
+   * Cache policy — `admin:v{admincount}:read:roles.list:{hash}`, TTL 24h,
+   * invalidated by the `admincount` version bump every admin write performs.
+   *
+   * The key includes the RESOLVED date window, not the preset name. Keying on
+   * `"this_month"` would make one entry serve January and February — the
+   * dashboard's own date presets would go stale at midnight on the 1st, which
+   * is the exact class of calendar-triggered bug this file has been bitten by
+   * before (see `AdminListArgs.datePreset`).
+   *
+   * No `capabilities`: this payload is identical for every viewer who is
+   * permitted to reach the resolver at all.
+   */
   async roles(args: AdminRolesArgs): Promise<AdminRolePageModel> {
+    return this.reads.read(
+      'roles.list',
+      {
+        args,
+        window: resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
+      },
+      [],
+      () => this.loadRoles(args),
+    );
+  }
+
+  private async loadRoles(args: AdminRolesArgs): Promise<AdminRolePageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     // Archived roles/permissions live in the Archive section, not here.
     const where: Prisma.RoleWhereInput = { deletedAt: null };
@@ -150,7 +177,22 @@ export class AdminAccessService {
     usage: (dir) => ({ users: { _count: dir } }),
   };
 
+  /** Cache policy — as `roles` above. TTL 24h, `admincount` namespace. */
   async permissions(
+    args: AdminPermissionsArgs,
+  ): Promise<AdminPermissionPageModel> {
+    return this.reads.read(
+      'permissions.list',
+      {
+        args,
+        window: resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
+      },
+      [],
+      () => this.loadPermissions(args),
+    );
+  }
+
+  private async loadPermissions(
     args: AdminPermissionsArgs,
   ): Promise<AdminPermissionPageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
@@ -246,8 +288,22 @@ export class AdminAccessService {
     };
   }
 
-  /** Distinct groups, for the Permissions page's group filter. */
+  /**
+   * Distinct groups, for the Permissions page's group filter.
+   *
+   * Cache policy — TTL 24h, `admincount` namespace, no arguments so exactly
+   * one key. Permission groups are defined in the seed and change when the
+   * application's feature set changes, i.e. on a deploy. Re-deriving them with
+   * a `DISTINCT` on every page load was the clearest example of the gap this
+   * pass closes.
+   */
   async permissionGroups(): Promise<string[]> {
+    return this.reads.read('permissions.groups', null, [], () =>
+      this.loadPermissionGroups(),
+    );
+  }
+
+  private async loadPermissionGroups(): Promise<string[]> {
     const rows = await this.prisma.permission.findMany({
       // An archived permission must not contribute a group to the filter, or
       // the dropdown offers a value that matches nothing.
@@ -259,8 +315,22 @@ export class AdminAccessService {
     return rows.map((r) => r.group);
   }
 
-  /** All roles as {key,name,scope} — the Users page's role filter options. */
+  /**
+   * All roles as {key,name,scope} — the Users page's role filter options.
+   *
+   * Cache policy — TTL 24h, `admincount` namespace, one key. This fires on
+   * every visit to the Users screen and on every open of the user form, to
+   * return a list that changes when someone creates a role.
+   */
   async roleOptions(): Promise<
+    Array<{ id: string; key: string; name: string; scope: string }>
+  > {
+    return this.reads.read('roles.options', null, [], () =>
+      this.loadRoleOptions(),
+    );
+  }
+
+  private async loadRoleOptions(): Promise<
     Array<{ id: string; key: string; name: string; scope: string }>
   > {
     const rows = await this.prisma.role.findMany({

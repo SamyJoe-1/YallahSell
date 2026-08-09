@@ -51,7 +51,14 @@ interface SearchRow {
 @Injectable()
 export class CatalogSearchService {
   private readonly logger = new Logger(CatalogSearchService.name);
-  private static readonly TTL = 300;
+  /**
+   * 6h. Same reasoning as the product lists: the keyspace is unbounded (one
+   * key per distinct normalised query), so the TTL is a memory bound, not a
+   * freshness control — a product-title edit bumps `ver:catalog` and orphans
+   * every search key instantly. 300s meant the same popular query re-ran
+   * FULLTEXT against MySQL 288 times a day for an unchanged catalog.
+   */
+  private static readonly TTL = 21_600;
   /** Over-fetch so application-side re-ranking has something to reorder. */
   private static readonly CANDIDATES = 40;
   /** Upper bound on listing-search candidate ids (see matchIds). */

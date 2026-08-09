@@ -92,9 +92,9 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     id: 'all',
     label: 'Everything',
     description:
-      'Every cache the system owns: catalog, permissions and profile snapshots. Two version bumps — atomic and instant regardless of key count. Expect a brief window where reads rebuild from MySQL; the homepage is re-warmed before this returns, so the public storefront is not part of that window.',
+      'Every cache the system owns: catalog, dashboard lists, permissions and profile snapshots. Three version bumps — atomic and instant regardless of key count. Expect a brief window where reads rebuild from MySQL; the homepage is re-warmed before this returns, so the public storefront is not part of that window.',
     strategy: { kind: 'noop' },
-    cascades: ['catalog', 'authz'],
+    cascades: ['catalog', 'admin', 'authz'],
     rewarm: true,
     nextTags: ['catalog'],
     impact: 'high',
@@ -263,6 +263,33 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
       `${await authPrefix(ctx)}:me:u${id}`,
       `${await authPrefix(ctx)}:profile:u${id}`,
     ],
+    impact: 'low',
+  },
+
+  // ── Admin dashboard reads ─────────────────────────────────────────────────
+  {
+    id: 'admin',
+    label: 'Dashboard lists & counts',
+    description:
+      'Every cached admin READ: the users, roles, permissions, products, countries, lanes, categories, collections, banners and archive lists, their single-record fetches, the option lists behind the form pickers, and the row counts. One atomic version bump. Every admin write already bumps this namespace, so this button is for the case where the database was edited directly in SQL.',
+    // Versioned, not pattern-based: this namespace has the second-highest key
+    // cardinality in the system (one key per entity × filter × page × sort ×
+    // viewer capability), and a SCAN over it to serve a button press is the
+    // command that stalls a production Redis. One INCR orphans all of it.
+    strategy: {
+      kind: 'version',
+      ns: 'admincount',
+      orphanPrefixes: ['admin'],
+    },
+    inspect: async (ctx) => {
+      const v = await ctx.version('admincount');
+      return [
+        `admin:v${v}:read:*`,
+        `admin:v${v}:count:*`,
+        `admin:v${v}:productform:lookups`,
+        `admin:v${v}:product:*:header`,
+      ];
+    },
     impact: 'low',
   },
 

@@ -28,7 +28,8 @@ type FeeDetails = Partial<Record<FeeGroup, Record<string, string>>>;
  * CACHE POLICY (doctrine §5.1)
  * ─────────────────────────────────────────────────────────────────────────────
  *   key   `finance:pfees:all` — THE WHOLE TABLE, one document.
- *   TTL   1 hour.
+ *   TTL   30 days (reference tier — freshness comes from the flush below,
+ *         never from expiry).
  *   flush explicit `del` at the end of every write in this file.
  *
  * The whole table, not a key per profile, and that is a deliberate exception to
@@ -51,7 +52,13 @@ type FeeDetails = Partial<Record<FeeGroup, Record<string, string>>>;
 export class FinanceService {
   private static readonly logger = new Logger(FinanceService.name);
   private static readonly KEY = 'finance:pfees:all';
-  private static readonly TTL_SEC = 3600;
+  /**
+   * 30d. Reference tier: fee price lists change monthly at most, every write
+   * in this file deletes the key explicitly, and it is a SINGLE key holding
+   * the whole table. An hourly expiry re-read the entire table 24 times a day
+   * to produce the identical document.
+   */
+  private static readonly TTL_SEC = 2_592_000;
 
   constructor(
     private readonly db: CatalogPrismaService,

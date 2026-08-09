@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import { AdminCountService } from './admin.count.service';
+import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { AdminUsersArgs } from './admin.args';
 import { AdminUserPageModel, AdminUserRowModel } from './admin.models';
@@ -11,14 +12,24 @@ import { orderBy, paginate, resolveDateWindow } from './admin.util';
 /**
  * The Users list.
  *
- * NOT CACHED, deliberately. Doctrine §5.1 makes cache-first the default and
- * requires a stated reason to opt out; this is the reason: the result is a
- * function of (filters × page × sort × the VIEWER'S PII permission), so the key
- * space is effectively unbounded and the hit rate approaches zero. Worse, a
+ * CACHED (doctrine §5.1), which reverses an earlier decision here. The old
+ * reasoning was: the payload is a function of (filters × page × sort × the
+ * VIEWER'S PII permission), so the keyspace is unbounded and — worse — a
  * payload whose contents depend on who asked is the classic cache-poisoning
- * shape — one admin with PII rights warms a key that a viewer without them then
- * reads. The bounded work is done instead: indexed filters, whitelisted sorts,
- * a capped page size, and one query for the page plus one for the count.
+ * shape, where one admin with PII rights warms a key that a viewer without
+ * them then reads.
+ *
+ * The poisoning half of that was a real risk and is solved properly rather
+ * than avoided: `users.viewPii` is part of the CACHE KEY (see
+ * `AdminReadCacheService`), so the redacted and unredacted generations are
+ * different keys and neither can be served to the other audience.
+ *
+ * The keyspace half was simply wrong at this scale. This deployment gains 3-5
+ * users a week and serves a handful of operators who open the same default
+ * view ("this month, page 1, no filter") over and over. That is a high hit
+ * rate on a tiny keyspace, not an unbounded one — and the search filter uses
+ * `contains`, which cannot use a B-tree prefix, so the uncached path was a
+ * table scan per keystroke-driven navigation.
  */
 @Injectable()
 export class AdminUsersService {
@@ -28,6 +39,7 @@ export class AdminUsersService {
     private readonly prisma: PrismaService,
     private readonly authz: AuthzService,
     private readonly counts: AdminCountService,
+    private readonly reads: AdminReadCacheService,
   ) {}
 
   /** Whitelisted sorts. Anything else falls back to `createdAt`. */
@@ -57,32 +69,52 @@ export class AdminUsersService {
 
     // PII is resolved ONCE per request, not per row: the check is a cached
     // Redis GET, but calling it 200 times per page is still 200 awaits.
+    //
+    // Resolved BEFORE the cache lookup because it is part of the cache key —
+    // it decides which generation of this page the viewer is allowed to see.
     const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
 
-    // COUNT FIRST, then page. Not for elegance: the requested page may not
-    // exist, and `paginate` can only clamp it once the total is known. Issuing
-    // both in parallel would mean fetching the wrong offset and then refetching
-    // — two round trips in the failure case instead of one, plus a duplicated
-    // select block that will drift the first time a column is added.
-    const total = await this.counts.count('users', where, () =>
-      this.prisma.user.count({ where }),
+    return this.reads.read(
+      'users.list',
+      {
+        where,
+        sort: args.sort,
+        dir: args.dir,
+        page: args.page,
+        perPage: args.perPage,
+      },
+      canViewPii ? ['pii'] : [],
+      async () => {
+        // COUNT FIRST, then page. Not for elegance: the requested page may not
+        // exist, and `paginate` can only clamp it once the total is known.
+        // Issuing both in parallel would mean fetching the wrong offset and
+        // then refetching — two round trips in the failure case instead of
+        // one, plus a duplicated select block that will drift the first time a
+        // column is added.
+        const total = await this.counts.count('users', where, () =>
+          this.prisma.user.count({ where }),
+        );
+        const { skip, take, info } = paginate(args, total);
+
+        const rows = await this.prisma.user.findMany({
+          where,
+          orderBy: orderBy(
+            AdminUsersService.SORTS,
+            args.sort,
+            args.dir,
+            'createdAt',
+          ),
+          skip,
+          take,
+          select: AdminUsersService.ROW_SELECT,
+        });
+
+        return {
+          rows: rows.map((u) => this.toRow(u, canViewPii)),
+          pageInfo: info,
+        };
+      },
     );
-    const { skip, take, info } = paginate(args, total);
-
-    const rows = await this.prisma.user.findMany({
-      where,
-      orderBy: orderBy(
-        AdminUsersService.SORTS,
-        args.sort,
-        args.dir,
-        'createdAt',
-      ),
-      skip,
-      take,
-      select: AdminUsersService.ROW_SELECT,
-    });
-
-    return { rows: rows.map((u) => this.toRow(u, canViewPii)), pageInfo: info };
   }
 
   /**
@@ -107,15 +139,26 @@ export class AdminUsersService {
    */
   async one(id: bigint, viewerId: bigint): Promise<AdminUserRowModel> {
     const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
-    const user = await this.prisma.user.findFirst({
-      // `deletedAt: null` for the same reason the list filters it: a
-      // soft-deleted user is gone, and editing one through a stale bookmark
-      // would resurrect fields on a row the Archive screen owns.
-      where: { id, deletedAt: null },
-      select: AdminUsersService.ROW_SELECT,
-    });
-    if (!user) throw AppException.notFound('That user does not exist.');
-    return this.toRow(user, canViewPii);
+    return this.reads.read(
+      'users.one',
+      { id },
+      canViewPii ? ['pii'] : [],
+      async () => {
+        const user = await this.prisma.user.findFirst({
+          // `deletedAt: null` for the same reason the list filters it: a
+          // soft-deleted user is gone, and editing one through a stale
+          // bookmark would resurrect fields on a row the Archive screen owns.
+          where: { id, deletedAt: null },
+          select: AdminUsersService.ROW_SELECT,
+        });
+        // Thrown INSIDE the loader on purpose: `getOrLoad` only caches a
+        // resolved value, so a miss stays a miss and we never cache a 404.
+        // Caching negatives here would mean a user created seconds after
+        // someone mistyped their id stays "not found" for a day.
+        if (!user) throw AppException.notFound('That user does not exist.');
+        return this.toRow(user, canViewPii);
+      },
+    );
   }
 
   /**

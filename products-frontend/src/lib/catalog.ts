@@ -232,6 +232,9 @@ export interface ProductsFilter {
  *
  * Every tag is also under the umbrella tag `catalog`, so a whole-catalog flush
  * is one revalidation rather than N.
+ *
+ * MUST stay in sync with `ALLOWED_TAGS` in `app/api/revalidate/route.ts` — a
+ * tag attached here but missing there is dropped silently.
  */
 export const CATALOG_TAGS = {
   home: ["catalog", "catalog:home"],
@@ -240,6 +243,29 @@ export const CATALOG_TAGS = {
   search: ["catalog", "catalog:search"],
   product: ["catalog", "catalog:product"],
 } as const;
+
+/**
+ * How long a cached API response may live here WITHOUT being told to refresh.
+ *
+ * These are measured in HOURS rather than seconds, and that is only safe
+ * because of what now feeds them. Every admin write in the backend publishes
+ * to /api/revalidate in its own flow (see `StorefrontPublisherService`), so an
+ * edit reaches this tier a second or two after Save. Before that wiring
+ * existed, `revalidate` was the ONLY thing that made an edit visible here —
+ * which is why it had to be 30-120s, and why every visitor was paying to
+ * re-fetch a catalog that had not changed since the last one.
+ *
+ * Push invalidation is the freshness mechanism. These numbers are the backstop
+ * for a publish that never arrived (storefront restarting, network blip).
+ *
+ * ⚠️ Do NOT lower these back to seconds while the push exists. Two mechanisms
+ * doing one job means the cheap one looks redundant, gets deleted, and the
+ * regression shows up as a hosting bill rather than a bug report.
+ */
+/** 1 hour — homepage and product lists. */
+const WINDOW_SHORT = 3_600;
+/** 6 hours — reference-shaped data: facets and product documents. */
+const WINDOW_LONG = 21_600;
 
 async function gql<T>(
   query: string,
@@ -379,7 +405,7 @@ export async function fetchHome(
     const data = await gql<{ catalogHome: HomePage }>(
       HOME_QUERY,
       { locale },
-      60,
+      WINDOW_SHORT,
       CATALOG_TAGS.home,
     );
     return { data: data.catalogHome, error: null };
@@ -403,7 +429,7 @@ export async function fetchProducts(
   const data = await gql<{ catalogProducts: ProductConnection }>(
     PRODUCTS_QUERY,
     { sort: "DEFAULT", limit: 40, ...filter },
-    30,
+    WINDOW_SHORT,
     CATALOG_TAGS.list,
   );
   return data.catalogProducts;
@@ -413,7 +439,7 @@ export async function fetchFacets(locale: Locale): Promise<CatalogFacets> {
   const data = await gql<{ catalogFacets: CatalogFacets }>(
     FACETS_QUERY,
     { locale },
-    120,
+    WINDOW_LONG,
     CATALOG_TAGS.facets,
   );
   return data.catalogFacets;
@@ -566,7 +592,7 @@ export async function fetchProduct(
     const data = await gql<{ catalogProduct: ProductDetail | null }>(
       PRODUCT_QUERY,
       { slug, locale },
-      120,
+      WINDOW_LONG,
       CATALOG_TAGS.product,
     );
     return data.catalogProduct;

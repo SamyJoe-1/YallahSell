@@ -25,19 +25,48 @@ const VISIBLE_SQL_P = publicProductSql('p');
  * than no column at all — it reads as data while being permanently 0, which is
  * exactly the failure this service was written to fix.
  *
- * Cadence: once at startup (so a fresh install / fresh migration is correct
- * immediately) and every 10 minutes after. This is a COLD path by the doctrine
- * — three GROUP BY aggregates over an indexed FK, run 144×/day, on a table
- * whose row count is in the tens of thousands. It never touches a request.
+ * CADENCE: once at startup (so a fresh install / fresh migration is correct
+ * immediately) and NIGHTLY thereafter.
+ *
+ * It used to run every 10 minutes, and that was the single most expensive
+ * mistake in the cache layer. Not because of the three aggregates — those are
+ * cheap — but because it ended with an UNCONDITIONAL `bumpVersion('catalog')`.
+ * A version bump orphans EVERY key in the catalog namespace: homepage
+ * documents, every filter combination's list page and count, facets, search id
+ * sets. So regardless of what the TTLs said, nothing in the public catalog
+ * ever survived ten minutes, and the whole storefront was re-derived from
+ * MySQL 144 times a day whether or not one product had changed.
+ *
+ * Two things fix it, and both are here:
+ *
+ *  1. NIGHTLY, not 10-minutely. This job is a RECONCILER, not the freshness
+ *     mechanism. Freshness comes from the write path — every product, category
+ *     and status mutation already bumps `catalog` in its own flow, and that
+ *     bump is what makes an edit visible. This job exists only to repair drift
+ *     the write path could have missed (a direct SQL edit, a crashed request,
+ *     a restore from Archive). Drift like that is rare and cosmetic, so
+ *     catching it once a night is the correct trade.
+ *
+ *  2. BUMP ONLY WHEN A NUMBER ACTUALLY MOVED. MySQL reports *changed* rows for
+ *     an UPDATE, so a pass where every count already matched returns 0 and we
+ *     skip the bump entirely. On a stable catalog the nightly run is now free:
+ *     three aggregates, no invalidation, cache untouched.
  *
  * The counts are deliberately allowed to lag: the public UI rounds them to the
- * nearest 100, so a 10-minute-old figure is indistinguishable from a live one.
- * Exact-count consumers (the listing header) read COUNT(*) directly.
+ * nearest 100, so a day-old figure is indistinguishable from a live one on a
+ * catalog that gains tens of products a week. Exact-count consumers (the
+ * listing header) read COUNT(*) directly and never come here.
  */
 @Injectable()
 export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CatalogCountsService.name);
-  private static readonly REFRESH_MS = 600_000;
+  /**
+   * 24h. Deliberately an interval and not a cron expression: a cron needs a
+   * scheduler and a timezone policy, and the only property this job actually
+   * needs is "roughly once a day, off the request path". An interval delivers
+   * that with no new dependency and no clock-change edge cases.
+   */
+  private static readonly REFRESH_MS = 86_400_000;
   private timer?: NodeJS.Timeout;
 
   constructor(
@@ -69,7 +98,7 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
    */
   async refresh(reason: string): Promise<void> {
     try {
-      await this.db.$executeRaw`
+      const changedCategories = await this.db.$executeRaw`
         UPDATE categories c
            SET c.products_count = (
                  SELECT COUNT(*) FROM products p
@@ -78,7 +107,7 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                     AND p.availability = 1
                )
       `;
-      await this.db.$executeRaw`
+      const changedCountries = await this.db.$executeRaw`
         UPDATE countries co
            SET co.products_count = (
                  SELECT COUNT(*)
@@ -90,7 +119,7 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                     AND p.availability = 1
                )
       `;
-      await this.db.$executeRaw`
+      const changedCollections = await this.db.$executeRaw`
         UPDATE collections cl
            SET cl.products_count = (
                  SELECT COUNT(*) FROM collection_products cp
@@ -100,9 +129,34 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                     AND p.availability = 1
                )
       `;
-      // Counts changed ⇒ every cached document embedding them is stale.
+      // ONLY bump when a number actually moved.
+      //
+      // MySQL's affected-rows for an UPDATE is the *changed* row count, not the
+      // matched one, so a pass over an unchanged catalog returns 0/0/0 here.
+      // Bumping on that would orphan the entire catalog namespace — every
+      // homepage document, every list page, every facet set — to publish
+      // nothing. That is precisely the bug this guard exists to prevent, and it
+      // is the reason the storefront cache used to have a hard 10-minute
+      // ceiling no TTL could raise.
+      const changed =
+        Number(changedCategories) +
+        Number(changedCountries) +
+        Number(changedCollections);
+
+      if (changed === 0) {
+        this.logger.log(
+          `Catalog counts reconciled (${reason}) — no drift, cache untouched`,
+        );
+        return;
+      }
+
+      // Real drift: the write path missed something (direct SQL, a crashed
+      // request, an Archive restore). Every cached document embedding these
+      // numbers is stale, so orphan the namespace and let the warmer republish.
       await this.cache.bumpVersion('catalog');
-      this.logger.log(`Catalog counts refreshed (${reason})`);
+      this.logger.warn(
+        `Catalog counts refreshed (${reason}) — ${changed} row(s) drifted, catalog cache invalidated`,
+      );
     } catch (e) {
       // Non-fatal: stale counts are a cosmetic defect, not an outage. Loud so
       // a permanently-broken job cannot hide behind plausible-looking numbers.

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
+import { AdminReadCacheService } from '../admin/admin.read-cache.service';
 import { ActivityService } from '../activity/activity.service';
 import {
   CASCADE_PLANS,
@@ -23,6 +24,38 @@ export interface StepCount {
   table: string;
   label: string;
   count: number;
+}
+
+/**
+ * The Archive screen's page payload.
+ *
+ * Named rather than inlined on `listBatches` because the cached wrapper and
+ * its loader must agree on it exactly — two copies of a 20-field literal is
+ * one copy that drifts.
+ */
+export interface ArchiveBatchPage {
+  rows: Array<{
+    id: string;
+    rootType: string;
+    rootId: string;
+    rootLabel: string | null;
+    steps: StepCount[];
+    totalRows: number;
+    actorName: string | null;
+    createdAt: string;
+    restoredAt: string | null;
+    purgedAt: string | null;
+    purgedRows: number;
+  }>;
+  pageInfo: {
+    page: number;
+    perPage: number;
+    total: number;
+    totalPages: number;
+    from: number;
+    to: number;
+    clamped: boolean;
+  };
 }
 
 export interface DeletePreview {
@@ -125,6 +158,7 @@ export class SoftDeleteService {
     // in SoftDeleteModule — and `record()` returns void, so no archive can ever
     // be slowed down or failed by the trail that describes it.
     private readonly activity: ActivityService,
+    private readonly reads: AdminReadCacheService,
   ) {}
 
   // ── SQL binding ────────────────────────────────────────────────────────────
@@ -777,30 +811,27 @@ export class SoftDeleteService {
     restored?: boolean;
     /** archived | restored | purged | all — the screen's toggler. */
     state?: string;
-  }): Promise<{
-    rows: Array<{
-      id: string;
-      rootType: string;
-      rootId: string;
-      rootLabel: string | null;
-      steps: StepCount[];
-      totalRows: number;
-      actorName: string | null;
-      createdAt: string;
-      restoredAt: string | null;
-      purgedAt: string | null;
-      purgedRows: number;
-    }>;
-    pageInfo: {
-      page: number;
-      perPage: number;
-      total: number;
-      totalPages: number;
-      from: number;
-      to: number;
-      clamped: boolean;
-    };
-  }> {
+  }): Promise<ArchiveBatchPage> {
+    // Cache policy — `admin:v{admincount}:read:archive.batches:{hash}`, TTL
+    // 24h. The `admincount` namespace is bumped by `invalidate()` below on
+    // every archive, restore and purge, i.e. by every operation that can
+    // change this list. Archive activity is measured in events per week, so
+    // an uncached list meant a COUNT plus a paginated join with an actor
+    // lookup on every visit to a screen that had not changed since the last
+    // one.
+    return this.reads.read('archive.batches', args, [], () =>
+      this.loadBatches(args),
+    );
+  }
+
+  private async loadBatches(args: {
+    page?: number;
+    perPage?: number;
+    search?: string;
+    entity?: string;
+    restored?: boolean;
+    state?: string;
+  }): Promise<ArchiveBatchPage> {
     const perPage = Math.min(Math.max(args.perPage ?? 25, 1), 200);
 
     const where: Record<string, unknown> = {};

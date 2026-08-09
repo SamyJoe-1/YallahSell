@@ -37,7 +37,13 @@ import { findPlatform, normalizeSocialUrl, SOCIAL_PLATFORMS } from './social-pla
 @Injectable()
 export class ProfileService {
   private static readonly logger = new Logger(ProfileService.name);
-  private static readonly TTL_SEC = 300;
+  /**
+   * 24h — same tier and same reasoning as `me()`, which this key sits beside
+   * and is invalidated with (see `invalidate` below). Both hold columns of the
+   * same users row; giving them different lifetimes would be two answers to
+   * one question.
+   */
+  private static readonly TTL_SEC = 86_400;
 
   constructor(
     private readonly prisma: PrismaService,

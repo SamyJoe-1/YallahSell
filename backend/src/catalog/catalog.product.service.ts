@@ -58,9 +58,21 @@ export class CatalogProductService {
   private readonly logger = new Logger(CatalogProductService.name);
 
   private static readonly NS = 'catalog';
-  private static readonly DETAIL_TTL = 600;
-  /** Lookup tables change a few times a year; 1h is already conservative. */
-  private static readonly LOOKUP_TTL = 3600;
+  /**
+   * 7d. A product document changes when someone edits the product, and that
+   * edit bumps `ver:catalog` in the same flow — so freshness is event-driven
+   * and the TTL is not a staleness control. At ~10k products × 3 locales this
+   * namespace is the largest in Redis (~30k keys), which is the only reason
+   * it is not longer: 7d bounds how long a MISSED invalidation could serve a
+   * wrong price, and lets `allkeys-lru` reclaim products nobody visits.
+   */
+  private static readonly DETAIL_TTL = 604_800;
+  /**
+   * 30d. Countries, categories and collections change monthly at most — the
+   * previous 1h re-derived an identical list 24 times a day, forever. Handful
+   * of keys, invalidated on write like everything else.
+   */
+  private static readonly LOOKUP_TTL = 2_592_000;
 
   constructor(
     private readonly db: CatalogPrismaService,

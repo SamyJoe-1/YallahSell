@@ -22,7 +22,13 @@ describe('AdminProductService — skuCode', () => {
     );
     const tx = { productSku: { findFirst } };
 
-    const service = new AdminProductService({} as never, {} as never, {} as never, {} as never);
+    const service = new AdminProductService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
     return { service, tx, findFirst };
   }
 

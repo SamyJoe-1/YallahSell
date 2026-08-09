@@ -3,6 +3,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { AppException } from '../common/errors/app.exception';
 import {
   allowedTransitions,
@@ -38,6 +39,7 @@ export class ProductStatusService {
     private readonly authz: AuthzService,
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
 
   /** The moves this user may make on this product, right now. */
@@ -138,6 +140,10 @@ export class ProductStatusService {
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
     ]);
+    // A status change is the single most visible write in the system: it is
+    // what puts a product ON or OFF the marketplace. The storefront must hear
+    // about it in seconds, not at the end of its own revalidate window.
+    this.storefront.publish(['catalog']);
 
     this.activity.record({
       action: 'product.status_changed',
@@ -233,6 +239,10 @@ export class ProductStatusService {
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
     ]);
+    // A status change is the single most visible write in the system: it is
+    // what puts a product ON or OFF the marketplace. The storefront must hear
+    // about it in seconds, not at the end of its own revalidate window.
+    this.storefront.publish(['catalog']);
 
     this.activity.record({
       action: 'product.status_changed',

@@ -69,6 +69,20 @@ export class SettingsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * NOT CACHED, and this is the stated reason doctrine §5.1 requires.
+   *
+   * This is the admin Settings screen's own read — a handful of rows, opened
+   * by one operator when they are about to CHANGE a flag. It is the one screen
+   * where showing a value from cache is actively wrong: the operator toggles
+   * `debug_mode`, the page re-reads, and a cached row would show the old state
+   * and invite a second toggle that flips it back.
+   *
+   * The hot path does not come through here at all. Runtime flag checks read
+   * `runtimeFlags`, an in-process snapshot refreshed by `reload()` every 30s —
+   * zero queries and zero Redis round trips per request, which is strictly
+   * better than a cache. This method exists only to render the settings table.
+   */
   async list(): Promise<AppSetting[]> {
     return this.prisma.appSetting.findMany({ orderBy: { key: 'asc' } });
   }

@@ -35,13 +35,22 @@ import { timingSafeEqual } from "node:crypto";
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** Only tags this app actually attaches to fetches. */
+/**
+ * Only tags this app actually attaches to fetches.
+ *
+ * MUST stay in sync with `CATALOG_TAGS` in `lib/catalog.ts`. A tag attached to
+ * a fetch but missing here is silently dropped: the caller gets a 200 and the
+ * page stays stale, which is the hardest kind of cache bug to find because
+ * every observable signal says the invalidation succeeded. `catalog:product`
+ * was exactly that — attached by `fetchProduct`, absent from this set.
+ */
 const ALLOWED_TAGS = new Set([
   "catalog",
   "catalog:home",
   "catalog:list",
   "catalog:facets",
   "catalog:search",
+  "catalog:product",
 ]);
 
 function tokenMatches(provided: string, expected: string): boolean {

@@ -64,7 +64,24 @@ export class AuthService {
     private readonly legacyLink: LegacyLinkService,
   ) {}
 
-  private static readonly ME_TTL_SEC = 120;
+  /**
+   * 24h.
+   *
+   * `me()` is on the critical path of EVERY dashboard page load, so a 120s TTL
+   * meant that a few minutes of idleness cost the next navigation a full
+   * user-row + permission resolution against MySQL before the resolver even
+   * started. That is the "instant, instant, then suddenly a second again"
+   * behaviour, and it was self-inflicted: the underlying row changes on the
+   * order of days, not minutes.
+   *
+   * Every mutation that can invalidate this already does — `updateProfile`
+   * (below), `ProfileService.invalidate`, and the admin user edit
+   * (`AdminCrudService`) all delete this exact key, and a role change orphans
+   * it via the shared `authz` version. Not longer than 24h because a snapshot
+   * carrying permissions must not outlive a missed invalidation by more than a
+   * day.
+   */
+  private static readonly ME_TTL_SEC = 86_400;
 
   /**
    * me() cache key shares the authz namespace version: a role/permission

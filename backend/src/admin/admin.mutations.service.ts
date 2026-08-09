@@ -4,6 +4,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { AppException } from '../common/errors/app.exception';
 
 /**
@@ -30,6 +31,7 @@ export class AdminMutationsService {
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
     private readonly authz: AuthzService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
 
   /**
@@ -43,6 +45,11 @@ export class AdminMutationsService {
   private async invalidateCatalog(): Promise<void> {
     await this.cache.bumpVersion('catalog');
     await this.cache.bumpVersion('admincount');
+    // Tier two. Bumping our own version makes the API correct instantly; the
+    // storefront caches the API's answers as well, so it has to be told
+    // separately or it keeps serving the pre-edit page until its own window
+    // elapses. Fire-and-forget — see StorefrontPublisherService.
+    this.storefront.publish(['catalog']);
   }
 
   // ── Countries ──────────────────────────────────────────────────────────────

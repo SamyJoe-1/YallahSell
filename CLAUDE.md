@@ -146,6 +146,56 @@ roles & permissions, user profile — not just "static" data.
   (`bumpVersion`) — never wildcard key scans.
 - **Every new resolver/service MUST state its cache policy** (key, TTL,
   invalidation trigger) — "no cache" requires a reason.
+
+#### TTL is NOT the freshness mechanism
+
+**Freshness comes from invalidation on write. TTL exists only to reclaim keys
+nobody comes back for, and to bound the damage of a missed invalidation. A TTL
+shorter than the data's real change interval is a bug** — it throws away a
+correct document and pays MySQL to rebuild an identical one.
+
+Sizing is by how often the data ACTUALLY changes, never by how often it is
+read. Current tiers (10k products, ~200 countries/categories, 3-5 new users
+a week):
+
+| Tier | Examples | TTL |
+|---|---|---|
+| Reference | countries, categories, collections, section config, fee profiles, form pickers | **30d** |
+| Products / composed docs | product detail, homepage documents, facets, product header | **7d** (24h for the header) |
+| Identity | `me()`, permissions, profile, admin lists & counts | **24h** |
+| Combinatorial | product lists, list counts, search results | **6h** |
+| Never | token rotate, `isNewDevice`, OTP, any mutation decision | — |
+
+Only the combinatorial tier's TTL does real work (its keyspace is unbounded —
+one key per filter combination). Permissions are capped at 24h as a SECURITY
+decision, not a performance one: every other tier degrades to a stale label,
+that one degrades to "a revoked admin still has admin".
+
+**Background timers must not rebuild blindly.** A job on a clock that
+re-derives an unchanged document is pure waste, and one that ends in an
+unconditional `bumpVersion` is worse — it silently caps every TTL in the
+namespace at its own interval. Timers either (a) check whether anything
+changed and do nothing when it hasn't (`CatalogService.warmIfStale` watches
+`ver:catalog`), or (b) reconcile drift on a daily cadence and bump only when a
+row actually moved (`CatalogCountsService`).
+
+**Both cache tiers, always.** Redis is not the only cache between MySQL and a
+visitor — `products-frontend` caches the API's responses too. A write that
+bumps the Redis namespace and stops there leaves the storefront serving the
+pre-edit page until its own window elapses. Every catalog mutation must also
+`StorefrontPublisherService.publish([...])` (fire-and-forget, debounced).
+
+**Viewer-dependent payloads are keyed, not skipped.** If a response changes
+shape with the caller's permissions (e.g. `users.viewPii` redacting email and
+phone), the capability goes IN THE KEY — never the user id, which kills the
+hit rate, and never "so we don't cache it", which is how twenty admin
+resolvers ended up querying MySQL on every page view. See
+`AdminReadCacheService`.
+
+**Clock-derived fields are computed outside the cache.** A value that was true
+when written and is false when read is the one thing a cache must never serve.
+Cache the durable row; derive the time-dependent part per request (see
+`AdminContentService.banners` and its `live` flag).
 - **Hard limit:** the cache is never the source of truth for a mutation
   decision. Stock, wallet balance, idempotency: decide inside the DB
   transaction (atomic conditional update / row lock), display from cache.

@@ -79,7 +79,13 @@ const DEFAULT_SECTIONS: SectionConfig[] = [
 @Injectable()
 export class CatalogSectionsService {
   private readonly logger = new Logger(CatalogSectionsService.name);
-  private static readonly TTL = 300;
+  /**
+   * 30d. One key holding the homepage rail configuration — which sections
+   * exist, their order, their titles. Edited from the admin settings screen,
+   * which deletes the key in the same flow; between edits it can change only
+   * by direct SQL, and the flush dashboard covers that.
+   */
+  private static readonly TTL = 2_592_000;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -87,7 +93,7 @@ export class CatalogSectionsService {
   ) {}
 
   /**
-   * Cache policy: key `catalog:sections`, TTL 300s, invalidated by
+   * Cache policy: key `catalog:sections`, TTL 30d, invalidated by
    * `cache.del('catalog:sections')` when the setting is edited.
    */
   async list(): Promise<SectionConfig[]> {

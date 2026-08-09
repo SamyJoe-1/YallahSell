@@ -14,18 +14,18 @@ import { ProductView as ProductViewV2 } from "@/components/product/v2/ProductVie
  * prerendering the full set at build time would trade a long build and stale
  * shells for a saving the fetch cache already provides.
  *
- * What actually does the work is the API hop: `fetchProduct` caches for 120s
+ * What actually does the work is the API hop: `fetchProduct` caches for 6h
  * under the `catalog:product` tag, and the resolver behind it serves a Redis
  * document. So a burst of sellers on the same product costs ONE upstream call,
  * and an admin edit propagates through /api/revalidate on that tag immediately
  * rather than waiting a window out. `revalidate` here is the route-segment
- * ceiling, not the mechanism.
+ * ceiling, not the mechanism — which is exactly why it can be hours.
  *
  * Unlike the listing routes this is deliberately NOT `force-dynamic`: its
  * output is a pure function of the slug (the country switch is client state),
  * so nothing about it needs to opt out of caching.
  */
-export const revalidate = 300;
+export const revalidate = 21600;
 
 /**
  * Metadata is generated from the SAME fetch the page uses. Next dedupes the two

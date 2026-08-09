@@ -4,7 +4,7 @@ import { AuthzModule } from '../authz/authz.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CacheAdminService } from './cache-admin.service';
 import { CacheAdminResolver } from './cache-admin.resolver';
-import { NextRevalidateService } from './next-revalidate.service';
+import { StorefrontModule } from './storefront.module';
 
 /**
  * Cache administration — inspect and flush every Redis slice the system owns.
@@ -21,8 +21,8 @@ import { NextRevalidateService } from './next-revalidate.service';
  * read a key.
  */
 @Module({
-  imports: [AuthModule, AuthzModule, CatalogModule],
-  providers: [CacheAdminService, CacheAdminResolver, NextRevalidateService],
+  imports: [AuthModule, AuthzModule, CatalogModule, StorefrontModule],
+  providers: [CacheAdminService, CacheAdminResolver],
   exports: [CacheAdminService],
 })
 export class CacheAdminModule {}

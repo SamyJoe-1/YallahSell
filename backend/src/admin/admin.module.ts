@@ -9,6 +9,8 @@ import { AdminCatalogService } from './admin.catalog.service';
 import { AdminAccessService } from './admin.access.service';
 import { AdminExportService } from './admin.export.service';
 import { AdminCountService } from './admin.count.service';
+import { AdminReadCacheModule } from './admin.read-cache.module';
+import { StorefrontModule } from '../cache-admin/storefront.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { SoftDeleteModule } from '../soft-delete/soft-delete.module';
 import { AdminContentService } from './admin.content.service';
@@ -32,6 +34,8 @@ import { AdminExportController } from './admin.export.controller';
     CatalogModule,
     PrismaModule,
     CacheModule,
+    AdminReadCacheModule,
+    StorefrontModule,
     AuthModule,
     AuthzModule,
   ],

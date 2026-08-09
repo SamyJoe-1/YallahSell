@@ -59,14 +59,31 @@ describe('ProductStatusService.publishDirect', () => {
       typeof ProductStatusService
     >[3];
 
-    const service = new ProductStatusService(db, authz, cache, activity);
-    return { service, findFirst, executeRawUnsafe, heldPermissions, bumpVersion, record };
+    // Fire-and-forget storefront publish: asserted on so a future change that
+    // drops it from a status transition fails here rather than silently
+    // leaving the marketplace showing an unpublished product.
+    const publish = jest.fn();
+    const storefront = { publish } as unknown as ConstructorParameters<
+      typeof ProductStatusService
+    >[4];
+
+    const service = new ProductStatusService(db, authz, cache, activity, storefront);
+    return {
+      service,
+      findFirst,
+      executeRawUnsafe,
+      heldPermissions,
+      bumpVersion,
+      record,
+      publish,
+    };
   }
 
   it('publishes a pending product straight to accepted_admin even holding zero gates', async () => {
-    const { service, executeRawUnsafe, heldPermissions, bumpVersion, record } = makeService({
-      heldPermissions: new Set(['products.publish']),
-    });
+    const { service, executeRawUnsafe, heldPermissions, bumpVersion, record, publish } =
+      makeService({
+        heldPermissions: new Set(['products.publish']),
+      });
 
     const result = await service.publishDirect(1, 42n);
 
@@ -85,6 +102,12 @@ describe('ProductStatusService.publishDirect', () => {
 
     expect(bumpVersion).toHaveBeenCalledWith('catalog');
     expect(bumpVersion).toHaveBeenCalledWith('admincount');
+
+    // Both cache tiers, not just ours. Bumping the Redis namespace alone left
+    // the Next.js storefront serving its own cached copy of the product list
+    // until its revalidate window elapsed — a product could be published here
+    // and still be missing from the marketplace a minute later.
+    expect(publish).toHaveBeenCalledWith(['catalog']);
 
     expect(record).toHaveBeenCalledWith(
       expect.objectContaining({

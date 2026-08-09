@@ -120,15 +120,32 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   /** Namespace version — `bumpVersion('catalog')` orphans every cached key. */
   private static readonly NS = 'catalog';
   /**
-   * TTL is 2.5× the warm interval on purpose: the warmer refreshes the entry
-   * long before it can expire, so expiry only ever happens if the warmer itself
-   * has been failing for multiple cycles — at which point serving nothing is
-   * correct and the error log already says why.
+   * TTL POLICY (doctrine §5.1) — TTL is NOT the freshness mechanism.
+   *
+   * Freshness comes from invalidation on write: every catalog mutation bumps
+   * `ver:catalog` in its own flow, which orphans these keys instantly. A TTL
+   * shorter than the data's real change interval therefore buys nothing — it
+   * just throws away a correct document and pays MySQL to rebuild an identical
+   * one. The old values (600/120/600) were sized as if the catalog drifted on
+   * its own. It does not; it changes when someone clicks Save.
+   *
+   * What TTL is still for, and the only two reasons any number below is finite:
+   *  - reclaiming keys nobody ever comes back for (the list keyspace is
+   *    combinatorial — one key per filter combination — and unbounded);
+   *  - bounding the damage of a MISSED invalidation, so a bug is a bad day
+   *    rather than a permanent wrong price.
    */
-  private static readonly HOME_TTL = 600;
-  private static readonly WARM_MS = 240_000;
-  private static readonly LIST_TTL = 120;
-  private static readonly COUNT_TTL = 600;
+  private static readonly HOME_TTL = 604_800; // 7d — 3 keys, republished on bump
+  private static readonly LIST_TTL = 21_600; // 6h — unbounded keyspace, LRU-ish
+  private static readonly COUNT_TTL = 21_600; // 6h — same keyspace as the lists
+  private static readonly FACETS_TTL = 604_800; // 7d — 3 keys, changes monthly
+
+  /**
+   * How often the warmer CHECKS whether a rebuild is needed — not how often it
+   * rebuilds. See `warmIfStale`. One Redis GET per tick; the rebuild itself
+   * happens only when the catalog version has actually moved.
+   */
+  private static readonly WATCH_MS = 30_000;
   private static readonly LOCALES: readonly Locale[] = [
     Locale.ar,
     Locale.en,
@@ -136,6 +153,13 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   ];
 
   private warmTimer?: NodeJS.Timeout;
+  /**
+   * Catalog version the currently-published homepage documents were built at.
+   * `-1` means "nothing published yet by this process".
+   */
+  private warmedVersion = -1;
+  /** Guards against two ticks overlapping if a rebuild outruns the interval. */
+  private warming = false;
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -148,14 +172,31 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   // Cache warming — the homepage read path never touches MySQL
   // ───────────────────────────────────────────────────────────────────────────
   //
-  // The system-design shape here is precompute + refresh-ahead (the pattern
-  // behind every big storefront's home feed): a background job owns the
-  // expensive assembly and republishes the finished document to Redis on a
-  // fixed cadence. The request path is ONE Redis GET — no visitor ever pays
-  // the rebuild, not even the first one after expiry, because entries are
-  // refreshed at 240s and expire at 600s. Rebuild cost is a constant
-  // (3 locales × ~6 indexed queries per 4 minutes) that does not grow with
-  // traffic: 10 req/day and 1M req/day hit the same warm key.
+  // The system-design shape here is precompute + republish-on-change: a
+  // background pass owns the expensive assembly and writes the finished
+  // document to Redis, so the request path is ONE Redis GET and no visitor
+  // ever pays the rebuild.
+  //
+  // WHAT CHANGED AND WHY
+  // This used to rebuild all three locales every 240s unconditionally — 360
+  // full assemblies a day against a catalog that gains tens of products a
+  // WEEK. Every one of those rebuilds re-derived a document byte-identical to
+  // the one it replaced. Refresh-ahead is the right pattern when data drifts on
+  // its own (a feed ranked by live signals); it is pure waste when data changes
+  // only on an admin's Save, because the Save already tells us.
+  //
+  // So the timer no longer rebuilds. It WATCHES: one `GET ver:catalog` per
+  // tick, and an assembly only when that number differs from the version the
+  // published documents were built at. On an idle catalog the steady-state cost
+  // is one Redis GET every 30s per instance and zero MySQL queries. On an edit,
+  // the storefront is republished within one tick.
+  //
+  // Why a watcher rather than calling `rewarm()` from each mutation: the bump
+  // happens in six services across two modules, and it also happens outside the
+  // app entirely (a direct `INCR`, the flush CLI, the nightly reconciler). A
+  // watcher covers every one of those, including the ones that cannot call us,
+  // and it cannot be forgotten by the next mutation someone adds. `rewarm()`
+  // still exists for the admin flush, which wants the rebuild awaited.
   //
   // Multiple instances all warming is deliberate — the write is idempotent and
   // last-writer-wins on identical data; a coordination lock would add a
@@ -165,21 +206,51 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     // Fire-and-forget: boot must not block on (or crash from) a warm pass —
     // before the catalog migration runs, these tables don't exist yet, and the
     // app still has to come up for everything else.
-    void this.warmAll('startup');
+    void this.warmIfStale('startup');
     this.warmTimer = setInterval(() => {
-      void this.warmAll('interval');
-    }, CatalogService.WARM_MS);
+      void this.warmIfStale('watch');
+    }, CatalogService.WATCH_MS);
     this.warmTimer.unref();
+  }
+
+  /**
+   * Rebuild the homepage documents only if the catalog version has moved since
+   * the last successful publish. This is the whole of the steady-state cost:
+   * one Redis GET, then nothing.
+   */
+  private async warmIfStale(reason: string): Promise<void> {
+    if (this.warming || !this.cache.isUp) return;
+    const version = await this.cache.version(CatalogService.NS);
+    if (version === this.warmedVersion) return;
+
+    this.warming = true;
+    try {
+      // Read the version BEFORE the build and commit it only on success. If a
+      // bump lands mid-assembly, the documents we just wrote are already stale
+      // and `warmedVersion` stays behind — the next tick rebuilds. Recording
+      // the post-build version instead would publish a stale document and mark
+      // it current, which is the one outcome a warmer must never produce.
+      const ok = await this.warmAll(reason);
+      if (ok) this.warmedVersion = version;
+    } finally {
+      this.warming = false;
+    }
   }
 
   onModuleDestroy(): void {
     if (this.warmTimer) clearInterval(this.warmTimer);
   }
 
-  private async warmAll(reason: string): Promise<void> {
+  /**
+   * Publish every locale's homepage document. Returns true only if ALL of them
+   * succeeded — a partial pass must not be recorded as "this version is
+   * published", or the failed locale would never be retried.
+   */
+  private async warmAll(reason: string): Promise<boolean> {
     // Redis down ⇒ nothing to warm into; requests fail fast to DB reads per
     // the cache doctrine, and the CacheService already logged the outage.
-    if (!this.cache.isUp) return;
+    if (!this.cache.isUp) return false;
+    let allOk = true;
     for (const locale of CatalogService.LOCALES) {
       try {
         const doc = await this.buildHomePage(locale);
@@ -191,11 +262,13 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
       } catch (e) {
         // Loud, per-locale, non-fatal: one broken locale must not stop the
         // others from staying warm.
+        allOk = false;
         this.logger.error(
           `Homepage warm (${reason}, ${locale}) failed: ${(e as Error).message}`,
         );
       }
     }
+    return allOk;
   }
 
   private async key(suffix: string): Promise<string> {
@@ -219,7 +292,14 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
    * critical path of whoever happened to browse next.
    */
   async rewarm(): Promise<void> {
-    await this.warmAll('admin-flush');
+    // Reset the watermark first: a flush is the one case where the operator
+    // wants the rebuild NOW and awaited, even if the version has not moved
+    // (flushing `catalog.home` by pattern deletes the keys without bumping
+    // anything). Leaving the watermark in place would make this a no-op and
+    // the flush would silently not re-warm.
+    this.warmedVersion = -1;
+    const version = await this.cache.version(CatalogService.NS);
+    if (await this.warmAll('admin-flush')) this.warmedVersion = version;
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -229,9 +309,10 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   /**
    * The whole homepage as ONE cached document, kept permanently warm.
    *
-   * Cache policy: key `catalog:v{ver}:home:{locale}`, TTL 600s, refreshed
-   * ahead every 240s by the warmer, invalidated by `bumpVersion('catalog')`
-   * (the warmer republishes under the new version within one cycle).
+   * Cache policy: key `catalog:v{ver}:home:{locale}`, TTL 7d, invalidated by
+   * `bumpVersion('catalog')` on any catalog write (the watcher republishes
+   * under the new version within one 30s tick). The TTL never fires in normal
+   * operation — it is the backstop for a version generation nobody revisits.
    *
    * Request cost: one Redis GET. The loader below is a FALLBACK, not the read
    * path — it runs only when Redis was down or flushed, and single-flight in
@@ -351,13 +432,16 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
-   * Cache policy: key `catalog:v{ver}:list:{hash of args}`, TTL 120s.
+   * Cache policy: key `catalog:v{ver}:list:{hash of args}`, TTL 6h,
+   * invalidated by `bumpVersion('catalog')` on any catalog write.
    *
-   * Shorter TTL than the homepage because the filter space is combinatorially
-   * large — each distinct filter set is its own key, so a long TTL would fill
-   * Redis with entries nobody reads twice. 120s is enough to absorb the
-   * pagination and sort-toggling burst from a single browsing session, which is
-   * where the repeat traffic actually is.
+   * Shorter TTL than the homepage, and this is the ONE tier where the TTL is
+   * doing real work: the filter space is combinatorial, so this is the only
+   * namespace whose keyspace grows without bound. 6h reclaims the long tail of
+   * filter combinations nobody ever revisits. It is NOT a freshness control —
+   * an edit is visible immediately via the version bump, exactly as on the
+   * homepage. Sizing it in seconds (it was 120s) meant a browsing session's
+   * second page re-queried MySQL for a catalog that had not changed.
    */
   async products(args: ProductsArgs): Promise<ProductConnectionModel> {
     const key = await this.key(`list:${this.argsFingerprint(args)}`);
@@ -630,12 +714,17 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
-   * Cache policy: key `catalog:v{ver}:facets:{locale}`, TTL 300s.
+   * Cache policy: key `catalog:v{ver}:facets:{locale}`, TTL 7d, invalidated by
+   * `bumpVersion('catalog')`.
+   *
+   * (This docblock used to claim 300s while the code passed `HOME_TTL` — 600s.
+   * Three keys total, built from categories and countries, which change on the
+   * order of months. There is no argument for a short number here.)
    * Small, near-static tables — this should effectively never hit MySQL.
    */
   async facets(locale: Locale) {
     const key = await this.key(`facets:${locale}`);
-    return this.cache.getOrLoad(key, CatalogService.HOME_TTL, async () => {
+    return this.cache.getOrLoad(key, CatalogService.FACETS_TTL, async () => {
       const [
         categories,
         countries,

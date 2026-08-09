@@ -15,6 +15,7 @@ import {
 } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
+import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
 
 /** "0–1" / "3" — one formatter, so no screen invents its own range. */
@@ -35,6 +36,7 @@ export class AdminCatalogService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly counts: AdminCountService,
+    private readonly reads: AdminReadCacheService,
   ) {}
 
   // ── Products ───────────────────────────────────────────────────────────────
@@ -60,7 +62,30 @@ export class AdminCatalogService {
     markets: (dir) => ({ offers: { _count: dir } }),
   };
 
+  /**
+   * Cache policy — `admin:v{admincount}:read:products.list:{hash}`, TTL 24h,
+   * invalidated by the `admincount` bump that every product write, status
+   * transition and archive/restore already performs.
+   *
+   * The key carries the RESOLVED date window rather than the preset name, so
+   * a "this month" view cannot serve last month's rows after midnight on the
+   * 1st. Same reasoning as `AdminAccessService.roles`.
+   */
   async products(args: AdminProductsArgs): Promise<AdminProductPageModel> {
+    return this.reads.read(
+      'products.list',
+      {
+        args,
+        window: resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
+      },
+      [],
+      () => this.loadProducts(args),
+    );
+  }
+
+  private async loadProducts(
+    args: AdminProductsArgs,
+  ): Promise<AdminProductPageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     // Archived rows are excluded from every admin LIST. They are not gone —
     // the Archive section is where they live, and restoring one puts it back
@@ -218,7 +243,20 @@ export class AdminCatalogService {
    * `countries` has no `created_at`, so the date filter does not apply here and
    * the UI hides the date control for this page.
    */
+  /**
+   * Cache policy — TTL 24h, `admincount` namespace. Countries change on the
+   * order of months; this list was re-queried on every visit to the screen.
+   * No date window: the table has no `created_at` (see above).
+   */
   async countries(args: AdminCountriesArgs): Promise<AdminCountryPageModel> {
+    return this.reads.read('countries.list', args, [], () =>
+      this.loadCountries(args),
+    );
+  }
+
+  private async loadCountries(
+    args: AdminCountriesArgs,
+  ): Promise<AdminCountryPageModel> {
     // Archived rows are excluded from every admin LIST. They are not gone —
     // the Archive section is where they live, and restoring one puts it back
     // here. A list that mixed them in would make "why is this country still
@@ -299,6 +337,12 @@ export class AdminCatalogService {
    * `CountryInput`'s docblock for why the write side is split this way.
    */
   async country(id: number): Promise<AdminCountryDetailModel> {
+    return this.reads.read('countries.one', { id }, [], () =>
+      this.loadCountry(id),
+    );
+  }
+
+  private async loadCountry(id: number): Promise<AdminCountryDetailModel> {
     const row = await this.db.country.findFirst({
       // Soft-deleted countries are gone from every admin surface; editing one
       // through a stale bookmark would write fields onto a row the Archive
@@ -354,7 +398,12 @@ export class AdminCatalogService {
    * table is read and grouped in memory; the pagination is over the grouped
    * result so the page numbers mean "countries", which is what is listed.
    */
+  /** Cache policy — TTL 24h, `admincount` namespace. See `countries`. */
   async lanes(args: AdminLanesArgs): Promise<AdminLanePageModel> {
+    return this.reads.read('lanes.list', args, [], () => this.loadLanes(args));
+  }
+
+  private async loadLanes(args: AdminLanesArgs): Promise<AdminLanePageModel> {
     // Archived rows are excluded from every admin LIST. They are not gone —
     // the Archive section is where they live, and restoring one puts it back
     // here. A list that mixed them in would make "why is this country still
@@ -466,6 +515,16 @@ export class AdminCatalogService {
    * the impossible options un-offerable rather than merely rejected.
    */
   async lanesInto(countryId: number): Promise<AdminLaneRowModel['origins']> {
+    // Fires on every open of the SKU form. Shipping lanes are configuration
+    // that changes when a logistics contract changes — monthly at the fastest.
+    return this.reads.read('lanes.into', { countryId }, [], () =>
+      this.loadLanesInto(countryId),
+    );
+  }
+
+  private async loadLanesInto(
+    countryId: number,
+  ): Promise<AdminLaneRowModel['origins']> {
     const lanes = await this.db.shippingLane.findMany({
       where: { toCountryId: countryId, active: true, deletedAt: null },
       orderBy: { fromCountryId: 'asc' },

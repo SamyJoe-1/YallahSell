@@ -4,6 +4,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import type {
@@ -51,6 +52,7 @@ export class AdminCrudService {
     private readonly cache: CacheService,
     private readonly authz: AuthzService,
     private readonly activity: ActivityService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
 
   private async invalidateCatalog(): Promise<void> {
@@ -59,6 +61,9 @@ export class AdminCrudService {
       this.cache.bumpVersion('admincount'),
       this.cache.bumpVersion('export'),
     ]);
+    // See AdminMutationsService.invalidateCatalog — the storefront is a second
+    // cache tier and does not observe our version bumps.
+    this.storefront.publish(['catalog']);
   }
 
   /**

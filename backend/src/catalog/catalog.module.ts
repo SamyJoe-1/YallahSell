@@ -7,6 +7,7 @@ import { CatalogSectionsService } from './catalog.sections.service';
 import { CatalogCountsService } from './catalog.counts.service';
 import { ProductStatusService } from './product-status.service';
 import { CatalogResolver } from './catalog.resolver';
+import { StorefrontModule } from '../cache-admin/storefront.module';
 
 /**
  * Public product catalog (database: e_global_trading).
@@ -17,6 +18,7 @@ import { CatalogResolver } from './catalog.resolver';
  * database for the `catalog.sections` AppSetting row.
  */
 @Module({
+  imports: [StorefrontModule],
   providers: [
     CatalogService,
     CatalogSearchService,
