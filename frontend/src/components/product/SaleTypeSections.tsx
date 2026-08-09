@@ -93,6 +93,8 @@ export function SkuGroupCard({
   skuCount,
   split,
   actions,
+  disabled,
+  disabledHint,
   children,
 }: {
   saleType: SaleType;
@@ -103,41 +105,127 @@ export function SkuGroupCard({
   split: boolean;
   /** Right-aligned controls (e.g. Remove). Omitted on drop-shipping. */
   actions?: React.ReactNode;
+  /**
+   * TRUE when the product does not sell this way at all. The card still
+   * renders — it is one of the two permanent group cards — but everything
+   * inside is inert, so the answer to "where does wholesale go?" is always on
+   * screen instead of appearing only once the type is turned on.
+   */
+  disabled?: boolean;
+  /** One line shown in place of the body while `disabled`. */
+  disabledHint?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  if (!split) return <>{children}</>;
-
   const wholesale = saleType === "wholesale";
-  return (
-    <section
-      className={[
-        "overflow-hidden rounded-[var(--radius-lg)] border",
-        // A tint, not just a border colour: two outlined cards stacked read as
-        // one continuous table at a glance, which is the exact confusion the
-        // split exists to prevent.
-        wholesale
-          ? "border-warning/40 bg-warning/[0.04]"
-          : "border-[var(--color-primary)]/40 bg-[var(--color-primary)]/[0.04]",
-      ].join(" ")}
-    >
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--border)] px-3 py-2.5">
-        <SaleTypeBadge saleType={saleType} />
+
+  const header = (
+    <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--border)] px-3 py-2.5">
+      <SaleTypeBadge saleType={saleType} />
+      {split && (
         <span className="flex items-baseline gap-1.5 text-sm">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
             Owner
           </span>
           <span className="font-medium text-[var(--text-strong)]">{owner}</span>
         </span>
-        {/* Spelled out — a lone "2" in a pill reads as a step number. */}
-        <span className="text-xs font-semibold text-[var(--text-body)]">
-          {skuCount} {skuCount === 1 ? "SKU" : "SKUs"}
-        </span>
-        {actions && <span className="ms-auto flex items-center gap-2">{actions}</span>}
-      </header>
-      {children}
+      )}
+      {/* An actual pill, not bold text next to a badge — the badge and the
+          count are both status chips, so they should look like the same kind
+          of thing. */}
+      <span className="inline-flex items-center rounded-full bg-[var(--surface)] px-2.5 py-0.5 text-xs font-semibold text-[var(--text-body)] ring-1 ring-[var(--border)]">
+        {skuCount} {skuCount === 1 ? "SKU" : "SKUs"}
+      </span>
+      {!disabled && actions && (
+        <span className="ms-auto flex items-center gap-2">{actions}</span>
+      )}
+    </header>
+  );
+
+  if (!split && !disabled) return <>{children}</>;
+
+  return (
+    <section
+      data-disabled={disabled || undefined}
+      className={[
+        "overflow-hidden rounded-[var(--radius-lg)] border",
+        disabled
+          ? "border-[var(--border)] bg-[var(--surface-muted)]/40 opacity-70"
+          : // A tint, not just a border colour: two outlined cards stacked read
+            // as one continuous table at a glance, which is the exact confusion
+            // the split exists to prevent.
+            wholesale
+            ? "border-warning/40 bg-warning/[0.04]"
+            : "border-[var(--color-primary)]/40 bg-[var(--color-primary)]/[0.04]",
+      ].join(" ")}
+    >
+      {header}
+      {disabled ? (
+        <p className="px-3 py-3 text-xs text-[var(--text-body)]">
+          {disabledHint ??
+            `Turn on ${SALE_TYPE_LABEL[saleType]} above to set this up.`}
+        </p>
+      ) : (
+        <fieldset disabled={disabled} className="contents">
+          {children}
+        </fieldset>
+      )}
     </section>
   );
 }
 
 /** "Owner" value for a drop-shipping group. One string, one place. */
 export const PLATFORM_OWNER = "Platform";
+
+/**
+ * The one delete affordance for a SKU/market row — a trash icon, optionally
+ * with the word "Delete" next to it. Icon-only on a dense row, icon+label
+ * where the row has the width, same split `RowActionGroup` uses for its own
+ * icon-vs-label call.
+ */
+export function DeleteRowButton({
+  onClick,
+  disabled,
+  label = "Delete",
+  iconOnly = false,
+  title,
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  label?: string;
+  iconOnly?: boolean;
+  title?: string;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      title={title ?? label}
+      aria-label={title ?? label}
+      className={[
+        "inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-md)] px-2.5 text-xs font-semibold",
+        "text-danger transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40",
+        iconOnly ? "h-8 w-8 justify-center px-0" : "h-8",
+      ].join(" ")}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 6h18" />
+        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+        <path d="M10 11v6" />
+        <path d="M14 11v6" />
+      </svg>
+      {!iconOnly && <span>{label}</span>}
+    </button>
+  );
+}

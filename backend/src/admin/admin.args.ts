@@ -888,6 +888,14 @@ export class ProductMarketsInput {
   @Field({ nullable: true }) @IsOptional() @IsString() updatedAt?: string;
   /** The option definition. JSON array as a string. */
   @Field({ nullable: true }) @IsOptional() @IsString() varieties?: string;
+  /**
+   * Sale type (012) — now set from THIS page, since the toggle that gates the
+   * Drop-shipping/Wholesale cards lives here rather than on the information
+   * page. Always sent — an omitted flag defaults to the column default
+   * server-side, which would silently retype the product.
+   */
+  @Field() @IsBoolean() isDropshipping!: boolean;
+  @Field() @IsBoolean() isWholesale!: boolean;
   @Field(() => [ProductMarketOfferInput], { defaultValue: [] })
   @IsOptional()
   offers: ProductMarketOfferInput[] = [];

@@ -148,6 +148,14 @@ export interface SaveProductMarketsInput {
   updatedAt?: string;
   /** The option definition. Travels with the offers — see the server input. */
   varieties?: string;
+  /**
+   * Sale type (012) — set from THIS page now, since the toggle that gates the
+   * Drop-shipping/Wholesale cards lives here. Always sent — an omitted flag
+   * defaults to the column default server-side, which would silently retype
+   * the product.
+   */
+  isDropshipping: boolean;
+  isWholesale: boolean;
   offers: MarketOfferInput[];
 }
 

@@ -1,15 +1,12 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
-import { fieldClass } from "@/components/form/Field";
-import { Select, type SelectOption } from "@/components/ui/Select";
 import { ProductNav } from "./ProductNav";
-import { PLATFORM_OWNER, SkuGroupCard } from "./SaleTypeSections";
 import { VarietyEditor } from "./VarietyEditor";
 import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
+import { SkuWorkspace } from "./SkuWorkspace";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   fetchProductForm,
@@ -28,7 +25,6 @@ import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   combinations,
-  describeKey,
   MAX_COMBINATIONS,
   parseVarieties,
   serializeVarieties,
@@ -36,17 +32,28 @@ import {
 } from "@/lib/product-varieties";
 
 interface SkusValues extends Record<string, unknown> {
+  saleType: boolean;
   offers: ProductOfferForm[];
   varieties: VarietyGroupDraft[];
 }
 
 /**
  * The market and variant rules, shared in spirit with the create wizard's
- * `PRODUCT_SCHEMA` — the same two blocks, minus the stock check this page
- * cannot break (it never sends a `stock` key at all).
+ * `PRODUCT_SCHEMA` — the same blocks, minus the stock check this page cannot
+ * break (it never sends a `stock` key at all).
  */
 function buildSkusSchema(canPrice: boolean): FormSchema<SkusValues> {
   return {
+    saleType: {
+      label: "Sale type",
+      rules: [
+        custom((v, { label }) =>
+          v === true
+            ? null
+            : `${label} needs at least one option — an untyped product belongs nowhere`,
+        ),
+      ],
+    },
     offers: {
       label: "Markets",
       rules: [
@@ -95,11 +102,18 @@ function buildSkusSchema(canPrice: boolean): FormSchema<SkusValues> {
 }
 
 /**
- * PART 2 — markets, countries, variants, SKUs and their prices.
+ * PART 2 — sale type, markets, countries, variants, SKUs and their prices.
  *
- * WHAT IS ON THIS PAGE: which countries this product sells into, the shipping
- * profile that reaches each one, the option matrix (colour, size, …), the SKU
- * row every combination produces, and what each one costs.
+ * WHAT IS ON THIS PAGE: the drop-shipping/wholesale toggle, which countries
+ * this product sells into, the shipping profile that reaches each one, the
+ * option matrix (colour, size, …), the SKU every combination produces, and
+ * what each one costs.
+ *
+ * TWO CARDS, ALWAYS. Drop-shipping and Wholesale each render permanently —
+ * see `OfferEditor` (flat rows: one per market/merchant) and `SkuWorkspace`
+ * (matrix rows: one per market/merchant × combination, once variant groups
+ * exist). A card whose type is off stays visible but inert, so "where does
+ * wholesale go?" is always answered on screen.
  *
  * WHAT IS DELIBERATELY NOT HERE: STOCK. It is rendered per SKU as a read-only
  * number that links to the stock page, and the payload this page builds has no
@@ -129,12 +143,11 @@ export function SkusPage({ productId }: { productId: number }) {
   const [title, setTitle] = React.useState("");
   const [updatedAt, setUpdatedAt] = React.useState<string | undefined>();
   /**
-   * The product's own flag, not derived from the rows. It decides whether the
-   * SKU grid — and with it the only control that creates a wholesale row —
-   * appears at all on a product that has no merchant rows yet.
+   * The product's own flag, not derived from the rows. Now editable from
+   * THIS page — the toggle sits to the left of "Add market", since it decides
+   * whether the Drop-shipping/Wholesale cards below are live.
    */
   const [isWholesale, setIsWholesale] = React.useState(false);
-  /** Paired with the above: no platform rows are generated when it is false. */
   const [isDropshipping, setIsDropshipping] = React.useState(true);
 
   const load = React.useCallback(() => {
@@ -205,6 +218,41 @@ export function SkusPage({ productId }: { productId: number }) {
   };
 
   /**
+   * The flat wholesale row's code/price/stock in one call — the row-level
+   * sibling of `patchSkuCode`, for the ONE row `OfferEditor` edits inline
+   * (Country/Merchant/SKU/Price/Stock, all in one line). A wholesale row's
+   * price is its own now, not a forced mirror of the market's — see
+   * `submit`'s payload mapping, which prefers this over `defaultTraderPrice`
+   * only when it has actually been set.
+   */
+  const patchWholesaleSku = (
+    countryId: number,
+    varietyKey: string,
+    merchantId: string | undefined,
+    next: { code?: string; traderPrice?: string; stock?: number },
+  ): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.map((s) => {
+                if (
+                  s.varietyKey !== varietyKey ||
+                  s.ownerSellerId ||
+                  (s.merchantId ?? undefined) !== merchantId
+                )
+                  return s;
+                const stock = next.stock ?? s.stock;
+                return { ...s, ...next, stock, virtualStock: stock };
+              }),
+            },
+      ),
+    );
+  };
+
+  /**
    * Give a merchant a wholesale row for every combination of one market.
    *
    * ONE ACTION, NOT ONE PER COMBINATION. Wholesale stock is negotiated per
@@ -212,12 +260,19 @@ export function SkusPage({ productId }: { productId: number }) {
    * decides about "the white one" later — so the unit of work here is the
    * merchant, and the grid is generated the same way the platform's is.
    *
-   * Codes are left blank on purpose: the server generates them, scoped to
+   * Codes are left blank by default — the server generates them, scoped to
    * (code, saleType, merchant), so two merchants can hold the same combination
-   * without colliding. Stock starts at zero — units are declared on the Stock
-   * page, which has its own permission and its own atomic write.
+   * without colliding — UNLESS the caller typed one in the add-merchant row
+   * itself, which only happens for a no-variant product (exactly one
+   * combination, so exactly one code, one price and one stock make sense to
+   * type up front, in the same row, rather than editing a second row after).
    */
-  const addMerchant = (countryId: number, merchantId: string): void => {
+  const addMerchant = (
+    countryId: number,
+    merchantId: string,
+    code?: string,
+    traderPrice?: string,
+  ): void => {
     const keys = combinations(groups);
     setOffers((prev) =>
       prev.map((o) => {
@@ -229,8 +284,8 @@ export function SkusPage({ productId }: { productId: number }) {
         }
         const rows = keys.map((key) => ({
           varietyKey: key,
-          code: undefined,
-          traderPrice: undefined,
+          code: key === "" ? code : undefined,
+          traderPrice: key === "" ? traderPrice : undefined,
           stock: 0,
           virtualStock: 0,
           shippingLaneId: o.laneId,
@@ -248,7 +303,7 @@ export function SkusPage({ productId }: { productId: number }) {
    *
    * Only ever used on rows that have NOT been saved yet — a merchant holding
    * real stock is removed by the server's own rules, not by a form dropping him
-   * from a list. `SkuGrid` hides the control once any of his rows has an id.
+   * from a list. `OfferEditor` hides the control once any of his rows has an id.
    */
   const removeMerchant = (countryId: number, merchantId: string): void => {
     setOffers((prev) =>
@@ -266,9 +321,9 @@ export function SkusPage({ productId }: { productId: number }) {
   };
 
   /**
-   * Same engine as every other form, and the same two anchors the create
-   * wizard uses (`offers`, `varieties`) so a failure lands on the block that
-   * caused it rather than in a banner at the bottom of a long page.
+   * Same engine as every other form, and the same anchors the create wizard
+   * uses (`offers`, `varieties`) so a failure lands on the block that caused
+   * it rather than in a banner at the bottom of a long page.
    *
    * `canPrice` is a rule INPUT rather than a branch around the rules: the
    * server preserves the stored price for a user who may not set one, so
@@ -276,6 +331,7 @@ export function SkusPage({ productId }: { productId: number }) {
    */
   const submit = async (): Promise<void> => {
     const found = validateValues(buildSkusSchema(canPrice), {
+      saleType: isDropshipping || isWholesale,
       offers,
       varieties: groups,
     });
@@ -289,6 +345,8 @@ export function SkusPage({ productId }: { productId: number }) {
         id: productId,
         updatedAt,
         varieties: serializeVarieties(groups),
+        isDropshipping,
+        isWholesale,
         offers: offers.map((o) => ({
           id: o.id,
           countryId: o.countryId,
@@ -310,7 +368,12 @@ export function SkusPage({ productId }: { productId: number }) {
               id: s.id,
               code: s.code,
               varietyKey: s.varietyKey,
-              traderPrice: o.defaultTraderPrice,
+              // A wholesale row's OWN price wins when it has one — set from
+              // the Wholesale card's own Price field, not the market's. Falls
+              // back to the market price for dropshipping rows (which always
+              // carry one via `reconcileSkus`) and for older wholesale rows
+              // that never got a price of their own.
+              traderPrice: s.traderPrice ?? o.defaultTraderPrice,
               shippingLaneId: o.laneId,
               active: true,
               // No `stock`. Not omitted at this call site — the input type has
@@ -369,7 +432,7 @@ export function SkusPage({ productId }: { productId: number }) {
       <section
         data-field="offers"
         className={`rounded-[var(--radius-lg)] border bg-[var(--surface)] p-4 ${
-          fieldErrors.offers
+          fieldErrors.offers || fieldErrors.saleType
             ? "border-danger ring-2 ring-danger/35"
             : "border-[var(--border)]"
         }`}
@@ -382,9 +445,19 @@ export function SkusPage({ productId }: { productId: number }) {
           groups={groups}
           titleEn={title}
           disabled={!canEdit}
+          productId={productId}
           // The two props that make this the SKU page rather than the wizard.
           showStock={false}
           pricesReadOnly={!canPrice}
+          isDropshipping={isDropshipping}
+          isWholesale={isWholesale}
+          onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
+            setIsDropshipping(d);
+            setIsWholesale(w);
+          }}
+          onAddMerchant={addMerchant}
+          onRemoveMerchant={removeMerchant}
+          onWholesalePatch={patchWholesaleSku}
         />
       </section>
 
@@ -404,38 +477,18 @@ export function SkusPage({ productId }: { productId: number }) {
         <VarietyEditor groups={groups} onChange={changeGroups} disabled={!canEdit} />
       </section>
 
-      {/*
-        Shown when there are OPTIONS, when the product SELLS WHOLESALE, or when
-        any wholesale row already exists.
-
-        The grid used to appear only for a product with option groups: an
-        option-less product sells one SKU per market, and that one code is
-        already editable on the market card above. That reasoning holds for the
-        platform's row and breaks completely for wholesale — a merchant's units
-        have no field on the market card, so on a single-SKU product they were
-        stored, counted, and invisible. Stock nobody can see is stock nobody
-        reconciles.
-
-        `isWholesale` is in the condition for the same reason one step earlier:
-        a product flagged wholesale with no merchant rows yet needs somewhere to
-        add the first one, and hiding the grid until a row exists makes that
-        impossible — the only control that creates one lives inside it.
-      */}
-      {(groups.length > 0 ||
-        isWholesale ||
-        offers.some((o) => o.skus.some((s) => s.saleType === "wholesale"))) && (
+      {groups.length > 0 && (
         <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
           <SectionTitle>SKUs</SectionTitle>
-          <SkuGrid
+          <SkuWorkspace
             offers={offers}
             groups={groups}
             lookups={data}
             productId={productId}
             disabled={!canEdit}
+            isDropshipping={isDropshipping}
+            isWholesale={isWholesale}
             onCodeChange={patchSkuCode}
-            onAddMerchant={addMerchant}
-            onRemoveMerchant={removeMerchant}
-            bothTypes={isDropshipping && isWholesale}
           />
         </section>
       )}
@@ -449,353 +502,6 @@ export function SkusPage({ productId }: { productId: number }) {
           </Button>
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * Every combination × every market, one row each.
- *
- * The STOCK column is read-only and links to that SKU's stock page. Showing the
- * number is useful — a variant matrix you cannot see the stock behind is hard
- * to reason about — but editing it belongs to one screen, with one permission
- * and one atomic write, and that screen is one click away.
- */
-export function SkuGrid({
-  offers,
-  groups,
-  lookups,
-  productId,
-  disabled,
-  onCodeChange,
-  onAddMerchant,
-  onRemoveMerchant,
-  bothTypes = false,
-}: {
-  offers: ProductOfferForm[];
-  groups: VarietyGroupDraft[];
-  lookups: ProductFormData;
-  productId: number;
-  disabled?: boolean;
-  onCodeChange: (
-    countryId: number,
-    varietyKey: string,
-    merchantId: string | undefined,
-    code: string,
-  ) => void;
-  onAddMerchant: (countryId: number, merchantId: string) => void;
-  onRemoveMerchant: (countryId: number, merchantId: string) => void;
-  /**
-   * TRUE when the product sells BOTH ways — label the groups from the very
-   * first render, before any merchant has been added.
-   *
-   * Without it the labels only appeared once a wholesale row existed, which
-   * produced the exact screen this flag was added to kill: a heading promising
-   * wholesale, an UNLABELLED drop-shipping table under it, and no indication
-   * that the table belonged to the platform or where the wholesale one would
-   * come from.
-   */
-  bothTypes?: boolean;
-}) {
-  const keys = combinations(groups);
-
-  return (
-    <div className="flex flex-col gap-4">
-      {offers.map((offer) => {
-        const country = lookups.countries.find((c) => c.id === offer.countryId);
-        /*
-          SPLIT PER MARKET, not per page: the tables are already one-per-market,
-          so the type sections nest inside each. A market holding only
-          drop-shipping rows renders exactly as it did before — see
-          SaleTypeSections for why the single-type case must stay untouched.
-
-          Merchants are grouped so one merchant's units are one block. Reading
-          two merchants' rows interleaved is how somebody ships the wrong
-          person's goods.
-        */
-        const platformRows = offer.skus.filter(
-          (s) => !s.ownerSellerId && s.saleType !== "wholesale",
-        );
-        const wholesaleRows = offer.skus.filter(
-          (s) => !s.ownerSellerId && s.saleType === "wholesale",
-        );
-        const byMerchant = new Map<string, typeof wholesaleRows>();
-        for (const r of wholesaleRows) {
-          const k = r.merchantId ?? "";
-          byMerchant.set(k, [...(byMerchant.get(k) ?? []), r]);
-        }
-        // Split as soon as ANY wholesale row exists — or as soon as the
-        // PRODUCT is both types, whichever comes first. Labelling only once
-        // both sides are populated left the platform's table unlabelled next to
-        // a labelled merchant one, which is what made "which is which" a
-        // question in the first place.
-        const split = bothTypes || wholesaleRows.length > 0;
-        return (
-          <div key={offer.countryId} className="space-y-3">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-              {country?.name ?? `Country #${offer.countryId}`}
-            </p>
-            {/*
-              Hidden entirely when the platform holds nothing here.
-
-              The grid used to paint a row per combination regardless, so a
-              WHOLESALE-ONLY product showed a headerless table reading
-              "Standard … 0" — a drop-shipping SKU that does not exist and
-              cannot be created, sitting above the merchant tables that are the
-              actual content of the page.
-            */}
-            {platformRows.length > 0 && (
-            <SkuGroupCard
-              saleType="dropshipping"
-              owner={PLATFORM_OWNER}
-              skuCount={platformRows.length}
-              split={split}
-            >
-            <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)]">
-              <table className="w-full min-w-[34rem] text-sm">
-                <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
-                  <tr>
-                    <th className="px-3 py-2 text-start font-semibold">Combination</th>
-                    <th className="px-3 py-2 text-start font-semibold">SKU code</th>
-                    <th className="px-3 py-2 text-end font-semibold">Stock</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {keys.map((key) => {
-                    const sku = offer.skus.find(
-                      (s) => s.varietyKey === key && !s.ownerSellerId,
-                    );
-                    return (
-                      <tr key={key} className="border-t border-[var(--border)]">
-                        <td className="px-3 py-2">{describeKey(key, groups)}</td>
-                        <td className="px-3 py-2">
-                          <input
-                            className={`${fieldClass} h-8 font-mono text-xs`}
-                            value={sku?.code ?? ""}
-                            disabled={disabled}
-                            placeholder="auto"
-                            onChange={(e) =>
-                              onCodeChange(
-                                offer.countryId,
-                                key,
-                                undefined,
-                                e.target.value,
-                              )
-                            }
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-end">
-                          {sku?.id ? (
-                            <Link
-                              href={`/products/${productId}/stock/${sku.id}`}
-                              className="font-medium text-[var(--color-primary)] hover:underline"
-                              title="Open this SKU's stock page"
-                            >
-                              {sku.stock}
-                            </Link>
-                          ) : (
-                            <span
-                              className="text-[var(--text-muted)]"
-                              title="Not saved yet — a new SKU starts at zero units"
-                            >
-                              0
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            </SkuGroupCard>
-            )}
-
-            {[...byMerchant.entries()].map(([merchantId, rows]) => (
-              <SkuGroupCard
-                key={merchantId}
-                saleType="wholesale"
-                owner={
-                  rows[0]?.merchantName ??
-                  lookups.merchants.find((m) => m.id === merchantId)?.label ?? (
-                    <span className="text-danger">Merchant missing</span>
-                  )
-                }
-                skuCount={rows.length}
-                split={split}
-                actions={
-                  // Removable only while nothing here is saved. Once a row has
-                  // an id it holds real stock, and a merchant comes off a
-                  // product by the server's rules — not by a form dropping him
-                  // out of a list.
-                  !disabled && rows.every((r) => !r.id) ? (
-                    <button
-                      type="button"
-                      onClick={() => onRemoveMerchant(offer.countryId, merchantId)}
-                      className="text-xs font-semibold text-danger hover:underline"
-                    >
-                      Remove
-                    </button>
-                  ) : undefined
-                }
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[34rem] text-sm">
-                    <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
-                      <tr>
-                        <th className="px-3 py-2 text-start font-semibold">Combination</th>
-                        <th className="px-3 py-2 text-start font-semibold">SKU code</th>
-                        <th className="px-3 py-2 text-end font-semibold">Stock</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((sku) => (
-                        <tr key={sku.id ?? sku.varietyKey} className="border-t border-[var(--border)]">
-                          <td className="px-3 py-2">{describeKey(sku.varietyKey, groups)}</td>
-                          <td className="px-3 py-2">
-                            <input
-                              className={`${fieldClass} h-8 font-mono text-xs`}
-                              value={sku.code ?? ""}
-                              disabled={disabled}
-                              placeholder="auto"
-                              onChange={(e) =>
-                                onCodeChange(
-                                  offer.countryId,
-                                  sku.varietyKey,
-                                  merchantId,
-                                  e.target.value,
-                                )
-                              }
-                            />
-                          </td>
-                          <td className="px-3 py-2 text-end">
-                            {sku.id ? (
-                              <Link
-                                href={`/products/${productId}/stock/${sku.id}`}
-                                className="font-medium text-[var(--color-primary)] hover:underline"
-                                title="Open this SKU's stock page"
-                              >
-                                {sku.stock}
-                              </Link>
-                            ) : (
-                              <span className="text-[var(--text-muted)]">0</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </SkuGroupCard>
-            ))}
-
-            {/*
-              An EMPTY wholesale slot, shown while the product sells wholesale
-              but no merchant has been added yet.
-
-              It exists so the answer to "where does my second SKU go?" is on
-              screen instead of inferred. An add-control on its own, under a
-              drop-shipping table, does not say that the thing it creates is a
-              peer of the table above it.
-            */}
-            {bothTypes && wholesaleRows.length === 0 && (
-              <SkuGroupCard
-                saleType="wholesale"
-                owner="No merchant yet"
-                skuCount={0}
-                split
-              >
-                <p className="px-3 py-3 text-xs text-[var(--text-body)]">
-                  Wholesale stock belongs to a merchant. Pick one below and this
-                  product gets its wholesale SKUs for {country?.name ?? "this market"}.
-                </p>
-              </SkuGroupCard>
-            )}
-
-            {/*
-              THE CONTROL THAT CREATES WHOLESALE STOCK.
-
-              Per market, because a merchant stocks a product in a country — not
-              in the abstract. Picking a name here generates his rows for every
-              combination of this market at once; see `addMerchant`.
-            */}
-            {!disabled && (
-              <AddMerchantRow
-                merchants={lookups.merchants.filter(
-                  (m) => !byMerchant.has(m.id),
-                )}
-                onAdd={(id) => onAddMerchant(offer.countryId, id)}
-              />
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
- * "Add a merchant's wholesale SKUs" — the entry point for wholesale stock.
- *
- * A select plus an explicit button rather than an on-change that fires the
- * moment the dropdown lands on a name: picking generates a row per combination,
- * and generating them because somebody scrolled the list with a keyboard is not
- * a save anybody asked for.
- *
- * Merchants already on this market are filtered out by the caller, so the list
- * only ever offers something that will actually do something.
- *
- * Type-to-filter (react-select) rather than a native dropdown: this list is
- * people, and a people list only grows. Scrolling to "Youssef" past 400 names
- * is not a thing we ask anybody to do.
- */
-function AddMerchantRow({
-  merchants,
-  onAdd,
-}: {
-  merchants: Array<{ id: string; label: string }>;
-  onAdd: (merchantId: string) => void;
-}) {
-  const [picked, setPicked] = React.useState("");
-  // Above the early return — hooks cannot live behind a conditional.
-  const options = React.useMemo<SelectOption[]>(
-    () => merchants.map((m) => ({ value: m.id, label: m.label })),
-    [merchants],
-  );
-
-  if (merchants.length === 0) {
-    return (
-      <p className="text-[11px] text-[var(--text-muted)]">
-        Every merchant already stocks this market.
-      </p>
-    );
-  }
-
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border)] px-3 py-2">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
-        Add wholesale merchant
-      </span>
-      <div className="w-56">
-        <Select
-          aria-label="Add wholesale merchant"
-          placeholder="Choose a merchant…"
-          options={options}
-          value={options.find((o) => o.value === picked) ?? null}
-          onChange={(opt: SelectOption | null) => setPicked(opt?.value ?? "")}
-        />
-      </div>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={!picked}
-        onClick={() => {
-          onAdd(picked);
-          setPicked("");
-        }}
-      >
-        Add SKUs
-      </Button>
     </div>
   );
 }

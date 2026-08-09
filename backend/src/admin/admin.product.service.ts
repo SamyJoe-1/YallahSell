@@ -783,10 +783,21 @@ export class AdminProductService {
 
     const before = await this.db.product.findFirst({
       where: { id: input.id, deletedAt: null },
-      select: { id: true, titleEn: true, updatedAt: true, varieties: true },
+      select: {
+        id: true,
+        titleEn: true,
+        updatedAt: true,
+        varieties: true,
+        isDropshipping: true,
+        isWholesale: true,
+      },
     });
     if (!before) throw AppException.notFound('That product does not exist.');
     this.assertUnchanged(input.updatedAt, before.updatedAt);
+    // Same guard `save()`/`saveContent()` enforce — a type that still holds
+    // stock cannot be turned off from here either, or unticking Wholesale on
+    // this very page would strand the merchant rows it just saved.
+    await this.assertSaleTypeChangeSafe(before, input.id, input);
 
     const offers = input.offers.map((o) => this.prepareOffer(this.widen(o), groups));
 
@@ -814,7 +825,11 @@ export class AdminProductService {
       async (tx) => {
         await tx.product.update({
           where: { id: input.id },
-          data: { varieties: input.varieties ?? null },
+          data: {
+            varieties: input.varieties ?? null,
+            isDropshipping: input.isDropshipping,
+            isWholesale: input.isWholesale,
+          },
         });
 
         for (const [i, offer] of priced.entries()) {

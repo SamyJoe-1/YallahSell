@@ -10,8 +10,6 @@ import { Stepper } from "@/components/ui/Stepper";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import {
-  fieldClass,
-  FieldShell,
   LocalizedField,
   SearchSelectField,
   TextField,
@@ -28,15 +26,10 @@ import {
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { RichTextField } from "@/components/form/RichTextField";
-import {
-  SALE_TYPE_CHIPS,
-  saleTypeSelection,
-  ToggleChips,
-} from "@/components/form/ToggleChips";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
 import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
-import { SkuGrid } from "./SkusPage";
+import { SkuWorkspace } from "./SkuWorkspace";
 import { StatusPanel } from "./StatusPanel";
 import { DevicePreview } from "./DevicePreview";
 import {
@@ -48,7 +41,6 @@ import {
 } from "@/lib/api/products";
 import {
   combinations,
-  describeKey,
   MAX_COMBINATIONS,
   parseVarieties,
   serializeVarieties,
@@ -111,7 +103,7 @@ const FIELD_LOCATION: Record<string, { step: number; label: string }> = {
   titleEn: { step: 0, label: "Title · EN" },
   titleAr: { step: 0, label: "Title · AR" },
   categoryId: { step: 0, label: "Category" },
-  saleType: { step: 0, label: "Sale type" },
+  saleType: { step: 2, label: "Sale type" },
   thumbnail: { step: 1, label: "Thumbnail" },
   offers: { step: 2, label: "Market handling" },
   varieties: { step: 3, label: "Variants" },
@@ -331,6 +323,24 @@ export function ProductForm({ productId }: { productId?: number }) {
             setOffers(p.offers.map((o) => hydrateOffer(o, d)));
             setKeywords(parseKeywords(p.keywords));
             setUpdatedAt(p.updatedAt);
+          } else {
+            // Create mode has no row to hydrate from, so a discarded draft
+            // must fall back to these blanks explicitly — otherwise the
+            // fields above just keep whatever was last typed in.
+            setTitle({ ar: "", en: "", ru: "" });
+            setDescription({ ar: "", en: "", ru: "" });
+            setSlug("");
+            setSlugTouched(false);
+            setCategoryId("");
+            setIsDropshipping(true);
+            setIsWholesale(false);
+            setThumbnail("");
+            setImages([]);
+            setGroups([]);
+            setOffers([]);
+            setKeywords([]);
+            setUpdatedAt(undefined);
+            setStep(0);
           }
 
           // THE DRAFT WINS ONLY IF IT IS NEWER. On create there is nothing to
@@ -450,7 +460,15 @@ export function ProductForm({ productId }: { productId?: number }) {
           : {
               ...o,
               skus: o.skus.map((s) => {
-                if (s.varietyKey !== varietyKey || s.ownerSellerId) return s;
+                // Platform (dropshipping) rows only — a wholesale row can
+                // share the same `varietyKey` (same combination, different
+                // merchant), and this is the drop-shipping card's editor.
+                if (
+                  s.varietyKey !== varietyKey ||
+                  s.ownerSellerId ||
+                  s.saleType === "wholesale"
+                )
+                  return s;
                 const stock = next.stock ?? s.stock;
                 // Display stock IS real stock — never a second input.
                 return { ...s, ...next, stock, virtualStock: stock };
@@ -466,8 +484,19 @@ export function ProductForm({ productId }: { productId?: number }) {
    * The SAME action as on the Markets & SKUs page, deliberately — a product
    * created with a merchant and a product given one afterwards must produce
    * identical rows, and two implementations of that is how they stop doing so.
+   *
+   * `code`/`traderPrice`/`stock` are only ever set for a no-variant product —
+   * see `AddWholesaleRow` in OfferEditor.tsx, the one row where all three are
+   * typed in the same line as the merchant — and only land on the one
+   * combination ("") such a product has.
    */
-  const addMerchant = (countryId: number, merchantId: string): void => {
+  const addMerchant = (
+    countryId: number,
+    merchantId: string,
+    code?: string,
+    traderPrice?: string,
+    stock?: number,
+  ): void => {
     const keys = combinations(groups);
     setOffers((prev) =>
       prev.map((o) => {
@@ -475,17 +504,21 @@ export function ProductForm({ productId }: { productId?: number }) {
         if (o.skus.some((s) => s.saleType === "wholesale" && s.merchantId === merchantId)) {
           return o;
         }
-        const rows = keys.map((key) => ({
-          varietyKey: key,
-          code: undefined,
-          traderPrice: undefined,
-          stock: 0,
-          virtualStock: 0,
-          shippingLaneId: o.laneId,
-          active: true,
-          saleType: "wholesale" as const,
-          merchantId,
-        }));
+        const rows = keys.map((key) => {
+          const single = key === "";
+          const units = single ? Math.max(0, stock ?? 0) : 0;
+          return {
+            varietyKey: key,
+            code: single ? code : undefined,
+            traderPrice: single ? traderPrice : undefined,
+            stock: units,
+            virtualStock: units,
+            shippingLaneId: o.laneId,
+            active: true,
+            saleType: "wholesale" as const,
+            merchantId,
+          };
+        });
         return { ...o, skus: [...o.skus, ...rows] };
       }),
     );
@@ -526,6 +559,41 @@ export function ProductForm({ productId }: { productId?: number }) {
                   ? s
                   : { ...s, code },
               ),
+            },
+      ),
+    );
+  };
+
+  /**
+   * The flat wholesale row's code/price/stock in one call — the row-level
+   * sibling of `patchSkuCode`, for the ONE row `OfferEditor` edits inline
+   * (Country/Merchant/SKU/Price/Stock, all in one line). A wholesale row's
+   * price is its own now, not a forced mirror of the market's — see
+   * `buildPayload`'s SKU mapping, which prefers this over `defaultTraderPrice`
+   * only when it has actually been set.
+   */
+  const patchWholesaleSku = (
+    countryId: number,
+    varietyKey: string,
+    merchantId: string | undefined,
+    next: { code?: string; traderPrice?: string; stock?: number },
+  ): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.map((s) => {
+                if (
+                  s.varietyKey !== varietyKey ||
+                  s.ownerSellerId ||
+                  (s.merchantId ?? undefined) !== merchantId
+                )
+                  return s;
+                const stock = next.stock ?? s.stock;
+                return { ...s, ...next, stock, virtualStock: stock };
+              }),
             },
       ),
     );
@@ -641,7 +709,12 @@ export function ProductForm({ productId }: { productId?: number }) {
           id: s.id,
           code: s.code,
           varietyKey: s.varietyKey,
-          traderPrice: o.defaultTraderPrice,
+          // A wholesale row's OWN price wins when it has one — set from the
+          // Wholesale card's own Price field, not the market's. Falls back to
+          // the market price for dropshipping rows (which always carry one
+          // via `reconcileSkus`) and for wholesale rows that never got a
+          // price of their own.
+          traderPrice: s.traderPrice ?? o.defaultTraderPrice,
           stock: s.stock,
           // The storefront reads virtualStock and treats 0 as out of stock.
           virtualStock: s.stock,
@@ -856,25 +929,6 @@ export function ProductForm({ productId }: { productId?: number }) {
                 label: c.label,
               }))}
             />
-
-            <FieldShell
-              label="Sale type"
-              required
-              wide
-              group
-              name="saleType"
-              error={fieldErrors.saleType}
-            >
-              <ToggleChips
-                ariaLabel="Sale type"
-                options={SALE_TYPE_CHIPS}
-                selected={saleTypeSelection(isDropshipping, isWholesale)}
-                onChange={(next) => {
-                  setIsDropshipping(next.includes("dropshipping"));
-                  setIsWholesale(next.includes("wholesale"));
-                }}
-              />
-            </FieldShell>
           </div>
         )}
 
@@ -900,96 +954,46 @@ export function ProductForm({ productId }: { productId?: number }) {
           </div>
         )}
 
-        {step === 2 &&
-          (!isDropshipping && !isWholesale ? (
-            /*
-              A DEAD END, MADE FIXABLE IN PLACE.
-
-              Every SKU carries a sale type, so with none selected there is
-              nothing this step can create — the grid would render, accept
-              input, and be refused on save. Sending the user back to step 1
-              with an error would work but costs them the trip; the choice is
-              two words wide, so it is offered right here and the step opens the
-              moment it is answered.
-            */
-            <div className="rounded-[var(--radius-lg)] border border-warning/40 bg-warning/5 p-6">
-              <h3 className="text-sm font-semibold text-[var(--text-strong)]">
-                Pick a sale type first
-              </h3>
-              <p className="mt-1 max-w-prose text-xs text-[var(--text-body)]">
-                Every SKU belongs to one — drop-shipping stock is the
-                platform&apos;s, wholesale stock is a merchant&apos;s. Until the
-                product has a type there is no market or SKU that can be added.
-              </p>
-              <div className="mt-4">
-                <ToggleChips
-                  ariaLabel="Sale type"
-                  options={SALE_TYPE_CHIPS}
-                  selected={saleTypeSelection(isDropshipping, isWholesale)}
-                  onChange={(next) => {
-                    setIsDropshipping(next.includes("dropshipping"));
-                    setIsWholesale(next.includes("wholesale"));
-                  }}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setStep(0)}
-                className="mt-4 text-xs font-semibold text-[var(--color-primary)] hover:underline"
-              >
-                ← Back to Basic Info
-              </button>
+        {step === 2 && (
+          <>
+            {/* The whole editor is the "field": a market problem can be a
+                missing price on the third country, so the anchor has to be
+                the block, and the toast carries the specifics. The sale-type
+                toggle lives inside it now too — it gates the two cards below,
+                so it sits with the control ("Add market") that populates
+                them instead of a step away on Basic Info. */}
+            <div
+              data-field="offers"
+              className={
+                fieldErrors.offers || fieldErrors.saleType
+                  ? "rounded-[var(--radius-md)] ring-2 ring-danger/35"
+                  : undefined
+              }
+            >
+              <OfferEditor
+                offers={offers}
+                onChange={setOffers}
+                lookups={lookups}
+                groups={groups}
+                titleEn={title.en}
+                isDropshipping={isDropshipping}
+                isWholesale={isWholesale}
+                onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
+                  setIsDropshipping(d);
+                  setIsWholesale(w);
+                }}
+                onAddMerchant={addMerchant}
+                onRemoveMerchant={removeMerchant}
+                onWholesalePatch={patchWholesaleSku}
+              />
             </div>
-          ) : (
-            <>
-              {/* The whole editor is the "field": a market problem can be a
-                  missing price on the third country, so the anchor has to be
-                  the block, and the toast carries the specifics. */}
-              <div
-                data-field="offers"
-                className={
-                  fieldErrors.offers
-                    ? "rounded-[var(--radius-md)] ring-2 ring-danger/35"
-                    : undefined
-                }
-              >
-                <OfferEditor
-                  offers={offers}
-                  onChange={setOffers}
-                  lookups={lookups}
-                  groups={groups}
-                  titleEn={title.en}
-                  isDropshipping={isDropshipping}
-                />
-              </div>
-              {fieldErrors.offers && (
-                <p role="alert" className="sr-only">
-                  {fieldErrors.offers}
-                </p>
-              )}
-
-            {isWholesale && offers.length > 0 && (
-              <div className="space-y-3">
-                {/* "SKUs", not "Wholesale merchants": this block holds BOTH
-                    groups on a both-types product, and heading it "Wholesale"
-                    put a wholesale title over the platform's table. */}
-                <h3 className="text-sm font-semibold text-[var(--text-strong)]">
-                  SKUs
-                </h3>
-                <SkuGrid
-                  offers={offers}
-                  groups={groups}
-                  lookups={lookups}
-                  productId={productId ?? 0}
-                  onCodeChange={patchSkuCode}
-                  onAddMerchant={addMerchant}
-                  onRemoveMerchant={removeMerchant}
-                  bothTypes={isDropshipping && isWholesale}
-                />
-              </div>
+            {(fieldErrors.offers || fieldErrors.saleType) && (
+              <p role="alert" className="sr-only">
+                {fieldErrors.offers || fieldErrors.saleType}
+              </p>
             )}
-            </>
-          ))}
+          </>
+        )}
 
         {step === 3 && (
           <div className="flex flex-col gap-5">
@@ -1011,28 +1015,26 @@ export function ProductForm({ productId }: { productId?: number }) {
               <VarietyEditor groups={groups} onChange={changeGroups} />
             </div>
 
-            {groups.length > 0 && (
-              <CombinationGrid
-                offers={offers}
-                groups={groups}
-                lookups={lookups}
-                onPatch={patchSku}
-              />
-            )}
-
             {/*
-              WHOLESALE SKUs, in the create wizard.
-
-              The SAME component the Markets & SKUs page uses — not a second
-              grid built to look like it. A merchant added here and a merchant
-              added after the product exists must produce identical rows, and
-              two implementations is exactly how that stops being true.
-
-              Only rendered when the product actually sells wholesale: a
-              drop-shipping product has no merchant to attribute anything to,
-              and an empty "add a merchant" box on every product is the noise
-              the single-type rule exists to avoid.
+              THE SAME TWO CARDS AS STEP 2's toolbar, now showing the matrix
+              they were missing: one scenario row per market × combination
+              (and × merchant for wholesale) instead of the flat rows above.
+              `SkuWorkspace` is the SAME component the Markets & SKUs edit page
+              uses — a merchant added here and one added after the product
+              exists must produce identical rows, and two implementations is
+              exactly how that stops being true.
             */}
+            <SkuWorkspace
+              offers={offers}
+              groups={groups}
+              lookups={lookups}
+              productId={productId}
+              isDropshipping={isDropshipping}
+              isWholesale={isWholesale}
+              onCodeChange={patchSkuCode}
+              onPatchSku={patchSku}
+            />
+
             {fieldErrors.varieties && (
               <p role="alert" className="sr-only">
                 {fieldErrors.varieties}
@@ -1282,86 +1284,6 @@ function MarketSummary({
         );
       })}
     </ul>
-  );
-}
-
-/**
- * Combination × market. Two editable columns, and only two: the code and the
- * stock. Price belongs to the market, not to the row, so it is set once on
- * step 3 and never re-asked here.
- */
-function CombinationGrid({
-  offers,
-  groups,
-  lookups,
-  onPatch,
-}: {
-  offers: ProductOfferForm[];
-  groups: VarietyGroupDraft[];
-  lookups: ProductFormData;
-  onPatch: (
-    countryId: number,
-    varietyKey: string,
-    next: { code?: string; stock?: number },
-  ) => void;
-}) {
-  const keys = combinations(groups);
-  if (offers.length === 0 || keys.length > MAX_COMBINATIONS) return null;
-
-  return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[36rem] border-collapse text-sm">
-        <thead>
-          <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wide text-[var(--text-body)]">
-            <th className="px-2 py-2 text-start">Market</th>
-            <th className="px-2 py-2 text-start">Combination</th>
-            <th className="px-2 py-2 text-start">SKU</th>
-            <th className="px-2 py-2 text-end">Stock</th>
-          </tr>
-        </thead>
-        <tbody>
-          {offers.flatMap((o) => {
-            const country = lookups.countries.find((c) => c.id === o.countryId);
-            return keys.map((key) => {
-              const sku = o.skus.find((s) => s.varietyKey === key && !s.ownerSellerId);
-              return (
-                <tr
-                  key={`${o.countryId}-${key}`}
-                  className="border-b border-[var(--border)] last:border-0"
-                >
-                  <td className="px-2 py-1.5">{country?.name ?? o.countryId}</td>
-                  <td className="px-2 py-1.5 font-medium">
-                    {describeKey(key, groups)}
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      aria-label={`SKU for ${country?.name ?? o.countryId} ${describeKey(key, groups)}`}
-                      className={`${fieldClass} h-9 font-mono text-xs`}
-                      value={sku?.code ?? ""}
-                      onChange={(e) => onPatch(o.countryId, key, { code: e.target.value })}
-                    />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <input
-                      aria-label={`Stock for ${country?.name ?? o.countryId} ${describeKey(key, groups)}`}
-                      type="number"
-                      min={0}
-                      className={`${fieldClass} h-9 w-24 text-end`}
-                      value={sku?.stock ?? 0}
-                      onChange={(e) =>
-                        onPatch(o.countryId, key, {
-                          stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                        })
-                      }
-                    />
-                  </td>
-                </tr>
-              );
-            });
-          })}
-        </tbody>
-      </table>
-    </div>
   );
 }
 
