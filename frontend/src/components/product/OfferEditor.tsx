@@ -450,7 +450,6 @@ export function OfferEditor({
                           className={`${fieldClass} font-mono`}
                           value={single ? (rows[0].code ?? "") : ""}
                           disabled={disabled}
-                          placeholder="auto"
                           onChange={(e) =>
                             onWholesalePatch?.(offer.countryId, "", merchantId, {
                               code: e.target.value,
@@ -605,6 +604,20 @@ function AddWholesaleRow({
   const [price, setPrice] = React.useState("");
   const [stock, setStock] = React.useState("");
 
+  /**
+   * THE CODE IS FILLED IN, NOT LEFT BLANK UNDER A PLACEHOLDER READING "auto".
+   *
+   * "auto" answered a question nobody asked ("will something be generated?")
+   * and left the one that matters ("what will this SKU be called?") blank
+   * until after the save. The market already has a code — that is what a
+   * wholesale row for it is called too, which the unique scope
+   * (code, saleType, merchantKey) permits — so it is shown up front and stays
+   * editable. Seeded on merchant selection rather than derived in the value,
+   * so the field can still be cleared and retyped.
+   */
+  const autoCode = (forCountry: string): string =>
+    offers.find((o) => String(o.countryId) === forCountry)?.baseSku ?? "";
+
   const countryOptions = offers.map((o) => {
     const c = lookups.countries.find((x) => x.id === o.countryId);
     return { value: String(o.countryId), label: c?.name ?? `Country #${o.countryId}` };
@@ -645,6 +658,7 @@ function AddWholesaleRow({
           onChange={(opt: SelectOption | null) => {
             setCountryId(opt?.value ?? "");
             setMerchantId("");
+            setCode("");
           }}
         />
       </Cell>
@@ -656,7 +670,12 @@ function AddWholesaleRow({
           placeholder="Choose a merchant…"
           options={merchantOptions}
           value={merchantOptions.find((o) => o.value === merchantId) ?? null}
-          onChange={(opt: SelectOption | null) => setMerchantId(opt?.value ?? "")}
+          onChange={(opt: SelectOption | null) => {
+            setMerchantId(opt?.value ?? "");
+            // Seeded here, once, so the SKU box is never an empty field the
+            // user has to guess the outcome of.
+            if (opt && !code.trim()) setCode(autoCode(countryId));
+          }}
         />
       </Cell>
 
@@ -668,7 +687,6 @@ function AddWholesaleRow({
               className={`${fieldClass} font-mono`}
               value={code}
               disabled={disabled || !merchantId}
-              placeholder="auto"
               onChange={(e) => setCode(e.target.value)}
             />
           </Cell>
@@ -720,7 +738,10 @@ function AddWholesaleRow({
             onAdd(
               Number(countryId),
               merchantId,
-              code.trim() || undefined,
+              // Cleared by hand still means "the market's code", not "none" —
+              // `addMerchant` fills any gap from the same source anyway, this
+              // just keeps what was on screen and what is sent identical.
+              code.trim() || autoCode(countryId) || undefined,
               price.trim() || undefined,
               stock.trim() ? Math.max(0, Math.floor(Number(stock))) : undefined,
             );
@@ -904,6 +925,13 @@ export function reconcileSkus(
       return (
         existing ?? {
           varietyKey: key,
+          // NEVER EMPTY. A blank code reached the server as "you decide",
+          // which is defensible on create and indefensible on screen: the
+          // user is looking at a SKU box showing nothing and cannot tell what
+          // the row will end up called. Sharing the drop-shipping code is
+          // legal — `uq_sku_code_scope` carries `saleType` and `merchantKey`
+          // — so a merchant's row for a combination reads the same as ours.
+          code: offer.baseSku,
           stock: 0,
           virtualStock: 0,
           shippingLaneId: offer.laneId,

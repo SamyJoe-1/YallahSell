@@ -248,7 +248,6 @@ function ScenarioRow({
         className={`${fieldClass} h-8 min-w-[8rem] flex-1 font-mono text-xs`}
         value={sku?.code ?? ""}
         disabled={disabled}
-        placeholder="auto"
         onChange={(e) => onCodeChange(e.target.value)}
       />
 

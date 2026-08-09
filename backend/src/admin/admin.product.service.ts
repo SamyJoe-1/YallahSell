@@ -1267,16 +1267,34 @@ export class AdminProductService {
           data: {
             productId,
             countryId: offer.countryId,
-            code:
-              sku.code ??
-              (await this.skuCode(
-                tx,
-                productId,
-                countryCode,
-                titleEn,
-                sku.saleType,
-                merchantKey,
-              )),
+            /*
+              A CLIENT-SUPPLIED CODE IS CHECKED, NOT TRUSTED.
+
+              `skuCode()` below is collision-safe by construction — it suffixes
+              the product id and retries against `tx` on a clash. A code that
+              arrives in the payload gets NEITHER, and the admin form always
+              sends one (the SKU box is pre-filled), so in practice the safe
+              path was never taken on a create. Two admins creating a
+              similar-titled product for the same country in the same moment
+              landed on `uq_sku_code_scope` and got a raw duplicate-key error
+              naming an index.
+
+              Read inside the transaction, so it also sees rows created earlier
+              in this same save. The clash is REPORTED rather than silently
+              regenerated: a code is an identifier somebody may have typed on
+              purpose, and rewriting it under them would put a different string
+              on the picking slip than the one they entered.
+            */
+            code: sku.code
+              ? await this.assertCodeFree(tx, sku.code, sku.saleType, merchantKey)
+              : await this.skuCode(
+                  tx,
+                  productId,
+                  countryCode,
+                  titleEn,
+                  sku.saleType,
+                  merchantKey,
+                ),
             varietyKey: sku.varietyKey,
             ownerKey: 0,
             // The type and its owner are set ONLY on create. A row cannot
@@ -1465,6 +1483,46 @@ export class AdminProductService {
    * `uniqueSlug()` — checked against `tx` so it sees rows created earlier in
    * this same transaction, not just what was committed before it started.
    */
+  /**
+   * "Is this code still free in its own scope?" — for codes the CLIENT chose.
+   *
+   * Returns the code so it can be used inline at the `create` call site. The
+   * scope is (code, saleType, merchantKey), the same three columns
+   * `uq_sku_code_scope` covers, so this never rejects a legal reuse of one code
+   * across drop-shipping and a merchant's wholesale row.
+   *
+   * This is a CHECK, not a lock: the winner of a true tie is decided by the
+   * unique index, which is the only thing that can decide it. What this buys is
+   * that the overwhelmingly common case — someone else's product already owns
+   * the code — fails with a sentence naming the code instead of a driver error
+   * naming an index. The index still backstops the millisecond-wide race, and
+   * that path is now unreachable in practice: the form's generated codes carry
+   * ~2 billion values of entropy (see `sku-generator.ts`).
+   */
+  private async assertCodeFree(
+    tx: Prisma.TransactionClient,
+    code: string,
+    saleType: string,
+    merchantKey: bigint,
+  ): Promise<string> {
+    const clash = await tx.productSku.findFirst({
+      where: {
+        code,
+        saleType: saleType as 'dropshipping' | 'wholesale',
+        merchantKey,
+      },
+      select: { productId: true },
+    });
+    if (clash) {
+      throw AppException.validation(
+        saleType === 'wholesale'
+          ? `SKU "${code}" already belongs to this merchant on product #${clash.productId}. Choose a different code.`
+          : `SKU "${code}" is already used by product #${clash.productId}. Choose a different code.`,
+      );
+    }
+    return code;
+  }
+
   private async skuCode(
     tx: Prisma.TransactionClient,
     productId: number,

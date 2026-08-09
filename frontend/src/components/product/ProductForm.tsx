@@ -128,102 +128,105 @@ interface ProductValidationValues extends Record<string, unknown> {
 }
 
 /**
- * Every message names the FIELD and what is wrong with it. "Required" on its
- * own is not a validation message: on a five-step wizard with three locale tabs
- * it does not say which field, which tab, or which step — the user is told
- * there is a problem and left to find it.
+ * A message says WHICH FIELD, WHERE, and WHAT IS WRONG WITH IT. Nothing else.
+ *
+ * No worked examples ("a price like 12.50"), no explanations of why the field
+ * exists ("it names the product everywhere"), no suggested next actions. Those
+ * read as help text bolted onto an error, and the owner's call is that they
+ * bury the one fact the user came for. "Required" on its own is still not a
+ * message — on a five-step wizard with three locale tabs it names neither the
+ * field nor the step — so the field name and, for a per-market rule, the market
+ * it failed on both stay.
+ *
+ * Built per call rather than declared once, because the market rules need the
+ * country NAMES to say which market is wrong, and those arrive with the lookups.
  */
-const PRODUCT_SCHEMA: FormSchema<ProductValidationValues> = {
-  titleEn: {
-    label: "Title (English)",
-    rules: [
-      custom((v, { label }) =>
-        String(v ?? "").trim()
-          ? null
-          : `${label} field is required — it names the product everywhere`,
-      ),
-    ],
-  },
-  titleAr: { label: "Title (Arabic)", rules: [required()] },
-  categoryId: {
-    label: "Category",
-    rules: [
-      custom((v, { label }) =>
-        v
-          ? null
-          : `${label} field is required — it decides where the product is browsed from`,
-      ),
-    ],
-  },
-  saleType: {
-    label: "Sale type",
-    // ck_products_sale_type refuses an untyped row, so this is the friendly
-    // half of a rule the database enforces regardless.
-    rules: [
-      custom((v, { label }) =>
-        v === true
-          ? null
-          : `${label} needs at least one option — an untyped product belongs nowhere`,
-      ),
-    ],
-  },
-  thumbnail: {
-    label: "Thumbnail",
-    rules: [
-      custom((v, { label }) =>
-        String(v ?? "").trim()
-          ? null
-          : `${label} field is required — it is the image on every product card`,
-      ),
-    ],
-  },
-  offers: {
-    label: "Market handling",
-    rules: [
-      custom((value) => {
-        const offers = value as ProductOfferForm[];
-        if (offers.length === 0) return "A product needs at least one market";
-        for (const o of offers) {
-          // ck_sku_price: a platform row without a price is rejected by MySQL,
-          // so catching it here is the difference between a field message and
-          // a 500.
-          if (
-            !o.defaultTraderPrice ||
-            !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)
-          ) {
-            return "Every market needs a price like 12.50";
+function buildProductSchema(
+  marketName: (countryId: number) => string,
+): FormSchema<ProductValidationValues> {
+  return {
+    titleEn: { label: "Title (English)", rules: [required()] },
+    titleAr: { label: "Title (Arabic)", rules: [required()] },
+    categoryId: { label: "Category", rules: [required()] },
+    saleType: {
+      label: "Sale type",
+      // ck_products_sale_type refuses an untyped row, so this is the friendly
+      // half of a rule the database enforces regardless.
+      rules: [custom((v, { label }) => (v === true ? null : `${label} is required`))],
+    },
+    thumbnail: { label: "Thumbnail", rules: [required()] },
+    offers: {
+      label: "Market handling",
+      rules: [
+        custom((value) => {
+          const offers = value as ProductOfferForm[];
+          if (offers.length === 0) return "At least one market is required";
+          for (const o of offers) {
+            const where = marketName(o.countryId);
+
+            /*
+              PRICE IS REQUIRED ON DROP-SHIPPING ONLY — and this is the
+              database's own rule, not a preference.
+
+              `ck_sku_price` (migration 012) reads:
+                  sale_type = 'wholesale'
+                  OR owner_seller_id IS NOT NULL
+                  OR trader_price IS NOT NULL
+
+              i.e. a wholesale row is explicitly allowed to carry no price,
+              because that number is negotiated with one merchant and is
+              routinely not settled at the moment his stock is recorded. This
+              rule used to demand a price on EVERY market and cited that same
+              constraint while doing it — the citation was stale, written
+              before 012 relaxed it, so a wholesale-only product could not be
+              saved at all.
+
+              The condition is read off the ROWS, not off `isDropshipping`: a
+              market with no platform row has no price to require no matter
+              what the flag says, and deriving it from the data means the flag
+              and this check cannot drift apart.
+            */
+            const platformRows = o.skus.filter(
+              (s) => !s.ownerSellerId && s.saleType !== "wholesale",
+            );
+            if (platformRows.length > 0) {
+              if (!o.defaultTraderPrice) return `Price is required for ${where}`;
+              if (!/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)) {
+                return `Price for ${where} must be a number with at most 2 decimals`;
+              }
+            }
+            if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
+              return `${where} has no SKU`;
+            }
+            if (o.skus.some((s) => !s.ownerSellerId && s.stock < 0)) {
+              return `Stock for ${where} cannot be negative`;
+            }
           }
-          if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
-            return "Every market needs at least one SKU";
+          return null;
+        }),
+      ],
+    },
+    varieties: {
+      label: "Variants",
+      rules: [
+        custom((value) => {
+          const groups = value as VarietyGroupDraft[];
+          if (combinations(groups).length > MAX_COMBINATIONS) {
+            return `Variants exceed the limit of ${MAX_COMBINATIONS} combinations`;
           }
-          if (o.skus.some((s) => !s.ownerSellerId && s.stock < 0)) {
-            return "Stock cannot be negative";
+          for (const g of groups) {
+            if (!g.key.trim()) return "Option group key is required";
+            if (g.values.length === 0) return `Option group "${g.key}" has no value`;
+            if (g.values.some((v) => !v.label.trim())) {
+              return `Option value label is required in "${g.key}"`;
+            }
           }
-        }
-        return null;
-      }),
-    ],
-  },
-  varieties: {
-    label: "Variants",
-    rules: [
-      custom((value) => {
-        const groups = value as VarietyGroupDraft[];
-        if (combinations(groups).length > MAX_COMBINATIONS) {
-          return `Variants produce too many combinations (limit ${MAX_COMBINATIONS})`;
-        }
-        for (const g of groups) {
-          if (!g.key.trim()) return "Every option group needs a key";
-          if (g.values.length === 0) return "Every option group needs a value";
-          if (g.values.some((v) => !v.label.trim())) {
-            return "Every option value needs an English label";
-          }
-        }
-        return null;
-      }),
-    ],
-  },
-};
+          return null;
+        }),
+      ],
+    },
+  };
+}
 
 export function ProductForm({ productId }: { productId?: number }) {
   const router = useAppRouter();
@@ -509,7 +512,11 @@ export function ProductForm({ productId }: { productId?: number }) {
           const units = single ? Math.max(0, stock ?? 0) : 0;
           return {
             varietyKey: key,
-            code: single ? code : undefined,
+            // Every row gets a code, including the per-combination ones the
+            // Add line never asks for — a wholesale SKU with a blank code is
+            // a row the user cannot identify on the screen he just created it
+            // on. Same source `reconcileSkus` uses, so the two agree.
+            code: (single ? code : undefined) ?? o.baseSku,
             traderPrice: single ? traderPrice : undefined,
             stock: units,
             virtualStock: units,
@@ -660,7 +667,12 @@ export function ProductForm({ productId }: { productId?: number }) {
   });
 
   const validate = (): FormFailure[] =>
-    validateValues(PRODUCT_SCHEMA, validationValues());
+    validateValues(
+      buildProductSchema(
+        (id) => data?.countries.find((c) => c.id === id)?.name ?? `market #${id}`,
+      ),
+      validationValues(),
+    );
 
   const buildPayload = () => ({
     ...(productId ? { id: productId, updatedAt } : {}),

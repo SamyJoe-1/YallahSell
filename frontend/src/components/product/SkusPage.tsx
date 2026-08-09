@@ -42,37 +42,37 @@ interface SkusValues extends Record<string, unknown> {
  * `PRODUCT_SCHEMA` — the same blocks, minus the stock check this page cannot
  * break (it never sends a `stock` key at all).
  */
-function buildSkusSchema(canPrice: boolean): FormSchema<SkusValues> {
+function buildSkusSchema(
+  canPrice: boolean,
+  marketName: (countryId: number) => string,
+): FormSchema<SkusValues> {
   return {
     saleType: {
       label: "Sale type",
-      rules: [
-        custom((v, { label }) =>
-          v === true
-            ? null
-            : `${label} needs at least one option — an untyped product belongs nowhere`,
-        ),
-      ],
+      rules: [custom((v, { label }) => (v === true ? null : `${label} is required`))],
     },
     offers: {
       label: "Markets",
       rules: [
         custom((value) => {
           const offers = value as ProductOfferForm[];
-          if (offers.length === 0) return "A product needs at least one market";
+          if (offers.length === 0) return "At least one market is required";
           for (const o of offers) {
-            // ck_sku_price: a platform row without a price is rejected by
-            // MySQL, so catching it here is the difference between a field
-            // message and a 500.
-            if (
-              canPrice &&
-              (!o.defaultTraderPrice ||
-                !/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice))
-            ) {
-              return "Every market needs a price like 12.50";
+            const where = marketName(o.countryId);
+            // DROP-SHIPPING ROWS ONLY. `ck_sku_price` (012) explicitly permits
+            // a wholesale row with no price — see the same rule in
+            // `ProductForm`'s `buildProductSchema` for the full reasoning.
+            const platformRows = o.skus.filter(
+              (s) => !s.ownerSellerId && s.saleType !== "wholesale",
+            );
+            if (canPrice && platformRows.length > 0) {
+              if (!o.defaultTraderPrice) return `Price is required for ${where}`;
+              if (!/^\d+(\.\d{1,2})?$/.test(o.defaultTraderPrice)) {
+                return `Price for ${where} must be a number with at most 2 decimals`;
+              }
             }
             if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
-              return "Every market needs at least one SKU";
+              return `${where} has no SKU`;
             }
           }
           return null;
@@ -85,13 +85,13 @@ function buildSkusSchema(canPrice: boolean): FormSchema<SkusValues> {
         custom((value) => {
           const groups = value as VarietyGroupDraft[];
           if (combinations(groups).length > MAX_COMBINATIONS) {
-            return `Variants produce too many combinations (limit ${MAX_COMBINATIONS})`;
+            return `Variants exceed the limit of ${MAX_COMBINATIONS} combinations`;
           }
           for (const g of groups) {
-            if (!g.key.trim()) return "Every option group needs a key";
-            if (g.values.length === 0) return "Every option group needs a value";
+            if (!g.key.trim()) return "Option group key is required";
+            if (g.values.length === 0) return `Option group "${g.key}" has no value`;
             if (g.values.some((v) => !v.label.trim())) {
-              return "Every option value needs an English label";
+              return `Option value label is required in "${g.key}"`;
             }
           }
           return null;
@@ -330,11 +330,17 @@ export function SkusPage({ productId }: { productId: number }) {
    * enforcing a price on them would block a save on a field they cannot edit.
    */
   const submit = async (): Promise<void> => {
-    const found = validateValues(buildSkusSchema(canPrice), {
-      saleType: isDropshipping || isWholesale,
-      offers,
-      varieties: groups,
-    });
+    const found = validateValues(
+      buildSkusSchema(
+        canPrice,
+        (id) => data?.countries.find((c) => c.id === id)?.name ?? `market #${id}`,
+      ),
+      {
+        saleType: isDropshipping || isWholesale,
+        offers,
+        varieties: groups,
+      },
+    );
     setFieldErrors(failuresToErrors(found));
     if (!reportValidation(found)) return;
 
