@@ -99,7 +99,7 @@ function DefaultCard({
   product: ProductCardData;
   className?: string;
 }) {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
   return (
     <Link
       href={`/product/${product.slug}`}
@@ -121,13 +121,8 @@ function DefaultCard({
           {product.title}
         </h3>
         {product.price && (
-          <p className="mt-1 flex items-baseline gap-1">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-faint)]">
-              {t("product.cost")}
-            </span>
-            <span className="text-sm font-bold text-primary-600 dark:text-primary-300">
-              {formatMoney(product.price, locale)}
-            </span>
+          <p className="mt-1 text-sm font-bold text-primary-600 dark:text-primary-300">
+            {formatMoney(product.price, locale)}
           </p>
         )}
       </div>
@@ -144,7 +139,7 @@ function LimitedCard({
   product: ProductCardData;
   className?: string;
 }) {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
   const discounted = hasRealDiscount(product);
 
   return (
@@ -195,13 +190,8 @@ function LimitedCard({
           </s>
         )}
         {product.price && (
-          <span className="flex items-baseline gap-1">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-faint)]">
-              {t("product.cost")}
-            </span>
-            <span className="text-lg font-extrabold leading-tight text-primary-600 dark:text-primary-300">
-              {formatMoney(product.price, locale)}
-            </span>
+          <span className="block text-lg font-extrabold leading-tight text-primary-600 dark:text-primary-300">
+            {formatMoney(product.price, locale)}
           </span>
         )}
       </div>
@@ -218,7 +208,7 @@ function ListCard({
   product: ProductCardData;
   className?: string;
 }) {
-  const { locale, t } = useI18n();
+  const { locale } = useI18n();
   const discounted = hasRealDiscount(product);
 
   return (
@@ -257,9 +247,6 @@ function ListCard({
 
         {product.price && (
           <div className="mt-2 flex items-baseline gap-2">
-            <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-faint)]">
-              {t("product.cost")}
-            </span>
             {/* One price colour everywhere. A discounted row rendered in the
                 destructive red made a good deal look like an error state. */}
             <span className="text-base font-extrabold text-primary-600 dark:text-primary-300 sm:text-lg">
