@@ -186,11 +186,32 @@ export function OfferEditor({
   });
   const wholesaleSkuTotal = wholesaleGroups.reduce((n, g) => n + g.rows.length, 0);
 
+  // Same rows, regrouped one level up — by MERCHANT rather than by
+  // (market, merchant). A merchant selling into 5 countries used to repeat
+  // his own name on every row; now his name is the header once and every
+  // market he holds sits under it.
+  const merchantGroups = React.useMemo(() => {
+    const byMerchant = new Map<
+      string,
+      { merchantId: string; merchantLabel: string; entries: typeof wholesaleGroups }
+    >();
+    for (const g of wholesaleGroups) {
+      const label =
+        g.rows[0]?.merchantName ??
+        lookups.merchants.find((m) => m.id === g.merchantId)?.label ??
+        "Merchant missing";
+      const bucket = byMerchant.get(g.merchantId);
+      if (bucket) bucket.entries.push(g);
+      else byMerchant.set(g.merchantId, { merchantId: g.merchantId, merchantLabel: label, entries: [g] });
+    }
+    return [...byMerchant.values()];
+  }, [wholesaleGroups, lookups.merchants]);
+
   return (
     <div className="flex flex-col gap-3">
       {dialog}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <ToggleChips
           ariaLabel="Sale type"
           disabled={disabled}
@@ -203,23 +224,6 @@ export function OfferEditor({
             })
           }
         />
-        <div className="w-64">
-          <Select
-            aria-label="Add market"
-            isDisabled={disabled || available.length === 0}
-            placeholder={
-              available.length === 0 ? "Every country added" : "+ Add market…"
-            }
-            value={null}
-            options={available.map((c) => ({
-              value: String(c.id),
-              label: `${c.name} (${c.code})`,
-            }))}
-            onChange={(opt: SelectOption | null) => {
-              if (opt) addMarket(Number(opt.value));
-            }}
-          />
-        </div>
       </div>
 
       <SkuGroupCard
@@ -229,11 +233,12 @@ export function OfferEditor({
         split
         disabled={!isDropshipping}
       >
-        {offers.length === 0 ? (
-          <p className="px-3 py-6 text-center text-xs text-[var(--text-body)]">
-            No markets yet — add one above to start selling drop-shipping.
+        {offers.length === 0 && (
+          <p className="px-3 py-3 text-center text-xs text-[var(--text-body)]">
+            No markets yet — add one below to start selling drop-shipping.
           </p>
-        ) : (
+        )}
+        {offers.length > 0 && (
           <div className="divide-y divide-[var(--border)]">
             {offers.map((offer, i) => {
               const country = lookups.countries.find((c) => c.id === offer.countryId);
@@ -401,6 +406,11 @@ export function OfferEditor({
             })}
           </div>
         )}
+        <AddMarketRow
+          available={available}
+          disabled={disabled}
+          onAdd={addMarket}
+        />
       </SkuGroupCard>
 
       <SkuGroupCard
@@ -411,138 +421,143 @@ export function OfferEditor({
         disabled={!isWholesale}
       >
         <div className="flex flex-col gap-0">
-          {wholesaleGroups.length > 0 && (
-            <div className="divide-y divide-[var(--border)]">
-              {wholesaleGroups.map(({ offer, merchantId, rows }) => {
-                const country = lookups.countries.find((c) => c.id === offer.countryId);
-                const merchant =
-                  rows[0]?.merchantName ??
-                  lookups.merchants.find((m) => m.id === merchantId)?.label ??
-                  "Merchant missing";
-                const single = rows.length === 1 && rows[0].varietyKey === "";
-                const savedIds = rows.filter((r) => r.id);
-
-                // Country | Merchant | SKU | Price | Stock — no shipping
-                // profile. That's a drop-shipping concept (which lane the
-                // PLATFORM ships a unit through); a merchant's wholesale
-                // stock moves on his own logistics, not one of the
-                // platform's lanes, so the column has nothing to show here.
-                return (
-                  <div
-                    key={`${offer.countryId}-${merchantId}`}
-                    className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto] lg:items-end"
-                  >
-                    <Cell label="Country">
-                      <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
-                        {country?.name ?? offer.countryId}
-                      </p>
-                    </Cell>
-
-                    <Cell label="Merchant">
-                      <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
-                        {merchant}
-                      </p>
-                    </Cell>
-
-                    {!hasVariants ? (
-                      <Cell label="SKU">
-                        <input
-                          className={`${fieldClass} font-mono`}
-                          value={single ? (rows[0].code ?? "") : ""}
-                          disabled={disabled}
-                          onChange={(e) =>
-                            onWholesalePatch?.(offer.countryId, "", merchantId, {
-                              code: e.target.value,
-                            })
-                          }
-                        />
-                      </Cell>
-                    ) : (
-                      <Cell label="SKU">
-                        <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-body)]`}>
-                          {rows.length} set below
-                        </p>
-                      </Cell>
-                    )}
-
-                    {!hasVariants ? (
-                      <Cell label={`Price (${country?.currencyCode ?? ""})`}>
-                        <input
-                          aria-label="Wholesale price"
-                          className={fieldClass}
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={rows[0].traderPrice ?? ""}
-                          disabled={disabled || pricesReadOnly}
-                          placeholder={offer.basePrice || "0.00"}
-                          onChange={(e) =>
-                            onWholesalePatch?.(offer.countryId, "", merchantId, {
-                              traderPrice: e.target.value,
-                            })
-                          }
-                        />
-                      </Cell>
-                    ) : (
-                      <div aria-hidden className="hidden lg:block" />
-                    )}
-
-                    {!hasVariants && showStock && (
-                      <Cell label="Stock">
-                        <input
-                          className={fieldClass}
-                          type="number"
-                          min={0}
-                          step={1}
-                          value={rows[0].stock ?? 0}
-                          disabled={disabled}
-                          onChange={(e) =>
-                            onWholesalePatch?.(offer.countryId, "", merchantId, {
-                              stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                            })
-                          }
-                        />
-                      </Cell>
-                    )}
-
-                    {!hasVariants && !showStock && (
-                      <Cell label="Stock">
-                        {single && rows[0].id && productId ? (
-                          <Link
-                            href={`/products/${productId}/stock/${rows[0].id}`}
-                            className={`${fieldClass} flex items-center bg-transparent font-medium text-[var(--color-primary)] hover:underline`}
-                          >
-                            {rows[0].stock}
-                          </Link>
-                        ) : (
-                          <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-muted)]`}>
-                            {single ? rows[0].stock : 0}
-                          </p>
-                        )}
-                      </Cell>
-                    )}
-
-                    <div className="flex items-end justify-end lg:justify-self-end">
-                      {/* Removable only while nothing here is saved — a
-                          merchant holding real stock comes off by the
-                          server's own rules, not this form dropping him from
-                          a list. */}
-                      <DeleteRowButton
-                        disabled={disabled || savedIds.length > 0}
-                        iconOnly
-                        title={
-                          savedIds.length > 0
-                            ? "Remove from the merchant's own record instead"
-                            : "Remove merchant"
-                        }
-                        onClick={() => onRemoveMerchant?.(offer.countryId, merchantId)}
-                      />
-                    </div>
+          {merchantGroups.length > 0 &&
+            merchantGroups.map((mg) => {
+              const skuCount = mg.entries.reduce((n, e) => n + e.rows.length, 0);
+              return (
+                <div key={mg.merchantId} className="border-t border-[var(--border)] first:border-t-0">
+                  {/* The short grouping line the merchant's rows sit under —
+                      his name said once, not repeated on every market row. */}
+                  <div className="flex items-center gap-2 bg-[var(--surface-muted)]/60 px-3 py-1.5">
+                    <span className="text-xs font-semibold text-[var(--text-strong)]">
+                      {mg.merchantLabel}
+                    </span>
+                    <span className="text-[11px] text-[var(--text-muted)]">
+                      {skuCount} {skuCount === 1 ? "SKU" : "SKUs"}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                  <div className="divide-y divide-[var(--border)]">
+                    {mg.entries.map(({ offer, merchantId, rows }) => {
+                      const country = lookups.countries.find((c) => c.id === offer.countryId);
+                      const single = rows.length === 1 && rows[0].varietyKey === "";
+                      const savedIds = rows.filter((r) => r.id);
+
+                      // Country | SKU | Price | Stock — no shipping profile
+                      // (that's a drop-shipping concept: which lane the
+                      // PLATFORM ships a unit through) and no Merchant column
+                      // — that's the group header above.
+                      return (
+                        <div
+                          key={`${offer.countryId}-${merchantId}`}
+                          className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto] lg:items-end"
+                        >
+                          <Cell label="Country">
+                            <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
+                              {country?.name ?? offer.countryId}
+                            </p>
+                          </Cell>
+
+                          {!hasVariants ? (
+                            <Cell label="SKU">
+                              <input
+                                className={`${fieldClass} font-mono`}
+                                value={single ? (rows[0].code ?? "") : ""}
+                                disabled={disabled}
+                                onChange={(e) =>
+                                  onWholesalePatch?.(offer.countryId, "", merchantId, {
+                                    code: e.target.value,
+                                  })
+                                }
+                              />
+                            </Cell>
+                          ) : (
+                            <Cell label="SKU">
+                              <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-body)]`}>
+                                {rows.length} set below
+                              </p>
+                            </Cell>
+                          )}
+
+                          {!hasVariants ? (
+                            <Cell label={`Price (${country?.currencyCode ?? ""})`}>
+                              <input
+                                aria-label="Wholesale price"
+                                className={fieldClass}
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={rows[0].traderPrice ?? ""}
+                                disabled={disabled || pricesReadOnly}
+                                placeholder={offer.basePrice || "0.00"}
+                                onChange={(e) =>
+                                  onWholesalePatch?.(offer.countryId, "", merchantId, {
+                                    traderPrice: e.target.value,
+                                  })
+                                }
+                              />
+                            </Cell>
+                          ) : (
+                            <div aria-hidden className="hidden lg:block" />
+                          )}
+
+                          {!hasVariants && showStock && (
+                            <Cell label="Stock">
+                              <input
+                                className={fieldClass}
+                                type="number"
+                                min={0}
+                                step={1}
+                                value={rows[0].stock ?? 0}
+                                disabled={disabled}
+                                onChange={(e) =>
+                                  onWholesalePatch?.(offer.countryId, "", merchantId, {
+                                    stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                                  })
+                                }
+                              />
+                            </Cell>
+                          )}
+
+                          {!hasVariants && !showStock && (
+                            <Cell label="Stock">
+                              {single && rows[0].id && productId ? (
+                                <Link
+                                  href={`/products/${productId}/stock/${rows[0].id}`}
+                                  className={`${fieldClass} flex items-center bg-transparent font-medium text-[var(--color-primary)] hover:underline`}
+                                >
+                                  {rows[0].stock}
+                                </Link>
+                              ) : (
+                                <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-muted)]`}>
+                                  {single ? rows[0].stock : 0}
+                                </p>
+                              )}
+                            </Cell>
+                          )}
+
+                          <div className="flex items-end justify-end lg:justify-self-end">
+                            {/* Removable only while nothing here is saved — a
+                                merchant holding real stock comes off by the
+                                server's own rules, not this form dropping him
+                                from a list. */}
+                            <DeleteRowButton
+                              disabled={disabled || savedIds.length > 0}
+                              iconOnly
+                              title={
+                                savedIds.length > 0
+                                  ? "Remove from the merchant's own record instead"
+                                  : "Remove merchant"
+                              }
+                              onClick={() => onRemoveMerchant?.(offer.countryId, merchantId)}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
 
           {onAddMerchant && (
             <AddWholesaleRow
@@ -575,6 +590,58 @@ export function OfferEditor({
  * combination, each edited in the matrix workspace below — so the field is
  * dropped rather than shown for a value nothing will use.
  */
+/**
+ * The Drop-shipping card's own "add a market" control — the sibling of
+ * `AddWholesaleRow` below, now that a shared top-of-page select no longer
+ * feeds both cards. Deliberately just a country picker: a fresh market has
+ * no lane/SKU/price/stock to type yet, those are edited on the row `addMarket`
+ * produces the moment it's picked.
+ */
+function AddMarketRow({
+  available,
+  disabled,
+  onAdd,
+}: {
+  available: ProductFormData["countries"];
+  disabled?: boolean;
+  onAdd: (countryId: number) => void;
+}) {
+  const [countryId, setCountryId] = React.useState("");
+  const options = available.map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }));
+
+  return (
+    <div className="grid gap-3 border-t border-[var(--border)] p-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr_1fr_auto] lg:items-end">
+      <Cell label="Country">
+        <Select
+          aria-label="Market"
+          isDisabled={disabled || options.length === 0}
+          placeholder={options.length === 0 ? "Every country added" : "Choose a market…"}
+          options={options}
+          value={options.find((o) => o.value === countryId) ?? null}
+          onChange={(opt: SelectOption | null) => setCountryId(opt?.value ?? "")}
+        />
+      </Cell>
+      <div aria-hidden className="hidden lg:block" />
+      <div aria-hidden className="hidden lg:block" />
+      <div aria-hidden className="hidden lg:block" />
+      <div aria-hidden className="hidden lg:block" />
+      <div className="flex items-end justify-end lg:justify-self-end">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={disabled || !countryId}
+          onClick={() => {
+            onAdd(Number(countryId));
+            setCountryId("");
+          }}
+        >
+          Add
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function AddWholesaleRow({
   offers,
   lookups,
