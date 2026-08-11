@@ -17,8 +17,17 @@ import {
   type FormSchema,
 } from "@/lib/form";
 import { notify } from "@/lib/notify";
-import { saveUser } from "@/lib/api/admin-mutations";
-import { fetchRoleOptions, fetchUser, type AdminUserRow, type RoleChip } from "@/lib/api/admin";
+import { saveUser, setUserPermissionOverrides } from "@/lib/api/admin-mutations";
+import {
+  fetchRoleOptions,
+  fetchUser,
+  fetchUserPermissionOverrides,
+  type AdminUserRow,
+  type RoleChip,
+} from "@/lib/api/admin";
+import { fetchUserProfile, type UserProfile } from "@/lib/api/profile";
+import { ProfileInformation } from "@/components/profile/ProfileInformation";
+import { PermissionOverridesPanel, RolesMultiSelect } from "./UserAccessPanel";
 
 /**
  * Create AND edit a user — a PAGE, not a dialog.
@@ -46,6 +55,17 @@ import { fetchRoleOptions, fetchUser, type AdminUserRow, type RoleChip } from "@
  * carries and the UI labels them with. The primary is always ALSO a member —
  * the server enforces that invariant, and this form mirrors it by auto-ticking
  * the primary in the list.
+ *
+ * EDIT MODE ALSO CARRIES THE PROFILE. `/users/[id]/information` used to be a
+ * separate route over `ProfileInformation` (avatar, handle, socials, store
+ * name) with its own save. It is rendered here instead, above the Access
+ * card, so editing someone is one page and one URL rather than two tabs a
+ * click apart. It keeps ITS OWN save button and mutation (`saveProfile`) —
+ * unifying the two into one submit would mean guessing which of two mutations
+ * that both touch `firstName`/`email`/etc. wins, which is a question for the
+ * backend contract, not a frontend merge. Create mode has no profile to
+ * embed yet (the account does not exist), so it keeps the identity fields
+ * inline instead.
  */
 
 interface UserValues extends Record<string, unknown> {
@@ -109,9 +129,23 @@ export function UserForm({ userId }: { userId?: string }) {
 
   const [roles, setRoles] = React.useState<RoleChip[]>([]);
   const [row, setRow] = React.useState<AdminUserRow | null>(null);
+  /** The Profile section's own data — null while loading, or when it failed
+   *  to load (that section is simply omitted; the Access card still works). */
+  const [profile, setProfile] = React.useState<UserProfile | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   /** False until create-mode seeding or the edit fetch has settled. */
   const [ready, setReady] = React.useState(!isEdit);
+  /** Edit mode only — which of the three cards is on screen. One save button
+   *  visible at a time beats several stacked cards each with their own,
+   *  which read as "did I just save half of this?" */
+  const [activeTab, setActiveTab] = React.useState<
+    "information" | "avatar-social" | "access"
+  >("information");
+  /** This user's custom permission overrides — null while loading. Separate
+   *  from `form` because it saves through its own mutation; see
+   *  `PermissionOverridesPanel`. */
+  const [overrideIds, setOverrideIds] = React.useState<string[] | null>(null);
+  const [overridesBusy, setOverridesBusy] = React.useState(false);
 
   const form = useEntityForm<UserValues>({
     initial: EMPTY,
@@ -168,10 +202,22 @@ export function UserForm({ userId }: { userId?: string }) {
       return;
     }
     let live = true;
-    fetchUser(userId)
-      .then((u) => {
+    // The Access card's own record and the Profile section's record load
+    // together — a profile fetch failure (e.g. a viewer without
+    // `users.view` on the profile query) must not block the Access card,
+    // so it is swallowed here rather than joined into the same rejection.
+    // Overrides are the same: a viewer without the override query's grant
+    // still gets a working form, just with an empty "total permissions".
+    Promise.all([
+      fetchUser(userId),
+      fetchUserProfile(userId).catch(() => null),
+      fetchUserPermissionOverrides(userId).catch(() => []),
+    ])
+      .then(([u, p, overrides]) => {
         if (!live) return;
         setRow(u);
+        setProfile(p);
+        setOverrideIds(overrides);
         // `reset` is draft-aware: a live draft for this user wins over the
         // freshly fetched values, and the notice below says so.
         reset(seed(u));
@@ -187,20 +233,32 @@ export function UserForm({ userId }: { userId?: string }) {
     };
   }, [isEdit, userId, reset]);
 
-  const toggleRole = (id: string): void => {
-    const next = new Set(form.values.roleIds);
-    if (next.has(id)) {
-      // Removing the primary would break the invariant the server enforces,
-      // so the primary pointer clears with it rather than dangling.
-      next.delete(id);
-      form.patch({
-        roleIds: next,
-        ...(form.values.primaryRoleId === id ? { primaryRoleId: "" } : {}),
-      });
-      return;
+  const reloadProfile = React.useCallback(() => {
+    if (!isEdit) return;
+    fetchUserProfile(userId).then(setProfile).catch(() => {});
+  }, [isEdit, userId]);
+
+  const changeRoles = (next: Set<string>): void => {
+    // Removing the primary would break the invariant the server enforces,
+    // so the primary pointer clears with it rather than dangling.
+    const primary = form.values.primaryRoleId;
+    form.patch({
+      roleIds: next,
+      ...(primary && !next.has(primary) ? { primaryRoleId: "" } : {}),
+    });
+  };
+
+  const saveOverrides = async (): Promise<void> => {
+    if (!isEdit || overrideIds === null) return;
+    setOverridesBusy(true);
+    try {
+      await setUserPermissionOverrides(userId, overrideIds);
+      notify.success("Permission overrides saved.");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Could not save the overrides.");
+    } finally {
+      setOverridesBusy(false);
     }
-    next.add(id);
-    form.setValue("roleIds", next);
   };
 
   const save = async (): Promise<void> => {
@@ -247,7 +305,7 @@ export function UserForm({ userId }: { userId?: string }) {
           <h1 className="text-xl font-bold tracking-tight">{heading}</h1>
           <p className="mt-0.5 text-sm text-[var(--text-body)]">
             {isEdit
-              ? "Identity, contact, status and role membership"
+              ? "Information, social profile, and access"
               : "New — the account starts in draft and verifies itself"}
           </p>
         </div>
@@ -258,47 +316,100 @@ export function UserForm({ userId }: { userId?: string }) {
         </Link>
       </div>
 
+      {/* EDIT ONLY. Three cards, at least two mutations (see the note above
+          the `ProfileInformation` import for why Profile and Access stay
+          separate; the permission overrides in Access are a THIRD, opt-in
+          one), but ONE on screen at a time — a tab switch, not a scroll past
+          a save button that isn't the one you meant to press. */}
+      {isEdit && (
+        <div className="inline-flex flex-wrap items-stretch overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-xs)]">
+          {(
+            [
+              { key: "information", label: "Information" },
+              { key: "avatar-social", label: "Social" },
+              { key: "access", label: "Access" },
+            ] as const
+          ).map((tb) => (
+            <button
+              key={tb.key}
+              type="button"
+              onClick={() => setActiveTab(tb.key)}
+              aria-current={activeTab === tb.key ? "page" : undefined}
+              className={`border-e border-[var(--border)] px-4 py-2 text-sm font-semibold transition last:border-e-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ring)] ${
+                activeTab === tb.key
+                  ? "bg-[var(--color-primary)] text-white"
+                  : "text-[var(--text-body)] hover:bg-[var(--surface-2)] hover:text-[var(--text-strong)]"
+              }`}
+            >
+              {tb.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* ONE mounted `ProfileInformation` across ALL THREE tabs — CSS-hidden
+          on Access, never unmounted. Conditionally rendering it would drop
+          it from the tree the moment the admin checks the Access tab, and
+          remount a fresh copy (re-seeded from `profile`, unsaved edits gone)
+          the moment they click back. `section` just changes which half of
+          the SAME state it shows; see the prop's doc comment. */}
+      {isEdit && profile && (
+        <div className={activeTab === "access" ? "hidden" : undefined}>
+          <ProfileInformation
+            profile={profile}
+            onSaved={reloadProfile}
+            section={activeTab === "avatar-social" ? "avatar-social" : "identity"}
+          />
+        </div>
+      )}
+
+      {(!isEdit || activeTab === "access") && (
+      <>
       <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
         <DraftNotice show={form.draftRestored} onDiscard={form.discardDraft} />
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
-            {...form.field("firstName")}
-            autoFocus
-            value={form.values.firstName}
-            onChange={(v) => form.setValue("firstName", v)}
-            maxLength={120}
-          />
-          <TextField
-            {...form.field("lastName")}
-            value={form.values.lastName}
-            onChange={(v) => form.setValue("lastName", v)}
-            maxLength={120}
-          />
-          <TextField
-            {...form.field("email")}
-            wide
-            mode="email"
-            value={form.values.email}
-            onChange={(v) => form.setValue("email", v)}
-            maxLength={191}
-          />
-          <TextField
-            {...form.field("phone")}
-            mode="tel"
-            value={form.values.phone}
-            onChange={(v) => form.setValue("phone", v)}
-            maxLength={32}
-          />
-          <TextField
-            {...form.field("countryCode")}
-            value={form.values.countryCode}
-            onChange={(v) =>
-              form.setValue("countryCode", v.toUpperCase().slice(0, 2))
-            }
-            hint="ISO code, e.g. MA"
-            maxLength={2}
-          />
+          {!isEdit && (
+            <>
+              <TextField
+                {...form.field("firstName")}
+                autoFocus
+                value={form.values.firstName}
+                onChange={(v) => form.setValue("firstName", v)}
+                maxLength={120}
+              />
+              <TextField
+                {...form.field("lastName")}
+                value={form.values.lastName}
+                onChange={(v) => form.setValue("lastName", v)}
+                maxLength={120}
+              />
+              <TextField
+                {...form.field("email")}
+                wide
+                mode="email"
+                value={form.values.email}
+                onChange={(v) => form.setValue("email", v)}
+                maxLength={191}
+              />
+              <TextField
+                {...form.field("phone")}
+                mode="tel"
+                value={form.values.phone}
+                onChange={(v) => form.setValue("phone", v)}
+                maxLength={32}
+              />
+              <TextField
+                {...form.field("countryCode")}
+                value={form.values.countryCode}
+                onChange={(v) =>
+                  form.setValue("countryCode", v.toUpperCase().slice(0, 2))
+                }
+                hint="ISO code, e.g. MA"
+                maxLength={2}
+              />
+            </>
+          )}
 
           <SelectField
             {...form.field("status")}
@@ -336,24 +447,7 @@ export function UserForm({ userId }: { userId?: string }) {
                 — permissions are the UNION of every role held
               </span>
             </span>
-            <div className="grid gap-1 rounded-[var(--radius-md)] border border-[var(--border)] p-3 sm:grid-cols-2">
-              {roles.map((r) => (
-                <label key={r.id} className="flex items-center gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={form.values.roleIds.has(r.id)}
-                    onChange={() => toggleRole(r.id)}
-                    className="h-3.5 w-3.5 accent-[var(--color-primary)]"
-                  />
-                  <span>{r.name}</span>
-                  {r.id === form.values.primaryRoleId && (
-                    <span className="rounded bg-[var(--color-primary)] px-1 text-[9px] font-bold text-white">
-                      PRIMARY
-                    </span>
-                  )}
-                </label>
-              ))}
-            </div>
+            <RolesMultiSelect roles={roles} selected={form.values.roleIds} onChange={changeRoles} />
           </div>
 
           <SwitchField
@@ -384,6 +478,19 @@ export function UserForm({ userId }: { userId?: string }) {
           {t("common.save")}
         </Button>
       </div>
+
+      {isEdit && (
+        <PermissionOverridesPanel
+          roles={roles}
+          roleIds={form.values.roleIds}
+          overrideIds={overrideIds}
+          onOverrideIdsChange={setOverrideIds}
+          onSave={() => void saveOverrides()}
+          busy={overridesBusy}
+        />
+      )}
+      </>
+      )}
     </div>
   );
 }

@@ -660,6 +660,86 @@ export class AdminCrudService {
   }
 
   /**
+   * Extra permissions granted to ONE user on top of their roles — the ABAC
+   * half of `AuthzService.getEffectivePermissions`. FULL REPLACEMENT, same
+   * contract `roleIds` uses on `saveUser` above: the caller sends the
+   * complete desired set and this diffs it against what exists, rather than
+   * an add/remove pair that can drift out of sync with what the picker is
+   * actually showing.
+   *
+   * ALLOW ONLY — see `AdminUsersService.permissionOverrides` for why a `deny`
+   * row (a role permission revoked for one user) is never touched here; this
+   * mutation only ever grants.
+   */
+  async setUserPermissionOverrides(
+    userId: string,
+    permissionIds: string[],
+    actorId: bigint | null,
+  ): Promise<boolean> {
+    const uid = BigInt(userId);
+    const user = await this.prisma.user.findFirst({
+      where: { id: uid, deletedAt: null },
+      select: { id: true, email: true },
+    });
+    if (!user) throw AppException.notFound('That user does not exist.');
+
+    const want = new Set(permissionIds.map((p) => BigInt(p)));
+    const have = new Set(
+      (
+        await this.prisma.userPermission.findMany({
+          where: { userId: uid, effect: 'allow' },
+          select: { permissionId: true },
+        })
+      ).map((r) => r.permissionId),
+    );
+    const toAdd = [...want].filter((p) => !have.has(p));
+    const toRemove = [...have].filter((p) => !want.has(p));
+
+    if (toAdd.length || toRemove.length) {
+      await this.prisma.$transaction(async (tx) => {
+        if (toRemove.length) {
+          await tx.userPermission.deleteMany({
+            where: { userId: uid, effect: 'allow', permissionId: { in: toRemove } },
+          });
+        }
+        if (toAdd.length) {
+          await tx.userPermission.createMany({
+            data: toAdd.map((permissionId) => ({
+              userId: uid,
+              permissionId,
+              effect: 'allow' as const,
+            })),
+            skipDuplicates: true,
+          });
+        }
+      });
+
+      // Same pair `saveUser` bumps on a role change: this user's resolved
+      // permission set, and the admin reads (`overrideCount` on the row and
+      // list) that embed the count just written.
+      await this.authz.invalidateUserPerms(uid);
+      await this.cache.bumpVersion('admincount');
+
+      this.activity.record({
+        action: 'user.permissionOverrides.updated',
+        entityType: 'user',
+        entityId: userId,
+        entityLabel: user.email,
+        summary: `Updated permission overrides for ${user.email}`,
+        actorId,
+        diff: {
+          permissionOverrides: [
+            [...have].map(String),
+            [...want].map(String),
+          ] as [unknown, unknown],
+        },
+      });
+    }
+
+    return true;
+  }
+
+  /**
    * Same rules as ProfileService.normalizeUsername — the handle reaches a URL
    * path and an activity-log label from both entry points, so both apply the
    * same allow-list.

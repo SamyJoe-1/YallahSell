@@ -36,6 +36,24 @@ export class RoleChipModel {
 }
 
 /**
+ * A role option for the roles/primary-role pickers — `RoleChipModel` plus
+ * `permissionIds`, kept as a SEPARATE type rather than added to the chip.
+ * `RoleChipModel` also backs `AdminUserRowModel.roles`, populated per row on
+ * every Users list page; gluing a role's full permission set onto that would
+ * mean every row on that list carries every permission id of every role its
+ * user holds, for a value the list never displays. This type exists only for
+ * the two pickers that actually need the union.
+ */
+@ObjectType('AdminRoleOption')
+export class RoleOptionModel {
+  @Field() id!: string;
+  @Field() key!: string;
+  @Field() name!: string;
+  @Field() scope!: string;
+  @Field(() => [ID]) permissionIds!: string[];
+}
+
+/**
  * A user row.
  *
  * PII IS NULLABLE BY DESIGN. `firstName`, `lastName`, `email` and `phone` are

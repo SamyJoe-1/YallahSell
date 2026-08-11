@@ -48,6 +48,14 @@ export interface RowAction<Row> {
   /** Per-row availability — a suspended user cannot be suspended again. */
   disabled?: (row: Row) => boolean;
   /**
+   * Per-row PRESENCE, not just enablement — a merchant-only action (e.g.
+   * "Products" on the Users table) on a non-merchant row. Unlike `disabled`,
+   * a hidden action is not rendered at all: a greyed-out "Products" button on
+   * an ops account invites a click that answers nothing, where its absence
+   * answers immediately.
+   */
+  hidden?: (row: Row) => boolean;
+  /**
    * Permission gate. The Action COLUMN disappears entirely when every action
    * is denied, rather than rendering an empty column with a header — a column
    * of nothing is worse than no column.

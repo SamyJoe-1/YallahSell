@@ -20,12 +20,30 @@ import type { UserProfile } from "@/lib/api/profile";
  * nothing to hide. That is why the icon row is a map over `socials` with no
  * conditional inside it.
  */
-export function ProfilePreview({ profile }: { profile: UserProfile }) {
+export function ProfilePreview({
+  profile,
+  /**
+   * Overlaid top-right on the banner. The admin route's Edit button lives
+   * here rather than in a tab strip above the card — see `ProfilePage`: with
+   * only one tab left (Information moved into the edit page), a nav strip
+   * for a single tab is a control that does nothing but occupy space.
+   */
+  actions,
+}: {
+  profile: UserProfile;
+  actions?: React.ReactNode;
+}) {
   const fullName = [profile.firstName, profile.lastName].filter(Boolean).join(" ");
   const socials = profile.socials.filter((s) => hasSocialIcon(s.platform));
 
   return (
-    <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-xs)]">
+    <div className="relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-xs)]">
+      {/* `relative` lives on the CARD, not the band below: giving the band
+          itself `position` would promote it into a later CSS paint phase
+          than its static in-flow sibling (the avatar/name block), which
+          paints the band OVER content that is supposed to overlap it. */}
+      {actions && <div className="absolute end-3 top-3 z-10">{actions}</div>}
+
       {/* A band rather than a photo: a cover image is a second upload, a second
           moderation surface and a second thing to go missing. */}
       <div

@@ -17,6 +17,18 @@ import { useI18n } from "@/lib/i18n";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { RoleFormDialog } from "./RoleFormDialog";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+
+/** A lock — the row action that opens the permission matrix, warning-toned:
+ *  editing what a role can DO is a bigger blast radius than fixing its name. */
+function PermissionsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="4.5" y="10.5" width="15" height="10" rx="1.5" />
+      <path d="M8 10.5V7a4 4 0 0 1 8 0v3.5" />
+    </svg>
+  );
+}
 
 /**
  * Roles.
@@ -31,6 +43,7 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
  */
 export default function RolesPage() {
   const { t } = useI18n();
+  const router = useAppRouter();
   const del = useRowDialog<AdminRoleRow>();
   const create = useDialog();
   const edit = useRowDialog<AdminRoleRow>();
@@ -150,6 +163,14 @@ export default function RolesPage() {
           icon: <EditIcon />,
           tone: "primary",
           onSelect: edit.show,
+          permission: "roles.manage",
+        },
+        {
+          key: "permissions",
+          label: "Permissions",
+          icon: <PermissionsIcon />,
+          tone: "warning",
+          onSelect: (r) => router.push(`/roles/${r.id}/permissions`),
           permission: "roles.manage",
         },
         {

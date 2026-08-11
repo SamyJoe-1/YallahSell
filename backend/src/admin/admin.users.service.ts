@@ -257,6 +257,26 @@ export class AdminUsersService {
     };
   }
 
+  /**
+   * The user's ABAC overrides — permission ids granted on top of their roles.
+   *
+   * ALLOW ONLY. `UserPermission.effect` also supports `deny` (a role
+   * permission revoked for one user — see AuthzService), but nothing in the
+   * admin UI writes deny rows today; reading only `allow` here keeps this
+   * screen from silently surfacing rows a future deny-revoke feature writes,
+   * which would read as "this user has this permission" when the row actually
+   * means the opposite.
+   */
+  async permissionOverrides(userId: bigint): Promise<string[]> {
+    return this.reads.read('users.permissionOverrides', { userId }, [], async () => {
+      const rows = await this.prisma.userPermission.findMany({
+        where: { userId, effect: 'allow', permission: { deletedAt: null } },
+        select: { permissionId: true },
+      });
+      return rows.map((r) => String(r.permissionId));
+    });
+  }
+
   private buildWhere(args: AdminUsersArgs): Prisma.UserWhereInput {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     const where: Prisma.UserWhereInput = {

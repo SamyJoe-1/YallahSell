@@ -15,9 +15,11 @@ import {
 } from "@/components/table/cells";
 import type { Column, FilterDef, FilterOption } from "@/components/table/types";
 import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
-import { groupFor } from "@/lib/dashboard/user-groups";
+import { groupFor, USER_GROUPS } from "@/lib/dashboard/user-groups";
+
+const MERCHANT_ROLE_KEYS = USER_GROUPS.find((g) => g.slug === "merchants")?.roleKeys ?? [];
 import { useI18n } from "@/lib/i18n";
-import { EditIcon, TrashIcon } from "@/components/table/cells";
+import { EditIcon, EyeIcon, TrashIcon } from "@/components/table/cells";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
@@ -32,11 +34,11 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
  * rather than falling back to "All Users".
  */
 /** Matches the stroke weight of EditIcon / TrashIcon in `components/table/cells`. */
-function ProfileIcon() {
+function ProductsIcon() {
   return (
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <circle cx="12" cy="8" r="3.5" />
-      <path d="M5 20a7 7 0 0 1 14 0" />
+      <path d="M3 7.5 12 3l9 4.5-9 4.5-9-4.5Z" />
+      <path d="M3 7.5v9L12 21l9-4.5v-9M12 12v9" />
     </svg>
   );
 }
@@ -218,10 +220,10 @@ export default function UsersPage() {
       ]}
       rowActions={[
         {
-          key: "profile",
-          label: "Profile",
-          icon: <ProfileIcon />,
-          tone: "default",
+          key: "view",
+          label: "View",
+          icon: <EyeIcon />,
+          tone: "success",
           onSelect: (u) => router.push(`/users/${u.id}`),
           // `users.view` — the same grant that produced this row. An action
           // that opens a read-only page must not demand `users.manage`, or the
@@ -235,6 +237,19 @@ export default function UsersPage() {
           tone: "primary",
           onSelect: (u) => router.push(`/users/${u.id}/edit`),
           permission: "users.manage",
+        },
+        {
+          key: "products",
+          label: "Products",
+          icon: <ProductsIcon />,
+          tone: "default",
+          // Pre-filters the products list to this user's own listings — the
+          // same `merchantId` filter the wholesale SKU picker already sends.
+          onSelect: (u) => router.push(`/products?merchantId=${u.id}`),
+          permission: "products.view",
+          // Merchant-only — the same role-key set USER_GROUPS uses for the
+          // "Merchants" sidebar entry, so the two can never drift apart.
+          hidden: (u) => !u.roles.some((r) => MERCHANT_ROLE_KEYS.includes(r.key)),
         },
         {
           key: "delete",

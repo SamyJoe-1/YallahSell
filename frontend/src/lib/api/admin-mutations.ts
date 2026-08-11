@@ -297,6 +297,25 @@ export async function saveUser(input: UserInput): Promise<string> {
   return res.adminSaveUser;
 }
 
+/**
+ * FULL REPLACEMENT of a user's permission overrides — the caller sends the
+ * complete desired set (like `roleIds` on `UserInput`), not an add/remove
+ * pair. The server diffs it against what exists.
+ */
+export async function setUserPermissionOverrides(
+  userId: string,
+  permissionIds: string[],
+): Promise<boolean> {
+  const res = await gql<{ adminSetUserPermissionOverrides: boolean }>(
+    `mutation SetUserPermissionOverrides($userId: ID!, $permissionIds: [ID!]!) {
+       adminSetUserPermissionOverrides(userId: $userId, permissionIds: $permissionIds)
+     }`,
+    { userId, permissionIds },
+    { auth: true },
+  );
+  return res.adminSetUserPermissionOverrides;
+}
+
 // ── Archive / restore ────────────────────────────────────────────────────────
 //
 // "Delete" means ARCHIVE everywhere in this application. Nothing is ever

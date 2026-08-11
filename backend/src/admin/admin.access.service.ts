@@ -2,10 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AdminPermissionsArgs, AdminRolesArgs } from './admin.args';
-import { AdminPermissionPageModel, AdminRolePageModel } from './admin.models';
+import {
+  AdminPermissionPageModel,
+  AdminRolePageModel,
+  AdminRoleRowModel,
+} from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
+import { AppException } from '../common/errors/app.exception';
 
 /**
  * Roles & Permissions.
@@ -164,6 +169,51 @@ export class AdminAccessService {
     };
   }
 
+  /**
+   * ONE role, for the Permissions page now that it lives on its own route
+   * rather than inside the edit dialog — same reasoning as `adminUser`
+   * alongside `adminUsers`. `roles.view`; the write stays behind
+   * `roles.manage` on `adminSaveRole`.
+   */
+  async role(id: bigint): Promise<AdminRoleRowModel> {
+    return this.reads.read('roles.one', { id }, [], async () => {
+      const r = await this.prisma.role.findFirst({
+        where: { id, deletedAt: null },
+        select: {
+          id: true,
+          key: true,
+          name: true,
+          scope: true,
+          description: true,
+          isSystem: true,
+          createdAt: true,
+          _count: { select: { members: true, permissions: true } },
+          permissions: {
+            // An archived permission grants nothing — excluded here too, same
+            // rule `loadRoles` and `AuthzService` already apply.
+            where: { permission: { deletedAt: null } },
+            select: { permissionId: true, permission: { select: { group: true } } },
+          },
+        },
+      });
+      if (!r) throw AppException.notFound('That role does not exist.');
+
+      return {
+        id: String(r.id),
+        key: r.key,
+        name: r.name,
+        scope: r.scope,
+        description: r.description ?? undefined,
+        isSystem: r.isSystem,
+        userCount: r._count.members,
+        permissionCount: r._count.permissions,
+        permissionGroups: [...new Set(r.permissions.map((p) => p.permission.group))].sort(),
+        permissionIds: r.permissions.map((p) => String(p.permissionId)),
+        createdAt: r.createdAt.toISOString(),
+      };
+    });
+  }
+
   private static readonly PERM_SORTS: Record<
     string,
     (dir: 'asc' | 'desc') => Prisma.PermissionOrderByWithRelationInput
@@ -316,14 +366,18 @@ export class AdminAccessService {
   }
 
   /**
-   * All roles as {key,name,scope} — the Users page's role filter options.
+   * All roles as {key,name,scope,permissionIds} — the Users page's role
+   * filter options AND the edit form's roles/primary-role pickers.
+   * `permissionIds` is what lets the Access tab show "total permissions from
+   * roles ∪ overrides" without a second round trip per role selected.
    *
    * Cache policy — TTL 24h, `admincount` namespace, one key. This fires on
    * every visit to the Users screen and on every open of the user form, to
-   * return a list that changes when someone creates a role.
+   * return a list that changes when someone creates a role or reassigns its
+   * permissions (both bump `admincount` already — see `AdminCrudService`).
    */
   async roleOptions(): Promise<
-    Array<{ id: string; key: string; name: string; scope: string }>
+    Array<{ id: string; key: string; name: string; scope: string; permissionIds: string[] }>
   > {
     return this.reads.read('roles.options', null, [], () =>
       this.loadRoleOptions(),
@@ -331,20 +385,33 @@ export class AdminAccessService {
   }
 
   private async loadRoleOptions(): Promise<
-    Array<{ id: string; key: string; name: string; scope: string }>
+    Array<{ id: string; key: string; name: string; scope: string; permissionIds: string[] }>
   > {
     const rows = await this.prisma.role.findMany({
       // Assignment options. An archived role must never be OFFERED — granting
       // it would create members of a role that no screen lists.
       where: { deletedAt: null },
       orderBy: [{ scope: 'asc' }, { name: 'asc' }],
-      select: { id: true, key: true, name: true, scope: true },
+      select: {
+        id: true,
+        key: true,
+        name: true,
+        scope: true,
+        // An archived permission grants nothing (AuthzService applies the
+        // same rule at resolution time) — excluded here too, or the picker's
+        // "total permissions" count would include one nobody actually holds.
+        permissions: {
+          where: { permission: { deletedAt: null } },
+          select: { permissionId: true },
+        },
+      },
     });
     return rows.map((r) => ({
       id: String(r.id),
       key: r.key,
       name: r.name,
       scope: r.scope,
+      permissionIds: r.permissions.map((p) => String(p.permissionId)),
     }));
   }
 }

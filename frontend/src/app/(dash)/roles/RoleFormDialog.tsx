@@ -13,16 +13,14 @@ import {
   useEntityForm,
   type FormSchema,
 } from "@/lib/form";
-import { notify } from "@/lib/notify";
 import { saveRole } from "@/lib/api/admin-mutations";
-import { fetchPermissions, type AdminPermissionRow, type AdminRoleRow } from "@/lib/api/admin";
+import { type AdminRoleRow } from "@/lib/api/admin";
 
 interface RoleValues extends Record<string, unknown> {
   name: string;
   key: string;
   scope: string;
   description: string;
-  permissionIds: Set<string>;
 }
 
 const SCHEMA: FormSchema<RoleValues> = {
@@ -30,17 +28,21 @@ const SCHEMA: FormSchema<RoleValues> = {
   key: { label: "Key", rules: [required(), slug(), maxLength(120)] },
   scope: { label: "Scope", rules: [required()] },
   description: { label: "Description", rules: [maxLength(255)] },
-  permissionIds: { label: "Permissions", rules: [] },
 };
 
 /**
- * Role create/edit, including the permission matrix.
+ * Role create/edit — IDENTITY ONLY. Name, key, scope, description.
  *
- * The matrix is grouped by `permission.group` and offers a whole-group toggle,
- * because permissions come in `x.view` / `x.manage` pairs and granting a
- * section is what an admin actually intends. Ticking twenty boxes one at a time
- * is where a `.manage` gets granted without its `.view` and the section renders
- * empty for that role.
+ * The permission matrix used to live in here too, and moved to its own route
+ * (`/roles/[id]/permissions`, warning-toned action on the list) for the same
+ * reason the Users edit page split off its Access tab: granting or revoking
+ * every permission a role carries is a different kind of action — and a
+ * different blast radius — than fixing a typo in its description, and the two
+ * belong behind separate clicks rather than one save button that does both.
+ *
+ * `permissionIds` is never sent from here (not even `[]`) — `saveRole` treats
+ * an ABSENT `permissionIds` as "leave the grants alone"; an empty array would
+ * be read as "revoke everything", which this dialog must never do.
  *
  * `key` is DISABLED on edit. Code and seeds reference roles by key, so renaming
  * one silently detaches every reference — the server refuses it too; this makes
@@ -60,17 +62,8 @@ export function RoleFormDialog({
   const { t } = useI18n();
   const isEdit = row !== null;
 
-  const [all, setAll] = React.useState<AdminPermissionRow[]>([]);
-  const [loadingPerms, setLoadingPerms] = React.useState(false);
-
   const form = useEntityForm<RoleValues>({
-    initial: {
-      name: "",
-      key: "",
-      scope: "admin",
-      description: "",
-      permissionIds: new Set(),
-    },
+    initial: { name: "", key: "", scope: "admin", description: "" },
     schema: SCHEMA,
     source: "roles",
     successMessage: isEdit ? "Role updated" : "Role created",
@@ -83,7 +76,6 @@ export function RoleFormDialog({
         key: v.key.trim(),
         scope: v.scope,
         description: v.description.trim() || undefined,
-        permissionIds: [...v.permissionIds],
       });
     },
   });
@@ -96,51 +88,8 @@ export function RoleFormDialog({
       key: row?.key ?? "",
       scope: row?.scope ?? "admin",
       description: row?.description ?? "",
-      permissionIds: new Set(row?.permissionIds ?? []),
     });
   }, [open, row, reset]);
-
-  // The full permission list is not on the row — it is the same for every role,
-  // so it is fetched once when the dialog opens rather than shipped with every
-  // row of the table.
-  React.useEffect(() => {
-    if (!open || all.length > 0) return;
-    setLoadingPerms(true);
-    const q = new URLSearchParams({ page: "1", perPage: "500", date: "all" });
-    fetchPermissions(q)
-      .then((p) => setAll(p.rows))
-      .catch(() => notify.warning("Could not load the permission list."))
-      .finally(() => setLoadingPerms(false));
-  }, [open, all.length]);
-
-  const groups = React.useMemo(() => {
-    const m = new Map<string, AdminPermissionRow[]>();
-    for (const p of all) {
-      const list = m.get(p.group) ?? [];
-      list.push(p);
-      m.set(p.group, list);
-    }
-    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [all]);
-
-  const selected = form.values.permissionIds;
-
-  const toggle = (id: string): void => {
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    form.setValue("permissionIds", next);
-  };
-
-  const toggleGroup = (perms: AdminPermissionRow[]): void => {
-    const next = new Set(selected);
-    const allOn = perms.every((p) => next.has(p.id));
-    for (const p of perms) {
-      if (allOn) next.delete(p.id);
-      else next.add(p.id);
-    }
-    form.setValue("permissionIds", next);
-  };
 
   const save = async (): Promise<void> => {
     if (await form.submit()) {
@@ -154,7 +103,6 @@ export function RoleFormDialog({
       open={open}
       onClose={onClose}
       busy={form.busy}
-      size="lg"
       title={isEdit ? row.name : "New role"}
       description={t("page.roles")}
       footer={
@@ -204,61 +152,14 @@ export function RoleFormDialog({
           onChange={(v) => form.setValue("description", v)}
           maxLength={255}
         />
-
-        <div className="flex flex-col gap-2 sm:col-span-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-            Permissions
-            <span className="ml-1 font-normal normal-case text-[var(--text-muted)]">
-              ({selected.size} of {all.length})
-            </span>
-          </span>
-
-          {loadingPerms && (
-            <p className="text-xs text-[var(--text-muted)]">Loading permissions…</p>
-          )}
-
-          <div className="max-h-72 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)]">
-            {groups.map(([group, perms]) => {
-              const allOn = perms.every((p) => selected.has(p.id));
-              const someOn = !allOn && perms.some((p) => selected.has(p.id));
-              return (
-                <div key={group} className="border-b border-[var(--border)] last:border-0">
-                  <div className="flex items-center gap-2 bg-[var(--surface-2)] px-3 py-1.5">
-                    <input
-                      type="checkbox"
-                      checked={allOn}
-                      // Indeterminate is the honest state for a partly-granted
-                      // group: an unchecked box would say "none of this", which
-                      // is wrong and invites re-ticking the whole group.
-                      ref={(el) => {
-                        if (el) el.indeterminate = someOn;
-                      }}
-                      onChange={() => toggleGroup(perms)}
-                      className="h-3.5 w-3.5 accent-[var(--color-primary)]"
-                    />
-                    <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-body)]">
-                      {group}
-                    </span>
-                  </div>
-                  <div className="grid gap-1 px-3 py-2 sm:grid-cols-2">
-                    {perms.map((p) => (
-                      <label key={p.id} className="flex items-center gap-2 text-xs">
-                        <input
-                          type="checkbox"
-                          checked={selected.has(p.id)}
-                          onChange={() => toggle(p.id)}
-                          className="h-3.5 w-3.5 accent-[var(--color-primary)]"
-                        />
-                        <span className="font-mono text-[11px]">{p.key}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
       </div>
+
+      {!isEdit && (
+        <p className="mt-3 rounded-[var(--radius-md)] bg-[var(--surface-muted)] px-3 py-2 text-xs text-[var(--text-body)]">
+          Starts with no permissions. Grant them from the role's Permissions page after
+          it&apos;s created.
+        </p>
+      )}
     </Modal>
   );
 }

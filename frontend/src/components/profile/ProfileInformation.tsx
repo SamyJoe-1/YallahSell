@@ -105,10 +105,21 @@ const PROFILE_SERVER_FIELDS: Array<ServerFieldRule<ProfileValues>> = [
 export function ProfileInformation({
   profile,
   onSaved,
+  /**
+   * Which piece renders — `/account` wants both together (unchanged layout:
+   * avatar inside the Identity card, Social links below it); the admin edit
+   * page splits them across two tabs, avatar moving in WITH social links
+   * rather than with the name fields (the owner's call, not a default).
+   * State and the save button are the SAME instance either way — see the
+   * note above the AVATAR field for why a second mounted copy would be a
+   * data-loss bug, not just a layout difference.
+   */
+  section = "all",
 }: {
   profile: UserProfile;
   /** Refetch — the parent owns the loaded profile, so it must be told. */
   onSaved: () => void;
+  section?: "all" | "identity" | "avatar-social";
 }) {
   const ro = !profile.canEdit;
 
@@ -228,8 +239,13 @@ export function ProfileInformation({
     }
   };
 
+  const avatarField = (
+    <AvatarField value={avatar} onChange={setAvatar} disabled={ro} profile={profile} />
+  );
+
   return (
     <div className="space-y-4">
+      {(section === "all" || section === "identity") && (
       <Section
         title="Identity"
         hint={
@@ -238,12 +254,7 @@ export function ProfileInformation({
             : "The handle and the email address can only be changed by an administrator."
         }
       >
-        <AvatarField
-          value={avatar}
-          onChange={setAvatar}
-          disabled={ro}
-          profile={profile}
-        />
+        {section === "all" && avatarField}
 
         <TextField
           label="First name"
@@ -317,11 +328,14 @@ export function ProfileInformation({
           maxLength={191}
         />
       </Section>
+      )}
 
+      {(section === "all" || section === "avatar-social") && (
       <Section
-        title="Social links"
+        title={section === "avatar-social" ? "Avatar & social links" : "Social links"}
         hint="Only the networks you fill in appear on the profile — a blank field shows no icon at all."
       >
+        {section === "avatar-social" && avatarField}
         {platforms.map((p) => (
           <SocialField
             key={p.key}
@@ -337,6 +351,7 @@ export function ProfileInformation({
           </p>
         )}
       </Section>
+      )}
 
       {!ro && (
         <div className="flex justify-end gap-2">

@@ -42,7 +42,8 @@ interface Props<Row> {
 }
 
 export function RowActionGroup<Row>({ row, actions, variant }: Props<Row>) {
-  if (actions.length === 0) return null;
+  const visible = actions.filter((a) => !a.hidden?.(row));
+  if (visible.length === 0) return null;
   const card = variant === "card";
 
   return (
@@ -55,7 +56,7 @@ export function RowActionGroup<Row>({ row, actions, variant }: Props<Row>) {
       )}
       role="group"
     >
-      {actions.map((a) => {
+      {visible.map((a) => {
         const off = a.disabled?.(row) ?? false;
         return (
           <button

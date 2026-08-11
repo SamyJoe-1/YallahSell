@@ -41,8 +41,9 @@ import {
   AdminLanePageModel,
   AdminPermissionPageModel,
   AdminProductPageModel,
-  RoleChipModel,
+  RoleOptionModel,
   AdminRolePageModel,
+  AdminRoleRowModel,
   AdminUserPageModel,
   AdminUserRowModel,
   AdminBannerRowModel,
@@ -196,6 +197,23 @@ export class AdminResolver {
     return this.users.one(BigInt(id), me.id);
   }
 
+  /**
+   * ONE user's ABAC overrides — the permission ids granted on top of their
+   * roles. `users.view`, matching `adminUser`: this is the read half of the
+   * Access tab, and `adminSetUserPermissionOverrides` enforces `.manage` on
+   * the write.
+   */
+  @Query(() => [ID])
+  @Permissions('users.view')
+  adminUserPermissionOverrides(
+    @Args('userId', { type: () => ID }) userId: string,
+  ): Promise<string[]> {
+    if (!/^\d+$/.test(userId)) {
+      throw AppException.notFound('That user does not exist.');
+    }
+    return this.users.permissionOverrides(BigInt(userId));
+  }
+
   @Query(() => AdminProductPageModel)
   @Permissions('products.view')
   adminProducts(@Args() args: AdminProductsArgs): Promise<AdminProductPageModel> {
@@ -247,6 +265,16 @@ export class AdminResolver {
   @Permissions('roles.view')
   adminRoles(@Args() args: AdminRolesArgs): Promise<AdminRolePageModel> {
     return this.access.roles(args);
+  }
+
+  /** ONE role, for the Permissions page — see `AdminAccessService.role`. */
+  @Query(() => AdminRoleRowModel)
+  @Permissions('roles.view')
+  adminRole(@Args('id', { type: () => ID }) id: string): Promise<AdminRoleRowModel> {
+    if (!/^\d+$/.test(id)) {
+      throw AppException.notFound('That role does not exist.');
+    }
+    return this.access.role(BigInt(id));
   }
 
   @Query(() => AdminPermissionPageModel)
@@ -315,9 +343,9 @@ export class AdminResolver {
     return this.content.banner(contentId(id, 'banner'));
   }
 
-  @Query(() => [RoleChipModel])
+  @Query(() => [RoleOptionModel])
   @Permissions('users.view')
-  adminRoleOptions(): Promise<RoleChipModel[]> {
+  adminRoleOptions(): Promise<RoleOptionModel[]> {
     return this.access.roleOptions();
   }
 
@@ -484,6 +512,16 @@ export class AdminResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     return this.crud.saveUser(input, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('users.manage')
+  adminSetUserPermissionOverrides(
+    @Args('userId', { type: () => ID }) userId: string,
+    @Args('permissionIds', { type: () => [ID] }) permissionIds: string[],
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.crud.setUserPermissionOverrides(userId, permissionIds, me.id);
   }
 
 

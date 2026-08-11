@@ -53,6 +53,8 @@ export interface RoleChip {
   key: string;
   name: string;
   scope: string;
+  /** Only populated by `fetchRoleOptions` — absent on a user row's chips. */
+  permissionIds?: string[];
 }
 
 export interface AdminUserRow {
@@ -123,11 +125,51 @@ export async function fetchUser(id: string): Promise<AdminUserRow> {
 
 export async function fetchRoleOptions(): Promise<RoleChip[]> {
   const res = await gql<{ adminRoleOptions: RoleChip[] }>(
-    `query AdminRoleOptions { adminRoleOptions { id key name scope } }`,
+    // `permissionIds` rides along here rather than a second query: it is what
+    // lets the Access tab compute "roles ∪ overrides" without a round trip
+    // per role the admin ticks. Every caller of this list — the Users filter,
+    // the roles/primary-role pickers — just ignores the extra field.
+    `query AdminRoleOptions { adminRoleOptions { id key name scope permissionIds } }`,
     {},
     { auth: true },
   );
   return res.adminRoleOptions;
+}
+
+/** The user's ABAC overrides — permission ids granted on top of their roles. */
+export async function fetchUserPermissionOverrides(userId: string): Promise<string[]> {
+  const res = await gql<{ adminUserPermissionOverrides: string[] }>(
+    `query AdminUserPermissionOverrides($userId: ID!) {
+       adminUserPermissionOverrides(userId: $userId)
+     }`,
+    { userId },
+    { auth: true },
+  );
+  return res.adminUserPermissionOverrides;
+}
+
+/**
+ * Every permission that exists, for the "add a custom permission" search
+ * picker. One page, not the Permissions table's paginated shape — the
+ * catalog is a reference set (dozens, not thousands) and the picker filters
+ * it client-side as the admin types, same as the product keywords field.
+ * `perPage: 200` is the server's own ceiling (`AdminListArgs`) — if the
+ * catalog ever grows past it, this picker needs real pagination, not a
+ * bigger number here.
+ */
+export async function fetchAllPermissions(): Promise<AdminPermissionRow[]> {
+  const res = await gql<{
+    adminPermissions: { rows: AdminPermissionRow[] };
+  }>(
+    `query AdminAllPermissions {
+       adminPermissions(page: 1, perPage: 200, sort: "group", dir: asc) {
+         rows { id key group description }
+       }
+     }`,
+    {},
+    { auth: true },
+  );
+  return res.adminPermissions.rows;
 }
 
 // ── Products ─────────────────────────────────────────────────────────────────
@@ -377,6 +419,21 @@ export async function fetchRoles(
     { auth: true },
   );
   return res.adminRoles;
+}
+
+/** ONE role, for the Permissions page. */
+export async function fetchRole(id: string): Promise<AdminRoleRow> {
+  const res = await gql<{ adminRole: AdminRoleRow }>(
+    `query AdminRole($id: ID!) {
+       adminRole(id: $id) {
+         id key name scope description isSystem userCount
+         permissionCount permissionGroups permissionIds createdAt
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.adminRole;
 }
 
 export interface AdminPermissionRow {

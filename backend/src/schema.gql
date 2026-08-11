@@ -317,6 +317,14 @@ type AdminRoleChip {
   scope: String!
 }
 
+type AdminRoleOption {
+  id: String!
+  key: String!
+  name: String!
+  permissionIds: [ID!]!
+  scope: String!
+}
+
 type AdminRolePage {
   pageInfo: AdminPageInfo!
   rows: [AdminRoleRow!]!
@@ -859,6 +867,7 @@ type Mutation {
   adminSaveRole(input: RoleInput!): ID!
   adminSaveUser(input: UserInput!): ID!
   adminSaveUserProfile(input: SaveProfileInput!): ID!
+  adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
   adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
   adminTransitionProduct(input: ProductTransitionInput!): String!
@@ -1248,11 +1257,13 @@ type Query {
   adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
-  adminRoleOptions: [AdminRoleChip!]!
+  adminRole(id: ID!): AdminRoleRow!
+  adminRoleOptions: [AdminRoleOption!]!
   adminRoles(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
   adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
   adminSkuStock(productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminUser(id: ID!): AdminUserRow!
+  adminUserPermissionOverrides(userId: ID!): [ID!]!
   adminUsers(countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
