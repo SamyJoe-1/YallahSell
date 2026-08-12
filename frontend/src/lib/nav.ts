@@ -128,7 +128,7 @@ export const NAV_SECTIONS: NavSection[] = [
         // put Profile Fees under Finance.
         key: "stores",
         labelKey: "nav.stores",
-        icon: "globe",
+        icon: "marketers",
         children: [
           {
             key: "stores-integrations",

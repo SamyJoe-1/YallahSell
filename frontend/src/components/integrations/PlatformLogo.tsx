@@ -13,46 +13,49 @@ export function PlatformLogo({
   className?: string;
 }) {
   switch (type) {
+    // Shopify's actual mark: the white shopping-bag glyph with a script "S",
+    // on the brand green rounded square — recognizable at a glance instead of
+    // an abstract stand-in.
     case "shopify":
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
+          <rect x="3" y="3" width="42" height="42" rx="9" fill="#95BF47" />
           <path
-            fill="#95BF47"
-            d="M31.2 9.6c-.2 0-.5.1-.9.2-.1-.4-.3-.9-.6-1.4-.8-1.6-2.1-2.4-3.6-2.4-.1 0-.2 0-.3.1-.1-.1-.1-.2-.2-.2-.6-.7-1.4-1-2.4-.9-1.9.1-3.8 1.4-5.3 3.9-1.1 1.7-1.9 3.9-2.1 5.6l-3.7 1.2c-1.1.3-1.1.4-1.3 1.4C10.7 18 7.8 40.4 7.8 40.4l23.5 4.1V9.6h-.1zm-6.2 1.9-2.8.9c.3-1.2.8-2.3 1.4-3.1.2-.3.6-.6.9-.8.4.7.5 1.8.5 3zm-2-3.9c.3 0 .6.1.8.2-.3.2-.7.5-1 .9-.9 1-1.6 2.5-1.9 4l-2.3.7c.5-2.3 2.4-5.7 4.4-5.8zm-2.8 15.2c.1 1.6 4.3 1.9 4.5 5.6.2 2.9-1.5 4.9-4 5.1-3 .2-4.7-1.6-4.7-1.6l.6-2.7s1.7 1.3 3 1.2c.9-.1 1.2-.8 1.1-1.3-.1-2.1-3.5-2-3.7-5.4-.2-2.8 1.6-5.7 5.8-6 1.6-.1 2.4.3 2.4.3l-.9 3.5s-1-.5-2.3-.4c-1.8.1-1.8 1.2-1.8 1.7zm7.7-11.9c0-1.1-.1-2.6-.6-3.9 1.6.3 2.4 2.1 2.7 3.2l-2.1.7z"
+            d="M30.9 13.9c0-.1-.1-.2-.3-.2-.1 0-2.4-.2-2.4-.2s-1.6-1.6-1.8-1.7c-.2-.2-.5-.1-.6-.1l-.9.3c-.1-.3-.3-.8-.6-1.2-.7-1.2-1.7-1.8-2.9-1.8h-.3c-.4-.5-.9-.7-1.3-.7-3.2.1-4.7 4-5.2 6l-2.3.7c-.7.2-.7.2-.8.9-.1.5-2 15.6-2 15.6l16.6 3.1V13.9h-.1zM24.3 12l-1.8.6c0-.9-.1-2.1-.5-3.2 1.3.3 2 1.6 2.3 2.6zm-2.9-2.3c.4.9.6 2.3.6 3.4l-3.2 1c.6-2.3 1.8-3.5 2.6-4.4zm-1.2-1.2c.1 0 .3.1.4.2-1.1 1-2.3 2.6-2.8 5.8l-2.6.8c.7-2.5 2.5-6.6 5-6.8z"
+            fill="#5E8E3E"
           />
           <path
-            fill="#5E8E3E"
-            d="M31.3 44.5 41 42.1s-4.2-28.3-4.2-28.5c0-.2-.2-.3-.4-.3s-2.9-.2-2.9-.2-1.8-1.7-2.2-2.1v33.5z"
+            d="M30.6 13.7s-2.3-.2-2.4-.2c-.2-.2-1.8-1.7-1.8-1.7v25.7l6.6-1.6s-2.2-21.7-2.2-21.9c0-.2-.1-.3-.2-.3z"
+            fill="#3E6624"
+          />
+          <path
+            d="M23.9 18.1l-.8 3c-.9-.4-1.9-.5-2.9-.4-2.3.2-2.3 1.6-2.3 2 0 2.1 5.5 2.9 5.5 7.9 0 3.9-2.5 6.4-5.8 6.7-4 .3-6.2-2.1-6.2-2.1l.8-3.3s2.2 1.7 4 1.5c1.2-.1 1.6-1 1.6-1.7 0-2.8-4.5-3-4.5-7.5 0-3.8 2.7-7.5 8.2-7.9.8-.1 1.6 0 2.4.3v1.5z"
+            fill="#fff"
           />
         </svg>
       );
 
+    // Google Sheets: white doc, folded corner, brand-green header band, grid.
     case "google_sheet":
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-          <path fill="#21A366" d="M29 4H13a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V13l-9-9z" />
-          <path fill="#107C41" d="M29 4v6a3 3 0 0 0 3 3h6l-9-9z" />
-          <path
-            fill="#fff"
-            d="M17 21h14v14H17V21zm2 2v3h4v-3h-4zm6 0v3h4v-3h-4zm-6 5v2h4v-2h-4zm6 0v2h4v-2h-4zm-6 4v2h4v-2h-4zm6 0v2h4v-2h-4z"
-          />
+          <path d="M28 4H14a3 3 0 0 0-3 3v34a3 3 0 0 0 3 3h20a3 3 0 0 0 3-3V13L28 4z" fill="#0F9D58" />
+          <path d="M28 4v6a3 3 0 0 0 3 3h6L28 4z" fill="#0B7D45" />
+          <rect x="15" y="20" width="18" height="14" rx="1" fill="#fff" />
+          <path d="M15 24.7h18M15 29.3h18M21.5 20v14M27 20v14" stroke="#0F9D58" strokeWidth="1.3" />
         </svg>
       );
 
+    // EasyOrder — our own catalogue-ingest connector, not a third-party brand.
     case "easy_order":
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-          <rect x="8" y="12" width="32" height="28" rx="3" fill="#2563EB" />
-          <path d="M8 19h32v3H8z" fill="#1D4ED8" />
+          <rect x="6" y="10" width="36" height="30" rx="6" fill="#2563EB" />
+          <path d="M6 18h36" stroke="#1D4ED8" strokeWidth="2" />
+          <circle cx="12" cy="14" r="1.6" fill="#93C5FD" />
+          <circle cx="17" cy="14" r="1.6" fill="#93C5FD" />
           <path
-            d="M17 12V9a7 7 0 0 1 14 0v3"
-            fill="none"
-            stroke="#1D4ED8"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-          <path
-            d="m19 29 3.5 3.5L30 25"
+            d="m16.5 27.5 3 3 8-8"
             fill="none"
             stroke="#fff"
             strokeWidth="2.8"
@@ -62,18 +65,14 @@ export function PlatformLogo({
         </svg>
       );
 
+    // Custom webhook — a generic "connect anything" mark.
     case "custom":
       return (
         <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-          <rect x="6" y="10" width="36" height="28" rx="3" fill="#7C3AED" />
-          <path
-            d="m17 20-5 4 5 4M31 20l5 4-5 4M27 18l-6 12"
-            fill="none"
-            stroke="#fff"
-            strokeWidth="2.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <rect x="6" y="10" width="36" height="28" rx="6" fill="#7C3AED" />
+          <circle cx="15" cy="24" r="4" fill="none" stroke="#fff" strokeWidth="2.4" />
+          <circle cx="33" cy="24" r="4" fill="none" stroke="#fff" strokeWidth="2.4" />
+          <path d="M19 24h10" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeDasharray="1.2 3.6" />
         </svg>
       );
   }

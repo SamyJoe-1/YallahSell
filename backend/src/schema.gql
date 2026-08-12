@@ -846,6 +846,7 @@ type IntegrationSku {
   productTitle: String!
   skuId: ID!
   stock: Int!
+  thumbnail: String
   traderPrice: String
   varietyLabel: String!
 }

@@ -77,6 +77,7 @@ export interface IntegrationSku {
   code: string;
   productId: number;
   productTitle: string;
+  thumbnail?: string | null;
   varietyLabel: string;
   stock: number;
   traderPrice?: string | null;
@@ -155,7 +156,7 @@ export async function fetchIntegration(id: string): Promise<IntegrationDetail> {
            products { key labelKey requirement hint parameter }
            extras { key labelKey requirement hint parameter }
          }
-         products { skuId code productId productTitle varietyLabel stock traderPrice active }
+         products { skuId code productId productTitle thumbnail varietyLabel stock traderPrice active }
        }
      }`,
     { id },
@@ -186,7 +187,7 @@ export async function fetchIntegrationSkus(params: {
        integrationSkuPicker(
          countryId: $countryId, market: $market,
          search: $search, userId: $userId, limit: $limit
-       ) { skuId code productId productTitle varietyLabel stock traderPrice active }
+       ) { skuId code productId productTitle thumbnail varietyLabel stock traderPrice active }
      }`,
     { ...params, limit: params.limit ?? 50 },
     { auth: true },

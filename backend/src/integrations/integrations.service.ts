@@ -415,7 +415,7 @@ export class IntegrationsService {
           include: {
             sku: {
               include: {
-                products: { select: { id: true, titleEn: true } },
+                products: { select: { id: true, titleEn: true, thumbnail: true } },
               },
             },
           },
@@ -497,6 +497,7 @@ export class IntegrationsService {
       code: sku.code as string,
       productId: sku.productId as number,
       productTitle: sku.products?.titleEn ?? '',
+      thumbnail: sku.products?.thumbnail ?? undefined,
       varietyLabel,
       stock: sku.stock as number,
       traderPrice: sku.traderPrice?.toString() ?? undefined,
@@ -545,7 +546,7 @@ export class IntegrationsService {
       where,
       take: args.limit,
       orderBy: { code: 'asc' },
-      include: { products: { select: { id: true, titleEn: true } } },
+      include: { products: { select: { id: true, titleEn: true, thumbnail: true } } },
     });
     return rows.map((s) => this.skuModel(s));
   }

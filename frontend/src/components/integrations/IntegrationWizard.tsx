@@ -18,7 +18,7 @@ import {
   fetchIntegration,
   isMappedType,
   isPushType,
-  MARKET_LABEL,
+  rotateIntegrationSecret,
   saveIntegration,
   TYPE_LABEL,
   type IntegrationMarket,
@@ -43,6 +43,10 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
 
   const [step, setStep] = React.useState(0);
   const [type, setType] = React.useState<IntegrationType>("shopify");
+  // Whether the merchant has actually clicked a platform card — the grid must
+  // start with nothing highlighted, "shopify" being index 0 is an accident of
+  // array order, not a choice anyone made.
+  const [typePicked, setTypePicked] = React.useState(editing);
   const [label, setLabel] = React.useState("");
   const [market, setMarket] = React.useState<IntegrationMarket>("dropshipping");
   const [countryId, setCountryId] = React.useState("");
@@ -64,7 +68,10 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [loading, setLoading] = React.useState(editing);
   const [loadError, setLoadError] = React.useState(false);
   const [webhookUrl, setWebhookUrl] = React.useState<string | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  // Set once this session creates the row, so the inline field can call
+  // rotate on further clicks instead of create again.
+  const [createdId, setCreatedId] = React.useState<string | null>(null);
+  const [generating, setGenerating] = React.useState(false);
 
   React.useEffect(() => {
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
@@ -86,6 +93,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         if (!alive) return;
         const r = d.integration;
         setType(r.type);
+        setTypePicked(true);
         setLabel(r.label);
         setMarket(r.market);
         setCountryId(String(r.countryId));
@@ -118,21 +126,104 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
 
   const pickType = (next: IntegrationType): void => {
     setType(next);
-    if (!editing) window.setTimeout(() => setStep(1), 700);
+    setTypePicked(true);
+    if (!editing) window.setTimeout(() => setStep(1), 500);
   };
 
+  /**
+   * The webhook field's own action — generate a fresh URL, as many times as
+   * wanted, with none of the form's required-field checks. It needs only
+   * what the earlier steps already forced (platform, country, merchant): the
+   * Next buttons on steps 1–2 cannot be reached without those, so re-checking
+   * them here would just be distrusting state this component already owns.
+   *
+   * First click creates the row — the backend issues a secret automatically
+   * on every push-type create, there is no "create without a webhook" — so
+   * an empty Note AND an empty Store name (the one field the DB genuinely
+   * won't let through empty, see `fallbackStoreName` below) are backfilled
+   * with placeholders rather than blocked; whatever the merchant actually
+   * types is what Save persists over them. Every click after the first
+   * rotates the same row's secret, invalidating whichever URL was showing
+   * before. Nothing here is the record's final state — Save is.
+   */
+  const handleGenerate = async (): Promise<void> => {
+    setGenerating(true);
+    try {
+      if (createdId) {
+        const res = await rotateIntegrationSecret(createdId);
+        setWebhookUrl(res.webhookUrl);
+        notify.success("New webhook URL generated — the old one stopped working.");
+      } else {
+        // Push types have a NOT NULL store_name column on their platform
+        // table (integrations.service.ts, upsertTarget) — a real DB
+        // constraint, not a frontend nicety, so it can't simply be skipped.
+        // Backfilled the same way as the label: Save is what makes the
+        // merchant's own value stick.
+        const fallbackStoreName = `${t(TYPE_LABEL[type])} store`;
+        const res = await saveIntegration({
+          label: label.trim() || `${t(TYPE_LABEL[type])} connection`,
+          type,
+          market,
+          countryId: Number(countryId),
+          userId: isAdmin && userId ? userId : undefined,
+          storeName: storeName.trim() || fallbackStoreName,
+          storefrontUrl: storefrontUrl.trim() || undefined,
+        });
+        setCreatedId(res.id);
+        setWebhookUrl(res.webhookUrl);
+        notify.success("Webhook generated. Copy it whenever you're ready.");
+      }
+    } catch (e) {
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  /**
+   * The actual submit — the only action that persists label, store fields,
+   * mapping and the product scope. Independent of the webhook field above:
+   * whether or not a URL was ever generated, this is what makes the rest of
+   * the form real.
+   *
+   * One edge case the backend forces on us: a push-type integration that has
+   * NEVER been created yet (merchant skipped the Generate button entirely)
+   * still gets a secret issued the moment this creates the row — that value
+   * can never be shown again, so if the response carries one, we stay put
+   * and reveal it exactly like Generate would, instead of navigating away
+   * with an unrecoverable secret the merchant never saw.
+   */
   const submit = async (): Promise<void> => {
-    setError(null);
-    if (!label.trim()) return setError("Add a note so you can tell this connection apart.");
-    if (!countryId) return setError("Pick a country.");
-    if (type !== "google_sheet" && !storeName.trim()) return setError("Store name is required.");
-    if (type === "google_sheet" && !spreadsheetId.trim()) return setError("Sheet link is required.");
-    if (isMappedType(type) && !mapping) return setError("Fill in the schema below.");
+    if (!label.trim()) {
+      notify.error("Add a note so you can tell this connection apart.");
+      return;
+    }
+    if (isAdmin && !userId) {
+      notify.error("Pick which merchant this connection belongs to.");
+      return;
+    }
+    if (!countryId) {
+      notify.error("Pick a country.");
+      return;
+    }
+    if (type !== "google_sheet" && !storeName.trim()) {
+      notify.error("Store name is required.");
+      return;
+    }
+    if (type === "google_sheet" && !spreadsheetId.trim()) {
+      notify.error("Sheet link is required.");
+      return;
+    }
+    if (isMappedType(type) && !mapping) {
+      notify.error("Fill in the schema below.");
+      return;
+    }
 
     setBusy(true);
     try {
       const res = await saveIntegration({
-        id: integrationId,
+        id: integrationId ?? createdId ?? undefined,
         label: label.trim(),
         type,
         market,
@@ -153,17 +244,17 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         skuIds,
       });
 
-      if (!editing && res.webhookUrl) {
-        // Stay put: this is the only time the token exists.
+      if (res.webhookUrl) {
+        setCreatedId(res.id);
         setWebhookUrl(res.webhookUrl);
-        notify.success("Integration created.");
-      } else {
-        notify.success(editing ? "Saved." : "Integration created.");
-        router.push("/integrations");
+        notify.success("Integration created. Copy your webhook before leaving this page.");
+        return;
       }
+
+      notify.success(editing || createdId ? "Saved." : "Integration created.");
+      router.push("/integrations");
     } catch (e) {
       const { message, reference } = friendlyMessage(e);
-      setError(message);
       notify.error(message, { reference: reference ?? undefined });
     } finally {
       setBusy(false);
@@ -179,10 +270,10 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     );
   }
 
-  const steps = [{ label: "Platform" }, { label: "Market & products" }, { label: "Setup" }];
+  const steps = [{ label: "Platform" }, { label: "Products" }, { label: "Setup" }];
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 py-6">
+    <div className="flex h-full min-h-0 w-full flex-col gap-4">
       <header className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">
           {editing ? label || "Edit integration" : t("act.addIntegration")}
@@ -194,112 +285,107 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
 
       <Stepper steps={steps} current={step} onStepClick={editing ? setStep : undefined} />
 
-      {step === 0 && (
-        <StepPlatform value={type} onPick={pickType} locked={editing} t={t} />
-      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {step === 0 && (
+          <StepPlatform
+            value={type}
+            picked={typePicked}
+            onPick={pickType}
+            locked={editing}
+            t={t}
+          />
+        )}
 
-      {step === 1 && (
-        <section className="grid gap-4 sm:grid-cols-2">
-          {isAdmin && (
+        {step === 1 && (
+          <section className="grid gap-4 sm:grid-cols-2">
+            {isAdmin && (
+              <SearchSelectField
+                label="Merchant"
+                name="userId"
+                required
+                invalid={false}
+                value={userId}
+                onChange={setUserId}
+                disabled={editing}
+                hint={editing ? LOCKED_ON_EDIT : "Which merchant this connection sells for."}
+                options={merchants.map((m) => ({
+                  value: m.id,
+                  label: m.storeName || m.username,
+                }))}
+              />
+            )}
             <SearchSelectField
-              label="Merchant"
-              name="userId"
+              label={t("col.country")}
+              name="countryId"
               required
               invalid={false}
-              value={userId}
-              onChange={setUserId}
-              disabled={editing}
-              hint={editing ? LOCKED_ON_EDIT : "Leave empty to add it to yourself."}
-              options={merchants.map((m) => ({
-                value: m.id,
-                label: m.storeName || m.username,
-              }))}
-            />
-          )}
-          <SelectField
-            label={t("col.market")}
-            name="market"
-            required
-            invalid={false}
-            value={market}
-            onChange={(v) => setMarket(v as IntegrationMarket)}
-            disabled={editing}
-            hint={editing ? LOCKED_ON_EDIT : undefined}
-            options={(["dropshipping", "wholesale"] as const).map((v) => ({
-              value: v,
-              label: t(MARKET_LABEL[v]),
-            }))}
-          />
-          <SearchSelectField
-            label={t("col.country")}
-            name="countryId"
-            required
-            invalid={false}
-            value={countryId}
-            onChange={setCountryId}
-            disabled={editing}
-            hint={editing ? LOCKED_ON_EDIT : undefined}
-            options={countries.map((c) => ({ value: String(c.id), label: c.name }))}
-          />
-
-          <div className="sm:col-span-2">
-            <ProductScopePicker
-              countryId={countryId ? Number(countryId) : null}
-              market={market}
-              userId={isAdmin && userId ? userId : undefined}
-              value={skuIds}
-              onChange={setSkuIds}
-            />
-          </div>
-        </section>
-      )}
-
-      {step === 2 && (
-        <section className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField
-              label={t("col.platform")}
-              name="type"
-              required
-              invalid={false}
-              value={type}
-              onChange={(v) => setType(v as IntegrationType)}
+              value={countryId}
+              onChange={setCountryId}
               disabled={editing}
               hint={editing ? LOCKED_ON_EDIT : undefined}
-              options={TYPES.map((v) => ({ value: v, label: t(TYPE_LABEL[v]) }))}
+              options={countries.map((c) => ({ value: String(c.id), label: c.name }))}
             />
-            <TextField
-              label="Note"
-              name="label"
-              required
-              invalid={false}
-              value={label}
-              onChange={setLabel}
-              placeholder="My main store"
+
+            <div className="sm:col-span-2">
+              <ProductScopePicker
+                countryId={countryId ? Number(countryId) : null}
+                market={market}
+                onMarketChange={setMarket}
+                marketLocked={editing}
+                userId={isAdmin && userId ? userId : undefined}
+                value={skuIds}
+                onChange={setSkuIds}
+              />
+            </div>
+          </section>
+        )}
+
+        {step === 2 && (
+          <section className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                label={t("col.platform")}
+                name="type"
+                required
+                invalid={false}
+                value={type}
+                onChange={(v) => setType(v as IntegrationType)}
+                disabled={editing}
+                hint={editing ? LOCKED_ON_EDIT : undefined}
+                options={TYPES.map((v) => ({ value: v, label: t(TYPE_LABEL[v]) }))}
+              />
+              <TextField
+                label="Note"
+                name="label"
+                required
+                invalid={false}
+                value={label}
+                onChange={setLabel}
+                placeholder="My main store"
+              />
+            </div>
+
+            <SetupFields
+              type={type}
+              storeName={storeName}
+              setStoreName={setStoreName}
+              storefrontUrl={storefrontUrl}
+              setStorefrontUrl={setStorefrontUrl}
+              spreadsheetId={spreadsheetId}
+              setSpreadsheetId={setSpreadsheetId}
+              sheetName={sheetName}
+              setSheetName={setSheetName}
+              webhookUrl={webhookUrl}
+              generating={generating}
+              onGenerate={!editing ? () => void handleGenerate() : undefined}
             />
-          </div>
 
-          <SetupFields
-            type={type}
-            editing={editing}
-            storeName={storeName}
-            setStoreName={setStoreName}
-            storefrontUrl={storefrontUrl}
-            setStorefrontUrl={setStorefrontUrl}
-            spreadsheetId={spreadsheetId}
-            setSpreadsheetId={setSpreadsheetId}
-            sheetName={sheetName}
-            setSheetName={setSheetName}
-            webhookUrl={webhookUrl}
-          />
-
-          {isMappedType(type) && (
-            <MappingEditor value={mapping} onChange={setMapping} typeLabel={t(TYPE_LABEL[type])} />
-          )}
-        </section>
-      )}
-
-      {error && <p className="text-sm text-danger">{error}</p>}
+            {isMappedType(type) && (
+              <MappingEditor value={mapping} onChange={setMapping} typeLabel={t(TYPE_LABEL[type])} />
+            )}
+          </section>
+        )}
+      </div>
 
       <footer className="flex items-center justify-between gap-3 border-t border-[var(--border)] pt-4">
         <Button
@@ -316,13 +402,12 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
             size="sm"
             variant="primary"
             onClick={() => setStep((s) => s + 1)}
-            disabled={step === 1 && !countryId}
+            disabled={
+              (step === 0 && !typePicked) ||
+              (step === 1 && (!countryId || (isAdmin && !userId)))
+            }
           >
             Next
-          </Button>
-        ) : webhookUrl ? (
-          <Button size="sm" variant="primary" onClick={() => router.push("/integrations")}>
-            Done
           </Button>
         ) : (
           <Button size="sm" variant="primary" onClick={() => void submit()} disabled={busy}>
@@ -335,40 +420,66 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   );
 }
 
-/** Step 1 — four big cards, 2×2. */
+/**
+ * Step 1 — platform cards.
+ *
+ * One row on desktop (4×1), two on tablet (2×2), stacked on phones (1×1) —
+ * `grid-cols-1 sm:grid-cols-2 lg:grid-cols-4` reflows the same four cards
+ * instead of shrinking one fixed layout down. `aspect-square` keeps each card
+ * a square at every column count, and the container width is capped per
+ * breakpoint so a 4-wide row doesn't stretch into oversized tiles on an
+ * ultrawide monitor.
+ */
 function StepPlatform({
   value,
+  picked,
   onPick,
   locked,
   t,
 }: {
   value: IntegrationType;
+  picked: boolean;
   onPick: (t: IntegrationType) => void;
   locked: boolean;
   t: (k: MessageKey) => string;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-4">
-      {TYPES.map((type) => {
-        const on = value === type;
-        return (
-          <button
-            key={type}
-            type="button"
-            disabled={locked}
-            onClick={() => onPick(type)}
-            aria-pressed={on}
-            className={`flex aspect-square flex-col items-center justify-center gap-3 rounded-2xl border-2 p-6 transition ${
-              on
-                ? "border-[var(--accent)] bg-[var(--surface-2)]"
-                : "border-[var(--border)] hover:border-[var(--accent)]"
-            } ${locked ? "cursor-not-allowed opacity-60" : ""}`}
-          >
-            <PlatformLogo type={type} className="h-16 w-16" />
-            <span className="text-base font-semibold">{t(TYPE_LABEL[type])}</span>
-          </button>
-        );
-      })}
+    <div className="flex h-full flex-col items-center justify-center">
+      <div className="grid w-full max-w-sm grid-cols-1 gap-4 sm:max-w-lg sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4">
+        {TYPES.map((type) => {
+          const on = picked && value === type;
+          return (
+            <button
+              key={type}
+              type="button"
+              disabled={locked}
+              onClick={() => onPick(type)}
+              aria-pressed={on}
+              className={`group relative flex aspect-square flex-col items-center justify-center gap-3 rounded-2xl border-2 bg-[var(--surface)] p-5 shadow-sm transition-all duration-200 ${
+                on
+                  ? "border-[var(--accent)] bg-[var(--surface-2)] shadow-[0_10px_28px_rgba(255,182,66,0.22)]"
+                  : "border-[var(--border)] hover:-translate-y-0.5 hover:border-[var(--accent)] hover:shadow-md"
+              } ${locked ? "cursor-not-allowed opacity-60 hover:translate-y-0 hover:shadow-sm" : ""}`}
+            >
+              {on && (
+                <span className="absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-[var(--accent)] text-primary-950">
+                  <svg width="11" height="11" viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7.5 7.5a1 1 0 0 1-1.4 0L3.3 10a1 1 0 1 1 1.4-1.4l3.1 3.1 6.8-6.8a1 1 0 0 1 1.4 0Z" />
+                  </svg>
+                </span>
+              )}
+              <span
+                className={`grid h-16 w-16 place-items-center rounded-xl transition-transform duration-200 ${
+                  locked ? "" : "group-hover:scale-105"
+                } ${on ? "bg-[var(--surface)]" : "bg-[var(--surface-2)]"}`}
+              >
+                <PlatformLogo type={type} className="h-10 w-10" />
+              </span>
+              <span className="text-sm font-semibold">{t(TYPE_LABEL[type])}</span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -376,7 +487,6 @@ function StepPlatform({
 /** Step 3 — the fields that differ per platform. */
 function SetupFields({
   type,
-  editing,
   storeName,
   setStoreName,
   storefrontUrl,
@@ -386,9 +496,10 @@ function SetupFields({
   sheetName,
   setSheetName,
   webhookUrl,
+  generating,
+  onGenerate,
 }: {
   type: IntegrationType;
-  editing: boolean;
   storeName: string;
   setStoreName: (v: string) => void;
   storefrontUrl: string;
@@ -398,6 +509,8 @@ function SetupFields({
   sheetName: string;
   setSheetName: (v: string) => void;
   webhookUrl: string | null;
+  generating: boolean;
+  onGenerate?: () => void;
 }) {
   if (type === "google_sheet") {
     return (
@@ -427,7 +540,13 @@ function SetupFields({
 
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {isPushType(type) && <WebhookField url={webhookUrl} editing={editing} />}
+      {isPushType(type) && (
+        <WebhookField
+          url={webhookUrl}
+          generating={generating}
+          onGenerate={onGenerate}
+        />
+      )}
       <TextField
         label="Store name"
         name="storeName"
@@ -445,14 +564,47 @@ function SetupFields({
         value={storefrontUrl}
         onChange={setStorefrontUrl}
         placeholder="https://acme.com"
-        hint="Confirmed automatically on the first order that arrives."
       />
     </div>
   );
 }
 
-/** Read-only webhook URL. Copy only — generated by the server, never typed. */
-function WebhookField({ url, editing }: { url: string | null; editing: boolean }) {
+const ClipboardIcon = (
+  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+    <rect x="6" y="4" width="8" height="3" rx="1" stroke="currentColor" strokeWidth="1.5" />
+    <path
+      d="M6 5.5H5a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 5 17.5h10a1.5 1.5 0 0 0 1.5-1.5V7A1.5 1.5 0 0 0 15 5.5h-1"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+  </svg>
+);
+
+const CheckIcon = (
+  <svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+    <path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7.5 7.5a1 1 0 0 1-1.4 0L3.3 10a1 1 0 1 1 1.4-1.4l3.1 3.1 6.8-6.8a1 1 0 0 1 1.4 0Z" />
+  </svg>
+);
+
+/**
+ * The webhook URL — one field, not a submit action.
+ *
+ * Generate/Regenerate is the SAME button regardless of how many times it has
+ * already been clicked: first click creates the row and issues a secret,
+ * every click after that rotates it. None of it requires the rest of the
+ * form to be valid — see `handleGenerate` on why. Copy sits right beside it,
+ * disabled until there is something to copy. Nothing here submits the form;
+ * Save is a separate, always-present button in the footer.
+ */
+function WebhookField({
+  url,
+  generating,
+  onGenerate,
+}: {
+  url: string | null;
+  generating: boolean;
+  onGenerate?: () => void;
+}) {
   const [copied, setCopied] = React.useState(false);
 
   const copy = async (): Promise<void> => {
@@ -471,25 +623,47 @@ function WebhookField({ url, editing }: { url: string | null; editing: boolean }
       <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
         Webhook URL
       </span>
-      {url ? (
-        <>
-          <div className="flex items-center gap-2">
-            <Input value={url} readOnly aria-label="Webhook URL" />
-            <Button size="sm" variant="primary" type="button" onClick={() => void copy()}>
-              {copied ? "Copied" : "Copy"}
-            </Button>
+      <Input
+        value={url ?? ""}
+        readOnly
+        placeholder={onGenerate ? "Not generated yet — hit generate." : "Already issued."}
+        aria-label="Webhook URL"
+        className={onGenerate ? "pr-[8.75rem]" : "pr-11"}
+        rightSlot={
+          <div className="flex items-center gap-1.5">
+            {onGenerate && (
+              <button
+                type="button"
+                onClick={onGenerate}
+                disabled={generating}
+                className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-semibold text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {generating && <Spinner />}
+                {url ? "Regenerate" : "Generate"}
+              </button>
+            )}
+            <button
+              type="button"
+              title="Copy"
+              aria-label="Copy"
+              onClick={() => void copy()}
+              disabled={!url}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--border)] text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {copied ? CheckIcon : ClipboardIcon}
+            </button>
           </div>
-          <span className="text-xs text-warning">
-            Shown once. Paste it into your store now — it cannot be displayed again.
-          </span>
-        </>
-      ) : (
-        <span className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-body)]">
-          {editing
-            ? "Already issued. Regenerate it from the list if it leaked."
-            : "Generated automatically when you save."}
+        }
+      />
+      {url ? (
+        <span className="text-xs text-warning">
+          Shown once. Paste it into your store now — it cannot be displayed again.
         </span>
-      )}
+      ) : !onGenerate ? (
+        <span className="text-xs text-[var(--text-body)]">
+          Already issued. Regenerate it from the list if it leaked.
+        </span>
+      ) : null}
     </div>
   );
 }

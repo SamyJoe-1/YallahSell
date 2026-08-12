@@ -155,6 +155,7 @@ export class IntegrationSkuModel {
   @Field() code!: string;
   @Field(() => Int) productId!: number;
   @Field() productTitle!: string;
+  @Field({ nullable: true }) thumbnail?: string;
   /** e.g. "Black / M". Empty for products with no varieties. */
   @Field({ defaultValue: '' }) varietyLabel!: string;
   @Field(() => Int) stock!: number;
