@@ -282,6 +282,36 @@ const SERVICE_REQUEST: CascadePlan = {
 };
 
 /**
+ * INTEGRATION (015) — no cascade, deliberately, in BOTH directions.
+ *
+ * DOWNWARD: `integration_products` is not a step. Those rows are the
+ * connection's product scope and they carry no independent meaning — they exist
+ * only as part of it. Their FK is ON DELETE CASCADE, which fires on a PURGE and
+ * never on an archive, so archiving keeps the scope intact and a restore comes
+ * back with the same products attached. Stamping them would be work whose only
+ * effect is to make restore able to get it wrong.
+ *
+ * SIDEWAYS: the platform row (`integration_shopify` and friends) is NOT a step
+ * either, and this is the one that would be a real bug. One Shopify store backs
+ * MANY integrations — archiving the SA drop-shipping connection must not take
+ * down the AE wholesale connection that shares the store. The platform row
+ * outlives any single connection to it by design.
+ *
+ * RESTORE can legitimately fail here, unlike most entities: `uq_int_combo` is
+ * scoped to live rows, so archiving frees the (user, country, type, market)
+ * combination and the merchant may re-create it. Restoring the original then
+ * hits a duplicate key — which is the correct answer, not a defect. The
+ * database refuses it and the error surfaces; there is no silent resurrection.
+ */
+const INTEGRATION: CascadePlan = {
+  table: 'integrations',
+  db: 'catalog',
+  label: 'Integration',
+  labelColumn: 'label',
+  steps: [],
+};
+
+/**
  * ROLE — the "deleted a role with 100 users and the application fell down" case.
  *
  * No cascade, and that is the entire fix. `user_roles` rows are never touched,
@@ -356,6 +386,7 @@ export const CASCADE_PLANS = {
   collection: COLLECTION,
   banner: BANNER,
   serviceRequest: SERVICE_REQUEST,
+  integration: INTEGRATION,
   role: ROLE,
   permission: PERMISSION,
   user: USER,

@@ -780,6 +780,109 @@ enum IdentityType {
   personal_id
 }
 
+type Integration {
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  createdAt: String!
+  flagSvg: String
+  id: ID!
+  label: String!
+  lastReceivedAt: String
+  market: IntegrationMarket!
+  ordersReceived: Int!
+  productCount: Int!
+  secretRotatedAt: String
+  state: IntegrationState!
+  status: Boolean!
+  target: IntegrationTarget!
+  type: IntegrationType!
+  userId: ID!
+  userName: String
+  verifiedAt: String
+  webhookPath: String
+}
+
+type IntegrationDetail {
+  integration: Integration!
+  mapping: IntegrationMapping
+  products: [IntegrationSku!]!
+}
+
+type IntegrationMapping {
+  extras: [IntegrationMappingLine!]!
+  fields: [IntegrationMappingLine!]!
+  products: [IntegrationMappingLine!]!
+}
+
+type IntegrationMappingLine {
+  hint: String
+  key: String!
+  labelKey: String!
+  parameter: String!
+  requirement: String!
+}
+
+"""dropshipping = our stock. wholesale = the merchant’s own stock."""
+enum IntegrationMarket {
+  dropshipping
+  wholesale
+}
+
+type IntegrationPage {
+  pageInfo: AdminPageInfo!
+  rows: [Integration!]!
+}
+
+type IntegrationSecret {
+  id: ID!
+  webhookUrl: String!
+}
+
+type IntegrationSku {
+  active: Boolean!
+  code: String!
+  productId: Int!
+  productTitle: String!
+  skuId: ID!
+  stock: Int!
+  traderPrice: String
+  varietyLabel: String!
+}
+
+enum IntegrationState {
+  live
+  paused
+  pending
+}
+
+type IntegrationTarget {
+  googleAccountEmail: String
+  hasRefreshToken: Boolean!
+  lastRowImported: Int!
+  lastSyncedAt: String
+  sheetName: String
+  shopDomain: String
+  spreadsheetId: String
+  storeName: String
+  storefrontUrl: String
+}
+
+type IntegrationTestResult {
+  activated: Boolean!
+  message: String!
+  ok: Boolean!
+  shopDomain: String
+}
+
+"""Which external platform a connection talks to."""
+enum IntegrationType {
+  custom
+  easy_order
+  google_sheet
+  shopify
+}
+
 input LaneInput {
   active: Boolean! = true
   deliveryMaxDays: Int!
@@ -840,6 +943,17 @@ input LogoutInput {
   refreshToken: String!
 }
 
+input MappingInputGql {
+  extras: [MappingLineInput!]
+  fields: [MappingLineInput!]!
+  products: [MappingLineInput!]!
+}
+
+input MappingLineInput {
+  key: String!
+  parameter: String! = ""
+}
+
 type Money {
   amount: String!
   currencyCode: String!
@@ -896,8 +1010,12 @@ type Mutation {
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
   resetPassword(input: ResetPasswordInput!): OkResult!
   revokeSession(sessionId: String!): OkResult!
+  rotateIntegrationSecret(id: ID!): IntegrationSecret!
+  saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
+  testIntegration(id: ID!): IntegrationTestResult!
+  toggleIntegration(id: ID!, status: Boolean!): Integration!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
@@ -1287,6 +1405,9 @@ type Query {
   catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
   clientConfig: ClientConfig!
+  integration(id: ID!): IntegrationDetail!
+  integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
+  integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
   me: AuthUser!
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
@@ -1377,6 +1498,21 @@ input RoleInput {
   name: String!
   permissionIds: [ID!]
   scope: String!
+}
+
+input SaveIntegrationInput {
+  countryId: Int!
+  id: ID
+  label: String!
+  mapping: MappingInputGql
+  market: IntegrationMarket! = dropshipping
+  sheetName: String
+  skuIds: [ID!]
+  spreadsheetId: String
+  storeName: String
+  storefrontUrl: String
+  type: IntegrationType!
+  userId: ID
 }
 
 input SaveProfileFeeInput {

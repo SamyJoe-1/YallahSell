@@ -25,6 +25,7 @@ import { SoftDeleteModule } from './soft-delete/soft-delete.module';
 import { AdminModule } from './admin/admin.module';
 import { ProfileModule } from './profile/profile.module';
 import { FinanceModule } from './finance/finance.module';
+import { IntegrationsModule } from './integrations/integrations.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
 
@@ -71,6 +72,7 @@ import { HealthModule } from './health/health.module';
     AdminModule,
     ProfileModule,
     FinanceModule,
+    IntegrationsModule,
     CacheAdminModule,
     PerfModule,
     LoggingModule,

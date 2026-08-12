@@ -1,0 +1,420 @@
+import {
+  ArgsType,
+  Field,
+  ID,
+  InputType,
+  Int,
+  ObjectType,
+  registerEnumType,
+} from '@nestjs/graphql';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsEnum,
+  IsInt,
+  IsOptional,
+  IsPositive,
+  IsString,
+  MaxLength,
+  Min,
+  Max,
+  MinLength,
+} from 'class-validator';
+import { PageInfoModel } from '../admin/admin.models';
+
+/**
+ * Stores → Integrations, API surface.
+ *
+ * Enums are declared HERE and not imported from the generated Prisma client,
+ * for the reason stated in `finance.models.ts`: the published contract must not
+ * change shape because an introspection re-ran. The service asserts the two
+ * agree on the way in.
+ */
+
+/**
+ * Wire values carry hyphens because that is what the column stores and what the
+ * old Laravel app wrote. GraphQL enum VALUES cannot contain a hyphen, so the
+ * name is underscored and `valuesMap` is not usable for this direction — the
+ * service translates. Changing the wire spelling would break every stored row.
+ */
+export enum IntegrationTypeGql {
+  google_sheet = 'google_sheet',
+  shopify = 'shopify',
+  easy_order = 'easy_order',
+  custom = 'custom',
+}
+registerEnumType(IntegrationTypeGql, {
+  name: 'IntegrationType',
+  description: 'Which external platform a connection talks to.',
+});
+
+/**
+ * Which side of the business the connection sells. Mirrors `SaleType` on
+ * ProductSku deliberately — see the schema note on `Integration.market`.
+ */
+export enum IntegrationMarket {
+  dropshipping = 'dropshipping',
+  wholesale = 'wholesale',
+}
+registerEnumType(IntegrationMarket, {
+  name: 'IntegrationMarket',
+  description:
+    'dropshipping = our stock. wholesale = the merchant’s own stock.',
+});
+
+/**
+ * The lifecycle, as ONE field the UI can switch on.
+ *
+ * Derived from (`verifiedAt IS NULL`, `status`) rather than stored: two booleans
+ * describing one state is how a row ends up "live but never verified", and the
+ * database already refuses that (`ck_int_verified`). Deriving it means the API
+ * cannot report a state the database considers impossible.
+ */
+export enum IntegrationState {
+  /** Created, never proved reachable. Cannot receive orders. */
+  pending = 'pending',
+  /** Verified and receiving. */
+  live = 'live',
+  /** Verified, then switched off by the merchant. One click from live. */
+  paused = 'paused',
+}
+registerEnumType(IntegrationState, { name: 'IntegrationState' });
+
+// ── Platform detail ──────────────────────────────────────────────────────────
+
+/**
+ * The type-specific half of an integration, flattened into ONE object type with
+ * nullable fields rather than a GraphQL union.
+ *
+ * A union would be the textbook answer and is the wrong trade here: the client
+ * is a single form that switches on `type`, so a union buys four inline
+ * fragments in every query and four branches in the TypeScript that consumes
+ * it, to express a constraint the server already enforces (`ck_int_target`).
+ * Flat nullable fields keep the query one shape while the DATABASE keeps the
+ * invariant — which is where an invariant should live.
+ *
+ * NOTHING SECRET IS ON THIS TYPE. No access token, no refresh token, no app
+ * secret, not even masked. `hasAdminToken` answers the only question the UI
+ * actually asks ("is it configured?") without the value ever crossing the wire.
+ */
+@ObjectType('IntegrationTarget')
+export class IntegrationTargetModel {
+  /** Merchant-facing name of the store/platform/sheet. */
+  @Field({ nullable: true }) storeName?: string;
+  @Field({ nullable: true }) storefrontUrl?: string;
+
+  /**
+   * PLATFORM-ASSERTED domain, captured at verification. Present means the
+   * store proved its identity; absent means it has not yet.
+   */
+  @Field({ nullable: true }) shopDomain?: string;
+
+  // ── Google Sheet ───────────────────────────────────────────────────────────
+  @Field({ nullable: true }) googleAccountEmail?: string;
+  @Field({ nullable: true }) spreadsheetId?: string;
+  @Field({ nullable: true }) sheetName?: string;
+  @Field({ defaultValue: false }) hasRefreshToken!: boolean;
+  @Field(() => Int, { defaultValue: 0 }) lastRowImported!: number;
+  @Field({ nullable: true }) lastSyncedAt?: string;
+}
+
+/** One mapped field, as the editor renders it. */
+@ObjectType('IntegrationMappingLine')
+export class MappingLineModel {
+  /** OUR canonical key. Frozen string — see integration-keys.ts. */
+  @Field() key!: string;
+  @Field() labelKey!: string;
+  @Field() requirement!: string;
+  @Field({ nullable: true }) hint?: string;
+  /** THEIR parameter name. Empty when unmapped. */
+  @Field({ defaultValue: '' }) parameter!: string;
+}
+
+@ObjectType('IntegrationMapping')
+export class MappingModel {
+  @Field(() => [MappingLineModel]) fields!: MappingLineModel[];
+  @Field(() => [MappingLineModel]) products!: MappingLineModel[];
+  /** Merchant-invented passthrough fields. Key and value are both his. */
+  @Field(() => [MappingLineModel]) extras!: MappingLineModel[];
+}
+
+// ── Products ─────────────────────────────────────────────────────────────────
+
+/**
+ * One SKU the connection may create orders against.
+ *
+ * Carries `productTitle` and `varietyLabel` alongside the code because the
+ * picker is read by a human choosing from his catalogue, and a bare list of
+ * codes is not a chooser. Denormalized into the row rather than fetched per
+ * item — see the service's single-query load.
+ */
+@ObjectType('IntegrationSku')
+export class IntegrationSkuModel {
+  @Field(() => ID) skuId!: string;
+  @Field() code!: string;
+  @Field(() => Int) productId!: number;
+  @Field() productTitle!: string;
+  /** e.g. "Black / M". Empty for products with no varieties. */
+  @Field({ defaultValue: '' }) varietyLabel!: string;
+  @Field(() => Int) stock!: number;
+  @Field({ nullable: true }) traderPrice?: string;
+  @Field() active!: boolean;
+}
+
+// ── The row ──────────────────────────────────────────────────────────────────
+
+@ObjectType('Integration')
+export class IntegrationModel {
+  /** CHAR(7). A string on the wire — it has leading-zero forms. */
+  @Field(() => ID) id!: string;
+  @Field() label!: string;
+  @Field(() => IntegrationTypeGql) type!: IntegrationTypeGql;
+  @Field(() => IntegrationMarket) market!: IntegrationMarket;
+  @Field(() => IntegrationState) state!: IntegrationState;
+  @Field() status!: boolean;
+
+  @Field(() => Int) countryId!: number;
+  @Field() countryName!: string;
+  @Field() countryCode!: string;
+  @Field({ nullable: true }) flagSvg?: string;
+
+  @Field(() => ID) userId!: string;
+  /** Resolved by the DataLoader; falls back to the id when the user is gone. */
+  @Field({ nullable: true }) userName?: string;
+
+  @Field(() => IntegrationTargetModel) target!: IntegrationTargetModel;
+
+  /**
+   * The inbound URL, WITHOUT the secret — `…/webhook/shopify/{id}`. The secret
+   * is appended only by `createIntegration` / `rotateIntegrationSecret`, which
+   * return the full URL exactly once. This field exists so the list can show
+   * where a connection points without every list read shipping a live
+   * credential to the browser (and into its cache, and its history).
+   */
+  @Field({ nullable: true }) webhookPath?: string;
+  @Field({ nullable: true }) secretRotatedAt?: string;
+
+  @Field(() => Int) productCount!: number;
+  @Field(() => Int) ordersReceived!: number;
+  @Field({ nullable: true }) lastReceivedAt?: string;
+  @Field({ nullable: true }) verifiedAt?: string;
+  @Field() createdAt!: string;
+}
+
+@ObjectType('IntegrationPage')
+export class IntegrationPageModel {
+  @Field(() => [IntegrationModel]) rows!: IntegrationModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+/**
+ * The full record for the edit screen: the row, plus the two things the list
+ * deliberately does not carry — the mapping document and the attached SKUs.
+ */
+@ObjectType('IntegrationDetail')
+export class IntegrationDetailModel {
+  @Field(() => IntegrationModel) integration!: IntegrationModel;
+  /** Null for shopify/easy-order, whose payload shape is fixed by the vendor. */
+  @Field(() => MappingModel, { nullable: true }) mapping?: MappingModel;
+  @Field(() => [IntegrationSkuModel]) products!: IntegrationSkuModel[];
+}
+
+/**
+ * Returned ONCE, by create and by rotate. The only time the raw token exists
+ * outside the merchant's clipboard: we store its SHA-256 and cannot show it
+ * again, which is stated in the UI at the moment it is displayed.
+ */
+@ObjectType('IntegrationSecret')
+export class IntegrationSecretModel {
+  @Field(() => ID) id!: string;
+  /** Full absolute URL including the token. Shown once, never re-readable. */
+  @Field() webhookUrl!: string;
+}
+
+@ObjectType('IntegrationTestResult')
+export class TestResultModel {
+  @Field() ok!: boolean;
+  /** Operator-facing outcome. Never a raw upstream error body. */
+  @Field() message!: string;
+  /** The domain we captured, when the test claimed one. */
+  @Field({ nullable: true }) shopDomain?: string;
+  /** True when the connection went live as a result of this test. */
+  @Field({ defaultValue: false }) activated!: boolean;
+}
+
+// ── Args & inputs ────────────────────────────────────────────────────────────
+
+@ArgsType()
+export class IntegrationListArgs {
+  @Field(() => Int, { defaultValue: 1 })
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  page: number = 1;
+
+  @Field(() => Int, { defaultValue: 25 })
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  perPage: number = 25;
+
+  /** Spans label, store name and platform name. Never a client column list. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  @Field(() => IntegrationTypeGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(IntegrationTypeGql)
+  type?: IntegrationTypeGql;
+
+  @Field(() => IntegrationMarket, { nullable: true })
+  @IsOptional()
+  @IsEnum(IntegrationMarket)
+  market?: IntegrationMarket;
+
+  @Field(() => IntegrationState, { nullable: true })
+  @IsOptional()
+  @IsEnum(IntegrationState)
+  state?: IntegrationState;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  countryId?: number;
+
+  /**
+   * ADMIN ONLY, and enforced in the service, not here. A merchant sending this
+   * does not get somebody else's list — his own id is forced over it. Present
+   * so the admin list can be filtered to one merchant.
+   */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  userId?: string;
+}
+
+/** Line of a mapping, as submitted. */
+@InputType()
+export class MappingLineInput {
+  @Field() @IsString() @MaxLength(60) key!: string;
+  /** THEIR parameter name. Blank = not mapped (allowed only for optionals). */
+  @Field({ defaultValue: '' }) @IsString() @MaxLength(120) parameter!: string;
+}
+
+@InputType()
+export class MappingInputGql {
+  @Field(() => [MappingLineInput])
+  @IsArray()
+  @ArrayMaxSize(64)
+  fields!: MappingLineInput[];
+
+  @Field(() => [MappingLineInput])
+  @IsArray()
+  @ArrayMaxSize(16)
+  products!: MappingLineInput[];
+
+  /** Merchant-invented passthrough. Capped — this is a form, not a bucket. */
+  @Field(() => [MappingLineInput], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(32)
+  extras?: MappingLineInput[];
+}
+
+/**
+ * Create OR update — `id` decides which.
+ *
+ * ONE mutation for the whole connection rather than a field-per-mutation: the
+ * platform row, the mapping and the product scope are one configuration, and
+ * applying them separately leaves a connection that is live with half a mapping.
+ */
+@InputType()
+export class SaveIntegrationInput {
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
+
+  @Field() @IsString() @MinLength(2) @MaxLength(120) label!: string;
+
+  /** Immutable after create — see the service. Ignored on update. */
+  @Field(() => IntegrationTypeGql)
+  @IsEnum(IntegrationTypeGql)
+  type!: IntegrationTypeGql;
+
+  @Field(() => IntegrationMarket, { defaultValue: IntegrationMarket.dropshipping })
+  @IsEnum(IntegrationMarket)
+  market!: IntegrationMarket;
+
+  @Field(() => Int) @IsInt() @IsPositive() countryId!: number;
+
+  /**
+   * ADMIN ONLY. A merchant's own id is forced; sending someone else's is not an
+   * error to report, it is a value to drop.
+   */
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() userId?: string;
+
+  // ── Platform fields. Which apply is decided by `type`. ─────────────────────
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(160)
+  storeName?: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(512)
+  storefrontUrl?: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(128)
+  spreadsheetId?: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(160)
+  sheetName?: string;
+
+  /** Required for `custom` and `google_sheet`; ignored for the other two. */
+  @Field(() => MappingInputGql, { nullable: true })
+  @IsOptional()
+  mapping?: MappingInputGql;
+
+  /**
+   * The product scope, as SKU ids. Capped at 5,000: a connection selling more
+   * than that is really "sell everything", which is a different feature and
+   * should not arrive as a 40,000-element array on a form submit.
+   */
+  @Field(() => [ID], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5_000)
+  skuIds?: string[];
+}
+
+@ArgsType()
+export class SkuPickerArgs {
+  /** Narrows to what this connection may legally attach. */
+  @Field(() => Int) @IsInt() @IsPositive() countryId!: number;
+
+  @Field(() => IntegrationMarket)
+  @IsEnum(IntegrationMarket)
+  market!: IntegrationMarket;
+
+  /** Fuzzy across SKU code and product title. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  search?: string;
+
+  /** Admin only, same forcing rule as the list. */
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() userId?: string;
+
+  /** Bounded: this feeds a picker, not an export. */
+  @Field(() => Int, { defaultValue: 50 })
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit: number = 50;
+}
+
+@InputType()
+export class ToggleIntegrationInput {
+  @Field(() => ID) @IsString() id!: string;
+  @Field() @IsBoolean() status!: boolean;
+}

@@ -148,6 +148,11 @@ export class AdminResolver {
     product: 'products.delete',
     offer: 'products.delete',
     serviceRequest: 'service-requests.manage',
+    // `.manage` and not a dedicated archive grant: a merchant archiving his own
+    // connection is the ordinary way to retire a store, and the ownership check
+    // in IntegrationsService is what keeps it to HIS rows. Staff reach other
+    // merchants' rows through `integrations.viewAll`, not through this key.
+    integration: 'integrations.manage',
     role: 'roles.manage',
     permission: 'permissions.manage',
     user: 'users.manage',

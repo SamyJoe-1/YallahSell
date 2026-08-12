@@ -103,6 +103,22 @@ export const PERMISSIONS = [
   // are per-gate reviewer trusts, this is "skip the pipeline entirely", which is
   // its own, narrower grant.
   ['products.publish', 'products'],
+  // ── Stores / Integrations (015) ────────────────────────────────────────────
+  // THREE grants, not the usual two, because an integration is the MERCHANT'S
+  // OWN property — unlike a country or a fee profile, which are the platform's.
+  //
+  //   .view    → my own connections. Every merchant holds it; not a staff grant.
+  //   .manage  → create/edit/toggle/rotate my own. Also merchant-held: wiring
+  //              up his own store is the ordinary use of the screen.
+  //   .viewAll → everybody's. STAFF ONLY, and the only thing that widens scope.
+  //
+  // Without the third, `.view` would have to mean "the whole platform" for staff
+  // and "mine" for merchants — one key with two meanings decided by role, which
+  // is how a support agent ends up reading a merchant's webhook configuration
+  // because somebody added a role and did not think it through.
+  ['integrations.view', 'integrations'],
+  ['integrations.manage', 'integrations'],
+  ['integrations.viewAll', 'integrations'],
   ['archive.view', 'archive'],
   ['archive.restore', 'archive'],
   // Force delete. The one irreversible act in the platform, and the reason it
@@ -114,4 +130,10 @@ export const PERMISSIONS = [
 
 export const SELLER_PERMS = [
   'dashboard.view', 'orders.view', 'products.view', 'wallet.view', 'profile.manage',
+  // Both, and neither is an administrative grant: connecting his own Shopify
+  // store is the whole point of the Stores section, and a merchant who could
+  // see his integrations but not create one would be looking at an empty page
+  // with a disabled button. `integrations.viewAll` is pointedly NOT here — that
+  // is the staff grant, and it is the only one that widens scope beyond self.
+  'integrations.view', 'integrations.manage',
 ];

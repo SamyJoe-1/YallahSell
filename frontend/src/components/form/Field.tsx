@@ -172,6 +172,18 @@ export interface TextFieldProps extends Omit<FieldShellProps, "children"> {
   autoFocus?: boolean;
   multiline?: boolean;
   rows?: number;
+  /**
+   * Credential input: masks the value and opts out of autofill, autocorrect and
+   * spellcheck.
+   *
+   * Masking is the least of it. `spellCheck` on a text input sends its contents
+   * to the browser's spelling service on some platforms, and an API token is
+   * not a word — a credential field that is merely `type="text"` can leak the
+   * secret off the machine before it is ever submitted. `autoComplete="off"`
+   * plus `data-1p-ignore` also stops password managers from offering to save a
+   * Shopify token as the user's login for this site.
+   */
+  secret?: boolean;
 }
 
 export function TextField({
@@ -184,6 +196,7 @@ export function TextField({
   autoFocus,
   multiline,
   rows = 3,
+  secret,
   ...shell
 }: TextFieldProps) {
   const flagged = shell.invalid ?? Boolean(shell.error);
@@ -211,6 +224,16 @@ export function TextField({
       ) : (
         <input
           {...common}
+          type={secret ? "password" : undefined}
+          {...(secret
+            ? {
+                autoComplete: "off",
+                autoCorrect: "off",
+                spellCheck: false,
+                "data-1p-ignore": true,
+                "data-lpignore": true,
+              }
+            : {})}
           inputMode={mode === "text" ? undefined : mode}
           className={controlClass(flagged)}
         />

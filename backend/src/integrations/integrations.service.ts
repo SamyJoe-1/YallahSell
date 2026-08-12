@@ -1,0 +1,1106 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '../prisma/catalog/generated';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../cache/cache.service';
+import { ActivityService } from '../activity/activity.service';
+import { AuthzService } from '../authz/authz.service';
+import { AppException } from '../common/errors/app.exception';
+import {
+  buildMappingDocument,
+  MappingError,
+  ORDER_KEYS,
+  PRODUCT_KEYS,
+  readMappingDocument,
+  type MappingDocument,
+} from './integration-keys';
+import {
+  IntegrationDetailModel,
+  IntegrationMarket,
+  IntegrationModel,
+  IntegrationPageModel,
+  IntegrationSecretModel,
+  IntegrationSkuModel,
+  IntegrationState,
+  IntegrationTypeGql,
+  MappingModel,
+  SaveIntegrationInput,
+  type IntegrationListArgs,
+  type SkuPickerArgs,
+} from './integrations.models';
+
+/**
+ * GraphQL enum value → the URL/wire spelling, which carries HYPHENS.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THIS IS *NOT* THE PRISMA VALUE. Read this before using it.
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Three spellings of the same concept are in play:
+ *
+ *   `easy_order`   GraphQL enum value AND Prisma enum MEMBER NAME
+ *   `easy-order`   the MySQL column value, and the webhook URL segment
+ *
+ * Prisma applies the `@map("easy-order")` itself: the client accepts and
+ * returns the MEMBER NAME, and translating to the column value before handing
+ * it to Prisma is rejected with "Invalid value for argument `type`". Because
+ * `shopify` and `custom` spell identically either way, that mistake passes
+ * every test that only exercises those two and breaks exactly the other half.
+ *
+ * So this map is for the WIRE ONLY — the webhook route segment (which must keep
+ * the old app's hyphenated paths) and operator-facing text. Anything going into
+ * or out of Prisma uses the member name, which is the GraphQL value unchanged.
+ */
+const TYPE_TO_URL: Record<IntegrationTypeGql, string> = {
+  [IntegrationTypeGql.google_sheet]: 'google-sheet',
+  [IntegrationTypeGql.shopify]: 'shopify',
+  [IntegrationTypeGql.easy_order]: 'easy-order',
+  [IntegrationTypeGql.custom]: 'custom',
+};
+/** URL spelling → GraphQL/Prisma value. Used by the webhook route only. */
+export const TYPE_FROM_URL = Object.fromEntries(
+  Object.entries(TYPE_TO_URL).map(([k, v]) => [v, k as IntegrationTypeGql]),
+) as Record<string, IntegrationTypeGql>;
+export { TYPE_TO_URL };
+
+/** Which types receive an inbound webhook (and therefore hold a secret). */
+const PUSH_TYPES = new Set([
+  IntegrationTypeGql.shopify,
+  IntegrationTypeGql.easy_order,
+  IntegrationTypeGql.custom,
+]);
+/** Which types carry a merchant-authored field mapping. */
+const MAPPED_TYPES = new Set([
+  IntegrationTypeGql.custom,
+  IntegrationTypeGql.google_sheet,
+]);
+
+/**
+ * Stores → Integrations.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * CACHE POLICY (doctrine §5.1)
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   key   `cat:int:v{N}:user:{userId}` — one merchant's whole list.
+ *   TTL   24h — IDENTITY tier. This is the merchant's own configuration: read
+ *         every time he opens the Stores section, changed a handful of times a
+ *         year. A shorter TTL would rebuild an identical document all day.
+ *   flush `bumpVersion('int')` on every write below.
+ *
+ * ONE KEY PER OWNER, not per row: a merchant has single-digit integrations and
+ * the screen wants all of them, so per-row keys would be N round trips to
+ * assemble one page. Versioned namespace rather than targeted `del` because a
+ * write can move a row between owners (admin reassignment) and a targeted
+ * delete would leave the old owner's list stale.
+ *
+ * THE ADMIN LIST IS NOT CACHED, and that is deliberate. It spans every
+ * merchant, so its keyspace is the filter combinations — unbounded — while its
+ * readership is a handful of operators. Caching it would trade memory for
+ * nothing. It pages in SQL instead.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THE WEBHOOK SECRET
+ * ─────────────────────────────────────────────────────────────────────────────
+ * 256 bits from `randomBytes`, returned to the caller exactly once, stored only
+ * as a SHA-256 digest. Consequences, all intended:
+ *   • a dump of this table forges nothing
+ *   • we cannot show the URL again — the UI says so at the moment it shows it
+ *   • rotation is instant and does not disturb the integration's identity
+ */
+@Injectable()
+export class IntegrationsService {
+  private static readonly logger = new Logger(IntegrationsService.name);
+  private static readonly NS = 'int';
+  private static readonly TTL_SEC = 86_400;
+  /** Collision retries for the 7-digit id. See the migration header. */
+  private static readonly ID_ATTEMPTS = 12;
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly auth: PrismaService,
+    private readonly cache: CacheService,
+    private readonly activity: ActivityService,
+    private readonly authz: AuthzService,
+    private readonly config: ConfigService,
+  ) {}
+
+  // ── Identity & scope ───────────────────────────────────────────────────────
+
+  /**
+   * Whose rows may this caller see or touch?
+   *
+   * Returns null for an operator holding `integrations.viewAll` (the whole
+   * platform), or the caller's own id for everyone else. THE ONLY PLACE this
+   * decision is made — every query below takes its owner filter from here, so
+   * there is no path where a missing `where` clause silently widens scope.
+   */
+  private async scopeFor(
+    actorId: bigint,
+    requestedUserId?: string | null,
+  ): Promise<bigint | null> {
+    const isOperator = await this.authz.hasAny(actorId, [
+      'integrations.viewAll',
+    ]);
+    if (!isOperator) return actorId;
+    // Operator asking for one merchant's rows; otherwise unrestricted.
+    if (requestedUserId) {
+      try {
+        return BigInt(requestedUserId);
+      } catch {
+        throw AppException.validation('That merchant id is not valid.');
+      }
+    }
+    return null;
+  }
+
+  // ── Read ───────────────────────────────────────────────────────────────────
+
+  async list(
+    args: IntegrationListArgs,
+    actorId: bigint,
+  ): Promise<IntegrationPageModel> {
+    const owner = await this.scopeFor(actorId, args.userId);
+
+    // A merchant's own list is small, cached whole, and filtered in memory —
+    // one Redis GET serves a page change. The cross-merchant list is unbounded
+    // and pages in SQL. Same screen, two access patterns, stated rather than
+    // blurred.
+    if (owner !== null && !args.userId) {
+      const all = await this.byOwner(owner);
+      return this.paginate(this.filterInMemory(all, args), args);
+    }
+    return this.listFromDb(args, owner);
+  }
+
+  /** One merchant's whole list, cache-first. */
+  private async byOwner(userId: bigint): Promise<IntegrationModel[]> {
+    const v = await this.cache.version(IntegrationsService.NS);
+    return this.cache.getOrLoad(
+      `cat:int:v${v}:user:${userId}`,
+      IntegrationsService.TTL_SEC,
+      async () => {
+        const rows = await this.db.integration.findMany({
+          where: { userId, deletedAt: null },
+          orderBy: { createdAt: 'desc' },
+          include: this.rowInclude(),
+        });
+        return this.mapRows(rows);
+      },
+    );
+  }
+
+  private filterInMemory(
+    rows: IntegrationModel[],
+    args: IntegrationListArgs,
+  ): IntegrationModel[] {
+    const needle = args.search?.trim().toLowerCase();
+    return rows.filter(
+      (r) =>
+        (!args.type || r.type === args.type) &&
+        (!args.market || r.market === args.market) &&
+        (!args.state || r.state === args.state) &&
+        (!args.countryId || r.countryId === args.countryId) &&
+        (!needle ||
+          r.label.toLowerCase().includes(needle) ||
+          (r.target.storeName ?? '').toLowerCase().includes(needle) ||
+          (r.target.shopDomain ?? '').toLowerCase().includes(needle)),
+    );
+  }
+
+  private paginate(
+    rows: IntegrationModel[],
+    args: IntegrationListArgs,
+  ): IntegrationPageModel {
+    const perPage = args.perPage;
+    const total = rows.length;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    // Clamp rather than serve an empty page: archiving the last row on page 3
+    // must land on page 2 with rows on it, not on a blank table that reads as
+    // a broken list.
+    const page = Math.min(Math.max(1, args.page), totalPages);
+    const slice = rows.slice((page - 1) * perPage, page * perPage);
+    const from = total === 0 ? 0 : (page - 1) * perPage + 1;
+    return {
+      rows: slice,
+      pageInfo: {
+        page,
+        perPage,
+        total,
+        totalPages,
+        from,
+        to: total === 0 ? 0 : from + slice.length - 1,
+        clamped: page !== args.page,
+      },
+    };
+  }
+
+  /** The cross-merchant list. Pages and counts in SQL — never materialised. */
+  private async listFromDb(
+    args: IntegrationListArgs,
+    owner: bigint | null,
+  ): Promise<IntegrationPageModel> {
+    const where: Prisma.IntegrationWhereInput = {
+      deletedAt: null,
+      ...(owner !== null ? { userId: owner } : {}),
+      ...(args.type ? { type: args.type as never } : {}),
+      ...(args.market ? { market: args.market as never } : {}),
+      ...(args.countryId ? { countryId: args.countryId } : {}),
+      ...this.stateWhere(args.state),
+      ...(args.search?.trim()
+        ? {
+            OR: [
+              { label: { contains: args.search.trim() } },
+              { shopify: { storeName: { contains: args.search.trim() } } },
+              { easyOrder: { storeName: { contains: args.search.trim() } } },
+              { custom: { platformName: { contains: args.search.trim() } } },
+            ],
+          }
+        : {}),
+    };
+
+    const total = await this.db.integration.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / args.perPage));
+    const page = Math.min(Math.max(1, args.page), totalPages);
+
+    const rows = await this.db.integration.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * args.perPage,
+      take: args.perPage,
+      include: this.rowInclude(),
+    });
+
+    const from = total === 0 ? 0 : (page - 1) * args.perPage + 1;
+    return {
+      rows: await this.mapRows(rows),
+      pageInfo: {
+        page,
+        perPage: args.perPage,
+        total,
+        totalPages,
+        from,
+        to: total === 0 ? 0 : from + rows.length - 1,
+        clamped: page !== args.page,
+      },
+    };
+  }
+
+  /** `state` is derived, so filtering on it is a predicate over its inputs. */
+  private stateWhere(state?: IntegrationState): Prisma.IntegrationWhereInput {
+    switch (state) {
+      case IntegrationState.pending:
+        return { verifiedAt: null };
+      case IntegrationState.live:
+        return { status: true };
+      case IntegrationState.paused:
+        return { status: false, verifiedAt: { not: null } };
+      default:
+        return {};
+    }
+  }
+
+  private rowInclude() {
+    return {
+      country: {
+        select: { nameEn: true, code: true, flagSvg: true },
+      },
+      shopify: true,
+      easyOrder: true,
+      custom: { select: { id: true, platformName: true, platformUrl: true } },
+      googleSheet: true,
+      _count: { select: { products: true } },
+    } satisfies Prisma.IntegrationInclude;
+  }
+
+  /**
+   * Rows → API models, with the owner names resolved in ONE query.
+   *
+   * `userId` is a soft reference into the auth database, so it cannot be a
+   * Prisma `include`. Batched here rather than per row: the alternative is the
+   * N+1 that turns a 25-row page into 26 queries.
+   */
+  private async mapRows(
+    rows: Array<Record<string, unknown>>,
+  ): Promise<IntegrationModel[]> {
+    const ids = [...new Set(rows.map((r) => r.userId as bigint))];
+    const users = ids.length
+      ? await this.auth.user.findMany({
+          where: { id: { in: ids } },
+          // `username` is the platform's display handle — see the note on
+          // User.username. There is no `name` column; first/last would be two
+          // more columns fetched to render one label.
+          select: { id: true, username: true },
+        })
+      : [];
+    const nameById = new Map(users.map((u) => [u.id.toString(), u.username]));
+    return rows.map((r) => this.mapRow(r, nameById));
+  }
+
+  private mapRow(
+    r: Record<string, any>,
+    nameById: Map<string, string | null>,
+  ): IntegrationModel {
+    const type = r.type as IntegrationTypeGql;
+    const state = !r.verifiedAt
+      ? IntegrationState.pending
+      : r.status
+        ? IntegrationState.live
+        : IntegrationState.paused;
+
+    const target = {
+      storeName:
+        r.shopify?.storeName ??
+        r.easyOrder?.storeName ??
+        r.custom?.platformName ??
+        r.googleSheet?.sheetName ??
+        undefined,
+      storefrontUrl:
+        r.shopify?.storefrontUrl ??
+        r.easyOrder?.storefrontUrl ??
+        r.custom?.platformUrl ??
+        undefined,
+      shopDomain: r.shopify?.shopDomain ?? r.easyOrder?.shopDomain ?? undefined,
+      googleAccountEmail: r.googleSheet?.googleAccountEmail ?? undefined,
+      spreadsheetId: r.googleSheet?.spreadsheetId ?? undefined,
+      sheetName: r.googleSheet?.sheetName ?? undefined,
+      hasRefreshToken: !!r.googleSheet?.refreshTokenEnc,
+      lastRowImported: r.googleSheet?.lastRowImported ?? 0,
+      lastSyncedAt: r.googleSheet?.lastSyncedAt?.toISOString() ?? undefined,
+    };
+
+    return {
+      id: r.id as string,
+      label: r.label as string,
+      type,
+      market: r.market as IntegrationMarket,
+      state,
+      status: !!r.status,
+      countryId: r.countryId as number,
+      countryName: r.country?.nameEn ?? '',
+      countryCode: r.country?.code ?? '',
+      flagSvg: r.country?.flagSvg ?? undefined,
+      userId: String(r.userId),
+      userName: nameById.get(String(r.userId)) ?? undefined,
+      target,
+      // Path only — the credential half is never in a list response.
+      webhookPath: PUSH_TYPES.has(type)
+        ? `${this.webhookBase()}/${TYPE_TO_URL[type]}/${r.id}`
+        : undefined,
+      secretRotatedAt: r.secretRotatedAt?.toISOString() ?? undefined,
+      productCount: r._count?.products ?? 0,
+      ordersReceived: r.ordersReceived as number,
+      lastReceivedAt: r.lastReceivedAt?.toISOString() ?? undefined,
+      verifiedAt: r.verifiedAt?.toISOString() ?? undefined,
+      createdAt: (r.createdAt as Date).toISOString(),
+    };
+  }
+
+  private webhookBase(): string {
+    const origin =
+      this.config.get<string>('publicApiUrl') ??
+      process.env.PUBLIC_API_URL ??
+      'http://localhost:4000';
+    return `${origin.replace(/\/+$/, '')}/webhook`;
+  }
+
+  /** One connection, with its mapping and attached SKUs, for the edit screen. */
+  async detail(id: string, actorId: bigint): Promise<IntegrationDetailModel> {
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        ...this.rowInclude(),
+        custom: true,
+        products: {
+          include: {
+            sku: {
+              include: {
+                products: { select: { id: true, titleEn: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!row) throw AppException.notFound('That integration no longer exists.');
+    await this.assertOwner(row.userId, actorId);
+
+    const nameById = new Map<string, string | null>();
+    const user = await this.auth.user.findUnique({
+      where: { id: row.userId },
+      select: { username: true },
+    });
+    nameById.set(String(row.userId), user?.username ?? null);
+
+    const type = row.type as IntegrationTypeGql;
+    const rawDoc =
+      type === IntegrationTypeGql.custom
+        ? (row.custom?.document as unknown)
+        : type === IntegrationTypeGql.google_sheet
+          ? (row.googleSheet?.columnMapping as unknown)
+          : null;
+
+    return {
+      integration: this.mapRow(row as never, nameById),
+      mapping: rawDoc ? this.mappingModel(rawDoc) : undefined,
+      products: (row.products ?? []).map((p) => this.skuModel(p.sku)),
+    };
+  }
+
+  /** Stored document → the shape the editor renders (registry order). */
+  private mappingModel(raw: unknown): MappingModel {
+    const parsed = readMappingDocument(raw);
+    const line = (
+      k: { key: string; labelKey: string; requirement: string; hint?: string },
+      value: string,
+    ) => ({
+      key: k.key,
+      labelKey: k.labelKey,
+      requirement: k.requirement,
+      hint: k.hint,
+      parameter: value,
+    });
+    return {
+      // Registry order, not document order: the form must show the fields in
+      // the same sequence every time, and JSON key order is an artefact of
+      // whoever last serialized it.
+      fields: ORDER_KEYS.map((k) => line(k, parsed.fields[k.key] ?? '')),
+      products: PRODUCT_KEYS.map((k) => line(k, parsed.products[k.key] ?? '')),
+      extras: Object.entries(parsed.extras ?? {}).map(([k, v]) => ({
+        key: k,
+        labelKey: 'intKey.custom',
+        requirement: 'optional',
+        parameter: v,
+      })),
+    };
+  }
+
+  private skuModel(sku: Record<string, any>): IntegrationSkuModel {
+    let varietyLabel = '';
+    if (sku.varietyJson) {
+      try {
+        const parsed = JSON.parse(sku.varietyJson as string) as unknown;
+        if (Array.isArray(parsed)) {
+          varietyLabel = parsed
+            .map((v: any) => v?.label ?? v?.value)
+            .filter(Boolean)
+            .join(' / ');
+        }
+      } catch {
+        // A malformed variety blob degrades to "no label" — it must never take
+        // out the picker. Same contract as Product.details elsewhere.
+        varietyLabel = '';
+      }
+    }
+    return {
+      skuId: String(sku.id),
+      code: sku.code as string,
+      productId: sku.productId as number,
+      productTitle: sku.products?.titleEn ?? '',
+      varietyLabel,
+      stock: sku.stock as number,
+      traderPrice: sku.traderPrice?.toString() ?? undefined,
+      active: !!sku.active,
+    };
+  }
+
+  /**
+   * The product picker.
+   *
+   * THE MARKET IS THE WHOLE QUERY. Drop-shipping offers our platform stock;
+   * wholesale offers only that merchant's own rows — which is why `merchantId`
+   * is pinned to the owner rather than taken from the request. A merchant
+   * cannot attach another merchant's wholesale stock even by editing the
+   * variables, because the filter is not built from anything he sends.
+   */
+  async skuPicker(
+    args: SkuPickerArgs,
+    actorId: bigint,
+  ): Promise<IntegrationSkuModel[]> {
+    const owner = (await this.scopeFor(actorId, args.userId)) ?? actorId;
+    const needle = args.search?.trim();
+
+    const where: Prisma.ProductSkuWhereInput = {
+      deletedAt: null,
+      active: true,
+      countryId: args.countryId,
+      ...(args.market === IntegrationMarket.wholesale
+        ? { saleType: 'wholesale' as never, merchantId: owner }
+        : // Platform stock only: `ownerKey: 0` excludes sellers' private shares,
+          // which are somebody else's units and never sellable through this
+          // connection.
+          { saleType: 'dropshipping' as never, ownerKey: BigInt(0) }),
+      ...(needle
+        ? {
+            OR: [
+              { code: { contains: needle } },
+              { products: { titleEn: { contains: needle } } },
+              { products: { titleAr: { contains: needle } } },
+            ],
+          }
+        : {}),
+    };
+
+    const rows = await this.db.productSku.findMany({
+      where,
+      take: args.limit,
+      orderBy: { code: 'asc' },
+      include: { products: { select: { id: true, titleEn: true } } },
+    });
+    return rows.map((s) => this.skuModel(s));
+  }
+
+  private async assertOwner(rowUserId: bigint, actorId: bigint): Promise<void> {
+    if (rowUserId === actorId) return;
+    if (await this.authz.hasAny(actorId, ['integrations.viewAll'])) return;
+    // NOT FOUND, not FORBIDDEN: "forbidden" confirms the row exists, which
+    // turns the id space into an oracle for enumerating other merchants'
+    // connections. The caller learns exactly what a non-existent id would tell
+    // them.
+    throw AppException.notFound('That integration no longer exists.');
+  }
+
+  // ── Write ──────────────────────────────────────────────────────────────────
+
+  /**
+   * A 7-digit id nobody is using yet.
+   *
+   * Retry-on-collision rather than a sequence, because the id is deliberately
+   * unguessable-ish and randomly distributed. At the row counts this table will
+   * see, the first attempt succeeds ~99% of the time; the loop exists for the
+   * 1%, and the throw exists so that a table which HAS grown past this scheme
+   * announces it instead of spinning.
+   */
+  private async newId(): Promise<string> {
+    for (let i = 0; i < IntegrationsService.ID_ATTEMPTS; i++) {
+      const id = String(randomInt(1_000_000, 10_000_000));
+      const clash = await this.db.integration.findUnique({
+        where: { id },
+        select: { id: true },
+      });
+      if (!clash) return id;
+    }
+    throw AppException.conflict(
+      'Could not allocate an integration id. This table has outgrown its 7-digit id scheme.',
+    );
+  }
+
+  /** 256-bit token + its digest. The token is returned once and never stored. */
+  private newSecret(): { token: string; hash: string } {
+    const token = randomBytes(32).toString('base64url');
+    return { token, hash: createHash('sha256').update(token).digest('hex') };
+  }
+
+  /**
+   * Create or update one connection, WHOLE.
+   *
+   * The platform row, the mapping and the product scope move together inside a
+   * single transaction. Applying them separately is how a connection ends up
+   * live with a half-written mapping — a state that produces leads with missing
+   * phone numbers rather than an error anybody would notice.
+   */
+  async save(
+    input: SaveIntegrationInput,
+    actorId: bigint,
+  ): Promise<IntegrationSecretModel> {
+    const isOperator = await this.authz.hasAny(actorId, [
+      'integrations.viewAll',
+    ]);
+    // A merchant's own id is FORCED. Sending someone else's is not an error to
+    // report, it is a value to drop — same treatment as ProfileFee's
+    // call-center booleans.
+    const owner =
+      isOperator && input.userId ? BigInt(input.userId) : actorId;
+
+    const country = await this.db.country.findFirst({
+      where: { id: input.countryId, deletedAt: null },
+      select: { id: true, nameEn: true },
+    });
+    if (!country) {
+      throw AppException.validation('Pick a country that still exists.');
+    }
+
+    const existing = input.id
+      ? await this.db.integration.findFirst({
+          where: { id: input.id, deletedAt: null },
+        })
+      : null;
+    if (input.id && !existing) {
+      throw AppException.notFound('That integration no longer exists.');
+    }
+    if (existing) await this.assertOwner(existing.userId, actorId);
+
+    // TYPE IS IMMUTABLE. Changing it would orphan the platform row and require
+    // re-verification and a new secret — i.e. it is a different connection, and
+    // the honest way to say that is "create one".
+    const type = existing
+      ? (existing.type as unknown as IntegrationTypeGql)
+      : input.type;
+    if (existing && input.type !== type) {
+      throw AppException.validation(
+        'An integration’s type cannot be changed. Create a new one instead.',
+      );
+    }
+
+    const document = MAPPED_TYPES.has(type)
+      ? this.documentFrom(input)
+      : undefined;
+    const skuIds = await this.validateSkus(input, owner, type);
+
+    const run = async (): Promise<{ id: string; token: string | null }> =>
+      this.db.$transaction(async (tx) => {
+        const targetId = await this.upsertTarget(
+          tx,
+          input,
+          type,
+          owner,
+          existing,
+        );
+
+      if (existing) {
+        await tx.integration.update({
+          where: { id: existing.id },
+          data: {
+            label: input.label.trim(),
+            countryId: input.countryId,
+            // Market change is allowed but re-scopes the products, which is why
+            // `validateSkus` re-checks every id against the NEW market above.
+            market: input.market as never,
+          },
+        });
+        await this.writeDocument(tx, type, targetId, document);
+        await this.replaceProducts(tx, existing.id, skuIds);
+        return { id: existing.id, token: null as string | null };
+      }
+
+      // BOTH PATHS write the document. `upsertTarget` creates the platform row
+      // with an empty `{}` because the column is NOT NULL and has to hold
+      // something before the update lands — so omitting this on the create path
+      // (as an earlier revision did) stored a connection whose mapping was
+      // silently empty, and every order it received would have resolved every
+      // field to null.
+      await this.writeDocument(tx, type, targetId, document);
+
+      const id = await this.newId();
+      const secret = PUSH_TYPES.has(type) ? this.newSecret() : null;
+      await tx.integration.create({
+        data: {
+          id,
+          userId: owner,
+          countryId: input.countryId,
+          type: type as never,
+          label: input.label.trim(),
+          market: input.market as never,
+          // ALWAYS created off. Only a successful Test Connection may set
+          // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
+          status: false,
+          secretHash: secret?.hash ?? null,
+          secretRotatedAt: secret ? new Date() : null,
+          ...this.targetColumn(type, targetId),
+        },
+      });
+      await this.replaceProducts(tx, id, skuIds);
+      return { id, token: secret?.token ?? null };
+      });
+
+    // THE UNIQUE KEYS ARE BUSINESS RULES, so their violations are business
+    // errors, not 500s. Prisma reports `uq_int_combo` as a duplicate on a
+    // column list that includes the GENERATED `deleted_key` — a column the
+    // merchant has never heard of — so each key is translated into the rule it
+    // actually encodes. Left to fall through, these produced "Something went
+    // wrong. Please try again." on a request that can never succeed on retry:
+    // no diagnosis, plus an invitation to repeat it.
+    let result: { id: string; token: string | null };
+    try {
+      result = await run();
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === 'P2002'
+      ) {
+        throw this.uniqueViolation(e, input);
+      }
+      throw e;
+    }
+
+    await this.cache.bumpVersion(IntegrationsService.NS);
+    this.activity.record({
+      action: existing ? 'integration.updated' : 'integration.created',
+      entityType: 'integration',
+      entityId: result.id,
+      entityLabel: input.label,
+      summary: `${existing ? 'Updated' : 'Created'} ${TYPE_TO_URL[type]} integration "${input.label}" (${country.nameEn}, ${input.market})`,
+      actorId,
+    });
+
+    return {
+      id: result.id,
+      webhookUrl: result.token
+        ? `${this.webhookBase()}/${TYPE_TO_URL[type]}/${result.id}?t=${result.token}`
+        : '',
+    };
+  }
+
+  /**
+   * Turn a duplicate-key error into the rule the operator actually broke.
+   *
+   * The constraint NAME is the discriminator: Prisma's `meta.target` on MySQL
+   * is the index name on some driver versions and the column list on others, so
+   * both spellings are searched. An unrecognised constraint degrades to a
+   * generic-but-honest conflict rather than being confidently mislabelled as
+   * one of the three known ones.
+   */
+  private uniqueViolation(
+    e: Prisma.PrismaClientKnownRequestError,
+    input: SaveIntegrationInput,
+  ): AppException {
+    // The WHOLE meta, not just `target`: which field carries the constraint
+    // name varies by Prisma/driver version, and matching on a shape that does
+    // not exist is how every message silently becomes the generic fallback.
+    const target = JSON.stringify(e.meta ?? '');
+    IntegrationsService.logger.debug(
+      `Integration unique violation — meta=${target}`,
+    );
+
+    if (target.includes('uq_int_combo') || target.includes('deleted_key')) {
+      return AppException.conflict(
+        `You already have a ${TYPE_TO_URL[input.type]} integration for this country and ${input.market}. ` +
+          'Edit that one, or pick a different country or market.',
+      );
+    }
+    if (target.includes('uq_int_label') || target.includes('label')) {
+      return AppException.conflict(
+        `You already have an integration called "${input.label.trim()}". Give this one a different name.`,
+      );
+    }
+    if (target.includes('shop_domain')) {
+      return AppException.conflict(
+        'That store is already connected to another account. Disconnect it there first.',
+      );
+    }
+    return AppException.conflict(
+      'That integration conflicts with one that already exists.',
+    );
+  }
+
+  /** Mapping input → validated document. Blank/absent is refused for mapped types. */
+  private documentFrom(input: SaveIntegrationInput): MappingDocument {
+    if (!input.mapping) {
+      throw AppException.validation(
+        'This integration type needs its field mapping filled in.',
+      );
+    }
+    const toRecord = (lines: Array<{ key: string; parameter: string }>) =>
+      Object.fromEntries(lines.map((l) => [l.key, l.parameter]));
+    try {
+      return buildMappingDocument({
+        fields: toRecord(input.mapping.fields),
+        products: toRecord(input.mapping.products),
+        extras: toRecord(input.mapping.extras ?? []),
+      });
+    } catch (e) {
+      // MappingError messages are already operator-facing and name the field.
+      if (e instanceof MappingError) throw AppException.validation(e.message);
+      throw e;
+    }
+  }
+
+  /**
+   * Every submitted SKU must be one this connection may legally sell.
+   *
+   * RE-QUERIED, never trusted. The picker already filtered by country, market
+   * and owner, but the picker runs in the browser and the ids arrive as a plain
+   * array — so the same predicate is applied again here, server-side, against
+   * the ids actually submitted. This is the check that stops a merchant
+   * attaching another merchant's wholesale stock by editing a variable.
+   */
+  private async validateSkus(
+    input: SaveIntegrationInput,
+    owner: bigint,
+    type: IntegrationTypeGql,
+  ): Promise<bigint[]> {
+    const raw = input.skuIds ?? [];
+    if (raw.length === 0) return [];
+
+    let ids: bigint[];
+    try {
+      ids = [...new Set(raw)].map((s) => BigInt(s));
+    } catch {
+      throw AppException.validation('One of the selected products is invalid.');
+    }
+
+    const legal = await this.db.productSku.findMany({
+      where: {
+        id: { in: ids },
+        deletedAt: null,
+        countryId: input.countryId,
+        ...(input.market === IntegrationMarket.wholesale
+          ? { saleType: 'wholesale' as never, merchantId: owner }
+          : { saleType: 'dropshipping' as never, ownerKey: BigInt(0) }),
+      },
+      select: { id: true },
+    });
+
+    if (legal.length !== ids.length) {
+      const found = new Set(legal.map((s) => s.id));
+      const rejected = ids.filter((i) => !found.has(i)).length;
+      throw AppException.validation(
+        `${rejected} of the selected products are not available for ${input.market} in this country.`,
+      );
+    }
+    void type;
+    return legal.map((s) => s.id);
+  }
+
+  /** Create or update the type-specific row, returning its id. */
+  private async upsertTarget(
+    tx: Prisma.TransactionClient,
+    input: SaveIntegrationInput,
+    type: IntegrationTypeGql,
+    owner: bigint,
+    existing: { shopifyId: number | null; easyOrderId: number | null; customId: number | null; googleSheetId: number | null } | null,
+  ): Promise<number> {
+    const storeName = input.storeName?.trim();
+
+    switch (type) {
+      case IntegrationTypeGql.shopify: {
+        if (existing?.shopifyId) {
+          await tx.integrationShopify.update({
+            where: { id: existing.shopifyId },
+            data: {
+              ...(storeName ? { storeName } : {}),
+              storefrontUrl: input.storefrontUrl?.trim() || null,
+            },
+          });
+          return existing.shopifyId;
+        }
+        if (!storeName) {
+          throw AppException.validation('The store name is required.');
+        }
+        const row = await tx.integrationShopify.create({
+          data: {
+            userId: owner,
+            storeName,
+            storefrontUrl: input.storefrontUrl?.trim() || null,
+          },
+        });
+        return row.id;
+      }
+
+      case IntegrationTypeGql.easy_order: {
+        if (existing?.easyOrderId) {
+          await tx.integrationEasyOrder.update({
+            where: { id: existing.easyOrderId },
+            data: {
+              ...(storeName ? { storeName } : {}),
+              storefrontUrl: input.storefrontUrl?.trim() || null,
+            },
+          });
+          return existing.easyOrderId;
+        }
+        if (!storeName) {
+          throw AppException.validation('The store name is required.');
+        }
+        const row = await tx.integrationEasyOrder.create({
+          data: {
+            userId: owner,
+            storeName,
+            storefrontUrl: input.storefrontUrl?.trim() || null,
+          },
+        });
+        return row.id;
+      }
+
+      case IntegrationTypeGql.custom: {
+        if (existing?.customId) {
+          await tx.integrationCustom.update({
+            where: { id: existing.customId },
+            data: {
+              ...(storeName ? { platformName: storeName } : {}),
+              platformUrl: input.storefrontUrl?.trim() || null,
+            },
+          });
+          return existing.customId;
+        }
+        if (!storeName) {
+          throw AppException.validation('The platform name is required.');
+        }
+        const row = await tx.integrationCustom.create({
+          data: {
+            userId: owner,
+            platformName: storeName,
+            platformUrl: input.storefrontUrl?.trim() || null,
+            // Replaced immediately by writeDocument; a NOT NULL column needs a
+            // value to exist before the update lands.
+            document: {},
+          },
+        });
+        return row.id;
+      }
+
+      case IntegrationTypeGql.google_sheet: {
+        const data = {
+          spreadsheetId: input.spreadsheetId?.trim() || null,
+          sheetName: input.sheetName?.trim() || null,
+        };
+        if (existing?.googleSheetId) {
+          await tx.integrationGoogleSheet.update({
+            where: { id: existing.googleSheetId },
+            data,
+          });
+          return existing.googleSheetId;
+        }
+        const row = await tx.integrationGoogleSheet.create({
+          data: { userId: owner, ...data, columnMapping: {} },
+        });
+        return row.id;
+      }
+    }
+  }
+
+  private async writeDocument(
+    tx: Prisma.TransactionClient,
+    type: IntegrationTypeGql,
+    targetId: number,
+    document?: MappingDocument,
+  ): Promise<void> {
+    if (!document) return;
+    if (type === IntegrationTypeGql.custom) {
+      await tx.integrationCustom.update({
+        where: { id: targetId },
+        data: { document: document as Prisma.InputJsonValue },
+      });
+    } else if (type === IntegrationTypeGql.google_sheet) {
+      await tx.integrationGoogleSheet.update({
+        where: { id: targetId },
+        data: { columnMapping: document as Prisma.InputJsonValue },
+      });
+    }
+  }
+
+  private targetColumn(
+    type: IntegrationTypeGql,
+    id: number,
+  ): Record<string, number> {
+    switch (type) {
+      case IntegrationTypeGql.shopify:
+        return { shopifyId: id };
+      case IntegrationTypeGql.easy_order:
+        return { easyOrderId: id };
+      case IntegrationTypeGql.custom:
+        return { customId: id };
+      case IntegrationTypeGql.google_sheet:
+        return { googleSheetId: id };
+    }
+  }
+
+  /**
+   * Replace the product scope wholesale.
+   *
+   * DELETE-ALL + INSERT rather than a diff, and inside the caller's
+   * transaction. The set is at most a few thousand rows, the diff would be
+   * three queries instead of two, and — the actual reason — a partial diff that
+   * fails halfway leaves a scope nobody chose. Whole-set replacement has one
+   * outcome or none.
+   */
+  private async replaceProducts(
+    tx: Prisma.TransactionClient,
+    integrationId: string,
+    skuIds: bigint[],
+  ): Promise<void> {
+    await tx.integrationProduct.deleteMany({ where: { integrationId } });
+    if (skuIds.length === 0) return;
+    await tx.integrationProduct.createMany({
+      data: skuIds.map((skuId) => ({ integrationId, skuId })),
+      skipDuplicates: true,
+    });
+  }
+
+  /**
+   * Pause / resume. NOT a re-verification.
+   *
+   * Turning a connection on requires it to have been verified once — the
+   * database refuses otherwise — but does not re-run the test. That matches how
+   * it is used: pausing during a stock-out and resuming afterwards should be one
+   * click, not a round trip to Shopify.
+   */
+  async toggle(
+    id: string,
+    status: boolean,
+    actorId: bigint,
+  ): Promise<IntegrationModel> {
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) throw AppException.notFound('That integration no longer exists.');
+    await this.assertOwner(row.userId, actorId);
+
+    if (status && !row.verifiedAt) {
+      throw AppException.validation(
+        'Run Test Connection first — an unverified integration cannot go live.',
+      );
+    }
+
+    await this.db.integration.update({ where: { id }, data: { status } });
+    await this.cache.bumpVersion(IntegrationsService.NS);
+    this.activity.record({
+      action: status ? 'integration.enabled' : 'integration.disabled',
+      entityType: 'integration',
+      entityId: id,
+      entityLabel: row.label,
+      summary: `${status ? 'Enabled' : 'Disabled'} integration "${row.label}"`,
+      actorId,
+    });
+
+    const fresh = await this.db.integration.findFirstOrThrow({
+      where: { id },
+      include: this.rowInclude(),
+    });
+    return (await this.mapRows([fresh as never]))[0];
+  }
+
+  /**
+   * Issue a new webhook token and invalidate the old one immediately.
+   *
+   * The old digest is overwritten in the same statement, so there is no window
+   * in which both work — which is the whole point of a rotation triggered by a
+   * suspected leak.
+   */
+  async rotateSecret(
+    id: string,
+    actorId: bigint,
+  ): Promise<IntegrationSecretModel> {
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null },
+    });
+    if (!row) throw AppException.notFound('That integration no longer exists.');
+    await this.assertOwner(row.userId, actorId);
+
+    const type = row.type as IntegrationTypeGql;
+    if (!PUSH_TYPES.has(type)) {
+      throw AppException.validation(
+        'This integration does not receive webhooks, so it has no URL to rotate.',
+      );
+    }
+
+    const secret = this.newSecret();
+    await this.db.integration.update({
+      where: { id },
+      data: { secretHash: secret.hash, secretRotatedAt: new Date() },
+    });
+    await this.cache.bumpVersion(IntegrationsService.NS);
+    this.activity.record({
+      action: 'integration.secret_rotated',
+      entityType: 'integration',
+      entityId: id,
+      entityLabel: row.label,
+      summary: `Rotated the webhook URL for "${row.label}" — the previous URL stopped working immediately`,
+      actorId,
+    });
+
+    return {
+      id,
+      webhookUrl: `${this.webhookBase()}/${TYPE_TO_URL[type]}/${id}?t=${secret.token}`,
+    };
+  }
+}

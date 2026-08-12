@@ -80,6 +80,7 @@ model Country {
   serviceRequests                                              ServiceRequest[]
   lanesFrom                                                    ShippingLane[]        @relation("LaneFrom")
   lanesTo                                                      ShippingLane[]        @relation("LaneTo")
+  integrations                                                 Integration[]
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -509,6 +510,8 @@ model ProductSku {
   shippingLane       ShippingLane?       @relation(fields: [shippingLaneId, countryId], references: [id, toCountryId], map: "fk_sku_lane")
   offer              ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
   products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
+  /// Which external storefront connections push orders against this SKU (015).
+  integrations       IntegrationProduct[]
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -789,4 +792,232 @@ enum ProductStatus {
   accepted_admin
 
   @@map("products_status")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Stores → Integrations (015). See prisma/catalog/migrations/015_integrations.sql
+// for the full reasoning behind every constraint below.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Which external platform an integration talks to.
+///
+/// The wire values carry HYPHENS (`google-sheet`) because that is what the old
+/// Laravel enum stored and this database still holds those exact strings. Prisma
+/// identifiers cannot contain a hyphen, hence the `@map` on each — the TypeScript
+/// name and the stored value differ on purpose, and nothing but this block knows.
+enum IntegrationType {
+  google_sheet @map("google-sheet")
+  shopify
+  easy_order   @map("easy-order")
+  custom
+
+  @@map("integration_type")
+}
+
+/// One merchant's connection to one external storefront.
+///
+/// PK is CHAR(7), app-generated, retried on collision — safe here and NOWHERE
+/// with millions of rows. See the migration header for the arithmetic.
+///
+/// Cache policy (doctrine §5.1):
+///   key   `cat:int:user:{userId}` — that merchant's whole list, one document.
+///   TTL   24h (identity tier: it is HIS configuration, read on every visit to
+///         the Stores section and changed a few times a year).
+///   flush explicit `del` of the owner's key on every write in
+///         IntegrationsService, plus the webhook's counter update.
+/// The list is per-merchant and small (single digits), so one key per owner
+/// beats one per row: the screen wants the whole list anyway.
+model Integration {
+  id              String          @id @db.Char(7)
+  /// Soft reference to users(id) — resolved by the resolver's DataLoader, never
+  /// a Prisma relation, for the same reason as `ProductSku.ownerSellerId`.
+  userId          BigInt          @map("user_id") @db.UnsignedBigInt
+  /// Where orders from this connection land. DECIDED AT SETUP — the old app
+  /// guessed it from whichever SKU matched first and fell back to a hardcoded
+  /// 150, which is the bug this column exists to close.
+  countryId       Int             @map("country_id") @db.UnsignedInt
+  type            IntegrationType
+  label           String          @db.VarChar(120)
+  /// Reuses `SaleType` rather than declaring a parallel enum with identical
+  /// values: this field's ONLY job is to select which `ProductSku.saleType`
+  /// rows may be attached, so the two are the same vocabulary by construction.
+  /// A second enum would be two lists to keep in step for no gain.
+  market          SaleType        @default(dropshipping)
+  /// Never true until `verifiedAt` is set — `ck_int_verified` enforces it.
+  status          Boolean         @default(false)
+  verifiedAt      DateTime?       @map("verified_at") @db.Timestamp(0)
+
+  /// SHA-256 (hex) of the webhook token. The token itself is shown once and
+  /// never stored, so this table leaking does not let anyone forge a webhook.
+  /// NULL exactly when `type` is google_sheet (a pull integration has no
+  /// inbound URL) — `ck_int_secret` makes that correspondence a database rule.
+  secretHash      String?         @map("secret_hash") @db.Char(64)
+  secretRotatedAt DateTime?       @map("secret_rotated_at") @db.Timestamp(0)
+
+  shopifyId       Int?            @map("shopify_id") @db.UnsignedInt
+  easyOrderId     Int?            @map("easy_order_id") @db.UnsignedInt
+  customId        Int?            @map("custom_id") @db.UnsignedInt
+  googleSheetId   Int?            @map("google_sheet_id") @db.UnsignedInt
+
+  /// Denormalized ingest counters. "Has this connection ever delivered
+  /// anything?" is the first question asked of an integration, and it must not
+  /// become a COUNT over the leads table once that table is large.
+  ordersReceived  Int             @default(0) @map("orders_received") @db.UnsignedInt
+  lastReceivedAt  DateTime?       @map("last_received_at") @db.Timestamp(0)
+
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  deletedAt       DateTime?       @map("deleted_at") @db.Timestamp(0)
+  deletedBy       BigInt?         @map("deleted_by")
+  deletedBatch    String?         @map("deleted_batch") @db.Char(36)
+  /// GENERATED ALWAYS in MySQL — '' while live, the row's own id once deleted.
+  /// NEVER WRITTEN BY THE APPLICATION: it carries a default here only so Prisma
+  /// omits it from INSERTs and lets the database compute it. Its whole purpose
+  /// is to scope `uq_int_combo`/`uq_int_label` to live rows, so that archiving
+  /// a connection frees its combination and restoring one that has since been
+  /// re-created fails loudly instead of silently duplicating.
+  deletedKey      String          @default("") @map("deleted_key") @db.VarChar(7)
+
+  country         Country                 @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_int_country")
+  shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, map: "fk_int_shopify")
+  easyOrder       IntegrationEasyOrder?   @relation(fields: [easyOrderId], references: [id], onDelete: Cascade, map: "fk_int_easyorder")
+  custom          IntegrationCustom?      @relation(fields: [customId], references: [id], onDelete: Cascade, map: "fk_int_custom")
+  googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, map: "fk_int_gsheet")
+  products        IntegrationProduct[]
+
+  @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
+  @@unique([userId, label, deletedKey], map: "uq_int_label")
+  @@unique([secretHash], map: "uq_int_secret")
+  @@index([userId, deletedAt, createdAt], map: "idx_int_user")
+  @@index([countryId, deletedAt], map: "idx_int_country")
+  @@index([deletedBatch], map: "idx_int_batch")
+  @@map("integrations")
+}
+
+/// A Shopify store. ONE row may back MANY integrations — the same store selling
+/// into two countries is one store and two connections.
+model IntegrationShopify {
+  id            Int           @id @default(autoincrement()) @db.UnsignedInt
+  userId        BigInt        @map("user_id") @db.UnsignedBigInt
+  storeName     String        @map("store_name") @db.VarChar(160)
+  storefrontUrl String?       @map("storefront_url") @db.VarChar(512)
+  /// PLATFORM-ASSERTED, never typed by the merchant: read from `shop.json` or
+  /// from the `X-Shopify-Shop-Domain` header on the first webhook. That is what
+  /// makes the UNIQUE below an identity check rather than a naming convention.
+  /// NULL until verified, and MySQL treats NULLs as distinct — so unverified
+  /// rows never collide and a claimed domain can never be claimed twice.
+  shopDomain    String?       @unique(map: "uq_shopify_domain") @map("shop_domain") @db.VarChar(255)
+  /// AES-256-GCM sealed by SecretBox before it reaches the driver.
+  adminTokenEnc Bytes?        @map("admin_token_enc") @db.VarBinary(1024)
+  /// The app secret that signs `X-Shopify-Hmac-Sha256`. Without it a leaked
+  /// webhook URL is enough to forge orders; with it, it is not.
+  apiSecretEnc  Bytes?        @map("api_secret_enc") @db.VarBinary(1024)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integrations  Integration[]
+
+  @@index([userId], map: "idx_shopify_user")
+  @@map("integration_shopify")
+}
+
+/// EasyOrder. Verification is PASSIVE ONLY — it publishes no admin API we can
+/// call, so the row stays unverified until the first webhook arrives.
+///
+/// `shopDomain` is not populated by any current code path: the old controller
+/// read no store identifier from the payload and there is no published schema
+/// for one. The column exists so the extractor is a service change later, not a
+/// migration. Until then EasyOrder has no duplicate-store detection — a known
+/// gap, recorded here so it is not mistaken for working.
+model IntegrationEasyOrder {
+  id            Int           @id @default(autoincrement()) @db.UnsignedInt
+  userId        BigInt        @map("user_id") @db.UnsignedBigInt
+  storeName     String        @map("store_name") @db.VarChar(160)
+  storefrontUrl String?       @map("storefront_url") @db.VarChar(512)
+  shopDomain    String?       @unique(map: "uq_easyorder_domain") @map("shop_domain") @db.VarChar(255)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integrations  Integration[]
+
+  @@index([userId], map: "idx_easyorder_user")
+  @@map("integration_easy_order")
+}
+
+/// A merchant's own platform, integrated on HIS vocabulary.
+///
+/// `document` maps OUR canonical key to HIS parameter name:
+///   {"Name":"customer_name","Products":{"SKU":"item_code","Pieces":"qty"}}
+/// Stored in that direction because it is the direction a human edits it in;
+/// the webhook inverts it once per request. The keys on the left are a CLOSED
+/// vocabulary validated in `integration-keys.ts`.
+model IntegrationCustom {
+  id           Int           @id @default(autoincrement()) @db.UnsignedInt
+  userId       BigInt        @map("user_id") @db.UnsignedBigInt
+  platformName String        @map("platform_name") @db.VarChar(160)
+  platformUrl  String?       @map("platform_url") @db.VarChar(512)
+  document     Json
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integrations Integration[]
+
+  @@index([userId], map: "idx_custom_user")
+  @@map("integration_custom")
+}
+
+/// The only PULL integration: no webhook, no secret, no inbound request. We
+/// hold an OAuth2 refresh token and read the merchant's spreadsheet on a
+/// schedule.
+model IntegrationGoogleSheet {
+  id                 Int           @id @default(autoincrement()) @db.UnsignedInt
+  userId             BigInt        @map("user_id") @db.UnsignedBigInt
+  /// Which Google account authorized us — shown so a merchant with three of
+  /// them can tell which this is.
+  googleAccountEmail String?       @map("google_account_email") @db.VarChar(255)
+  /// The `/d/<id>/` segment of the sheet URL, and the TAB within it.
+  spreadsheetId      String?       @map("spreadsheet_id") @db.VarChar(128)
+  sheetName          String?       @map("sheet_name") @db.VarChar(160)
+  /// Ours-to-his, same direction and same editor component as
+  /// `IntegrationCustom.document`: his "Product" column may be headed `SKU`,
+  /// `Item`, or an Arabic heading.
+  columnMapping      Json          @map("column_mapping")
+  accessTokenEnc     Bytes?        @map("access_token_enc") @db.VarBinary(2048)
+  /// A permanent credential to a third party's Drive — it outlives sessions,
+  /// password changes, and this integration's own status flag. Sealed, never
+  /// stored raw. The old app kept it in a plaintext `text` column.
+  refreshTokenEnc    Bytes?        @map("refresh_token_enc") @db.VarBinary(2048)
+  tokenExpiresAt     DateTime?     @map("token_expires_at") @db.Timestamp(0)
+  /// How far the poller has read, so a re-run does not re-import from row 1.
+  /// Row-based, not timestamp-based: a spreadsheet has no reliable per-row
+  /// modified time.
+  lastRowImported    Int           @default(0) @map("last_row_imported") @db.UnsignedInt
+  lastSyncedAt       DateTime?     @map("last_synced_at") @db.Timestamp(0)
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt          DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integrations       Integration[]
+
+  @@index([userId], map: "idx_gsheet_user")
+  @@map("integration_google_sheet")
+}
+
+/// WHICH PRODUCTS this connection may create orders against.
+///
+/// Keyed on SKU, not product: `saleType` and `merchantId` live on ProductSku
+/// (012), so a product id could not express "MY wholesale stock of X" — it
+/// would also match our drop-shipping stock of the same product. It is faster
+/// too: the inbound payload carries a SKU CODE, so membership is an index-only
+/// probe of the composite PK below, with no extra column fetch per line item.
+///
+/// No surrogate id: the pair IS the identity, and an autoincrement would buy a
+/// second unique index over the same two columns, paid for on every write.
+model IntegrationProduct {
+  integrationId String      @map("integration_id") @db.Char(7)
+  skuId         BigInt      @map("sku_id") @db.UnsignedBigInt
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade, map: "fk_intprod_integration")
+  sku           ProductSku  @relation(fields: [skuId], references: [id], onDelete: Cascade, map: "fk_intprod_sku")
+
+  @@id([integrationId, skuId])
+  @@index([skuId], map: "idx_intprod_sku")
+  @@map("integration_products")
 }

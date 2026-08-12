@@ -119,6 +119,26 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // STORES — where a merchant's own selling channels live, as opposed to
+        // Content above it (what the platform publishes) and Countries below
+        // (where it operates). A toggler with one child today because Domains
+        // and Storefronts land under this same header; making Integrations a
+        // top-level leaf would mean moving its URL later, and a dashboard URL
+        // people have bookmarked is not free to move — the same reasoning that
+        // put Profile Fees under Finance.
+        key: "stores",
+        labelKey: "nav.stores",
+        icon: "globe",
+        children: [
+          {
+            key: "stores-integrations",
+            labelKey: "nav.integrations",
+            href: "/integrations",
+            permission: "integrations.view",
+          },
+        ],
+      },
+      {
         key: "countries",
         labelKey: "nav.countries",
         icon: "delivery",

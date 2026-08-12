@@ -33,6 +33,16 @@ export type ActivityAction =
   // into `product.updated` would bury every warehouse movement in a feed of
   // description tweaks. The dedicated stock page reads `LIKE 'sku.%'`.
   | 'sku.stock_changed'
+  // An integration's lifecycle is not "updated". Verifying one claims a store
+  // domain platform-wide, toggling it starts or stops real orders arriving, and
+  // rotating its secret instantly breaks the URL pasted into somebody's Shopify
+  // admin. Three different questions get asked of the audit trail afterwards
+  // ("when did orders stop?", "who killed the URL?"), and `.updated` answers
+  // none of them.
+  | 'integration.verified'
+  | 'integration.enabled'
+  | 'integration.disabled'
+  | 'integration.secret_rotated'
   | 'user.roles_changed'
   | 'role.permissions_changed'
   | 'country.rate_changed'

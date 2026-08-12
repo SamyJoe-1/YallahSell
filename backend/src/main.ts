@@ -83,6 +83,26 @@ async function bootstrap() {
     ceiling for uploads without turning every other mutation into an
     unbounded-payload DoS surface.
   */
+  /*
+    WEBHOOK INGRESS GETS THE RAW BYTES, and must be mounted BEFORE the JSON
+    parser below — Express runs middleware in registration order, and whichever
+    body parser reads the stream first wins.
+
+    Shopify signs the EXACT bytes it sent (`X-Shopify-Hmac-Sha256` over the raw
+    body). `JSON.parse` followed by `JSON.stringify` does not round-trip them:
+    key order, unicode escaping and number formatting all shift, and the
+    recomputed signature never matches. Verifying a re-serialized body is the
+    classic way to end up with HMAC code that "works" only because it is being
+    compared against itself.
+
+    Scoped to `/webhook` rather than enabling Nest's global `rawBody`, which
+    buffers a second copy of EVERY request body — including 12mb media uploads —
+    to serve one route. 1mb is generous for an order payload and bounds the
+    unauthenticated surface: this endpoint is, by design, reachable by anyone
+    holding a URL.
+  */
+  app.use('/webhook', express.raw({ type: '*/*', limit: '1mb' }));
+
   app.useBodyParser('json', { limit: '12mb' });
   app.useBodyParser('urlencoded', { limit: '12mb', extended: true });
 
