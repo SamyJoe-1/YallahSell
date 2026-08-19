@@ -18,9 +18,8 @@ import {
 import { notify } from "@/lib/notify";
 import { GraphQLError } from "@/lib/graphql";
 import { friendlyMessage } from "@/lib/useResource";
-import { uploadAvatar } from "@/lib/api/media";
-import { Avatar } from "./Avatar";
 import { SocialIcon } from "./social-icons";
+import { ProfileMediaField } from "./ProfileMediaField";
 import {
   fetchSocialPlatforms,
   saveProfile,
@@ -130,6 +129,7 @@ export function ProfileInformation({
   const [phone, setPhone] = React.useState(profile.phone ?? "");
   const [countryCode, setCountryCode] = React.useState(profile.countryCode ?? "");
   const [avatar, setAvatar] = React.useState(profile.avatar ?? "");
+  const [banner, setBanner] = React.useState(profile.banner ?? "");
   const [storeName, setStoreName] = React.useState(profile.storeName ?? "");
 
   /** platform key → url. The form's working copy of the whole set. */
@@ -165,6 +165,7 @@ export function ProfileInformation({
     setPhone(profile.phone ?? "");
     setCountryCode(profile.countryCode ?? "");
     setAvatar(profile.avatar ?? "");
+    setBanner(profile.banner ?? "");
     setStoreName(profile.storeName ?? "");
     setLinks(Object.fromEntries(profile.socials.map((s) => [s.platform, s.url])));
     setErrors({});
@@ -201,6 +202,12 @@ export function ProfileInformation({
           lastName: lastName.trim(),
           phone: phone.trim() || undefined,
           avatar: avatar.trim() || undefined,
+          // Both picture columns are sent on EVERY save, empty string included.
+          // `undefined` reaches the server as "not sent", and the service reads
+          // that as `|| null` — so an omitted field and a cleared one already
+          // mean the same thing here, and sending the empty string keeps the
+          // two paths identical rather than relying on that coincidence.
+          banner: banner.trim() || undefined,
           countryCode: countryCode.trim().toUpperCase() || undefined,
           storeName: storeName.trim(),
           // Sent ONLY when the viewer may change them. Omitted means "leave
@@ -239,8 +246,24 @@ export function ProfileInformation({
     }
   };
 
-  const avatarField = (
-    <AvatarField value={avatar} onChange={setAvatar} disabled={ro} profile={profile} />
+  /**
+   * ONE instance, rendered into whichever section is on screen — never two.
+   * Both the identity layout (`/account`) and the split layout (the admin edit
+   * page) show it, and a second mounted copy would hold a second copy of
+   * `avatar`/`banner`: uploading on one tab and saving from the other would
+   * silently publish the stale pair.
+   */
+  const mediaField = (
+    <ProfileMediaField
+      avatar={avatar}
+      banner={banner}
+      onAvatarChange={setAvatar}
+      onBannerChange={setBanner}
+      username={profile.username}
+      firstName={profile.firstName}
+      lastName={profile.lastName}
+      disabled={ro}
+    />
   );
 
   return (
@@ -254,7 +277,7 @@ export function ProfileInformation({
             : "The handle and the email address can only be changed by an administrator."
         }
       >
-        {section === "all" && avatarField}
+        {section === "all" && mediaField}
 
         <TextField
           label="First name"
@@ -333,9 +356,8 @@ export function ProfileInformation({
       {(section === "all" || section === "avatar-social") && (
       <Section
         title={section === "avatar-social" ? "Avatar & social links" : "Social links"}
-        hint="Only the networks you fill in appear on the profile — a blank field shows no icon at all."
       >
-        {section === "avatar-social" && avatarField}
+        {section === "avatar-social" && mediaField}
         {platforms.map((p) => (
           <SocialField
             key={p.key}
@@ -405,14 +427,7 @@ function SocialField({
   disabled?: boolean;
 }) {
   return (
-    <FieldShell
-      label={platform.label}
-      hint={
-        platform.hosts.length > 0
-          ? `Must be on ${platform.hosts[0]}`
-          : "Any address"
-      }
-    >
+    <FieldShell label={platform.label}>
       <span className="relative flex items-center">
         <span
           className={`pointer-events-none absolute start-3 ${
@@ -431,88 +446,6 @@ function SocialField({
           onChange={(e) => onChange(e.target.value)}
         />
       </span>
-    </FieldShell>
-  );
-}
-
-/**
- * The picture: preview, upload, remove.
- *
- * It writes a URL into the form's state and NOTHING ELSE — the profile save
- * owns the column. An upload the user then abandons therefore leaves an
- * orphaned file rather than a changed account, which is the right way round.
- */
-function AvatarField({
-  value,
-  onChange,
-  disabled,
-  profile,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  disabled?: boolean;
-  profile: UserProfile;
-}) {
-  const inputRef = React.useRef<HTMLInputElement | null>(null);
-  const [busy, setBusy] = React.useState(false);
-
-  const send = async (file: File): Promise<void> => {
-    setBusy(true);
-    try {
-      onChange(await uploadAvatar(file));
-    } catch (e) {
-      // Local failure, and the existing value SURVIVES it. Losing a picture
-      // that was already there to a network blip is worse than the blip.
-      notify.error(e instanceof Error ? e.message : "The upload failed.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <FieldShell label="Avatar" wide group hint="JPG, PNG or WebP. 2MB maximum.">
-      <div className="flex items-center gap-4">
-        <Avatar
-          src={value}
-          firstName={profile.firstName}
-          lastName={profile.lastName}
-          username={profile.username}
-          size={72}
-        />
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) void send(f);
-            // Reset so choosing the SAME file twice still fires onChange.
-            e.target.value = "";
-          }}
-        />
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={disabled || busy}
-            onClick={() => inputRef.current?.click()}
-          >
-            {busy && <Spinner />}
-            {value ? "Replace" : "Upload"}
-          </Button>
-          {value && (
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={disabled || busy}
-              onClick={() => onChange("")}
-            >
-              Remove
-            </Button>
-          )}
-        </div>
-      </div>
     </FieldShell>
   );
 }

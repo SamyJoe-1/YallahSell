@@ -85,6 +85,29 @@ const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
 /** No SVG. See the XSS note above — and an avatar has no need to be vector. */
 const AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
+/**
+ * The profile COVER, on the same reasoning as the avatar: every signed-in user
+ * may set their own, so it cannot ride on `products.manage`.
+ *
+ * A SEPARATE FOLDER from the admin `banners` one in FOLDERS above, and that is
+ * not tidiness. `banners` holds marketing artwork placed by staff on public
+ * pages; this holds user-supplied images. Sharing a directory would mean a
+ * retention rule, a moderation sweep or a `rm -rf` aimed at one of them
+ * silently applying to the other.
+ */
+const BANNER_FOLDER = 'user-banners';
+/**
+ * 4MB, between the avatar's 2 and the media path's 8.
+ *
+ * A cover is displayed ~1600px wide against the avatar's 128, so 2MB is a real
+ * constraint on a legitimate photo rather than a generous one. It is still
+ * half the media cap because this door is open to every account, and the
+ * per-request cost of the base64 decode is what that cap actually bounds.
+ */
+const BANNER_MAX_BYTES = 4 * 1024 * 1024;
+/** Same three raster formats, same no-SVG rule, same reason. */
+const BANNER_TYPES = AVATAR_TYPES;
+
 @InputType()
 export class UploadMediaInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
@@ -111,6 +134,25 @@ export class UploadAvatarInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
 
   @Field() @IsString() @IsIn(AVATAR_TYPES)
+  contentType!: string;
+
+  @Field() @IsString() data!: string;
+}
+
+/**
+ * Distinct from `UploadAvatarInput` even though the two are field-identical
+ * today, for the same reason that one is distinct from `UploadMediaInput`: the
+ * TYPE is where the limit is declared. Sharing one input would leave the size
+ * and the destination folder decided by which resolver happened to be called,
+ * with nothing on the schema saying so — and the day the cover accepts a
+ * format the avatar does not, the shared type has to be torn apart under a
+ * live client.
+ */
+@InputType()
+export class UploadBannerInput {
+  @Field() @IsString() @MaxLength(255) filename!: string;
+
+  @Field() @IsString() @IsIn(BANNER_TYPES)
   contentType!: string;
 
   @Field() @IsString() data!: string;
@@ -158,6 +200,24 @@ export class MediaResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
     return this.store(input, AVATAR_FOLDER, AVATAR_MAX_BYTES, me);
+  }
+
+  /**
+   * A user's own profile cover. Authenticated, NOT permissioned — same door as
+   * `uploadAvatar`, and safe for the same reason: every check lives in
+   * `store()` below, so this method adds a destination and a limit and nothing
+   * else.
+   *
+   * As with the avatar, it stores a file and returns a URL; `users.banner` is
+   * written by the profile save. An upload the user abandons leaves an orphan
+   * on disk rather than a changed account.
+   */
+  @Mutation(() => UploadedMediaModel)
+  uploadBanner(
+    @Args('input') input: UploadBannerInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    return this.store(input, BANNER_FOLDER, BANNER_MAX_BYTES, me);
   }
 
   /**

@@ -130,6 +130,7 @@ export class ProfileService {
         email: true,
         phone: true,
         avatar: true,
+        banner: true,
         countryCode: true,
         status: true,
         emailVerifiedAt: true,
@@ -158,6 +159,7 @@ export class ProfileService {
       email: u.email,
       phone: u.phone ?? undefined,
       avatar: u.avatar ?? undefined,
+      banner: u.banner ?? undefined,
       countryCode: u.countryCode ?? undefined,
       storeName: u.profile?.storeName ?? undefined,
       status: u.status,
@@ -215,6 +217,7 @@ export class ProfileService {
         lastName: true,
         phone: true,
         avatar: true,
+        banner: true,
         countryCode: true,
       },
     });
@@ -246,6 +249,7 @@ export class ProfileService {
       email,
       phone: input.phone?.trim() || null,
       avatar: input.avatar?.trim() || null,
+      banner: input.banner?.trim() || null,
       countryCode: input.countryCode?.trim().toUpperCase() || null,
       ...(input.twoFactorEmail !== undefined
         ? { twoFactorEmail: input.twoFactorEmail }
@@ -313,6 +317,7 @@ export class ProfileService {
       ['lastName', before.lastName, lastName],
       ['phone', before.phone, data.phone],
       ['avatar', before.avatar, data.avatar],
+      ['banner', before.banner, data.banner],
       ['countryCode', before.countryCode, data.countryCode],
     ] as const) {
       if (was !== now) diff[k] = [was, now];

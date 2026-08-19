@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { gradientFor } from "./profile-art";
 
 /**
  * A user's picture, or their initials.
@@ -11,28 +12,19 @@ import * as React from "react";
  *
  * The colour is derived from the username, not random and not stored: the same
  * person is the same colour on every screen and after every reload, which is
- * what makes it usable as recognition rather than decoration.
+ * what makes it usable as recognition rather than decoration. The palette and
+ * the pairing rule live in `profile-art` because the generated COVER draws
+ * from them too — the fallback avatar and the fallback cover on one card have
+ * to look like they were designed together, and they only do if they share the
+ * hash rather than each running their own.
+ *
+ * A GRADIENT, NOT A FLAT FILL, and the change is not decoration. A flat
+ * monogram is what every half-built admin panel ships; against the composed
+ * cover behind it, it was the one element on the card that still looked like a
+ * placeholder — which is exactly the impression this whole change exists to
+ * remove. The two stops are a harmonious pair (see `gradientFor`), so contrast
+ * against white text is unchanged.
  */
-
-/**
- * Ten hues at fixed saturation/lightness pairs that clear 4.5:1 against white
- * text in both themes. Picked as a closed set rather than `hue = hash % 360`
- * because the free-hue version lands on yellows where white text fails.
- */
-const TONES = [
-  "#2563eb", "#7c3aed", "#c026d3", "#db2777", "#dc2626",
-  "#ea580c", "#0891b2", "#0d9488", "#16a34a", "#4f46e5",
-];
-
-function toneFor(seed: string): string {
-  let h = 0;
-  for (let i = 0; i < seed.length; i++) {
-    // Classic 31-multiplier string hash. `| 0` keeps it in int32 so a long
-    // handle cannot drift into float territory and hash inconsistently.
-    h = (h * 31 + seed.charCodeAt(i)) | 0;
-  }
-  return TONES[Math.abs(h) % TONES.length];
-}
 
 function initialsFrom(firstName?: string | null, lastName?: string | null, fallback = ""): string {
   const a = firstName?.trim()?.[0] ?? "";
@@ -93,13 +85,35 @@ export function Avatar({
     );
   }
 
+  const [from, to] = gradientFor(username);
   return (
     <span
       aria-hidden
-      style={{ ...style, background: toneFor(username), fontSize: size * 0.36 }}
-      className={`grid shrink-0 place-items-center rounded-full font-bold leading-none text-white ${className}`}
+      style={{
+        ...style,
+        // 135deg matches the cover's gradient direction, so the light on the
+        // two reads as coming from the same place.
+        backgroundImage: `linear-gradient(135deg, ${from}, ${to})`,
+        fontSize: size * 0.36,
+        // A soft coloured lift instead of a hard border. Sized in `em` off the
+        // font-size above so it scales with the avatar rather than being a
+        // 32px-tuned shadow smeared across a 104px circle.
+        boxShadow: `0 0.12em 0.4em -0.1em ${from}59`,
+      }}
+      className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full font-bold leading-none text-white ${className}`}
     >
-      {initials}
+      {/* The highlight. A plain gradient circle reads flat at large sizes;
+          this is the top-left sheen that makes it read as a rounded object.
+          Non-interactive and inside `overflow-hidden`, so it cannot escape
+          the circle or swallow a click on a control layered over it. */}
+      <span
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(120% 100% at 25% 12%, rgba(255,255,255,0.34), rgba(255,255,255,0) 58%)",
+        }}
+      />
+      <span className="relative">{initials}</span>
     </span>
   );
 }

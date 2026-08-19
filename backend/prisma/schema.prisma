@@ -95,6 +95,14 @@ model User {
   status          UserStatus @default(draft)
   twoFactorEmail  Boolean    @default(true) @map("two_factor_email") // 2FA on by default
   avatar          String?    @db.VarChar(255)
+  /// Profile COVER image. Nullable, and expected to stay null for most rows —
+  /// the UI draws a deterministic generated cover when it is, so an empty
+  /// column is a designed state rather than a hole in the page.
+  ///
+  /// A sibling column rather than a `user_profiles` row: `avatar` already lives
+  /// here, both are read by the same profile snapshot, and splitting the pair
+  /// across two tables would add a join to the one query that must stay cheap.
+  banner          String?    @db.VarChar(255)
 
   /// PRIMARY role. Not a second source of truth for permissions — it is a
   /// DISTINGUISHED MEMBER of `roles` below, and the invariant is that every

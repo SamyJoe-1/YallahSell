@@ -3,7 +3,6 @@
 import * as React from "react";
 import Link from "next/link";
 import { ErrorState, type ErrorCode } from "@/components/feedback/ErrorState";
-import { ProfileNav } from "./ProfileNav";
 import { ProfilePreview } from "./ProfilePreview";
 import { ProfileInformation } from "./ProfileInformation";
 import { fetchMyProfile, fetchUserProfile, type UserProfile } from "@/lib/api/profile";
@@ -23,14 +22,21 @@ import { EditIcon } from "@/components/table/cells";
  * a per-tab fetch would make switching tabs a round trip that repaints a header
  * which did not change — and would let the two tabs disagree after a save.
  *
- * `/account` KEEPS BOTH TABS; `/users/[id]` HAS NEITHER. Editing yourself is
- * a routine visit, so Preview and Information stay a click apart. Viewing
- * someone else is the read path (`users.view`) and editing them is the
- * deliberate, more-privileged second click (`users.manage`) — the Information
- * tab moved into `/users/[id]/edit` (now the Profile section of `UserForm`)
- * rather than sitting next to a nav strip with only one tab left in it. What
- * replaces the strip on that route is a single Edit button overlaid on the
- * banner, shown only to a viewer who actually holds `users.manage`.
+ * NEITHER ROUTE HAS A TAB STRIP. Both used to reach their editor through a
+ * segmented Preview/Information nav sitting above the card. It went, and not
+ * only because it was one more row of chrome:
+ *
+ *   • A two-tab strip where one tab is "the thing you are already looking at"
+ *     is a control that is 50% inert. Its real job was a single verb — EDIT —
+ *     dressed as navigation.
+ *   • It sat OUTSIDE the card, so the one action a profile offers was detached
+ *     from the object it acts on, and the cover — now the largest, most
+ *     deliberate element on the page — had nothing on it.
+ *
+ * What replaces it is one overlaid button on the cover, on BOTH routes, so the
+ * two are learned once. The difference between them stays where it belongs, in
+ * permissions rather than in layout: your own profile always offers it, and
+ * someone else's offers it only to a viewer holding `users.manage`.
  */
 export function ProfilePage({
   /** Numeric id, or "me" for the signed-in user. */
@@ -76,8 +82,6 @@ export function ProfilePage({
 
   return (
     <div className="space-y-4">
-      {self && <ProfileNav base={base} />}
-
       {/* The skeleton keeps the layout in place while the profile arrives, so
           it does not jump once the fetch resolves. */}
       {!profile ? (
@@ -88,20 +92,60 @@ export function ProfilePage({
       ) : tab === "preview" ? (
         <ProfilePreview
           profile={profile}
+          /*
+            THE ONE ACTION A PROFILE OFFERS, overlaid on the cover.
+
+            PERMISSION-GATED, NOT DISABLED. A viewer without `users.manage`
+            gets no button at all rather than a greyed one — a control that
+            exists only to refuse is noise, and it advertises the route to
+            someone who cannot use it.
+
+            `/account/information` for oneself, `/users/42/edit` for anyone
+            else: two different editors, because they are two different
+            permissions and two different forms. The BUTTON is identical on
+            both, which is the whole point of moving it here.
+          */
           actions={
-            !self && canManage ? (
+            self || canManage ? (
               <Link
-                href={`${base}/edit`}
-                className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--surface)]/95 px-3 text-sm font-semibold text-[var(--text-strong)] shadow-[var(--shadow-xs)] backdrop-blur transition hover:bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+                href={self ? `${base}/information` : `${base}/edit`}
+                /*
+                  Dark glass, not a surface-coloured chip. This sits over an
+                  image the user chose, which may be a white product shot or a
+                  night photograph — a button tinted with the theme's surface
+                  is legible on exactly one of those. Black at 45% with a blur
+                  behind white text clears contrast on both, and it is the same
+                  treatment the cover's own upload controls use in the editor,
+                  so the two read as one system.
+                */
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-black/45 px-3.5 text-sm font-semibold text-white ring-1 ring-white/25 backdrop-blur-sm transition hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
                 <EditIcon />
-                Edit
+                Edit profile
               </Link>
             ) : undefined
           }
         />
       ) : (
-        <ProfileInformation profile={profile} onSaved={load} />
+        <>
+          {/*
+            THE WAY BACK. The tab strip used to be it — with the strip gone,
+            an editor reached from a button on the cover would otherwise be a
+            page whose only exit is the browser's back arrow, and a form is
+            exactly where a user will not trust that arrow not to lose what
+            they typed. Same "← destination" shape as every other editor in
+            the dashboard (see `UserForm`).
+          */}
+          <div>
+            <Link
+              href={base}
+              className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text-body)] transition hover:text-[var(--text-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+            >
+              ← Back to profile
+            </Link>
+          </div>
+          <ProfileInformation profile={profile} onSaved={load} />
+        </>
       )}
     </div>
   );

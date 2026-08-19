@@ -1020,6 +1020,7 @@ type Mutation {
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
+  uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
   uploadMedia(input: UploadMediaInput!): UploadedMediaModel!
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
@@ -1529,6 +1530,7 @@ input SaveProfileFeeInput {
 
 input SaveProfileInput {
   avatar: String
+  banner: String
   countryCode: String
   email: String
   firstName: String!
@@ -1637,6 +1639,12 @@ input UploadAvatarInput {
   filename: String!
 }
 
+input UploadBannerInput {
+  contentType: String!
+  data: String!
+  filename: String!
+}
+
 input UploadMediaInput {
   contentType: String!
   data: String!
@@ -1675,6 +1683,7 @@ input UserInput {
 
 type UserProfile {
   avatar: String
+  banner: String
   canEdit: Boolean!
   canEditIdentity: Boolean!
   countryCode: String

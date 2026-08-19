@@ -48,6 +48,13 @@ export class UserProfileModel {
   @Field({ nullable: true }) email?: string;
   @Field({ nullable: true }) phone?: string;
   @Field({ nullable: true }) avatar?: string;
+  /**
+   * The cover image. NOT PII — it is published on the profile card to anyone
+   * who may see the profile at all, so it is not masked with the contact
+   * details below. Null means "draw the generated cover", which is what the
+   * overwhelming majority of rows will do.
+   */
+  @Field({ nullable: true }) banner?: string;
   @Field({ nullable: true }) countryCode?: string;
   @Field({ nullable: true }) storeName?: string;
   @Field() status!: string;
@@ -112,6 +119,7 @@ export class SaveProfileInput {
   @Field() @IsString() @MaxLength(120) lastName!: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phone?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) avatar?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) banner?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(191) storeName?: string;
 

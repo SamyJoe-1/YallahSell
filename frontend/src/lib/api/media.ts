@@ -98,6 +98,41 @@ export async function uploadAvatar(file: File): Promise<string> {
   return toAbsolute(res.uploadAvatar.url);
 }
 
+/**
+ * A user's own profile cover.
+ *
+ * Its own function rather than a `kind` argument to `uploadAvatar`, mirroring
+ * the server: the mutation, the folder and the size cap are all different, and
+ * a shared function would have to branch on all three to save one import.
+ *
+ * 4MB against the avatar's 2 — a cover is painted ~1600px wide, so the avatar's
+ * limit would reject an ordinary photo. Checked here as well as on the server
+ * for the same reason as everywhere else in this file: refusing a 40MB drop
+ * client-side is free, while base64-encoding it first freezes the tab before
+ * the server can say no.
+ */
+const BANNER_MAX_BYTES = 4 * 1024 * 1024;
+
+export async function uploadBanner(file: File): Promise<string> {
+  if (!AVATAR_TYPES.includes(file.type)) {
+    throw new Error("Use a JPG, PNG or WebP image.");
+  }
+  if (file.size > BANNER_MAX_BYTES) {
+    throw new Error(
+      `${file.name} is ${Math.round(file.size / 1024 / 1024)}MB — the limit is 4MB.`,
+    );
+  }
+  const data = await toBase64(file);
+  const res = await gql<{ uploadBanner: { url: string; bytes: number } }>(
+    `mutation UploadBanner($input: UploadBannerInput!) {
+       uploadBanner(input: $input) { url bytes }
+     }`,
+    { input: { filename: file.name, contentType: file.type, data } },
+    { auth: true },
+  );
+  return toAbsolute(res.uploadBanner.url);
+}
+
 /** Relative path from the API → absolute URL for the browser (same rule as `uploadMedia`). */
 function toAbsolute(url: string): string {
   const base = process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:4000";

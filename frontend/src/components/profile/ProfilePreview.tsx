@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Avatar } from "./Avatar";
+import { ProfileCover } from "./ProfileCover";
 import { SocialIcon, hasSocialIcon } from "./social-icons";
 import { StatusPill } from "@/components/table/cells";
 import type { UserProfile } from "@/lib/api/profile";
@@ -23,10 +24,10 @@ import type { UserProfile } from "@/lib/api/profile";
 export function ProfilePreview({
   profile,
   /**
-   * Overlaid top-right on the banner. The admin route's Edit button lives
-   * here rather than in a tab strip above the card — see `ProfilePage`: with
-   * only one tab left (Information moved into the edit page), a nav strip
-   * for a single tab is a control that does nothing but occupy space.
+   * Overlaid on the top-END corner of the cover. This is where the profile's
+   * only action lives on BOTH routes — see `ProfilePage` for why the tab strip
+   * that used to carry it is gone. Undefined means the viewer holds no grant
+   * that would let them edit, so nothing is drawn at all.
    */
   actions,
 }: {
@@ -44,13 +45,24 @@ export function ProfilePreview({
           paints the band OVER content that is supposed to overlap it. */}
       {actions && <div className="absolute end-3 top-3 z-10">{actions}</div>}
 
-      {/* A band rather than a photo: a cover image is a second upload, a second
-          moderation surface and a second thing to go missing. */}
-      <div
-        className="h-24 w-full sm:h-28"
-        style={{ background: "var(--brand-grad)" }}
-        aria-hidden
-      />
+      {/*
+        THE COVER — the user's image, or artwork generated from their handle.
+
+        It used to be a flat brand band, on the reasoning that a cover image is
+        a second upload and a second thing to go missing. That reasoning is
+        answered rather than ignored: the upload exists now, and the fallback
+        is not a gap but a composed piece of art (see `ProfileCover`), so the
+        common case — nobody sets one — is the case that looks deliberate.
+
+        TALLER, and not merely for effect. At 96px the band was thinner than
+        the avatar that overlaps it, so any uploaded photograph was cropped to
+        a strip and the card read as an avatar with a stripe behind it. At
+        160/208 the cover is the first thing the eye lands on, which is what a
+        cover is for.
+      */}
+      <div className="h-40 w-full sm:h-52">
+        <ProfileCover src={profile.banner} seed={profile.username} />
+      </div>
 
       <div className="px-5 pb-6">
         <div className="-mt-12 flex flex-wrap items-end gap-4 sm:-mt-14">

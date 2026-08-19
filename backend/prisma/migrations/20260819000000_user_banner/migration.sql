@@ -1,0 +1,22 @@
+-- ═════════════════════════════════════════════════════════════════════════════
+-- `users.banner` — the profile cover image
+-- ═════════════════════════════════════════════════════════════════════════════
+--
+-- WHY A COLUMN ON `users` AND NOT A ROW IN `user_profiles`.
+-- `avatar` is already here, and both are read by the same profile snapshot
+-- (ProfileService.load). Putting its sibling one table over would add a join
+-- to the single query that has to stay cheap on the hot path, in exchange for
+-- nothing — the value is 1:1 with the user and is never queried on its own.
+--
+-- NULLABLE, AND EXPECTED TO STAY NULL FOR MOST ROWS. The UI draws a generated
+-- cover derived from the handle when the column is empty, so "no banner" is a
+-- designed state, not a gap. That is also why there is NO BACKFILL here: a
+-- string written into every row now would freeze today's artwork into the
+-- database and make changing the default a data migration.
+--
+-- NO INDEX, deliberately (doctrine §5). The column is written on profile save
+-- and read only as part of a row already located by primary key; it is never
+-- filtered, sorted or joined on. An index would tax every user write to serve
+-- a query that does not exist.
+
+ALTER TABLE `users` ADD COLUMN `banner` VARCHAR(255) NULL AFTER `avatar`;
