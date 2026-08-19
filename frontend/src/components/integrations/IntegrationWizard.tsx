@@ -168,6 +168,20 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
           userId: isAdmin && userId ? userId : undefined,
           storeName: storeName.trim() || fallbackStoreName,
           storefrontUrl: storefrontUrl.trim() || undefined,
+          // "custom" is both a push type (has a webhook) and a mapped type
+          // (needs a field mapping) — the two are unrelated but overlap here.
+          // Omitting this made the backend see NO mapping at all and refuse
+          // with a blanket "needs its mapping" instead of naming the actual
+          // missing field; sending what's already on screen (seeded blank by
+          // MappingEditor) gets the real, specific error back.
+          mapping:
+            isMappedType(type) && mapping
+              ? {
+                  fields: mapping.fields.map((l) => ({ key: l.key, parameter: l.parameter })),
+                  products: mapping.products.map((l) => ({ key: l.key, parameter: l.parameter })),
+                  extras: mapping.extras.map((l) => ({ key: l.key, parameter: l.parameter })),
+                }
+              : undefined,
         });
         setCreatedId(res.id);
         setWebhookUrl(res.webhookUrl);
