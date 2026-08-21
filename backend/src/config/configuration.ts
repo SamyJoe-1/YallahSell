@@ -14,10 +14,9 @@ export interface AppConfig {
    * perfectly and does nothing.
    */
   frontendOrigins: string[];
+  /** The ONE database. Auth and catalog tables both live here — there is no
+   *  second datasource. See CatalogPrismaService for why two POOLS remain. */
   databaseUrl: string;
-  /** Catalog datasource (e_global_sourcing). Same MySQL instance, separate
-   *  pool — see CatalogPrismaService for why the pools stay isolated. */
-  catalogDatabaseUrl: string;
   jwt: {
     accessSecret: string;
     refreshSecret: string;
@@ -73,33 +72,6 @@ export interface AppConfig {
   };
 }
 
-/**
- * Derive the catalog connection from the main one.
- *
- * The catalog tables used to live in a second schema (`e_global_trading`),
- * shared with the two e-global projects. They were cloned into the main
- * database so this app depends on exactly ONE database — a change in the
- * e-global schema can no longer break this site. The default is therefore the
- * main database itself; `CATALOG_DATABASE_NAME` remains as an escape hatch for
- * an environment that still wants the catalog in a schema of its own.
- *
- * The two Prisma clients stay separate on purpose — see CatalogPrismaService.
- * Same database, still two pools, so catalog/crawler traffic cannot starve
- * login of connections.
- */
-function deriveCatalogUrl(main: string | undefined): string {
-  if (!main) return '';
-  const override = process.env.CATALOG_DATABASE_NAME;
-  if (!override) return main;
-  try {
-    const u = new URL(main);
-    u.pathname = `/${override}`;
-    return u.toString();
-  } catch {
-    return '';
-  }
-}
-
 export default (): AppConfig => ({
   port: parseInt(process.env.PORT ?? '4000', 10),
   nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -117,14 +89,6 @@ export default (): AppConfig => ({
     .filter(Boolean)
     .filter((o, i, all) => all.indexOf(o) === i),
   databaseUrl: process.env.DATABASE_URL ?? '',
-  // Falls back to the main connection credentials pointed at the catalog
-  // schema. Without this fallback a missing CATALOG_DATABASE_URL threw at
-  // boot and took the WHOLE API down — auth included — because one optional
-  // read-only subsystem could not resolve its config. A public catalog going
-  // dark must never be able to stop people logging in.
-  catalogDatabaseUrl:
-    process.env.CATALOG_DATABASE_URL ??
-    deriveCatalogUrl(process.env.DATABASE_URL),
   jwt: {
     accessSecret:
       process.env.JWT_ACCESS_SECRET ?? 'dev_access_secret_change_me',

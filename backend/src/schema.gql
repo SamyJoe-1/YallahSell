@@ -1471,6 +1471,7 @@ input RegisterInput {
   lastName: String!
   password: String!
   phone: String
+  ref: String
 }
 
 type RegisterResult {

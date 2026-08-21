@@ -68,8 +68,8 @@ class CatalogFacetsModel {
  * before they reach a resolver.
  *
  * No mutations exist on this resolver, by design: catalog content is edited
- * through the existing admin dashboard, and the credentials behind
- * CATALOG_DATABASE_URL should be SELECT-only in production.
+ * through the existing admin dashboard. CatalogPrismaService is read-only by
+ * contract — see its header.
  */
 @Resolver()
 export class CatalogResolver {

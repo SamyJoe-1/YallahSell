@@ -42,28 +42,25 @@ const DIR = path.join(ROOT, 'prisma', 'catalog', 'migrations');
 dotenv.config({ path: path.join(ROOT, '.env') });
 
 function connOpts() {
-  const raw =
-    process.env.CATALOG_DATABASE_URL ??
-    (() => {
-      // Same derivation the app uses (configuration.ts): swap the database name
-      // on DATABASE_URL. Keeps this script working on a machine that only ever
-      // set the one variable.
-      if (!process.env.DATABASE_URL) {
-        console.error(
-          'Neither CATALOG_DATABASE_URL nor DATABASE_URL is set.\n' +
-            `Looked for them in the environment and in ${path.join(ROOT, '.env')}.\n` +
-            'If this machine injects them another way (PM2 ecosystem file, systemd ' +
-            'EnvironmentFile, Docker env, a secrets manager), export the same values ' +
-            'into this shell first, or add a backend/.env with DATABASE_URL set — the ' +
-            'app can keep getting its env however it already does; this script just ' +
-            'needs its own way to read it when run by hand.',
-        );
-        process.exit(1);
-      }
-      const u = new URL(process.env.DATABASE_URL);
-      u.pathname = `/${process.env.CATALOG_DATABASE_NAME ?? 'e_global_trading'}`;
-      return u.toString();
-    })();
+  // DATABASE_URL, and nothing else. This script used to prefer a
+  // CATALOG_DATABASE_URL and otherwise swap in a hardcoded `e_global_trading`
+  // database name — which is precisely how the catalog schema drifted: five
+  // migrations landed on the old shared database while the real one stayed at
+  // 010. Reading the single app datasource makes "migrated" and "what the app
+  // queries" the same thing by construction.
+  const raw = process.env.DATABASE_URL;
+  if (!raw) {
+    console.error(
+      'DATABASE_URL is not set.\n' +
+        `Looked for it in the environment and in ${path.join(ROOT, '.env')}.\n` +
+        'If this machine injects it another way (PM2 ecosystem file, systemd ' +
+        'EnvironmentFile, Docker env, a secrets manager), export the same value ' +
+        'into this shell first, or add a backend/.env with DATABASE_URL set — the ' +
+        'app can keep getting its env however it already does; this script just ' +
+        'needs its own way to read it when run by hand.',
+    );
+    process.exit(1);
+  }
   const url = new URL(raw);
   return {
     host: url.hostname === 'localhost' ? '127.0.0.1' : url.hostname,

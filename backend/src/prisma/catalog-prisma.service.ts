@@ -10,35 +10,35 @@ import { Prisma, PrismaClient } from './catalog/generated';
 import { perfContext } from '../perf/perf-log';
 
 /**
- * Second Prisma client — the CATALOG tables.
+ * Second Prisma client — the CATALOG tables. ONE DATABASE, TWO POOLS.
  *
- * These tables used to live in a separate database (`e_global_trading`) shared
- * with the two e-global projects. They were cloned into `clickshare-v2` so this
- * app owns its data outright: nothing here can be broken by a schema change on
- * the e-global side. The clone is a COPY, not a link — edits made in the
- * e-global dashboard do NOT appear here, and vice versa.
+ * There is no second database and no second connection string. This client
+ * reads the same `DATABASE_URL` as PrismaService; the only thing that is
+ * "separate" here is the connection pool.
  *
- * Why a separate client even though it is now one database (CLAUDE.md §5):
- *   Two clients keep two pools. That isolation is the point — see below. It
- *   also keeps the catalog schema reviewed and migrated on its own track,
- *   independent of the auth schema, and leaves the door open to splitting the
- *   catalog back onto its own host without touching a single call site.
- *   Anything needing both slices joins in the resolver layer, batched — never
- *   row-by-row across two pools.
+ * History, so nobody re-introduces the split: the catalog tables once lived in
+ * `e_global_trading`, a database shared with the two e-global projects. They
+ * were cloned into the main database, and for a while a `CATALOG_DATABASE_URL`
+ * env var still pointed at the old copy. That copy then DRIFTED — it silently
+ * accumulated migrations (011-015) the main database never received, and a
+ * one-character typo in the env var (`ee_` for `e_`) pointed the whole catalog
+ * at a database that did not exist, which no code path could detect because
+ * this client is designed to fail soft. Both failure modes came from having a
+ * second datasource at all. There is now exactly one.
  *
- * Pool sizing (`connectionLimit: 20` vs the auth client's 10):
- *   This is the public, unauthenticated catalog. It absorbs crawler traffic and
- *   anonymous browsing, so its read concurrency is expected to exceed the auth
- *   database's by a wide margin. The two pools are separate on purpose: a spike
- *   in catalog browsing must not be able to starve login of connections. That
- *   isolation is the main operational reason to keep them apart, and it still
- *   holds now that both clients address the same database.
+ * Why a separate CLIENT for one database (CLAUDE.md §5):
+ *   Pool isolation. This is the public, unauthenticated catalog: it absorbs
+ *   crawler traffic and anonymous browsing, so its read concurrency is
+ *   expected to exceed auth's by a wide margin. A spike in catalog browsing
+ *   must not be able to starve login of connections — hence `connectionLimit:
+ *   20` here against the auth client's 10, on two independent pools.
+ *   It also keeps the catalog schema on its own reviewed, hand-applied
+ *   migration track (prisma/catalog/migrations), independent of the auth
+ *   schema's `prisma migrate` history.
  *
  * Read-only by contract:
  *   Nothing in the public products app writes here. Content changes come from
- *   the existing admin dashboard. Give the credentials in CATALOG_DATABASE_URL
- *   SELECT-only grants in production — the cheapest possible guarantee that a
- *   bug in a public, unauthenticated surface cannot mutate the catalog.
+ *   the admin dashboard.
  */
 @Injectable()
 export class CatalogPrismaService
@@ -48,15 +48,14 @@ export class CatalogPrismaService
   private static readonly logger = new Logger(CatalogPrismaService.name);
 
   constructor(config: ConfigService) {
-    // NOT getOrThrow: throwing here happens during DI construction and kills
-    // the entire application, auth included. The catalog is a read-only public
-    // subsystem — if it cannot be configured it must fail loudly and locally,
-    // never take the API down with it.
-    const raw = config.get<string>('catalogDatabaseUrl') ?? '';
+    // The same one database as PrismaService. NOT getOrThrow: throwing here
+    // happens during DI construction and would kill the entire application,
+    // auth included. In practice PrismaService already throws on a missing
+    // DATABASE_URL, so this branch is belt-and-braces.
+    const raw = config.get<string>('databaseUrl') ?? '';
     if (!raw) {
       CatalogPrismaService.logger.error(
-        'CATALOG_DATABASE_URL is not set and could not be derived from ' +
-          'DATABASE_URL — the product catalog will be unavailable.',
+        'DATABASE_URL is not set — the product catalog will be unavailable.',
       );
     }
     const url = new URL(raw || 'mysql://invalid@127.0.0.1:3306/_unset');

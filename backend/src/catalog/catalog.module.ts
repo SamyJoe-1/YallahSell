@@ -10,12 +10,12 @@ import { CatalogResolver } from './catalog.resolver';
 import { StorefrontModule } from '../cache-admin/storefront.module';
 
 /**
- * Public product catalog (database: e_global_trading).
+ * Public product catalog.
  *
  * Depends on no auth module: this surface is anonymous by design. PrismaModule
  * is @Global, so both CatalogPrismaService and PrismaService are injectable
- * here — the catalog reads its own database, and only reaches into the auth
- * database for the `catalog.sections` AppSetting row.
+ * here. Both address the SAME database — the two clients differ only in their
+ * connection pool (see CatalogPrismaService).
  */
 @Module({
   imports: [StorefrontModule],

@@ -26,7 +26,7 @@ import { createCipheriv, createHash, createHmac, randomBytes } from 'node:crypto
 dotenv.config({ path: '.env' });
 const BASE = process.env.TEST_BASE ?? 'http://localhost:4001';
 
-const u = new URL(process.env.CATALOG_DATABASE_URL);
+const u = new URL(process.env.DATABASE_URL);
 const c = await mariadb.createConnection({
   host: u.hostname, port: u.port || 3306,
   user: decodeURIComponent(u.username), password: decodeURIComponent(u.password),

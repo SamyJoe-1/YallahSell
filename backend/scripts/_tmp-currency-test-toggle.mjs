@@ -1,8 +1,9 @@
 // Temporary, reversible toggle for testing the currency-glyph fix LOCALLY.
-// Writes here are only meaningful in dev — CatalogPrismaService's own comments
-// note that CATALOG_DATABASE_URL is meant to be SELECT-only in production, so
-// this script deliberately does not touch production and must not be pointed
-// at it. Delete this file once the SAR glyph fix is verified and merged.
+// Writes here are only meaningful in dev — CatalogPrismaService is read-only
+// by contract in production, so this script deliberately does not touch
+// production and must not be pointed at it. Note it now writes to the ONE
+// app database (DATABASE_URL). Delete this file once the SAR glyph fix is
+// verified and merged.
 //
 // Usage: node scripts/_tmp-currency-test-toggle.mjs <set|restore>
 //
@@ -20,9 +21,9 @@ if (mode !== "set" && mode !== "restore") {
   process.exit(1);
 }
 
-const raw = process.env.CATALOG_DATABASE_URL;
+const raw = process.env.DATABASE_URL;
 if (!raw) {
-  console.error("CATALOG_DATABASE_URL is not set in the environment.");
+  console.error("DATABASE_URL is not set in the environment.");
   process.exit(1);
 }
 const dbUrl = new URL(raw);

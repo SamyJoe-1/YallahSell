@@ -180,7 +180,7 @@ try {
 } finally {
   // Hard-delete straight from the DB: the API only soft-deletes, and leaving
   // tombstones behind would make the next run collide on uq_int_combo.
-  const u = new URL(process.env.CATALOG_DATABASE_URL);
+  const u = new URL(process.env.DATABASE_URL);
   const c = await mariadb.createConnection({
     host: u.hostname, port: u.port || 3306,
     user: decodeURIComponent(u.username), password: decodeURIComponent(u.password),
