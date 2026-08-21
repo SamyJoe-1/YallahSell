@@ -32,7 +32,6 @@ services:
       # container's connection. In my.ini set `bind-address=0.0.0.0` and grant
       # your user access from the Docker subnet, or the connection is refused.
       DATABASE_URL: ${DEV_DATABASE_URL:?set DEV_DATABASE_URL in .env}
-      CATALOG_DATABASE_URL: ${DEV_CATALOG_DATABASE_URL:?set DEV_CATALOG_DATABASE_URL in .env}
       FRONTEND_ORIGIN: http://localhost:3000
       PRODUCTS_ORIGIN: http://localhost:3001
     extra_hosts:

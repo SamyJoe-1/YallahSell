@@ -53,8 +53,8 @@ export function CatalogError({
           {"\n\n"}
           Checklist:
           {"\n"}• Backend running on :4000 (npm run start:dev in backend/)
-          {"\n"}• CATALOG_DATABASE_URL set in backend/.env
-          {"\n"}• 001_catalog_expansion.sql applied to the catalog schema
+          {"\n"}• DATABASE_URL set in backend/.env
+          {"\n"}• Catalog migrations applied (node scripts/catalog-migrate.mjs)
         </pre>
       )}
     </div>

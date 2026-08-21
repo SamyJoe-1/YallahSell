@@ -43,12 +43,12 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 # `prisma generate` never connects to a database, but prisma.config.ts resolves
-# env() eagerly enough that an absent variable is noise. These are placeholders,
-# they are not baked into anything, and this stage is discarded.
-ENV DATABASE_URL="mysql://build:build@127.0.0.1:3306/build" \
-    CATALOG_DATABASE_URL="mysql://build:build@127.0.0.1:3306/build"
+# env() eagerly enough that an absent variable is noise. This is a placeholder,
+# it is not baked into anything, and this stage is discarded. Both configs read
+# this one variable — there is no second datasource.
+ENV DATABASE_URL="mysql://build:build@127.0.0.1:3306/build"
 
-# Two schemas, two clients (§ prisma/catalog/schema.prisma explains why).
+# Two schemas, two clients, ONE database (§ prisma/catalog/schema.prisma).
 #   - auth client   → node_modules/.prisma/client   (default output)
 #   - catalog client → src/prisma/catalog/generated  (custom output)
 RUN npx prisma generate \

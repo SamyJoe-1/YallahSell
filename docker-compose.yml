@@ -75,10 +75,10 @@ services:
       NODE_ENV: production
       PORT: "4000"
 
-      # MySQL lives OUTSIDE this stack. In production these point at the
+      # MySQL lives OUTSIDE this stack. In production this points at the
       # server's own MySQL; see .env.example for the dev (XAMPP) form.
+      # ONE database — the catalog client shares it (see CatalogPrismaService).
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
-      CATALOG_DATABASE_URL: ${CATALOG_DATABASE_URL:?CATALOG_DATABASE_URL is required}
 
       REDIS_URL: redis://redis:6379
 
