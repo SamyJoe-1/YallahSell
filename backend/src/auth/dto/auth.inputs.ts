@@ -40,6 +40,14 @@ export class RegisterInput {
   password!: string;
 
   @Field() @IsBoolean() acceptTerms!: boolean;
+
+  /** `?ref=CODE` from the register page. Looked up against `referrals` on the
+   * legacy app at bridge time; an unknown or missing code is not an error. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  ref?: string;
 }
 
 @InputType()

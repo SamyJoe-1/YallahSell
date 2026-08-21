@@ -10,6 +10,9 @@ export interface LegacyLinkPayload {
   lastName: string;
   phone?: string;
   roleKey?: string;
+  /** `?ref=CODE` captured at registration; only set the first time this
+   * identity reaches the old app (see LinkLoginController::consume). */
+  ref?: string;
 }
 
 export interface LegacyCredentialMatch {

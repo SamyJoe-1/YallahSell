@@ -16,11 +16,18 @@ export const metadata: Metadata = {
  */
 export const dynamic = "force-dynamic";
 
-export default function RegisterPage() {
+export default async function RegisterPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}) {
   const mode = process.env.REGISTRATION_MODE?.trim() === "2" ? 2 : 1;
+  const params = await searchParams;
+  const refParam = params.ref;
+  const refCode = (Array.isArray(refParam) ? refParam[0] : refParam)?.trim() || undefined;
   return (
     <AuthShell>
-      <RegisterWizard mode={mode} />
+      <RegisterWizard mode={mode} refCode={refCode} />
     </AuthShell>
   );
 }

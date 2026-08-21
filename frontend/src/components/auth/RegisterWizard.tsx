@@ -74,7 +74,14 @@ const variants = {
  * is drawn up-front, and if the API answers without a session (it is still on
  * mode 1) the full wizard is revealed instead of dead-ending.
  */
-export function RegisterWizard({ mode = 1 }: { mode?: 1 | 2 }) {
+export function RegisterWizard({
+  mode = 1,
+  refCode,
+}: {
+  mode?: 1 | 2;
+  /** From `?ref=CODE` on the register page — forwarded as-is to `register()`. */
+  refCode?: string;
+}) {
   const router = useAppRouter();
   const [steps, setSteps] = React.useState(mode === 2 ? SINGLE_STEP : STEPS);
   const [[step, dir], setStep] = React.useState<[number, number]>([0, 0]);
@@ -148,6 +155,7 @@ export function RegisterWizard({ mode = 1 }: { mode?: 1 | 2 }) {
         email: email.trim(),
         password,
         acceptTerms: terms,
+        ref: refCode,
       });
       setRegToken(res.registrationToken);
       if (res.payload) {

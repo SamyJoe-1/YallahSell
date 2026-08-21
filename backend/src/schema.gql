@@ -1406,6 +1406,7 @@ type Query {
   catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
   catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
+  catalogSitemapSlugs(afterId: Int! = 0, take: Int! = 1000): [SitemapEntry!]!
   clientConfig: ClientConfig!
   integration(id: ID!): IntegrationDetail!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
@@ -1583,6 +1584,12 @@ input SetUserRolesInput {
   primaryRoleId: ID
   roleIds: [ID!]!
   userId: ID!
+}
+
+type SitemapEntry {
+  id: Int!
+  slug: String!
+  updatedAt: String!
 }
 
 type SkuSelection {

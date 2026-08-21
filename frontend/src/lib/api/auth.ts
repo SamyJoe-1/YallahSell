@@ -76,6 +76,8 @@ export interface RegisterInput {
   email: string;
   password: string;
   acceptTerms: boolean;
+  /** From `?ref=CODE` on the register page; resolved server-side, invalid codes are silently ignored. */
+  ref?: string;
 }
 export async function register(input: RegisterInput): Promise<RegisterResult> {
   const { register } = await gql<{ register: RegisterResult }>(

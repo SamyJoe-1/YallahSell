@@ -98,6 +98,18 @@ export class AuthService {
     await this.cache.del(await this.meKey(userId));
   }
 
+  /**
+   * Holds a just-registered user's `?ref=CODE` between `register()` and
+   * whichever call first completes their session (`finalizeLogin` — instantly
+   * in mode 2, or after `verifyEmail` in mode 1). Redis-only: the code is
+   * resolved against the `referrals` table on the legacy app, never here —
+   * see LegacyLinkService and LinkLoginController::consume. Single-use
+   * (getDel), same lifetime as the registration token.
+   */
+  private pendingRefKey(userId: bigint): string {
+    return `auth:pendingRef:u${userId}`;
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   private maskEmail(email: string): string {
@@ -208,6 +220,7 @@ export class AuthService {
       await this.log(user.id, AuthEvent.new_device, meta);
       await this.notifications.newDeviceLogin(user.id, meta.ip, meta.userAgent);
     }
+    const rawRef = await this.cache.getDel(this.pendingRefKey(user.id));
     const legacyLoginUrl = await this.legacyLink.mintUrl({
       userId: user.id.toString(),
       email: user.email,
@@ -215,6 +228,7 @@ export class AuthService {
       lastName: user.lastName,
       phone: user.phone ?? undefined,
       roleKey: user.role?.key,
+      ref: rawRef ? (JSON.parse(rawRef) as string) : undefined,
     });
     return {
       user: await this.mapUser(user),
@@ -311,6 +325,12 @@ export class AuthService {
       },
       include: { role: true },
     });
+
+    if (input.ref?.trim()) {
+      // TTL matches the registration token below — the code must survive
+      // until whichever step finishes the session actually reads it.
+      await this.cache.set(this.pendingRefKey(user.id), input.ref.trim(), 2 * 3600);
+    }
 
     await this.log(user.id, AuthEvent.register, meta, {
       registrationMode: instant ? 2 : 1,
