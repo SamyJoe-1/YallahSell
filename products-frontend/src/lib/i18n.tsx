@@ -9,6 +9,7 @@
  * keeps their language.
  */
 import * as React from "react";
+import { usePathname } from "next/navigation";
 
 export type Locale = "en" | "ar" | "ru";
 export const LOCALE_KEY = "cs-locale"; // shared with project 1 on purpose
@@ -665,11 +666,29 @@ const getLocale = () => currentLocale;
 const getServerLocale = (): Locale => "en";
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const locale = React.useSyncExternalStore(
+  const stored = React.useSyncExternalStore(
     subscribeLocale,
     getLocale,
     getServerLocale,
   );
+
+  /**
+   * THE URL OUTRANKS THE STORED PREFERENCE — but only where there is one.
+   *
+   * `/ar/*` must render Arabic on the SERVER, not after hydration: the whole
+   * point of giving Arabic its own URLs is that a crawler fetching `/ar/faq`
+   * receives Arabic HTML. `usePathname` resolves during server rendering of a
+   * client component, so this decides the locale before a single byte is sent.
+   *
+   * On the bare English paths the stored preference still wins, exactly as
+   * before. That is what keeps RUSSIAN working: `ru` has a complete dictionary
+   * but no URLs yet (see `routes.ts`), so localStorage is its only signal, and
+   * forcing `en` here would delete the Russian storefront.
+   */
+  const pathname = usePathname();
+  const urlLocale: Locale | null =
+    pathname === "/ar" || pathname.startsWith("/ar/") ? "ar" : null;
+  const locale: Locale = urlLocale ?? stored;
 
   const setLocale = React.useCallback((l: Locale) => {
     currentLocale = l;

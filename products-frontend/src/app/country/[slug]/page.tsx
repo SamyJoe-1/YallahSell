@@ -23,7 +23,7 @@ export async function generateMetadata({
   searchParams: Promise<FacetSearchParams>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  return facetMetadata("country", slug, await searchParams);
+  return facetMetadata("country", slug, await searchParams, "en");
 }
 
 export default async function CountryPage({
@@ -35,6 +35,6 @@ export default async function CountryPage({
 }) {
   const { slug } = await params;
   return (
-    <FacetLanding type="country" slug={slug} searchParams={await searchParams} />
+    <FacetLanding type="country" slug={slug} searchParams={await searchParams} locale="en" />
   );
 }

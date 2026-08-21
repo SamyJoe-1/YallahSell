@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { useI18n } from "@/lib/i18n";
 import { SITE, GULF_COUNTRIES } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";

@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { SERVICE_ICONS, ArrowEndIcon } from "@/components/marketing/icons";
 import { Reveal } from "@/components/marketing/Reveal";

@@ -27,7 +27,15 @@ import { notFound } from "next/navigation";
 import { fetchFacetsSafe, fetchProductsSafe } from "@/lib/catalog";
 import { RESOLVERS, facetPath, type FacetType } from "@/lib/facets";
 import { SITE } from "@/lib/site";
+import { OG_IMAGE } from "@/lib/og-meta";
+import { alternatesFor, absoluteUrl, type UrlLocale } from "@/lib/routes";
 import { ListingView } from "@/components/listing/ListingView";
+import {
+  breadcrumbNode,
+  collectionPageNode,
+  serializeJsonLd,
+  websiteNode,
+} from "@/lib/structured-data";
 
 export interface FacetSearchParams {
   category?: string | string[];
@@ -65,9 +73,9 @@ export function isRefined(sp: FacetSearchParams): boolean {
  * entry points are not guaranteed to receive the same objects.
  */
 export const loadFacet = cache(
-  async (type: FacetType, slug: string, spKey: string) => {
+  async (type: FacetType, slug: string, spKey: string, locale: UrlLocale) => {
     const sp = JSON.parse(spKey) as FacetSearchParams;
-    const facets = await fetchFacetsSafe("en", facetPath(type, slug));
+    const facets = await fetchFacetsSafe(locale, facetPath(type, slug));
 
     // Facets unreachable ⇒ we cannot tell "unknown slug" from "backend down",
     // and answering 404 to a valid URL during an outage would ask Google to
@@ -84,7 +92,7 @@ export const loadFacet = cache(
 
     const products = await fetchProductsSafe(
       {
-        locale: "en",
+        locale,
         categories: type === "category" && resolved
           ? [resolved.filterValue, ...(arr(sp.category) ?? [])]
           : arr(sp.category),
@@ -125,27 +133,58 @@ export function spKeyOf(sp: FacetSearchParams): string {
   );
 }
 
-const TITLES: Record<FacetType, (name: string) => string> = {
-  category: (n) => `${n} — Products for Dropshipping & Sourcing`,
-  country: (n) => `Products in ${n} — COD Dropshipping Catalog`,
-  collection: (n) => `${n} — Curated Product Collection`,
+/**
+ * Titles and descriptions, per facet type AND per locale.
+ *
+ * The Arabic strings are written, not translated. A Gulf seller searching for a
+ * category types "الدفع عند الاستلام" and the Arabic category name the API
+ * already returns — a transliterated English title would match neither.
+ *
+ * `name` and `count` come from the API in the requested locale, so the numbers
+ * and the category names interpolated here are already localized.
+ */
+const TITLES: Record<UrlLocale, Record<FacetType, (name: string) => string>> = {
+  en: {
+    category: (n) => `${n} — Products for Dropshipping & Sourcing`,
+    country: (n) => `Products in ${n} — COD Dropshipping Catalog`,
+    collection: (n) => `${n} — Curated Product Collection`,
+  },
+  ar: {
+    category: (n) => `${n} — منتجات للدروبشيبينغ والتوريد`,
+    country: (n) => `منتجات في ${n} — كتالوج الدفع عند الاستلام`,
+    collection: (n) => `${n} — مجموعة منتجات مختارة`,
+  },
 };
 
-const DESCRIPTIONS: Record<FacetType, (name: string, count: number) => string> = {
-  category: (n, c) =>
-    `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the YallaSell catalog — sourced, verified and ready to ship cash on delivery.`,
-  country: (n, c) =>
-    `${c > 0 ? `${c} ` : ""}products available for cash-on-delivery fulfilment in ${n}. Sourced, stocked and ready to ship.`,
-  collection: (n, c) =>
-    `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the YallaSell catalog, ready to ship cash on delivery.`,
+const DESCRIPTIONS: Record<
+  UrlLocale,
+  Record<FacetType, (name: string, count: number) => string>
+> = {
+  en: {
+    category: (n, c) =>
+      `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the YallaSell catalog — sourced, verified and ready to ship cash on delivery.`,
+    country: (n, c) =>
+      `${c > 0 ? `${c} ` : ""}products available for cash-on-delivery fulfilment in ${n}. Sourced, stocked and ready to ship.`,
+    collection: (n, c) =>
+      `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the YallaSell catalog, ready to ship cash on delivery.`,
+  },
+  ar: {
+    category: (n, c) =>
+      `تصفّح ${c > 0 ? `${c} ` : ""}من منتجات ${n} في كتالوج يلا سيل — موردة ومفحوصة وجاهزة للشحن بالدفع عند الاستلام.`,
+    country: (n, c) =>
+      `${c > 0 ? `${c} ` : ""}منتج متاح للتجهيز بالدفع عند الاستلام في ${n}. موردة ومخزّنة وجاهزة للشحن.`,
+    collection: (n, c) =>
+      `${n}: ${c > 0 ? `${c} ` : ""}منتج مختار بعناية من كتالوج يلا سيل، جاهز للشحن بالدفع عند الاستلام.`,
+  },
 };
 
 export async function facetMetadata(
   type: FacetType,
   slug: string,
   sp: FacetSearchParams,
+  locale: UrlLocale,
 ): Promise<Metadata> {
-  const result = await loadFacet(type, slug, spKeyOf(sp));
+  const result = await loadFacet(type, slug, spKeyOf(sp), locale);
   if (result.notFound) return { title: "Not found", robots: { index: false } };
 
   // The RESOLVED slug, not the requested one: /country/sa and
@@ -159,18 +198,26 @@ export async function facetMetadata(
   // the bare landing path so any link equity they attract flows there.
   const index = !result.refined && !result.degraded;
 
+  const title = TITLES[locale][type](name);
+  const description = DESCRIPTIONS[locale][type](name, count);
+
   return {
-    title: TITLES[type](name),
-    description: DESCRIPTIONS[type](name, count),
-    alternates: { canonical },
+    title: { absolute: title },
+    description,
+    alternates: alternatesFor(canonical, locale),
     robots: index ? undefined : { index: false, follow: true },
     openGraph: {
-      title: TITLES[type](name),
-      description: DESCRIPTIONS[type](name, count),
-      url: `${SITE.url}${canonical}`,
+      // The facet's own image when it has one, the site card otherwise. Before
+      // this, a category with no image shared as a bare text row — Next drops
+      // the root `opengraph-image` for any page that declares `openGraph`.
+      ...OG_IMAGE,
+      title,
+      description,
+      url: absoluteUrl(canonical, locale),
       type: "website",
       ...(result.resolved?.image ? { images: [result.resolved.image] } : {}),
     },
+    twitter: { card: "summary_large_image", title, description },
   };
 }
 
@@ -178,19 +225,58 @@ export async function FacetLanding({
   type,
   slug,
   searchParams,
+  locale,
 }: {
   type: FacetType;
   slug: string;
   searchParams: FacetSearchParams;
+  locale: UrlLocale;
 }) {
-  const result = await loadFacet(type, slug, spKeyOf(searchParams));
+  const result = await loadFacet(type, slug, spKeyOf(searchParams), locale);
 
   // Before any Suspense boundary — once streaming starts Next has committed to
   // 200 and can no longer send a real 404.
   if (result.notFound) notFound();
 
+  /**
+   * Structured data for the landing page.
+   *
+   * ONLY ON THE UNREFINED PAGE. A filtered view is already `noindex` with its
+   * canonical pointing here (see `facetMetadata`); emitting a second
+   * `CollectionPage` from it would hand an engine two conflicting descriptions
+   * of the same canonical URL. Same reasoning for a degraded response — markup
+   * describing an empty list because the API blipped is worse than none.
+   */
+  const canonicalPath = facetPath(type, result.resolved?.slug ?? slug);
+  const name = result.resolved?.name ?? slug;
+  const showMarkup = !result.refined && !result.degraded;
+  const jsonLd = showMarkup
+    ? serializeJsonLd([
+        websiteNode(),
+        ...collectionPageNode({
+          path: canonicalPath,
+          locale,
+          name: TITLES[locale][type](name),
+          description: DESCRIPTIONS[locale][type](
+            name,
+            result.resolved?.productsCount ?? 0,
+          ),
+          // Item URLs stay in the reader's locale — a crawler following an
+          // Arabic listing into English product pages is being told the two
+          // locales are one site with mixed languages.
+          itemUrls: result.products.data.items.map((p) =>
+            absoluteUrl(`/product/${p.slug}`, locale),
+          ),
+        }),
+        breadcrumbNode([{ name, path: canonicalPath }], locale),
+      ])
+    : null;
+
   return (
     <Suspense fallback={<FacetSkeleton />}>
+      {jsonLd ? (
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
+      ) : null}
       <ListingView
         facets={result.facets.data}
         initial={result.products.data}

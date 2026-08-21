@@ -8,6 +8,7 @@ import {
   type EditableLocale,
 } from "@/lib/marketing/content-store";
 import { PUBLIC_ROUTES, type MarketingContent } from "@/lib/marketing/content";
+import { localizedHref } from "@/lib/marketing/routes";
 
 /**
  * Save handler for the temporary content editor.
@@ -104,8 +105,13 @@ export async function saveContentAction(
   // would invalidate the ROOT layout — every dashboard route included — which
   // throws away caches this edit has nothing to do with and forces the client
   // to reconcile the root <html> element it had no reason to touch.
+  // Both locales: every marketing page now has an English URL and an `/ar`
+  // twin, and revalidating only the English one leaves the Arabic page serving
+  // the pre-edit copy until its own window elapses — the edit would look like
+  // it half-worked, which is worse than not working.
   for (const route of PUBLIC_ROUTES) {
     revalidatePath(route.path);
+    revalidatePath(localizedHref(route.path, "ar"));
   }
 
   return {

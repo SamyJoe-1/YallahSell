@@ -7,7 +7,7 @@
  * the start side, tight link columns on the end, thin legal rail underneath.
  * All destination pages live on project 1 — this property is catalog-only.
  */
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import Image from "next/image";
 import { useI18n } from "@/lib/i18n";
 import { MAIN_LINKS, SITE } from "@/lib/site";

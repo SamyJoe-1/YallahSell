@@ -2,10 +2,16 @@
 
 /**
  * In-house i18n — deliberately dependency-free (doctrine §2.4: no new deps
- * without approval). The dashboard is auth-gated, so URL-based locales buy
- * no SEO; the locale persists like the theme (localStorage, pre-paint script
- * in the root layout sets <html lang dir> before hydration to avoid flicker).
- * Swappable for next-intl later if public pages ever need locale URLs.
+ * without approval).
+ *
+ * TWO SOURCES OF TRUTH, on purpose:
+ *  - The DASHBOARD is auth-gated, so URL-based locales buy it no SEO. Its
+ *    locale persists like the theme (localStorage + the pre-paint script in the
+ *    root layout, which sets <html lang dir> before hydration to avoid flicker).
+ *  - The PUBLIC SITE serves Arabic from `/ar/*`, because a language with no URL
+ *    cannot be indexed. There the URL wins, via `forcedLocale` below.
+ *
+ * See `lib/marketing/routes.ts` for the URL scheme and the hreflang contract.
  */
 import * as React from "react";
 
@@ -655,8 +661,25 @@ export type Translate = (
 
 const I18nContext = React.createContext<I18nContextValue | null>(null);
 
-export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocaleState] = React.useState<Locale>(readStoredLocale);
+export function LocaleProvider({
+  children,
+  forcedLocale,
+}: {
+  children: React.ReactNode;
+  /**
+   * Pins the locale to the URL instead of localStorage.
+   *
+   * The public site serves Arabic from `/ar/*`, and on those routes the URL is
+   * the truth: a visitor who arrives from a search result at `/ar/about` must
+   * see Arabic no matter what a previous session stored, or the page they
+   * landed on is not the page that was indexed. `setLocale` still writes the
+   * preference through, so the choice survives into the dashboard (which has
+   * no locale URLs and reads localStorage as before).
+   */
+  forcedLocale?: Locale;
+}) {
+  const [stored, setLocaleState] = React.useState<Locale>(readStoredLocale);
+  const locale = forcedLocale ?? stored;
 
   /*
     Re-assert lang/dir after hydration. The pre-paint script in the root layout
@@ -672,6 +695,9 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
 
   const setLocale = React.useCallback((next: Locale) => {
     setLocaleState(next);
+    // Under `forcedLocale` this only records the preference — the rendered
+    // locale changes when the caller navigates to the other URL.
+
     const dir = isRtl(next) ? "rtl" : "ltr";
     document.documentElement.lang = next;
     document.documentElement.dir = dir;

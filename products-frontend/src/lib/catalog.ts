@@ -242,6 +242,7 @@ export const CATALOG_TAGS = {
   facets: ["catalog", "catalog:facets"],
   search: ["catalog", "catalog:search"],
   product: ["catalog", "catalog:product"],
+  sitemap: ["catalog", "catalog:sitemap"],
 } as const;
 
 /**
@@ -341,6 +342,16 @@ const FACETS_QUERY = `
       badges { badge title }
       minPrice
       maxPrice
+    }
+  }
+`;
+
+const SITEMAP_QUERY = `
+  query CatalogSitemapSlugs($afterId: Int!, $take: Int!) {
+    catalogSitemapSlugs(afterId: $afterId, take: $take) {
+      id
+      slug
+      updatedAt
     }
   }
 `;
@@ -531,6 +542,70 @@ export async function fetchSuggestions(
     CATALOG_TAGS.search,
   );
   return data.catalogSearchSuggest;
+}
+
+export interface SitemapEntry {
+  id: number;
+  slug: string;
+  /** ISO-8601 — becomes `<lastmod>`. */
+  updatedAt: string;
+}
+
+/**
+ * Every indexable product slug, walked in keyset pages.
+ *
+ * WHY PAGED. The resolver caps `take` at 5000 because it is an anonymous
+ * endpoint. A catalog past that ceiling would silently emit a truncated
+ * sitemap — the worst failure mode here, because it looks like it worked. So
+ * the loop keeps asking until a short page proves the end was reached.
+ *
+ * `MAX_PAGES` is a circuit breaker, not a limit: it bounds the damage if the
+ * resolver ever stops advancing `afterId` (a backend regression would
+ * otherwise spin this forever during a sitemap request).
+ *
+ * NEVER THROWS. A sitemap route that 500s teaches Google to fetch it less
+ * often; a temporarily short one costs nothing and self-heals on the next
+ * revalidation. Partial results are kept — a page that already loaded is still
+ * worth submitting.
+ */
+export async function fetchSitemapSlugs(): Promise<SitemapEntry[]> {
+  const PAGE = 1000;
+  const MAX_PAGES = 200;
+
+  const out: SitemapEntry[] = [];
+  let afterId = 0;
+
+  for (let page = 0; page < MAX_PAGES; page++) {
+    let batch: SitemapEntry[];
+    try {
+      const data = await gql<{ catalogSitemapSlugs: SitemapEntry[] }>(
+        SITEMAP_QUERY,
+        { afterId, take: PAGE },
+        WINDOW_SHORT,
+        CATALOG_TAGS.sitemap,
+      );
+      batch = data.catalogSitemapSlugs;
+    } catch (e) {
+      reportFault({
+        code: "CATALOG_SITEMAP_UNAVAILABLE",
+        message: e instanceof Error ? e.message : "Unknown error",
+        route: "/sitemap.xml",
+        source: "products-frontend:sitemap",
+      });
+      break;
+    }
+
+    out.push(...batch);
+    if (batch.length < PAGE) break;
+
+    const last = batch[batch.length - 1].id;
+    // Guard against a resolver that stops advancing: without this the loop
+    // would re-request the same page until MAX_PAGES and emit duplicates.
+    if (last <= afterId) break;
+    afterId = last;
+  }
+
+  return out;
 }
 
 // ── Formatting helpers ───────────────────────────────────────────────────────

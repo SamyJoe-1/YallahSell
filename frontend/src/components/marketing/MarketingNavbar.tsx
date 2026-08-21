@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { SITE } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { Logo } from "@/components/ui/Logo";
@@ -16,6 +16,7 @@ import {
   StoreIcon,
   AffiliateIcon,
   AcademyIcon,
+  InHouseIcon,
 } from "@/components/marketing/icons";
 import { cn } from "@/lib/cn";
 
@@ -91,6 +92,14 @@ export function MarketingNavbar() {
               </button>
             )}
           >
+            {/* The hub itself. The trigger is a button (it opens the menu), so
+                without this entry `/services` had no link anywhere in the
+                header — an orphan page that only the sitemap knew about. */}
+            <Link href="/services" onClick={() => setServicesOpen(false)}>
+              <DropdownItem icon={<InHouseIcon className="h-4 w-4" />}>
+                {c.servicesPage.kicker}
+              </DropdownItem>
+            </Link>
             {c.services.cards.map((s) => {
               const Icon = SERVICE_ICONS[s.slug];
               return (
@@ -195,6 +204,15 @@ export function MarketingNavbar() {
             <div className="cs-subpages" data-open={mobileServicesOpen}>
               <div>
                 <ul className="ms-3 flex flex-col gap-0.5 border-s border-[var(--border-subtle)] ps-3">
+                  <li>
+                    <Link
+                      href="/services"
+                      onClick={closeMobile}
+                      className="block rounded-lg px-3 py-2 text-sm font-semibold text-[var(--text-heading)] hover:bg-[var(--brand-soft)] hover:text-[var(--brand)]"
+                    >
+                      {c.servicesPage.kicker}
+                    </Link>
+                  </li>
                   {c.services.cards.map((s) => (
                     <li key={s.slug}>
                       <Link

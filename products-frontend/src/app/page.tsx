@@ -1,13 +1,7 @@
 import type { Metadata } from "next";
-import { fetchHome } from "@/lib/catalog";
-import { HomeView } from "@/components/home/HomeView";
+import { HomePageBody, homeMetadata } from "@/components/home/HomePageBody";
 
-export const metadata: Metadata = {
-  title: "YallaSell Products — Winning Products for Dropshipping & Sourcing",
-  description:
-    "Browse the live YallaSell catalog: top-selling and limited products across countries, categories and curated collections — sourced, verified and ready to ship COD.",
-  alternates: { canonical: "/" },
-};
+export const metadata: Metadata = homeMetadata("en");
 
 // ISR ceiling, not the refresh mechanism. Admin writes push to
 // /api/revalidate (see StorefrontPublisherService), which marks the `catalog`
@@ -18,7 +12,5 @@ export const metadata: Metadata = {
 export const revalidate = 3600;
 
 export default async function HomePage() {
-  // English is the crawl/SSR baseline; HomeView refetches per stored locale.
-  const { data, error } = await fetchHome("en");
-  return <HomeView initial={data} error={error} />;
+  return <HomePageBody locale="en" />;
 }

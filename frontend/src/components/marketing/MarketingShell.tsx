@@ -1,6 +1,8 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { LocaleProvider } from "@/lib/i18n";
+import { localeOf } from "@/lib/marketing/routes";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { TopBar } from "@/components/marketing/TopBar";
 import { MarketingNavbar } from "@/components/marketing/MarketingNavbar";
@@ -13,10 +15,21 @@ import { FloatingSocials } from "@/components/marketing/FloatingSocials";
  * footer, and the floating theme capsule. Locale comes from the same
  * LocaleProvider the dashboard uses, so the ar/en + RTL behavior is identical
  * across the whole app.
+ *
+ * THE LOCALE COMES FROM THE URL HERE, not from localStorage. `/ar/*` is Arabic
+ * for everyone, including a visitor whose last session was English — otherwise
+ * the page a search engine indexed and the page a searcher lands on are
+ * different pages. The stored preference still applies everywhere it is the
+ * only signal (the dashboard), and the switcher writes it on the way past.
+ *
+ * One shell serves both locales, so this is also the only place that has to
+ * know the URL scheme.
  */
 export function MarketingShell({ children }: { children: React.ReactNode }) {
+  const locale = localeOf(usePathname());
+
   return (
-    <LocaleProvider>
+    <LocaleProvider forcedLocale={locale}>
       <div className="flex min-h-dvh flex-col bg-[var(--surface-page)]">
         <TopBar />
         <MarketingNavbar />

@@ -18,7 +18,7 @@
  * the query-string form would hand the crawler the non-canonical variant of
  * every page we actually want ranked.
  */
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import { SmartImg } from "@/components/ui/SmartImg";
 import { useI18n } from "@/lib/i18n";
 import { categoryPath, countryPath, collectionPath } from "@/lib/facets";

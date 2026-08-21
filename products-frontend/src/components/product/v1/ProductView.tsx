@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import type { ProductDetail } from "@/lib/catalog";
 import { stripHtml } from "@/lib/text";
+import { SITE } from "@/lib/site";
+import { orgRef } from "@/lib/structured-data";
 import {
   activeGroups,
   applyChoice,
@@ -669,6 +671,11 @@ function jsonLd(product: ProductDetail, activeCode: string, locale: string) {
   return {
     "@context": "https://schema.org",
     "@type": "Product",
+    // Stable identity + canonical URL. Without these the markup describes a
+    // product that, as far as an engine is concerned, exists nowhere — it
+    // cannot be tied to the page, to the breadcrumb, or to the seller.
+    "@id": `${SITE.url}/product/${product.slug}#product`,
+    url: `${SITE.url}/product/${product.slug}`,
     name: product.title,
     description: product.description ? stripHtml(product.description) : undefined,
     image: product.images.length ? product.images : undefined,
@@ -677,6 +684,9 @@ function jsonLd(product: ProductDetail, activeCode: string, locale: string) {
       ?.skus[0]?.code,
     category: product.categoryName ?? undefined,
     inLanguage: locale,
+    // The catalog operator, referenced rather than restated — same entity as
+    // the marketing site's Organization node, on the apex domain.
+    seller: orgRef,
     offers: offers.length === 1 ? offers[0] : offers.length ? offers : undefined,
   };
 }

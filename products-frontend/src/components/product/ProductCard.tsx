@@ -22,7 +22,7 @@
  * native image drag hijacks the pointer stream mid-swipe and drags a ghost of
  * the thumbnail instead of moving the rail.
  */
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import { cn } from "@/lib/cn";
 import { formatMoney, type ProductCard as ProductCardData } from "@/lib/catalog";
 import { useI18n } from "@/lib/i18n";

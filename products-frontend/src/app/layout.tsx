@@ -100,7 +100,19 @@ export const metadata: Metadata = {
 // Same pre-paint scripts as project 1 (shared localStorage keys, so a visitor
 // crossing properties keeps their theme and language).
 const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
-const localeInit = `(function(){try{var l=localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}else if(l==='ru'){document.documentElement.lang='ru';}}catch(e){}})();`;
+/**
+ * Pre-paint lang/dir. THE URL WINS OVER THE STORED PREFERENCE.
+ *
+ * Arabic pages live at `/ar/*`, and this element is rendered by the root
+ * layout, which sits above the locale segment and cannot see it — so the
+ * server-rendered attribute always says `en` and this script is what corrects
+ * it, before anything is painted. Without the pathname check a visitor whose
+ * last session was English would land on an Arabic page laid out left-to-right.
+ *
+ * Russian still comes from localStorage: it has a complete dictionary but no
+ * URLs yet (see `lib/routes.ts`).
+ */
+const localeInit = `(function(){try{var p=location.pathname;var l=(p==='/ar'||p.indexOf('/ar/')===0)?'ar':localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}else if(l==='ru'){document.documentElement.lang='ru';}}catch(e){}})();`;
 
 export default function RootLayout({
   children,

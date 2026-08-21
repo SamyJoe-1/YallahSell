@@ -1,4 +1,42 @@
 {
+  "seo": {
+    "home": {
+      "title": "YallaSell — Dropshipping, Fulfillment & COD Across the Gulf",
+      "description": "Saudi platform with 15 years of e-commerce expertise: winning products, warehousing, shipping, call center and cash-on-delivery collection in one place — with zero upfront costs."
+    },
+    "services": {
+      "title": "Services — Sourcing, Warehousing, Shipping & COD · YallaSell",
+      "description": "Six e-commerce services run in-house across Saudi Arabia, the UAE, Kuwait, Qatar, Bahrain and Oman: sourcing, warehousing, dropshipping, logistics, call center and B2B sales."
+    },
+    "about": {
+      "title": "About us — 15 years building Gulf e-commerce · YallaSell",
+      "description": "YallaSell is a Riyadh-based e-commerce operator running sourcing, 13 warehouses, delivery and cash-on-delivery collection in-house across six Gulf markets."
+    },
+    "faq": {
+      "title": "FAQ — Dropshipping, COD & Shipping in the Gulf · YallaSell",
+      "description": "Answers on how YallaSell works: what dropshipping costs, how cash-on-delivery collection is settled, which Gulf countries we ship to, and how you get paid."
+    },
+    "contact": {
+      "title": "Contact — Talk to the YallaSell team in Riyadh",
+      "description": "Reach YallaSell by WhatsApp, email or phone. Support in Arabic and English for sellers across Saudi Arabia, the UAE, Kuwait, Qatar, Bahrain and Oman."
+    },
+    "academy": {
+      "title": "Academy — E-commerce training for Gulf sellers · YallaSell",
+      "description": "YallaSell Academy: practical training on sourcing, pricing, ads and cash-on-delivery selling in the Gulf. Course content is in production — the page goes live with it."
+    },
+    "affiliate": {
+      "title": "Affiliate Program — Earn on every Gulf COD sale · YallaSell",
+      "description": "Refer sellers to YallaSell and earn on the orders they ship across the Gulf. Programme terms are being finalised — this page goes live with them."
+    },
+    "privacy": {
+      "title": "Privacy Policy · YallaSell",
+      "description": "How YallaSell collects, uses and protects seller and customer data across its platform and fulfillment operations."
+    },
+    "terms": {
+      "title": "Terms of Service · YallaSell",
+      "description": "The terms governing use of the YallaSell platform, its catalog, and its fulfillment, shipping and cash-on-delivery services."
+    }
+  },
   "topbar": {
     "whatsapp": "WhatsApp",
     "language": "Language"
@@ -157,7 +195,7 @@
       },
       {
         "label": "Services",
-        "href": "/#services"
+        "href": "/services"
       },
       {
         "label": "Products",
@@ -281,6 +319,31 @@
     "ctaTitle": "Want this handled for your business?",
     "ctaButton": "Start now",
     "otherServices": "Explore other services"
+  },
+  "servicesPage": {
+    "kicker": "Our services",
+    "title": "Everything an online store needs, run by one team.",
+    "intro": "YallaSell is a Saudi platform that runs six e-commerce services in-house — sourcing, warehousing, dropshipping, logistics, call center and B2B sales — across six Gulf markets. You sell; we source the product, store it, ship it, confirm the order by phone, and collect the cash on delivery.",
+    "howTitle": "How it works",
+    "howSteps": [
+      {
+        "title": "Pick your products",
+        "body": "Choose from +1,800 products already photographed, described and priced for the Gulf market. No minimum order and no inventory to buy up front."
+      },
+      {
+        "title": "Set your price and sell",
+        "body": "You set the selling price and keep the margin. Sell through your own store, a landing page or social — we connect to the tools you already use."
+      },
+      {
+        "title": "We fulfill and you get paid",
+        "body": "We pack from 13 regional warehouses, confirm every order by phone in Arabic, deliver, and collect cash on delivery. Your profit lands in your wallet, withdrawable anytime."
+      }
+    ],
+    "coverageTitle": "Where we operate",
+    "coverageBody": "Six Gulf markets served from 13 warehouses, headquartered in Riyadh: Saudi Arabia, the United Arab Emirates, Kuwait, Qatar, Bahrain and Oman.",
+    "ctaTitle": "Not sure which service you need?",
+    "ctaBody": "Tell us what you sell and where, and we will map the operation for you.",
+    "ctaButton": "Talk to us"
   },
   "servicePages": {
     "dropshipping": {

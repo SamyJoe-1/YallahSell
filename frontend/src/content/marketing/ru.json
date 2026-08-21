@@ -1,4 +1,42 @@
 {
+  "seo": {
+    "home": {
+      "title": "",
+      "description": ""
+    },
+    "services": {
+      "title": "",
+      "description": ""
+    },
+    "about": {
+      "title": "",
+      "description": ""
+    },
+    "faq": {
+      "title": "",
+      "description": ""
+    },
+    "contact": {
+      "title": "",
+      "description": ""
+    },
+    "academy": {
+      "title": "",
+      "description": ""
+    },
+    "affiliate": {
+      "title": "",
+      "description": ""
+    },
+    "privacy": {
+      "title": "",
+      "description": ""
+    },
+    "terms": {
+      "title": "",
+      "description": ""
+    }
+  },
   "topbar": {
     "whatsapp": "",
     "language": ""
@@ -157,7 +195,7 @@
       },
       {
         "label": "",
-        "href": "/#services"
+        "href": "/services"
       },
       {
         "label": "",
@@ -281,6 +319,31 @@
     "ctaTitle": "",
     "ctaButton": "",
     "otherServices": ""
+  },
+  "servicesPage": {
+    "kicker": "",
+    "title": "",
+    "intro": "",
+    "howTitle": "",
+    "howSteps": [
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      },
+      {
+        "title": "",
+        "body": ""
+      }
+    ],
+    "coverageTitle": "",
+    "coverageBody": "",
+    "ctaTitle": "",
+    "ctaBody": "",
+    "ctaButton": ""
   },
   "servicePages": {
     "dropshipping": {

@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { MARKETING, SITE, SERVICE_SLUGS, type ServiceSlug } from "@/lib/marketing/content";
+import { SERVICE_SLUGS, isServiceSlug } from "@/lib/marketing/content";
 import { ServiceDetail } from "@/components/marketing/ServiceDetail";
+import { servicePageMetadata } from "@/lib/marketing/page-meta";
+import { serviceJsonLd } from "@/lib/marketing/page-schema";
 
 interface Params {
   slug: string;
-}
-
-function isServiceSlug(slug: string): slug is ServiceSlug {
-  return (SERVICE_SLUGS as readonly string[]).includes(slug);
 }
 
 export function generateStaticParams(): Params[] {
@@ -24,40 +22,19 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   if (!isServiceSlug(slug)) return {};
-  const page = MARKETING.en.servicePages[slug];
-  return {
-    title: `${page.name} — ${page.headline}`,
-    description: page.intro,
-    alternates: { canonical: `/services/${slug}` },
-    openGraph: {
-      type: "website",
-      url: `${SITE.url}/services/${slug}`,
-      siteName: SITE.name,
-      title: `${page.name} | ${SITE.name}`,
-      description: page.intro,
-    },
-  };
+  return servicePageMetadata({ slug, locale: "en" });
 }
 
 export default async function ServicePage({ params }: { params: Promise<Params> }) {
   const { slug } = await params;
   if (!isServiceSlug(slug)) notFound();
 
-  const page = MARKETING.en.servicePages[slug];
-  // `<` escaped per the Next.js JSON-LD guide — see the note in the home page.
-  const jsonLd = JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "Service",
-    name: page.name,
-    description: page.intro,
-    url: `${SITE.url}/services/${slug}`,
-    provider: { "@type": "Organization", name: SITE.name, url: SITE.url },
-    areaServed: ["SA", "AE", "KW", "QA", "BH", "OM"],
-  }).replace(/</g, "\\u003c");
-
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serviceJsonLd(slug, "en") }}
+      />
       <ServiceDetail slug={slug} />
     </>
   );

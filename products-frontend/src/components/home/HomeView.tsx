@@ -16,7 +16,7 @@
  * priced grid.
  */
 import * as React from "react";
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import { useI18n } from "@/lib/i18n";
 import { fetchHome, type HomePage } from "@/lib/catalog";
 import { HeroSlider } from "./HeroSlider";

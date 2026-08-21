@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { useI18n, type Locale } from "@/lib/i18n";
+import { localizedHref, stripLocale } from "@/lib/marketing/routes";
 import { SITE } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { GlassDropdown, DropdownItem } from "@/components/shell/GlassDropdown";
@@ -23,6 +25,29 @@ export function TopBar() {
   const { locale, setLocale } = useI18n();
   const t = useMarketing().topbar;
   const [open, setOpen] = React.useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
+
+  /**
+   * Switching language NAVIGATES, it does not just re-render.
+   *
+   * On the public site the locale lives in the URL, so flipping state without
+   * moving would leave an Arabic page sitting at an English URL — unshareable,
+   * unindexable, and wrong on the next refresh. `setLocale` is still called so
+   * the preference carries into the dashboard, which has no locale URLs.
+   *
+   * `stripLocale` first, so the switch works from either side and a repeated
+   * click can never produce `/ar/ar/about`.
+   */
+  const switchTo = React.useCallback(
+    (next: Locale) => {
+      setLocale(next);
+      setOpen(false);
+      if (next === locale) return;
+      router.push(localizedHref(stripLocale(pathname), next));
+    },
+    [locale, pathname, router, setLocale],
+  );
 
   return (
     <div className="border-b border-[var(--border-subtle)] bg-[var(--surface-sunken)]">
@@ -61,10 +86,7 @@ export function TopBar() {
               key={l}
               active={l === locale}
               icon={<GulfFlag code={LOCALES[l].flag} label={LOCALES[l].flagLabel} />}
-              onClick={() => {
-                setLocale(l);
-                setOpen(false);
-              }}
+              onClick={() => switchTo(l)}
             >
               {LOCALES[l].label}
             </DropdownItem>

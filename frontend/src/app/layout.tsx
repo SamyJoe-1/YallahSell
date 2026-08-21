@@ -35,13 +35,42 @@ export const metadata: Metadata = {
   description:
     "YallaSell — the all-in-one COD e-commerce, call-center, fulfillment and logistics platform.",
   applicationName: "YallaSell",
+  /**
+   * Default X/Twitter card for the whole app.
+   *
+   * Declared at the ROOT so every page inherits it: only the home page sets its
+   * own `twitter` block, and metadata merges shallowly per segment, so anything
+   * defined here survives on the ~13 pages that never mention Twitter. Without
+   * it those pages fall back to a small summary card — a 120px thumbnail
+   * instead of a 1200x630 one, for the same content.
+   *
+   * `images` is deliberately absent: the file-based `opengraph-image` supplies
+   * `og:image`, and X falls back to it when no `twitter:image` is set. Naming
+   * the image here too would only create a second URL to keep in step.
+   */
+  twitter: {
+    card: "summary_large_image",
+    site: "@yallasellhq",
+  },
 };
 
 // Set the theme class before paint to avoid a flash of the wrong theme.
 const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
 
-// Set lang/dir before paint (ar ⇒ rtl) to avoid a layout flip flash.
-const localeInit = `(function(){try{var l=localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}}catch(e){}})();`;
+/**
+ * Set lang/dir before paint (ar ⇒ rtl) to avoid a layout flip flash.
+ *
+ * THE URL WINS OVER THE STORED PREFERENCE. Public Arabic pages live at `/ar/*`,
+ * and this element is rendered by the root layout, which sits above the locale
+ * segment and therefore cannot see it — so the server-rendered attribute always
+ * says `en` and this script is what corrects it, before anything is painted.
+ * Without the pathname check, a visitor whose last session was English would
+ * land on an Arabic page laid out left-to-right.
+ *
+ * The stored preference still decides everywhere there is no locale in the URL:
+ * the dashboard, which is auth-gated and has no SEO reason to carry one.
+ */
+const localeInit = `(function(){try{var p=location.pathname;var ar=p==='/ar'||p.indexOf('/ar/')===0;var l=ar?'ar':localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}}catch(e){}})();`;
 
 // Failsafe hide of the boot splash (normally NavigationLoaderProvider hides
 // it at hydration — this only fires if hydration never happens). The splash

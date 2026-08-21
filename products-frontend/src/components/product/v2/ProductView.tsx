@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import type { ProductDetail } from "@/lib/catalog";

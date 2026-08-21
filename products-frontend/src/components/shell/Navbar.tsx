@@ -30,11 +30,13 @@
  * ─────────────────────────────────────────────────────────────────────────────
  */
 import * as React from "react";
-import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { LocaleLink as Link } from "@/components/LocaleLink";
 import Image from "next/image";
 import { useI18n, LOCALES, type Locale } from "@/lib/i18n";
 import { MAIN_LINKS } from "@/lib/site";
 import { cn } from "@/lib/cn";
+import { isUrlLocale, localizedHref, stripLocale } from "@/lib/routes";
 import { SearchOverlay } from "./SearchOverlay";
 import { LocaleFlag, type FlagCode } from "./LocaleFlag";
 
@@ -46,6 +48,8 @@ const LOCALE_META: Record<Locale, { label: string; short: string; flag: FlagCode
 
 export function Navbar() {
   const { t, locale, setLocale } = useI18n();
+  const router = useRouter();
+  const pathname = usePathname();
   const [searchOpen, setSearchOpen] = React.useState(false);
   const [langOpen, setLangOpen] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
@@ -81,10 +85,24 @@ export function Navbar() {
     return () => document.removeEventListener("mousedown", onDown);
   }, [langOpen]);
 
+  /**
+   * Switching language NAVIGATES when the target locale has URLs of its own.
+   *
+   * Flipping state alone would leave an Arabic page sitting at an English URL —
+   * unshareable, and wrong again on the next refresh once the URL wins. Russian
+   * has no URLs yet (see `routes.ts`), so it stays a pure state switch, which is
+   * exactly what `isUrlLocale` is guarding.
+   *
+   * `stripLocale` first, so switching works from either side and a repeated
+   * click can never produce `/ar/ar/product/x`.
+   */
   const pickLocale = (l: Locale) => {
     setLocale(l);
     setLangOpen(false);
     setMenuOpen(false);
+    if (l === locale) return;
+    const target = isUrlLocale(l) ? l : "en";
+    router.push(localizedHref(stripLocale(pathname), target));
   };
 
   return (

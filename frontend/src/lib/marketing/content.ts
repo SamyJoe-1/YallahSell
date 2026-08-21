@@ -54,6 +54,16 @@ export const SERVICE_SLUGS = [
 ] as const;
 export type ServiceSlug = (typeof SERVICE_SLUGS)[number];
 
+/**
+ * Slug guard. Lives here rather than in a route file because BOTH locale routes
+ * need it — and importing one `page.tsx` from another makes a page module do
+ * double duty as a library, which is the kind of thing that survives until
+ * someone adds a `"use client"` to it.
+ */
+export function isServiceSlug(slug: string): slug is ServiceSlug {
+  return (SERVICE_SLUGS as readonly string[]).includes(slug);
+}
+
 export interface PublicRoute {
   path: string;
   /** Mirrors the page's own `robots` metadata — keep the two in step. */
@@ -74,9 +84,17 @@ export interface PublicRoute {
  * listing a noindex URL in a sitemap is a contradictory signal to crawlers.
  * Authenticated routes (`/dashboard`, `/login`, …) are not public and live in
  * the `disallow` list in `app/robots.ts` instead.
+ *
+ * `/products` is deliberately absent: the catalog is a SEPARATE deployment on
+ * `products.<domain>` with its own robots.txt and sitemap. It was listed here
+ * as a noindex placeholder back when it was going to be a page in this app.
+ * Leaving it meant this registry claimed ownership of a URL this app does not
+ * serve — and `revalidatePath` in the content editor was quietly no-op'ing on
+ * it after every save.
  */
 export const PUBLIC_ROUTES: PublicRoute[] = [
   { path: "/", index: true, changeFrequency: "weekly", priority: 1 },
+  { path: "/services", index: true, changeFrequency: "monthly", priority: 0.9 },
   ...SERVICE_SLUGS.map(
     (slug): PublicRoute => ({
       path: `/services/${slug}`,
@@ -88,13 +106,6 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
   { path: "/about", index: true, changeFrequency: "monthly", priority: 0.7 },
   { path: "/faq", index: true, changeFrequency: "monthly", priority: 0.7 },
   { path: "/contact", index: true, changeFrequency: "yearly", priority: 0.6 },
-  {
-    path: "/products",
-    index: false,
-    changeFrequency: "weekly",
-    priority: 0.5,
-    noindexReason: "Coming soon — no real catalog to index yet.",
-  },
   {
     path: "/affiliate",
     index: false,
@@ -153,7 +164,42 @@ export interface ServicePageContent {
   features: { title: string; body: string }[];
 }
 
+/** Page-level title + meta description, per locale. */
+export interface SeoEntry {
+  title: string;
+  description: string;
+}
+
+/**
+ * Keys of the SEO block — one per fixed page. Service detail pages are absent
+ * on purpose: their title and description are derived from the service's own
+ * `name`, `headline` and `intro`, which are already written in both locales, so
+ * a separate SEO string for them would be a second place to forget to update.
+ */
+export type SeoKey =
+  | "home"
+  | "services"
+  | "about"
+  | "faq"
+  | "contact"
+  | "academy"
+  | "affiliate"
+  | "privacy"
+  | "terms";
+
 export interface MarketingContent {
+  /**
+   * Titles and meta descriptions, held with the copy rather than hardcoded in
+   * `page.tsx`. Two reasons: they must exist in every locale (an Arabic page
+   * with an English title is an Arabic page nobody clicks), and they are the
+   * copy most worth iterating on — which means the content editor has to reach
+   * them.
+   *
+   * Titles are used ABSOLUTE (the root layout's `%s · YallaSell` template is
+   * bypassed): a Latin brand suffix appended to an Arabic title reads as
+   * corrupted text, so each locale spells its own suffix out.
+   */
+  seo: Record<SeoKey, SeoEntry>;
   topbar: { whatsapp: string; language: string };
   nav: {
     services: string;
@@ -268,6 +314,24 @@ export interface MarketingContent {
     ctaTitle: string;
     ctaButton: string;
     otherServices: string;
+  };
+  /**
+   * `/services` hub. Deliberately NOT a rerun of the home page's services
+   * section: that one is a teaser inside a longer page, this one is the
+   * topical landing page for "what does YallaSell actually do", and duplicate
+   * copy across the two would leave search engines picking between them.
+   */
+  servicesPage: {
+    kicker: string;
+    title: string;
+    intro: string;
+    howTitle: string;
+    howSteps: { title: string; body: string }[];
+    coverageTitle: string;
+    coverageBody: string;
+    ctaTitle: string;
+    ctaBody: string;
+    ctaButton: string;
   };
   servicePages: Record<ServiceSlug, ServicePageContent>;
 }
