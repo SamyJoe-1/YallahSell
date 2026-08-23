@@ -81,6 +81,22 @@ COPY --from=build /app/node_modules/@prisma/client ./node_modules/@prisma/client
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./package.json
 
+# The catalog migration runner (scripts/catalog-migrate.mjs) and the .sql
+# files it applies. Plain `node`, no dev tooling needed — `mariadb` and
+# `dotenv` are already in node_modules as real dependencies (mariadb via
+# @prisma/adapter-mariadb, dotenv listed directly).
+#
+# WHY THIS MATTERS: without this, the only way to run a pending migration in
+# production is on the bare host, which connects to MySQL from a completely
+# different source IP than the container does — every grant that lets THIS
+# container reach MySQL is useless there, and every migration becomes a
+# fresh round of ER_HOST_NOT_PRIVILEGED debugging. With it, migrating is:
+#     docker compose exec backend npm run catalog:migrate
+# from INSIDE the container that already has working DB access, network
+# identical to the app's own, one command, every time.
+COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/prisma/catalog/migrations ./prisma/catalog/migrations
+
 # Every directory the app writes to at runtime, relative to process.cwd():
 #   /app/uploads/kyc/...        — auth.service.ts (KYC documents)
 #   /app/storage/uploads/...    — media.resolver.ts (product/country media,
