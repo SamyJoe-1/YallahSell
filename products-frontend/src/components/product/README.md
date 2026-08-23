@@ -5,16 +5,16 @@
 
 | Folder | When it renders | What it is |
 |---|---|---|
-| `v1/` | **Default — every visitor, every crawler** | The card-stack layout. Live. |
-| `v2/` | Only on `?version=2` | The deal-sheet rebuild. Preview/review only. |
+| `v2/` | **Default — every visitor, every crawler** | The deal-sheet layout. Live. |
+| `v1/` | Only on `?version=1` | The original card-stack. Legacy fallback only. |
 
 ```
-/product/waterproof-shoe-cover              → v1
-/product/waterproof-shoe-cover?version=2    → v2
+/product/waterproof-shoe-cover              → v2
+/product/waterproof-shoe-cover?version=1    → v1
 ```
 
 The canonical URL emitted by `generateMetadata` is always the clean
-`/product/[slug]`, so the preview query can never produce a duplicate URL in
+`/product/[slug]`, so the legacy query can never produce a duplicate URL in
 search. `fetchProduct` is cached under the `catalog:product` tag regardless of
 the query string — both layouts share one upstream call.
 
@@ -24,11 +24,13 @@ home rails, not to the detail page, and is shared.
 ## Why the two are duplicated rather than sharing primitives
 
 Each folder carries its own `Collapse`, `Tooltip`, `InfoTip`, `ImageLightbox`
-and `ProductGallery`. That is deliberate: the moment one layout needs a change
-to a shared primitive, the other one changes with it and stops being the thing
-it was signed off as. While both are live candidates, they stay independent.
+and `ProductGallery`. That was deliberate while both were live candidates
+under review; now that v2 has won, `v1` stays purely for old `?version=1`
+links and gets no further feature work — it does not need `showPrice` parity
+work, contact-us copy updates, or anything else beyond staying functional.
 
-When one of them wins, delete the other and hoist the primitives back up.
+**v1 can be deleted** (and its primitives, since nothing else references them)
+whenever the owner decides old `?version=1` links no longer need to resolve.
 
 ## What v2 changed, and why
 
@@ -52,3 +54,14 @@ Ranked by how strongly each element read as "the same page as a competitor's":
 The signature that carries the identity costs no vertical space: a brand→accent
 gradient spine down the sheet's inline-start edge, and an accent spine on the
 description block above it.
+
+## The price gate (017)
+
+Both `v1/CostPanel.tsx` and `v2/CostPanel.tsx` read a resolved
+`sku.showPrice` (SKU override, else the product's default — resolved
+server-side, see `CatalogProductService.build`). When it is `false` the price
+widget is replaced with a `ContactManagers` block (phone `tel:` link + a small
+WhatsApp button, both from `lib/site.ts`'s `CONTACT`), and the ROI calculator
+and JSON-LD `AggregateOffer` for that SKU are suppressed too — no figure
+derived from the hidden price is allowed to leak elsewhere on the page.
+Dropshipping-only: wholesale rows never reach the public product page at all.

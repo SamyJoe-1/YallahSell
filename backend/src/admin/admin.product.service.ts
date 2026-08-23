@@ -351,6 +351,7 @@ export class AdminProductService {
       availability: row.availability,
       isDropshipping: row.isDropshipping,
       isWholesale: row.isWholesale,
+      showPrice: row.showPrice,
       sortOrder: row.sortOrder,
       status,
       statusLabel: LABELS[status],
@@ -772,6 +773,10 @@ export class AdminProductService {
       // would mean a mistyped product has to be deleted and rebuilt.
       isDropshipping: input.isDropshipping,
       isWholesale: input.isWholesale,
+      // The product-level price gate (017) — same reasoning as sale type
+      // above: whether a price is shown is a property of the product's
+      // description of itself, not a commercial term like the SKU price.
+      showPrice: input.showPrice,
       // Absent, and structurally unable to be present: `status`,
       // `availability`, `price`, `varieties`, and every offer/SKU column. This
       // page owns the product's DESCRIPTION of itself, nothing about what it

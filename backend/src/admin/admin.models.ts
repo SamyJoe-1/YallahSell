@@ -606,6 +606,8 @@ export class AdminProductFormModel {
   /** See AdminProductRow — the sale-type flags the form's type picker edits. */
   @Field() isDropshipping!: boolean;
   @Field() isWholesale!: boolean;
+  /** Whole-product default for the price gate (017) — see ProductContentInput. */
+  @Field() showPrice!: boolean;
   @Field(() => Int) sortOrder!: number;
   /** Read-only here. Status moves ONLY through adminTransitionProduct. */
   @Field() status!: string;

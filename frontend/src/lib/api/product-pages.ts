@@ -88,6 +88,9 @@ export interface SaveProductContentInput {
    *  default server-side, which would silently retype the product. */
   isDropshipping: boolean;
   isWholesale: boolean;
+  /** Whole-product default for the price gate (017). Always sent — same
+   *  reasoning as isDropshipping/isWholesale above. */
+  showPrice: boolean;
   thumbnail?: string;
   images: string[];
   video?: string;

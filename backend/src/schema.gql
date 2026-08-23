@@ -226,6 +226,7 @@ type AdminProductForm {
   keywords: String
   offers: [AdminProductOffer!]!
   price: String
+  showPrice: Boolean!
   slug: String!
   sortOrder: Int!
   status: String!
@@ -1370,6 +1371,7 @@ input ProductContentInput {
   isDropshipping: Boolean! = true
   isWholesale: Boolean! = false
   keywords: String
+  showPrice: Boolean! = true
   slug: String
   thumbnail: String
   titleAr: String!
@@ -1493,6 +1495,7 @@ type ProductSku {
   inStock: Boolean!
   logistics: OfferLogistics!
   selection: [SkuSelection!]!
+  showPrice: Boolean!
   stock: Int!
   suggestedMax: Money!
   suggestedMin: Money!

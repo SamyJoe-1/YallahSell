@@ -81,11 +81,21 @@ COPY --from=build /app/node_modules/@prisma/client ./node_modules/@prisma/client
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/package.json ./package.json
 
-# KYC uploads are written relative to process.cwd() (auth.service.ts). Create
-# the directory up front and own it, so the mounted volume is writable by the
-# unprivileged user rather than root-owned and read-only in practice.
+# Every directory the app writes to at runtime, relative to process.cwd():
+#   /app/uploads/kyc/...        — auth.service.ts (KYC documents)
+#   /app/storage/uploads/...    — media.resolver.ts (product/country media,
+#                                 served publicly at /uploads — see main.ts)
+#   /app/storage/exports/...    — admin.export.service.ts (generated export jobs)
+# Create all of them up front and own them, so the mounted volumes are
+# writable by the unprivileged user rather than root-owned and read-only in
+# practice. Missing this for `storage/` is exactly how it 500s in production:
+# `/app` itself is root-owned (built as root, dropped to `node` only at the
+# end), so `node` can create files INSIDE an existing directory but cannot
+# `mkdir` a brand-new one directly under `/app` — the first upload attempt
+# fails with EACCES the moment the code tries to lazily create that folder.
 RUN mkdir -p /data/logs/app /data/logs/perf /app/uploads \
- && chown -R node:node /data /app/uploads
+      /app/storage/uploads /app/storage/exports \
+ && chown -R node:node /data /app/uploads /app/storage
 
 # Never run as root. A container escape from a root process is a host
 # compromise; from an unprivileged one it is usually nothing.

@@ -64,13 +64,15 @@ export async function productMetadata(
 }
 
 /**
- * LAYOUT VERSIONS. `v1` is what every visitor and every crawler gets. `v2` is
- * the deal-sheet rebuild, served only when `?version=2` is on the URL, so it can
- * be reviewed against real products without being shipped to anyone.
+ * LAYOUT VERSIONS. `v2` (the deal-sheet rebuild) is now what every visitor and
+ * every crawler gets. `v1` (the original card-stack) is kept only as a legacy
+ * fallback, served when `?version=1` is on the URL — the review period is
+ * over and v2 won; v1 stays live purely so an old shared link with the query
+ * string still resolves to something coherent, not so it can be reviewed.
  *
  * WHY THE CANONICAL IS UNCONDITIONAL. `productMetadata` always points at the
- * clean path, so `?version=2` can never spawn a duplicate URL in the index —
- * the preview is invisible to search, which is the point.
+ * clean path, so `?version=1` can never spawn a duplicate URL in the index —
+ * the legacy view is invisible to search, which is the point.
  */
 export async function ProductPageBody({
   slug,
@@ -90,7 +92,7 @@ export async function ProductPageBody({
 
   if (!product) notFound();
 
-  const ProductView = version === "2" ? ProductViewV2 : ProductViewV1;
+  const ProductView = version === "1" ? ProductViewV1 : ProductViewV2;
 
   // Breadcrumb is emitted HERE, not inside the view: the trail is a pure
   // function of the slug and its category, so it must not depend on which

@@ -318,6 +318,17 @@ export class ProductSkuModel {
   @Field() inStock!: boolean;
 
   /**
+   * The RESOLVED "show price" decision for this SKU (017): the SKU's own
+   * override if it set one, otherwise the product's default. Dropshipping
+   * only — a wholesale row never reaches this model at all. FALSE means the
+   * client must not render `traderPrice`/`costToDoor`/`suggestedMin/Max` and
+   * should show the "contact our Account Managers" widget instead. Sent as a
+   * flat, already-resolved boolean so no client re-implements the
+   * SKU-overrides-product inheritance rule.
+   */
+  @Field() showPrice!: boolean;
+
+  /**
    * The lane THIS stock travels (007). Two SKUs in the same country offer are
    * routinely two different lanes — one arriving from AE, one already inside
    * SA — and they therefore have different Ships From / Dispatch / Delivery.

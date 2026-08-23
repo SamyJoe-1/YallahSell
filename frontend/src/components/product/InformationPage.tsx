@@ -17,6 +17,7 @@ import {
   ToggleChips,
 } from "@/components/form/ToggleChips";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
+import { Checkbox } from "@/components/ui/Checkbox";
 import {
   custom,
   failuresToErrors,
@@ -126,6 +127,9 @@ export function InformationPage({ productId }: { productId: number }) {
    */
   const [isDropshipping, setIsDropshipping] = React.useState(true);
   const [isWholesale, setIsWholesale] = React.useState(false);
+  /** 017 — whole-product price gate. Off = storefront shows "contact our
+   *  Account Managers" instead of a price everywhere this product sells. */
+  const [showPrice, setShowPrice] = React.useState(true);
   const [thumbnail, setThumbnail] = React.useState("");
   const [images, setImages] = React.useState<string[]>([]);
   const [keywords, setKeywords] = React.useState<string[]>([]);
@@ -151,6 +155,7 @@ export function InformationPage({ productId }: { productId: number }) {
         setCategoryId(p.categoryId ? String(p.categoryId) : "");
         setIsDropshipping(p.isDropshipping);
         setIsWholesale(p.isWholesale);
+        setShowPrice(p.showPrice);
         setThumbnail(p.thumbnail ?? "");
         setImages(p.images);
         setKeywords(parseKeywords(p.keywords));
@@ -204,6 +209,7 @@ export function InformationPage({ productId }: { productId: number }) {
         categoryId: categoryId ? Number(categoryId) : undefined,
         isDropshipping,
         isWholesale,
+        showPrice,
         thumbnail: thumbnail.trim() || undefined,
         images,
         keywords: JSON.stringify(keywords),
@@ -311,6 +317,16 @@ export function InformationPage({ productId }: { productId: number }) {
                 setIsDropshipping(next.includes("dropshipping"));
                 setIsWholesale(next.includes("wholesale"));
               }}
+            />
+            {/* 017 — tiny by design: one line, no card of its own. Off hides
+                this product's price everywhere on the storefront and shows a
+                "contact our Account Managers" prompt instead. */}
+            <Checkbox
+              className="mt-2"
+              label="Show price on the storefront (uncheck to show “Contact our Account Managers” instead)"
+              checked={showPrice}
+              disabled={!canEdit}
+              onChange={(e) => setShowPrice(e.target.checked)}
             />
           </FieldShell>
         </div>

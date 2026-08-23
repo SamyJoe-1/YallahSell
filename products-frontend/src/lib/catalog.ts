@@ -148,6 +148,12 @@ export interface ProductSku {
   stock: number;
   inStock: boolean;
   /**
+   * Resolved "show price" decision (SKU override, else the product's
+   * default). FALSE = do not render traderPrice/costToDoor/suggestedMin/Max —
+   * show the "contact our Account Managers" widget instead.
+   */
+  showPrice: boolean;
+  /**
    * The lane THIS variant travels. Two SKUs in one country offer are routinely
    * two different lanes — one arriving from abroad, one already in-country —
    * so dispatch/delivery must be read here, not off the offer. Never null: the
@@ -377,7 +383,7 @@ const PRODUCT_QUERY = `
         fulfillmentFee { amount currencyCode currencySymbol }
         logistics { shipsFromCode shipsFromName dispatchDays deliveryDays domestic }
         skus {
-          id code varietyKey stock inStock
+          id code varietyKey stock inStock showPrice
           selection { key value }
           traderPrice   { amount currencyCode currencySymbol }
           costToDoor    { amount currencyCode currencySymbol }

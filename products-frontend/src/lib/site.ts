@@ -28,6 +28,8 @@ export const MAIN_LINKS = {
 export const CONTACT = {
   whatsapp: "https://wa.me/966570473343",
   whatsappDisplay: "+(966) 57 047 3343",
+  /** `tel:` link for the same number — E.164, no formatting. */
+  phoneTel: "tel:+966570473343",
 } as const;
 
 /**

@@ -817,6 +817,13 @@ export class ProductContentInput {
    */
   @Field({ defaultValue: true }) @IsBoolean() isDropshipping: boolean = true;
   @Field({ defaultValue: false }) @IsBoolean() isWholesale: boolean = false;
+  /**
+   * Whole-product default for the "contact our Account Managers" price gate
+   * (017), editable from the Information page. Defaults to `true` (matches
+   * the column default) so an older client that doesn't send this field
+   * cannot silently hide a product's price.
+   */
+  @Field({ defaultValue: true }) @IsBoolean() showPrice: boolean = true;
 }
 
 /**

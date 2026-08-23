@@ -101,6 +101,9 @@ export interface ProductForm {
   availability: boolean;
   isDropshipping: boolean;
   isWholesale: boolean;
+  /** Whole-product default for the price gate (017) — hides the price and
+   *  shows a "contact our Account Managers" prompt on the storefront instead. */
+  showPrice: boolean;
   sortOrder: number;
   /** JSON array of strings — see `parseKeywords`/`serializeKeywords` in `ProductForm.tsx`. */
   keywords?: string;
@@ -135,7 +138,7 @@ const FORM_QUERY = `
         descriptionAr descriptionEn descriptionRu
         details varieties categoryId
         thumbnail images video badge code
-        price compareAtPrice availability isDropshipping isWholesale sortOrder
+        price compareAtPrice availability isDropshipping isWholesale showPrice sortOrder
         keywords
         status statusLabel updatedAt
         offers {

@@ -234,7 +234,12 @@ export function ProductView({ product }: { product: ProductDetail }) {
                         <PriceBlock offer={offer} sku={sku} />
                         <LogisticsRow offer={offer} sku={sku} />
 
-                        {sku && (
+                        {/* 017: the calculator is derived entirely from the
+                            SKU's own price figures, so a contact-only SKU
+                            (showPrice false) hides it too — otherwise it
+                            would leak the exact numbers the price row was
+                            just replaced to hide. */}
+                        {sku && sku.showPrice && (
                           <SheetDisclosure
                             id="roi-calculator"
                             icon={CalculatorIcon}
@@ -520,7 +525,10 @@ function Empty({ title, body }: { title: string; body: string }) {
 function jsonLd(product: ProductDetail, activeCode: string, locale: string) {
   const offers = product.offers
     .map((o) => {
-      const priced = o.skus.filter((s) => s.inStock);
+      // 017: a contact-only SKU (showPrice false) must not leak its price
+      // into structured data either — the whole point of the flag is that no
+      // number for it appears anywhere on the page, markup included.
+      const priced = o.skus.filter((s) => s.inStock && s.showPrice);
       if (priced.length === 0) return null;
       const amounts = priced.map((s) => Number(s.costToDoor.amount));
       return {

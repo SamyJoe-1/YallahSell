@@ -165,6 +165,12 @@ model Product {
   /// sort.
   isDropshipping  Boolean               @default(true) @map("is_dropshipping")
   isWholesale     Boolean               @default(false) @map("is_wholesale")
+  /// Whole-product default for the "contact our Account Managers" gate (017),
+  /// dropshipping-only — wholesale rows never reach the storefront. TRUE
+  /// (default) shows the real price; FALSE swaps the price widget for the
+  /// contact-us message everywhere this product sells, unless a SKU overrides
+  /// it via ProductSku.showPrice.
+  showPrice       Boolean               @default(true) @map("show_price")
   /// Whole-product ownership (the seller_owned case). PER-SKU ownership — a
   /// seller taking a share of OUR stock — lives on ProductSku, because that is
   /// where it actually varies.
@@ -456,6 +462,11 @@ model ProductSku {
   /// Part of BOTH unique keys, which is the whole feature: one code may exist
   /// once as drop-shipping and once per merchant as wholesale.
   saleType           SaleType            @default(dropshipping) @map("sale_type")
+  /// Per-SKU override of the "contact our Account Managers" gate (017). NULL
+  /// (default) inherits Product.showPrice; TRUE/FALSE overrides it explicitly
+  /// for this one variant. Only meaningful on dropshipping rows — wholesale
+  /// SKUs never reach the storefront.
+  showPrice          Boolean?            @map("show_price")
   /// The merchant whose stock this is. REQUIRED on wholesale rows, NULL on
   /// drop-shipping rows — `ck_sku_merchant` enforces both directions, so a
   /// wholesale row can never be unattributable and a drop-shipping row can

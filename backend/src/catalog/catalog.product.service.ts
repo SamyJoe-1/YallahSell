@@ -212,6 +212,7 @@ export class CatalogProductService {
         badge: true,
         badgeColor: true,
         availability: true,
+        showPrice: true,
         category: {
           select: { slug: true, nameAr: true, nameEn: true, nameRu: true },
         },
@@ -261,6 +262,7 @@ export class CatalogProductService {
                 varietyKey: true,
                 traderPrice: true,
                 virtualStock: true,
+                showPrice: true,
                 // 007: the lane this SKU actually travels. NULL = inherit the
                 // offer's. `shipsFromCountryId` is deliberately NOT selected —
                 // it is the deprecated column and reading it here is what let
@@ -390,6 +392,10 @@ export class CatalogProductService {
           ),
           stock: s.virtualStock,
           inStock: s.virtualStock > 0,
+          // SKU override wins when set; otherwise inherit the product's
+          // default (017). Resolved here, once, so no client re-implements
+          // the inheritance rule.
+          showPrice: s.showPrice ?? row.showPrice,
           logistics: logisticsFor(lane),
         };
       });
