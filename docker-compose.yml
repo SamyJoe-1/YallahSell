@@ -1,19 +1,26 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Clickshare — production stack (single VPS)
 #
-#   caddy ──┬─ https://{APP_DOMAIN}      → frontend:3000        (dashboard)
-#           │                /graphql    → backend:4000
-#           └─ https://{PRODUCTS_DOMAIN} → products-frontend:3001 (storefront)
-#                            /graphql    → backend:4000
+# THE EDGE IS NOT IN THIS FILE. TLS termination and routing are a system
+# nginx running directly on the host (/etc/nginx/sites-enabled/*), NOT a
+# container this compose stack owns — it predates this Docker setup and also
+# fronts the legacy Laravel app on the same box. Nothing here publishes 80/443.
+#
+#   nginx (host) ──┬─ https://{APP_DOMAIN}      → 127.0.0.1:3016 → frontend:3000
+#                   │                /graphql    → 127.0.0.1:4000 → backend:4000
+#                   │                /uploads    → 127.0.0.1:4000 → backend:4000
+#                   └─ https://{PRODUCTS_DOMAIN} → 127.0.0.1:3015 → products-frontend:3001
+#                                    /graphql    → 127.0.0.1:4000 → backend:4000
+#                                    /uploads    → 127.0.0.1:4000 → backend:4000
+#
+# The 127.0.0.1:PORT bindings nginx proxies to come from
+# docker-compose.override.yml (loaded automatically alongside this file) —
+# this compose file alone does NOT expose any container to the host.
 #
 #   backend ──→ MySQL   (EXTERNAL — the server's own MySQL, never containerised;
 #                        it holds live data and is not this stack's to own)
 #           └─→ redis   (containerised — it is a cache, losing it costs latency,
 #                        not data)
-#
-# Only Caddy publishes ports. Everything else talks over the private `edge`
-# network and is unreachable from the internet — the application containers do
-# not have a public attack surface at all.
 #
 # Local development:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
@@ -33,34 +40,6 @@ x-logging: &default-logging
     max-file: "5"
 
 services:
-  # ── Edge: TLS termination + same-origin routing ────────────────────────────
-  caddy:
-    image: caddy:2-alpine
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp" # HTTP/3
-    environment:
-      APP_DOMAIN: ${APP_DOMAIN:-localhost}
-      PRODUCTS_DOMAIN: ${PRODUCTS_DOMAIN:-products.localhost}
-      ACME_EMAIL: ${ACME_EMAIL:-}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Certificates and ACME account keys. Lose this volume and every restart
-      # re-requests certificates — Let's Encrypt rate-limits that hard.
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      backend:
-        condition: service_healthy
-      frontend:
-        condition: service_healthy
-      products-frontend:
-        condition: service_healthy
-    networks: [edge]
-    logging: *default-logging
-
   # ── API ────────────────────────────────────────────────────────────────────
   backend:
     build:
@@ -151,11 +130,11 @@ services:
       args:
         # Build-time only — inlined into the bundle (see the Dockerfile).
         NEXT_PUBLIC_PRODUCTS_URL: https://${PRODUCTS_DOMAIN}
-        # Public origin for uploaded media URLs — proxied same-origin by
-        # Caddy's `/uploads*` handle, so this domain is correct even when the
-        # image is later rendered on the storefront. Left unset, this used to
-        # silently bake in `http://localhost:4000` and break every uploaded
-        # image in production.
+        # Public origin for uploaded media URLs — nginx (see the file header;
+        # it is NOT in this repo) proxies /uploads on this domain straight to
+        # the backend, so it resolves correctly even when the image is later
+        # rendered on the storefront. Left unset, this used to silently bake
+        # in `http://localhost:4000` and break every uploaded image in prod.
         NEXT_PUBLIC_API_ORIGIN: https://${APP_DOMAIN}
     image: clickshare/frontend:${TAG:-latest}
     restart: unless-stopped
@@ -233,8 +212,6 @@ networks:
     driver: bridge
 
 volumes:
-  caddy_data:
-  caddy_config:
   backend_logs:
   backend_uploads:
   # Product/country media (`/uploads/...`, served publicly) and generated

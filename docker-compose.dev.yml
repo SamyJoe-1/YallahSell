@@ -11,17 +11,13 @@
 #   - MySQL is your local XAMPP instance, on the HOST, reached through
 #     host.docker.internal.
 #   - Ports are published directly so you can hit each service without TLS.
-#   - Caddy does not start: with no real domains there is nothing to terminate,
-#     and the `/graphql` rewrite in each next.config.ts covers the same-origin
-#     routing that Caddy provides in production.
+#   - No reverse proxy at all: production's edge is a system nginx that lives
+#     outside this repo (see docker-compose.yml's header comment), so there is
+#     nothing to start or disable here. The `/graphql` rewrite in each
+#     next.config.ts covers the same-origin routing nginx provides in prod.
 # ─────────────────────────────────────────────────────────────────────────────
 
 services:
-  caddy:
-    # A profile that is never activated = a service that never starts. There is
-    # no "remove this service" directive in an overlay, so this is the idiom.
-    profiles: ["disabled"]
-
   backend:
     environment:
       NODE_ENV: development
