@@ -1,0 +1,329 @@
+import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { Permissions } from '../authz/permissions.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AuthzService } from '../authz/authz.service';
+import { AppException } from '../common/errors/app.exception';
+import { OrdersService } from './orders.service';
+import { OrderMutationsService } from './order-mutations.service';
+import { OrderItemsService } from './order-items.service';
+import { OrdersMapper } from './orders.mappers';
+import {
+  AddOrderItemInput,
+  CancelReasonModel,
+  LogContactInput,
+  OrderDetailModel,
+  OrderActivityModel,
+  OrderListArgs,
+  OrderPageModel,
+  OrderStatusCountModel,
+  ProductOptionModel,
+  SetPrimaryTotalInput,
+  TransitionOrderInput,
+  UpdateOrderItemInput,
+} from './orders.models';
+
+/**
+ * Orders.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THE PERMISSION MODEL IS SEVEN GRANTS, AND EACH ONE GUARDS A DIFFERENT RISK
+ * ─────────────────────────────────────────────────────────────────────────────
+ *
+ *   orders.view            see the queue and one order. Merchants hold it for
+ *                          their OWN rows.
+ *   orders.viewAll         see EVERYBODY'S. Staff only. The scope decision
+ *                          lives in OrdersService.scopeFor and keys off this
+ *                          alone — one key that means "mine" for one role and
+ *                          "everyone's" for another is how a support agent ends
+ *                          up reading a merchant's customer list.
+ *   orders.status.advance  move an order forward. The ordinary agent grant.
+ *   orders.status.cancel   kill an order. Separate because cancelling is a
+ *                          TERMINAL, billable act — a call-centre profile
+ *                          charges for it — and because "cancelled" is where
+ *                          fraud hides.
+ *   orders.status.back     the call-centre-only correction. Not the same risk
+ *                          as advancing, and not available out of logistics.
+ *   orders.reset           THE DANGEROUS ONE. It moves stock and money
+ *                          BACKWARDS and re-opens the items editor. It is
+ *                          deliberately not folded into `.manage`: everyone who
+ *                          edits an order should not be able to unwind a
+ *                          settled one.
+ *   orders.items.edit      change the product lines.
+ *   orders.primaryTotal.edit  change the marketer's declared order total.
+ *                          Split from items.edit because it moves his profit
+ *                          directly without touching a single line.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * NOTHING HERE IS PUBLIC
+ * ─────────────────────────────────────────────────────────────────────────────
+ * An order carries a customer's name, phone and address. There is no anonymous
+ * query on this resolver and there must never be one.
+ */
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+export class OrdersResolver {
+  constructor(
+    private readonly orders: OrdersService,
+    private readonly mutations: OrderMutationsService,
+    private readonly items: OrderItemsService,
+    private readonly authz: AuthzService,
+    private readonly mapper: OrdersMapper,
+  ) {}
+
+  /**
+   * Resolve the caller's scope once per request.
+   *
+   * `viewAll` is asked of AuthzService rather than inferred from a role: roles
+   * change, and a scope decision derived from one goes stale silently.
+   */
+  private async viewer(me: AuthContextUser) {
+    return {
+      id: me.id,
+      canViewAll: await this.authz.hasAll(me.id, ['orders.viewAll']),
+    };
+  }
+
+  // ── Reads ──────────────────────────────────────────────────────────────────
+
+  @Query(() => OrderPageModel, {
+    // Named explicitly: the METHOD cannot be called `orders` (that is the
+    // injected service on `this`), but the published field must be, because
+    // `orders_` is not a name any client should have to type.
+    name: 'orders',
+    description: 'The order queue. Cursor-paginated; never returns an unbounded list.',
+  })
+  @Permissions('orders.view')
+  async listOrders(
+    @Args() args: OrderListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderPageModel> {
+    const page = await this.orders.list(await this.viewer(me), args);
+    return this.mapper.toPage(page);
+  }
+
+  @Query(() => [OrderStatusCountModel], {
+    description:
+      'Per-status counts for the tab bar. Cached apart from the list at 5m — they are the expensive half and tolerate lag.',
+  })
+  @Permissions('orders.view')
+  async orderStatusCounts(
+    @Args() args: OrderListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderStatusCountModel[]> {
+    return (await this.orders.counts(
+      await this.viewer(me),
+      args,
+    )) as OrderStatusCountModel[];
+  }
+
+  @Query(() => OrderDetailModel)
+  @Permissions('orders.view')
+  async order(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderDetailModel> {
+    const detail = await this.orders.detail(await this.viewer(me), BigInt(id));
+    return this.mapper.toDetail(detail);
+  }
+
+  @Query(() => [OrderActivityModel], {
+    description:
+      'This order’s timeline: status changes, resets, calls and line edits, newest first.',
+  })
+  @Permissions('orders.view')
+  async orderActivity(
+    @Args('orderId', { type: () => ID }) orderId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderActivityModel[]> {
+    // Scope first: the feed quotes client names and agent notes, so it must not
+    // be readable for an order the caller cannot open.
+    await this.orders.detail(await this.viewer(me), BigInt(orderId));
+    const rows = await this.orders.activity(BigInt(orderId));
+    return rows.map((r) => ({
+      id: r.id.toString(),
+      occurredAt: r.occurredAt,
+      actorId: r.actorId?.toString() ?? null,
+      actorLabel: r.actorLabel,
+      action: r.action,
+      summary: r.summary,
+    }));
+  }
+
+  @Query(() => [CancelReasonModel], {
+    description: 'The cancellation picklist. Reference tier — cached 30 days.',
+  })
+  @Permissions('orders.view')
+  async orderCancelReasons(): Promise<CancelReasonModel[]> {
+    return this.orders.cancelReasons();
+  }
+
+  @Query(() => [ProductOptionModel], {
+    description:
+      'Cross-sells reachable from the primary products already on this order. One-directional by design.',
+  })
+  @Permissions('orders.items.edit')
+  async orderCrossSellOptions(
+    @Args('orderId', { type: () => ID }) orderId: string,
+  ): Promise<ProductOptionModel[]> {
+    return this.mapper.toProductOptions(
+      await this.items.crossSellOptions(BigInt(orderId)),
+    );
+  }
+
+  @Query(() => [ProductOptionModel], {
+    description: 'The global free-gift pool.',
+  })
+  @Permissions('orders.items.edit')
+  async orderFreeGiftOptions(): Promise<ProductOptionModel[]> {
+    return this.mapper.toProductOptions(await this.items.freeGiftOptions());
+  }
+
+  // ── Status ─────────────────────────────────────────────────────────────────
+
+  /**
+   * One mutation for every forward edge, with the legality check server-side.
+   *
+   * Cancelling requires a SECOND permission on top of `advance`, checked here
+   * because the guard decorator takes one key and this endpoint carries two
+   * risk levels depending on its argument.
+   */
+  @Mutation(() => Boolean)
+  @Permissions('orders.status.advance')
+  async transitionOrder(
+    @Args('input') input: TransitionOrderInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    if (input.to === 'cancelled') {
+      // Checked here rather than by the decorator: this endpoint carries two
+      // different risk levels depending on its argument, and @Permissions takes
+      // one key.
+      if (!(await this.authz.hasAll(me.id, ['orders.status.cancel']))) {
+        throw AppException.forbidden(
+          'You do not have permission to cancel orders',
+        );
+      }
+    }
+    await this.mutations.transition(
+      BigInt(input.orderId),
+      input.to,
+      me.id,
+      input.cancelReasonId ?? null,
+    );
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.',
+  })
+  @Permissions('orders.status.back')
+  async backToPending(
+    @Args('orderId', { type: () => ID }) orderId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.mutations.backToPending(BigInt(orderId), me.id);
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'Unwind the order completely: stock returned, money reversed, epoch bumped, status back to the type’s starting point. Available from any status.',
+  })
+  @Permissions('orders.reset')
+  async resetOrder(
+    @Args('orderId', { type: () => ID }) orderId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.mutations.reset(BigInt(orderId), me.id);
+    return true;
+  }
+
+  // ── Calls ──────────────────────────────────────────────────────────────────
+
+  @Mutation(() => Boolean, {
+    description:
+      'Log a contact attempt. May move the order by itself: answered → processing, no-answer → no_answer, and the 9th consecutive miss cancels with reason 56.',
+  })
+  @Permissions('orders.status.advance')
+  async logOrderContact(
+    @Args('input') input: LogContactInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.mutations.logContact(
+      {
+        orderId: BigInt(input.orderId),
+        channel: input.channel,
+        result: input.result,
+        note: input.note ?? null,
+      },
+      me.id,
+    );
+    return true;
+  }
+
+  // ── Items ──────────────────────────────────────────────────────────────────
+
+  @Mutation(() => Boolean)
+  @Permissions('orders.items.edit')
+  async addOrderItem(
+    @Args('input') input: AddOrderItemInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.items.addItem(
+      {
+        orderId: BigInt(input.orderId),
+        skuId: BigInt(input.skuId),
+        kind: input.kind,
+        qty: input.qty,
+        unitPrice: input.unitPrice ?? null,
+      },
+      me.id,
+    );
+    return true;
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('orders.items.edit')
+  async updateOrderItem(
+    @Args('input') input: UpdateOrderItemInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.items.updateItem(
+      BigInt(input.itemId),
+      { qty: input.qty ?? null, unitPrice: input.unitPrice ?? null },
+      me.id,
+    );
+    return true;
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('orders.items.edit')
+  async removeOrderItem(
+    @Args('itemId', { type: () => ID }) itemId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.items.removeItem(BigInt(itemId), me.id);
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'The marketer’s declared total for the whole order. Its own permission: it moves his profit without touching a line.',
+  })
+  @Permissions('orders.primaryTotal.edit')
+  async setOrderPrimaryTotal(
+    @Args('input') input: SetPrimaryTotalInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.items.setPrimaryTotal(
+      BigInt(input.orderId),
+      input.total,
+      me.id,
+    );
+    return true;
+  }
+}

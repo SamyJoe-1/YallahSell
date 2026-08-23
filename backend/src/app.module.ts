@@ -26,6 +26,7 @@ import { AdminModule } from './admin/admin.module';
 import { ProfileModule } from './profile/profile.module';
 import { FinanceModule } from './finance/finance.module';
 import { IntegrationsModule } from './integrations/integrations.module';
+import { OrdersModule } from './orders/orders.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
 
@@ -73,6 +74,7 @@ import { HealthModule } from './health/health.module';
     ProfileModule,
     FinanceModule,
     IntegrationsModule,
+    OrdersModule,
     CacheAdminModule,
     PerfModule,
     LoggingModule,

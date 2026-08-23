@@ -1,0 +1,548 @@
+/**
+ * The transactional core: stock in, stock out, money in, money out, and Reset.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════
+ * THE ONE PROPERTY THIS FILE EXISTS TO GUARANTEE
+ * ═════════════════════════════════════════════════════════════════════════════
+ *
+ *     RESET, AT ANY POINT, FROM ANY STATE, CANNOT MINT STOCK OR MONEY.
+ *
+ * Three mechanisms hold it up. None of them is "a boolean saying we already
+ * did it" — that is exactly the design that fails, because Reset re-opens the
+ * items editor, the lines then CHANGE, and a reversal computed from the current
+ * lines gives back a quantity that was never taken. Take 4, reset, edit to 1,
+ * reset again: three units created out of nothing.
+ *
+ *   1. APPEND-ONLY LEDGERS. `order_stock_moves` and `order_ledger` record what
+ *      actually happened. Reversal REPLAYS THOSE ROWS — never `order_items`.
+ *      `qty` is signed, so "what does this order still hold" is one SUM.
+ *
+ *   2. THE EPOCH. `orders.epoch` scopes every derived row. Reset unwinds the
+ *      current epoch and increments it, so a re-confirm writes under N+1 and
+ *      cannot collide with N. Nothing is ever UPDATEd or DELETEd to undo.
+ *
+ *   3. THE GUARD TABLE. Every apply OPENS by inserting into
+ *      `order_phase_applied` (PK `order_id, epoch, phase`) and lets the primary
+ *      key decide. Two agents confirming in the same millisecond, a retried
+ *      request, a double-clicked button, a queue redelivery — one INSERT wins,
+ *      the losers take a duplicate-key error and roll back before a single unit
+ *      has moved. No SELECT, no application-level "did we already?", no window
+ *      between the check and the write.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════
+ * WHY THE DECREMENT IS RAW SQL
+ * ═════════════════════════════════════════════════════════════════════════════
+ * `UPDATE product_skus SET stock = stock - ? WHERE id = ? AND stock >= ?`
+ * with `affected_rows = 0` treated as rejection is the only correct shape.
+ * Prisma's `update({ data: { stock: { decrement } } })` cannot express the
+ * `AND stock >= ?` guard, so it would need a SELECT first — and two orders
+ * taking the last unit in the same millisecond both pass that SELECT and the
+ * column lands on −1. This is the canonical case in CLAUDE.md §5.
+ */
+
+import { Injectable, Logger } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { AppException } from '../common/errors/app.exception';
+import { findFeeOption } from '../finance/fee-options';
+import {
+  isBillingPoint,
+  stockAppliesAt,
+  type OrderStatus,
+  type OrderType,
+} from './order-status';
+import { rollUp, settle, unitsBySku, type LineInput } from './order-money';
+
+/** Prisma transaction client — every method here demands one. */
+type Tx = Prisma.TransactionClient;
+
+/** The order columns this service needs. Narrow on purpose. */
+export interface ApplyContext {
+  id: bigint;
+  epoch: number;
+  type: OrderType;
+  status: OrderStatus;
+  merchantId: bigint;
+  stockManaged: boolean;
+  financeManaged: boolean;
+  feeProfileId: number | null;
+  primaryTotal: Prisma.Decimal;
+  deliveryFee: Prisma.Decimal;
+  liftSplitBp: number;
+}
+
+/** MySQL duplicate-key. The guard table's whole vocabulary. */
+const DUPLICATE_KEY = 'P2002';
+
+@Injectable()
+export class OrderApplyService {
+  private static readonly logger = new Logger(OrderApplyService.name);
+
+  constructor(private readonly db: CatalogPrismaService) {}
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // The guard
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Claim a phase for this (order, epoch). Returns false if it was already
+   * claimed — the caller must then do NOTHING, not "do it anyway".
+   *
+   * Swallowing only P2002 is deliberate: any other error is a real failure and
+   * must abort the transaction rather than be read as "already applied".
+   */
+  private async claimPhase(
+    tx: Tx,
+    order: ApplyContext,
+    phase: 'stock' | 'finance',
+    actorId: bigint | null,
+  ): Promise<boolean> {
+    try {
+      await tx.orderPhaseApplied.create({
+        data: { orderId: order.id, epoch: order.epoch, phase, actorId },
+      });
+      return true;
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === DUPLICATE_KEY
+      ) {
+        return false;
+      }
+      throw e;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Stock
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Take the order's units off the shelf.
+   *
+   * Units are summed PER SKU across every line kind first: 4 primary + 12
+   * up-sell of the same SKU is 16 units and ONE conditional update, not two
+   * that can half-succeed.
+   *
+   * SKUs are locked in ASCENDING ID ORDER. Two orders touching the same pair of
+   * SKUs in opposite orders deadlock; a total order on the lock sequence makes
+   * that impossible rather than rare.
+   */
+  async applyStock(
+    tx: Tx,
+    order: ApplyContext,
+    actorId: bigint | null,
+  ): Promise<void> {
+    if (!order.stockManaged) return;
+    if (!(await this.claimPhase(tx, order, 'stock', actorId))) return;
+
+    const lines = await tx.orderItem.findMany({
+      where: { orderId: order.id },
+      select: { skuId: true, qty: true },
+    });
+    if (lines.length === 0) return;
+
+    const units = [...unitsBySku(lines).entries()].sort(([a], [b]) =>
+      a < b ? -1 : a > b ? 1 : 0,
+    );
+
+    for (const [skuId, qty] of units) {
+      const affected = await tx.$executeRaw`
+        UPDATE product_skus
+           SET stock = stock - ${qty}
+         WHERE id = ${skuId}
+           AND stock >= ${qty}
+      `;
+      if (affected === 0) {
+        // The whole transaction dies here. A partial deduction is worse than a
+        // refused confirmation: it leaves stock missing for goods nobody sold.
+        throw AppException.conflict(
+          'Not enough stock to confirm this order',
+          { skuId: skuId.toString(), required: qty },
+        );
+      }
+      await tx.orderStockMove.create({
+        data: {
+          orderId: order.id,
+          epoch: order.epoch,
+          skuId,
+          qty: -qty,
+          reason: 'confirm',
+          actorId,
+        },
+      });
+    }
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: { stockAppliedAt: new Date() },
+    });
+  }
+
+  /**
+   * Put back exactly what this order still holds — REPLAYED FROM THE MOVES, not
+   * recomputed from the lines.
+   *
+   * `SUM(qty)` per SKU is the live exposure: negative means units are still
+   * out. We give back the absolute value and the sum becomes zero. Running it
+   * twice is therefore harmless by construction — the second run sums to zero
+   * and writes nothing — which is the belt to the guard table's braces.
+   *
+   * `reason` distinguishes a correction from a real-world event:
+   *   reset   — the operator unwound the order
+   *   return  — the goods physically came back at `returned`
+   *   archive — Reset-then-tombstone
+   * A returns report must never sum the first two as one thing.
+   */
+  async restoreStock(
+    tx: Tx,
+    order: ApplyContext,
+    reason: 'reset' | 'return' | 'archive',
+    actorId: bigint | null,
+  ): Promise<void> {
+    const held = await tx.orderStockMove.groupBy({
+      by: ['skuId'],
+      where: { orderId: order.id },
+      _sum: { qty: true },
+    });
+
+    const outstanding = held
+      .map((h) => ({ skuId: h.skuId, qty: -(h._sum.qty ?? 0) }))
+      .filter((h) => h.qty > 0)
+      .sort((a, b) => (a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0));
+
+    for (const { skuId, qty } of outstanding) {
+      await tx.$executeRaw`
+        UPDATE product_skus SET stock = stock + ${qty} WHERE id = ${skuId}
+      `;
+      await tx.orderStockMove.create({
+        data: {
+          orderId: order.id,
+          epoch: order.epoch,
+          skuId,
+          qty,
+          reason,
+          actorId,
+        },
+      });
+    }
+
+    if (outstanding.length > 0) {
+      await tx.order.update({
+        where: { id: order.id },
+        data: { stockAppliedAt: null },
+      });
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Fees
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Accrue one billable event.
+   *
+   * "Per call" in a fee profile means the fee is TRIGGERED by a call and
+   * charged ONCE — twelve calls, one `contact.call` row. That is
+   * `uq_fees_event (order_id, epoch, fee_key)`, and the duplicate-key swallow
+   * below is the entire enforcement. No counter, no "have we already?" lookup,
+   * nothing a service can forget.
+   *
+   * Drop-shipping has no fee profile: we ARE the operation and there is no
+   * price list to charge against.
+   */
+  async accrueFee(
+    tx: Tx,
+    order: ApplyContext,
+    feeKey: string,
+  ): Promise<void> {
+    if (order.feeProfileId === null) return;
+
+    const option = findFeeOption(feeKey);
+    if (!option) {
+      // An unknown key is a bug in the caller, not a chargeable event. Loudly
+      // ignored rather than stored: a stored typo reaches the invoice renderer
+      // as a label nobody can explain.
+      OrderApplyService.logger.error(
+        `Unknown fee key "${feeKey}" — not accrued (order ${order.id})`,
+      );
+      return;
+    }
+
+    const profile = await tx.profileFee.findUnique({
+      where: { id: order.feeProfileId },
+      select: { details: true },
+    });
+    if (!profile) return;
+
+    // `{ "call_center": { "order.confirmed": "12.00" }, … }` — amounts are
+    // STRINGS in that document because JSON numbers are doubles and 12.10 does
+    // not survive one.
+    const details = profile.details as Record<
+      string,
+      Record<string, string>
+    > | null;
+    const raw = details?.[option.group]?.[feeKey];
+    // Key absent = not charged. That is the correct default for a fee nobody
+    // has agreed to.
+    if (raw === undefined) return;
+
+    try {
+      await tx.orderFee.create({
+        data: {
+          orderId: order.id,
+          epoch: order.epoch,
+          feeKey,
+          amount: new Prisma.Decimal(raw),
+          label: option.label,
+        },
+      });
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === DUPLICATE_KEY
+      ) {
+        return; // Already charged this epoch. Exactly as intended.
+      }
+      throw e;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Money
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Move money at the billing point.
+   *
+   * Only ever sums fees at the order's CURRENT epoch — which is why Reset needs
+   * no reversal rows in `order_fees`: bumping the epoch supersedes the whole
+   * accrual in one increment while leaving it legible.
+   *
+   * `userId = null` means the company's own account.
+   */
+  async settleFinance(
+    tx: Tx,
+    order: ApplyContext,
+    actorId: bigint | null,
+  ): Promise<void> {
+    if (!isBillingPoint(order.type, order.status)) return;
+    if (!(await this.claimPhase(tx, order, 'finance', actorId))) return;
+
+    const fees = await tx.orderFee.aggregate({
+      where: { orderId: order.id, epoch: order.epoch },
+      _sum: { amount: true },
+    });
+    const feesTotal = fees._sum.amount ?? new Prisma.Decimal(0);
+
+    const rows: Prisma.OrderLedgerCreateManyInput[] = [];
+
+    // Fees are owed to us whether or not we handle the client's money — they
+    // price the WORK, not the cash flow. `financeManaged` gates the profit
+    // split only.
+    if (!feesTotal.isZero()) {
+      rows.push({
+        orderId: order.id,
+        epoch: order.epoch,
+        userId: order.merchantId,
+        account: 'fees',
+        amount: feesTotal.negated(),
+        reason: 'settle',
+      });
+      rows.push({
+        orderId: order.id,
+        epoch: order.epoch,
+        userId: null,
+        account: 'fees',
+        amount: feesTotal,
+        reason: 'settle',
+      });
+    }
+
+    let marketerPrimaryNet: Prisma.Decimal | null = null;
+    let marketerLiftNet: Prisma.Decimal | null = null;
+    let companyLiftNet: Prisma.Decimal | null = null;
+
+    // A `returned` order earns nobody a profit; only its fees are owed.
+    const earns = order.status !== 'returned';
+
+    if (order.financeManaged && earns) {
+      const lines = await tx.orderItem.findMany({
+        where: { orderId: order.id },
+        select: { kind: true, qty: true, unitCost: true, unitPrice: true },
+      });
+      const totals = rollUp(lines as LineInput[], order.primaryTotal);
+      const s = settle({
+        primaryTotal: order.primaryTotal,
+        primaryCostTotal: totals.primaryCostTotal,
+        deliveryFee: order.deliveryFee,
+        liftTotal: totals.liftTotal,
+        liftCostTotal: totals.liftCostTotal,
+        freeGiftCost: totals.freeGiftCost,
+        liftSplitBp: order.liftSplitBp,
+      });
+
+      marketerPrimaryNet = s.marketerPrimaryNet;
+      marketerLiftNet = s.marketerLiftNet;
+      companyLiftNet = s.companyLiftNet;
+
+      if (!s.marketerPrimaryNet.isZero()) {
+        rows.push({
+          orderId: order.id,
+          epoch: order.epoch,
+          userId: order.merchantId,
+          account: 'marketer_primary',
+          amount: s.marketerPrimaryNet,
+          reason: 'settle',
+        });
+      }
+      if (!s.marketerLiftNet.isZero()) {
+        rows.push({
+          orderId: order.id,
+          epoch: order.epoch,
+          userId: order.merchantId,
+          account: 'marketer_lift',
+          amount: s.marketerLiftNet,
+          reason: 'settle',
+        });
+      }
+      if (!s.companyLiftNet.isZero()) {
+        rows.push({
+          orderId: order.id,
+          epoch: order.epoch,
+          userId: null,
+          account: 'company_lift',
+          amount: s.companyLiftNet,
+          reason: 'settle',
+        });
+      }
+    }
+
+    if (rows.length > 0) {
+      await tx.orderLedger.createMany({ data: rows });
+    }
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        financeSettledAt: new Date(),
+        feesTotal,
+        marketerPrimaryNet,
+        marketerLiftNet,
+        companyLiftNet,
+      },
+    });
+  }
+
+  /**
+   * Claw back everything this order's ledger still shows, as COMPENSATING ROWS.
+   *
+   * Read the net per (user, account) and post its negation. Nothing is deleted,
+   * so "he was paid on the 3rd and it was clawed back on the 5th" stays
+   * answerable — which is precisely what the marketer will ask. Idempotent for
+   * the same reason `restoreStock` is: once the nets are zero, there is nothing
+   * left to negate.
+   */
+  async reverseFinance(
+    tx: Tx,
+    order: ApplyContext,
+  ): Promise<void> {
+    const nets = await tx.orderLedger.groupBy({
+      by: ['userId', 'account'],
+      where: { orderId: order.id },
+      _sum: { amount: true },
+    });
+
+    const rows = nets
+      .filter((n) => n._sum.amount && !n._sum.amount.isZero())
+      .map((n) => ({
+        orderId: order.id,
+        epoch: order.epoch,
+        userId: n.userId,
+        account: n.account,
+        amount: n._sum.amount!.negated(),
+        reason: 'reverse' as const,
+      }));
+
+    if (rows.length > 0) {
+      await tx.orderLedger.createMany({ data: rows });
+    }
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        financeSettledAt: null,
+        feesTotal: null,
+        marketerPrimaryNet: null,
+        marketerLiftNet: null,
+        companyLiftNet: null,
+      },
+    });
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Reset
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Unwind the order completely and send it back to its type's starting status.
+   *
+   * ORDER OF OPERATIONS IS LOAD-BEARING. Stock and money are reversed at the
+   * CURRENT epoch — the one their rows carry — and only then is the epoch
+   * bumped. Bumping first would file the compensating rows under a generation
+   * that never took anything, and the next settlement would sum an epoch whose
+   * net is not zero.
+   *
+   * The starting status comes from INITIAL_STATUS, not the constant `pending`:
+   * a logistic order has no `pending` and `ck_orders_status_type` would refuse
+   * the row.
+   */
+  async reset(
+    tx: Tx,
+    order: ApplyContext,
+    resetTo: OrderStatus,
+    actorId: bigint | null,
+  ): Promise<void> {
+    await this.restoreStock(tx, order, 'reset', actorId);
+    await this.reverseFinance(tx, order);
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: resetTo,
+        epoch: { increment: 1 },
+        // The call flow starts over with a clean streak; the contact log keeps
+        // every attempt, tagged with the epoch it belonged to.
+        noAnswerStreak: 0,
+        cancelReasonId: null,
+        confirmedAt: null,
+        closedAt: null,
+      },
+    });
+  }
+
+  /**
+   * Hook run after a status advance lands: move stock if this is the type's
+   * stock point, give it back if the goods physically returned, and settle if
+   * this is the billing point.
+   *
+   * `returned` restores stock and STILL settles — the fees for the work are
+   * owed either way. That combination is why the two are separate calls rather
+   * than one branch.
+   */
+  async onStatusEntered(
+    tx: Tx,
+    order: ApplyContext,
+    actorId: bigint | null,
+  ): Promise<void> {
+    if (order.status === stockAppliesAt(order.type)) {
+      await this.applyStock(tx, order, actorId);
+    }
+    if (order.status === 'returned') {
+      await this.restoreStock(tx, order, 'return', actorId);
+    }
+    if (isBillingPoint(order.type, order.status)) {
+      await this.settleFinance(tx, order, actorId);
+    }
+  }
+}

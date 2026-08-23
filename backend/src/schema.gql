@@ -2,6 +2,18 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+input AddOrderItemInput {
+  kind: OrderItemKind!
+  orderId: ID!
+  qty: Int!
+  skuId: ID!
+
+  """
+  Decimal string. Operator override of the tier default; rejected on primary and free-gift lines.
+  """
+  unitPrice: String
+}
+
 input AdditionalInfoInput {
   dropshippingExperience: String
   mainConcern: String
@@ -565,6 +577,11 @@ type CacheGroupModel {
   strategy: String!
 }
 
+type CancelReason {
+  content: String!
+  id: Int!
+}
+
 type CatalogFacets {
   badges: [BadgeFacet!]!
   categories: [CategoryTile!]!
@@ -901,6 +918,13 @@ enum Locale {
   ru
 }
 
+input LogContactInput {
+  channel: OrderContactChannel!
+  note: String
+  orderId: ID!
+  result: OrderContactResult!
+}
+
 type LogSectionModel {
   bytes: Float!
   description: String!
@@ -962,6 +986,7 @@ type Money {
 }
 
 type Mutation {
+  addOrderItem(input: AddOrderItemInput!): Boolean!
   adminAdjustSkuStock(input: SkuStockInput!, productId: Int!): AdminStockSku!
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminDeleteLane(id: Int!): Boolean!
@@ -989,6 +1014,11 @@ type Mutation {
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
   adminUpsertLane(input: UpsertLaneInput!): Int!
+
+  """
+  Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
+  """
+  backToPending(orderId: ID!): Boolean!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
   deleteProfileFee(id: ID!): Boolean!
@@ -997,6 +1027,11 @@ type Mutation {
   Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
   """
   flushCache(input: FlushCacheInput!): FlushResultModel!
+
+  """
+  Log a contact attempt. May move the order by itself: answered → processing, no-answer → no_answer, and the 9th consecutive miss cancels with reason 56.
+  """
+  logOrderContact(input: LogContactInput!): Boolean!
   login(input: LoginInput!): LoginResult!
   loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
   logout(input: LogoutInput!): OkResult!
@@ -1007,18 +1042,31 @@ type Mutation {
   register(input: RegisterInput!): RegisterResult!
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
   registerIdentity(input: IdentityInput!): OkResult!
+  removeOrderItem(itemId: ID!): Boolean!
   requestPasswordReset(input: RequestPasswordResetInput!): OkResult!
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
+
+  """
+  Unwind the order completely: stock returned, money reversed, epoch bumped, status back to the type’s starting point. Available from any status.
+  """
+  resetOrder(orderId: ID!): Boolean!
   resetPassword(input: ResetPasswordInput!): OkResult!
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
   saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
+
+  """
+  The marketer’s declared total for the whole order. Its own permission: it moves his profit without touching a line.
+  """
+  setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
+  transitionOrder(input: TransitionOrderInput!): Boolean!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
+  updateOrderItem(input: UpdateOrderItemInput!): Boolean!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
   uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
   uploadMedia(input: UploadMediaInput!): UploadedMediaModel!
@@ -1038,6 +1086,198 @@ type OfferLogistics {
 type OkResult {
   message: String
   ok: Boolean!
+}
+
+type OrderActivity {
+  action: String!
+  actorId: ID
+  actorLabel: String
+  id: ID!
+  occurredAt: DateTime!
+  summary: String
+}
+
+type OrderContact {
+  agentId: ID
+  channel: OrderContactChannel!
+  createdAt: DateTime!
+  id: ID!
+  note: String
+  result: OrderContactResult!
+}
+
+enum OrderContactChannel {
+  email
+  phone
+  whatsapp
+}
+
+"""
+`sent` is neither an answer nor a miss — it does not advance the queue or burn the no-answer streak.
+"""
+enum OrderContactResult {
+  answered
+  no_answer
+  sent
+}
+
+type OrderDetail {
+  agentId: ID
+  callAttempts: Int!
+  canBackToPending: Boolean!
+  cancelReason: String
+  clientAddress: String
+  clientCity: String
+  clientEmail: String
+  clientName: String!
+  clientPhone: String!
+  clientPhoneAlt: String
+  confirmedAt: DateTime
+  contacts: [OrderContact!]!
+  countryId: Int!
+  createdAt: DateTime!
+  currencyCode: String!
+  epoch: Int!
+  feeProfileId: Int
+  fees: [OrderFee!]!
+  financeManaged: Boolean!
+  financeSettledAt: DateTime
+  id: ID!
+  items: [OrderItem!]!
+
+  """The products section is open only in pending/processing."""
+  itemsEditable: Boolean!
+  merchantId: ID!
+  money: OrderMoney!
+  nextStatuses: [OrderStatus!]!
+  noAnswerStreak: Int!
+  reference: String!
+  status: OrderStatus!
+  statusLabelKey: String!
+  stockAppliedAt: DateTime
+  stockManaged: Boolean!
+  type: OrderType!
+}
+
+type OrderFee {
+  amount: String!
+  feeKey: String!
+  label: String!
+}
+
+type OrderItem {
+  discountBp: Int!
+  id: ID!
+  kind: OrderItemKind!
+  lineTotal: String!
+  productId: Int!
+  qty: Int!
+  skuId: ID!
+  unitCost: String!
+
+  """
+  NULL on primary lines — their revenue is the order-level primaryTotal, not a per-line price.
+  """
+  unitPrice: String
+}
+
+enum OrderItemKind {
+  cross_sell
+  free_gift
+  primary
+  up_sell
+}
+
+type OrderListItem {
+  agentId: ID
+  callAttempts: Int!
+  clientName: String!
+  clientPhone: String!
+  countryId: Int!
+  createdAt: DateTime!
+  currencyCode: String!
+  financeManaged: Boolean!
+
+  """Decimal string. Never a Float."""
+  grandTotal: String!
+  id: ID!
+  merchantId: ID!
+  noAnswerStreak: Int!
+  reference: String!
+  status: OrderStatus!
+  statusLabelKey: String!
+  stockManaged: Boolean!
+  type: OrderType!
+}
+
+type OrderMoney {
+  companyLiftNet: String!
+  deliveryFee: String!
+  feesTotal: String
+  freeGiftCost: String!
+
+  """
+  Free-gift cost the marketer’s lift could not cover, absorbed by the company. Non-zero means someone gave away more than the up/cross-sell profit justified.
+  """
+  giftOverflow: String!
+  grandTotal: String!
+
+  """True once money has actually moved in the ledger."""
+  isSettled: Boolean!
+  liftCostTotal: String!
+  liftSplitBp: Int!
+  liftTotal: String!
+
+  """Projected. Floored at zero; the original profit is untouchable."""
+  marketerLiftNet: String!
+
+  """Projected. May be negative — a loss is reported, not clamped."""
+  marketerPrimaryNet: String!
+  payout: String!
+  primaryCostTotal: String!
+  primaryTotal: String!
+}
+
+type OrderPage {
+  items: [OrderListItem!]!
+  pageInfo: OrderPageInfo!
+}
+
+type OrderPageInfo {
+  """Pass as `after` for the next page. NULL at the end."""
+  endCursor: String
+  hasNext: Boolean!
+}
+
+"""
+Call-centre phase: pending → processing → confirmed. Logistics phase: wfd → dip → delivered/returned.
+"""
+enum OrderStatus {
+  cancelled
+  confirmed
+  delivered
+  dip
+  duplicated
+  no_answer
+  pending
+  processing
+  returned
+  wfd
+}
+
+type OrderStatusCount {
+  count: Int!
+  status: OrderStatus!
+}
+
+"""
+Which side of the business handles the order, and therefore whether stock and finance are ours.
+"""
+enum OrderType {
+  call_center
+  drop_shipping
+  full_operation
+  logistic
 }
 
 type PageInfo {
@@ -1232,6 +1472,12 @@ input ProductOfferInput {
   sortOrder: Int! = 0
 }
 
+type ProductOption {
+  productId: Int!
+  slug: String!
+  title: String!
+}
+
 type ProductRail {
   badge: String!
   items: [ProductCard!]!
@@ -1414,6 +1660,53 @@ type Query {
   me: AuthUser!
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
+  order(id: ID!): OrderDetail!
+
+  """
+  This order’s timeline: status changes, resets, calls and line edits, newest first.
+  """
+  orderActivity(orderId: ID!): [OrderActivity!]!
+
+  """The cancellation picklist. Reference tier — cached 30 days."""
+  orderCancelReasons: [CancelReason!]!
+
+  """
+  Cross-sells reachable from the primary products already on this order. One-directional by design.
+  """
+  orderCrossSellOptions(orderId: ID!): [ProductOption!]!
+
+  """The global free-gift pool."""
+  orderFreeGiftOptions: [ProductOption!]!
+
+  """
+  Per-status counts for the tab bar. Cached apart from the list at 5m — they are the expensive half and tolerate lag.
+  """
+  orderStatusCounts(
+    after: String
+    agentId: ID
+    countryId: Int
+    limit: Int
+    merchantId: ID
+
+    """Prefix match on the client phone."""
+    phone: String
+    status: OrderStatus
+    type: OrderType
+  ): [OrderStatusCount!]!
+
+  """The order queue. Cursor-paginated; never returns an unbounded list."""
+  orders(
+    after: String
+    agentId: ID
+    countryId: Int
+    limit: Int
+    merchantId: ID
+
+    """Prefix match on the client phone."""
+    phone: String
+    status: OrderStatus
+    type: OrderType
+  ): OrderPage!
   perfLogDays: [String!]!
   perfLogEntries(input: PerfLogFilterInput!): PerfLogPage!
   perfLogHours(day: String!): [String!]!
@@ -1581,6 +1874,13 @@ type SessionModel {
   userAgent: String
 }
 
+input SetPrimaryTotalInput {
+  orderId: ID!
+
+  """Decimal string."""
+  total: String!
+}
+
 input SetUserRolesInput {
   primaryRoleId: ID
   roleIds: [ID!]!
@@ -1623,6 +1923,13 @@ type StepCountModel {
   table: String!
 }
 
+input TransitionOrderInput {
+  """Required when moving to cancelled — ck_orders_cancel_reason."""
+  cancelReasonId: Int
+  orderId: ID!
+  to: OrderStatus!
+}
+
 input UpdateAppSettingInput {
   key: String!
   value: Boolean!
@@ -1639,6 +1946,12 @@ input UpdateCountryFeesInput {
   callcenterFee: String
   deliveryFee: String
   id: Int!
+}
+
+input UpdateOrderItemInput {
+  itemId: ID!
+  qty: Int
+  unitPrice: String
 }
 
 input UploadAvatarInput {

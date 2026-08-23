@@ -14,6 +14,36 @@
 export const PERMISSIONS = [
   ['dashboard.view', 'dashboard'],
   ['orders.view', 'orders'], ['orders.manage', 'orders'],
+  // Orders (016). `orders.manage` is kept for the sections that still ride it,
+  // but the order screens use the split below, because "manage an order" covers
+  // six acts with wildly different blast radii.
+  //
+  //   viewAll            see EVERYBODY'S orders, not just my own. Staff only.
+  //                      Same shape as integrations.viewAll and for the same
+  //                      reason: one key meaning "mine" for a merchant and
+  //                      "everyone's" for staff is how a support agent ends up
+  //                      reading somebody's customer list.
+  ['orders.viewAll', 'orders'],
+  //   status.advance     move an order forward. The ordinary call-centre grant.
+  ['orders.status.advance', 'orders'],
+  //   status.cancel      kill it. Terminal AND billable — a call-centre profile
+  //                      charges for a cancellation — and it is where fraud
+  //                      hides, so it is not the same grant as advancing.
+  ['orders.status.cancel', 'orders'],
+  //   status.back        "Back to Pending", the call-centre mis-click fix.
+  //                      Never a way out of logistics; that is Reset's job.
+  ['orders.status.back', 'orders'],
+  //   reset              THE DANGEROUS ONE. Moves stock and money BACKWARDS and
+  //                      re-opens the items editor. Deliberately not folded into
+  //                      anything else: everyone who may edit an order should
+  //                      NOT thereby be able to unwind a settled one.
+  ['orders.reset', 'orders'],
+  //   items.edit         change the product lines (only while pending/processing).
+  ['orders.items.edit', 'orders'],
+  //   primaryTotal.edit  change the marketer's declared order total. Split from
+  //                      items.edit because it moves his profit directly without
+  //                      touching a single line.
+  ['orders.primaryTotal.edit', 'orders'],
   ['products.view', 'products'], ['products.manage', 'products'],
   ['leads.view', 'leads'], ['leads.manage', 'leads'],
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],

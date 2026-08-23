@@ -78,6 +78,15 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // Above Products on purpose: for a call-centre agent this IS the app,
+        // and it is the screen they return to after every other one.
+        key: "orders",
+        labelKey: "nav.orders",
+        icon: "orders",
+        href: "/orders",
+        permission: "orders.view",
+      },
+      {
         key: "products",
         labelKey: "nav.products",
         icon: "products",

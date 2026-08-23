@@ -43,6 +43,19 @@ export type ActivityAction =
   | 'integration.enabled'
   | 'integration.disabled'
   | 'integration.secret_rotated'
+  // Orders (016). Four verbs and not `order.updated`, because the order view's
+  // activity panel is read to answer four DIFFERENT questions and `.updated`
+  // answers none of them: "who confirmed it?", "who unwound it and what came
+  // back?", "how many times did we actually ring?", "who added the up-sell?".
+  //
+  // `order.reset` is the one that matters most. It is the only act that moves
+  // stock and money BACKWARDS, and after it the lines may legitimately change —
+  // so the audit trail has to distinguish it from an ordinary edit or the
+  // before/after of a reset looks like tampering.
+  | 'order.status_changed'
+  | 'order.reset'
+  | 'order.contacted'
+  | 'order.items_changed'
   | 'user.roles_changed'
   | 'role.permissions_changed'
   | 'country.rate_changed'

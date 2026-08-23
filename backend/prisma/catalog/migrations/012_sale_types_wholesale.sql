@@ -124,16 +124,40 @@ ALTER TABLE `product_skus`
   ADD COLUMN IF NOT EXISTS `sale_type`
     ENUM('dropshipping', 'wholesale') NOT NULL DEFAULT 'dropshipping'
     AFTER `variety_json`,
-  -- BIGINT UNSIGNED to match `users`.`id` exactly; a signed/unsigned mismatch
-  -- is why a foreign key silently cannot be created.
-  ADD COLUMN IF NOT EXISTS `merchant_id` BIGINT UNSIGNED NULL
+  -- SIGNED BIGINT, to match `users`.`id` EXACTLY. The rule stated here was
+  -- always right — a signed/unsigned mismatch makes fk_sku_merchant
+  -- uncreatable (errno 150) — but the fact was backwards: `users`.`id` is
+  -- `bigint(20)` signed, not unsigned. `owner_seller_id`, the user reference
+  -- sitting two columns above this one, is signed for the same reason.
+  ADD COLUMN IF NOT EXISTS `merchant_id` BIGINT NULL
     AFTER `sale_type`,
   -- The same NULL-collapsing trick as `owner_key`, and for the same reason:
   -- MySQL treats NULLs as DISTINCT in a UNIQUE index, so `merchant_id` alone in
   -- a unique key would allow unlimited duplicate drop-shipping rows — the exact
   -- case the key exists to prevent. 0 = "no merchant" = a drop-shipping row.
-  ADD COLUMN IF NOT EXISTS `merchant_key` BIGINT UNSIGNED NOT NULL DEFAULT 0
+  -- Signed, mirroring `merchant_id` and matching `owner_key` beside it.
+  ADD COLUMN IF NOT EXISTS `merchant_key` BIGINT NOT NULL DEFAULT 0
     AFTER `merchant_id`;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- REPAIR: force the signedness on a database where these columns ALREADY EXIST
+-- ─────────────────────────────────────────────────────────────────────────────
+-- `ADD COLUMN IF NOT EXISTS` is a no-op when the column is present, which means
+-- it cannot correct one that is present and WRONG. This migration was once run
+-- by hand against a database while the declarations above still read BIGINT
+-- UNSIGNED; every statement in it succeeded except the last one, and
+-- `fk_sku_merchant` was never created. The failure was invisible because
+-- nothing downstream reads that constraint — the column kept working, just
+-- with no referential integrity behind it.
+--
+-- These two MODIFYs are what make the file idempotent AND corrective. They are
+-- safe on any amount of data: `merchant_id` is NULL and `merchant_key` is 0 on
+-- every drop-shipping row (which is all of them until the first wholesale SKU
+-- exists), and no value a user id can take is unrepresentable in a signed
+-- BIGINT.
+ALTER TABLE `product_skus`
+  MODIFY COLUMN `merchant_id`  BIGINT NULL             AFTER `sale_type`,
+  MODIFY COLUMN `merchant_key` BIGINT NOT NULL DEFAULT 0 AFTER `merchant_id`;
 
 -- Existing rows are all drop-shipping platform/seller rows: type is the column
 -- default and there is no merchant. Stated explicitly for re-runnability.

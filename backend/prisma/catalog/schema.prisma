@@ -81,6 +81,7 @@ model Country {
   lanesFrom                                                    ShippingLane[]        @relation("LaneFrom")
   lanesTo                                                      ShippingLane[]        @relation("LaneTo")
   integrations                                                 Integration[]
+  orders                                                       Order[]
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -212,6 +213,10 @@ model Product {
   product_skus    ProductSku[]
   category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
   serviceRequests ServiceRequest[]
+  /// Cross-sell edges OUT of this product, and free-gift/cross-sell edges
+  /// pointing AT it (016). One-directional on purpose — see ProductLink.
+  linksFrom       ProductLink[]        @relation("LinkSource")
+  linksTo         ProductLink[]        @relation("LinkTarget")
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -459,12 +464,16 @@ model ProductSku {
   /// Distinct from `ownerSellerId` ON PURPOSE: that one means "a seller's
   /// private share OF OUR stock". Overloading it would make
   /// `ownerSellerId IS NOT NULL` ambiguous for every stock query.
-  merchantId         BigInt?             @map("merchant_id") @db.UnsignedBigInt
+  /// SIGNED, matching `users`.`id` exactly. It was UnsignedBigInt until 016;
+  /// `fk_sku_merchant` could not be created against a signed PK and had been
+  /// silently missing from the live database ever since 012 was first run by
+  /// hand. See the repair block in 012_sale_types_wholesale.sql.
+  merchantId         BigInt?             @map("merchant_id")
   /// NULL-collapsed mirror of `merchantId` (0 = no merchant), for exactly the
   /// reason `ownerKey` exists: MySQL treats NULLs as DISTINCT in a UNIQUE
   /// index, so `merchantId` alone in the key would allow unlimited duplicate
   /// drop-shipping rows. Held honest by `ck_sku_merchant_key`.
-  merchantKey        BigInt              @default(0) @map("merchant_key") @db.UnsignedBigInt
+  merchantKey        BigInt              @default(0) @map("merchant_key")
   /// NULL = PLATFORM stock (public, any dropshipper). Non-NULL = a seller's
   /// private share, which is a SEPARATE ROW for the same combination rather
   /// than an allocation pointing at ours. Consequences:
@@ -512,6 +521,10 @@ model ProductSku {
   products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
   /// Which external storefront connections push orders against this SKU (015).
   integrations       IntegrationProduct[]
+  /// Order lines drawn against this SKU (016). The composite relation carries
+  /// `merchantKey` so a line can only reach stock inside its order's scope.
+  orderItems         OrderItem[]
+  stockMoves         OrderStockMove[]
 
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
@@ -527,6 +540,10 @@ model ProductSku {
   /// One code per (type, merchant). The same code may be a drop-shipping SKU
   /// AND one merchant's wholesale SKU; reusing it twice inside one scope is the
   /// validation error the owner asked for, refused by the database itself.
+  /// Not a uniqueness rule — `id` is already unique. It exists ONLY so
+  /// OrderItem can foreign-key (skuId, merchantKey) and have MySQL enforce the
+  /// merchant scope. Added by 016.
+  @@unique([id, merchantKey], map: "uq_sku_id_merchant")
   @@unique([code, saleType, merchantKey], map: "uq_sku_code_scope")
   @@unique([productId, countryId, varietyKey, ownerKey, saleType, merchantKey], map: "uq_sku_combo")
   @@index([deletedAt], map: "idx_sku_deleted")
@@ -724,6 +741,8 @@ model ProfileFee {
   /// Key present = charged. Key absent = not charged.
   details   Json
   country   Country          @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_pfees_country")
+  /// Orders priced against this profile (016).
+  orders    Order[]
 
   /// Generated column, never written by the app. It collapses every PRIVATE row
   /// to NULL so `uq_pfees_public` constrains only the public ones — MariaDB has
@@ -885,6 +904,8 @@ model Integration {
   custom          IntegrationCustom?      @relation(fields: [customId], references: [id], onDelete: Cascade, map: "fk_int_custom")
   googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, map: "fk_int_gsheet")
   products        IntegrationProduct[]
+  /// Leads this connection delivered (016).
+  orders          Order[]
 
   @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
   @@unique([userId, label, deletedKey], map: "uq_int_label")
@@ -1020,4 +1041,468 @@ model IntegrationProduct {
   @@id([integrationId, skuId])
   @@index([skuId], map: "idx_intprod_sku")
   @@map("integration_products")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Orders (016). See prisma/catalog/migrations/016_orders.sql for the full
+// reasoning behind every constraint below — this file restates the shape, the
+// migration holds the argument.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Why an order died. Ported from the old app WITH ITS IDS INTACT; `type`
+/// discriminates the category (0 = cancellation) so return reasons land in this
+/// same table rather than a second one.
+///
+/// Id 56 ("No Answer After Multiple Attempts") is the auto-cancel written when
+/// `Order.noAnswerStreak` reaches 9. Do not renumber it.
+///
+/// Cache policy: reference tier — whole table into `cat:reasons:all`, TTL 30d,
+/// explicit `del` on write.
+model Reason {
+  id           Int       @id @default(autoincrement()) @db.UnsignedSmallInt
+  content      String    @db.VarChar(190)
+  /// 0 = cancellation. Numeric, not an enum: a new category must not need DDL.
+  type         Int       @default(0) @db.UnsignedTinyInt
+  active       Boolean   @default(true)
+  sortOrder    Int       @default(0) @map("sort_order") @db.SmallInt
+  createdAt    DateTime? @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime? @map("updated_at") @db.Timestamp(0)
+  orders       Order[]
+
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedBy    BigInt?   @map("deleted_by")
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@unique([type, content], map: "uq_reasons_scope")
+  @@index([type, active, sortOrder], map: "idx_reasons_type")
+  @@index([deletedAt], map: "idx_reasons_deleted")
+  @@index([deletedBatch], map: "idx_reasons_batch")
+  @@map("reasons")
+}
+
+/// Cross-sell AND free-gift, in ONE table, because both answer the same
+/// question: which products may be added to an order alongside this one.
+///
+///   sourceProductId = X,    type = cross_sell → X's cross-sell list.
+///                                               ONE-DIRECTIONAL: X to Y does
+///                                               not imply Y to X.
+///   sourceProductId = NULL, type = free_gift  → the GLOBAL free-gift pool.
+///
+/// `sourceKey` is the NULL-collapsed mirror (0 = global), for exactly the
+/// reason `ownerKey` and `merchantKey` exist on ProductSku: MySQL treats NULLs
+/// as DISTINCT in a UNIQUE index, so `sourceProductId` alone would permit
+/// unlimited duplicate global rows.
+model ProductLink {
+  id              BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  sourceProductId Int?            @map("source_product_id") @db.UnsignedInt
+  sourceKey       Int             @default(0) @map("source_key") @db.UnsignedInt
+  targetProductId Int             @map("target_product_id") @db.UnsignedInt
+  type            ProductLinkType
+  active          Boolean         @default(true)
+  sortOrder       Int             @default(0) @map("sort_order") @db.SmallInt
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  source          Product?        @relation("LinkSource", fields: [sourceProductId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_plinks_source")
+  target          Product         @relation("LinkTarget", fields: [targetProductId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_plinks_target")
+
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedBy    BigInt?   @map("deleted_by")
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+
+  @@unique([sourceKey, targetProductId, type], map: "uq_plinks_edge")
+  @@index([sourceKey, type, active, sortOrder], map: "idx_plinks_source")
+  /// Auto-created by MySQL to back `fk_plinks_source` — idx_plinks_source
+  /// leads with `sourceKey`, not with the FK column, so it could not serve.
+  /// Declared here only so the datamodel matches the database exactly.
+  @@index([sourceProductId], map: "fk_plinks_source")
+  @@index([targetProductId], map: "idx_plinks_target")
+  @@index([deletedAt], map: "idx_plinks_deleted")
+  @@index([deletedBatch], map: "idx_plinks_batch")
+  @@map("product_links")
+}
+
+/// A lead that walks a status machine, moves stock, and moves money. `type`
+/// decides which of the three it does.
+///
+/// Cache policy: the LIST IS NOT ON THE COMBINATORIAL TIER. Doctrine 5.1's 6h
+/// is right for a catalog and wrong for a queue worked live by call-centre
+/// agents — a stale page means two agents ring the same customer. List: 30s off
+/// `idx_orders_queue`. Counts: 5m, separately. One order document: 60s,
+/// `del`-invalidated on every write.
+model Order {
+  id                 BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  /// Human-facing. What an agent reads down the phone; never the PK.
+  reference          String      @unique(map: "uq_orders_reference") @db.VarChar(20)
+  type               OrderType
+  status             OrderStatus
+  countryId          Int         @map("country_id") @db.UnsignedInt
+  /// Snapshots of Country.currencyCode / exchangeRate. A country
+  /// re-denominating must not restate settled history.
+  currencyCode       String      @map("currency_code") @db.Char(3)
+  exchangeRate       Decimal     @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
+
+  /// WHO OWNS THIS ORDER — the marketer on a drop-shipping order, the merchant
+  /// on every other type. Soft reference to users(id), resolved by the batched
+  /// DataLoader in the resolver layer.
+  merchantId         BigInt      @map("merchant_id")
+  /// The stock scope this order may draw from: 0 = platform stock, otherwise
+  /// the merchant's own wholesale rows. Mirrors ProductSku.merchantKey, and
+  /// OrderItem foreign-keys BOTH so a cross-merchant line is unstorable.
+  merchantKey        BigInt      @default(0) @map("merchant_key")
+  /// The call-centre agent working it. Ours, not the client's.
+  agentId            BigInt?     @map("agent_id")
+  /// NULL only for drop_shipping, where we ARE the operation.
+  feeProfileId       Int?        @map("fee_profile_id") @db.UnsignedInt
+  /// Which external storefront delivered the lead. NULL = created in-house.
+  integrationId      String?     @map("integration_id") @db.Char(7)
+
+  /// FROZEN AT CREATION. Flipping either mid-flight creates a return with no
+  /// matching take, or strands units that can never come back. Changing them
+  /// requires a Reset first.
+  stockManaged       Boolean     @map("stock_managed")
+  financeManaged     Boolean     @map("finance_managed")
+  /// The reset counter. Scopes every derived row, so a re-confirm after Reset
+  /// writes under epoch N+1 and CANNOT collide with epoch N.
+  epoch              Int         @default(1) @db.UnsignedInt
+
+  clientName         String      @map("client_name") @db.VarChar(120)
+  clientPhone        String      @map("client_phone") @db.VarChar(32)
+  clientPhoneAlt     String?     @map("client_phone_alt") @db.VarChar(32)
+  clientEmail        String?     @map("client_email") @db.VarChar(190)
+  clientCity         String?     @map("client_city") @db.VarChar(120)
+  clientAddress      String?     @map("client_address") @db.VarChar(500)
+
+  /// The marketer declares ONE number for the whole order; he never prices a
+  /// primary line. That is why OrderItem.unitPrice is NULL on primary rows.
+  primaryTotal       Decimal     @default(0.00) @map("primary_total") @db.Decimal(12, 2)
+  /// Revenue added by up-sell and cross-sell lines, which ARE priced per piece.
+  liftTotal          Decimal     @default(0.00) @map("lift_total") @db.Decimal(12, 2)
+  grandTotal         Decimal     @default(0.00) @map("grand_total") @db.Decimal(12, 2)
+  primaryCostTotal   Decimal     @default(0.00) @map("primary_cost_total") @db.Decimal(12, 2)
+  liftCostTotal      Decimal     @default(0.00) @map("lift_cost_total") @db.Decimal(12, 2)
+  /// Zero revenue by definition; the cost comes off the marketer's HALF OF THE
+  /// LIFT only.
+  freeGiftCost       Decimal     @default(0.00) @map("free_gift_cost") @db.Decimal(12, 2)
+  /// Snapshot of CountryFee.deliveryFee, charged ONCE PER ORDER — one order is
+  /// one country, one lane, one delivery.
+  deliveryFee        Decimal     @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  /// Basis points of the lift going to the marketer. 5000 = the 50/50 default.
+  /// A column, not a constant: renegotiating the split must not be a deploy.
+  liftSplitBp        Int         @default(5000) @map("lift_split_bp") @db.UnsignedSmallInt
+
+  /// Settlement result, NULL until the billing point.
+  ///   primaryNet      = primaryTotal - primaryCostTotal - deliveryFee
+  ///   liftProfit      = liftTotal - liftCostTotal
+  ///   marketerLift    = liftProfit * liftSplitBp / 10000
+  ///   companyLift     = liftProfit - marketerLift        (never touched)
+  ///   marketerLiftNet = marketerLift - freeGiftCost      (floored at 0)
+  ///   payout          = primaryNet + marketerLiftNet
+  /// primaryNet is UNTOUCHABLE by a free gift, and MAY be negative when the
+  /// declared selling price is below cost.
+  marketerPrimaryNet Decimal?    @map("marketer_primary_net") @db.Decimal(12, 2)
+  marketerLiftNet    Decimal?    @map("marketer_lift_net") @db.Decimal(12, 2)
+  companyLiftNet     Decimal?    @map("company_lift_net") @db.Decimal(12, 2)
+  feesTotal          Decimal?    @map("fees_total") @db.Decimal(12, 2)
+
+  /// Denormalized from OrderContact, written in the same transaction. The log
+  /// is the truth; these exist so the queue can filter without an aggregate.
+  callAttempts       Int         @default(0) @map("call_attempts") @db.UnsignedSmallInt
+  noAnswerStreak     Int         @default(0) @map("no_answer_streak") @db.UnsignedTinyInt
+  cancelReasonId     Int?        @map("cancel_reason_id") @db.UnsignedSmallInt
+
+  /// DENORMALIZED READ CACHE of the ledgers, for the badge on the view page.
+  /// NEVER branch a mutation on these — whether stock may be applied is decided
+  /// by INSERTing into OrderPhaseApplied and letting the primary key answer.
+  stockAppliedAt     DateTime?   @map("stock_applied_at") @db.Timestamp(0)
+  financeSettledAt   DateTime?   @map("finance_settled_at") @db.Timestamp(0)
+  confirmedAt        DateTime?   @map("confirmed_at") @db.Timestamp(0)
+  closedAt           DateTime?   @map("closed_at") @db.Timestamp(0)
+
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt          DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt          DateTime?   @map("deleted_at") @db.Timestamp(0)
+  deletedBy          BigInt?     @map("deleted_by")
+  deletedBatch       String?     @map("deleted_batch") @db.Char(36)
+
+  country            Country      @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
+  feeProfile         ProfileFee?  @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_profile")
+  integration        Integration? @relation(fields: [integrationId], references: [id], onUpdate: Restrict, map: "fk_orders_integration")
+  cancelReason       Reason?      @relation(fields: [cancelReasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_reason")
+  items              OrderItem[]
+  contacts           OrderContact[]
+  stockMoves         OrderStockMove[]
+  fees               OrderFee[]
+  ledger             OrderLedger[]
+  phasesApplied      OrderPhaseApplied[]
+
+  /// Not a uniqueness rule — `id` is already unique. It exists ONLY to be a
+  /// legal FK target so OrderItem can carry the merchant scope down.
+  @@unique([id, merchantKey], map: "uq_orders_id_merchant")
+  /// The queue, and the only read that must never degrade. Leading `deletedAt`
+  /// keeps archived orders out of the range rather than filtering after.
+  @@index([deletedAt, status, createdAt, id], map: "idx_orders_queue")
+  @@index([merchantId, status, createdAt], map: "idx_orders_merchant")
+  @@index([agentId, status, createdAt], map: "idx_orders_agent")
+  @@index([countryId, status, createdAt], map: "idx_orders_country")
+  /// Duplicate detection on intake and the agent's search box.
+  @@index([clientPhone], map: "idx_orders_phone")
+  @@index([createdAt, id], map: "idx_orders_created")
+  @@index([deletedBatch], map: "idx_orders_batch")
+  @@index([feeProfileId], map: "idx_orders_profile")
+  @@index([integrationId], map: "idx_orders_integration")
+  @@index([cancelReasonId], map: "idx_orders_reason")
+  @@map("orders")
+}
+
+/// Four kinds in ONE table, differing only in how they are priced.
+///
+/// NO PARENT POINTER. An up-sell is joined to its primary by `skuId` — it is
+/// the same SKU, which is what "add more units" means. A cross-sell's
+/// originating primary is checked against ProductLink at creation and then has
+/// no further use: it changes no price, no cost, no total.
+///
+/// `merchantKey` is the column both composite relations below are built on; it
+/// is what makes a cross-merchant line unstorable rather than merely forbidden.
+model OrderItem {
+  id           BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId      BigInt        @map("order_id") @db.UnsignedBigInt
+  skuId        BigInt        @map("sku_id") @db.UnsignedBigInt
+  /// Denormalized from the SKU so the picker and the grouped table do not join
+  /// ProductSku for a column that cannot change on a sold line.
+  productId    Int           @map("product_id") @db.UnsignedInt
+  kind         OrderItemKind
+  merchantKey  BigInt        @default(0) @map("merchant_key")
+  qty          Int           @db.UnsignedInt
+  /// SNAPSHOT of ProductSku.traderPrice. Config drift must not move a
+  /// historical number.
+  unitCost     Decimal       @map("unit_cost") @db.Decimal(12, 2)
+  /// NULL on primary (revenue is order-level), 0 on free_gift.
+  unitPrice    Decimal?      @map("unit_price") @db.Decimal(12, 2)
+  discountBp   Int           @default(0) @map("discount_bp") @db.UnsignedSmallInt
+  lineTotal    Decimal       @default(0.00) @map("line_total") @db.Decimal(12, 2)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  order        Order         @relation(fields: [orderId, merchantKey], references: [id, merchantKey], onDelete: Cascade, onUpdate: Restrict, map: "fk_items_order")
+  sku          ProductSku    @relation(fields: [skuId, merchantKey], references: [id, merchantKey], onUpdate: Restrict, map: "fk_items_sku")
+
+  /// One line per (sku, kind). Adding four more units edits the existing row,
+  /// never inserts a second one.
+  @@unique([orderId, skuId, kind], map: "uq_items_line")
+  @@index([orderId, kind, id], map: "idx_items_order")
+  @@index([skuId], map: "idx_items_sku")
+  @@index([orderId, merchantKey], map: "idx_items_order_scope")
+  @@index([skuId, merchantKey], map: "idx_items_sku_scope")
+  @@map("order_items")
+}
+
+/// One row per contact attempt. Append-only, and the source of truth behind
+/// Order.noAnswerStreak.
+///
+///   answered  -> streak := 0; pending|no_answer becomes processing
+///                (confirm stays MANUAL)
+///   no_answer -> streak += 1; pending becomes no_answer; at 9 the order is
+///                cancelled with reason 56
+///   sent      -> neither. A dispatched message is not an answer.
+model OrderContact {
+  id        BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId   BigInt              @map("order_id") @db.UnsignedBigInt
+  epoch     Int                 @db.UnsignedInt
+  channel   OrderContactChannel
+  result    OrderContactResult
+  note      String?             @db.VarChar(1000)
+  agentId   BigInt?             @map("agent_id")
+  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
+  order     Order               @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_contacts_order")
+
+  @@index([orderId, createdAt], map: "idx_contacts_order")
+  @@index([agentId, createdAt], map: "idx_contacts_agent")
+  @@map("order_contacts")
+}
+
+/// The table that makes Reset safe. Reversal replays THESE ROWS, never the
+/// current OrderItem set — the lines change between the take and the give-back,
+/// and a reversal computed from them mints inventory.
+///
+/// `qty` is SIGNED: negative = taken, positive = returned. One aggregate
+/// answers "what does this order still hold": SUM(qty) GROUP BY skuId.
+model OrderStockMove {
+  id        BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId   BigInt               @map("order_id") @db.UnsignedBigInt
+  epoch     Int                  @db.UnsignedInt
+  skuId     BigInt               @map("sku_id") @db.UnsignedBigInt
+  qty       Int
+  reason    OrderStockMoveReason
+  actorId   BigInt?              @map("actor_id")
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  order     Order                @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_moves_order")
+  sku       ProductSku           @relation(fields: [skuId], references: [id], onUpdate: Restrict, map: "fk_moves_sku")
+
+  @@index([orderId, epoch], map: "idx_moves_order")
+  @@index([skuId, createdAt], map: "idx_moves_sku")
+  @@map("order_stock_moves")
+}
+
+/// Accrual, not payment. `uq_fees_event` is the whole table: "per call" means
+/// the fee is TRIGGERED by a call and charged ONCE — twelve calls, one row —
+/// enforced by the database instead of by a service remembering to check.
+///
+/// Reset writes no reversals here; settlement only ever sums rows at the
+/// order's CURRENT epoch, so bumping it supersedes the accrual in one
+/// increment while leaving it legible.
+model OrderFee {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId   BigInt   @map("order_id") @db.UnsignedBigInt
+  epoch     Int      @db.UnsignedInt
+  /// Validated against FEE_OPTIONS (src/finance/fee-options.ts) on write. Never
+  /// an enum: the option list grows without a migration.
+  feeKey    String   @map("fee_key") @db.VarChar(40)
+  amount    Decimal  @db.Decimal(12, 2)
+  /// Captured at accrual time. Renaming a fee option must not restate what an
+  /// invoice said last March.
+  label     String   @db.VarChar(120)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_fees_order")
+
+  @@unique([orderId, epoch, feeKey], map: "uq_fees_event")
+  @@map("order_fees")
+}
+
+/// The only place money exists. There is no wallet table and no invoice table
+/// because neither is state:
+///   balance(user) = SUM(amount) WHERE userId = ?
+///   invoice       = those rows GROUPed by period
+///
+/// Reset writes REVERSING rows (reason = reverse, opposite sign). Nothing is
+/// deleted, so "paid on the 3rd, clawed back on the 5th" stays answerable.
+/// `userId` NULL = the company's own account.
+model OrderLedger {
+  id        BigInt             @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId   BigInt             @map("order_id") @db.UnsignedBigInt
+  epoch     Int                @db.UnsignedInt
+  userId    BigInt?            @map("user_id")
+  account   OrderLedgerAccount
+  amount    Decimal            @db.Decimal(12, 2)
+  reason    OrderLedgerReason
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamp(0)
+  /// RESTRICT, not Cascade: money that moved outlives the order row.
+  order     Order              @relation(fields: [orderId], references: [id], onUpdate: Restrict, map: "fk_ledger_order")
+
+  @@index([userId, createdAt], map: "idx_ledger_user")
+  @@index([orderId, epoch], map: "idx_ledger_order")
+  @@map("order_ledger")
+}
+
+/// The double-apply guard. The stock/settlement transaction OPENS with an
+/// INSERT here and lets the primary key decide: two agents confirming in the
+/// same millisecond, a retried request, a double-clicked button, a queue
+/// redelivery — one wins, the losers take a duplicate-key error and roll back
+/// before a single unit has moved. No SELECT, no "did we already?", no window.
+///
+/// Rows are NEVER deleted. Reset bumps Order.epoch instead, so re-confirming
+/// inserts a different key while the old one stands as proof.
+model OrderPhaseApplied {
+  orderId   BigInt     @map("order_id") @db.UnsignedBigInt
+  epoch     Int        @db.UnsignedInt
+  phase     OrderPhase
+  actorId   BigInt?    @map("actor_id")
+  appliedAt DateTime   @default(now()) @map("applied_at") @db.Timestamp(0)
+  order     Order      @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_phase_order")
+
+  @@id([orderId, epoch, phase])
+  @@map("order_phase_applied")
+}
+
+/// Which side of the business handles the order end to end.
+enum OrderType {
+  drop_shipping
+  call_center
+  logistic
+  full_operation
+
+  @@map("orders_type")
+}
+
+/// The status machine. `logistic` starts at `wfd` and never sees the
+/// call-centre states; `call_center` ends at `confirmed` and never ships. The
+/// pairing is enforced by ck_orders_status_type, not by hope.
+enum OrderStatus {
+  pending
+  processing
+  no_answer
+  duplicated
+  cancelled
+  confirmed
+  wfd
+  dip
+  delivered
+  returned
+
+  @@map("orders_status")
+}
+
+enum OrderItemKind {
+  primary
+  up_sell
+  cross_sell
+  free_gift
+
+  @@map("order_items_kind")
+}
+
+enum OrderContactChannel {
+  phone
+  whatsapp
+  email
+
+  @@map("order_contacts_channel")
+}
+
+enum OrderContactResult {
+  answered
+  no_answer
+  sent
+
+  @@map("order_contacts_result")
+}
+
+/// `return` is DISTINCT from `reset` on purpose: one is a real-world event, the
+/// other a correction, and a returns report must never sum them as one thing.
+enum OrderStockMoveReason {
+  confirm
+  reset
+  return
+  archive
+
+  @@map("order_stock_moves_reason")
+}
+
+enum OrderLedgerAccount {
+  marketer_primary
+  marketer_lift
+  company_lift
+  fees
+
+  @@map("order_ledger_account")
+}
+
+enum OrderLedgerReason {
+  settle
+  reverse
+
+  @@map("order_ledger_reason")
+}
+
+enum OrderPhase {
+  stock
+  finance
+
+  @@map("order_phase_applied_phase")
+}
+
+enum ProductLinkType {
+  cross_sell
+  free_gift
+
+  @@map("product_links_type")
 }

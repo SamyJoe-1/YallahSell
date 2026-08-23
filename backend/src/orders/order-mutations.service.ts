@@ -1,0 +1,377 @@
+/**
+ * Order mutations: status transitions, Reset, and the call flow.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * EVERY TRANSITION IS AN ATOMIC CONDITIONAL UPDATE
+ * ─────────────────────────────────────────────────────────────────────────────
+ *
+ *     UPDATE orders SET status = ? WHERE id = ? AND status = ? AND epoch = ?
+ *
+ * `affected_rows = 0` means somebody moved it first, or Reset bumped the epoch
+ * under us → 409. There is NO read-then-decide-then-write anywhere in this
+ * file. Two agents confirming the same order in the same millisecond is the
+ * exact case that otherwise deducts stock twice, and it is not rare in a call
+ * centre where a queue is shared.
+ *
+ * The status guard and the phase guard (`order_phase_applied`) are BOTH needed
+ * and neither is redundant: this one stops the transition happening twice, that
+ * one stops its side effects happening twice even if a future caller finds
+ * another route into them.
+ */
+
+import { Injectable } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { AppException } from '../common/errors/app.exception';
+import { ActivityService } from '../activity/activity.service';
+import { CacheService } from '../cache/cache.service';
+import { OrderApplyService, type ApplyContext } from './order-apply.service';
+import {
+  canGoBackToPending,
+  canTransition,
+  INITIAL_STATUS,
+  itemsEditable,
+  NO_ANSWER_STREAK_LIMIT,
+  REASON_NO_ANSWER_STREAK,
+  type OrderStatus,
+  type OrderType,
+} from './order-status';
+import { orderCacheKey } from './orders.cache';
+
+type Tx = Prisma.TransactionClient;
+
+/** Columns every mutation needs before it decides anything. */
+const CONTEXT_SELECT = {
+  id: true,
+  reference: true,
+  epoch: true,
+  type: true,
+  status: true,
+  merchantId: true,
+  stockManaged: true,
+  financeManaged: true,
+  feeProfileId: true,
+  primaryTotal: true,
+  deliveryFee: true,
+  liftSplitBp: true,
+} satisfies Prisma.OrderSelect;
+
+export interface ContactInput {
+  orderId: bigint;
+  channel: 'phone' | 'whatsapp' | 'email';
+  result: 'answered' | 'no_answer' | 'sent';
+  note?: string | null;
+}
+
+@Injectable()
+export class OrderMutationsService {
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly apply: OrderApplyService,
+    private readonly activity: ActivityService,
+    private readonly cache: CacheService,
+  ) {}
+
+  // ───────────────────────────────────────────────────────────────────────────
+
+  private async load(tx: Tx, id: bigint) {
+    const order = await tx.order.findFirst({
+      where: { id, deletedAt: null },
+      select: CONTEXT_SELECT,
+    });
+    if (!order) throw AppException.notFound('Order not found');
+    return order;
+  }
+
+  /**
+   * The conditional update. Returns silently on success, throws 409 otherwise —
+   * and the 409 message deliberately does NOT say what the current status is,
+   * because by the time the client reads it that may already be stale too. The
+   * client refetches; it does not patch its guess.
+   */
+  private async moveStatus(
+    tx: Tx,
+    order: { id: bigint; status: string; epoch: number },
+    to: OrderStatus,
+    // UNCHECKED, not the checked variant: `cancelReasonId` is a foreign key,
+    // and Prisma exposes FK scalars only on the unchecked inputs (the checked
+    // ones want `cancelReason: { connect }`, which updateMany cannot express).
+    extra: Prisma.OrderUncheckedUpdateManyInput = {},
+  ): Promise<void> {
+    const affected = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        status: order.status as OrderStatus,
+        epoch: order.epoch,
+      },
+      data: { status: to, ...extra },
+    });
+    if (affected.count === 0) {
+      throw AppException.conflict(
+        'This order changed while you were working on it. Reload and try again.',
+      );
+    }
+  }
+
+  /** One order document, invalidated on every write (60s TTL otherwise). */
+  private async invalidate(id: bigint): Promise<void> {
+    await this.cache.del(orderCacheKey(id));
+    // The queue's own 30s window is short enough that a version bump would cost
+    // more than it saves; see the cache policy note on the Order model.
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Status
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Advance the order one legal edge.
+   *
+   * `cancelReasonId` is REQUIRED when moving to `cancelled` — the database says
+   * so too (`ck_orders_cancel_reason`), but catching it here turns a raw
+   * constraint violation into a field-level validation error the form can show.
+   */
+  async transition(
+    id: bigint,
+    to: OrderStatus,
+    actorId: bigint,
+    cancelReasonId?: number | null,
+  ): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const order = await this.load(tx, id);
+      const type = order.type as OrderType;
+      const from = order.status as OrderStatus;
+
+      if (!canTransition(type, from, to)) {
+        throw AppException.validation(
+          `An order cannot move from ${from} to ${to}`,
+        );
+      }
+      if (to === 'cancelled' && !cancelReasonId) {
+        throw AppException.validation('A cancellation reason is required', {
+          field: 'cancelReasonId',
+        });
+      }
+
+      const now = new Date();
+      await this.moveStatus(tx, order, to, {
+        ...(to === 'cancelled' ? { cancelReasonId } : {}),
+        ...(to === 'confirmed' ? { confirmedAt: now } : {}),
+        ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
+          ? { closedAt: now }
+          : {}),
+      });
+
+      // Side effects run against the NEW status, so the apply service can ask
+      // "is this my stock point / billing point" without being told.
+      const ctx: ApplyContext = { ...order, type, status: to };
+      await this.apply.onStatusEntered(tx, ctx, actorId);
+
+      // Confirmation and cancellation are themselves billable events in a
+      // call-centre profile. Accrued AFTER the move so a failed transition
+      // charges nothing.
+      if (to === 'confirmed') await this.apply.accrueFee(tx, ctx, 'order.confirmed');
+      if (to === 'delivered') await this.apply.accrueFee(tx, ctx, 'order.delivered');
+      if (to === 'returned') await this.apply.accrueFee(tx, ctx, 'order.returned');
+      if (to === 'wfd') await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
+
+      this.activity.record({
+        action: 'order.status_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Order ${order.reference}: ${from} → ${to}`,
+        diff: { status: [from, to] },
+        actorId,
+      });
+    });
+
+    await this.invalidate(id);
+  }
+
+  /**
+   * "Back to Pending" — a call-centre correction for a mis-click.
+   *
+   * Deliberately NOT a way out of logistics. Once an order has shipped, the
+   * only thing that may move it backwards is Reset, because Reset unwinds the
+   * stock and the money on the way. A back-button that skipped that would leave
+   * units deducted for an order sitting in `pending` with an open items editor
+   * — the precise hole this whole design exists to close.
+   */
+  async backToPending(id: bigint, actorId: bigint): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const order = await this.load(tx, id);
+      const type = order.type as OrderType;
+      const from = order.status as OrderStatus;
+
+      if (!canGoBackToPending(type, from)) {
+        throw AppException.validation(
+          'Back to Pending is only available while the order is with the call centre. Use Reset instead.',
+        );
+      }
+
+      await this.moveStatus(tx, order, 'pending', {
+        cancelReasonId: null,
+        confirmedAt: null,
+        closedAt: null,
+      });
+
+      this.activity.record({
+        action: 'order.status_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Order ${order.reference} sent back to pending from ${from}`,
+        diff: { status: [from, 'pending'] },
+        actorId,
+      });
+    });
+
+    await this.invalidate(id);
+  }
+
+  /**
+   * Reset: unwind everything, whatever state the order is in, and start over.
+   *
+   * Available from ANY status including terminal ones — that is the point of
+   * it. Safety comes from the ledger replay inside OrderApplyService, not from
+   * restricting when the button appears.
+   */
+  async reset(id: bigint, actorId: bigint): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const order = await this.load(tx, id);
+      const type = order.type as OrderType;
+      const from = order.status as OrderStatus;
+      const to = INITIAL_STATUS[type];
+
+      const ctx: ApplyContext = { ...order, type, status: from };
+      await this.apply.reset(tx, ctx, to, actorId);
+
+      this.activity.record({
+        action: 'order.reset',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Order ${order.reference} reset from ${from} — stock and money unwound, epoch ${order.epoch} → ${order.epoch + 1}`,
+        diff: {
+          status: [from, to],
+          epoch: [order.epoch, order.epoch + 1],
+        },
+        actorId,
+      });
+    });
+
+    await this.invalidate(id);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // The call flow
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Log a contact attempt and let it move the order by itself.
+   *
+   *   answered  → streak := 0; pending | no_answer become processing.
+   *               Confirm stays MANUAL — nothing here ever auto-confirms.
+   *   no_answer → streak += 1; pending becomes no_answer;
+   *               at the 9th consecutive miss the order cancels itself with
+   *               reason 56 ("No Answer After Multiple Attempts").
+   *   sent      → neither. A dispatched WhatsApp or email is not an answer and
+   *               must not advance a queue or burn a streak.
+   *
+   * The contact row, the counters and the status move are ONE transaction. Split
+   * them and a crash between leaves a streak that disagrees with its own log —
+   * and the streak is what auto-cancels a customer's order.
+   */
+  async logContact(input: ContactInput, actorId: bigint): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const order = await this.load(tx, input.orderId);
+      const type = order.type as OrderType;
+      const from = order.status as OrderStatus;
+
+      const current = await tx.order.findUniqueOrThrow({
+        where: { id: order.id },
+        select: { noAnswerStreak: true, callAttempts: true },
+      });
+
+      await tx.orderContact.create({
+        data: {
+          orderId: order.id,
+          epoch: order.epoch,
+          channel: input.channel,
+          result: input.result,
+          note: input.note ?? null,
+          agentId: actorId,
+        },
+      });
+
+      let streak = current.noAnswerStreak;
+      let next: OrderStatus | null = null;
+      let cancelReasonId: number | null = null;
+
+      if (input.result === 'answered') {
+        streak = 0;
+        if (from === 'pending' || from === 'no_answer') next = 'processing';
+      } else if (input.result === 'no_answer') {
+        streak = current.noAnswerStreak + 1;
+        if (streak >= NO_ANSWER_STREAK_LIMIT) {
+          next = 'cancelled';
+          cancelReasonId = REASON_NO_ANSWER_STREAK;
+        } else if (from === 'pending') {
+          next = 'no_answer';
+        }
+      }
+
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          noAnswerStreak: streak,
+          callAttempts: { increment: 1 },
+        },
+      });
+
+      // The billable event is the CONTACT, charged once per order per epoch —
+      // `uq_fees_event` makes the twelfth call free without anybody counting.
+      const ctx: ApplyContext = { ...order, type, status: from };
+      await this.apply.accrueFee(tx, ctx, `contact.${input.channel}`);
+
+      if (next && canTransition(type, from, next)) {
+        await this.moveStatus(tx, order, next, {
+          ...(cancelReasonId ? { cancelReasonId, closedAt: new Date() } : {}),
+        });
+        const entered: ApplyContext = { ...ctx, status: next };
+        await this.apply.onStatusEntered(tx, entered, actorId);
+      }
+
+      this.activity.record({
+        action: 'order.contacted',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary:
+          `${input.channel} — ${input.result}` +
+          (next ? ` (order moved to ${next})` : ''),
+        actorId,
+      });
+    });
+
+    await this.invalidate(input.orderId);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Guard used by the items service before any line edit.
+   *
+   * The editor is open only in `pending` and `processing`. Past that the lines
+   * are the basis of a stock movement and a profit figure; editing them is how
+   * inventory gets generated from nothing.
+   */
+  assertItemsEditable(status: OrderStatus): void {
+    if (!itemsEditable(status)) {
+      throw AppException.validation(
+        'Products can only be changed while the order is pending or processing. Reset the order first.',
+      );
+    }
+  }
+}

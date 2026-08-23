@@ -1,0 +1,487 @@
+/**
+ * The products section of the order view: primary lines, up-sells, cross-sells
+ * and free gifts.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THE EDITOR IS OPEN IN `pending` AND `processing`. NOWHERE ELSE.
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Past that point the lines are the basis of a stock movement and a profit
+ * figure. Editing them afterwards is the vulnerability the whole section is
+ * built to prevent: confirm (stock leaves), edit the lines up, and the order
+ * now carries units nobody deducted. Reset is the only way back, and Reset
+ * gives the stock back first.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHAT EACH KIND MEANS, AND WHAT IT IS ALLOWED TO POINT AT
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   primary     the marketer's own lines. NO unit price — revenue for all of
+ *               them together is `orders.primaryTotal`, one number he declared.
+ *   up_sell     MORE UNITS OF A SKU ALREADY ON THE ORDER as a primary line.
+ *               That is what the button means, and it is why no parent pointer
+ *               is needed: the join is `skuId`, and 4 primary + 12 up-sell is
+ *               16 units of one SKU.
+ *   cross_sell  a DIFFERENT product, and only one reachable from a primary
+ *               product's `product_links` list. The link is ONE-DIRECTIONAL:
+ *               X → Y does not imply Y → X, so entering Y and expecting X's
+ *               list is the misunderstanding the schema refuses to encode.
+ *   free_gift   from the GLOBAL pool (`product_links` rows with a NULL source).
+ *               Priced at zero.
+ *
+ * Every one of those checks is BELT. The braces are the composite foreign keys
+ * on `order_items`: a line physically cannot reference a SKU outside the
+ * order's merchant scope, whatever this file does.
+ */
+
+import { Injectable } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { AppException } from '../common/errors/app.exception';
+import { ActivityService } from '../activity/activity.service';
+import { CacheService } from '../cache/cache.service';
+import { OrderMutationsService } from './order-mutations.service';
+import { orderCacheKey } from './orders.cache';
+import {
+  DEFAULT_DISCOUNT_BP,
+  discountedUnitPrice,
+  rollUp,
+  type LineInput,
+} from './order-money';
+import type { OrderStatus } from './order-status';
+
+type Tx = Prisma.TransactionClient;
+type Kind = 'primary' | 'up_sell' | 'cross_sell' | 'free_gift';
+
+export interface AddItemInput {
+  orderId: bigint;
+  skuId: bigint;
+  kind: Kind;
+  qty: number;
+  /** Operator override. Ignored for primary (no price) and free_gift (zero). */
+  unitPrice?: string | null;
+}
+
+@Injectable()
+export class OrderItemsService {
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly mutations: OrderMutationsService,
+    private readonly activity: ActivityService,
+    private readonly cache: CacheService,
+  ) {}
+
+  /**
+   * Recompute and persist the order's rollups.
+   *
+   * Called after EVERY line change, inside the same transaction, so
+   * `grandTotal` can never disagree with the lines that produced it. These are
+   * denormalized columns and the lines are the truth — but the list screen
+   * reads the columns, and a list that disagrees with the detail page is the
+   * bug users report as "the totals are wrong".
+   */
+  private async recompute(tx: Tx, orderId: bigint): Promise<void> {
+    const order = await tx.order.findUniqueOrThrow({
+      where: { id: orderId },
+      select: { primaryTotal: true },
+    });
+    const lines = await tx.orderItem.findMany({
+      where: { orderId },
+      select: { kind: true, qty: true, unitCost: true, unitPrice: true },
+    });
+    const t = rollUp(lines as LineInput[], order.primaryTotal);
+    await tx.order.update({
+      where: { id: orderId },
+      data: {
+        primaryCostTotal: t.primaryCostTotal,
+        liftTotal: t.liftTotal,
+        liftCostTotal: t.liftCostTotal,
+        freeGiftCost: t.freeGiftCost,
+        grandTotal: t.grandTotal,
+      },
+    });
+  }
+
+  /**
+   * Load the order and refuse immediately if its editor is shut.
+   * Returns the merchant scope every new line must be stamped with.
+   */
+  private async openOrder(tx: Tx, orderId: bigint) {
+    const order = await tx.order.findFirst({
+      where: { id: orderId, deletedAt: null },
+      select: {
+        id: true,
+        reference: true,
+        status: true,
+        merchantKey: true,
+        countryId: true,
+      },
+    });
+    if (!order) throw AppException.notFound('Order not found');
+    this.mutations.assertItemsEditable(order.status as OrderStatus);
+    return order;
+  }
+
+  /**
+   * Verify the SKU may be added, and answer with its cost basis.
+   *
+   * `traderPrice` is NULL on a seller-owned share (proof of stock held, not an
+   * offer). Such a row has no cost basis, so it cannot be sold — refused here
+   * rather than silently costed at zero, which would inflate every profit
+   * figure on the order.
+   */
+  private async resolveSku(
+    tx: Tx,
+    skuId: bigint,
+    merchantKey: bigint,
+    countryId: number,
+  ) {
+    const sku = await tx.productSku.findFirst({
+      where: { id: skuId, deletedAt: null, active: true },
+      select: {
+        id: true,
+        productId: true,
+        countryId: true,
+        merchantKey: true,
+        traderPrice: true,
+        code: true,
+      },
+    });
+    if (!sku) throw AppException.notFound('Product variant not found');
+
+    // The composite FK enforces this too. Checked here so the operator gets a
+    // sentence instead of a foreign-key error.
+    if (sku.merchantKey !== merchantKey) {
+      throw AppException.forbidden(
+        'That product belongs to a different stock pool and cannot be added to this order',
+      );
+    }
+    // One order is one country — that is what makes a single delivery fee
+    // correct. A line from another country would silently break that.
+    if (sku.countryId !== countryId) {
+      throw AppException.validation(
+        'That product is not sold in this order’s country',
+      );
+    }
+    if (sku.traderPrice === null) {
+      throw AppException.validation(
+        'That variant has no price set and cannot be sold',
+      );
+    }
+    return sku;
+  }
+
+  /** Products already on the order as PRIMARY lines — the cross-sell roots. */
+  private async primaryProductIds(tx: Tx, orderId: bigint): Promise<number[]> {
+    const rows = await tx.orderItem.findMany({
+      where: { orderId, kind: 'primary' },
+      select: { productId: true },
+      distinct: ['productId'],
+    });
+    return rows.map((r) => r.productId);
+  }
+
+  async addItem(input: AddItemInput, actorId: bigint) {
+    await this.db.$transaction(async (tx) => {
+      const order = await this.openOrder(tx, input.orderId);
+      const sku = await this.resolveSku(
+        tx,
+        input.skuId,
+        order.merchantKey,
+        order.countryId,
+      );
+      const traderPrice = sku.traderPrice!;
+
+      if (input.qty <= 0) {
+        throw AppException.validation('Quantity must be at least 1');
+      }
+
+      // ── Eligibility, per kind ────────────────────────────────────────────
+      if (input.kind === 'up_sell') {
+        const isOnOrder = await tx.orderItem.findFirst({
+          where: { orderId: order.id, skuId: sku.id, kind: 'primary' },
+          select: { id: true },
+        });
+        if (!isOnOrder) {
+          throw AppException.validation(
+            'An up-sell adds units of a product already on the order',
+          );
+        }
+      }
+
+      if (input.kind === 'cross_sell') {
+        const roots = await this.primaryProductIds(tx, order.id);
+        const link = await tx.productLink.findFirst({
+          where: {
+            type: 'cross_sell',
+            active: true,
+            deletedAt: null,
+            sourceProductId: { in: roots },
+            targetProductId: sku.productId,
+          },
+          select: { id: true },
+        });
+        if (!link) {
+          throw AppException.validation(
+            'That product is not offered as a cross-sell for anything on this order',
+          );
+        }
+      }
+
+      if (input.kind === 'free_gift') {
+        const gift = await tx.productLink.findFirst({
+          where: {
+            type: 'free_gift',
+            active: true,
+            deletedAt: null,
+            sourceProductId: null, // the global pool
+            targetProductId: sku.productId,
+          },
+          select: { id: true },
+        });
+        if (!gift) {
+          throw AppException.validation(
+            'That product is not available as a free gift',
+          );
+        }
+      }
+
+      // ── Price ────────────────────────────────────────────────────────────
+      const discountBp = DEFAULT_DISCOUNT_BP[input.kind];
+      let unitPrice: Prisma.Decimal | null;
+      if (input.kind === 'primary') {
+        // NULL by contract — ck_items_price refuses anything else.
+        unitPrice = null;
+      } else if (input.kind === 'free_gift') {
+        unitPrice = new Prisma.Decimal(0);
+      } else if (input.unitPrice != null && input.unitPrice !== '') {
+        // Operator override. `discountBp` is still snapshotted so the row
+        // records which tier it STARTED from — otherwise "was this discounted
+        // or hand-priced?" is unanswerable three months later.
+        unitPrice = new Prisma.Decimal(input.unitPrice);
+        if (unitPrice.isNegative()) {
+          throw AppException.validation('Price cannot be negative');
+        }
+      } else {
+        unitPrice = discountedUnitPrice(traderPrice, discountBp);
+      }
+
+      const lineTotal = unitPrice
+        ? unitPrice.mul(new Prisma.Decimal(input.qty))
+        : new Prisma.Decimal(0);
+
+      // `uq_items_line (order_id, sku_id, kind)` — adding four more units is an
+      // UPDATE of the existing row, never a second one, or the grouped total
+      // the agent quotes down the phone depends on row order.
+      await tx.orderItem.upsert({
+        where: {
+          orderId_skuId_kind: {
+            orderId: order.id,
+            skuId: sku.id,
+            kind: input.kind,
+          },
+        },
+        create: {
+          orderId: order.id,
+          skuId: sku.id,
+          productId: sku.productId,
+          kind: input.kind,
+          merchantKey: order.merchantKey,
+          qty: input.qty,
+          unitCost: traderPrice,
+          unitPrice,
+          discountBp,
+          lineTotal,
+        },
+        update: {
+          qty: { increment: input.qty },
+          // unitCost is NOT refreshed: the snapshot belongs to when the line
+          // was created, and re-reading trader_price here would reprice history
+          // every time somebody added a unit.
+        },
+      });
+
+      await this.recompute(tx, order.id);
+
+      this.activity.record({
+        action: 'order.items_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Added ${input.qty} × ${sku.code} as ${input.kind}`,
+        actorId,
+      });
+    });
+
+    await this.cache.del(orderCacheKey(input.orderId));
+  }
+
+  /** Change a line's quantity or price. Same editor gate. */
+  async updateItem(
+    itemId: bigint,
+    patch: { qty?: number | null; unitPrice?: string | null },
+    actorId: bigint,
+  ) {
+    let orderId!: bigint;
+    await this.db.$transaction(async (tx) => {
+      const item = await tx.orderItem.findUnique({
+        where: { id: itemId },
+        select: { id: true, orderId: true, kind: true, qty: true, unitPrice: true },
+      });
+      if (!item) throw AppException.notFound('Order line not found');
+      orderId = item.orderId;
+      const order = await this.openOrder(tx, item.orderId);
+
+      const qty = patch.qty ?? item.qty;
+      if (qty <= 0) throw AppException.validation('Quantity must be at least 1');
+
+      let unitPrice = item.unitPrice;
+      if (patch.unitPrice != null && patch.unitPrice !== '') {
+        if (item.kind === 'primary') {
+          throw AppException.validation(
+            'Primary lines are not priced individually — edit the order total instead',
+          );
+        }
+        if (item.kind === 'free_gift') {
+          throw AppException.validation('A free gift is free');
+        }
+        unitPrice = new Prisma.Decimal(patch.unitPrice);
+        if (unitPrice.isNegative()) {
+          throw AppException.validation('Price cannot be negative');
+        }
+      }
+
+      await tx.orderItem.update({
+        where: { id: itemId },
+        data: {
+          qty,
+          unitPrice,
+          lineTotal: unitPrice
+            ? unitPrice.mul(new Prisma.Decimal(qty))
+            : new Prisma.Decimal(0),
+        },
+      });
+      await this.recompute(tx, item.orderId);
+
+      this.activity.record({
+        action: 'order.items_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Line ${itemId} updated (qty ${item.qty} → ${qty})`,
+        actorId,
+      });
+    });
+
+    await this.cache.del(orderCacheKey(orderId));
+  }
+
+  async removeItem(itemId: bigint, actorId: bigint) {
+    let orderId!: bigint;
+    await this.db.$transaction(async (tx) => {
+      const item = await tx.orderItem.findUnique({
+        where: { id: itemId },
+        select: { id: true, orderId: true, kind: true, skuId: true },
+      });
+      if (!item) throw AppException.notFound('Order line not found');
+      orderId = item.orderId;
+      const order = await this.openOrder(tx, item.orderId);
+
+      // Removing a primary line orphans any up-sell of the same SKU: an up-sell
+      // is "more units of a product on the order", and with the primary gone it
+      // is not that any more. Taken with it, in the same transaction.
+      if (item.kind === 'primary') {
+        await tx.orderItem.deleteMany({
+          where: { orderId: item.orderId, skuId: item.skuId, kind: 'up_sell' },
+        });
+      }
+      await tx.orderItem.delete({ where: { id: itemId } });
+      await this.recompute(tx, item.orderId);
+
+      this.activity.record({
+        action: 'order.items_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Removed ${item.kind} line ${itemId}`,
+        actorId,
+      });
+    });
+
+    await this.cache.del(orderCacheKey(orderId));
+  }
+
+  /**
+   * Edit the declared order total. Permission-gated separately
+   * (`orders.primaryTotal.edit`) because it is the marketer's own number and
+   * changing it moves his profit directly.
+   */
+  async setPrimaryTotal(
+    orderId: bigint,
+    total: string,
+    actorId: bigint,
+  ): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      const order = await this.openOrder(tx, orderId);
+      const value = new Prisma.Decimal(total);
+      if (value.isNegative()) {
+        throw AppException.validation('Order total cannot be negative');
+      }
+      const before = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: { primaryTotal: true },
+      });
+      await tx.order.update({
+        where: { id: orderId },
+        data: { primaryTotal: value },
+      });
+      await this.recompute(tx, orderId);
+
+      this.activity.record({
+        action: 'order.items_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Order total set to ${value.toFixed(2)}`,
+        diff: { primaryTotal: [before.primaryTotal.toFixed(2), value.toFixed(2)] },
+        actorId,
+      });
+    });
+
+    await this.cache.del(orderCacheKey(orderId));
+  }
+
+  /** Cross-sell picker: what may be added, given what is already on the order. */
+  async crossSellOptions(orderId: bigint) {
+    const roots = await this.primaryProductIds(this.db, orderId);
+    if (roots.length === 0) return [];
+    return this.db.productLink.findMany({
+      where: {
+        type: 'cross_sell',
+        active: true,
+        deletedAt: null,
+        sourceProductId: { in: roots },
+      },
+      orderBy: { sortOrder: 'asc' },
+      select: {
+        targetProductId: true,
+        target: { select: { id: true, titleEn: true, slug: true } },
+      },
+    });
+  }
+
+  /** Free-gift picker: the global pool. */
+  async freeGiftOptions() {
+    return this.db.productLink.findMany({
+      where: {
+        type: 'free_gift',
+        active: true,
+        deletedAt: null,
+        sourceProductId: null,
+      },
+      orderBy: { sortOrder: 'asc' },
+      select: {
+        targetProductId: true,
+        target: { select: { id: true, titleEn: true, slug: true } },
+      },
+    });
+  }
+}
