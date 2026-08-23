@@ -2,43 +2,10 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "products-frontend",
-      "cwd": "products-frontend",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev"
-      ],
-      "port": 3001
-    },
-    {
       "name": "frontend",
-      "cwd": "frontend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "dev"
-      ],
+      "runtimeArgs": ["run", "dev", "--prefix", "frontend"],
       "port": 3000
-    },
-    {
-      "name": "backend",
-      "cwd": "backend",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "run",
-        "start:dev"
-      ],
-      "port": 4000
-    },
-    {
-      "name": "excel-exporter",
-      "cwd": "excel-exporter",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "start"
-      ],
-      "port": 4010
     }
   ]
 }

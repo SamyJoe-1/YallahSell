@@ -130,6 +130,14 @@ export async function verifyEmail(registrationToken: string, code: string): Prom
   return verifyEmail;
 }
 
+export async function authConfig(): Promise<{ googleClientId: string }> {
+  const { authConfig } = await gql<{ authConfig: { googleClientId: string } }>(
+    `query AuthConfig { authConfig { googleClientId } }`,
+    {},
+  );
+  return authConfig;
+}
+
 export async function loginWithGoogle(idToken: string): Promise<AuthPayload> {
   const { loginWithGoogle } = await gql<{ loginWithGoogle: AuthPayload }>(
     `mutation Google($input: GoogleLoginInput!){ loginWithGoogle(input:$input){ ${PAYLOAD_FIELDS} } }`,

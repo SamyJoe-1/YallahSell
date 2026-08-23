@@ -19,7 +19,9 @@ import {
   VerifyEmailInput,
   VerifyLoginOtpInput,
 } from './dto/auth.inputs';
+import { ConfigService } from '@nestjs/config';
 import {
+  AuthConfig,
   AuthPayload,
   AuthTokens,
   AuthUser,
@@ -34,7 +36,15 @@ const ok = (message?: string): OkResult => ({ ok: true, message });
 
 @Resolver()
 export class AuthResolver {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly config: ConfigService,
+  ) {}
+
+  @Query(() => AuthConfig)
+  authConfig(): AuthConfig {
+    return { googleClientId: this.config.get<string>('google.clientId') ?? '' };
+  }
 
   // ── registration ──
   @Mutation(() => RegisterResult)

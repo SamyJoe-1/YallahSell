@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { OAuth2Client } from 'google-auth-library';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 
@@ -12,15 +13,16 @@ export interface GoogleProfile {
 }
 
 /**
- * Google Identity verification. Real verification (signature + audience) needs
- * GOOGLE_CLIENT_ID + google-auth-library, which aren't provisioned yet. In dev
- * we decode the ID token payload WITHOUT signature verification purely to unblock
- * the flow. This is clearly gated to non-production and must be replaced before
- * launch.
+ * Google Identity verification. With GOOGLE_CLIENT_ID set, the ID token's
+ * signature and audience are verified server-side via google-auth-library —
+ * this is the only path allowed in production. Without it, dev falls back to
+ * decoding the payload WITHOUT signature verification purely to unblock local
+ * testing before OAuth credentials are provisioned.
  */
 @Injectable()
 export class GoogleService {
   private readonly logger = new Logger(GoogleService.name);
+  private client: OAuth2Client | undefined;
 
   constructor(private readonly config: ConfigService) {}
 
@@ -41,11 +43,28 @@ export class GoogleService {
       return this.decodeUnverified(idToken);
     }
 
-    // TODO: when google-auth-library is installed:
-    //   const client = new OAuth2Client(clientId);
-    //   const ticket = await client.verifyIdToken({ idToken, audience: clientId });
-    //   map ticket.getPayload() -> GoogleProfile
-    return this.decodeUnverified(idToken);
+    this.client ??= new OAuth2Client(clientId);
+    let payload: import('google-auth-library').TokenPayload | undefined;
+    try {
+      const ticket = await this.client.verifyIdToken({
+        idToken,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Invalid Google token.');
+    }
+    if (!payload?.sub || !payload.email) {
+      throw new AppException(ErrorCode.VALIDATION_ERROR, 'Invalid Google token.');
+    }
+    const [gn, ...rest] = (payload.name ?? '').split(' ');
+    return {
+      providerUserId: payload.sub,
+      email: payload.email,
+      firstName: payload.given_name ?? gn ?? '',
+      lastName: payload.family_name ?? rest.join(' ') ?? '',
+      emailVerified: payload.email_verified ?? true,
+    };
   }
 
   private decodeUnverified(idToken: string): GoogleProfile {

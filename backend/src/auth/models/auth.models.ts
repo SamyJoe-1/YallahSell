@@ -94,3 +94,15 @@ export class OkResult {
 export class PasswordResetToken {
   @Field() resetToken!: string;
 }
+
+/**
+ * Public, unauthenticated client config. GOOGLE_CLIENT_ID is not a secret —
+ * Google's Identity Services SDK requires it in the browser — but it is still
+ * served from here rather than baked in as NEXT_PUBLIC_ (see api-url.ts) so
+ * one frontend build stays correct across environments.
+ */
+@ObjectType()
+export class AuthConfig {
+  /** Empty string when Google sign-in isn't configured; the button hides itself. */
+  @Field() googleClientId!: string;
+}

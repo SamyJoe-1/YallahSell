@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Script from "next/script";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import Link from "next/link";
 import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
@@ -9,8 +10,26 @@ import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
-import { login, verifyLoginOtp } from "@/lib/api/auth";
+import { authConfig, login, loginWithGoogle, verifyLoginOtp } from "@/lib/api/auth";
 import { GraphQLError } from "@/lib/graphql";
+
+// Google Identity Services puts its API on window.google once gsi/client loads.
+declare global {
+  interface Window {
+    google?: {
+      accounts: {
+        id: {
+          initialize(config: {
+            client_id: string;
+            callback: (resp: { credential: string }) => void;
+            ux_mode?: "popup" | "redirect";
+          }): void;
+          renderButton(parent: HTMLElement, options: Record<string, unknown>): void;
+        };
+      };
+    };
+  }
+}
 
 export function LoginForm() {
   const router = useAppRouter();
@@ -23,6 +42,60 @@ export function LoginForm() {
   // 2FA step
   const [challenge, setChallenge] = React.useState<{ token: string; target?: string } | null>(null);
   const [code, setCode] = React.useState("");
+
+  // Google sign-in: client ID comes from the API (see api-url.ts for why this
+  // isn't baked in as NEXT_PUBLIC_), and GIS renders its real button into a
+  // hidden node that our styled button forwards clicks to — GIS doesn't let a
+  // fully custom element open the consent popup directly.
+  const [googleClientId, setGoogleClientId] = React.useState<string | null>(null);
+  const [gsiReady, setGsiReady] = React.useState(false);
+  const gsiButtonHostRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    authConfig()
+      .then((c) => setGoogleClientId(c.googleClientId || null))
+      .catch(() => setGoogleClientId(null));
+  }, []);
+
+  const onGoogleCredential = React.useCallback(async (resp: { credential: string }) => {
+    setError(null);
+    setLoading(true);
+    try {
+      const payload = await loginWithGoogle(resp.credential);
+      if (payload.legacyLoginUrl) {
+        // Legacy V1 Bridge — same as password login, see docs/LEGACY_V1_BRIDGE.md.
+        window.location.href = payload.legacyLoginUrl;
+      } else {
+        router.push("/dashboard/get-started");
+      }
+    } catch (err) {
+      setError(err instanceof GraphQLError ? err.message : "Google sign-in failed.");
+      setLoading(false);
+    }
+  }, [router]);
+
+  React.useEffect(() => {
+    if (!gsiReady || !googleClientId || !gsiButtonHostRef.current) return;
+    const google = window.google;
+    if (!google) return;
+    google.accounts.id.initialize({
+      client_id: googleClientId,
+      callback: onGoogleCredential,
+      ux_mode: "popup",
+    });
+    gsiButtonHostRef.current.innerHTML = "";
+    google.accounts.id.renderButton(gsiButtonHostRef.current, { type: "standard" });
+  }, [gsiReady, googleClientId, onGoogleCredential]);
+
+  const onGoogleButtonClick = () => {
+    if (!googleClientId) {
+      setError("Google sign-in isn't configured yet (no client ID).");
+      return;
+    }
+    // Forward the click to GIS's real (hidden) button so its popup counts as
+    // a direct user gesture — required by browser popup blockers.
+    gsiButtonHostRef.current?.querySelector<HTMLElement>("div[role=button]")?.click();
+  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -144,11 +217,21 @@ export function LoginForm() {
           <span className="h-px flex-1 bg-[var(--border)]" />
         </div>
 
+        <Script
+          src="https://accounts.google.com/gsi/client"
+          strategy="afterInteractive"
+          onReady={() => setGsiReady(true)}
+        />
+        {/* GIS renders its real, clickable button here — kept off-screen so
+            our styled button above can trigger it (see onGoogleButtonClick). */}
+        <div ref={gsiButtonHostRef} className="absolute h-0 w-0 overflow-hidden" aria-hidden />
+
         <Button
           type="button"
           variant="outline"
           fullWidth
-          onClick={() => setError("Google sign-in isn't configured yet (no client ID).")}
+          loading={loading}
+          onClick={onGoogleButtonClick}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
             <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9Z" />

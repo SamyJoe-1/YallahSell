@@ -482,6 +482,10 @@ type ArchiveResultModel {
   total: Int!
 }
 
+type AuthConfig {
+  googleClientId: String!
+}
+
 type AuthPayload {
   legacyLoginUrl: String
   tokens: AuthTokens!
@@ -1640,6 +1644,7 @@ type Query {
   appLogSections: [LogSectionModel!]!
   appLogStats(day: String!): LogStatsModel!
   appSettings: [AppSettingModel!]!
+  authConfig: AuthConfig!
 
   """
   Dry run — resolves the full blast radius (cascades, patterns, storefront tags) without flushing anything.
