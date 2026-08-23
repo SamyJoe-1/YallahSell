@@ -55,6 +55,17 @@
 			}
 		}
 	}
+
+	# Uploaded product/country media (backend main.ts serves this from
+	# `storage/uploads`). Different reasoning from /graphql above: a GraphQL
+	# call is always made by the same app that renders its result, so relative
+	# works. An upload's URL is STORED in the database and rendered again
+	# later — often from the OTHER domain (a country image uploaded here shows
+	# up on the storefront too) — so it has to resolve to something publicly
+	# reachable from anywhere that URL ends up, not just from this origin.
+	handle /uploads* {
+		reverse_proxy backend:4000
+	}
 }
 
 # ── Dashboard (apex) ─────────────────────────────────────────────────────────

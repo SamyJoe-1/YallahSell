@@ -151,6 +151,12 @@ services:
       args:
         # Build-time only — inlined into the bundle (see the Dockerfile).
         NEXT_PUBLIC_PRODUCTS_URL: https://${PRODUCTS_DOMAIN}
+        # Public origin for uploaded media URLs — proxied same-origin by
+        # Caddy's `/uploads*` handle, so this domain is correct even when the
+        # image is later rendered on the storefront. Left unset, this used to
+        # silently bake in `http://localhost:4000` and break every uploaded
+        # image in production.
+        NEXT_PUBLIC_API_ORIGIN: https://${APP_DOMAIN}
     image: clickshare/frontend:${TAG:-latest}
     restart: unless-stopped
     init: true

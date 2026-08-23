@@ -36,6 +36,17 @@ COPY . .
 ARG NEXT_PUBLIC_PRODUCTS_URL=http://localhost:3001
 ENV NEXT_PUBLIC_PRODUCTS_URL=${NEXT_PUBLIC_PRODUCTS_URL}
 
+# Same reasoning, for uploaded media (src/lib/api/media.ts). This one is NOT
+# eligible for the relative-URL trick /graphql got: the URL this produces is
+# stored in the database and re-rendered later from a DIFFERENT origin (the
+# storefront), so it must be a real public URL baked in now, not a path that
+# only resolves against whichever app happens to render it. Left unset, this
+# silently defaults to `http://localhost:4000` and every uploaded image is
+# broken in production — see the Caddyfile's `/uploads*` handle for the other
+# half of this fix.
+ARG NEXT_PUBLIC_API_ORIGIN=http://localhost:4000
+ENV NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN}
+
 # Build in production mode so Next tree-shakes and minifies as it will at run.
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
