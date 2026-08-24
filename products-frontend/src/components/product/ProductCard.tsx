@@ -47,16 +47,25 @@ import { SmartImg } from "@/components/ui/SmartImg";
  * exact value from the API. If that ever stops being true, this function has
  * to go, not be adjusted.
  *
- * Floating point is not a risk at this precision: the band tests are
- * inequalities, not equality checks, so a 0.1 + 0.2 style representation error
- * cannot flip a result.
+ * ▲ THE FRACTION IS COMPUTED IN INTEGER CENTS, NOT BY SUBTRACTING FLOATS.
+ * `amount - Math.floor(amount)` is wrong at exactly the boundary this function
+ * tests. In IEEE-754, 16.01 - 16 = 0.0100000000000006 (passes `>= 0.01`) while
+ * 55.01 - 55 = 0.0099999999999980 (FAILS it). That shipped, and produced a
+ * catalog where 16.01 rendered as "16" and 55.01 rendered as "55.01" — the
+ * same decimal, two different answers, on one screen. Money has two decimal
+ * places; converting to an integer count of them makes every comparison exact
+ * and the bug unrepresentable.
  */
 function roundCardAmount(amount: number): number {
   if (!Number.isFinite(amount)) return amount;
-  const whole = Math.floor(amount);
-  const frac = amount - whole;
-  if (frac >= 0.01 && frac <= 0.5) return whole;
-  if (frac >= 0.95) return whole + 1;
+
+  // One rounding, at the known precision of the value, before any comparison.
+  const cents = Math.round(amount * 100);
+  const whole = Math.floor(cents / 100);
+  const frac = cents - whole * 100; // 0–99, exact
+
+  if (frac >= 1 && frac <= 50) return whole;
+  if (frac >= 95) return whole + 1;
   return amount;
 }
 
