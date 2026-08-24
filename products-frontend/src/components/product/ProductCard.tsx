@@ -24,10 +24,31 @@
  */
 import { LocaleLink as Link } from "@/components/LocaleLink";
 import { cn } from "@/lib/cn";
-import { formatMoney, type ProductCard as ProductCardData } from "@/lib/catalog";
-import { useI18n } from "@/lib/i18n";
+import { formatMoney, type Money, type ProductCard as ProductCardData } from "@/lib/catalog";
+import { useI18n, type Locale } from "@/lib/i18n";
 import { ProductBadge } from "@/lib/badges";
 import { SmartImg } from "@/components/ui/SmartImg";
+
+/**
+ * Card-only psychological rounding. Applies ONLY here (catalog grids, rails,
+ * Limited section, All Products list) — never on the product detail page,
+ * which renders the exact price via `formatMoney` directly.
+ *
+ * .01–.10 above a whole number rounds DOWN to that whole number (50.01–50.10 → 50).
+ * .95–.99 above a whole number rounds UP to the next whole number (50.95–50.99 → 51).
+ * Anything else is left exactly as-is.
+ */
+function roundCardAmount(amount: number): number {
+  const whole = Math.floor(amount);
+  const frac = amount - whole;
+  if (frac >= 0.01 && frac <= 0.1) return whole;
+  if (frac >= 0.95 && frac <= 0.99) return whole + 1;
+  return amount;
+}
+
+function formatCardMoney(m: Money, locale: Locale): string {
+  return formatMoney({ ...m, amount: String(roundCardAmount(Number(m.amount))) }, locale);
+}
 
 export type CardVariant = "default" | "limited" | "list";
 
@@ -122,7 +143,7 @@ function DefaultCard({
         </h3>
         {product.price && (
           <p className="mt-1 text-sm font-bold text-primary-600 dark:text-primary-300">
-            {formatMoney(product.price, locale)}
+            {formatCardMoney(product.price, locale)}
           </p>
         )}
       </div>
@@ -186,12 +207,12 @@ function LimitedCard({
       <div className="p-3">
         {discounted && (
           <s className="block text-[11px] leading-tight text-[var(--text-faint)]">
-            {formatMoney(product.compareAtPrice!, locale)}
+            {formatCardMoney(product.compareAtPrice!, locale)}
           </s>
         )}
         {product.price && (
           <span className="block text-lg font-extrabold leading-tight text-primary-600 dark:text-primary-300">
-            {formatMoney(product.price, locale)}
+            {formatCardMoney(product.price, locale)}
           </span>
         )}
       </div>
@@ -250,11 +271,11 @@ function ListCard({
             {/* One price colour everywhere. A discounted row rendered in the
                 destructive red made a good deal look like an error state. */}
             <span className="text-base font-extrabold text-primary-600 dark:text-primary-300 sm:text-lg">
-              {formatMoney(product.price, locale)}
+              {formatCardMoney(product.price, locale)}
             </span>
             {discounted && (
               <s className="text-xs text-[var(--text-faint)]">
-                {formatMoney(product.compareAtPrice!, locale)}
+                {formatCardMoney(product.compareAtPrice!, locale)}
               </s>
             )}
           </div>
