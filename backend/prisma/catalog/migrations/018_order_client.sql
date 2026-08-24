@@ -55,7 +55,7 @@
 -- column that sometimes carries it and sometimes does not is how "+ +966"
 -- reaches a customer's screen.
 ALTER TABLE `countries`
-  ADD COLUMN IF NOT EXISTS `phone_code` VARCHAR(6) NULL DEFAULT NULL AFTER `code`;
+  ADD COLUMN `phone_code` VARCHAR(6) NULL DEFAULT NULL AFTER `code`;
 
 UPDATE `countries` SET `phone_code` = CASE `id`
   WHEN 1 THEN '966'  -- Saudi Arabia
@@ -238,31 +238,31 @@ ALTER TABLE `orders`
   -- Soft reference to the client row. NULLABLE: an order can exist before the
   -- client row is reconciled (webhook intake writes the order first), and the
   -- order's own client_* columns are always the truth for THIS parcel.
-  ADD COLUMN IF NOT EXISTS `client_id` BIGINT UNSIGNED DEFAULT NULL AFTER `epoch`,
+  ADD COLUMN `client_id` BIGINT UNSIGNED DEFAULT NULL AFTER `epoch`,
   -- The dial prefix as its own column. 016 stored one `client_phone` string,
   -- which meant the form had to guess where the code ended on every render.
-  ADD COLUMN IF NOT EXISTS `client_phone_code` VARCHAR(6) NOT NULL DEFAULT '' AFTER `client_phone`,
+  ADD COLUMN `client_phone_code` VARCHAR(6) NOT NULL DEFAULT '' AFTER `client_phone`,
   -- Canonical, digits-only, code + national. This is what duplicate detection
   -- and the WhatsApp link read; `client_phone` stays the national part.
-  ADD COLUMN IF NOT EXISTS `client_phone_e164` VARCHAR(24) NOT NULL DEFAULT '' AFTER `client_phone_code`,
-  ADD COLUMN IF NOT EXISTS `client_city_id` BIGINT UNSIGNED DEFAULT NULL AFTER `client_email`,
-  ADD COLUMN IF NOT EXISTS `client_area_id` BIGINT UNSIGNED DEFAULT NULL AFTER `client_city_id`,
-  ADD COLUMN IF NOT EXISTS `client_national_address` VARCHAR(190) DEFAULT NULL AFTER `client_area_id`,
-  ADD COLUMN IF NOT EXISTS `client_lat` DECIMAL(10,8) DEFAULT NULL AFTER `client_address`,
-  ADD COLUMN IF NOT EXISTS `client_lng` DECIMAL(11,8) DEFAULT NULL AFTER `client_lat`,
-  ADD COLUMN IF NOT EXISTS `client_note` VARCHAR(1000) DEFAULT NULL AFTER `client_lng`,
+  ADD COLUMN `client_phone_e164` VARCHAR(24) NOT NULL DEFAULT '' AFTER `client_phone_code`,
+  ADD COLUMN `client_city_id` BIGINT UNSIGNED DEFAULT NULL AFTER `client_email`,
+  ADD COLUMN `client_area_id` BIGINT UNSIGNED DEFAULT NULL AFTER `client_city_id`,
+  ADD COLUMN `client_national_address` VARCHAR(190) DEFAULT NULL AFTER `client_area_id`,
+  ADD COLUMN `client_lat` DECIMAL(10,8) DEFAULT NULL AFTER `client_address`,
+  ADD COLUMN `client_lng` DECIMAL(11,8) DEFAULT NULL AFTER `client_lat`,
+  ADD COLUMN `client_note` VARCHAR(1000) DEFAULT NULL AFTER `client_lng`,
 
   -- ── The store's own reference for this same order. ────────────────────────
   -- Shopify calls it #1042, we call it CS-90002, and support has to bridge the
   -- two on the phone. NULL when the order was created in-house.
-  ADD COLUMN IF NOT EXISTS `external_ref` VARCHAR(120) DEFAULT NULL AFTER `integration_id`,
+  ADD COLUMN `external_ref` VARCHAR(120) DEFAULT NULL AFTER `integration_id`,
 
   -- ── Anything the source sent that we have no column for. ──────────────────
   -- A JSON OBJECT of string→string, shown behind a collapsed toggle on the view
   -- page. Deliberately NOT queried: the moment a key in here needs filtering or
   -- reporting it has earned a real column, and adding one is a migration, not a
   -- JSON_EXTRACT over ten million rows.
-  ADD COLUMN IF NOT EXISTS `extra_json` JSON DEFAULT NULL AFTER `external_ref`,
+  ADD COLUMN `extra_json` JSON DEFAULT NULL AFTER `external_ref`,
 
   -- ── The number the customer actually pays at the door. ────────────────────
   -- `grand_total` is DERIVED (primary + lift) and stays derived — settlement
@@ -274,7 +274,7 @@ ALTER TABLE `orders`
   -- ▲ It does NOT feed the settlement formula. Marketer payout is computed from
   -- primary_total and the lift, exactly as before; letting an operator's
   -- rounding move a marketer's wallet would be a payout nobody can reconcile.
-  ADD COLUMN IF NOT EXISTS `final_total` DECIMAL(12,2) DEFAULT NULL AFTER `grand_total`;
+  ADD COLUMN `final_total` DECIMAL(12,2) DEFAULT NULL AFTER `grand_total`;
 
 -- Backfill the split phone from what 016 stored, so no order renders with an
 -- empty code. Where the old value carried a leading '+', '00' or a national
@@ -291,16 +291,20 @@ UPDATE `orders` o
 -- Indexes AFTER the backfill, so the write above is not paying to maintain
 -- them row by row.
 --
--- `idx_orders_phone` is the "has this number ordered before?" lookup that runs
--- on every intake. `client_id` gets one for "this customer's order history".
--- `external_ref` is scoped by integration because two stores may both call an
--- order #1042 — the pair is what identifies it, and it is also the idempotency
--- lookup for the webhook.
+-- The phone lookup itself is NOT added here: 016 already created a KEY named
+-- `idx_orders_phone`, on `client_phone` — same name, wrong column. Adding
+-- another index under that name is a duplicate-key-name error on real MySQL,
+-- not a silent skip. See `020_orders_phone_index.sql`, which adds the correct
+-- index over `client_phone_e164` under its own distinct name.
+--
+-- `client_id` gets one for "this customer's order history". `external_ref` is
+-- scoped by integration because two stores may both call an order #1042 — the
+-- pair is what identifies it, and it is also the idempotency lookup for the
+-- webhook.
 ALTER TABLE `orders`
-  ADD INDEX IF NOT EXISTS `idx_orders_phone` (`client_phone_e164`),
-  ADD INDEX IF NOT EXISTS `idx_orders_client` (`client_id`, `created_at`),
-  ADD INDEX IF NOT EXISTS `idx_orders_external` (`integration_id`, `external_ref`),
-  ADD INDEX IF NOT EXISTS `idx_orders_city` (`client_city_id`);
+  ADD INDEX `idx_orders_client` (`client_id`, `created_at`),
+  ADD INDEX `idx_orders_external` (`integration_id`, `external_ref`),
+  ADD INDEX `idx_orders_city` (`client_city_id`);
 
 ALTER TABLE `orders`
   ADD CONSTRAINT `fk_orders_city` FOREIGN KEY (`client_city_id`)
@@ -325,11 +329,11 @@ ALTER TABLE `orders`
 -- agent logs this morning's call after lunch, and the one that matters to the
 -- customer is the first. Defaults to now(), editable on the form.
 ALTER TABLE `order_contacts`
-  ADD COLUMN IF NOT EXISTS `occurred_at` TIMESTAMP NOT NULL
+  ADD COLUMN `occurred_at` TIMESTAMP NOT NULL
     DEFAULT current_timestamp() AFTER `note`;
 
 UPDATE `order_contacts` SET `occurred_at` = `created_at`
  WHERE `occurred_at` <> `created_at`;
 
 ALTER TABLE `order_contacts`
-  ADD INDEX IF NOT EXISTS `idx_contacts_when` (`order_id`, `occurred_at`);
+  ADD INDEX `idx_contacts_when` (`order_id`, `occurred_at`);

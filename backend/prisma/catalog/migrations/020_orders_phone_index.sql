@@ -2,7 +2,7 @@
 --
 -- 018 wrote:
 --
---     ALTER TABLE `orders` ADD INDEX IF NOT EXISTS `idx_orders_phone`
+--     ALTER TABLE `orders` ADD INDEX `idx_orders_phone`
 --       (`client_phone_e164`);
 --
 -- and MariaDB silently did nothing, because 016 had ALREADY created an index by
@@ -20,4 +20,4 @@
 -- matches the national part with a prefix scan), and two indexes on two columns
 -- answering two different questions is correct, not duplication.
 ALTER TABLE `orders`
-  ADD INDEX IF NOT EXISTS `idx_orders_phone_e164` (`client_phone_e164`);
+  ADD INDEX `idx_orders_phone_e164` (`client_phone_e164`);
