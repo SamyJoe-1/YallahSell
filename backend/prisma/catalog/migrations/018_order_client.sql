@@ -54,8 +54,24 @@
 -- Stored WITHOUT the '+' — the plus is punctuation, added at render time. A
 -- column that sometimes carries it and sometimes does not is how "+ +966"
 -- reaches a customer's screen.
-ALTER TABLE `countries`
-  ADD COLUMN `phone_code` VARCHAR(6) NULL DEFAULT NULL AFTER `code`;
+-- Guarded, unlike every other ADD COLUMN in this file: this exact statement
+-- already ran for real once, in a prior failed attempt at this migration (the
+-- `IF NOT EXISTS` clause below was MariaDB-only syntax that MySQL rejected,
+-- but only after this one line had already committed). A bare `ADD COLUMN`
+-- would now fail with "Duplicate column name" on a resume. information_schema
+-- + dynamic SQL is the portable idempotency check MySQL never got a
+-- shorthand for.
+SET @phone_code_exists := (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'countries' AND COLUMN_NAME = 'phone_code'
+);
+SET @add_phone_code := IF(@phone_code_exists = 0,
+  'ALTER TABLE `countries` ADD COLUMN `phone_code` VARCHAR(6) NULL DEFAULT NULL AFTER `code`',
+  'DO 0'
+);
+PREPARE stmt FROM @add_phone_code;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 UPDATE `countries` SET `phone_code` = CASE `id`
   WHEN 1 THEN '966'  -- Saudi Arabia
