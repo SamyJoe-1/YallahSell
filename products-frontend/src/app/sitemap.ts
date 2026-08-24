@@ -46,6 +46,14 @@ import { URL_LOCALES, absoluteUrl, languagesFor } from "@/lib/routes";
  */
 export const revalidate = 3600;
 
+// Not prerendered at build time: no backend is reachable inside `docker build`,
+// so a baked copy would capture a failed catalog fetch. See app/page.tsx for
+// the full account. fetchCache keeps the fetch-level caching force-dynamic
+// would otherwise disable.
+export const dynamic = "force-dynamic";
+export const fetchCache = "default-cache";
+
+
 /** Sitemap protocol hard limit. Exceeding it invalidates the whole file. */
 const MAX_URLS = 50_000;
 
