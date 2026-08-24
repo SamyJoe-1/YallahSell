@@ -16,6 +16,7 @@
  * whole shell down with it.
  */
 import { CatalogError } from "@/components/shell/CatalogError";
+import { useBoundaryFault } from "@/lib/boundary-fault";
 
 export default function RootError({
   error,
@@ -24,5 +25,7 @@ export default function RootError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  // Without this the visitor sees the failure and the operator sees nothing.
+  useBoundaryFault(error, "products-frontend:boundary:root");
   return <CatalogError detail={error.message} onRetry={reset} />;
 }

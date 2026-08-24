@@ -27,6 +27,7 @@
  * renders the 404 UI, untouched. This boundary only ever sees real throws.
  */
 import { CatalogError } from "@/components/shell/CatalogError";
+import { useBoundaryFault } from "@/lib/boundary-fault";
 
 export default function ProductError({
   error,
@@ -35,5 +36,6 @@ export default function ProductError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useBoundaryFault(error, "products-frontend:boundary:product");
   return <CatalogError detail={error.message} onRetry={reset} />;
 }

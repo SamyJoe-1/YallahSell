@@ -6,7 +6,7 @@
  * The server already serves every query from a warmed Redis document, so the
  * revalidate windows here are about saving the network hop, not the database.
  */
-import { graphqlUrl } from "./site";
+import { SITE, graphqlUrl } from "./site";
 import { reportFault } from "./log";
 import type { Locale } from "./i18n";
 
@@ -294,9 +294,71 @@ async function gql<T>(
     data?: T;
     errors?: Array<{ message: string }>;
   };
-  if (json.errors?.length) throw new Error(json.errors[0].message);
+
+  // ── ▲ A GRAPHQL FAILURE ARRIVES AS HTTP 200. ──────────────────────────────
+  //
+  // That is the protocol, not a bug in the API: the error lives in the JSON
+  // body while the status line still reads OK. Next's data cache only inspects
+  // the STATUS, so it happily stores a body that says
+  // `{"errors":[{"message":"column ... does not exist"}]}` and serves it back
+  // for the full `revalidate` window — up to SIX HOURS for facets.
+  //
+  // On 2026-08-24 that turned a database fault into an outage that outlived
+  // its own cause by hours: the DB was repaired, every probe was green, and
+  // the storefront kept replaying the cached error without ever calling the
+  // backend again — which ALSO meant the backend logged nothing, because it
+  // was never contacted.
+  //
+  // So a poisoned entry must be evicted the moment it is recognised. It cannot
+  // be done inline: `revalidateTag` throws if called during a render pass, and
+  // this function runs inside Server Components. It goes through this app's own
+  // /api/revalidate route handler instead, where the call is legal.
+  //
+  // Fire-and-forget and fully swallowed — the caller still gets the throw
+  // below, which is what surfaces the fault. Failing to clean the cache must
+  // never mask the error that prompted it.
+  if (json.errors?.length) {
+    if (tags.length) void purgePoisonedEntry(tags);
+    throw new Error(json.errors[0].message);
+  }
+
   if (!json.data) throw new Error("Catalog API returned no data");
   return json.data;
+}
+
+/**
+ * Evict cache entries that captured a GraphQL error response.
+ *
+ * Server-side only: there is no Next data cache in the browser to purge, and
+ * the shared secret must never reach a client bundle.
+ */
+async function purgePoisonedEntry(tags: readonly string[]): Promise<void> {
+  if (typeof window !== "undefined") return;
+
+  const secret = process.env.NEXT_REVALIDATE_SECRET;
+  if (!secret) return;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    try {
+      await fetch(`${SITE.url}/api/revalidate`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${secret}`,
+        },
+        body: JSON.stringify({ tags: [...tags] }),
+        cache: "no-store",
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Best effort. The TTL remains the backstop; the throw above is what the
+    // caller acts on. Logging here would add noise to an already-failing path.
+  }
 }
 
 // ── Queries ──────────────────────────────────────────────────────────────────
