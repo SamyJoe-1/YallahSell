@@ -60,7 +60,13 @@
 --
 -- Cache policy: reference tier. Whole table into `cat:reasons:all`, TTL 30d,
 -- explicit `del` on write. Tens of rows, read on every order view.
-CREATE TABLE `reasons` (
+-- IF NOT EXISTS / INSERT IGNORE below: this table and its seed rows already
+-- exist for real on some deployments — this section of the file was applied
+-- by hand before the rest of it (orders and friends) was written, and the
+-- migration runner has no way to know that a file is only PARTLY already
+-- applied. Guarding lets a resume pick up cleanly instead of dying on
+-- "table already exists" the way this migration is now known to do.
+CREATE TABLE IF NOT EXISTS `reasons` (
   `id`            SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `content`       VARCHAR(190)      NOT NULL,
   -- 0 = cancellation. Kept numeric, not an enum, for the same reason the table
@@ -85,7 +91,7 @@ CREATE TABLE `reasons` (
 -- Legacy ids preserved. The apostrophe in 63 arrived mojibaked through the CSV
 -- export ("Doesn???t") and is restored to U+2019 here — storing the corruption
 -- would put it on every agent's screen forever.
-INSERT INTO `reasons` (`id`, `content`, `type`, `sort_order`) VALUES
+INSERT IGNORE INTO `reasons` (`id`, `content`, `type`, `sort_order`) VALUES
   (55, 'Wrong Number / Fake Number',                          0, 10),
   (56, 'No Answer After Multiple Attempts',                   0, 20),
   (57, 'Customer Not Interested Anymore',                     0, 30),
@@ -142,7 +148,8 @@ ALTER TABLE `reasons` AUTO_INCREMENT = 82;
 --
 -- The payoff of the shared table is free: "free gifts offered only with
 -- product X" is later a row with a non-NULL source and no migration at all.
-CREATE TABLE `product_links` (
+-- Same resume situation as `reasons` above: already real on some deployments.
+CREATE TABLE IF NOT EXISTS `product_links` (
   `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `source_product_id` INT UNSIGNED    DEFAULT NULL,
   `source_key`        INT UNSIGNED    NOT NULL DEFAULT 0,
