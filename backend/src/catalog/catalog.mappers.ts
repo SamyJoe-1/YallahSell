@@ -89,6 +89,8 @@ export interface ProductRowForCard {
   badgeColor: $Enums.BadgeColor | null;
   price: Prisma.Decimal | null;
   compareAtPrice: Prisma.Decimal | null;
+  /** 017 show-price gate. False ⇒ the card must print no money at all. */
+  showPrice: boolean;
   /**
    * Since 005 a product has no country — it has selling countries, via offers.
    * The card reads the PRIMARY offer only (CARD_SELECT takes exactly one), so
@@ -124,14 +126,33 @@ export function toProductCard(
   const currencyCode = country?.currencyCode ?? 'USD';
   const currencySymbol = country?.currencySymbol ?? null;
 
-  const price = row.price
-    ? money(row.price, currencyCode, currencySymbol)
+  // ── Whether this card may print money AT ALL. ──────────────────────────────
+  //
+  // Two independent reasons to withhold it, both ending in the same card:
+  //
+  //   showPrice === false  the 017 gate — "contact Account Managers", a
+  //                        deliberate commercial decision.
+  //   price is 0 / null    there is no sell price to show. Rendering "0" reads
+  //                        as free and is the single worst number to leak onto
+  //                        a storefront.
+  //
+  // Decided HERE, in the backend, not in the card component: a price the
+  // visitor must not see is one that must never reach the browser. Sending it
+  // and hiding it in CSS leaves it in the HTML source and in the JSON payload.
+  const priceIsShowable =
+    row.showPrice && row.price != null && row.price.greaterThan(0);
+
+  const price = priceIsShowable
+    ? money(row.price!, currencyCode, currencySymbol)
     : undefined;
 
   // The strikethrough is driven by PRESENCE of compareAtPrice on the client, so
   // the guard belongs here: a compare-at price equal to or below the real price
   // is stale data, and surfacing it would render a discount that does not exist.
+  // Gated on `priceIsShowable` too: a strikethrough "was" price with no "now"
+  // price beside it discloses the very number the gate is withholding.
   const hasRealDiscount =
+    priceIsShowable &&
     row.compareAtPrice != null &&
     row.price != null &&
     row.compareAtPrice.greaterThan(row.price);

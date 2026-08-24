@@ -30,24 +30,66 @@ import { ProductBadge } from "@/lib/badges";
 import { SmartImg } from "@/components/ui/SmartImg";
 
 /**
- * Card-only psychological rounding. Applies ONLY here (catalog grids, rails,
- * Limited section, All Products list) — never on the product detail page,
- * which renders the exact price via `formatMoney` directly.
+ * Card-only price tidying. Applies ONLY to cards — never to the product detail
+ * page, which prints the exact price through `formatMoney` directly. A card is
+ * a browsing signal; the detail page is the number someone acts on.
  *
- * .01–.10 above a whole number rounds DOWN to that whole number (50.01–50.10 → 50).
- * .95–.99 above a whole number rounds UP to the next whole number (50.95–50.99 → 51).
- * Anything else is left exactly as-is.
+ *   frac 0.01 – 0.50   →  DOWN to the whole number   (21.01–21.50 → 21)
+ *   frac 0.95 – 0.99   →  UP to the next whole       (20.95–20.99 → 21)
+ *   frac 0.51 – 0.94   →  UNCHANGED                  (21.60 stays 21.60)
+ *
+ * The untouched middle band is deliberate: those decimals carry real meaning
+ * (21.60 is a price someone chose), while the two edge bands are noise that
+ * makes a grid of prices hard to scan.
+ *
+ * ▲ Rounding DOWN never under-quotes the business here, because a card price
+ * is not a checkout price — the detail page and the order both re-read the
+ * exact value from the API. If that ever stops being true, this function has
+ * to go, not be adjusted.
+ *
+ * Floating point is not a risk at this precision: the band tests are
+ * inequalities, not equality checks, so a 0.1 + 0.2 style representation error
+ * cannot flip a result.
  */
 function roundCardAmount(amount: number): number {
+  if (!Number.isFinite(amount)) return amount;
   const whole = Math.floor(amount);
   const frac = amount - whole;
-  if (frac >= 0.01 && frac <= 0.1) return whole;
-  if (frac >= 0.95 && frac <= 0.99) return whole + 1;
+  if (frac >= 0.01 && frac <= 0.5) return whole;
+  if (frac >= 0.95) return whole + 1;
   return amount;
 }
 
 function formatCardMoney(m: Money, locale: Locale): string {
   return formatMoney({ ...m, amount: String(roundCardAmount(Number(m.amount))) }, locale);
+}
+
+/**
+ * What a card shows where the price would go when there ISN'T one.
+ *
+ * A card with a blank price slot reads as a broken card; a card showing "0"
+ * reads as free. Both are worse than saying nothing, so this says something
+ * useful instead — the product is available, the number comes from a person.
+ *
+ * The backend decides WHETHER to withhold (017 gate, or a zero/absent price)
+ * by omitting `price` entirely — see `toProductCard`. This component only
+ * decides how the absence LOOKS, and cannot leak a number it was never sent.
+ *
+ * Styled as muted text rather than the bold price colour on purpose: it must
+ * not compete with the real prices in a grid it sits beside.
+ */
+function PriceOnRequest({ className }: { className?: string }) {
+  const { t } = useI18n();
+  return (
+    <span
+      className={cn(
+        "inline-block font-semibold text-[var(--text-muted)]",
+        className,
+      )}
+    >
+      {t("card.priceOnRequest")}
+    </span>
+  );
 }
 
 export type CardVariant = "default" | "limited" | "list";
@@ -141,10 +183,12 @@ function DefaultCard({
         <h3 className="cs-clamp-1 text-sm font-semibold" title={product.title}>
           {product.title}
         </h3>
-        {product.price && (
+        {product.price ? (
           <p className="mt-1 text-sm font-bold text-primary-600 dark:text-primary-300">
             {formatCardMoney(product.price, locale)}
           </p>
+        ) : (
+          <PriceOnRequest className="mt-1 text-sm" />
         )}
       </div>
     </Link>
@@ -210,10 +254,12 @@ function LimitedCard({
             {formatCardMoney(product.compareAtPrice!, locale)}
           </s>
         )}
-        {product.price && (
+        {product.price ? (
           <span className="block text-lg font-extrabold leading-tight text-primary-600 dark:text-primary-300">
             {formatCardMoney(product.price, locale)}
           </span>
+        ) : (
+          <PriceOnRequest className="text-base leading-tight" />
         )}
       </div>
     </Link>
@@ -266,7 +312,7 @@ function ListCard({
           </p>
         </div>
 
-        {product.price && (
+        {product.price ? (
           <div className="mt-2 flex items-baseline gap-2">
             {/* One price colour everywhere. A discounted row rendered in the
                 destructive red made a good deal look like an error state. */}
@@ -279,6 +325,8 @@ function ListCard({
               </s>
             )}
           </div>
+        ) : (
+          <PriceOnRequest className="mt-2 text-sm sm:text-base" />
         )}
       </div>
     </Link>

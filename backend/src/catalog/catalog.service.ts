@@ -79,6 +79,11 @@ const CARD_SELECT = {
   badgeColor: true,
   price: true,
   compareAtPrice: true,
+  // The 017 show-price gate. Selected here because `toProductCard` must be able
+  // to WITHHOLD the price: without this column the gate applied to the product
+  // page only, and every gated product still printed its price on every card in
+  // the catalog — the exact leak the flag exists to prevent.
+  showPrice: true,
   // Since migration 005 a product has no country of its own — it has N selling
   // countries, one ProductCountryOffer each. A card still needs exactly one, to
   // pick a currency and print a flag, so it reads the PRIMARY offer:
