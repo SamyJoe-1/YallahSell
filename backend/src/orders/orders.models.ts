@@ -159,6 +159,12 @@ export class OrderItemModel {
   @Field(() => ID) id!: string;
   @Field(() => ID) skuId!: string;
   @Field(() => Int) productId!: number;
+  /** The human SKU code — what goes in the pill, not the numeric id. */
+  @Field() skuCode!: string;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+  @Field(() => String, { nullable: true }) variety!: string | null;
+  @Field(() => String, { nullable: true }) thumbnail!: string | null;
   @Field(() => OrderItemKindGql) kind!: OrderItemKindGql;
   @Field(() => Int) qty!: number;
   @Field() unitCost!: string;
@@ -179,6 +185,12 @@ export class OrderContactModel {
   @Field(() => ContactResultGql) result!: ContactResultGql;
   @Field(() => String, { nullable: true }) note!: string | null;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
+  @Field(() => String, { nullable: true }) agentLabel!: string | null;
+  @Field({
+    description:
+      'When the CALL happened. Not createdAt — an agent logs the morning’s call after lunch, and the customer’s clock is the one that orders the card stack.',
+  })
+  occurredAt!: Date;
   @Field() createdAt!: Date;
 }
 
@@ -222,6 +234,88 @@ export class OrderMoneyModel {
   @Field(() => String, { nullable: true }) feesTotal!: string | null;
   @Field({ description: 'True once money has actually moved in the ledger.' })
   isSettled!: boolean;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Operator override of what the customer pays at the door. NULL = no override. Takes NO part in settlement.',
+  })
+  finalTotal!: string | null;
+  @Field({
+    description:
+      'What to collect: finalTotal when set, grandTotal otherwise. The number the driver is told.',
+  })
+  payableTotal!: string;
+
+  /** Revenue the operation added on top of what the marketer sold. */
+  @Field({ description: 'liftTotal as a percentage of primaryTotal, one decimal.' })
+  liftPercent!: string;
+}
+
+/** A city or an area on the order, resolved for display. */
+@ObjectType('OrderPlace')
+export class OrderPlaceModel {
+  @Field(() => ID) id!: string;
+  @Field() nameEn!: string;
+  @Field() nameAr!: string;
+}
+
+/**
+ * The storefront that sent this lead.
+ *
+ * `url` is resolved from whichever platform table actually holds it, because a
+ * denormalized url column on `orders` would be a snapshot that goes stale the
+ * day a merchant moves domain — and the link would then send support to a
+ * dead site.
+ */
+@ObjectType('OrderStore')
+export class OrderStoreModel {
+  @Field(() => ID) id!: string;
+  @Field() label!: string;
+  @Field() platform!: string;
+  @Field(() => String, { nullable: true }) url!: string | null;
+}
+
+/** One key/value pair out of the order's `extra_json`. */
+@ObjectType('OrderExtra')
+export class OrderExtraModel {
+  @Field() key!: string;
+  @Field() value!: string;
+}
+
+/**
+ * What THIS caller may do to THIS order.
+ *
+ * Every flag is computed server-side from the permission set AND the state
+ * machine, and the client renders exactly what it is handed. Two reasons it is
+ * one object rather than the client asking `hasPermission('orders.reset')`
+ * itself:
+ *
+ *   1. The answer is not the permission alone — `canEditItems` is the grant AND
+ *      the status. A client combining those re-implements the state machine.
+ *   2. The finance flags are SEPARATE grants on purpose. A call-centre lead
+ *      may see the delivery fee and must not see the marketer's payout; an
+ *      accountant sees both. Folding them into one `orders.finance.view` is
+ *      how a merchant's margin ends up on an agent's screen.
+ */
+@ObjectType('OrderCapabilities')
+export class OrderCapabilitiesModel {
+  @Field() editItems!: boolean;
+  @Field() editClient!: boolean;
+  @Field() editPrimaryTotal!: boolean;
+  @Field() editFinalTotal!: boolean;
+  @Field() advanceStatus!: boolean;
+  @Field() cancelOrder!: boolean;
+  @Field() backToPending!: boolean;
+  @Field() resetOrder!: boolean;
+  @Field() logContact!: boolean;
+
+  /** Delivery fee and the fee accruals — the operation's own costs. */
+  @Field() viewFees!: boolean;
+  /** The marketer's payout lines. His money, not everyone's business. */
+  @Field() viewMarketerFinance!: boolean;
+  /** The company's cut of the lift. */
+  @Field() viewCompanyFinance!: boolean;
 }
 
 @ObjectType('OrderDetail')
@@ -242,11 +336,30 @@ export class OrderDetailModel {
   @Field() financeManaged!: boolean;
 
   @Field() clientName!: string;
-  @Field() clientPhone!: string;
+  @Field({ description: 'The NATIONAL part only. The prefix is clientPhoneCode.' })
+  clientPhone!: string;
+  @Field() clientPhoneCode!: string;
+  @Field({ description: 'Canonical digits, code + national. The identity we match on.' })
+  clientPhoneE164!: string;
   @Field(() => String, { nullable: true }) clientPhoneAlt!: string | null;
   @Field(() => String, { nullable: true }) clientEmail!: string | null;
-  @Field(() => String, { nullable: true }) clientCity!: string | null;
+  @Field(() => OrderPlaceModel, { nullable: true }) clientCity!: OrderPlaceModel | null;
+  @Field(() => OrderPlaceModel, { nullable: true }) clientArea!: OrderPlaceModel | null;
+  @Field(() => String, { nullable: true }) clientNationalAddress!: string | null;
   @Field(() => String, { nullable: true }) clientAddress!: string | null;
+  @Field(() => String, { nullable: true, description: 'Decimal string. Never a Float.' })
+  clientLat!: string | null;
+  @Field(() => String, { nullable: true }) clientLng!: string | null;
+  @Field(() => String, { nullable: true }) clientNote!: string | null;
+  @Field(() => ID, { nullable: true, description: 'The customer record this order was matched to.' })
+  clientId!: string | null;
+
+  @Field(() => OrderStoreModel, { nullable: true, description: 'NULL when created in-house.' })
+  store!: OrderStoreModel | null;
+  @Field(() => String, { nullable: true, description: 'The store’s own id for this order.' })
+  externalRef!: string | null;
+  @Field(() => [OrderExtraModel], { description: 'Free-form pairs the source sent. Usually empty.' })
+  extra!: OrderExtraModel[];
 
   @Field(() => Int) callAttempts!: number;
   @Field(() => Int) noAnswerStreak!: number;
@@ -264,9 +377,16 @@ export class OrderDetailModel {
    * an illegal move.
    */
   @Field(() => [OrderStatusGql]) nextStatuses!: OrderStatusGql[];
-  @Field({ description: 'The products section is open only in pending/processing.' })
+  @Field({
+    description:
+      'The products and client sections are open only in pending/processing/no_answer — before anything has been committed.',
+  })
   itemsEditable!: boolean;
   @Field() canBackToPending!: boolean;
+  @Field(() => OrderCapabilitiesModel, {
+    description: 'What THIS caller may do. Permissions × state machine, resolved server-side.',
+  })
+  can!: OrderCapabilitiesModel;
 
   @Field() createdAt!: Date;
   @Field(() => Date, { nullable: true }) confirmedAt!: Date | null;
@@ -283,6 +403,25 @@ export class OrderActivityModel {
   @Field(() => String, { nullable: true }) actorLabel!: string | null;
   @Field() action!: string;
   @Field(() => String, { nullable: true }) summary!: string | null;
+  @Field(() => [OrderActivityChangeModel], {
+    description:
+      'Changed fields only, before → after. Empty for actions that changed nothing structural.',
+  })
+  changes!: OrderActivityChangeModel[];
+}
+
+/**
+ * One field that moved, decoded from `activity_log.diff_json`.
+ *
+ * Decoded HERE rather than shipped as a raw JSON string, so the timeline never
+ * has to parse untrusted text in the browser and every consumer of the feed —
+ * the order page, a future audit screen, an export — reads the same shape.
+ */
+@ObjectType('OrderActivityChange')
+export class OrderActivityChangeModel {
+  @Field() field!: string;
+  @Field(() => String, { nullable: true }) before!: string | null;
+  @Field(() => String, { nullable: true }) after!: string | null;
 }
 
 @ObjectType('CancelReason')
@@ -296,6 +435,46 @@ export class ProductOptionModel {
   @Field(() => Int) productId!: number;
   @Field() title!: string;
   @Field() slug!: string;
+}
+
+/**
+ * One row of the product picker.
+ *
+ * SKU-level, not product-level: an order line references a SKU, and a picker
+ * that returns products would force the agent to pick a variant in a second
+ * step — or worse, let the client guess one.
+ */
+@ObjectType('OrderPickerOption')
+export class OrderPickerOptionModel {
+  @Field(() => ID) skuId!: string;
+  @Field(() => Int) productId!: number;
+  @Field() code!: string;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+  @Field(() => String, { nullable: true }) variety!: string | null;
+  @Field(() => String, { nullable: true }) thumbnail!: string | null;
+  @Field(() => Int, { nullable: true }) categoryId!: number | null;
+  @Field({ description: 'Decimal string. The cost basis, and the price default.' })
+  traderPrice!: string;
+  @Field(() => Int) stock!: number;
+}
+
+@ObjectType('OrderPickerCategory')
+export class OrderPickerCategoryModel {
+  @Field(() => Int) id!: number;
+  @Field() nameEn!: string;
+  @Field() nameAr!: string;
+}
+
+@ObjectType('OrderPickerResult')
+export class OrderPickerResultModel {
+  @Field(() => [OrderPickerOptionModel]) items!: OrderPickerOptionModel[];
+  @Field(() => [OrderPickerCategoryModel], {
+    description: 'Only categories that actually have a product in this scope.',
+  })
+  categories!: OrderPickerCategoryModel[];
+  @Field({ description: 'The scope had more rows than the limit — refine the search.' })
+  hasMore!: boolean;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -372,6 +551,12 @@ export class LogContactInput {
   @IsString()
   @MaxLength(1000)
   note?: string;
+  @Field(() => Date, {
+    nullable: true,
+    description: 'When the call happened. Defaults to now; a future time is refused.',
+  })
+  @IsOptional()
+  occurredAt?: Date;
 }
 
 @InputType()
@@ -410,4 +595,117 @@ export class SetPrimaryTotalInput {
   @Field({ description: 'Decimal string.' })
   @IsNumberString()
   total!: string;
+}
+
+@InputType()
+export class SetFinalTotalInput {
+  @Field(() => ID) @IsNumberString() orderId!: string;
+  @Field({
+    nullable: true,
+    description:
+      'Decimal string, or NULL to clear the override so the customer pays the order total. Must be >= primaryTotal.',
+  })
+  @IsOptional()
+  @IsNumberString()
+  total?: string;
+}
+
+/** One free-form pair on the order. Replaces the stored object wholesale. */
+@InputType()
+export class OrderExtraInput {
+  @Field() @IsString() @MaxLength(60) key!: string;
+  @Field() @IsString() @MaxLength(500) value!: string;
+}
+
+/**
+ * The client form.
+ *
+ * NOTE WHAT IS NOT HERE: `countryId`. One order is one country — the delivery
+ * fee is a snapshot of it, every SKU was validated against it, and the stock
+ * pool is scoped to it. Accepting one from the client would be accepting a
+ * caller-supplied stock pool. The city is validated against the ORDER's country
+ * instead.
+ *
+ * `phone` is whatever was typed or pasted, and `phoneCode` is a HINT — the
+ * server normalises the pair and a pasted foreign prefix wins. A client-side
+ * concat of the two would defeat the unique index on `clients.phone_e164`.
+ */
+@InputType()
+export class UpdateOrderClientInput {
+  @Field(() => ID) @IsNumberString() orderId!: string;
+
+  @Field() @IsString() @MaxLength(120) name!: string;
+  @Field({ description: 'Dial prefix, digits only. A hint — a pasted prefix overrides it.' })
+  @IsString()
+  @MaxLength(6)
+  phoneCode!: string;
+  @Field({ description: 'As typed or pasted. Normalised server-side.' })
+  @IsString()
+  @MaxLength(32)
+  phone!: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phoneAlt?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(190) email?: string;
+
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() cityId?: string;
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() areaId?: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(190) nationalAddress?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) address?: string;
+
+  @Field({ nullable: true, description: 'Decimal string. Sent WITH lng or not at all.' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  lat?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  lng?: string;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(1000) note?: string;
+
+  @Field(() => [OrderExtraInput], { nullable: true })
+  @IsOptional()
+  extra?: OrderExtraInput[];
+}
+
+@ArgsType()
+export class OrderPickerArgs {
+  @Field(() => ID) @IsNumberString() orderId!: string;
+  @Field(() => OrderItemKindGql, {
+    description:
+      'Which list to open. Each kind has its own eligibility rule, and the picker only ever offers what addOrderItem would accept.',
+  })
+  @IsEnum(OrderItemKindGql)
+  kind!: OrderItemKindGql;
+
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      "Cross-sell only: the primary line the picker was opened from. Scopes the list to THAT product's own cross-sell links, not every primary line's combined.",
+  })
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  sourceProductId?: number;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  search?: string;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  categoryId?: number;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  limit?: number;
 }

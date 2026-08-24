@@ -38,6 +38,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
+import { ActorLabelService } from './actor-label.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { orderCacheKey } from './orders.cache';
 import {
@@ -67,6 +68,7 @@ export class OrderItemsService {
     private readonly mutations: OrderMutationsService,
     private readonly activity: ActivityService,
     private readonly cache: CacheService,
+    private readonly actorLabels: ActorLabelService,
   ) {}
 
   /**
@@ -180,6 +182,7 @@ export class OrderItemsService {
   }
 
   async addItem(input: AddItemInput, actorId: bigint) {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     await this.db.$transaction(async (tx) => {
       const order = await this.openOrder(tx, input.orderId);
       const sku = await this.resolveSku(
@@ -308,6 +311,7 @@ export class OrderItemsService {
         entityLabel: order.reference,
         summary: `Added ${input.qty} × ${sku.code} as ${input.kind}`,
         actorId,
+        actorLabel,
       });
     });
 
@@ -320,6 +324,7 @@ export class OrderItemsService {
     patch: { qty?: number | null; unitPrice?: string | null },
     actorId: bigint,
   ) {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     let orderId!: bigint;
     await this.db.$transaction(async (tx) => {
       const item = await tx.orderItem.findUnique({
@@ -368,6 +373,7 @@ export class OrderItemsService {
         entityLabel: order.reference,
         summary: `Line ${itemId} updated (qty ${item.qty} → ${qty})`,
         actorId,
+        actorLabel,
       });
     });
 
@@ -375,6 +381,7 @@ export class OrderItemsService {
   }
 
   async removeItem(itemId: bigint, actorId: bigint) {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     let orderId!: bigint;
     await this.db.$transaction(async (tx) => {
       const item = await tx.orderItem.findUnique({
@@ -403,6 +410,7 @@ export class OrderItemsService {
         entityLabel: order.reference,
         summary: `Removed ${item.kind} line ${itemId}`,
         actorId,
+        actorLabel,
       });
     });
 
@@ -419,6 +427,7 @@ export class OrderItemsService {
     total: string,
     actorId: bigint,
   ): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     await this.db.$transaction(async (tx) => {
       const order = await this.openOrder(tx, orderId);
       const value = new Prisma.Decimal(total);
@@ -443,6 +452,90 @@ export class OrderItemsService {
         summary: `Order total set to ${value.toFixed(2)}`,
         diff: { primaryTotal: [before.primaryTotal.toFixed(2), value.toFixed(2)] },
         actorId,
+        actorLabel,
+      });
+    });
+
+    await this.cache.del(orderCacheKey(orderId));
+  }
+
+  /**
+   * Edit the FINAL price — what the customer hands the driver.
+   *
+   * ▲ This is not `grandTotal` and it must never become it. `grandTotal` is
+   * DERIVED from the lines (primary + lift) and is what settlement reads;
+   * `finalTotal` is an override for the collected amount — rounding to a note
+   * the driver can make change for, a goodwill discount agreed on the call, a
+   * surcharge. Letting an operator's rounding move a marketer's wallet would
+   * produce a payout nobody can reconcile against the lines that earned it.
+   *
+   * Editable LATER than the product lines, on purpose: the amount to collect is
+   * still negotiable after confirmation, right up until the order closes. The
+   * lines are not, because they are the basis of a stock movement.
+   *
+   * The floor (>= primaryTotal) is also a CHECK constraint
+   * (ck_orders_final_floor) — this check exists to turn it into a sentence.
+   */
+  async setFinalTotal(
+    orderId: bigint,
+    total: string | null,
+    actorId: bigint,
+  ): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
+    await this.db.$transaction(async (tx) => {
+      const order = await tx.order.findFirst({
+        where: { id: orderId, deletedAt: null },
+        select: {
+          id: true,
+          reference: true,
+          closedAt: true,
+          primaryTotal: true,
+          grandTotal: true,
+          finalTotal: true,
+        },
+      });
+      if (!order) throw AppException.notFound('Order not found');
+      if (order.closedAt) {
+        throw AppException.validation(
+          'This order is closed — its final price can no longer change',
+        );
+      }
+
+      let value: Prisma.Decimal | null = null;
+      if (total !== null && total.trim() !== '') {
+        value = new Prisma.Decimal(total);
+        if (value.isNegative()) {
+          throw AppException.validation('Final price cannot be negative');
+        }
+        if (value.lessThan(order.primaryTotal)) {
+          throw AppException.validation(
+            `The final price cannot be below the order total (${order.primaryTotal.toFixed(2)})`,
+          );
+        }
+      }
+
+      await tx.order.update({
+        where: { id: orderId },
+        data: { finalTotal: value },
+      });
+
+      this.activity.record({
+        action: 'order.final_total_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary:
+          value === null
+            ? 'Final price cleared — the customer pays the order total'
+            : `Final price set to ${value.toFixed(2)}`,
+        diff: {
+          finalTotal: [
+            order.finalTotal ? order.finalTotal.toFixed(2) : null,
+            value ? value.toFixed(2) : null,
+          ],
+        },
+        actorId,
+        actorLabel,
       });
     });
 

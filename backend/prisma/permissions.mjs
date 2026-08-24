@@ -44,6 +44,29 @@ export const PERMISSIONS = [
   //                      items.edit because it moves his profit directly without
   //                      touching a single line.
   ['orders.primaryTotal.edit', 'orders'],
+  //   client.edit        change the customer's name, phone and address. Split
+  //                      from items.edit because they are different jobs: a
+  //                      pricing operator works the basket, a call-centre agent
+  //                      works the address, and neither needs the other's reach.
+  ['orders.client.edit', 'orders'],
+  //   finalTotal.edit    what the customer pays at the door. Its own grant
+  //                      because it is the one number an operator can move
+  //                      AFTER confirmation, and it is what the driver collects.
+  ['orders.finalTotal.edit', 'orders'],
+  //
+  // ── Finance visibility. THREE grants, not one. ────────────────────────────
+  // The finance panel shows three different people's money, and "can see the
+  // finance card" is not a real permission — it is how a call-centre agent ends
+  // up reading a merchant's margin. Each line is gated by whose money it is:
+  //
+  //   finance.viewFees      the operation's own costs: delivery fee, accruals.
+  //                         The widest of the three; a logistics lead needs it.
+  ['orders.finance.viewFees', 'orders'],
+  //   finance.viewMarketer  the MARKETER's payout lines. His business, and the
+  //                         number that reveals his sourcing margin.
+  ['orders.finance.viewMarketer', 'orders'],
+  //   finance.viewCompany   the company's cut of the lift. Management only.
+  ['orders.finance.viewCompany', 'orders'],
   ['products.view', 'products'], ['products.manage', 'products'],
   ['leads.view', 'leads'], ['leads.manage', 'leads'],
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],

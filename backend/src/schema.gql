@@ -482,6 +482,13 @@ type ArchiveResultModel {
   total: Int!
 }
 
+type Area {
+  cityId: ID!
+  id: ID!
+  nameAr: String!
+  nameEn: String!
+}
+
 type AuthConfig {
   googleClientId: String!
 }
@@ -621,6 +628,13 @@ type CategoryTile {
   slug: String!
 }
 
+type City {
+  countryId: Int!
+  id: ID!
+  nameAr: String!
+  nameEn: String!
+}
+
 input ClearAppLogsInput {
   day: String
   resetStats: Boolean
@@ -709,6 +723,15 @@ type DeletePreviewModel {
   label: String
   steps: [StepCountModel!]!
   total: Int!
+}
+
+type DialCode {
+  code: String!
+  countryId: Int!
+  flagSvg: String
+  nameAr: String!
+  nameEn: String!
+  phoneCode: String!
 }
 
 type ExportJob {
@@ -926,6 +949,9 @@ enum Locale {
 input LogContactInput {
   channel: OrderContactChannel!
   note: String
+
+  """When the call happened. Defaults to now; a future time is refused."""
+  occurredAt: DateTime
   orderId: ID!
   result: OrderContactResult!
 }
@@ -1062,6 +1088,11 @@ type Mutation {
   saveProfileFee(input: SaveProfileFeeInput!): ID!
 
   """
+  What the customer pays at the door. NULL clears the override. Its OWN permission, and it takes no part in settlement — the marketer’s payout is computed from the lines.
+  """
+  setOrderFinalTotal(input: SetFinalTotalInput!): Boolean!
+
+  """
   The marketer’s declared total for the whole order. Its own permission: it moves his profit without touching a line.
   """
   setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
@@ -1071,6 +1102,11 @@ type Mutation {
   transitionOrder(input: TransitionOrderInput!): Boolean!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
+
+  """
+  Save the client information. Writes the ORDER’s frozen copy and the CUSTOMER’s latest-known row in one transaction. The phone is normalised server-side.
+  """
+  updateOrderClient(input: UpdateOrderClientInput!): Boolean!
   updateOrderItem(input: UpdateOrderItemInput!): Boolean!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
   uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
@@ -1097,17 +1133,49 @@ type OrderActivity {
   action: String!
   actorId: ID
   actorLabel: String
+
+  """
+  Changed fields only, before → after. Empty for actions that changed nothing structural.
+  """
+  changes: [OrderActivityChange!]!
   id: ID!
   occurredAt: DateTime!
   summary: String
 }
 
+type OrderActivityChange {
+  after: String
+  before: String
+  field: String!
+}
+
+type OrderCapabilities {
+  advanceStatus: Boolean!
+  backToPending: Boolean!
+  cancelOrder: Boolean!
+  editClient: Boolean!
+  editFinalTotal: Boolean!
+  editItems: Boolean!
+  editPrimaryTotal: Boolean!
+  logContact: Boolean!
+  resetOrder: Boolean!
+  viewCompanyFinance: Boolean!
+  viewFees: Boolean!
+  viewMarketerFinance: Boolean!
+}
+
 type OrderContact {
   agentId: ID
+  agentLabel: String
   channel: OrderContactChannel!
   createdAt: DateTime!
   id: ID!
   note: String
+
+  """
+  When the CALL happened. Not createdAt — an agent logs the morning’s call after lunch, and the customer’s clock is the one that orders the card stack.
+  """
+  occurredAt: DateTime!
   result: OrderContactResult!
 }
 
@@ -1129,20 +1197,47 @@ enum OrderContactResult {
 type OrderDetail {
   agentId: ID
   callAttempts: Int!
+
+  """
+  What THIS caller may do. Permissions × state machine, resolved server-side.
+  """
+  can: OrderCapabilities!
   canBackToPending: Boolean!
   cancelReason: String
   clientAddress: String
-  clientCity: String
+  clientArea: OrderPlace
+  clientCity: OrderPlace
   clientEmail: String
+
+  """The customer record this order was matched to."""
+  clientId: ID
+
+  """Decimal string. Never a Float."""
+  clientLat: String
+  clientLng: String
   clientName: String!
+  clientNationalAddress: String
+  clientNote: String
+
+  """The NATIONAL part only. The prefix is clientPhoneCode."""
   clientPhone: String!
   clientPhoneAlt: String
+  clientPhoneCode: String!
+
+  """Canonical digits, code + national. The identity we match on."""
+  clientPhoneE164: String!
   confirmedAt: DateTime
   contacts: [OrderContact!]!
   countryId: Int!
   createdAt: DateTime!
   currencyCode: String!
   epoch: Int!
+
+  """The store’s own id for this order."""
+  externalRef: String
+
+  """Free-form pairs the source sent. Usually empty."""
+  extra: [OrderExtra!]!
   feeProfileId: Int
   fees: [OrderFee!]!
   financeManaged: Boolean!
@@ -1150,7 +1245,9 @@ type OrderDetail {
   id: ID!
   items: [OrderItem!]!
 
-  """The products section is open only in pending/processing."""
+  """
+  The products and client sections are open only in pending/processing/no_answer — before anything has been committed.
+  """
   itemsEditable: Boolean!
   merchantId: ID!
   money: OrderMoney!
@@ -1161,7 +1258,20 @@ type OrderDetail {
   statusLabelKey: String!
   stockAppliedAt: DateTime
   stockManaged: Boolean!
+
+  """NULL when created in-house."""
+  store: OrderStore
   type: OrderType!
+}
+
+type OrderExtra {
+  key: String!
+  value: String!
+}
+
+input OrderExtraInput {
+  key: String!
+  value: String!
 }
 
 type OrderFee {
@@ -1177,13 +1287,18 @@ type OrderItem {
   lineTotal: String!
   productId: Int!
   qty: Int!
+  skuCode: String!
   skuId: ID!
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
   unitCost: String!
 
   """
   NULL on primary lines — their revenue is the order-level primaryTotal, not a per-line price.
   """
   unitPrice: String
+  variety: String
 }
 
 enum OrderItemKind {
@@ -1219,6 +1334,11 @@ type OrderMoney {
   companyLiftNet: String!
   deliveryFee: String!
   feesTotal: String
+
+  """
+  Operator override of what the customer pays at the door. NULL = no override. Takes NO part in settlement.
+  """
+  finalTotal: String
   freeGiftCost: String!
 
   """
@@ -1230,6 +1350,9 @@ type OrderMoney {
   """True once money has actually moved in the ledger."""
   isSettled: Boolean!
   liftCostTotal: String!
+
+  """liftTotal as a percentage of primaryTotal, one decimal."""
+  liftPercent: String!
   liftSplitBp: Int!
   liftTotal: String!
 
@@ -1238,6 +1361,11 @@ type OrderMoney {
 
   """Projected. May be negative — a loss is reported, not clamped."""
   marketerPrimaryNet: String!
+
+  """
+  What to collect: finalTotal when set, grandTotal otherwise. The number the driver is told.
+  """
+  payableTotal: String!
   payout: String!
   primaryCostTotal: String!
   primaryTotal: String!
@@ -1252,6 +1380,42 @@ type OrderPageInfo {
   """Pass as `after` for the next page. NULL at the end."""
   endCursor: String
   hasNext: Boolean!
+}
+
+type OrderPickerCategory {
+  id: Int!
+  nameAr: String!
+  nameEn: String!
+}
+
+type OrderPickerOption {
+  categoryId: Int
+  code: String!
+  productId: Int!
+  skuId: ID!
+  stock: Int!
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
+
+  """Decimal string. The cost basis, and the price default."""
+  traderPrice: String!
+  variety: String
+}
+
+type OrderPickerResult {
+  """Only categories that actually have a product in this scope."""
+  categories: [OrderPickerCategory!]!
+
+  """The scope had more rows than the limit — refine the search."""
+  hasMore: Boolean!
+  items: [OrderPickerOption!]!
+}
+
+type OrderPlace {
+  id: ID!
+  nameAr: String!
+  nameEn: String!
 }
 
 """
@@ -1273,6 +1437,13 @@ enum OrderStatus {
 type OrderStatusCount {
   count: Int!
   status: OrderStatus!
+}
+
+type OrderStore {
+  id: ID!
+  label: String!
+  platform: String!
+  url: String
 }
 
 """
@@ -1644,6 +1815,11 @@ type Query {
   appLogSections: [LogSectionModel!]!
   appLogStats(day: String!): LogStatsModel!
   appSettings: [AppSettingModel!]!
+
+  """
+  Areas of one city. Requested only after a city is chosen — there is deliberately no "all areas" query.
+  """
+  areas(cityId: ID!): [Area!]!
   authConfig: AuthConfig!
 
   """
@@ -1661,7 +1837,17 @@ type Query {
   catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
   catalogSitemapSlugs(afterId: Int! = 0, take: Int! = 1000): [SitemapEntry!]!
+
+  """
+  Cities of one country, for the address picker. Reference tier — cached 30 days.
+  """
+  cities(countryId: Int!): [City!]!
   clientConfig: ClientConfig!
+
+  """
+  Countries we operate in, with their dial prefix. The phone field’s country picker.
+  """
+  dialCodes: [DialCode!]!
   integration(id: ID!): IntegrationDetail!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
@@ -1685,6 +1871,26 @@ type Query {
 
   """The global free-gift pool."""
   orderFreeGiftOptions: [ProductOption!]!
+
+  """
+  The product picker behind Add Primary / Free-Gift / Up-sell / Cross-sell. Scoped to THIS order’s country and stock pool; every row it returns is one addOrderItem will accept.
+  """
+  orderProductPicker(
+    categoryId: Int
+
+    """
+    Which list to open. Each kind has its own eligibility rule, and the picker only ever offers what addOrderItem would accept.
+    """
+    kind: OrderItemKind!
+    limit: Int
+    orderId: ID!
+    search: String
+
+    """
+    Cross-sell only: the primary line the picker was opened from. Scopes the list to THAT product's own cross-sell links, not every primary line's combined.
+    """
+    sourceProductId: Int
+  ): OrderPickerResult!
 
   """
   Per-status counts for the tab bar. Cached apart from the list at 5m — they are the expensive half and tolerate lag.
@@ -1882,6 +2088,15 @@ type SessionModel {
   userAgent: String
 }
 
+input SetFinalTotalInput {
+  orderId: ID!
+
+  """
+  Decimal string, or NULL to clear the override so the customer pays the order total. Must be >= primaryTotal.
+  """
+  total: String
+}
+
 input SetPrimaryTotalInput {
   orderId: ID!
 
@@ -1954,6 +2169,29 @@ input UpdateCountryFeesInput {
   callcenterFee: String
   deliveryFee: String
   id: Int!
+}
+
+input UpdateOrderClientInput {
+  address: String
+  areaId: ID
+  cityId: ID
+  email: String
+  extra: [OrderExtraInput!]
+
+  """Decimal string. Sent WITH lng or not at all."""
+  lat: String
+  lng: String
+  name: String!
+  nationalAddress: String
+  note: String
+  orderId: ID!
+
+  """As typed or pasted. Normalised server-side."""
+  phone: String!
+  phoneAlt: String
+
+  """Dial prefix, digits only. A hint — a pasted prefix overrides it."""
+  phoneCode: String!
 }
 
 input UpdateOrderItemInput {

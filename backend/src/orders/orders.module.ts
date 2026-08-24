@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CacheModule } from '../cache/cache.module';
+import { GeoModule } from '../geo/geo.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { ActivityModule } from '../activity/activity.module';
@@ -9,6 +10,9 @@ import { OrdersMapper } from './orders.mappers';
 import { OrderApplyService } from './order-apply.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
+import { OrderClientService } from './order-client.service';
+import { OrderPickerService } from './order-picker.service';
+import { ActorLabelService } from './actor-label.service';
 
 /**
  * Orders (016).
@@ -24,6 +28,13 @@ import { OrderItemsService } from './order-items.service';
  *   OrderMutationsService status transitions and the call flow. Owns the
  *                         transactions; delegates every side effect to Apply.
  *   OrderItemsService     the product lines and the eligibility rules.
+ *   OrderClientService    the client form. Writes the ORDER's frozen address
+ *                         and the CUSTOMER's latest-known one in one
+ *                         transaction, and owns phone normalisation — the only
+ *                         thing that may produce `clients.phone_e164`.
+ *   OrderPickerService    the product picker. Its scope filters MIRROR
+ *                         OrderItemsService.resolveSku, so it can never offer a
+ *                         row the add mutation would then refuse.
  *   OrdersMapper          BigInt/Decimal → wire.
  *
  * `OrderApplyService` is exported because the inbound-lead pipeline
@@ -36,7 +47,7 @@ import { OrderItemsService } from './order-items.service';
  * listed here.
  */
 @Module({
-  imports: [CacheModule, AuthModule, AuthzModule, ActivityModule],
+  imports: [CacheModule, AuthModule, AuthzModule, ActivityModule, GeoModule],
   providers: [
     OrdersResolver,
     OrdersService,
@@ -44,6 +55,9 @@ import { OrderItemsService } from './order-items.service';
     OrderApplyService,
     OrderMutationsService,
     OrderItemsService,
+    OrderClientService,
+    OrderPickerService,
+    ActorLabelService,
   ],
   exports: [OrdersService, OrderApplyService],
 })

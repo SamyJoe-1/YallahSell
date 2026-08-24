@@ -56,6 +56,17 @@ export type ActivityAction =
   | 'order.reset'
   | 'order.contacted'
   | 'order.items_changed'
+  // Two more from 018, and both are their own verb for the same reason as the
+  // four above — each answers a question `.updated` cannot:
+  //
+  //   client_updated       "who changed the address, and to what?" This is the
+  //                        one support reads when a parcel goes to the wrong
+  //                        street, and it carries a field-level diff.
+  //   final_total_changed  "who moved what the customer pays?" It is the only
+  //                        number an operator can change AFTER confirmation,
+  //                        and it is what the driver collects at the door.
+  | 'order.client_updated'
+  | 'order.final_total_changed'
   | 'user.roles_changed'
   | 'role.permissions_changed'
   | 'country.rate_changed'

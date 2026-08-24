@@ -87,6 +87,9 @@ function hydrateOrderDoc<
     confirmedAt: unknown;
     stockAppliedAt: unknown;
     financeSettledAt: unknown;
+    finalTotal: unknown;
+    clientLat: unknown;
+    clientLng: unknown;
     items: readonly Record<string, unknown>[];
     contacts: readonly Record<string, unknown>[];
     fees: readonly Record<string, unknown>[];
@@ -106,6 +109,12 @@ function hydrateOrderDoc<
     primaryTotal: dec(doc.primaryTotal),
     deliveryFee: dec(doc.deliveryFee),
     feesTotal: dec(doc.feesTotal),
+    finalTotal: dec(doc.finalTotal),
+    // Coordinates stay Decimal all the way to the wire, where they become
+    // strings. Parsing them to a JS number here would throw away exactly the
+    // precision DECIMAL(10,8) was chosen for.
+    clientLat: dec(doc.clientLat),
+    clientLng: dec(doc.clientLng),
     createdAt: date(doc.createdAt),
     confirmedAt: date(doc.confirmedAt),
     stockAppliedAt: date(doc.stockAppliedAt),
@@ -116,7 +125,14 @@ function hydrateOrderDoc<
       unitPrice: dec(i.unitPrice),
       lineTotal: dec(i.lineTotal),
     })),
-    contacts: doc.contacts.map((c) => ({ ...c, createdAt: date(c.createdAt) })),
+    contacts: doc.contacts.map((c) => ({
+      ...c,
+      createdAt: date(c.createdAt),
+      // A cache HIT hands these back as the ISO strings they were stored as,
+      // and the DateTime scalar only serialises `instanceof Date`. Hit and miss
+      // must produce the same wire shape or the field silently nulls out.
+      occurredAt: date(c.occurredAt ?? c.createdAt),
+    })),
     fees: doc.fees.map((f) => ({ ...f, amount: dec(f.amount) })),
   };
 }
@@ -166,8 +182,36 @@ export class OrdersService {
       ...(f.agentId ? { agentId: BigInt(f.agentId) } : {}),
       // `startsWith`, not `contains`: a leading wildcard cannot use
       // idx_orders_phone and turns the agent's search box into a table scan.
-      ...(f.phone ? { clientPhone: { startsWith: f.phone } } : {}),
+      //
+      // The term is reduced to the NATIONAL part first (see nationalDigits):
+      // agents paste "+966 50 123 4567" out of WhatsApp, and a prefix scan for
+      // that against a column holding "501234567" matches nothing at all —
+      // which reads to the agent as "this customer has never ordered".
+      ...(f.phone
+        ? { clientPhone: { startsWith: OrdersService.nationalDigits(f.phone) } }
+        : {}),
     };
+  }
+
+  /**
+   * Reduce a pasted phone to the digits actually stored in `client_phone`.
+   *
+   * Strips punctuation, a leading '+' or '00', any known Gulf dial code, and
+   * the national trunk zero — the same shape `normalisePhone` produces on the
+   * write path, minus the validation, because a SEARCH must still work on a
+   * partial number. Kept deliberately dumber than the writer: half a phone
+   * number is a legitimate search and an illegitimate save.
+   */
+  static nationalDigits(raw: string): string {
+    let d = raw.replace(/\D/g, '');
+    if (/^(\+|00)/.test(raw.trim())) d = d.replace(/^0+/, '');
+    for (const code of ['966', '971', '974', '973', '965', '968', '964', '962', '218']) {
+      if (d.startsWith(code) && d.length > code.length) {
+        d = d.slice(code.length);
+        break;
+      }
+    }
+    return d.replace(/^0+/, '');
   }
 
   /**
@@ -305,14 +349,82 @@ export class OrdersService {
         const order = await this.db.order.findFirst({
           where: { id, deletedAt: null },
           include: {
-            items: { orderBy: [{ kind: 'asc' }, { id: 'asc' }] },
-            contacts: { orderBy: { createdAt: 'desc' }, take: 50 },
+            items: {
+              orderBy: [{ kind: 'asc' }, { id: 'asc' }],
+              // WHAT THE LINE IS, not just which id it points at. Without this
+              // the products table can only render "#4821" — the agent on the
+              // phone is describing a blue case, and a row of numbers does not
+              // let them confirm it. One join per order, inside the cached
+              // document, so it costs nothing on a hit.
+              include: {
+                sku: {
+                  select: {
+                    code: true,
+                    varietyJson: true,
+                    products: {
+                      select: { titleEn: true, titleAr: true, thumbnail: true },
+                    },
+                  },
+                },
+              },
+            },
+            // Ordered by WHEN THE CALL HAPPENED, not when the row was written:
+            // an agent logging this morning's call after lunch must not push it
+            // above one that happened since. The card shows the latest attempt
+            // on top, and "latest" has to mean the customer's clock.
+            contacts: { orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: 50 },
             fees: { orderBy: { createdAt: 'asc' } },
             cancelReason: true,
+            // Three tiny joins on indexed FKs, inside the SAME cached document.
+            // The alternative — resolving them per request — would issue three
+            // queries on every render of a page the cache exists to make free.
+            city: { select: { id: true, nameEn: true, nameAr: true } },
+            area: { select: { id: true, nameEn: true, nameAr: true } },
+            integration: {
+              select: {
+                id: true,
+                label: true,
+                type: true,
+                // The clickable destination, wherever this platform keeps it.
+                // Three tiny nullable joins beat one denormalized url column
+                // that would go stale the day a merchant moves domain.
+                shopify: { select: { storefrontUrl: true, shopDomain: true } },
+                easyOrder: { select: { storefrontUrl: true, shopDomain: true } },
+                custom: { select: { platformUrl: true } },
+              },
+            },
           },
         });
         if (!order) throw AppException.notFound('Order not found');
-        return order;
+
+        // WHO made each call. Resolved as ONE batched query over the distinct
+        // agent ids on this order — never a lookup per contact row, which is
+        // the N+1 that turns a 20-call order into 20 round trips. It lands
+        // INSIDE the cached document, so a cache hit costs nothing at all.
+        const agentIds = [
+          ...new Set(
+            order.contacts
+              .map((c) => c.agentId)
+              .filter((id): id is bigint => id != null)
+              .map((id) => id.toString()),
+          ),
+        ];
+        const agents = agentIds.length
+          ? await this.db.users.findMany({
+              where: { id: { in: agentIds.map((id) => BigInt(id)) } },
+              select: { id: true, first_name: true, last_name: true, username: true },
+            })
+          : [];
+
+        return {
+          ...order,
+          agentLabels: Object.fromEntries(
+            agents.map((u) => [
+              u.id.toString(),
+              `${u.first_name} ${u.last_name}`.trim() || u.username,
+            ]),
+          ) as Record<string, string>,
+        };
       },
     );
     const doc = hydrateOrderDoc(raw);
@@ -380,10 +492,12 @@ export class OrdersService {
         actorLabel: string | null;
         action: string;
         summary: string | null;
+        diffJson: string | null;
       }>
     >`
       SELECT id, occurred_at AS occurredAt, actor_id AS actorId,
-             actor_label AS actorLabel, action, summary
+             actor_label AS actorLabel, action, summary,
+             diff_json AS diffJson
         FROM activity_log
        WHERE entity_type = 'order' AND entity_id = ${id.toString()}
        ORDER BY occurred_at DESC, id DESC

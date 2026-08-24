@@ -1,0 +1,634 @@
+"use client";
+
+import * as React from "react";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { Pill } from "@/components/table/cells";
+import { useI18n } from "@/lib/i18n";
+import { notify } from "@/lib/notify";
+import { Card, CardButton, Empty } from "./ui";
+import { ProductPickerDialog } from "./ProductPickerDialog";
+import {
+  addOrderItem,
+  formatMoney,
+  removeOrderItem,
+  updateOrderItem,
+  type OrderDetail,
+  type OrderItemKind,
+  type OrderItemRow,
+} from "@/lib/api/orders";
+
+/**
+ * The products section.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════
+ * THE COLUMNS ARE THE SPEC, AND THERE ARE SEVEN OF THEM
+ * ═════════════════════════════════════════════════════════════════════════════
+ *   SKU · Product · Unit price · Qty · Total · Type · Actions
+ *
+ * Notably ABSENT: unit cost. It was on this table and it should not have been —
+ * cost is what WE pay, it is nobody's business on a screen a call-centre agent
+ * has open in front of a customer, and it belongs in the finance card behind
+ * its own permission.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHY UNIT PRICE IS USUALLY "—"
+ * ─────────────────────────────────────────────────────────────────────────────
+ * A PRIMARY line has no per-piece price. Its revenue is `primaryTotal`, one
+ * number the marketer declared for the whole order, and the column is NULL for
+ * it in the database (ck_items_price). Rendering "0.00" there instead of a dash
+ * would be the single most confusing number on the page — it reads as "we sold
+ * this for nothing".
+ *
+ * Up-sell and cross-sell lines ARE priced per piece, which is exactly when the
+ * column earns its place, and Total = qty × price for those.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHAT EACH ROW MAY DO, AND WHY DELETE IS SOMETIMES REFUSED
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   primary     Up-sell · Cross-sell · Edit (QTY ONLY) · Delete
+ *   up/cross    Edit (qty AND price) · Delete
+ *   free gift   Edit (qty) · Delete
+ *
+ * The last primary line CANNOT be deleted: an order with no primary line is not
+ * an order, it is a basket of add-ons with nothing to add them to — and the
+ * server would reject the up-sells hanging off it anyway. The button is disabled
+ * with the reason in its tooltip rather than hidden, so the rule is discoverable
+ * instead of mysterious.
+ *
+ * The whole section locks outside pending / processing / no-answer. Past that
+ * the lines are the basis of a stock movement and a profit figure, and Reset —
+ * which unwinds both — is the only way back.
+ */
+
+const KIND_TONE: Record<OrderItemKind, "neutral" | "info" | "success" | "warning"> = {
+  primary: "neutral",
+  up_sell: "info",
+  cross_sell: "warning",
+  free_gift: "success",
+};
+
+export function ProductsCard({
+  order,
+  onChanged,
+}: {
+  order: OrderDetail;
+  onChanged: () => Promise<void> | void;
+}) {
+  const { t } = useI18n();
+  const editable = order.can.editItems;
+
+  // The dialog-based picker: primary and free-gift are order-level (no source
+  // row); cross-sell carries the ROW it was opened from, because cross-sell is
+  // scoped per primary line, not per order — see OrderPickerService.
+  const [picker, setPicker] = React.useState<
+    | { kind: "primary" }
+    | { kind: "free_gift" }
+    | { kind: "cross_sell"; source: OrderItemRow }
+    | null
+  >(null);
+  // Up-sell is NOT a product picker. It is more units of the SKU already on the
+  // row the button lives on — the product is not a choice, it is the row
+  // itself — so this only ever asks "how many".
+  const [upselling, setUpselling] = React.useState<OrderItemRow | null>(null);
+  const [editing, setEditing] = React.useState<OrderItemRow | null>(null);
+  const [removing, setRemoving] = React.useState<OrderItemRow | null>(null);
+
+  const primaryCount = order.items.filter((i) => i.kind === "primary").length;
+  // Per the spec: the Free-Gift button appears only once there is an up-sell to
+  // justify one. A gift is funded out of the lift's profit, so offering it on an
+  // order with no lift is offering to give away the marketer's margin.
+  const hasUpsell = order.items.some((i) => i.kind === "up_sell");
+
+  return (
+    <>
+      <Card
+        title={t("orders.products")}
+        actions={
+          editable ? (
+            <>
+              {/* Neutral, matching the Primary tile on Totals. */}
+              <CardButton onClick={() => setPicker({ kind: "primary" })} icon={<PlusIcon />}>
+                {t("orders.addPrimary")}
+              </CardButton>
+              {hasUpsell && (
+                // Matches the Free Gifts tile on Totals.
+                <CardButton
+                  tone="rose"
+                  onClick={() => setPicker({ kind: "free_gift" })}
+                  icon={<GiftIcon />}
+                >
+                  {t("orders.addGift")}
+                </CardButton>
+              )}
+            </>
+          ) : (
+            <Pill tone="warning" title={t("orders.itemsLockedHint")}>
+              {t("orders.itemsLocked")}
+            </Pill>
+          )
+        }
+        bodyClassName="p-0"
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[640px] text-sm">
+            <thead>
+              <tr className="border-b border-[var(--border)] text-[11px] uppercase tracking-wide text-[var(--text-muted)]">
+                <th className="whitespace-nowrap px-2.5 py-2 text-start font-semibold">{t("col.sku")}</th>
+                <th className="whitespace-nowrap px-2.5 py-2 text-start font-semibold">{t("col.product")}</th>
+                <th className="whitespace-nowrap px-2.5 py-2 text-end font-semibold">{t("orders.unitPrice")}</th>
+                <th className="whitespace-nowrap px-2.5 py-2 text-end font-semibold">{t("col.qty")}</th>
+                <th className="whitespace-nowrap px-2.5 py-2 text-end font-semibold">{t("col.total")}</th>
+                <th className="whitespace-nowrap px-2.5 py-2 text-start font-semibold">{t("col.type")}</th>
+                <th className="whitespace-nowrap px-2.5 py-2 text-end font-semibold">{t("col.actions")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {order.items.map((i) => (
+                <ItemRow
+                  key={i.id}
+                  item={i}
+                  currency={order.currencyCode}
+                  editable={editable}
+                  canDelete={i.kind !== "primary" || primaryCount > 1}
+                  onUpsell={() => setUpselling(i)}
+                  onCrossSell={() => setPicker({ kind: "cross_sell", source: i })}
+                  onEdit={() => setEditing(i)}
+                  onRemove={() => setRemoving(i)}
+                />
+              ))}
+              {order.items.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-4 py-10 text-center text-sm text-[var(--text-muted)]"
+                  >
+                    {t("orders.noItems")}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
+      {picker && (
+        <ProductPickerDialog
+          open
+          kind={picker.kind}
+          orderId={order.id}
+          sourceProductId={
+            picker.kind === "cross_sell" ? picker.source.productId : undefined
+          }
+          sourceLabel={
+            picker.kind === "cross_sell"
+              ? picker.source.titleEn || picker.source.titleAr
+              : undefined
+          }
+          currency={order.currencyCode}
+          onClose={() => setPicker(null)}
+          onAdded={onChanged}
+        />
+      )}
+
+      {upselling && (
+        <UpsellQtyDialog
+          orderId={order.id}
+          item={upselling}
+          onClose={() => setUpselling(null)}
+          onAdded={onChanged}
+        />
+      )}
+
+      {editing && (
+        <EditLineDialog
+          item={editing}
+          currency={order.currencyCode}
+          onClose={() => setEditing(null)}
+          onSaved={onChanged}
+        />
+      )}
+
+      <ConfirmDialog
+        open={removing !== null}
+        onClose={() => setRemoving(null)}
+        t={t}
+        title={t("orders.removeLine")}
+        body={
+          removing?.kind === "primary"
+            ? t("orders.removePrimaryBody")
+            : t("orders.removeLineBody")
+        }
+        confirmLabel={t("common.remove")}
+        onConfirm={async () => {
+          if (!removing) return;
+          await removeOrderItem(removing.id);
+          notify.success(t("orders.lineRemoved"));
+          await onChanged();
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * "How many extra?" — the entire up-sell interaction.
+ *
+ * ▲ THERE IS NO PRODUCT TO PICK.
+ *
+ * An up-sell is MORE UNITS of the exact SKU already on the primary row this
+ * button lives on — that is what the word means on this page, and it is why
+ * `OrderItemsService.addItem` requires the SKU to already be a primary line
+ * before it will accept an up-sell for it. So the dialog shows the row's own
+ * identity (read-only — it is not a choice) and asks for exactly one number.
+ * Confirming calls `addOrderItem` with THAT skuId; the server prices it
+ * automatically from the SKU's tier (see order-items.service.ts), same as any
+ * other auto-filled price, and it stays editable afterwards from the row's own
+ * Edit button.
+ *
+ * A second "Up-sell" click on the same row is not a second line: the mutation
+ * upserts on (orderId, skuId, kind) and increments the existing one, so three
+ * clicks of "add 1" and one click of "add 3" land on the same total.
+ */
+function UpsellQtyDialog({
+  orderId,
+  item,
+  onClose,
+  onAdded,
+}: {
+  orderId: string;
+  item: OrderItemRow;
+  onClose: () => void;
+  onAdded: () => Promise<void> | void;
+}) {
+  const { t, locale } = useI18n();
+  const [qty, setQty] = React.useState(1);
+  const [busy, setBusy] = React.useState(false);
+
+  const title =
+    (locale === "ar" ? item.titleAr || item.titleEn : item.titleEn || item.titleAr) ||
+    `#${item.productId}`;
+
+  const submit = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await addOrderItem({ orderId, skuId: item.skuId, kind: "up_sell", qty });
+      notify.success(t("orders.lineAdded"));
+      await onAdded();
+      onClose();
+    } catch (e) {
+      notify.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      size="sm"
+      title={t("orders.add.up_sell")}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </Button>
+          <Button onClick={() => void submit()} loading={busy} disabled={qty < 1}>
+            {t("common.add")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-2.5">
+        <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]">
+          {item.thumbnail && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.thumbnail} alt="" className="h-full w-full object-cover" />
+          )}
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium text-[var(--text)]">{title}</p>
+          <p className="text-[11px] text-[var(--text-muted)]">
+            <Pill>{item.skuCode}</Pill>{" "}
+            {t("orders.upsellCurrentQty", { n: item.qty })}
+          </p>
+        </div>
+      </div>
+
+      <label className="mt-3 block">
+        <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+          {t("orders.upsellQtyLabel")}
+        </span>
+        <input
+          data-autofocus
+          type="number"
+          min={1}
+          value={qty}
+          onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+          className="h-11 w-32 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)]"
+        />
+      </label>
+    </Modal>
+  );
+}
+
+function ItemRow({
+  item,
+  currency,
+  editable,
+  canDelete,
+  onUpsell,
+  onCrossSell,
+  onEdit,
+  onRemove,
+}: {
+  item: OrderItemRow;
+  currency: string;
+  editable: boolean;
+  canDelete: boolean;
+  onUpsell: () => void;
+  onCrossSell: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const priced = item.unitPrice !== null;
+  const title =
+    (locale === "ar" ? item.titleAr || item.titleEn : item.titleEn || item.titleAr) ||
+    `#${item.productId}`;
+
+  return (
+    <tr className="hover:bg-[var(--surface-muted)]/60">
+      <td className="px-2.5 py-2.5">
+        <Pill>{item.skuCode}</Pill>
+      </td>
+      <td className="px-2.5 py-2.5">
+        <span className="flex items-center gap-2">
+          {/* The thumbnail is part of the identity, not decoration: an agent
+              matching a customer's description of "the blue one" reads the
+              picture, not the SKU. */}
+          <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-muted)]">
+            {item.thumbnail && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={item.thumbnail}
+                alt=""
+                className="h-full w-full object-cover"
+              />
+            )}
+          </span>
+          <span className="min-w-0">
+            <span
+              className="block max-w-[240px] truncate text-[var(--text)]"
+              title={title}
+            >
+              {title}
+            </span>
+            {item.variety && (
+              <span className="block text-[11px] text-[var(--text-muted)]">
+                {item.variety}
+              </span>
+            )}
+          </span>
+        </span>
+      </td>
+      <td className="px-2.5 py-2.5 text-end tabular-nums">
+        {priced ? formatMoney(item.unitPrice!, currency) : <Empty />}
+      </td>
+      <td className="px-2.5 py-2.5 text-end tabular-nums">{item.qty}</td>
+      <td className="px-2.5 py-2.5 text-end font-semibold tabular-nums">
+        {priced ? formatMoney(item.lineTotal, currency) : <Empty />}
+      </td>
+      <td className="px-2.5 py-2.5">
+        <Pill tone={KIND_TONE[item.kind]}>{t(`orders.kind.${item.kind}`)}</Pill>
+      </td>
+      <td className="px-2.5 py-2.5">
+        <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
+          {editable && item.kind === "primary" && (
+            <>
+              {/* Same colours as the Up-sell / Cross-sell tiles on the Totals
+                  card — this button is what feeds them. */}
+              <CardButton tone="sky" icon={<TrendIcon />} onClick={onUpsell}>
+                {t("orders.kind.up_sell")}
+              </CardButton>
+              <CardButton
+                tone="emerald"
+                icon={<SwapIcon />}
+                onClick={onCrossSell}
+              >
+                {t("orders.kind.cross_sell")}
+              </CardButton>
+            </>
+          )}
+          {editable && (
+            <>
+              <CardButton tone="violet" icon={<PenIcon />} onClick={onEdit}>
+                {t("common.edit")}
+              </CardButton>
+              <CardButton
+                tone="danger"
+                icon={<TrashIcon />}
+                onClick={onRemove}
+                disabled={!canDelete}
+                // Disabled with the reason attached, not hidden: a button that
+                // vanishes teaches nobody why.
+                title={canDelete ? undefined : t("orders.lastPrimary")}
+              >
+                {t("common.delete")}
+              </CardButton>
+            </>
+          )}
+          {!editable && <Empty />}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+/**
+ * Edit one line.
+ *
+ * The PRICE field is rendered only for up-sell and cross-sell. On a primary
+ * line there is no per-piece price to edit — the number that moves is the order
+ * total, which has its own button and its own permission because it moves the
+ * marketer's profit directly. A price box here that quietly did nothing would
+ * be worse than no box at all.
+ */
+function EditLineDialog({
+  item,
+  currency,
+  onClose,
+  onSaved,
+}: {
+  item: OrderItemRow;
+  currency: string;
+  onClose: () => void;
+  onSaved: () => Promise<void> | void;
+}) {
+  const { t } = useI18n();
+  const priced = item.kind === "up_sell" || item.kind === "cross_sell";
+
+  const [qty, setQty] = React.useState(item.qty);
+  const [price, setPrice] = React.useState(item.unitPrice ?? "");
+  const [busy, setBusy] = React.useState(false);
+
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await updateOrderItem(item.id, {
+        qty,
+        unitPrice: priced ? price : undefined,
+      });
+      notify.success(t("orders.lineUpdated"));
+      await onSaved();
+      onClose();
+    } catch (e) {
+      notify.error((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      busy={busy}
+      size="sm"
+      title={t("orders.editLine")}
+      description={t(`orders.kind.${item.kind}`)}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            onClick={() => void save()}
+            loading={busy}
+            disabled={qty < 1 || (priced && price.trim() === "")}
+          >
+            {t("common.save")}
+          </Button>
+        </div>
+      }
+    >
+      <div className="flex flex-wrap gap-3">
+        <label className="text-xs font-medium text-[var(--text-muted)]">
+          {t("col.qty")}
+          <input
+            data-autofocus
+            type="number"
+            min={1}
+            value={qty}
+            onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+            className="mt-1 block h-10 w-28 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)]"
+          />
+        </label>
+        {priced && (
+          <label className="text-xs font-medium text-[var(--text-muted)]">
+            {t("orders.unitPrice")} ({currency})
+            <input
+              inputMode="decimal"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              className="mt-1 block h-10 w-36 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)]"
+            />
+          </label>
+        )}
+      </div>
+      {!priced && (
+        <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+          {item.kind === "primary"
+            ? t("orders.primaryNoPrice")
+            : t("orders.giftNoPrice")}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+/** Same mark as the Up-sell tile on Totals — one glyph, one meaning, twice. */
+function TrendIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="m3 17 5-5 4 4 6-7M14 9h5v5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Same mark as the Cross-sell tile on Totals. */
+function SwapIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="M3 7h14m0 0-4-4m4 4-4 4M21 17H7m0 0 4 4m-4-4 4-4"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function PenIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="M4 20h4L20 8l-4-4L4 16v4z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="M12 5v14M5 12h14"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function GiftIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" aria-hidden="true">
+      <path
+        d="M20 12v9H4v-9M2 7h20v5H2zM12 22V7M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

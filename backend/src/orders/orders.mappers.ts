@@ -2,11 +2,18 @@ import { Injectable } from '@nestjs/common';
 import { STATUS_LABEL_KEY, type OrderStatus, type OrderType } from './order-status';
 import type { Settlement, Totals } from './order-money';
 import type {
+  OrderActivityChangeModel,
+  OrderCapabilitiesModel,
   OrderDetailModel,
+  OrderExtraModel,
   OrderItemModel,
   OrderPageModel,
+  OrderPickerResultModel,
+  OrderPlaceModel,
+  OrderStoreModel,
   ProductOptionModel,
 } from './orders.models';
+import type { PickerResult } from './order-picker.service';
 
 /**
  * Row → wire.
@@ -52,6 +59,30 @@ export class OrdersMapper {
     };
   }
 
+  /**
+   * A SKU's variety JSON → one label ("Red / XL").
+   *
+   * Values only: the agent is choosing between variants of one product, and
+   * repeating "Colour:" on every row is noise. Malformed JSON yields null
+   * rather than throwing — a display detail must never 500 the order page.
+   */
+  private static variety(json: unknown): string | null {
+    if (!json) return null;
+    let value: unknown = json;
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value);
+      } catch {
+        return null;
+      }
+    }
+    if (!value || typeof value !== 'object') return null;
+    const parts = Object.values(value as Record<string, unknown>)
+      .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+      .map((v) => v.trim());
+    return parts.length ? parts.join(' / ') : null;
+  }
+
   private toItem(i: {
     id: bigint;
     skuId: bigint;
@@ -62,11 +93,23 @@ export class OrdersMapper {
     unitPrice: { toFixed(n: number): string } | null;
     discountBp: number;
     lineTotal: { toFixed(n: number): string };
+    sku?: {
+      code: string;
+      varietyJson: unknown;
+      products: { titleEn: string; titleAr: string; thumbnail: string | null };
+    } | null;
   }): OrderItemModel {
     return {
       id: i.id.toString(),
       skuId: i.skuId.toString(),
       productId: i.productId,
+      // Falls back to the id rather than to an empty string: a line whose SKU
+      // row went missing must still be identifiable in the table.
+      skuCode: i.sku?.code ?? `#${i.skuId.toString()}`,
+      titleEn: i.sku?.products.titleEn ?? '',
+      titleAr: i.sku?.products.titleAr ?? '',
+      variety: OrdersMapper.variety(i.sku?.varietyJson),
+      thumbnail: i.sku?.products.thumbnail ?? null,
       kind: i.kind as OrderItemModel['kind'],
       qty: i.qty,
       unitCost: i.unitCost.toFixed(2),
@@ -89,8 +132,10 @@ export class OrdersMapper {
     itemsEditable: boolean;
     canBackToPending: boolean;
     settled: boolean;
+    can: OrderCapabilitiesModel;
   }): OrderDetailModel {
     const o = d.order;
+    const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
     return {
       id: o.id.toString(),
       reference: o.reference,
@@ -109,10 +154,24 @@ export class OrdersMapper {
 
       clientName: o.clientName,
       clientPhone: o.clientPhone,
+      clientPhoneCode: o.clientPhoneCode ?? '',
+      clientPhoneE164: o.clientPhoneE164 ?? '',
       clientPhoneAlt: o.clientPhoneAlt,
       clientEmail: o.clientEmail,
-      clientCity: o.clientCity,
+      clientCity: OrdersMapper.place(o.city),
+      clientArea: OrdersMapper.place(o.area),
+      clientNationalAddress: o.clientNationalAddress ?? null,
       clientAddress: o.clientAddress,
+      // Decimal → string, never Float: a coordinate that round-trips through an
+      // IEEE double comes back as a different place.
+      clientLat: o.clientLat ? o.clientLat.toString() : null,
+      clientLng: o.clientLng ? o.clientLng.toString() : null,
+      clientNote: o.clientNote ?? null,
+      clientId: o.clientId ? o.clientId.toString() : null,
+
+      store: OrdersMapper.store(o.integration),
+      externalRef: o.externalRef ?? null,
+      extra: OrdersMapper.extra(o.extraJson),
 
       callAttempts: o.callAttempts,
       noAnswerStreak: o.noAnswerStreak,
@@ -125,6 +184,11 @@ export class OrdersMapper {
         result: c.result,
         note: c.note,
         agentId: c.agentId?.toString() ?? null,
+        // Resolved in ONE batched query alongside the document, not per row.
+        agentLabel: c.agentId
+          ? ((o.agentLabels ?? {})[c.agentId.toString()] ?? null)
+          : null,
+        occurredAt: c.occurredAt ?? c.createdAt,
         createdAt: c.createdAt,
       })),
       fees: (o.fees ?? []).map((f: any) => ({
@@ -149,17 +213,138 @@ export class OrdersMapper {
         giftOverflow: d.projected.giftOverflow.toFixed(2),
         feesTotal: o.feesTotal ? o.feesTotal.toFixed(2) : null,
         isSettled: d.settled,
+
+        finalTotal,
+        // What the driver is told to collect. The override when there is one,
+        // the derived total otherwise — resolved HERE so no consumer has to
+        // remember the precedence and get it wrong on one screen out of four.
+        payableTotal: finalTotal ?? d.totals.grandTotal.toFixed(2),
+        liftPercent: OrdersMapper.percent(
+          d.totals.liftTotal,
+          o.primaryTotal,
+        ),
       },
 
       nextStatuses: d.nextStatuses as OrderDetailModel['nextStatuses'],
       itemsEditable: d.itemsEditable,
       canBackToPending: d.canBackToPending,
+      can: d.can,
 
       createdAt: o.createdAt,
       confirmedAt: o.confirmedAt,
       stockAppliedAt: o.stockAppliedAt,
       financeSettledAt: o.financeSettledAt,
     };
+  }
+
+  /** A city or area row → the wire shape, or null when unset. */
+  private static place(
+    row: { id: bigint; nameEn: string; nameAr: string } | null | undefined,
+  ): OrderPlaceModel | null {
+    return row
+      ? { id: row.id.toString(), nameEn: row.nameEn, nameAr: row.nameAr }
+      : null;
+  }
+
+  /**
+   * The storefront, with its link resolved from whichever platform table holds
+   * one. Returns null for an in-house order — NOT an empty object, which the UI
+   * would render as a store with no name.
+   */
+  private static store(row: any): OrderStoreModel | null {
+    if (!row) return null;
+    const url: string | null =
+      row.shopify?.storefrontUrl ??
+      (row.shopify?.shopDomain ? `https://${row.shopify.shopDomain}` : null) ??
+      row.easyOrder?.storefrontUrl ??
+      (row.easyOrder?.shopDomain ? `https://${row.easyOrder.shopDomain}` : null) ??
+      row.custom?.platformUrl ??
+      null;
+    return {
+      id: row.id,
+      label: row.label,
+      platform: row.type,
+      url,
+    };
+  }
+
+  /**
+   * `extra_json` → pairs.
+   *
+   * Malformed JSON returns an EMPTY LIST rather than throwing. This column is
+   * written by webhook payloads we do not control, and one bad row must not
+   * 500 the order page an agent is trying to work.
+   */
+  private static extra(json: unknown): OrderExtraModel[] {
+    if (!json) return [];
+    // Two shapes reach here and both are normal: Prisma hands back a PARSED
+    // object on a cache miss, and the cached document round-trips it as JSON
+    // text. Handling only one of them is a field that works until the second
+    // page view.
+    let value: unknown = json;
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value);
+      } catch {
+        return [];
+      }
+    }
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    return Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v != null)
+      .map(([key, v]) => ({ key, value: String(v) }));
+  }
+
+  /**
+   * Lift as a percentage of the declared total, one decimal.
+   *
+   * Computed on Decimal and formatted to a STRING — the moment this becomes a
+   * Float for the UI it starts rendering 12.300000000000001% on some orders.
+   * A zero primary total yields "0.0" rather than a division by zero: an order
+   * whose marketer declared nothing has no baseline to lift.
+   */
+  private static percent(
+    lift: { isZero(): boolean; div(o: any): any; mul(o: any): any; toFixed(n: number): string },
+    base: { isZero(): boolean } & any,
+  ): string {
+    if (!base || base.isZero?.() || lift.isZero()) return '0.0';
+    return lift.div(base).mul(100).toFixed(1);
+  }
+
+  toPicker(r: PickerResult): OrderPickerResultModel {
+    return {
+      items: r.items,
+      categories: r.categories,
+      hasMore: r.hasMore,
+    };
+  }
+
+  /**
+   * `diff_json` → before/after pairs.
+   *
+   * Decoded on the SERVER so the timeline never parses untrusted text in the
+   * browser, and so every consumer of the feed reads one shape. A row whose
+   * diff is malformed renders as an entry with no changes — the summary is
+   * still true, and it is a far better outcome than a broken timeline.
+   */
+  toActivityChanges(json: string | null): OrderActivityChangeModel[] {
+    if (!json) return [];
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return [];
+      return Object.entries(parsed as Record<string, unknown>).map(
+        ([field, pair]) => {
+          const [before, after] = Array.isArray(pair) ? pair : [null, pair];
+          return {
+            field,
+            before: before == null ? null : String(before),
+            after: after == null ? null : String(after),
+          };
+        },
+      );
+    } catch {
+      return [];
+    }
   }
 
   toProductOptions(

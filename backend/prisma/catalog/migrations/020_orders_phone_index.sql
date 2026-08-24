@@ -1,0 +1,23 @@
+-- 020_orders_phone_index.sql — the index 018 asked for and did not get.
+--
+-- 018 wrote:
+--
+--     ALTER TABLE `orders` ADD INDEX IF NOT EXISTS `idx_orders_phone`
+--       (`client_phone_e164`);
+--
+-- and MariaDB silently did nothing, because 016 had ALREADY created an index by
+-- that name — over `client_phone`. `IF NOT EXISTS` matches on the NAME, not on
+-- the columns, so the statement reported success and the canonical phone column
+-- ended up with no index at all.
+--
+-- That is not cosmetic. `client_phone_e164` is what the duplicate check and the
+-- "has this number ordered before" lookup read, and both run on every intake.
+-- Without an index they are full scans of the orders table, which is fine at
+-- 9,000 rows and is a production incident at nine million.
+--
+-- Fixed here under a DISTINCT NAME rather than by dropping and re-adding
+-- `idx_orders_phone`: the old index still earns its keep (the agent's search box
+-- matches the national part with a prefix scan), and two indexes on two columns
+-- answering two different questions is correct, not duplication.
+ALTER TABLE `orders`
+  ADD INDEX IF NOT EXISTS `idx_orders_phone_e164` (`client_phone_e164`);

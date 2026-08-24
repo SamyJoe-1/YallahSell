@@ -24,18 +24,17 @@ model Category {
   sortOrder     Int       @default(0) @map("sort_order")
   /// Denormalized. Refreshed in batch, never counted live on a page render.
   productsCount Int       @default(0) @map("products_count") @db.UnsignedInt
-  products      Product[]
-
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy     BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch  String?   @map("deleted_batch") @db.Char(36)
+  products      Product[]
 
   @@index([deletedAt], map: "idx_categories_deleted")
   @@index([deletedBatch], map: "idx_categories_batch")
@@ -50,49 +49,54 @@ model Category {
 /// immutable by nature, so `/all-products?country=ma` can never be broken by an
 /// editor renaming something.
 model Country {
-  id                                                           Int                   @id @default(autoincrement()) @db.UnsignedInt
-  nameAr                                                       String                @map("name_ar") @db.VarChar(120)
-  nameEn                                                       String                @map("name_en") @db.VarChar(120)
-  nameRu                                                       String                @map("name_ru") @db.VarChar(120)
-  code                                                         String                @unique(map: "uq_countries_code") @db.Char(2)
+  id              Int                   @id @default(autoincrement()) @db.UnsignedInt
+  nameAr          String                @map("name_ar") @db.VarChar(120)
+  nameEn          String                @map("name_en") @db.VarChar(120)
+  nameRu          String                @map("name_ru") @db.VarChar(120)
+  code            String                @unique(map: "uq_countries_code") @db.Char(2)
+  /// Dial prefix WITHOUT the leading plus - the plus is punctuation added at
+  /// render time. A column that sometimes carries it is how "+ +966" reaches a
+  /// customer's screen.
+  phoneCode       String?               @map("phone_code") @db.VarChar(6)
   /// Currency lives here, not on Product — one source of truth. Prices are
   /// rendered in the currency of the product's country and are never converted,
   /// so `exchangeRate` is carried for other consumers but takes no part in the
   /// public catalog's read path.
-  currencyCode                                                 String                @default("USD") @map("currency_code") @db.VarChar(3)
-  currencySymbol                                               String?               @map("currency_symbol") @db.VarChar(8)
-  exchangeRate                                                 Decimal               @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
+  currencyCode    String                @default("USD") @map("currency_code") @db.VarChar(3)
+  currencySymbol  String?               @map("currency_symbol") @db.VarChar(8)
+  exchangeRate    Decimal               @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
   /// Compact mark for dense UI (filter rows, search results).
-  flagSvg                                                      String                @map("flag_svg") @db.VarChar(255)
+  flagSvg         String                @map("flag_svg") @db.VarChar(255)
   /// Photographic tile for the homepage country grid.
-  image                                                        String?               @db.VarChar(255)
-  active                                                       Boolean               @default(true)
-  sortOrder                                                    Int                   @default(0) @map("sort_order")
+  image           String?               @db.VarChar(255)
+  active          Boolean               @default(true)
+  sortOrder       Int                   @default(0) @map("sort_order")
   /// Denormalized. Refreshed in batch, never counted live on a page render.
   /// Since 005 this counts DISTINCT products with an active offer in this
   /// country, not products sourced from it — `products.country_id` is gone.
-  productsCount                                                Int                   @default(0) @map("products_count") @db.UnsignedInt
-  fees                                                         CountryFee?
-  feeProfiles                                                  ProfileFee[]
-  offers                                                       ProductCountryOffer[] @relation("OfferDestination")
-  offersShipped                                                ProductCountryOffer[] @relation("OfferSource")
-  skus                                                         ProductSku[]          @relation("SkuDestination")
-  serviceRequests                                              ServiceRequest[]
-  lanesFrom                                                    ShippingLane[]        @relation("LaneFrom")
-  lanesTo                                                      ShippingLane[]        @relation("LaneTo")
-  integrations                                                 Integration[]
-  orders                                                       Order[]
-
+  productsCount   Int                   @default(0) @map("products_count") @db.UnsignedInt
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt       DateTime?             @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy       BigInt?               @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch    String?               @map("deleted_batch") @db.Char(36)
+  cities          City[]
+  clients         Client[]
+  fees            CountryFee?
+  integrations    Integration[]
+  orders          Order[]
+  offers          ProductCountryOffer[] @relation("OfferDestination")
+  offersShipped   ProductCountryOffer[] @relation("OfferSource")
+  skus            ProductSku[]          @relation("SkuDestination")
+  feeProfiles     ProfileFee[]
+  serviceRequests ServiceRequest[]
+  lanesFrom       ShippingLane[]        @relation("LaneFrom")
+  lanesTo         ShippingLane[]        @relation("LaneTo")
 
   @@index([deletedAt], map: "idx_countries_deleted")
   @@index([deletedBatch], map: "idx_countries_batch")
@@ -152,7 +156,7 @@ model Product {
   ///
   /// `isDropshipping` is HALF THE MARKETPLACE GATE, beside `status`:
   ///
-  ///     public  ⇔  status = accepted_admin  AND  isDropshipping = true
+  /// public  ⇔  status = accepted_admin  AND  isDropshipping = true
   ///
   /// A wholesale-only product is not "filtered out" of the storefront — it is
   /// not a storefront product, and no argument combination can surface one.
@@ -214,41 +218,34 @@ model Product {
   sortOrder       Int                   @default(0) @map("sort_order")
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt       DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  collections     CollectionProduct[]
-  offers          ProductCountryOffer[]
-  product_skus    ProductSku[]
-  category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
-  serviceRequests ServiceRequest[]
-  /// Cross-sell edges OUT of this product, and free-gift/cross-sell edges
-  /// pointing AT it (016). One-directional on purpose — see ProductLink.
-  linksFrom       ProductLink[]        @relation("LinkSource")
-  linksTo         ProductLink[]        @relation("LinkTarget")
-
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt       DateTime?             @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy       BigInt?               @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch    String?               @map("deleted_batch") @db.Char(36)
+  collections     CollectionProduct[]
+  offers          ProductCountryOffer[]
+  linksFrom       ProductLink[]         @relation("LinkSource")
+  linksTo         ProductLink[]         @relation("LinkTarget")
+  product_skus    ProductSku[]
+  category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
+  users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
+  serviceRequests ServiceRequest[]
 
   @@index([deletedAt], map: "idx_products_deleted")
   @@index([deletedBatch], map: "idx_products_batch")
   @@index([categoryId], map: "idx_products_category_id")
   @@index([status], map: "idx_products_status")
   @@index([sortOrder], map: "idx_products_sort_order")
-  /// The storefront composites carry `isDropshipping` in second position (012):
-  /// both it and `status` are equalities, so the trailing column keeps serving
-  /// the ORDER BY, and the gate never costs a row read that is thrown away.
   @@index([status, isDropshipping, categoryId, sortOrder], map: "idx_products_status_cat_sort")
   @@index([ownerSellerId, availability], map: "idx_products_owner")
   @@index([status, isDropshipping, badge, sortOrder], map: "idx_products_status_badge_sort")
   @@index([status, isDropshipping, createdAt], map: "idx_products_status_created")
-  /// The APPROVAL QUEUES, which span every type — deliberately left on `status`
-  /// alone.
   @@index([status, updatedAt], map: "idx_products_status_queue")
   @@index([status, isDropshipping, price], map: "idx_products_status_price")
   @@index([updatedAt], map: "idx_products_updated_at")
@@ -270,18 +267,17 @@ model Collection {
   productsCount Int                 @default(0) @map("products_count") @db.UnsignedInt
   createdAt     DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt     DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  products      CollectionProduct[]
-
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt     DateTime?           @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy     BigInt?             @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch  String?             @map("deleted_batch") @db.Char(36)
+  products      CollectionProduct[]
 
   @@index([deletedAt], map: "idx_collections_deleted")
   @@index([deletedBatch], map: "idx_collections_batch")
@@ -327,17 +323,16 @@ model Banner {
   endsAt        DateTime? @map("ends_at") @db.Timestamp(0)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy     BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch  String?   @map("deleted_batch") @db.Char(36)
 
   @@index([deletedAt], map: "idx_banners_deleted")
   @@index([deletedBatch], map: "idx_banners_batch")
@@ -404,21 +399,20 @@ model ProductCountryOffer {
   sortOrder             Int          @default(0) @map("sort_order") @db.SmallInt
   createdAt             DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt             DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
+  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
+  /// parent id.
+  deletedAt             DateTime?    @map("deleted_at") @db.Timestamp(0)
+  /// Soft reference to users(id). Same database since the catalog clone, but
+  /// still not a Prisma relation: it is resolved by the batched DataLoader in
+  /// the resolver layer, and the two clients keep separate pools on purpose.
+  deletedBy             BigInt?      @map("deleted_by")
+  /// The cascade that took this row down. Restore replays exactly one batch.
+  deletedBatch          String?      @map("deleted_batch") @db.Char(36)
   country               Country      @relation("OfferDestination", fields: [countryId], references: [id], map: "fk_pco_country")
   product               Product      @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_pco_product")
   shipsFrom             Country      @relation("OfferSource", fields: [shipsFromCountryId], references: [id], map: "fk_pco_ships_from")
   skus                  ProductSku[]
-
-  /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
-  /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
-  /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  /// Soft reference to users(id). Same database since the catalog clone, but
-  /// still not a Prisma relation: it is resolved by the batched DataLoader in
-  /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
-  /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
 
   @@unique([productId, countryId], map: "uq_pco_product_country")
   @@index([deletedAt], map: "idx_pco_deleted")
@@ -433,12 +427,12 @@ model ProductCountryOffer {
 /// of them in one covered lookup and the picker's entire combination graph is
 /// computed IN MEMORY from them. There is no per-combination query anywhere.
 model ProductSku {
-  id                 BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
-  productId          Int                 @map("product_id") @db.UnsignedInt
-  countryId          Int                 @map("country_id") @db.UnsignedInt
+  id                                        BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  productId                                 Int                  @map("product_id") @db.UnsignedInt
+  countryId                                 Int                  @map("country_id") @db.UnsignedInt
   /// NOT globally unique any more (012): unique per (code, saleType,
   /// merchantKey) — see `uq_sku_code_scope` at the bottom of the model.
-  code               String              @db.VarChar(64)
+  code                                      String               @db.VarChar(64)
   /// Canonical, lowercased, key-sorted encoding of the combination:
   /// `color:black|size:m`. Empty string when the product has no varieties, so
   /// option-less products take the identical code path — no special case
@@ -447,26 +441,26 @@ model ProductSku {
   /// The UNIQUE over it is the whole point: without a canonical key two admins
   /// create "Black" and "black", nothing catches it, and the picker cannot map
   /// a selection to a SKU without a scan.
-  varietyKey         String              @default("") @map("variety_key")
+  varietyKey                                String               @default("") @map("variety_key")
   /// Resolved labels/hex for this combination so the SKU list renders without
   /// re-parsing Product.varieties. Never queried, never indexed.
-  varietyJson        String?             @map("variety_json") @db.VarChar(512)
+  varietyJson                               String?              @map("variety_json") @db.VarChar(512)
   /// WHICH SIDE OF THE BUSINESS this row belongs to (012).
   ///
   /// `dropshipping` — our stock, the only kind the marketplace ever reads.
   /// `wholesale`    — a merchant's OWN stock, isolated: not an allocation of
-  ///                  ours, not linked to any other merchant's row, and never
-  ///                  public. Two merchants holding the same combination are
-  ///                  two rows with two stock numbers.
+  /// ours, not linked to any other merchant's row, and never
+  /// public. Two merchants holding the same combination are
+  /// two rows with two stock numbers.
   ///
   /// Part of BOTH unique keys, which is the whole feature: one code may exist
   /// once as drop-shipping and once per merchant as wholesale.
-  saleType           SaleType            @default(dropshipping) @map("sale_type")
+  saleType                                  SaleType             @default(dropshipping) @map("sale_type")
   /// Per-SKU override of the "contact our Account Managers" gate (017). NULL
   /// (default) inherits Product.showPrice; TRUE/FALSE overrides it explicitly
   /// for this one variant. Only meaningful on dropshipping rows — wholesale
   /// SKUs never reach the storefront.
-  showPrice          Boolean?            @map("show_price")
+  showPrice                                 Boolean?             @map("show_price")
   /// The merchant whose stock this is. REQUIRED on wholesale rows, NULL on
   /// drop-shipping rows — `ck_sku_merchant` enforces both directions, so a
   /// wholesale row can never be unattributable and a drop-shipping row can
@@ -479,12 +473,12 @@ model ProductSku {
   /// `fk_sku_merchant` could not be created against a signed PK and had been
   /// silently missing from the live database ever since 012 was first run by
   /// hand. See the repair block in 012_sale_types_wholesale.sql.
-  merchantId         BigInt?             @map("merchant_id")
+  merchantId                                BigInt?              @map("merchant_id")
   /// NULL-collapsed mirror of `merchantId` (0 = no merchant), for exactly the
   /// reason `ownerKey` exists: MySQL treats NULLs as DISTINCT in a UNIQUE
   /// index, so `merchantId` alone in the key would allow unlimited duplicate
   /// drop-shipping rows. Held honest by `ck_sku_merchant_key`.
-  merchantKey        BigInt              @default(0) @map("merchant_key")
+  merchantKey                               BigInt               @default(0) @map("merchant_key")
   /// NULL = PLATFORM stock (public, any dropshipper). Non-NULL = a seller's
   /// private share, which is a SEPARATE ROW for the same combination rather
   /// than an allocation pointing at ours. Consequences:
@@ -494,17 +488,17 @@ model ProductSku {
   ///
   /// Real FK to users(id) exists in MySQL (local since the catalog clone)
   /// (ON DELETE RESTRICT — see below); Prisma sees only the scalar.
-  ownerSellerId      BigInt?             @map("owner_seller_id")
+  ownerSellerId                             BigInt?              @map("owner_seller_id")
   /// NULL-collapsed mirror of ownerSellerId (0 = platform). It exists because
   /// MySQL treats NULLs as DISTINCT in a UNIQUE index: with ownerSellerId alone
   /// in uq_sku_combo, unlimited duplicate PLATFORM rows for one combination
   /// would be legal — the exact case most worth preventing. Written by the
   /// application, held honest by a CHECK (ck_sku_owner_key). A plain column
   /// rather than a GENERATED one so Prisma can round-trip the table.
-  ownerKey           BigInt              @default(0) @map("owner_key")
+  ownerKey                                  BigInt               @default(0) @map("owner_key")
   /// REQUIRED on platform rows, NULL on seller-owned rows — enforced by
   /// ck_sku_price. A seller's share is proof of stock held, not an offer.
-  traderPrice        Decimal?            @map("trader_price") @db.Decimal(12, 2)
+  traderPrice                               Decimal?             @map("trader_price") @db.Decimal(12, 2)
   /// The lane this stock actually travels (007). NULL = inherit the offer's
   /// lane, which is the common case — a destination reachable from one origin
   /// shouldn't make 40 SKU rows restate the same id. Set it when the SKU really
@@ -515,45 +509,37 @@ model ProductSku {
   /// toCountryId) means MySQL rejects any lane whose destination is not this
   /// SKU's country. The admin dropdown filters by destination for UX; the FK is
   /// what makes it true.
-  shippingLaneId     Int?                @map("shipping_lane_id") @db.UnsignedInt
+  shippingLaneId                            Int?                 @map("shipping_lane_id") @db.UnsignedInt
   /// Real physical units — admin truth. The order transaction decrements THIS
   /// with an atomic conditional UPDATE (`... WHERE id = ? AND stock >= ?`,
   /// affected_rows = 0 → reject). Never SELECT-then-write.
-  stock              Int                 @default(0) @db.UnsignedInt
+  stock                                     Int                  @default(0) @db.UnsignedInt
   /// The number shown publicly. May be deliberately lower or rounded.
   /// DISPLAY ONLY — never the basis of a mutation decision (CLAUDE.md §5.1).
-  virtualStock       Int                 @default(0) @map("virtual_stock") @db.UnsignedInt
-  active             Boolean             @default(true)
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
-  updatedAt          DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  country            Country             @relation("SkuDestination", fields: [countryId], references: [id], map: "fk_sku_country")
-  shippingLane       ShippingLane?       @relation(fields: [shippingLaneId, countryId], references: [id, toCountryId], map: "fk_sku_lane")
-  offer              ProductCountryOffer @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
-  products           Product             @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
-  /// Which external storefront connections push orders against this SKU (015).
-  integrations       IntegrationProduct[]
-  /// Order lines drawn against this SKU (016). The composite relation carries
-  /// `merchantKey` so a line can only reach stock inside its order's scope.
-  orderItems         OrderItem[]
-  stockMoves         OrderStockMove[]
-
+  virtualStock                              Int                  @default(0) @map("virtual_stock") @db.UnsignedInt
+  active                                    Boolean              @default(true)
+  createdAt                                 DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt                                 DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt                                 DateTime?            @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy                                 BigInt?              @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch                              String?              @map("deleted_batch") @db.Char(36)
+  integrations                              IntegrationProduct[]
+  orderItems                                OrderItem[]
+  stockMoves                                OrderStockMove[]
+  country                                   Country              @relation("SkuDestination", fields: [countryId], references: [id], map: "fk_sku_country")
+  shippingLane                              ShippingLane?        @relation(fields: [shippingLaneId, countryId], references: [id, toCountryId], map: "fk_sku_lane")
+  users_product_skus_merchant_idTousers     users?               @relation("product_skus_merchant_idTousers", fields: [merchantId], references: [id], onDelete: Restrict, map: "fk_sku_merchant")
+  offer                                     ProductCountryOffer  @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
+  users_product_skus_owner_seller_idTousers users?               @relation("product_skus_owner_seller_idTousers", fields: [ownerSellerId], references: [id], onDelete: Restrict, map: "fk_sku_owner_seller")
+  products                                  Product              @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
 
-  /// One code per (type, merchant). The same code may be a drop-shipping SKU
-  /// AND one merchant's wholesale SKU; reusing it twice inside one scope is the
-  /// validation error the owner asked for, refused by the database itself.
-  /// Not a uniqueness rule — `id` is already unique. It exists ONLY so
-  /// OrderItem can foreign-key (skuId, merchantKey) and have MySQL enforce the
-  /// merchant scope. Added by 016.
   @@unique([id, merchantKey], map: "uq_sku_id_merchant")
   @@unique([code, saleType, merchantKey], map: "uq_sku_code_scope")
   @@unique([productId, countryId, varietyKey, ownerKey, saleType, merchantKey], map: "uq_sku_combo")
@@ -562,9 +548,6 @@ model ProductSku {
   @@index([shippingLaneId, countryId], map: "idx_sku_lane")
   @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
   @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
-  /// "Which products does this merchant stock?" — the Products-page merchant
-  /// filter and the Products tab of his profile, both served as an index-only
-  /// semi-join. Sparse: only wholesale rows carry a merchantId.
   @@index([merchantId, active, productId], map: "idx_sku_merchant")
   @@index([countryId, productId], map: "idx_sku_offer")
   @@map("product_skus")
@@ -582,28 +565,27 @@ model ProductSku {
 /// Cache policy: read whole, once, into `cat:fees:all` (TTL 1h), invalidated by
 /// bumpVersion on any admin write. Six rows — effectively never a query.
 model CountryFee {
-  countryId     Int      @id @map("country_id") @db.UnsignedInt
-  deliveryFee   Decimal  @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
-  callcenterFee Decimal  @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
+  countryId     Int       @id @map("country_id") @db.UnsignedInt
+  deliveryFee   Decimal   @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  callcenterFee Decimal   @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
   /// Default suggested-selling band, as a MULTIPLIER of landed cost in basis
   /// points (22000 = 220% = "+120%"). Here rather than in a component constant
   /// so the band is an admin edit per country, not a deploy.
-  markupMinBp   Int      @default(22000) @map("markup_min_bp") @db.UnsignedSmallInt
-  markupMaxBp   Int      @default(27000) @map("markup_max_bp") @db.UnsignedSmallInt
-  active        Boolean  @default(true)
-  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  country       Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_cfees_country")
-
+  markupMinBp   Int       @default(22000) @map("markup_min_bp") @db.UnsignedSmallInt
+  markupMaxBp   Int       @default(27000) @map("markup_max_bp") @db.UnsignedSmallInt
+  active        Boolean   @default(true)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy     BigInt?   @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch  String?   @map("deleted_batch") @db.Char(36)
+  country       Country   @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_cfees_country")
 
   @@index([deletedAt], map: "idx_cfees_deleted")
   @@index([deletedBatch], map: "idx_cfees_batch")
@@ -646,20 +628,19 @@ model ShippingLane {
   deliveryMaxDays Int          @default(3) @map("delivery_max_days") @db.UnsignedTinyInt
   active          Boolean      @default(true)
   updatedAt       DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  skus            ProductSku[]
-  fromCountry     Country      @relation("LaneFrom", fields: [fromCountryId], references: [id], onDelete: Cascade, map: "fk_lane_from")
-  toCountry       Country      @relation("LaneTo", fields: [toCountryId], references: [id], onDelete: Cascade, map: "fk_lane_to")
-
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt       DateTime?    @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy       BigInt?      @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch    String?      @map("deleted_batch") @db.Char(36)
+  skus            ProductSku[]
+  fromCountry     Country      @relation("LaneFrom", fields: [fromCountryId], references: [id], onDelete: Cascade, map: "fk_lane_from")
+  toCountry       Country      @relation("LaneTo", fields: [toCountryId], references: [id], onDelete: Cascade, map: "fk_lane_to")
 
   @@unique([fromCountryId, toCountryId], map: "uq_lane_route")
   @@unique([id, toCountryId], map: "uq_lane_id_to")
@@ -698,19 +679,19 @@ model ServiceRequest {
   locale          String               @default("en") @db.Char(2)
   createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt       DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  country         Country?             @relation(fields: [countryId], references: [id], map: "fk_sr_country")
-  product         Product?             @relation(fields: [productId], references: [id], map: "fk_sr_product")
-
   /// Soft-delete tombstone (008). NULL = live. Every read path filters on this;
   /// see SoftDeleteService for why restore keys on `deletedBatch`, not on the
   /// parent id.
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedAt       DateTime?            @map("deleted_at") @db.Timestamp(0)
   /// Soft reference to users(id). Same database since the catalog clone, but
   /// still not a Prisma relation: it is resolved by the batched DataLoader in
   /// the resolver layer, and the two clients keep separate pools on purpose.
-  deletedBy    BigInt?   @map("deleted_by")
+  deletedBy       BigInt?              @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  deletedBatch    String?              @map("deleted_batch") @db.Char(36)
+  country         Country?             @relation(fields: [countryId], references: [id], map: "fk_sr_country")
+  product         Product?             @relation(fields: [productId], references: [id], map: "fk_sr_product")
+  users           users?               @relation(fields: [userId], references: [id], map: "fk_sr_user")
 
   @@index([deletedAt], map: "idx_sr_deleted")
   @@index([deletedBatch], map: "idx_sr_batch")
@@ -751,10 +732,6 @@ model ProfileFee {
   /// `{ "call_center": { "order.confirmed": "12.00" }, "logistic": { … } }`
   /// Key present = charged. Key absent = not charged.
   details   Json
-  country   Country          @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_pfees_country")
-  /// Orders priced against this profile (016).
-  orders    Order[]
-
   /// Generated column, never written by the app. It collapses every PRIVATE row
   /// to NULL so `uq_pfees_public` constrains only the public ones — MariaDB has
   /// no partial indexes, but its UNIQUE keys treat NULLs as distinct. Same
@@ -763,85 +740,12 @@ model ProfileFee {
   /// The rule it enforces: at most ONE public profile per (country, operation).
   /// Two would make the fee charged depend on which row the optimizer returned.
   publicKey String?          @map("public_key") @db.VarChar(16)
+  orders    Order[]
+  country   Country          @relation(fields: [countryId], references: [id], map: "fk_pfees_country")
 
   @@unique([countryId, publicKey], map: "uq_pfees_public")
   @@index([countryId, operation, public], map: "idx_pfees_country_op")
   @@map("profile_fees")
-}
-
-/// Which side of the business a profile prices (013).
-///
-/// `full_operation` is a first-class value, not a label over two booleans
-/// (contrast ServiceRequest, which records two independently-requested
-/// services): a profile IS one price list, so "the list for clients who take
-/// both" is one thing to name, pick, and edit.
-enum ProfileOperation {
-  call_center
-  logistic
-  full_operation
-
-  @@map("profile_operation")
-}
-
-/// Which side of the business a SKU row belongs to (012). Replaced
-/// `SupplyModel`, whose three values mixed a commercial relationship with a
-/// visibility rule; the marketplace side of that question now lives on
-/// `Product.isDropshipping`.
-enum SaleType {
-  dropshipping
-  wholesale
-
-  @@map("sale_type")
-}
-
-enum BadgeColor {
-  accent
-  brand
-  danger
-
-  @@map("badge_color")
-}
-
-enum ServiceRequestStatus {
-  new
-  contacted
-  closed
-
-  @@map("service_request_status")
-}
-
-/// The three-gate approval workflow. See src/catalog/product-status.ts for the
-/// legal transitions and which permission owns each gate.
-enum ProductStatus {
-  moderator_approval
-  rejected_moderator
-  callcenter_approval
-  rejected_callcenter
-  admin_approval
-  rejected_admin
-  accepted_admin
-
-  @@map("products_status")
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Stores → Integrations (015). See prisma/catalog/migrations/015_integrations.sql
-// for the full reasoning behind every constraint below.
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Which external platform an integration talks to.
-///
-/// The wire values carry HYPHENS (`google-sheet`) because that is what the old
-/// Laravel enum stored and this database still holds those exact strings. Prisma
-/// identifiers cannot contain a hyphen, hence the `@map` on each — the TypeScript
-/// name and the stored value differ on purpose, and nothing but this block knows.
-enum IntegrationType {
-  google_sheet @map("google-sheet")
-  shopify
-  easy_order   @map("easy-order")
-  custom
-
-  @@map("integration_type")
 }
 
 /// One merchant's connection to one external storefront.
@@ -850,80 +754,76 @@ enum IntegrationType {
 /// with millions of rows. See the migration header for the arithmetic.
 ///
 /// Cache policy (doctrine §5.1):
-///   key   `cat:int:user:{userId}` — that merchant's whole list, one document.
-///   TTL   24h (identity tier: it is HIS configuration, read on every visit to
-///         the Stores section and changed a few times a year).
-///   flush explicit `del` of the owner's key on every write in
-///         IntegrationsService, plus the webhook's counter update.
+/// key   `cat:int:user:{userId}` — that merchant's whole list, one document.
+/// TTL   24h (identity tier: it is HIS configuration, read on every visit to
+/// the Stores section and changed a few times a year).
+/// flush explicit `del` of the owner's key on every write in
+/// IntegrationsService, plus the webhook's counter update.
 /// The list is per-merchant and small (single digits), so one key per owner
 /// beats one per row: the screen wants the whole list anyway.
 model Integration {
-  id              String          @id @db.Char(7)
+  id              String                  @id @db.Char(7)
   /// Soft reference to users(id) — resolved by the resolver's DataLoader, never
   /// a Prisma relation, for the same reason as `ProductSku.ownerSellerId`.
-  userId          BigInt          @map("user_id") @db.UnsignedBigInt
+  userId          BigInt                  @map("user_id") @db.UnsignedBigInt
   /// Where orders from this connection land. DECIDED AT SETUP — the old app
   /// guessed it from whichever SKU matched first and fell back to a hardcoded
   /// 150, which is the bug this column exists to close.
-  countryId       Int             @map("country_id") @db.UnsignedInt
+  countryId       Int                     @map("country_id") @db.UnsignedInt
   type            IntegrationType
-  label           String          @db.VarChar(120)
+  label           String                  @db.VarChar(120)
   /// Reuses `SaleType` rather than declaring a parallel enum with identical
   /// values: this field's ONLY job is to select which `ProductSku.saleType`
   /// rows may be attached, so the two are the same vocabulary by construction.
   /// A second enum would be two lists to keep in step for no gain.
-  market          SaleType        @default(dropshipping)
+  market          SaleType                @default(dropshipping)
   /// Never true until `verifiedAt` is set — `ck_int_verified` enforces it.
-  status          Boolean         @default(false)
-  verifiedAt      DateTime?       @map("verified_at") @db.Timestamp(0)
-
+  status          Boolean                 @default(false)
+  verifiedAt      DateTime?               @map("verified_at") @db.Timestamp(0)
   /// SHA-256 (hex) of the webhook token. The token itself is shown once and
   /// never stored, so this table leaking does not let anyone forge a webhook.
   /// NULL exactly when `type` is google_sheet (a pull integration has no
   /// inbound URL) — `ck_int_secret` makes that correspondence a database rule.
-  secretHash      String?         @map("secret_hash") @db.Char(64)
-  secretRotatedAt DateTime?       @map("secret_rotated_at") @db.Timestamp(0)
-
-  shopifyId       Int?            @map("shopify_id") @db.UnsignedInt
-  easyOrderId     Int?            @map("easy_order_id") @db.UnsignedInt
-  customId        Int?            @map("custom_id") @db.UnsignedInt
-  googleSheetId   Int?            @map("google_sheet_id") @db.UnsignedInt
-
+  secretHash      String?                 @unique(map: "uq_int_secret") @map("secret_hash") @db.Char(64)
+  secretRotatedAt DateTime?               @map("secret_rotated_at") @db.Timestamp(0)
+  shopifyId       Int?                    @map("shopify_id") @db.UnsignedInt
+  easyOrderId     Int?                    @map("easy_order_id") @db.UnsignedInt
+  customId        Int?                    @map("custom_id") @db.UnsignedInt
+  googleSheetId   Int?                    @map("google_sheet_id") @db.UnsignedInt
   /// Denormalized ingest counters. "Has this connection ever delivered
   /// anything?" is the first question asked of an integration, and it must not
   /// become a COUNT over the leads table once that table is large.
-  ordersReceived  Int             @default(0) @map("orders_received") @db.UnsignedInt
-  lastReceivedAt  DateTime?       @map("last_received_at") @db.Timestamp(0)
-
-  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
-  updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-
-  deletedAt       DateTime?       @map("deleted_at") @db.Timestamp(0)
-  deletedBy       BigInt?         @map("deleted_by")
-  deletedBatch    String?         @map("deleted_batch") @db.Char(36)
+  ordersReceived  Int                     @default(0) @map("orders_received") @db.UnsignedInt
+  lastReceivedAt  DateTime?               @map("last_received_at") @db.Timestamp(0)
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt       DateTime?               @map("deleted_at") @db.Timestamp(0)
+  deletedBy       BigInt?                 @map("deleted_by")
+  deletedBatch    String?                 @map("deleted_batch") @db.Char(36)
   /// GENERATED ALWAYS in MySQL — '' while live, the row's own id once deleted.
   /// NEVER WRITTEN BY THE APPLICATION: it carries a default here only so Prisma
   /// omits it from INSERTs and lets the database compute it. Its whole purpose
   /// is to scope `uq_int_combo`/`uq_int_label` to live rows, so that archiving
   /// a connection frees its combination and restoring one that has since been
   /// re-created fails loudly instead of silently duplicating.
-  deletedKey      String          @default("") @map("deleted_key") @db.VarChar(7)
-
-  country         Country                 @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_int_country")
-  shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, map: "fk_int_shopify")
-  easyOrder       IntegrationEasyOrder?   @relation(fields: [easyOrderId], references: [id], onDelete: Cascade, map: "fk_int_easyorder")
-  custom          IntegrationCustom?      @relation(fields: [customId], references: [id], onDelete: Cascade, map: "fk_int_custom")
-  googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, map: "fk_int_gsheet")
+  deletedKey      String?                 @map("deleted_key") @db.VarChar(7)
   products        IntegrationProduct[]
-  /// Leads this connection delivered (016).
+  country         Country                 @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_int_country")
+  custom          IntegrationCustom?      @relation(fields: [customId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_custom")
+  easyOrder       IntegrationEasyOrder?   @relation(fields: [easyOrderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_easyorder")
+  googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_gsheet")
+  shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_shopify")
   orders          Order[]
 
   @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
   @@unique([userId, label, deletedKey], map: "uq_int_label")
-  @@unique([secretHash], map: "uq_int_secret")
   @@index([userId, deletedAt, createdAt], map: "idx_int_user")
   @@index([countryId, deletedAt], map: "idx_int_country")
   @@index([deletedBatch], map: "idx_int_batch")
+  @@index([customId], map: "idx_int_custom")
+  @@index([easyOrderId], map: "idx_int_easyorder")
+  @@index([googleSheetId], map: "idx_int_gsheet")
+  @@index([shopifyId], map: "idx_int_shopify")
   @@map("integrations")
 }
 
@@ -978,7 +878,7 @@ model IntegrationEasyOrder {
 /// A merchant's own platform, integrated on HIS vocabulary.
 ///
 /// `document` maps OUR canonical key to HIS parameter name:
-///   {"Name":"customer_name","Products":{"SKU":"item_code","Pieces":"qty"}}
+/// {"Name":"customer_name","Products":{"SKU":"item_code","Pieces":"qty"}}
 /// Stored in that direction because it is the direction a human edits it in;
 /// the webhook inverts it once per request. The keys on the left are a CLOSED
 /// vocabulary validated in `integration-keys.ts`.
@@ -1045,20 +945,13 @@ model IntegrationProduct {
   integrationId String      @map("integration_id") @db.Char(7)
   skuId         BigInt      @map("sku_id") @db.UnsignedBigInt
   createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
-
-  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade, map: "fk_intprod_integration")
-  sku           ProductSku  @relation(fields: [skuId], references: [id], onDelete: Cascade, map: "fk_intprod_sku")
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_intprod_integration")
+  sku           ProductSku  @relation(fields: [skuId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_intprod_sku")
 
   @@id([integrationId, skuId])
   @@index([skuId], map: "idx_intprod_sku")
   @@map("integration_products")
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Orders (016). See prisma/catalog/migrations/016_orders.sql for the full
-// reasoning behind every constraint below — this file restates the shape, the
-// migration holds the argument.
-// ─────────────────────────────────────────────────────────────────────────────
 
 /// Why an order died. Ported from the old app WITH ITS IDS INTACT; `type`
 /// discriminates the category (0 = cancellation) so return reasons land in this
@@ -1078,11 +971,10 @@ model Reason {
   sortOrder    Int       @default(0) @map("sort_order") @db.SmallInt
   createdAt    DateTime? @map("created_at") @db.Timestamp(0)
   updatedAt    DateTime? @map("updated_at") @db.Timestamp(0)
-  orders       Order[]
-
   deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
   deletedBy    BigInt?   @map("deleted_by")
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  orders       Order[]
 
   @@unique([type, content], map: "uq_reasons_scope")
   @@index([type, active, sortOrder], map: "idx_reasons_type")
@@ -1094,10 +986,10 @@ model Reason {
 /// Cross-sell AND free-gift, in ONE table, because both answer the same
 /// question: which products may be added to an order alongside this one.
 ///
-///   sourceProductId = X,    type = cross_sell → X's cross-sell list.
-///                                               ONE-DIRECTIONAL: X to Y does
-///                                               not imply Y to X.
-///   sourceProductId = NULL, type = free_gift  → the GLOBAL free-gift pool.
+/// sourceProductId = X,    type = cross_sell → X's cross-sell list.
+/// ONE-DIRECTIONAL: X to Y does
+/// not imply Y to X.
+/// sourceProductId = NULL, type = free_gift  → the GLOBAL free-gift pool.
 ///
 /// `sourceKey` is the NULL-collapsed mirror (0 = global), for exactly the
 /// reason `ownerKey` and `merchantKey` exist on ProductSku: MySQL treats NULLs
@@ -1113,18 +1005,14 @@ model ProductLink {
   sortOrder       Int             @default(0) @map("sort_order") @db.SmallInt
   createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt       DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt       DateTime?       @map("deleted_at") @db.Timestamp(0)
+  deletedBy       BigInt?         @map("deleted_by")
+  deletedBatch    String?         @map("deleted_batch") @db.Char(36)
   source          Product?        @relation("LinkSource", fields: [sourceProductId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_plinks_source")
   target          Product         @relation("LinkTarget", fields: [targetProductId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_plinks_target")
 
-  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
-  deletedBy    BigInt?   @map("deleted_by")
-  deletedBatch String?   @map("deleted_batch") @db.Char(36)
-
   @@unique([sourceKey, targetProductId, type], map: "uq_plinks_edge")
   @@index([sourceKey, type, active, sortOrder], map: "idx_plinks_source")
-  /// Auto-created by MySQL to back `fk_plinks_source` — idx_plinks_source
-  /// leads with `sourceKey`, not with the FK column, so it could not serve.
-  /// Declared here only so the datamodel matches the database exactly.
   @@index([sourceProductId], map: "fk_plinks_source")
   @@index([targetProductId], map: "idx_plinks_target")
   @@index([deletedAt], map: "idx_plinks_deleted")
@@ -1141,127 +1029,150 @@ model ProductLink {
 /// `idx_orders_queue`. Counts: 5m, separately. One order document: 60s,
 /// `del`-invalidated on every write.
 model Order {
-  id                 BigInt      @id @default(autoincrement()) @db.UnsignedBigInt
+  id                    BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
   /// Human-facing. What an agent reads down the phone; never the PK.
-  reference          String      @unique(map: "uq_orders_reference") @db.VarChar(20)
-  type               OrderType
-  status             OrderStatus
-  countryId          Int         @map("country_id") @db.UnsignedInt
+  reference             String              @unique(map: "uq_orders_reference") @db.VarChar(20)
+  type                  OrderType
+  status                OrderStatus
+  countryId             Int                 @map("country_id") @db.UnsignedInt
   /// Snapshots of Country.currencyCode / exchangeRate. A country
   /// re-denominating must not restate settled history.
-  currencyCode       String      @map("currency_code") @db.Char(3)
-  exchangeRate       Decimal     @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
-
+  currencyCode          String              @map("currency_code") @db.Char(3)
+  exchangeRate          Decimal             @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
   /// WHO OWNS THIS ORDER — the marketer on a drop-shipping order, the merchant
   /// on every other type. Soft reference to users(id), resolved by the batched
   /// DataLoader in the resolver layer.
-  merchantId         BigInt      @map("merchant_id")
+  merchantId            BigInt              @map("merchant_id")
   /// The stock scope this order may draw from: 0 = platform stock, otherwise
   /// the merchant's own wholesale rows. Mirrors ProductSku.merchantKey, and
   /// OrderItem foreign-keys BOTH so a cross-merchant line is unstorable.
-  merchantKey        BigInt      @default(0) @map("merchant_key")
+  merchantKey           BigInt              @default(0) @map("merchant_key")
   /// The call-centre agent working it. Ours, not the client's.
-  agentId            BigInt?     @map("agent_id")
+  agentId               BigInt?             @map("agent_id")
   /// NULL only for drop_shipping, where we ARE the operation.
-  feeProfileId       Int?        @map("fee_profile_id") @db.UnsignedInt
+  feeProfileId          Int?                @map("fee_profile_id") @db.UnsignedInt
   /// Which external storefront delivered the lead. NULL = created in-house.
-  integrationId      String?     @map("integration_id") @db.Char(7)
-
+  integrationId         String?             @map("integration_id") @db.Char(7)
+  /// The STORE's own reference for this same order (Shopify's #1042). NULL when
+  /// the order was created in-house. Identified by the pair with integrationId,
+  /// because two stores may both number an order 1042.
+  externalRef           String?             @map("external_ref") @db.VarChar(120)
+  /// Whatever the source sent that has no column here — a JSON object of
+  /// string→string, rendered behind a collapsed toggle. Deliberately never
+  /// queried BY its contents: a key that needs filtering has earned a column.
+  extraJson             Json?               @map("extra_json")
   /// FROZEN AT CREATION. Flipping either mid-flight creates a return with no
   /// matching take, or strands units that can never come back. Changing them
   /// requires a Reset first.
-  stockManaged       Boolean     @map("stock_managed")
-  financeManaged     Boolean     @map("finance_managed")
+  stockManaged          Boolean             @map("stock_managed")
+  financeManaged        Boolean             @map("finance_managed")
   /// The reset counter. Scopes every derived row, so a re-confirm after Reset
   /// writes under epoch N+1 and CANNOT collide with epoch N.
-  epoch              Int         @default(1) @db.UnsignedInt
-
-  clientName         String      @map("client_name") @db.VarChar(120)
-  clientPhone        String      @map("client_phone") @db.VarChar(32)
-  clientPhoneAlt     String?     @map("client_phone_alt") @db.VarChar(32)
-  clientEmail        String?     @map("client_email") @db.VarChar(190)
-  clientCity         String?     @map("client_city") @db.VarChar(120)
-  clientAddress      String?     @map("client_address") @db.VarChar(500)
-
+  epoch                 Int                 @default(1) @db.UnsignedInt
+  /// Soft reference to Client. NULL until intake reconciles the phone; the
+  /// order's own client* columns are always the truth for THIS parcel.
+  clientId              BigInt?             @map("client_id") @db.UnsignedBigInt
+  clientName            String              @map("client_name") @db.VarChar(120)
+  clientPhone           String              @map("client_phone") @db.VarChar(32)
+  /// Dial prefix without the '+'. Its own column so the form never has to guess
+  /// where the code ends.
+  clientPhoneCode       String              @default("") @map("client_phone_code") @db.VarChar(6)
+  /// Canonical digits-only code+national. What duplicate detection and the
+  /// WhatsApp link read; clientPhone stays the national part.
+  clientPhoneE164       String              @default("") @map("client_phone_e164") @db.VarChar(24)
+  clientPhoneAlt        String?             @map("client_phone_alt") @db.VarChar(32)
+  clientEmail           String?             @map("client_email") @db.VarChar(190)
+  clientCityId          BigInt?             @map("client_city_id") @db.UnsignedBigInt
+  clientAreaId          BigInt?             @map("client_area_id") @db.UnsignedBigInt
+  clientNationalAddress String?             @map("client_national_address") @db.VarChar(190)
+  clientCity            String?             @map("client_city") @db.VarChar(120)
+  clientAddress         String?             @map("client_address") @db.VarChar(500)
+  /// DECIMAL, not Float: a coordinate is compared and deduplicated, and a double
+  /// makes 24.7136 and 24.713600000000001 two different places.
+  clientLat             Decimal?            @map("client_lat") @db.Decimal(10, 8)
+  clientLng             Decimal?            @map("client_lng") @db.Decimal(11, 8)
+  clientNote            String?             @map("client_note") @db.VarChar(1000)
   /// The marketer declares ONE number for the whole order; he never prices a
   /// primary line. That is why OrderItem.unitPrice is NULL on primary rows.
-  primaryTotal       Decimal     @default(0.00) @map("primary_total") @db.Decimal(12, 2)
+  primaryTotal          Decimal             @default(0.00) @map("primary_total") @db.Decimal(12, 2)
   /// Revenue added by up-sell and cross-sell lines, which ARE priced per piece.
-  liftTotal          Decimal     @default(0.00) @map("lift_total") @db.Decimal(12, 2)
-  grandTotal         Decimal     @default(0.00) @map("grand_total") @db.Decimal(12, 2)
-  primaryCostTotal   Decimal     @default(0.00) @map("primary_cost_total") @db.Decimal(12, 2)
-  liftCostTotal      Decimal     @default(0.00) @map("lift_cost_total") @db.Decimal(12, 2)
+  liftTotal             Decimal             @default(0.00) @map("lift_total") @db.Decimal(12, 2)
+  grandTotal            Decimal             @default(0.00) @map("grand_total") @db.Decimal(12, 2)
+  /// What the customer actually pays at the door. An OVERRIDE, NULL = none, and
+  /// it takes NO part in settlement — payout is computed from primaryTotal and
+  /// the lift, so an operator's rounding can never move a marketer's wallet.
+  /// ck_orders_final_floor keeps it >= primaryTotal.
+  finalTotal            Decimal?            @map("final_total") @db.Decimal(12, 2)
+  primaryCostTotal      Decimal             @default(0.00) @map("primary_cost_total") @db.Decimal(12, 2)
+  liftCostTotal         Decimal             @default(0.00) @map("lift_cost_total") @db.Decimal(12, 2)
   /// Zero revenue by definition; the cost comes off the marketer's HALF OF THE
   /// LIFT only.
-  freeGiftCost       Decimal     @default(0.00) @map("free_gift_cost") @db.Decimal(12, 2)
+  freeGiftCost          Decimal             @default(0.00) @map("free_gift_cost") @db.Decimal(12, 2)
   /// Snapshot of CountryFee.deliveryFee, charged ONCE PER ORDER — one order is
   /// one country, one lane, one delivery.
-  deliveryFee        Decimal     @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  deliveryFee           Decimal             @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
   /// Basis points of the lift going to the marketer. 5000 = the 50/50 default.
   /// A column, not a constant: renegotiating the split must not be a deploy.
-  liftSplitBp        Int         @default(5000) @map("lift_split_bp") @db.UnsignedSmallInt
-
+  liftSplitBp           Int                 @default(5000) @map("lift_split_bp") @db.UnsignedSmallInt
   /// Settlement result, NULL until the billing point.
-  ///   primaryNet      = primaryTotal - primaryCostTotal - deliveryFee
-  ///   liftProfit      = liftTotal - liftCostTotal
-  ///   marketerLift    = liftProfit * liftSplitBp / 10000
-  ///   companyLift     = liftProfit - marketerLift        (never touched)
-  ///   marketerLiftNet = marketerLift - freeGiftCost      (floored at 0)
-  ///   payout          = primaryNet + marketerLiftNet
+  /// primaryNet      = primaryTotal - primaryCostTotal - deliveryFee
+  /// liftProfit      = liftTotal - liftCostTotal
+  /// marketerLift    = liftProfit * liftSplitBp / 10000
+  /// companyLift     = liftProfit - marketerLift        (never touched)
+  /// marketerLiftNet = marketerLift - freeGiftCost      (floored at 0)
+  /// payout          = primaryNet + marketerLiftNet
   /// primaryNet is UNTOUCHABLE by a free gift, and MAY be negative when the
   /// declared selling price is below cost.
-  marketerPrimaryNet Decimal?    @map("marketer_primary_net") @db.Decimal(12, 2)
-  marketerLiftNet    Decimal?    @map("marketer_lift_net") @db.Decimal(12, 2)
-  companyLiftNet     Decimal?    @map("company_lift_net") @db.Decimal(12, 2)
-  feesTotal          Decimal?    @map("fees_total") @db.Decimal(12, 2)
-
+  marketerPrimaryNet    Decimal?            @map("marketer_primary_net") @db.Decimal(12, 2)
+  marketerLiftNet       Decimal?            @map("marketer_lift_net") @db.Decimal(12, 2)
+  companyLiftNet        Decimal?            @map("company_lift_net") @db.Decimal(12, 2)
+  feesTotal             Decimal?            @map("fees_total") @db.Decimal(12, 2)
   /// Denormalized from OrderContact, written in the same transaction. The log
   /// is the truth; these exist so the queue can filter without an aggregate.
-  callAttempts       Int         @default(0) @map("call_attempts") @db.UnsignedSmallInt
-  noAnswerStreak     Int         @default(0) @map("no_answer_streak") @db.UnsignedTinyInt
-  cancelReasonId     Int?        @map("cancel_reason_id") @db.UnsignedSmallInt
-
+  callAttempts          Int                 @default(0) @map("call_attempts") @db.UnsignedSmallInt
+  noAnswerStreak        Int                 @default(0) @map("no_answer_streak") @db.UnsignedTinyInt
+  cancelReasonId        Int?                @map("cancel_reason_id") @db.UnsignedSmallInt
   /// DENORMALIZED READ CACHE of the ledgers, for the badge on the view page.
   /// NEVER branch a mutation on these — whether stock may be applied is decided
   /// by INSERTing into OrderPhaseApplied and letting the primary key answer.
-  stockAppliedAt     DateTime?   @map("stock_applied_at") @db.Timestamp(0)
-  financeSettledAt   DateTime?   @map("finance_settled_at") @db.Timestamp(0)
-  confirmedAt        DateTime?   @map("confirmed_at") @db.Timestamp(0)
-  closedAt           DateTime?   @map("closed_at") @db.Timestamp(0)
+  stockAppliedAt        DateTime?           @map("stock_applied_at") @db.Timestamp(0)
+  financeSettledAt      DateTime?           @map("finance_settled_at") @db.Timestamp(0)
+  confirmedAt           DateTime?           @map("confirmed_at") @db.Timestamp(0)
+  closedAt              DateTime?           @map("closed_at") @db.Timestamp(0)
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt             DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt             DateTime?           @map("deleted_at") @db.Timestamp(0)
+  deletedBy             BigInt?             @map("deleted_by")
+  deletedBatch          String?             @map("deleted_batch") @db.Char(36)
+  contacts              OrderContact[]
+  fees                  OrderFee[]
+  items                 OrderItem[]
+  ledger                OrderLedger[]
+  phasesApplied         OrderPhaseApplied[]
+  stockMoves            OrderStockMove[]
+  area                  Area?               @relation(fields: [clientAreaId], references: [id], onUpdate: Restrict, map: "fk_orders_area")
+  city                  City?               @relation(fields: [clientCityId], references: [id], onUpdate: Restrict, map: "fk_orders_city")
+  country               Country             @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
+  integration           Integration?        @relation(fields: [integrationId], references: [id], onUpdate: Restrict, map: "fk_orders_integration")
+  feeProfile            ProfileFee?         @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_profile")
+  cancelReason          Reason?             @relation(fields: [cancelReasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_reason")
 
-  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
-  updatedAt          DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
-  deletedAt          DateTime?   @map("deleted_at") @db.Timestamp(0)
-  deletedBy          BigInt?     @map("deleted_by")
-  deletedBatch       String?     @map("deleted_batch") @db.Char(36)
-
-  country            Country      @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
-  feeProfile         ProfileFee?  @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_profile")
-  integration        Integration? @relation(fields: [integrationId], references: [id], onUpdate: Restrict, map: "fk_orders_integration")
-  cancelReason       Reason?      @relation(fields: [cancelReasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_reason")
-  items              OrderItem[]
-  contacts           OrderContact[]
-  stockMoves         OrderStockMove[]
-  fees               OrderFee[]
-  ledger             OrderLedger[]
-  phasesApplied      OrderPhaseApplied[]
-
-  /// Not a uniqueness rule — `id` is already unique. It exists ONLY to be a
-  /// legal FK target so OrderItem can carry the merchant scope down.
   @@unique([id, merchantKey], map: "uq_orders_id_merchant")
-  /// The queue, and the only read that must never degrade. Leading `deletedAt`
-  /// keeps archived orders out of the range rather than filtering after.
   @@index([deletedAt, status, createdAt, id], map: "idx_orders_queue")
   @@index([merchantId, status, createdAt], map: "idx_orders_merchant")
   @@index([agentId, status, createdAt], map: "idx_orders_agent")
   @@index([countryId, status, createdAt], map: "idx_orders_country")
-  /// Duplicate detection on intake and the agent's search box.
   @@index([clientPhone], map: "idx_orders_phone")
   @@index([createdAt, id], map: "idx_orders_created")
   @@index([deletedBatch], map: "idx_orders_batch")
   @@index([feeProfileId], map: "idx_orders_profile")
   @@index([integrationId], map: "idx_orders_integration")
   @@index([cancelReasonId], map: "idx_orders_reason")
+  @@index([clientAreaId], map: "fk_orders_area")
+  @@index([clientCityId], map: "idx_orders_city")
+  @@index([clientId, createdAt], map: "idx_orders_client")
+  @@index([integrationId, externalRef], map: "idx_orders_external")
+  @@index([clientPhoneE164], map: "idx_orders_phone_e164")
   @@map("orders")
 }
 
@@ -1275,30 +1186,27 @@ model Order {
 /// `merchantKey` is the column both composite relations below are built on; it
 /// is what makes a cross-merchant line unstorable rather than merely forbidden.
 model OrderItem {
-  id           BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
-  orderId      BigInt        @map("order_id") @db.UnsignedBigInt
-  skuId        BigInt        @map("sku_id") @db.UnsignedBigInt
+  id          BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId     BigInt        @map("order_id") @db.UnsignedBigInt
+  skuId       BigInt        @map("sku_id") @db.UnsignedBigInt
   /// Denormalized from the SKU so the picker and the grouped table do not join
   /// ProductSku for a column that cannot change on a sold line.
-  productId    Int           @map("product_id") @db.UnsignedInt
-  kind         OrderItemKind
-  merchantKey  BigInt        @default(0) @map("merchant_key")
-  qty          Int           @db.UnsignedInt
+  productId   Int           @map("product_id") @db.UnsignedInt
+  kind        OrderItemKind
+  merchantKey BigInt        @default(0) @map("merchant_key")
+  qty         Int           @db.UnsignedInt
   /// SNAPSHOT of ProductSku.traderPrice. Config drift must not move a
   /// historical number.
-  unitCost     Decimal       @map("unit_cost") @db.Decimal(12, 2)
+  unitCost    Decimal       @map("unit_cost") @db.Decimal(12, 2)
   /// NULL on primary (revenue is order-level), 0 on free_gift.
-  unitPrice    Decimal?      @map("unit_price") @db.Decimal(12, 2)
-  discountBp   Int           @default(0) @map("discount_bp") @db.UnsignedSmallInt
-  lineTotal    Decimal       @default(0.00) @map("line_total") @db.Decimal(12, 2)
-  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
-  updatedAt    DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  unitPrice   Decimal?      @map("unit_price") @db.Decimal(12, 2)
+  discountBp  Int           @default(0) @map("discount_bp") @db.UnsignedSmallInt
+  lineTotal   Decimal       @default(0.00) @map("line_total") @db.Decimal(12, 2)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  order       Order         @relation(fields: [orderId, merchantKey], references: [id, merchantKey], onDelete: Cascade, onUpdate: Restrict, map: "fk_items_order")
+  sku         ProductSku    @relation(fields: [skuId, merchantKey], references: [id, merchantKey], onUpdate: Restrict, map: "fk_items_sku")
 
-  order        Order         @relation(fields: [orderId, merchantKey], references: [id, merchantKey], onDelete: Cascade, onUpdate: Restrict, map: "fk_items_order")
-  sku          ProductSku    @relation(fields: [skuId, merchantKey], references: [id, merchantKey], onUpdate: Restrict, map: "fk_items_sku")
-
-  /// One line per (sku, kind). Adding four more units edits the existing row,
-  /// never inserts a second one.
   @@unique([orderId, skuId, kind], map: "uq_items_line")
   @@index([orderId, kind, id], map: "idx_items_order")
   @@index([skuId], map: "idx_items_sku")
@@ -1310,24 +1218,29 @@ model OrderItem {
 /// One row per contact attempt. Append-only, and the source of truth behind
 /// Order.noAnswerStreak.
 ///
-///   answered  -> streak := 0; pending|no_answer becomes processing
-///                (confirm stays MANUAL)
-///   no_answer -> streak += 1; pending becomes no_answer; at 9 the order is
-///                cancelled with reason 56
-///   sent      -> neither. A dispatched message is not an answer.
+/// answered  -> streak := 0; pending|no_answer becomes processing
+/// (confirm stays MANUAL)
+/// no_answer -> streak += 1; pending becomes no_answer; at 9 the order is
+/// cancelled with reason 56
+/// sent      -> neither. A dispatched message is not an answer.
 model OrderContact {
-  id        BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
-  orderId   BigInt              @map("order_id") @db.UnsignedBigInt
-  epoch     Int                 @db.UnsignedInt
-  channel   OrderContactChannel
-  result    OrderContactResult
-  note      String?             @db.VarChar(1000)
-  agentId   BigInt?             @map("agent_id")
-  createdAt DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
-  order     Order               @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_contacts_order")
+  id          BigInt              @id @default(autoincrement()) @db.UnsignedBigInt
+  orderId     BigInt              @map("order_id") @db.UnsignedBigInt
+  epoch       Int                 @db.UnsignedInt
+  channel     OrderContactChannel
+  result      OrderContactResult
+  note        String?             @db.VarChar(1000)
+  /// WHEN THE CALL HAPPENED, which is not when the row was written. An agent
+  /// logging this morning's call after lunch must not have it sort above one
+  /// that happened since — the card stack is ordered by the customer's clock.
+  occurredAt  DateTime            @default(now()) @map("occurred_at") @db.Timestamp(0)
+  agentId     BigInt?             @map("agent_id")
+  createdAt   DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
+  order       Order               @relation(fields: [orderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_contacts_order")
 
   @@index([orderId, createdAt], map: "idx_contacts_order")
   @@index([agentId, createdAt], map: "idx_contacts_agent")
+  @@index([orderId, occurredAt], map: "idx_contacts_when")
   @@map("order_contacts")
 }
 
@@ -1381,8 +1294,8 @@ model OrderFee {
 
 /// The only place money exists. There is no wallet table and no invoice table
 /// because neither is state:
-///   balance(user) = SUM(amount) WHERE userId = ?
-///   invoice       = those rows GROUPed by period
+/// balance(user) = SUM(amount) WHERE userId = ?
+/// invoice       = those rows GROUPed by period
 ///
 /// Reset writes REVERSING rows (reason = reverse, opposite sign). Nothing is
 /// deleted, so "paid on the 3rd, clawed back on the 5th" stays answerable.
@@ -1396,7 +1309,6 @@ model OrderLedger {
   amount    Decimal            @db.Decimal(12, 2)
   reason    OrderLedgerReason
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamp(0)
-  /// RESTRICT, not Cascade: money that moved outlives the order row.
   order     Order              @relation(fields: [orderId], references: [id], onUpdate: Restrict, map: "fk_ledger_order")
 
   @@index([userId, createdAt], map: "idx_ledger_user")
@@ -1422,6 +1334,489 @@ model OrderPhaseApplied {
 
   @@id([orderId, epoch, phase])
   @@map("order_phase_applied")
+}
+
+model catalog_migrations {
+  name        String   @id
+  checksum    String   @db.Char(64)
+  applied_at  DateTime @default(now()) @db.Timestamp(0)
+  duration_ms Int?     @db.UnsignedInt
+
+  @@map("_catalog_migrations")
+}
+
+/// This table is a partition table and requires additional setup for migrations. Visit https://pris.ly/d/partition-tables for more info.
+model activity_log {
+  id           BigInt   @default(autoincrement()) @db.UnsignedBigInt
+  event_id     String   @db.Char(36)
+  occurred_at  DateTime @default(now())
+  actor_id     BigInt?
+  actor_label  String?
+  action       String   @db.VarChar(60)
+  entity_type  String   @db.VarChar(40)
+  entity_id    String?  @db.VarChar(64)
+  entity_label String?  @db.VarChar(255)
+  summary      String?  @db.VarChar(255)
+  diff_json    String?  @db.Text
+  ip           String?  @db.VarChar(45)
+  request_id   String?  @db.Char(36)
+
+  @@id([id, occurred_at])
+  @@index([actor_id, occurred_at], map: "idx_activity_actor")
+  @@index([entity_type, entity_id, occurred_at], map: "idx_activity_entity")
+}
+
+model app_settings {
+  id            BigInt   @id @default(autoincrement())
+  key           String   @unique @db.VarChar(120)
+  value         String   @db.LongText
+  description   String?  @db.VarChar(255)
+  updated_by_id BigInt?
+  created_at    DateTime @default(now())
+  updated_at    DateTime
+}
+
+/// A neighbourhood inside a city, and the second half of the delivery address.
+///
+/// ~5.2k rows, all of them read through ONE question - "the areas of city X" -
+/// which is idx_areas_city. The picker is opened only after a city is chosen,
+/// so the table is never scanned whole, and there is deliberately no "all
+/// areas" cache document.
+model Area {
+  id           BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  cityId       BigInt    @map("city_id") @db.UnsignedBigInt
+  nameEn       String    @map("name_en") @db.VarChar(190)
+  nameAr       String    @map("name_ar") @db.VarChar(190)
+  active       Boolean   @default(true)
+  sortOrder    Int       @default(0) @map("sort_order") @db.SmallInt
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  /// Soft-delete tombstone (008). NULL = live.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedBy    BigInt?   @map("deleted_by")
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  city         City      @relation(fields: [cityId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_areas_city")
+  clients      Client[]
+  orders       Order[]
+
+  @@unique([cityId, nameEn], map: "uq_areas_scope")
+  @@index([deletedBatch], map: "idx_areas_batch")
+  @@index([cityId, active, sortOrder], map: "idx_areas_city")
+  @@index([deletedAt], map: "idx_areas_deleted")
+  @@map("areas")
+}
+
+model auth_logs {
+  id         BigInt          @id @default(autoincrement())
+  user_id    BigInt?
+  event      auth_logs_event
+  ip         String?         @db.VarChar(64)
+  user_agent String?         @db.VarChar(512)
+  location   String?
+  meta       String?         @db.LongText
+  created_at DateTime        @default(now())
+  users      users?          @relation(fields: [user_id], references: [id])
+
+  @@index([user_id, created_at])
+}
+
+/// A city inside a country - the first half of the delivery address, and what
+/// the area list hangs off.
+///
+/// Bilingual BY COLUMN, not by row: nameEn + nameAr on one row rather than a
+/// translations table. Both languages are always present and always shown
+/// together in the picker, so a translations table would add a join to every
+/// picker query for no flexibility gained.
+///
+/// Cache policy: reference tier. `geo:cities:{countryId}`, TTL 30d, explicit
+/// del on write.
+model City {
+  id           BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  countryId    Int       @map("country_id") @db.UnsignedInt
+  nameEn       String    @map("name_en") @db.VarChar(190)
+  nameAr       String    @map("name_ar") @db.VarChar(190)
+  active       Boolean   @default(true)
+  sortOrder    Int       @default(0) @map("sort_order") @db.SmallInt
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  /// Soft-delete tombstone (008). NULL = live.
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedBy    BigInt?   @map("deleted_by")
+  deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  areas        Area[]
+  country      Country   @relation(fields: [countryId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_cities_country")
+  clients      Client[]
+  orders       Order[]
+
+  @@unique([countryId, nameEn], map: "uq_cities_scope")
+  @@index([deletedBatch], map: "idx_cities_batch")
+  @@index([countryId, active, sortOrder], map: "idx_cities_country")
+  @@index([deletedAt], map: "idx_cities_deleted")
+  @@map("cities")
+}
+
+/// The customer, ONE ROW PER PHONE NUMBER.
+///
+/// `phoneE164` is the identity and it is UNIQUE. The old app stored the number
+/// exactly as typed, which is how one customer became four rows -
+/// "+966501234567", "00966501234567", "966501234567" and "0501234567" are one
+/// telephone and four strings, and every duplicate check, history lookup and
+/// WhatsApp link died on that quietly. `phoneCode` + `phoneNational` are the
+/// split for the form; the canonical column is what the system matches on, and
+/// all three are written together by the phone normaliser.
+///
+/// These columns are the LATEST KNOWN address, not the address of any order.
+/// The order carries its own copy (Order.client*), frozen when it was placed.
+/// Reading this row to render an order is the classic bug where updating a
+/// customer's address retroactively rewrites delivered waybills.
+model Client {
+  id              BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  /// Digits only, country code included, no plus sign and no separators.
+  phoneE164       String    @unique(map: "uq_clients_phone") @map("phone_e164") @db.VarChar(24)
+  phoneCode       String    @map("phone_code") @db.VarChar(6)
+  phoneNational   String    @map("phone_national") @db.VarChar(20)
+  phoneAlt        String?   @map("phone_alt") @db.VarChar(24)
+  name            String    @db.VarChar(120)
+  email           String?   @db.VarChar(190)
+  countryId       Int?      @map("country_id") @db.UnsignedInt
+  cityId          BigInt?   @map("city_id") @db.UnsignedBigInt
+  areaId          BigInt?   @map("area_id") @db.UnsignedBigInt
+  nationalAddress String?   @map("national_address") @db.VarChar(190)
+  address         String?   @db.VarChar(500)
+  lat             Decimal?  @db.Decimal(10, 8)
+  lng             Decimal?  @db.Decimal(11, 8)
+  note            String?   @db.VarChar(1000)
+  ordersCount     Int       @default(0) @map("orders_count") @db.UnsignedInt
+  lastOrderAt     DateTime? @map("last_order_at") @db.Timestamp(0)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  /// Soft-delete tombstone (008). NULL = live.
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedBy       BigInt?   @map("deleted_by")
+  deletedBatch    String?   @map("deleted_batch") @db.Char(36)
+  area            Area?     @relation(fields: [areaId], references: [id], onUpdate: Restrict, map: "fk_clients_area")
+  city            City?     @relation(fields: [cityId], references: [id], onUpdate: Restrict, map: "fk_clients_city")
+  country         Country?  @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_clients_country")
+
+  @@index([areaId], map: "idx_clients_area")
+  @@index([deletedBatch], map: "idx_clients_batch")
+  @@index([cityId], map: "idx_clients_city")
+  @@index([countryId], map: "idx_clients_country")
+  @@index([deletedAt], map: "idx_clients_deleted")
+  @@map("clients")
+}
+
+model deletion_batches {
+  id           String    @id @db.Char(36)
+  root_type    String    @db.VarChar(40)
+  root_id      String    @db.VarChar(64)
+  root_label   String?   @db.VarChar(255)
+  summary_json String?   @db.Text
+  total_rows   Int       @default(0) @db.UnsignedInt
+  actor_id     BigInt?
+  created_at   DateTime  @default(now()) @db.Timestamp(0)
+  restored_at  DateTime? @db.Timestamp(0)
+  restored_by  BigInt?
+  purged_at    DateTime? @db.Timestamp(0)
+  purged_by    BigInt?
+  purged_rows  Int       @default(0) @db.UnsignedInt
+  users        users?    @relation(fields: [actor_id], references: [id], onUpdate: Restrict, map: "fk_del_batches_actor")
+
+  @@index([actor_id], map: "fk_del_batches_actor")
+  @@index([restored_at, created_at], map: "idx_del_batches_open")
+  @@index([root_type, root_id], map: "idx_del_batches_root")
+  @@index([purged_at, restored_at, created_at], map: "idx_del_batches_state")
+}
+
+model notifications {
+  id         String    @id
+  user_id    BigInt
+  type       String    @db.VarChar(80)
+  title      String
+  body       String?   @db.Text
+  data       String?   @db.LongText
+  read_at    DateTime?
+  created_at DateTime  @default(now())
+  users      users     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id, read_at])
+}
+
+model otp_codes {
+  id          BigInt            @id @default(autoincrement())
+  user_id     BigInt?
+  target      String
+  purpose     otp_codes_purpose
+  code_hash   String            @db.VarChar(255)
+  attempts    Int               @default(0)
+  expires_at  DateTime
+  consumed_at DateTime?
+  created_at  DateTime          @default(now())
+  users       users?            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([expires_at])
+  @@index([target, purpose])
+  @@index([user_id], map: "otp_codes_user_id_fkey")
+}
+
+model permissions {
+  id               BigInt             @id @default(autoincrement())
+  key              String             @unique @db.VarChar(150)
+  group            String             @db.VarChar(80)
+  description      String?            @db.VarChar(255)
+  created_at       DateTime           @default(now())
+  updated_at       DateTime
+  deleted_at       DateTime?          @db.Timestamp(0)
+  deleted_by       BigInt?
+  deleted_batch    String?            @db.Char(36)
+  role_permissions role_permissions[]
+  user_permissions user_permissions[]
+
+  @@index([deleted_batch], map: "idx_permissions_batch")
+  @@index([deleted_at], map: "idx_permissions_deleted")
+  @@index([group])
+}
+
+model role_permissions {
+  role_id       BigInt
+  permission_id BigInt
+  permissions   permissions @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  roles         roles       @relation(fields: [role_id], references: [id], onDelete: Cascade)
+
+  @@id([role_id, permission_id])
+  @@index([permission_id])
+}
+
+model roles {
+  id               BigInt             @id @default(autoincrement())
+  name             String             @db.VarChar(120)
+  key              String             @unique @db.VarChar(120)
+  scope            roles_scope        @default(user)
+  description      String?            @db.VarChar(255)
+  is_system        Boolean            @default(false)
+  created_at       DateTime           @default(now())
+  updated_at       DateTime
+  deleted_at       DateTime?          @db.Timestamp(0)
+  deleted_by       BigInt?
+  deleted_batch    String?            @db.Char(36)
+  role_permissions role_permissions[]
+  user_roles       user_roles[]
+  users            users[]
+
+  @@index([deleted_batch], map: "idx_roles_batch")
+  @@index([deleted_at], map: "idx_roles_deleted")
+  @@index([scope])
+}
+
+model user_identities {
+  id          BigInt                 @id @default(autoincrement())
+  user_id     BigInt
+  type        user_identities_type   @default(personal_id)
+  status      user_identities_status @default(pending)
+  front_path  String?                @db.VarChar(255)
+  back_path   String?                @db.VarChar(255)
+  selfie_path String?                @db.VarChar(255)
+  created_at  DateTime               @default(now())
+  updated_at  DateTime
+  users       users                  @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([user_id])
+}
+
+model user_oauth {
+  id               BigInt              @id @default(autoincrement())
+  user_id          BigInt
+  provider         user_oauth_provider
+  provider_user_id String
+  email            String?
+  created_at       DateTime            @default(now())
+  updated_at       DateTime
+  users            users               @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([provider, provider_user_id])
+  @@index([user_id])
+}
+
+model user_permissions {
+  id            BigInt                  @id @default(autoincrement())
+  user_id       BigInt
+  permission_id BigInt
+  effect        user_permissions_effect @default(allow)
+  created_at    DateTime                @default(now())
+  updated_at    DateTime
+  permissions   permissions             @relation(fields: [permission_id], references: [id], onDelete: Cascade)
+  users         users                   @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, permission_id])
+  @@index([permission_id], map: "user_permissions_permission_id_fkey")
+  @@index([user_id])
+}
+
+model user_profiles {
+  id                      BigInt   @id @default(autoincrement())
+  user_id                 BigInt   @unique
+  store_name              String?
+  dropshipping_experience String?  @db.VarChar(40)
+  main_concern            String?  @db.Text
+  created_at              DateTime @default(now())
+  updated_at              DateTime
+  users                   users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+}
+
+model user_roles {
+  user_id     BigInt
+  role_id     BigInt
+  assigned_by BigInt?
+  created_at  DateTime @default(now())
+  roles       roles    @relation(fields: [role_id], references: [id], onDelete: Cascade)
+  users       users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@id([user_id, role_id])
+  @@index([role_id])
+}
+
+model user_sessions {
+  id                 String    @id
+  user_id            BigInt
+  refresh_token_hash String    @db.VarChar(255)
+  user_agent         String?   @db.VarChar(512)
+  ip                 String?   @db.VarChar(64)
+  device_label       String?
+  last_used_at       DateTime  @default(now())
+  expires_at         DateTime
+  revoked_at         DateTime?
+  created_at         DateTime  @default(now())
+  users              users     @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@index([refresh_token_hash])
+  @@index([user_id])
+}
+
+model user_socials {
+  id         BigInt   @id @default(autoincrement())
+  user_id    BigInt
+  platform   String   @db.VarChar(32)
+  url        String   @db.VarChar(255)
+  created_at DateTime @default(now())
+  updated_at DateTime @default(now())
+  users      users    @relation(fields: [user_id], references: [id], onDelete: Cascade)
+
+  @@unique([user_id, platform])
+}
+
+model users {
+  id                                               BigInt             @id @default(autoincrement())
+  first_name                                       String             @db.VarChar(120)
+  last_name                                        String             @db.VarChar(120)
+  username                                         String             @unique @db.VarChar(60)
+  email                                            String             @unique
+  email_verified_at                                DateTime?
+  phone                                            String?            @db.VarChar(32)
+  phone_verified_at                                DateTime?
+  country_code                                     String?            @db.Char(2)
+  password                                         String?            @db.VarChar(255)
+  status                                           users_status       @default(draft)
+  two_factor_email                                 Boolean            @default(true)
+  avatar                                           String?            @db.VarChar(255)
+  banner                                           String?            @db.VarChar(255)
+  role_id                                          BigInt?
+  created_at                                       DateTime           @default(now())
+  updated_at                                       DateTime
+  deleted_at                                       DateTime?
+  deleted_by                                       BigInt?
+  deleted_batch                                    String?            @db.Char(36)
+  auth_logs                                        auth_logs[]
+  deletion_batches                                 deletion_batches[]
+  notifications                                    notifications[]
+  otp_codes                                        otp_codes[]
+  product_skus_product_skus_merchant_idTousers     ProductSku[]       @relation("product_skus_merchant_idTousers")
+  product_skus_product_skus_owner_seller_idTousers ProductSku[]       @relation("product_skus_owner_seller_idTousers")
+  products                                         Product[]
+  service_requests                                 ServiceRequest[]
+  user_identities                                  user_identities[]
+  user_oauth                                       user_oauth[]
+  user_permissions                                 user_permissions[]
+  user_profiles                                    user_profiles?
+  user_roles                                       user_roles[]
+  user_sessions                                    user_sessions[]
+  user_socials                                     user_socials[]
+  roles                                            roles?             @relation(fields: [role_id], references: [id])
+
+  @@index([deleted_batch], map: "idx_users_batch")
+  @@index([deleted_at], map: "idx_users_deleted")
+  @@index([phone])
+  @@index([role_id])
+  @@index([status])
+}
+
+/// Which side of the business a profile prices (013).
+///
+/// `full_operation` is a first-class value, not a label over two booleans
+/// (contrast ServiceRequest, which records two independently-requested
+/// services): a profile IS one price list, so "the list for clients who take
+/// both" is one thing to name, pick, and edit.
+enum ProfileOperation {
+  call_center
+  logistic
+  full_operation
+
+  @@map("profile_operation")
+}
+
+/// Which side of the business a SKU row belongs to (012). Replaced
+/// `SupplyModel`, whose three values mixed a commercial relationship with a
+/// visibility rule; the marketplace side of that question now lives on
+/// `Product.isDropshipping`.
+enum SaleType {
+  dropshipping
+  wholesale
+
+  @@map("sale_type")
+}
+
+enum BadgeColor {
+  accent
+  brand
+  danger
+
+  @@map("badge_color")
+}
+
+enum ServiceRequestStatus {
+  new
+  contacted
+  closed
+
+  @@map("service_request_status")
+}
+
+/// The three-gate approval workflow. See src/catalog/product-status.ts for the
+/// legal transitions and which permission owns each gate.
+enum ProductStatus {
+  moderator_approval
+  rejected_moderator
+  callcenter_approval
+  rejected_callcenter
+  admin_approval
+  rejected_admin
+  accepted_admin
+
+  @@map("products_status")
+}
+
+/// Which external platform an integration talks to.
+///
+/// The wire values carry HYPHENS (`google-sheet`) because that is what the old
+/// Laravel enum stored and this database still holds those exact strings. Prisma
+/// identifiers cannot contain a hyphen, hence the `@map` on each — the TypeScript
+/// name and the stored value differ on purpose, and nothing but this block knows.
+enum IntegrationType {
+  google_sheet @map("google-sheet")
+  shopify
+  easy_order   @map("easy-order")
+  custom
+
+  @@map("integration_type")
 }
 
 /// Which side of the business handles the order end to end.
@@ -1516,4 +1911,58 @@ enum ProductLinkType {
   free_gift
 
   @@map("product_links_type")
+}
+
+enum auth_logs_event {
+  login
+  logout
+  login_failed
+  otp_sent
+  otp_verified
+  new_device
+  password_changed
+  token_refresh
+  register
+}
+
+enum user_identities_type {
+  personal_id
+  passport
+  driving_license
+  other
+}
+
+enum user_oauth_provider {
+  google
+  microsoft
+}
+
+enum otp_codes_purpose {
+  login_2fa
+  email_verify
+  phone_verify
+  password_reset
+}
+
+enum roles_scope {
+  admin
+  user
+}
+
+enum user_identities_status {
+  pending
+  approved
+  rejected
+}
+
+enum user_permissions_effect {
+  allow
+  deny
+}
+
+enum users_status {
+  draft
+  active
+  suspended
+  banned
 }

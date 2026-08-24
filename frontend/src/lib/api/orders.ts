@@ -1,5 +1,6 @@
 import { gql } from "../graphql";
 import type { MessageKey } from "../i18n";
+import type { Place } from "./geo";
 
 /**
  * Orders.
@@ -83,6 +84,12 @@ export interface OrderItemRow {
   id: string;
   skuId: string;
   productId: number;
+  /** The human SKU code — what the pill shows, not the numeric id. */
+  skuCode: string;
+  titleEn: string;
+  titleAr: string;
+  variety: string | null;
+  thumbnail: string | null;
   kind: OrderItemKind;
   qty: number;
   unitCost: string;
@@ -98,6 +105,14 @@ export interface OrderContactRow {
   result: ContactResult;
   note: string | null;
   agentId: string | null;
+  /** Resolved server-side in one batched query. NULL for a system-logged call. */
+  agentLabel: string | null;
+  /**
+   * WHEN THE CALL HAPPENED — not when the row was written. The card stack is
+   * ordered by this, so an agent logging the morning's call after lunch does
+   * not push it above one that happened since.
+   */
+  occurredAt: string;
   createdAt: string;
 }
 
@@ -117,6 +132,43 @@ export interface OrderMoney {
   giftOverflow: string;
   feesTotal: string | null;
   isSettled: boolean;
+  /** Operator override of what the customer pays. NULL = no override. */
+  finalTotal: string | null;
+  /** What to collect: `finalTotal ?? grandTotal`, resolved server-side. */
+  payableTotal: string;
+  /** Lift as a percentage of the declared total, one decimal, as a string. */
+  liftPercent: string;
+}
+
+/** The storefront that sent the lead. NULL on an in-house order. */
+export interface OrderStore {
+  id: string;
+  label: string;
+  platform: string;
+  url: string | null;
+}
+
+/**
+ * What THIS user may do to THIS order — permissions × state machine, decided
+ * by the server.
+ *
+ * The page renders what it is handed and never ANDs a permission with a status
+ * itself: that combination IS the state machine, and a second copy of it in the
+ * browser is the one that offers a button the API then refuses.
+ */
+export interface OrderCapabilities {
+  editItems: boolean;
+  editClient: boolean;
+  editPrimaryTotal: boolean;
+  editFinalTotal: boolean;
+  advanceStatus: boolean;
+  cancelOrder: boolean;
+  backToPending: boolean;
+  resetOrder: boolean;
+  logContact: boolean;
+  viewFees: boolean;
+  viewMarketerFinance: boolean;
+  viewCompanyFinance: boolean;
 }
 
 export interface OrderDetail {
@@ -134,11 +186,26 @@ export interface OrderDetail {
   stockManaged: boolean;
   financeManaged: boolean;
   clientName: string;
+  /** The NATIONAL part only — the prefix is `clientPhoneCode`. */
   clientPhone: string;
+  clientPhoneCode: string;
+  /** Canonical digits, code + national. What duplicate detection matches on. */
+  clientPhoneE164: string;
   clientPhoneAlt: string | null;
   clientEmail: string | null;
-  clientCity: string | null;
+  clientCity: Place | null;
+  clientArea: Place | null;
+  clientNationalAddress: string | null;
   clientAddress: string | null;
+  /** Decimal STRINGS. Never parse these into a Float. */
+  clientLat: string | null;
+  clientLng: string | null;
+  clientNote: string | null;
+  clientId: string | null;
+
+  store: OrderStore | null;
+  externalRef: string | null;
+  extra: Array<{ key: string; value: string }>;
   callAttempts: number;
   noAnswerStreak: number;
   cancelReason: string | null;
@@ -154,6 +221,7 @@ export interface OrderDetail {
   nextStatuses: OrderStatus[];
   itemsEditable: boolean;
   canBackToPending: boolean;
+  can: OrderCapabilities;
   createdAt: string;
   confirmedAt: string | null;
   stockAppliedAt: string | null;
@@ -269,17 +337,32 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
        order(id: $id) {
          id reference type status statusLabelKey epoch countryId currencyCode
          merchantId agentId feeProfileId stockManaged financeManaged
-         clientName clientPhone clientPhoneAlt clientEmail clientCity clientAddress
+         clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
+         clientEmail clientNationalAddress clientAddress clientLat clientLng
+         clientNote clientId externalRef
+         clientCity { id nameEn nameAr }
+         clientArea { id nameEn nameAr }
+         store { id label platform url }
+         extra { key value }
          callAttempts noAnswerStreak cancelReason
-         items { id skuId productId kind qty unitCost unitPrice discountBp lineTotal }
-         contacts { id channel result note agentId createdAt }
+         items {
+           id skuId productId skuCode titleEn titleAr variety thumbnail
+           kind qty unitCost unitPrice discountBp lineTotal
+         }
+         contacts { id channel result note agentId agentLabel occurredAt createdAt }
          fees { feeKey label amount }
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
            freeGiftCost deliveryFee liftSplitBp marketerPrimaryNet
            marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
+           finalTotal payableTotal liftPercent
          }
          nextStatuses itemsEditable canBackToPending
+         can {
+           editItems editClient editPrimaryTotal editFinalTotal
+           advanceStatus cancelOrder backToPending resetOrder logContact
+           viewFees viewMarketerFinance viewCompanyFinance
+         }
          createdAt confirmedAt stockAppliedAt financeSettledAt
        }
      }`,
@@ -289,6 +372,12 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
 }
 
 /** One line of the order timeline — row 4 of the view page. */
+export interface OrderActivityChange {
+  field: string;
+  before: string | null;
+  after: string | null;
+}
+
 export interface OrderActivityRow {
   id: string;
   occurredAt: string;
@@ -296,6 +385,8 @@ export interface OrderActivityRow {
   actorLabel: string | null;
   action: string;
   summary: string | null;
+  /** Changed fields only, decoded server-side. Empty for most entries. */
+  changes: OrderActivityChange[];
 }
 
 /**
@@ -310,6 +401,7 @@ export function fetchOrderActivity(
     `query OrderActivity($orderId: ID!) {
        orderActivity(orderId: $orderId) {
          id occurredAt actorId actorLabel action summary
+         changes { field before after }
        }
      }`,
     { orderId },
@@ -366,12 +458,20 @@ export function logOrderContact(input: {
   channel: ContactChannel;
   result: ContactResult;
   note?: string;
+  /** ISO string. Omit for "now". */
+  occurredAt?: string;
 }): Promise<void> {
   return gql<{ logOrderContact: boolean }>(
     `mutation LogOrderContact($input: LogContactInput!) {
        logOrderContact(input: $input)
      }`,
-    { input: { ...input, note: input.note || null } },
+    {
+      input: {
+        ...input,
+        note: input.note || null,
+        occurredAt: input.occurredAt || null,
+      },
+    },
     { auth: true },
   ).then(() => undefined);
 }
@@ -414,4 +514,155 @@ export function setOrderPrimaryTotal(
     { input: { orderId, total } },
     { auth: true },
   ).then(() => undefined);
+}
+
+/**
+ * Add a line.
+ *
+ * `unitPrice` is refused by the server on primary and free-gift lines — those
+ * are not priced per piece — so the caller sends it only for up/cross-sell.
+ */
+export function addOrderItem(input: {
+  orderId: string;
+  skuId: string;
+  kind: OrderItemKind;
+  qty: number;
+  unitPrice?: string;
+}): Promise<void> {
+  return gql<{ addOrderItem: boolean }>(
+    `mutation AddOrderItem($input: AddOrderItemInput!) {
+       addOrderItem(input: $input)
+     }`,
+    { input: { ...input, unitPrice: input.unitPrice ?? null } },
+    { auth: true },
+  ).then(() => undefined);
+}
+
+export function setOrderFinalTotal(
+  orderId: string,
+  total: string | null,
+): Promise<void> {
+  return gql<{ setOrderFinalTotal: boolean }>(
+    `mutation SetOrderFinalTotal($input: SetFinalTotalInput!) {
+       setOrderFinalTotal(input: $input)
+     }`,
+    { input: { orderId, total } },
+    { auth: true },
+  ).then(() => undefined);
+}
+
+export interface UpdateClientInput {
+  orderId: string;
+  name: string;
+  phoneCode: string;
+  phone: string;
+  phoneAlt?: string | null;
+  email?: string | null;
+  cityId?: string | null;
+  areaId?: string | null;
+  nationalAddress?: string | null;
+  address?: string | null;
+  lat?: string | null;
+  lng?: string | null;
+  note?: string | null;
+  extra?: Array<{ key: string; value: string }>;
+}
+
+/**
+ * Save the client form.
+ *
+ * The phone is sent AS TYPED with the picked code beside it; the server
+ * normalises the pair. Concatenating them here would produce "966" +
+ * "0501234567" on a pasted number and file the same customer twice — the exact
+ * thing `clients.phone_e164` is unique to prevent.
+ */
+export function updateOrderClient(input: UpdateClientInput): Promise<void> {
+  return gql<{ updateOrderClient: boolean }>(
+    `mutation UpdateOrderClient($input: UpdateOrderClientInput!) {
+       updateOrderClient(input: $input)
+     }`,
+    {
+      input: {
+        orderId: input.orderId,
+        name: input.name,
+        phoneCode: input.phoneCode,
+        phone: input.phone,
+        phoneAlt: input.phoneAlt || null,
+        email: input.email || null,
+        cityId: input.cityId || null,
+        areaId: input.areaId || null,
+        nationalAddress: input.nationalAddress || null,
+        address: input.address || null,
+        lat: input.lat || null,
+        lng: input.lng || null,
+        note: input.note || null,
+        extra: input.extra ?? [],
+      },
+    },
+    { auth: true },
+  ).then(() => undefined);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The product picker
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface PickerOption {
+  skuId: string;
+  productId: number;
+  code: string;
+  titleEn: string;
+  titleAr: string;
+  variety: string | null;
+  thumbnail: string | null;
+  categoryId: number | null;
+  traderPrice: string;
+  stock: number;
+}
+
+export interface PickerResult {
+  items: PickerOption[];
+  categories: Array<{ id: number; nameEn: string; nameAr: string }>;
+  hasMore: boolean;
+}
+
+/**
+ * What may be added to this order, for one kind.
+ *
+ * Scoped SERVER-SIDE to the order's country and stock pool — the client never
+ * sends either, because a caller-supplied country would be a caller-supplied
+ * stock pool. Every row returned is one `addOrderItem` will accept.
+ */
+export function fetchOrderPicker(args: {
+  orderId: string;
+  kind: OrderItemKind;
+  /** Cross-sell only: scopes the list to this ONE primary line's own links. */
+  sourceProductId?: number | null;
+  search?: string;
+  categoryId?: number | null;
+  limit?: number;
+}): Promise<PickerResult> {
+  return gql<{ orderProductPicker: PickerResult }>(
+    `query OrderPicker($orderId: ID!, $kind: OrderItemKind!, $sourceProductId: Int,
+                       $search: String, $categoryId: Int, $limit: Int) {
+       orderProductPicker(orderId: $orderId, kind: $kind, sourceProductId: $sourceProductId,
+                          search: $search, categoryId: $categoryId, limit: $limit) {
+         items {
+           skuId productId code titleEn titleAr variety thumbnail
+           categoryId traderPrice stock
+         }
+         categories { id nameEn nameAr }
+         hasMore
+       }
+     }`,
+    {
+      orderId: args.orderId,
+      kind: args.kind,
+      sourceProductId: args.sourceProductId ?? null,
+      search: args.search || null,
+      categoryId: args.categoryId ?? null,
+      limit: args.limit ?? null,
+    },
+    { auth: true },
+  ).then((r) => r.orderProductPicker);
 }

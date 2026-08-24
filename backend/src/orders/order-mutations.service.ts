@@ -37,6 +37,7 @@ import {
   type OrderType,
 } from './order-status';
 import { orderCacheKey } from './orders.cache';
+import { ActorLabelService } from './actor-label.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -61,6 +62,15 @@ export interface ContactInput {
   channel: 'phone' | 'whatsapp' | 'email';
   result: 'answered' | 'no_answer' | 'sent';
   note?: string | null;
+  /**
+   * WHEN THE CALL HAPPENED, which is not when the row was written.
+   *
+   * An agent logs this morning's call after lunch, and the timeline the
+   * customer experienced is the first of those two. NULL = now. A future date
+   * is refused: a call log that runs ahead of the clock breaks every "calls in
+   * the last hour" report and is always a mistyped year.
+   */
+  occurredAt?: Date | null;
 }
 
 @Injectable()
@@ -70,6 +80,7 @@ export class OrderMutationsService {
     private readonly apply: OrderApplyService,
     private readonly activity: ActivityService,
     private readonly cache: CacheService,
+    private readonly actorLabels: ActorLabelService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -137,6 +148,7 @@ export class OrderMutationsService {
     actorId: bigint,
     cancelReasonId?: number | null,
   ): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, id);
       const type = order.type as OrderType;
@@ -183,6 +195,7 @@ export class OrderMutationsService {
         summary: `Order ${order.reference}: ${from} → ${to}`,
         diff: { status: [from, to] },
         actorId,
+        actorLabel,
       });
     });
 
@@ -199,6 +212,7 @@ export class OrderMutationsService {
    * — the precise hole this whole design exists to close.
    */
   async backToPending(id: bigint, actorId: bigint): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, id);
       const type = order.type as OrderType;
@@ -224,6 +238,7 @@ export class OrderMutationsService {
         summary: `Order ${order.reference} sent back to pending from ${from}`,
         diff: { status: [from, 'pending'] },
         actorId,
+        actorLabel,
       });
     });
 
@@ -238,6 +253,7 @@ export class OrderMutationsService {
    * restricting when the button appears.
    */
   async reset(id: bigint, actorId: bigint): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, id);
       const type = order.type as OrderType;
@@ -258,6 +274,7 @@ export class OrderMutationsService {
           epoch: [order.epoch, order.epoch + 1],
         },
         actorId,
+        actorLabel,
       });
     });
 
@@ -284,6 +301,7 @@ export class OrderMutationsService {
    * and the streak is what auto-cancels a customer's order.
    */
   async logContact(input: ContactInput, actorId: bigint): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, input.orderId);
       const type = order.type as OrderType;
@@ -294,6 +312,13 @@ export class OrderMutationsService {
         select: { noAnswerStreak: true, callAttempts: true },
       });
 
+      const occurredAt = input.occurredAt ?? new Date();
+      // Clock-skew tolerance, not a validation window: a browser a minute ahead
+      // of the server must not fail an agent's save.
+      if (occurredAt.getTime() > Date.now() + 60_000) {
+        throw AppException.validation('A call cannot be logged in the future');
+      }
+
       await tx.orderContact.create({
         data: {
           orderId: order.id,
@@ -301,6 +326,7 @@ export class OrderMutationsService {
           channel: input.channel,
           result: input.result,
           note: input.note ?? null,
+          occurredAt,
           agentId: actorId,
         },
       });
@@ -351,7 +377,14 @@ export class OrderMutationsService {
         summary:
           `${input.channel} — ${input.result}` +
           (next ? ` (order moved to ${next})` : ''),
+        // Structured, alongside the prose summary: `channel` and `result`
+        // (both NULL → value, never a real "before") let the timeline render
+        // "Made [WhatsApp] call with status [Answered]" as two colour-coded
+        // pills instead of parsing them back out of the sentence — the same
+        // reason status_changed carries `diff: { status: [from, to] }`.
+        diff: { channel: [null, input.channel], result: [null, input.result] },
         actorId,
+        actorLabel,
       });
     });
 

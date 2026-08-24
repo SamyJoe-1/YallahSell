@@ -10,19 +10,26 @@ import { AppException } from '../common/errors/app.exception';
 import { OrdersService } from './orders.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
+import { OrderClientService } from './order-client.service';
+import { OrderPickerService } from './order-picker.service';
 import { OrdersMapper } from './orders.mappers';
 import {
   AddOrderItemInput,
   CancelReasonModel,
   LogContactInput,
+  OrderCapabilitiesModel,
   OrderDetailModel,
   OrderActivityModel,
   OrderListArgs,
   OrderPageModel,
+  OrderPickerArgs,
+  OrderPickerResultModel,
   OrderStatusCountModel,
   ProductOptionModel,
+  SetFinalTotalInput,
   SetPrimaryTotalInput,
   TransitionOrderInput,
+  UpdateOrderClientInput,
   UpdateOrderItemInput,
 } from './orders.models';
 
@@ -70,6 +77,8 @@ export class OrdersResolver {
     private readonly orders: OrdersService,
     private readonly mutations: OrderMutationsService,
     private readonly items: OrderItemsService,
+    private readonly client: OrderClientService,
+    private readonly picker: OrderPickerService,
     private readonly authz: AuthzService,
     private readonly mapper: OrdersMapper,
   ) {}
@@ -84,6 +93,43 @@ export class OrdersResolver {
     return {
       id: me.id,
       canViewAll: await this.authz.hasAll(me.id, ['orders.viewAll']),
+    };
+  }
+
+  /**
+   * What this caller may do to this order — permissions × state machine.
+   *
+   * ONE cached permission read (`getEffectivePermissions`) answers eleven
+   * questions. Calling `hasAll` eleven times would be eleven cache round trips
+   * per page view for a set that is already loaded as a unit.
+   *
+   * The state machine is folded in HERE and not in the browser: `editItems` is
+   * "has the grant AND the order is still open", and a client that ANDs those
+   * two itself has re-implemented `itemsEditable` — the second copy that drifts.
+   */
+  private capabilities(
+    perms: Set<string>,
+    d: { itemsEditable: boolean; canBackToPending: boolean; nextStatuses: readonly string[] },
+  ): OrderCapabilitiesModel {
+    const has = (k: string) => perms.has(k);
+    return {
+      editItems: has('orders.items.edit') && d.itemsEditable,
+      editClient: has('orders.client.edit') && d.itemsEditable,
+      editPrimaryTotal: has('orders.primaryTotal.edit') && d.itemsEditable,
+      // NOT gated on itemsEditable: what the customer pays is still negotiable
+      // after confirmation, right up until the order closes. The service checks
+      // `closedAt`.
+      editFinalTotal: has('orders.finalTotal.edit'),
+      advanceStatus: has('orders.status.advance') && d.nextStatuses.length > 0,
+      cancelOrder:
+        has('orders.status.cancel') && d.nextStatuses.includes('cancelled'),
+      backToPending: has('orders.status.back') && d.canBackToPending,
+      resetOrder: has('orders.reset'),
+      logContact: has('orders.status.advance'),
+
+      viewFees: has('orders.finance.viewFees'),
+      viewMarketerFinance: has('orders.finance.viewMarketer'),
+      viewCompanyFinance: has('orders.finance.viewCompany'),
     };
   }
 
@@ -126,8 +172,14 @@ export class OrdersResolver {
     @Args('id', { type: () => ID }) id: string,
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderDetailModel> {
-    const detail = await this.orders.detail(await this.viewer(me), BigInt(id));
-    return this.mapper.toDetail(detail);
+    const [detail, perms] = await Promise.all([
+      this.orders.detail(await this.viewer(me), BigInt(id)),
+      this.authz.getEffectivePermissions(me.id),
+    ]);
+    return this.mapper.toDetail({
+      ...detail,
+      can: this.capabilities(perms, detail),
+    });
   }
 
   @Query(() => [OrderActivityModel], {
@@ -150,6 +202,7 @@ export class OrdersResolver {
       actorLabel: r.actorLabel,
       action: r.action,
       summary: r.summary,
+      changes: this.mapper.toActivityChanges(r.diffJson),
     }));
   }
 
@@ -180,6 +233,26 @@ export class OrdersResolver {
   @Permissions('orders.items.edit')
   async orderFreeGiftOptions(): Promise<ProductOptionModel[]> {
     return this.mapper.toProductOptions(await this.items.freeGiftOptions());
+  }
+
+  @Query(() => OrderPickerResultModel, {
+    description:
+      'The product picker behind Add Primary / Free-Gift / Up-sell / Cross-sell. Scoped to THIS order’s country and stock pool; every row it returns is one addOrderItem will accept.',
+  })
+  @Permissions('orders.items.edit')
+  async orderProductPicker(
+    @Args() args: OrderPickerArgs,
+  ): Promise<OrderPickerResultModel> {
+    return this.mapper.toPicker(
+      await this.picker.search({
+        orderId: BigInt(args.orderId),
+        kind: args.kind,
+        sourceProductId: args.sourceProductId ?? null,
+        search: args.search ?? null,
+        categoryId: args.categoryId ?? null,
+        limit: args.limit ?? undefined,
+      }),
+    );
   }
 
   // ── Status ─────────────────────────────────────────────────────────────────
@@ -259,6 +332,7 @@ export class OrdersResolver {
         channel: input.channel,
         result: input.result,
         note: input.note ?? null,
+        occurredAt: input.occurredAt ?? null,
       },
       me.id,
     );
@@ -322,6 +396,56 @@ export class OrdersResolver {
     await this.items.setPrimaryTotal(
       BigInt(input.orderId),
       input.total,
+      me.id,
+    );
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'What the customer pays at the door. NULL clears the override. Its OWN permission, and it takes no part in settlement — the marketer’s payout is computed from the lines.',
+  })
+  @Permissions('orders.finalTotal.edit')
+  async setOrderFinalTotal(
+    @Args('input') input: SetFinalTotalInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.items.setFinalTotal(
+      BigInt(input.orderId),
+      input.total ?? null,
+      me.id,
+    );
+    return true;
+  }
+
+  // ── Client ─────────────────────────────────────────────────────────────────
+
+  @Mutation(() => Boolean, {
+    description:
+      'Save the client information. Writes the ORDER’s frozen copy and the CUSTOMER’s latest-known row in one transaction. The phone is normalised server-side.',
+  })
+  @Permissions('orders.client.edit')
+  async updateOrderClient(
+    @Args('input') input: UpdateOrderClientInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.client.update(
+      {
+        orderId: BigInt(input.orderId),
+        name: input.name,
+        phoneCode: input.phoneCode,
+        phone: input.phone,
+        phoneAlt: input.phoneAlt ?? null,
+        email: input.email ?? null,
+        cityId: input.cityId ? BigInt(input.cityId) : null,
+        areaId: input.areaId ? BigInt(input.areaId) : null,
+        nationalAddress: input.nationalAddress ?? null,
+        address: input.address ?? null,
+        lat: input.lat ?? null,
+        lng: input.lng ?? null,
+        note: input.note ?? null,
+        extra: input.extra ?? null,
+      },
       me.id,
     );
     return true;

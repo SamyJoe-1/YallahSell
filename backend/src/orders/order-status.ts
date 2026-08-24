@@ -157,8 +157,14 @@ export function canTransition(
 }
 
 /**
- * The items editor is open ONLY in the two states before anything has been
- * committed. Past that point the lines are the basis of a stock movement and a
+ * The items editor is open ONLY in the three states before anything has been
+ * committed.
+ *
+ * `no_answer` belongs with the other two and not with the locked states: it is
+ * where an order sits between call attempts, nothing has moved, and the agent
+ * who finally reaches the customer edits the basket on that same call. Locking
+ * it would have forced a Reset — which unwinds ledgers — to fix a typo on an
+ * order that never committed anything. Past that point the lines are the basis of a stock movement and a
  * profit figure, and editing them is how you generate inventory out of nothing.
  *
  * Note this is a function of STATUS, not of `stockAppliedAt` — a
@@ -166,7 +172,9 @@ export function canTransition(
  * are equally the basis of the money.
  */
 export function itemsEditable(status: OrderStatus): boolean {
-  return status === 'pending' || status === 'processing';
+  return (
+    status === 'pending' || status === 'processing' || status === 'no_answer'
+  );
 }
 
 /**
