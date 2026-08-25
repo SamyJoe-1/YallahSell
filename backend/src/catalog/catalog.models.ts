@@ -318,6 +318,14 @@ export class ProductSkuModel {
   @Field() inStock!: boolean;
 
   /**
+   * "On request" gate (023): TRUE when nobody has ever saved a real stock
+   * figure for this SKU (still at its default `stock = 0`). The client must
+   * not render `stock`/`inStock` while this is true — show "On Request"
+   * instead, the same way `showPrice: false` swaps out the price widget.
+   */
+  @Field() onRequest!: boolean;
+
+  /**
    * The RESOLVED "show price" decision for this SKU (017): the SKU's own
    * override if it set one, otherwise the product's default. Dropshipping
    * only — a wholesale row never reaches this model at all. FALSE means the

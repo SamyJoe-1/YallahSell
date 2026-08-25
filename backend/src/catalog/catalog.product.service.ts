@@ -263,6 +263,7 @@ export class CatalogProductService {
                 traderPrice: true,
                 virtualStock: true,
                 showPrice: true,
+                onRequest: true,
                 // 007: the lane this SKU actually travels. NULL = inherit the
                 // offer's. `shipsFromCountryId` is deliberately NOT selected —
                 // it is the deprecated column and reading it here is what let
@@ -390,8 +391,12 @@ export class CatalogProductService {
             cur,
             sym,
           ),
-          stock: s.virtualStock,
-          inStock: s.virtualStock > 0,
+          // "On request" (023): never report a real count while nobody has
+          // ever saved one — a brand-new SKU's `virtualStock = 0` must not
+          // read as "sold out".
+          stock: s.onRequest ? 0 : s.virtualStock,
+          inStock: s.onRequest ? false : s.virtualStock > 0,
+          onRequest: s.onRequest,
           // SKU override wins when set; otherwise inherit the product's
           // default (017). Resolved here, once, so no client re-implements
           // the inheritance rule.

@@ -243,6 +243,9 @@ export function LogisticsStrip({
 
   const stock = sku?.stock ?? 0;
   const inStock = sku?.inStock ?? false;
+  // 023: a SKU nobody has ever set a real figure for reads as neither in
+  // stock nor sold out — it's simply not decided yet.
+  const onRequest = sku?.onRequest ?? true;
   const nf = new Intl.NumberFormat(
     locale === "ar" ? "ar-EG" : locale === "ru" ? "ru-RU" : "en-US",
   );
@@ -262,16 +265,22 @@ export function LogisticsStrip({
             <span
               className={cn(
                 "inline-flex items-center gap-1.5",
-                inStock
-                  ? "text-[var(--color-success)]"
-                  : "text-[var(--color-danger)]",
+                onRequest
+                  ? "text-[var(--text-body)]"
+                  : inStock
+                    ? "text-[var(--color-success)]"
+                    : "text-[var(--color-danger)]",
               )}
             >
               <span
                 aria-hidden="true"
                 className="h-1.5 w-1.5 shrink-0 rounded-full bg-current"
               />
-              {inStock ? t("product.units", { n: nf.format(stock) }) : t("product.soldOut")}
+              {onRequest
+                ? t("product.onRequest")
+                : inStock
+                  ? t("product.units", { n: nf.format(stock) })
+                  : t("product.soldOut")}
             </span>
           }
         />

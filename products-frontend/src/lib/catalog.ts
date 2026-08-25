@@ -148,6 +148,12 @@ export interface ProductSku {
   stock: number;
   inStock: boolean;
   /**
+   * "On request" gate (023). TRUE = nobody has ever saved a real stock figure
+   * for this SKU — `stock`/`inStock` are meaningless placeholders (still 0)
+   * and the buy box must render "On Request" instead of a unit count.
+   */
+  onRequest: boolean;
+  /**
    * Resolved "show price" decision (SKU override, else the product's
    * default). FALSE = do not render traderPrice/costToDoor/suggestedMin/Max —
    * show the "contact our Account Managers" widget instead.
@@ -451,7 +457,7 @@ const PRODUCT_QUERY = `
         fulfillmentFee { amount currencyCode currencySymbol }
         logistics { shipsFromCode shipsFromName dispatchDays deliveryDays domestic }
         skus {
-          id code varietyKey stock inStock showPrice
+          id code varietyKey stock inStock onRequest showPrice
           selection { key value }
           traderPrice   { amount currencyCode currencySymbol }
           costToDoor    { amount currencyCode currencySymbol }

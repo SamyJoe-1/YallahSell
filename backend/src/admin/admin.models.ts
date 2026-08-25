@@ -722,6 +722,14 @@ export class AdminStockSkuModel {
   @Field(() => Int) stock!: number;
   /** What the storefront shows. Equal to `stock` unless held back on purpose. */
   @Field(() => Int) virtualStock!: number;
+  /**
+   * "On request" gate (023). TRUE = nobody has ever saved a real figure for
+   * this SKU — `stock`/`virtualStock` are still their default 0, and the
+   * storefront is showing "On Request", not "sold out". Cleared automatically
+   * the first time `adjustStock` runs. Shown here so an admin looking at a
+   * zero knows whether it's a placeholder or a confirmed sold-out.
+   */
+  @Field() onRequest!: boolean;
   @Field() active!: boolean;
   /** Non-null = a seller's private share. Read-only to admins. */
   @Field({ nullable: true }) ownerSellerId?: string;

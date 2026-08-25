@@ -517,6 +517,13 @@ model ProductSku {
   /// The number shown publicly. May be deliberately lower or rounded.
   /// DISPLAY ONLY — never the basis of a mutation decision (CLAUDE.md §5.1).
   virtualStock                              Int                  @default(0) @map("virtual_stock") @db.UnsignedInt
+  /// "On request" gate (023) — same shape as ProductSku.showPrice (017). TRUE
+  /// (default, matches a brand-new SKU's `stock = 0`) means nobody has ever
+  /// saved a real stock figure, so the storefront shows "On Request" instead
+  /// of the count. `adjustStock` flips this to FALSE the first time an admin
+  /// with `products.stock` saves a figure — after that, 0 is a real, displayed
+  /// "sold out", not a placeholder.
+  onRequest                                 Boolean              @default(true) @map("on_request")
   active                                    Boolean              @default(true)
   createdAt                                 DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt                                 DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)

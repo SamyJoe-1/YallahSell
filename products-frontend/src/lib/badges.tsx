@@ -114,8 +114,8 @@ const SPECS: Record<string, BadgeSpec> = {
       "border-transparent bg-gradient-to-r from-[#ff8a3d] to-[#f2530f] text-white shadow-[0_4px_16px_rgba(242,83,15,.45)]",
     Icon: Flame,
   },
-  bestseller: {
-    label: { en: "Bestseller", ar: "الأفضل مبيعاً", ru: "Бестселлер" },
+  local_market_offers: {
+    label: { en: "Local Market Offers", ar: "عروض السوق المحلي", ru: "Предложения местного рынка" },
     pill: "bg-gradient-to-r from-[#ffce6b] to-[#fa9c1b] text-[#4a2c00] shadow-[0_2px_10px_rgba(250,156,27,.45)]",
     chip: "border-[#fa9c1b]/30 bg-gradient-to-r from-[#fff8e6] to-[#ffedc4] text-[#8a5a00] hover:border-[#fa9c1b]/55 hover:shadow-[0_3px_12px_rgba(250,156,27,.22)] dark:border-[#ffce6b]/25 dark:from-[#fa9c1b]/16 dark:to-[#fa9c1b]/[.07] dark:text-[#ffd77e]",
     chipOn:

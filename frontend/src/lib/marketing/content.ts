@@ -19,7 +19,7 @@ import arContent from "@/content/marketing/ar.json";
 export const SITE = {
   name: "YallaSell",
   url: "https://yallasell.store",
-  email: "info@yallasell.store",
+  email: "info@yallahsell.com",
   phone: "+966501234567",
   phoneDisplay: "+(966) 50 123 4567",
   whatsapp: "https://wa.me/966570473343",

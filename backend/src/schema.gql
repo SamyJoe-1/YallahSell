@@ -382,6 +382,7 @@ type AdminStockSku {
   id: ID!
   merchantId: String
   merchantName: String
+  onRequest: Boolean!
   ownerSellerId: String
   saleType: String!
   stock: Int!
@@ -1669,6 +1670,7 @@ type ProductSku {
   id: String!
   inStock: Boolean!
   logistics: OfferLogistics!
+  onRequest: Boolean!
   selection: [SkuSelection!]!
   showPrice: Boolean!
   stock: Int!

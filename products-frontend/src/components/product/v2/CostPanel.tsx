@@ -367,6 +367,9 @@ export function LogisticsRow({
 
   const stock = sku?.stock ?? 0;
   const inStock = sku?.inStock ?? false;
+  // 023: a SKU nobody has ever set a real figure for reads as neither in
+  // stock nor sold out — it's simply not decided yet.
+  const onRequest = sku?.onRequest ?? true;
   const nf = new Intl.NumberFormat(
     locale === "ar" ? "ar-EG" : locale === "ru" ? "ru-RU" : "en-US",
   );
@@ -382,17 +385,23 @@ export function LogisticsRow({
         <span
           className={cn(
             "inline-flex items-center gap-1.5 font-bold tabular-nums",
-            inStock ? "text-[var(--color-success)]" : "text-[var(--color-danger)]",
+            onRequest
+              ? "text-[var(--text-faint)]"
+              : inStock
+                ? "text-[var(--color-success)]"
+                : "text-[var(--color-danger)]",
           )}
         >
           <span
             aria-hidden="true"
             className={cn(
               "h-1.5 w-1.5 shrink-0 rounded-full bg-current",
-              inStock && "cs-stock-dot",
+              inStock && !onRequest && "cs-stock-dot",
             )}
           />
-          {inStock ? (
+          {onRequest ? (
+            t("product.onRequest")
+          ) : inStock ? (
             <>
               {nf.format(stock)}
               <span className="ms-1 font-semibold">{t("product.unit")}</span>

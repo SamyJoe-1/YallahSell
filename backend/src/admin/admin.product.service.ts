@@ -1030,7 +1030,10 @@ export class AdminProductService {
         // even under a concurrent transfer; `deletedAt: null` stops an archived
         // SKU being restocked back into the rollups.
         where: { id, productId, ownerKey: 0, deletedAt: null, stock: input.expectedStock },
-        data: { stock: input.stock, virtualStock: input.virtualStock },
+        // Saving a figure here — even 0 — is the "mention" (023): it is no
+        // longer a placeholder default, so the storefront must stop showing
+        // "On Request" and start showing the real (possibly zero) count.
+        data: { stock: input.stock, virtualStock: input.virtualStock, onRequest: false },
       });
       if (res.count === 0) {
         throw AppException.conflict(
@@ -1684,6 +1687,7 @@ function toStockSku(row: {
   countryId: number;
   stock: number;
   virtualStock: number;
+  onRequest: boolean;
   active: boolean;
   ownerSellerId: bigint | null;
   saleType: string;
@@ -1700,6 +1704,7 @@ function toStockSku(row: {
     countryCode: row.country.code,
     stock: row.stock,
     virtualStock: row.virtualStock,
+    onRequest: row.onRequest,
     active: row.active,
     ownerSellerId: row.ownerSellerId === null ? undefined : String(row.ownerSellerId),
     saleType: row.saleType,
