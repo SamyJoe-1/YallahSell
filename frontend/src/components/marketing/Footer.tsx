@@ -4,7 +4,7 @@ import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { SITE, SOCIAL_LINKS } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { Logo } from "@/components/ui/Logo";
-import { SOCIAL_ICONS, MailIcon, PinIcon, PhoneIcon, WhatsappIcon } from "@/components/marketing/icons";
+import { SOCIAL_ICONS, MailIcon, PinIcon, WhatsappIcon } from "@/components/marketing/icons";
 
 // Catalog storefront is a separate deployment, not a page in this app —
 // same override the navbar applies to its "Products" link.
@@ -103,14 +103,6 @@ export function Footer() {
                   </span>
                   {f.location}
                 </span>
-              </li>
-              <li>
-                <a href={`tel:${SITE.phone}`} className="mk-footer-chip text-sm text-white/90" dir="ltr">
-                  <span className="mk-footer-chip-icon">
-                    <PhoneIcon className="h-4 w-4" />
-                  </span>
-                  {SITE.phoneDisplay}
-                </a>
               </li>
               <li>
                 <a

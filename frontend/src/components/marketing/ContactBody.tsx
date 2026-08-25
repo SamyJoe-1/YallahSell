@@ -7,7 +7,6 @@ import {
   SOCIAL_ICONS,
   MailIcon,
   PinIcon,
-  PhoneIcon,
   WhatsappIcon,
   HeadsetChipIcon,
 } from "@/components/marketing/icons";
@@ -36,14 +35,6 @@ export function ContactBody() {
       Icon: WhatsappIcon,
       ltr: true,
       external: true,
-    },
-    {
-      label: p.phoneLabel,
-      value: SITE.phoneDisplay,
-      href: `tel:${SITE.phone}`,
-      Icon: PhoneIcon,
-      ltr: true,
-      external: false,
     },
     {
       label: p.addressLabel,
