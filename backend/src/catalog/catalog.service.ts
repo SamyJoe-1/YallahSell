@@ -4,6 +4,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -686,8 +687,18 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Stable cache-key fingerprint. Order-independent so ?a=1&b=2 and ?b=2&a=1
-   *  share one entry instead of doubling the cache footprint. */
+  /**
+   * Stable cache-key fingerprint. Order-independent so ?a=1&b=2 and ?b=2&a=1
+   * share one entry instead of doubling the cache footprint.
+   *
+   * Hashed, not truncated: an earlier version base64-encoded the JSON and
+   * `.slice(0, 120)`'d it for a short Redis key. Every `ProductsArgs` shares
+   * the same ~130-char JSON prefix (locale, then the always-present filter
+   * scaffolding) before a single differentiating field appears, so that slice
+   * discarded the ONLY bytes that vary and every filter combination collapsed
+   * onto one cache entry. A fixed-length hash of the FULL string is short
+   * (same reason for a bounded key) but actually depends on all of it.
+   */
   private argsFingerprint(args: ProductsArgs): string {
     const norm = {
       l: args.locale,
@@ -703,15 +714,12 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
       a: args.after ?? '',
       n: args.limit,
     };
-    return Buffer.from(JSON.stringify(norm))
-      .toString('base64url')
-      .slice(0, 120);
+    return createHash('sha1').update(JSON.stringify(norm)).digest('base64url');
   }
 
+  /** See `argsFingerprint` — same hash-not-truncate reasoning applies here. */
   private whereFingerprint(where: Prisma.ProductWhereInput): string {
-    return Buffer.from(JSON.stringify(where))
-      .toString('base64url')
-      .slice(0, 120);
+    return createHash('sha1').update(JSON.stringify(where)).digest('base64url');
   }
 
   // ───────────────────────────────────────────────────────────────────────────

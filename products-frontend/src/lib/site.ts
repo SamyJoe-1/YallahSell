@@ -54,5 +54,10 @@ export const CONTACT = {
  */
 export function graphqlUrl(): string {
   if (typeof window !== "undefined") return "/graphql";
-  return process.env.INTERNAL_GRAPHQL_URL ?? "http://localhost:4000/graphql";
+  // `127.0.0.1`, not `localhost`: on Windows, Node resolves `localhost` to
+  // `::1` first and does not fall back to IPv4 on refusal, so if the API
+  // (bound to `0.0.0.0`, IPv4-only — see PrismaService) isn't also listening
+  // on `::1`, every request fails outright with a generic "fetch failed"
+  // that carries no indication it was a loopback resolution problem.
+  return process.env.INTERNAL_GRAPHQL_URL ?? "http://127.0.0.1:4000/graphql";
 }

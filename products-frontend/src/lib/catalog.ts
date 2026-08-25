@@ -287,7 +287,13 @@ async function gql<T>(
     // Server Components: ISR-style caching of the API hop, plus tags so the
     // backend can invalidate this entry without waiting out `revalidate`.
     // In the browser `next` is ignored and this behaves as a normal fetch.
-    next: { revalidate, tags: [...tags] },
+    //
+    // `revalidate: 0` opts a call OUT of Next's fetch Data Cache entirely
+    // (`cache: "no-store"`) — see `fetchProducts` for why the combinatorial
+    // listing query needs this while every other catalog query keeps caching.
+    ...(revalidate > 0
+      ? { next: { revalidate, tags: [...tags] } }
+      : { cache: "no-store" as const }),
   });
   if (!res.ok) throw new Error(`Catalog API ${res.status}`);
   const json = (await res.json()) as {
@@ -505,10 +511,22 @@ export async function fetchHome(
 export async function fetchProducts(
   filter: ProductsFilter,
 ): Promise<ProductConnection> {
+  // `revalidate: 0` — NOT `WINDOW_SHORT` — is deliberate here, unlike every
+  // other catalog query. Next's fetch Data Cache keys every call to this one
+  // GraphQL URL by less than the full request: two `catalogProducts` calls
+  // with different filter variables were observed colliding onto the SAME
+  // cache slot, so a shopper filtering by category could be served another
+  // shopper's (or the unfiltered) totalCount while the actual item list was
+  // right — silent wrong data, not a miss. The listing query's keyspace is
+  // also unbounded (one entry per filter combination, per doctrine's
+  // "combinatorial" tier) where that collision risk is worst. The backend's
+  // own Redis cache (correctly keyed per filter, see CatalogService.products)
+  // already does this caching job correctly, so skipping Next's redundant
+  // layer here costs nothing but a hop that was wrong anyway.
   const data = await gql<{ catalogProducts: ProductConnection }>(
     PRODUCTS_QUERY,
     { sort: "DEFAULT", limit: 40, ...filter },
-    WINDOW_SHORT,
+    0,
     CATALOG_TAGS.list,
   );
   return data.catalogProducts;
