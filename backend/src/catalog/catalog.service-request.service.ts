@@ -121,7 +121,7 @@ export class CatalogServiceRequestService {
 
 /**
  * Keep digits and a single leading `+`. Storage is normalized so the dedupe
- * window above actually matches — "+971 56 847 2271" and "+971568472271" are
+ * window above actually matches — "+(966) 57 047 3343" and "+966570473343" are
  * the same person, and comparing them raw would let every double-submit
  * through.
  */

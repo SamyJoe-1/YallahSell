@@ -7,8 +7,8 @@ import { submitServiceRequest } from "@/lib/catalog";
 import { Tooltip, useTooltip } from "./Tooltip";
 
 /** Account manager for wholesale enquiries. */
-const MANAGER_PHONE = "+971 56 847 2271";
-const MANAGER_WA = "971568472271";
+const MANAGER_PHONE = "+(966) 57 047 3343";
+const MANAGER_WA = "966570473343";
 
 /**
  * "Services" tab — wholesale pricing, and the form that turns interest into a
