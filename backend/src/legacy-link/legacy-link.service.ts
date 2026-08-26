@@ -23,6 +23,11 @@ export interface LegacyCredentialMatch {
   legacyRoleId: number | null;
 }
 
+export interface LegacyAvailability {
+  phoneTaken: boolean;
+  emailTaken: boolean;
+}
+
 /**
  * Hands a completed new-backend login/register off to the old Laravel
  * dashboard. See docs/LEGACY_V1_BRIDGE.md.
@@ -121,6 +126,62 @@ export class LegacyLinkService {
     } catch (err) {
       this.logger.error(
         `Legacy credential check failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Checks a phone/email pair against the legacy Laravel app's real
+   * (years-old) user base BEFORE this backend creates an account with them —
+   * the legacy `users` table has a NOT NULL + UNIQUE phone column that this
+   * app's registration never used to check, which let a duplicate phone
+   * through here and then hard-failed the one-time link-login handoff on
+   * the old side (see LinkLoginController::consume). Only called while the
+   * bridge is enabled — once LEGACY_V1_CUTOVER retires the old app, its
+   * `users` table stops being a namespace anyone can collide with. Never
+   * throws and never blocks registration on its own failure or on the
+   * bridge being disabled: both come back as `null`, same as
+   * `verifyLegacyCredentials`, so a legacy-side outage degrades to "skip the
+   * check" rather than "no one can register".
+   */
+  async checkAvailability(params: {
+    phone?: string;
+    email?: string;
+  }): Promise<LegacyAvailability | null> {
+    if (!this.enabled) return null;
+    if (!params.phone && !params.email) return null;
+
+    const base = this.config.get<string>('legacyLink.laravelUrl') ?? '';
+    const secret = this.config.get<string>('legacyLink.secret') ?? '';
+    if (!base || !secret) return null;
+
+    try {
+      const res = await fetch(
+        new URL('/api/internal/legacy-check-availability', base),
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Internal-Secret': secret,
+          },
+          body: JSON.stringify(params),
+          signal: AbortSignal.timeout(3000),
+        },
+      );
+      if (!res.ok) return null;
+
+      const data = (await res.json()) as {
+        phone_taken?: boolean;
+        email_taken?: boolean;
+      };
+      return {
+        phoneTaken: !!data.phone_taken,
+        emailTaken: !!data.email_taken,
+      };
+    } catch (err) {
+      this.logger.error(
+        `Legacy availability check failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return null;
     }

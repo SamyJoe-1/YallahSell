@@ -295,11 +295,36 @@ export class AuthService {
       );
 
     const email = input.email.trim().toLowerCase();
+    const phone = input.phone?.trim() || undefined;
     const existing = await this.prisma.user.findUnique({ where: { email } });
     if (existing) {
       throw AppException.conflict(
         'An account with this email already exists.',
         { field: 'email' },
+      );
+    }
+
+    // Only runs while the legacy bridge is enabled — see
+    // LegacyLinkService.checkAvailability. Catches what the local
+    // `existing` lookup above can't: this app's own `users` table has no
+    // notion of the old Laravel app's accounts, but that table's `phone`
+    // column is NOT NULL + UNIQUE, so a collision there used to only
+    // surface once the link-login handoff tried to create the row and
+    // hard-failed.
+    const legacyAvailability = await this.legacyLink.checkAvailability({
+      phone,
+      email,
+    });
+    if (legacyAvailability?.emailTaken) {
+      throw AppException.conflict(
+        'An account with this email already exists.',
+        { field: 'email' },
+      );
+    }
+    if (legacyAvailability?.phoneTaken) {
+      throw AppException.conflict(
+        'An account with this phone number already exists.',
+        { field: 'phone' },
       );
     }
 
@@ -313,7 +338,7 @@ export class AuthService {
         lastName: input.lastName.trim(),
         username: await this.allocateUsername(email),
         email,
-        phone: input.phone ?? null,
+        phone: phone ?? null,
         countryCode: input.countryCode?.toUpperCase() ?? null,
         password: passwordHash,
         // Mode 2 has no verification step to graduate out of `draft`, so the

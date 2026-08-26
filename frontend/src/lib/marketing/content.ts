@@ -157,6 +157,21 @@ export interface ServiceCard {
   cta: string;
 }
 
+/**
+ * Home-page teaser only. Dropshipping keeps its own real service page; the
+ * other five services roll up into two grouped cards (YallahShip, YallahCare)
+ * for display, each linking to the `/services` hub since there is no single
+ * detail page behind a group. The full six-service breakdown still lives at
+ * `/services` and in each service's own detail page via `services.cards`.
+ */
+export interface HomeServiceCard {
+  id: "dropshipping" | "yallaship" | "yallacare";
+  name: string;
+  tagline: string;
+  cta: string;
+  href: string;
+}
+
 export interface ServicePageContent {
   name: string;
   headline: string;
@@ -229,6 +244,12 @@ export interface MarketingContent {
     subtitle: string;
     learnMore: string;
     cards: ServiceCard[];
+  };
+  /** The home page's post-hero section — see `HomeServiceCard`. */
+  homeServices: {
+    title: string;
+    subtitle: string;
+    cards: HomeServiceCard[];
   };
   whyUs: {
     kicker: string;

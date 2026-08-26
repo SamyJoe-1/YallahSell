@@ -384,6 +384,21 @@ export const SERVICE_ICONS: Record<ServiceSlug, (props: IconProps) => React.Reac
   "b2b-sales": BriefcaseIcon,
 };
 
+/**
+ * Home-page teaser only: three grouped cards (Dropshipping stays 1:1, the
+ * other five real services roll up into YallahShip / YallahCare for display).
+ * These ids are NOT `ServiceSlug` — there is no dedicated detail page behind
+ * the grouped two, so they link to the `/services` hub instead.
+ */
+export const HOME_SERVICE_ICONS: Record<
+  "dropshipping" | "yallaship" | "yallacare",
+  (props: IconProps) => React.ReactNode
+> = {
+  dropshipping: DropshippingIcon,
+  yallaship: TruckIcon,
+  yallacare: HeadsetIcon,
+};
+
 /* ── Contact (footer) ────────────────────────────────────────────────── */
 
 export function MailIcon({ className }: IconProps) {

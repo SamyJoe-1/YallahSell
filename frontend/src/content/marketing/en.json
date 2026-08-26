@@ -53,10 +53,10 @@
     "closeMenu": "Close menu"
   },
   "hero": {
-    "badge": "15 years of e-commerce expertise",
+    "badge": "Deep e-commerce experience. Real results.",
     "title": "Sell across the Gulf.",
     "titleAccent": "We handle the rest.",
-    "subtitle": "YallahSell is a Saudi platform that gives you everything an online business needs in one place — winning products, storage, shipping, call center, and cash-on-delivery collection — with zero upfront costs.",
+    "subtitle": "One team. Every Gulf country. End-to-end — from product to payout, with real-time reports and zero upfront costs.",
     "ctaPrimary": "Start now",
     "ctaSecondary": "Explore our services",
     "watchVideo": "Watch how YallahSell works",
@@ -104,6 +104,33 @@
         "name": "B2B Sales",
         "tagline": "A dedicated phone-sales team that manages the full corporate sales cycle professionally to grow your revenue.",
         "cta": "Grow revenue"
+      }
+    ]
+  },
+  "homeServices": {
+    "title": "One partner. Everything in one place.",
+    "subtitle": "Everything is done in-house — no intermediaries — which means speed, accuracy, and one team accountable for every step.",
+    "cards": [
+      {
+        "id": "dropshipping",
+        "name": "Dropshipping",
+        "tagline": "Sell +1,800 ready-to-market products with no inventory and no upfront costs — you set the price, we do the rest.",
+        "cta": "Start selling",
+        "href": "/services/dropshipping"
+      },
+      {
+        "id": "yallaship",
+        "name": "YallahShip",
+        "tagline": "Sourcing, warehousing, fulfillment, and logistics — handled end-to-end, from the factory floor to your customer's door.",
+        "cta": "Explore YallahShip",
+        "href": "/services"
+      },
+      {
+        "id": "yallacare",
+        "name": "YallahCare",
+        "tagline": "Order confirmations, 24/7 customer support, and a dedicated B2B sales team — all working under your brand.",
+        "cta": "Explore YallahCare",
+        "href": "/services"
       }
     ]
   },
