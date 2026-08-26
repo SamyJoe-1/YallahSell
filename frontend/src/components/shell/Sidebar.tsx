@@ -23,14 +23,14 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
       <span className="relative block h-12 w-12 shrink-0">
         <Image
           src="/brand/logo-icon.png"
-          alt="YallaSell"
+          alt="YallahSell"
           fill
           sizes="48px"
           className="object-contain dark:hidden"
         />
         <Image
           src="/brand/logo-icon-dark.png"
-          alt="YallaSell"
+          alt="YallahSell"
           fill
           sizes="48px"
           className="hidden object-contain dark:block"
@@ -42,14 +42,14 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
     <span className="relative block h-12 w-[190px] min-w-0">
       <Image
         src="/brand/logo-horizontal.png"
-        alt="YallaSell"
+        alt="YallahSell"
         fill
         sizes="190px"
         className="object-contain object-left dark:hidden"
       />
       <Image
         src="/brand/logo-horizontal-dark.png"
-        alt="YallaSell"
+        alt="YallahSell"
         fill
         sizes="190px"
         className="hidden object-contain object-left dark:block"

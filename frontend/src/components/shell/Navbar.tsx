@@ -202,7 +202,7 @@ export function Navbar({
 
       {/* Mobile: brand logo beside the menu icon (sidebar hidden below lg) —
           icon-only mark, the full lockup has no room here. */}
-      <Link href="/dashboard" aria-label="YallaSell" className="shrink-0 lg:hidden">
+      <Link href="/dashboard" aria-label="YallahSell" className="shrink-0 lg:hidden">
         <BrandLogo collapsed />
       </Link>
 

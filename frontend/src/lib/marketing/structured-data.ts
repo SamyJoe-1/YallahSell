@@ -92,7 +92,7 @@ export function organizationNode(locale: Locale = "en") {
       areaServed: ["SA", "AE", "KW", "QA", "BH", "OM"],
     },
     // Every profile we control. `sameAs` is the primary way an engine confirms
-    // that "YallaSell" the string refers to THIS company and not a similarly
+    // that "YallahSell" the string refers to THIS company and not a similarly
     // named one — the more corroborating profiles, the stronger the resolution.
     sameAs: SOCIAL_LINKS.filter((l) => l.id !== "whatsapp").map((l) => l.href),
   };

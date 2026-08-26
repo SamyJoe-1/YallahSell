@@ -23,7 +23,7 @@ export function Logo({ className, tone = "auto" }: { className?: string; tone?: 
       {onDark ? (
         <Image
           src="/brand/logo-horizontal-dark.png"
-          alt="YallaSell"
+          alt="YallahSell"
           fill
           sizes="175px"
           className="object-contain object-left"
@@ -32,14 +32,14 @@ export function Logo({ className, tone = "auto" }: { className?: string; tone?: 
         <>
           <Image
             src="/brand/logo-horizontal.png"
-            alt="YallaSell"
+            alt="YallahSell"
             fill
             sizes="175px"
             className="object-contain object-left dark:hidden"
           />
           <Image
             src="/brand/logo-horizontal-dark.png"
-            alt="YallaSell"
+            alt="YallahSell"
             fill
             sizes="175px"
             className="hidden object-contain object-left dark:block"

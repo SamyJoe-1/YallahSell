@@ -27,14 +27,14 @@ const tajawal = Tajawal({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://yallasell.store"),
+  metadataBase: new URL("https://yallahsell.com"),
   title: {
-    default: "YallaSell",
-    template: "%s · YallaSell",
+    default: "YallahSell",
+    template: "%s · YallahSell",
   },
   description:
-    "YallaSell — the all-in-one COD e-commerce, call-center, fulfillment and logistics platform.",
-  applicationName: "YallaSell",
+    "YallahSell — the all-in-one COD e-commerce, call-center, fulfillment and logistics platform.",
+  applicationName: "YallahSell",
   /**
    * Default X/Twitter card for the whole app.
    *
@@ -50,7 +50,7 @@ export const metadata: Metadata = {
    */
   twitter: {
     card: "summary_large_image",
-    site: "@yallasellhq",
+    site: "@YallahSellhq",
   },
 };
 
@@ -102,7 +102,7 @@ export default function RootLayout({
           <div className="cs-boot-badge">
             <div className="cs-boot-spinner" />
           </div>
-          <span className="sr-only">Loading YallaSell…</span>
+          <span className="sr-only">Loading YallahSell…</span>
         </div>
         <noscript>
           <style>{`#cs-boot{display:none}`}</style>

@@ -14,7 +14,7 @@ const IMAGE = {
   url: "/opengraph-image",
   width: 1200,
   height: 630,
-  alt: "YallaSell Products — winning products for dropshipping and sourcing",
+  alt: "YallahSell Products — winning products for dropshipping and sourcing",
 };
 
 /** Not `as const`: Next's `OpenGraph` type requires a mutable `OGImage[]`. */

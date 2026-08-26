@@ -17,28 +17,28 @@ import arContent from "@/content/marketing/ar.json";
  */
 
 export const SITE = {
-  name: "YallaSell",
-  url: "https://yallasell.store",
+  name: "YallahSell",
+  url: "https://yallahsell.com",
   email: "info@yallahsell.com",
-  phone: "+966501234567",
-  phoneDisplay: "+(966) 50 123 4567",
+  phone: "+966570473343",
+  phoneDisplay: "+(966) 57 047 3343",
   whatsapp: "https://wa.me/966570473343",
   whatsappDisplay: "+(966) 57 047 3343",
   /** TODO(owner): real Telegram community invite link. */
-  telegram: "https://t.me/yallasell",
-  /** TODO(owner): the actual intro video ID from the YallaSell channel. */
+  telegram: "https://t.me/YallahSell",
+  /** TODO(owner): the actual intro video ID from the YallahSell channel. */
   youtubeVideoId: "BipizCVXzgo",
   youtubeChannel: "https://www.youtube.com/channel/UCm9SampX2MEPb4e3vK4s0-Q",
 } as const;
 
 export const SOCIAL_LINKS = [
-  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/YallaSellOfficial" },
-  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@yallasell" },
+  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/YallahSellOfficial" },
+  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@YallahSell" },
   { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/102389305" },
-  { id: "x", label: "X", href: "https://x.com/yallasellhq" },
+  { id: "x", label: "X", href: "https://x.com/YallahSellhq" },
   { id: "snapchat", label: "Snapchat", href: "https://snapchat.com/t/qMtX8yZ5" },
-  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/yallasellofficial" },
-  { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/yallasellhq" },
+  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/YallahSellofficial" },
+  { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/YallahSellhq" },
   { id: "youtube", label: "YouTube", href: SITE.youtubeChannel },
   { id: "whatsapp", label: "WhatsApp", href: SITE.whatsapp },
 ] as const;
@@ -195,7 +195,7 @@ export interface MarketingContent {
    * copy most worth iterating on — which means the content editor has to reach
    * them.
    *
-   * Titles are used ABSOLUTE (the root layout's `%s · YallaSell` template is
+   * Titles are used ABSOLUTE (the root layout's `%s · YallahSell` template is
    * bypassed): a Latin brand suffix appended to an Arabic title reads as
    * corrupted text, so each locale spells its own suffix out.
    */
@@ -318,7 +318,7 @@ export interface MarketingContent {
   /**
    * `/services` hub. Deliberately NOT a rerun of the home page's services
    * section: that one is a teaser inside a longer page, this one is the
-   * topical landing page for "what does YallaSell actually do", and duplicate
+   * topical landing page for "what does YallahSell actually do", and duplicate
    * copy across the two would leave search engines picking between them.
    */
   servicesPage: {

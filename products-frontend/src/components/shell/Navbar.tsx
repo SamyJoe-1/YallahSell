@@ -114,13 +114,13 @@ export function Navbar() {
           <Link
             href="/"
             className="flex shrink-0 items-center gap-2"
-            aria-label="YallaSell Products — home"
+            aria-label="YallahSell Products — home"
           >
             {/* Icon-only mark — narrow screens, where width is scarcest. */}
             <span className="grid h-11 w-11 shrink-0 place-items-center lg:hidden">
               <Image
                 src="/brand/logo-icon.png"
-                alt="YallaSell"
+                alt="YallahSell"
                 width={160}
                 height={130}
                 priority
@@ -128,7 +128,7 @@ export function Navbar() {
               />
               <Image
                 src="/brand/logo-icon-dark.png"
-                alt="YallaSell"
+                alt="YallahSell"
                 width={95}
                 height={100}
                 priority
@@ -141,7 +141,7 @@ export function Navbar() {
             <span className="hidden shrink-0 items-center lg:flex">
               <Image
                 src="/brand/logo-horizontal.png"
-                alt="YallaSell"
+                alt="YallahSell"
                 width={330}
                 height={100}
                 priority
@@ -149,7 +149,7 @@ export function Navbar() {
               />
               <Image
                 src="/brand/logo-horizontal-dark.png"
-                alt="YallaSell"
+                alt="YallahSell"
                 width={300}
                 height={100}
                 priority

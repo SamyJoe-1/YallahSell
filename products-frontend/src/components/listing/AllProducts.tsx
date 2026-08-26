@@ -178,12 +178,12 @@ export async function allProductsMetadata(
  * "All Products".
  */
 const TITLE: Record<UrlLocale, string> = {
-  en: "All Products — Sourcing & Dropshipping Catalog · YallaSell",
+  en: "All Products — Sourcing & Dropshipping Catalog · YallahSell",
   ar: "جميع المنتجات — كتالوج التوريد والدروبشيبينغ | يلا سيل",
 };
 
 const DESCRIPTION: Record<UrlLocale, string> = {
-  en: "Every product in the YallaSell catalog — filter by category, country, collection and price. Sourced, stocked and ready to ship cash on delivery.",
+  en: "Every product in the YallahSell catalog — filter by category, country, collection and price. Sourced, stocked and ready to ship cash on delivery.",
   ar: "كل منتجات كتالوج يلا سيل — صنّف حسب الفئة والدولة والمجموعة والسعر. منتجات موردة ومخزّنة وجاهزة للشحن بالدفع عند الاستلام.",
 };
 

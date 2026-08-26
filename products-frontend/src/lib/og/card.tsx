@@ -67,7 +67,7 @@ export function ogCard({ title, subtitle, eyebrow, domain }: OgCardProps) {
             <img src={logo} alt="" height={52} style={{ objectFit: "contain" }} />
           ) : (
             <div style={{ display: "flex", fontSize: 38, fontWeight: 700, color: "#eef3f7" }}>
-              YallaSell
+              YallahSell
             </div>
           )}
         </div>

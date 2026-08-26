@@ -55,14 +55,14 @@ export function Footer() {
               <Link href="/" className="flex items-center gap-2.5">
                 <Image
                   src="/brand/logo-horizontal.png"
-                  alt="YallaSell"
+                  alt="YallahSell"
                   width={330}
                   height={100}
                   className="h-11 w-auto dark:hidden"
                 />
                 <Image
                   src="/brand/logo-horizontal-dark.png"
-                  alt="YallaSell"
+                  alt="YallahSell"
                   width={300}
                   height={100}
                   className="hidden h-11 w-auto dark:block"

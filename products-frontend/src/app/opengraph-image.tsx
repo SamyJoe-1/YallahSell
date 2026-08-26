@@ -6,7 +6,7 @@ import { ogCard, OG_SIZE, OG_CONTENT_TYPE } from "@/lib/og/card";
  * product's own photo; the homepage, /all-products and every facet landing
  * page inherit this one.
  */
-export const alt = "YallaSell Products — winning products for dropshipping and sourcing";
+export const alt = "YallahSell Products — winning products for dropshipping and sourcing";
 export const size = OG_SIZE;
 export const contentType = OG_CONTENT_TYPE;
 

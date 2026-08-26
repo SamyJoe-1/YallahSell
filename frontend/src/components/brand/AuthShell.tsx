@@ -14,7 +14,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
         <Link
           href="/"
-          aria-label="YallaSell — home"
+          aria-label="YallahSell — home"
           className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
           <Logo />

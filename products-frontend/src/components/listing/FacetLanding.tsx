@@ -162,11 +162,11 @@ const DESCRIPTIONS: Record<
 > = {
   en: {
     category: (n, c) =>
-      `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the YallaSell catalog — sourced, verified and ready to ship cash on delivery.`,
+      `Browse ${c > 0 ? `${c} ` : ""}${n.toLowerCase()} products in the YallahSell catalog — sourced, verified and ready to ship cash on delivery.`,
     country: (n, c) =>
       `${c > 0 ? `${c} ` : ""}products available for cash-on-delivery fulfilment in ${n}. Sourced, stocked and ready to ship.`,
     collection: (n, c) =>
-      `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the YallaSell catalog, ready to ship cash on delivery.`,
+      `${n}: ${c > 0 ? `${c} ` : ""}hand-picked products from the YallahSell catalog, ready to ship cash on delivery.`,
   },
   ar: {
     category: (n, c) =>

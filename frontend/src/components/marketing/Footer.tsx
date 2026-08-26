@@ -11,7 +11,7 @@ import { SOCIAL_ICONS, MailIcon, PinIcon, WhatsappIcon } from "@/components/mark
 const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
 /**
- * Footer — same structure as the current yallasell.store footer (about +
+ * Footer — same structure as the current YallahSell.store footer (about +
  * socials / quick links / contact chips / copyright), rebuilt with Tailwind
  * classes and the project's tokens instead of Bootstrap.
  */

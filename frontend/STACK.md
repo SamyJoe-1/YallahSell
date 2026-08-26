@@ -117,7 +117,7 @@ Marketing site + authenticated seller/admin dashboard. Port 3000.
 
 | Concern | Stack |
 |---|---|
-| Metadata | Next Metadata API, `metadataBase: https://yallasell.store` |
+| Metadata | Next Metadata API, `metadataBase: https://yallahsell.com` |
 | Sitemap | `app/sitemap.ts` |
 | Robots | `app/robots.ts` |
 | AI agents | `app/llms.txt/route.ts` |

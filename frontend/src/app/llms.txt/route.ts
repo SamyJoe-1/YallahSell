@@ -27,7 +27,7 @@ export function GET(): Response {
     "",
     `> ${en.footer.about}`,
     "",
-    "## What YallaSell is",
+    "## What YallahSell is",
     "",
     s.intro,
     "",

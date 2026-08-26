@@ -4,13 +4,13 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
-  YallaSell design tokens — the single source of truth, lifted 1:1 from the
+  YallahSell design tokens — the single source of truth, lifted 1:1 from the
   UI Guidelines. Primary Cobalt #2563FF (600), Accent Amber #FFB642 (400),
   cool-slate neutrals, Poppins / JetBrains Mono. Nothing in the app should
   hardcode a colour — always reference these tokens.
 */
 @theme {
-  /* Brand — YallaSell Cobalt (#2563FF) */
+  /* Brand — YallahSell Cobalt (#2563FF) */
   --color-primary-50: #eff4ff;
   --color-primary-100: #dbe8ff;
   --color-primary-200: #bfd7fe;
@@ -23,7 +23,7 @@
   --color-primary-900: #1d3a87;
   --color-primary-950: #142454;
 
-  /* Brand — YallaSell Amber (hue ~37) */
+  /* Brand — YallahSell Amber (hue ~37) */
   --color-accent-50: #fff8eb;
   --color-accent-100: #ffedc7;
   --color-accent-200: #ffdd94;

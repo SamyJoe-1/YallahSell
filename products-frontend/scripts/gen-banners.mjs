@@ -31,9 +31,9 @@ const SLIDES = [
     accent: "#ffce6b",
     glyph: "truck",
     copy: {
-      en: { kicker: "YallaSell Dropshipping", title: "We stock it.\nYou sell it.", sub: "Zero inventory. Local warehouses. Cash on delivery.", cta: "Explore the service" },
+      en: { kicker: "YallahSell Dropshipping", title: "We stock it.\nYou sell it.", sub: "Zero inventory. Local warehouses. Cash on delivery.", cta: "Explore the service" },
       ar: { kicker: "يلا سيل دروب شيبينغ", title: "نحن نخزّن.\nأنت تبيع.", sub: "بدون مخزون. مستودعات محلية. الدفع عند الاستلام.", cta: "اكتشف الخدمة" },
-      ru: { kicker: "YallaSell Дропшиппинг", title: "Мы храним.\nВы продаёте.", sub: "Без склада. Локальные хабы. Оплата при доставке.", cta: "Узнать о сервисе" },
+      ru: { kicker: "YallahSell Дропшиппинг", title: "Мы храним.\nВы продаёте.", sub: "Без склада. Локальные хабы. Оплата при доставке.", cta: "Узнать о сервисе" },
     },
   },
   {

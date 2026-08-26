@@ -34,7 +34,7 @@ export class MailService {
   async sendOtp(to: string, code: string, purpose: string): Promise<void> {
     await this.send({
       to,
-      subject: `Your YallaSell verification code`,
+      subject: `Your YallahSell verification code`,
       text: `Your ${purpose} code is ${code}. It expires in a few minutes. If you didn't request this, ignore this email.`,
     });
   }

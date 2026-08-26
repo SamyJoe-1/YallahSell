@@ -168,7 +168,7 @@ export function LoginForm() {
       <CardBody className="space-y-5">
         <div>
           <CardTitle>Welcome back</CardTitle>
-          <CardDescription>Sign in to your YallaSell account.</CardDescription>
+          <CardDescription>Sign in to your YallahSell account.</CardDescription>
         </div>
 
         {error && <Alert tone="error">{error}</Alert>}
@@ -243,7 +243,7 @@ export function LoginForm() {
         </Button>
 
         <p className="text-center text-sm text-[var(--text-muted)]">
-          New to YallaSell?{" "}
+          New to YallahSell?{" "}
           <Link href="/register" className="font-semibold text-primary-600 hover:underline dark:text-primary-300">
             Create an account
           </Link>

@@ -628,7 +628,7 @@ export class AuthService {
     const roleId = await this.defaultRoleId();
     const created = await this.prisma.user.create({
       data: {
-        firstName: profile.firstName || 'YallaSell',
+        firstName: profile.firstName || 'YallahSell',
         lastName: profile.lastName || 'User',
         username: await this.allocateUsername(email),
         email,

@@ -16,12 +16,12 @@ import { breadcrumbNode, serializeJsonLd, websiteNode } from "@/lib/structured-d
 
 /** Written per locale, not translated — see the note in `FacetLanding`. */
 const TITLE: Record<UrlLocale, string> = {
-  en: "YallaSell Products — Winning Products for Dropshipping & Sourcing",
+  en: "YallahSell Products — Winning Products for Dropshipping & Sourcing",
   ar: "منتجات يلا سيل — منتجات رابحة للدروبشيبينغ والتوريد",
 };
 
 const DESCRIPTION: Record<UrlLocale, string> = {
-  en: "Browse the live YallaSell catalog: top-selling and limited products across countries, categories and curated collections — sourced, verified and ready to ship COD.",
+  en: "Browse the live YallahSell catalog: top-selling and limited products across countries, categories and curated collections — sourced, verified and ready to ship COD.",
   ar: "تصفّح كتالوج يلا سيل المباشر: الأكثر مبيعاً والمنتجات المحدودة عبر الدول والفئات والمجموعات المختارة — موردة ومفحوصة وجاهزة للشحن بالدفع عند الاستلام.",
 };
 

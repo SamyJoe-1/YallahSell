@@ -14,7 +14,7 @@ import { OG_IMAGE, TWITTER_IMAGE } from "@/lib/marketing/og-meta";
  * Deriving both from one function makes the English and Arabic metadata
  * structurally identical by construction.
  *
- * `title` is set ABSOLUTE. The root layout's `%s · YallaSell` template would
+ * `title` is set ABSOLUTE. The root layout's `%s · YallahSell` template would
  * otherwise glue a Latin suffix onto every Arabic title.
  */
 export function pageMetadata(opts: {

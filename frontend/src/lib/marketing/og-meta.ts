@@ -21,7 +21,7 @@ const IMAGE = {
   url: "/opengraph-image",
   width: 1200,
   height: 630,
-  alt: "YallaSell — sell across the Gulf, we handle the rest",
+  alt: "YallahSell — sell across the Gulf, we handle the rest",
 };
 
 /**

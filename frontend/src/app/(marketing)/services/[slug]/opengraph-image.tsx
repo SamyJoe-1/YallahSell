@@ -24,7 +24,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
   if (!page) {
     return ogCard({
       title: "Sell across the Gulf. We handle the rest.",
-      domain: "yallasell.store",
+      domain: "YallahSell.store",
     });
   }
 
@@ -32,6 +32,6 @@ export default async function Image({ params }: { params: Promise<{ slug: string
     eyebrow: page.name,
     title: page.headline,
     subtitle: ogClamp(page.intro, 120),
-    domain: "yallasell.store",
+    domain: "YallahSell.store",
   });
 }

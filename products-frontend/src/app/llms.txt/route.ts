@@ -34,16 +34,16 @@ export async function GET(): Promise<Response> {
   const { data, error } = await fetchFacetsSafe("en", "/llms.txt");
 
   const lines: string[] = [
-    "# YallaSell Products",
+    "# YallahSell Products",
     "",
-    "> The live sourcing and dropshipping catalog operated by YallaSell, a Riyadh-based",
+    "> The live sourcing and dropshipping catalog operated by YallahSell, a Riyadh-based",
     "> e-commerce company. Every product listed here is sourced, stocked in one of 13",
     "> regional warehouses, and shipped cash-on-delivery across six Gulf markets:",
     "> Saudi Arabia, the United Arab Emirates, Kuwait, Qatar, Bahrain and Oman.",
     "",
     "## How the catalog works",
     "",
-    "- Sellers browse products and resell them under their own price; YallaSell handles",
+    "- Sellers browse products and resell them under their own price; YallahSell handles",
     "  sourcing, storage, packing, delivery, phone confirmation and COD collection.",
     "- Each product page shows the supply price, stock and delivery time PER COUNTRY,",
     "  because the same product carries a different landed cost in each market.",
@@ -53,7 +53,7 @@ export async function GET(): Promise<Response> {
     "",
     `- [All products](${SITE.url}/all-products): the full catalog with filters for category, country, collection and price.`,
     `- [Dropshipping service](${MAIN_LINKS.dropshipping}): how the dropshipping model works end to end.`,
-    `- [About YallaSell](${MAIN_LINKS.about}): the company operating this catalog.`,
+    `- [About YallahSell](${MAIN_LINKS.about}): the company operating this catalog.`,
     `- [Contact](${MAIN_LINKS.contact}): sales and support, Arabic and English.`,
     "",
   ];
