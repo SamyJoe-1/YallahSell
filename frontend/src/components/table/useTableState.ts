@@ -35,6 +35,20 @@ export interface UseTableStateResult {
   setFilter: (key: string, value: string | string[] | undefined) => void;
   setFilters: (patch: Record<string, string | string[] | undefined>) => void;
   setDate: (preset: DatePreset, from?: string, to?: string) => void;
+  /**
+   * Filters + date in ONE commit. The panel's Apply button used to call
+   * `setFilters` then `setDate` back to back — two separate `commit()` calls
+   * in the same synchronous handler, each rebuilding its URL from the same
+   * pre-apply `params` snapshot (React hasn't re-rendered between them), so
+   * the second call's `router.replace()` always overwrote the first: every
+   * filter picked in the panel was silently wiped the instant Apply ran, on
+   * every list page. One mutation, one commit, so there is nothing left to
+   * race.
+   */
+  applyFilters: (
+    patch: Record<string, string | string[] | undefined>,
+    date: { preset: DatePreset; from?: string; to?: string },
+  ) => void;
   clearFilter: (key: string) => void;
   clearAll: () => void;
   /** Filters currently narrowing the list, for the chip row. Date is excluded
@@ -102,6 +116,22 @@ export function useTableState(filters: FilterDef[]): UseTableStateResult {
     }
   };
 
+  const setDateOn = (
+    p: URLSearchParams,
+    preset: DatePreset,
+    from?: string,
+    to?: string,
+  ): void => {
+    if (preset === DEFAULT_PRESET) p.delete("date");
+    else p.set("date", preset);
+    p.delete("from");
+    p.delete("to");
+    if (preset === "custom") {
+      if (from) p.set("from", from);
+      if (to) p.set("to", to);
+    }
+  };
+
   return {
     state,
 
@@ -137,16 +167,12 @@ export function useTableState(filters: FilterDef[]): UseTableStateResult {
         for (const [k, v] of Object.entries(patch)) setFilterOn(p, k, v);
       }),
 
-    setDate: (preset, from, to) =>
+    setDate: (preset, from, to) => commit((p) => setDateOn(p, preset, from, to)),
+
+    applyFilters: (patch, date) =>
       commit((p) => {
-        if (preset === DEFAULT_PRESET) p.delete("date");
-        else p.set("date", preset);
-        p.delete("from");
-        p.delete("to");
-        if (preset === "custom") {
-          if (from) p.set("from", from);
-          if (to) p.set("to", to);
-        }
+        for (const [k, v] of Object.entries(patch)) setFilterOn(p, k, v);
+        setDateOn(p, date.preset, date.from, date.to);
       }),
 
     clearFilter: (key) => commit((p) => p.delete(key)),

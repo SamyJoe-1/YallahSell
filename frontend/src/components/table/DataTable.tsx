@@ -610,10 +610,7 @@ export function DataTable<Row>({
         filters={filters}
         state={state}
         showDate={showDate}
-        onApply={(values, date) => {
-          table.setFilters(values);
-          table.setDate(date.preset, date.from, date.to);
-        }}
+        onApply={(values, date) => table.applyFilters(values, date)}
         onClear={table.clearAll}
         t={t}
       />
