@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Reveal } from "@/components/marketing/Reveal";
 
 /**
- * `/services` hub body — the topical landing page for the six services.
+ * `/services` hub body — the topical landing page for the three service brands.
  *
  * Structured answer-first on purpose: the intro is a self-contained definition
  * of what the company does, the steps are a numbered process, and the coverage
@@ -43,8 +43,8 @@ export function ServicesHub() {
         </div>
       </header>
 
-      {/* The six services. Each card carries its own H2 so the page has a real
-          outline rather than one H1 over a wall of divs. */}
+      {/* The three service brands. Each card carries its own H2 so the page
+          has a real outline rather than one H1 over a wall of divs. */}
       <section aria-labelledby="services-list-title" className="mk-section pt-4">
         <div className="mk-container">
           <h2 id="services-list-title" className="sr-only">

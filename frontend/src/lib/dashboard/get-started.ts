@@ -91,11 +91,8 @@ export const MARKET_STORAGE_KEY = "cs-market";
  */
 export const SERVICE_SEGMENTS: Record<ServiceSlug, string> = {
   dropshipping: "drop-shipping",
-  sourcing: "sourcing",
-  warehousing: "warehousing",
-  logistics: "logistics",
-  "call-center": "call-center",
-  "b2b-sales": "b2b-sales",
+  yallaship: "yallaship",
+  yallacare: "yallacare",
 };
 
 export function serviceHref(slug: ServiceSlug): string {
@@ -109,16 +106,13 @@ export interface ServiceEntry {
   cta: string;
   href: string;
   /** Icon key in `components/shell/icons`. */
-  icon: "cart" | "globe" | "warehouses" | "delivery" | "customers" | "chartUp";
+  icon: "cart" | "delivery" | "customers";
 }
 
 const SERVICE_ICONS: Record<ServiceSlug, ServiceEntry["icon"]> = {
   dropshipping: "cart",
-  sourcing: "globe",
-  warehousing: "warehouses",
-  logistics: "delivery",
-  "call-center": "customers",
-  "b2b-sales": "chartUp",
+  yallaship: "delivery",
+  yallacare: "customers",
 };
 
 export function services(locale: Locale): ServiceEntry[] {
@@ -188,16 +182,16 @@ export function banners(locale: Locale): DashboardBanner[] {
       href: serviceHref("dropshipping"),
     },
     {
-      id: "sourcing",
-      alt: card("sourcing").name,
-      image: `/banners/dash-sourcing-${locale}.svg`,
-      href: serviceHref("sourcing"),
+      id: "yallaship",
+      alt: card("yallaship").name,
+      image: `/banners/dash-yallaship-${locale}.svg`,
+      href: serviceHref("yallaship"),
     },
     {
-      id: "fulfilment",
-      alt: card("warehousing").name,
-      image: `/banners/dash-fulfilment-${locale}.svg`,
-      href: serviceHref("warehousing"),
+      id: "yallacare",
+      alt: card("yallacare").name,
+      image: `/banners/dash-yallacare-${locale}.svg`,
+      href: serviceHref("yallacare"),
     },
   ];
 }

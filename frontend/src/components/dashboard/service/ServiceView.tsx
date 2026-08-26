@@ -11,7 +11,7 @@ import { Icon } from "@/components/shell/icons";
  * The body of every service page inside the dashboard.
  *
  * Each service owns a REAL ROUTE FOLDER (`/dashboard/drop-shipping`,
- * `/dashboard/sourcing`, …) because that is the URL scheme the owner
+ * `/dashboard/yallaship`, `/dashboard/yallacare`) because that is the URL scheme the owner
  * specified. A `[service]` dynamic segment could not be used for it: a
  * single-segment dynamic route directly under `/dashboard` would shadow the
  * existing `[...slug]` catch-all for every other one-segment dashboard URL

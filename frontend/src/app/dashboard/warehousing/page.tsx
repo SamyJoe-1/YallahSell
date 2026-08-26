@@ -1,8 +1,6 @@
-"use client";
+import { permanentRedirect } from "next/navigation";
 
-import { ServiceView } from "@/components/dashboard/service/ServiceView";
-
-/** `/dashboard/warehousing` */
+/** Warehousing folded into `/dashboard/yallaship`. */
 export default function WarehousingPage() {
-  return <ServiceView slug="warehousing" />;
+  permanentRedirect("/dashboard/yallaship");
 }

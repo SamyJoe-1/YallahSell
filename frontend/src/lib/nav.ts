@@ -61,20 +61,17 @@ export const NAV_SECTIONS: NavSection[] = [
       // Get Started is the post-login home: a single page, so a leaf.
       { key: "get-started", labelKey: "nav.getStarted", icon: "rocket", href: "/dashboard/get-started" },
       {
-        // The Dashboard toggler holds the six service pages the Get Started
-        // cards link to. They are reachable from the sidebar as well as from
-        // the cards, so a seller who has already picked a direction doesn't
-        // have to walk back through Get Started to reopen one.
+        // The Dashboard toggler holds the three service brand pages the Get
+        // Started cards link to. They are reachable from the sidebar as well
+        // as from the cards, so a seller who has already picked a direction
+        // doesn't have to walk back through Get Started to reopen one.
         key: "dashboard",
         labelKey: "nav.dashboard",
         icon: "home",
         children: [
           { key: "svc-dropshipping", labelKey: "nav.svcDropshipping", href: "/dashboard/drop-shipping" },
-          { key: "svc-sourcing", labelKey: "nav.svcSourcing", href: "/dashboard/sourcing" },
-          { key: "svc-warehousing", labelKey: "nav.svcWarehousing", href: "/dashboard/warehousing" },
-          { key: "svc-logistics", labelKey: "nav.svcLogistics", href: "/dashboard/logistics" },
-          { key: "svc-call-center", labelKey: "nav.svcCallCenter", href: "/dashboard/call-center" },
-          { key: "svc-b2b-sales", labelKey: "nav.svcB2bSales", href: "/dashboard/b2b-sales" },
+          { key: "svc-yallaship", labelKey: "nav.svcYallaship", href: "/dashboard/yallaship" },
+          { key: "svc-yallacare", labelKey: "nav.svcYallacare", href: "/dashboard/yallacare" },
         ],
       },
       {
@@ -236,7 +233,7 @@ export function visibleSections(permissions: string[]): NavSection[] {
  * Breadcrumb labels for known routes (grows with real pages).
  *
  * The root crumb is "Dashboard", and one of the GROUPS is now also called
- * Dashboard (it holds the six service pages). On `/dashboard/drop-shipping`
+ * Dashboard (it holds the three service brand pages). On `/dashboard/drop-shipping`
  * that produced ["nav.dashboard", "nav.dashboard", "nav.svcDropshipping"] —
  * rendered as "Dashboard › Dashboard › Dropshipping", and React reported the
  * duplicate key it caused. The parent crumb is therefore skipped when it would

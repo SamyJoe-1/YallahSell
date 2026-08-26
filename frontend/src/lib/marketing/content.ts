@@ -44,14 +44,7 @@ export const SOCIAL_LINKS = [
 ] as const;
 export type SocialId = (typeof SOCIAL_LINKS)[number]["id"];
 
-export const SERVICE_SLUGS = [
-  "dropshipping",
-  "sourcing",
-  "warehousing",
-  "logistics",
-  "call-center",
-  "b2b-sales",
-] as const;
+export const SERVICE_SLUGS = ["dropshipping", "yallaship", "yallacare"] as const;
 export type ServiceSlug = (typeof SERVICE_SLUGS)[number];
 
 /**
@@ -158,11 +151,12 @@ export interface ServiceCard {
 }
 
 /**
- * Home-page teaser only. Dropshipping keeps its own real service page; the
- * other five services roll up into two grouped cards (YallahShip, YallahCare)
- * for display, each linking to the `/services` hub since there is no single
- * detail page behind a group. The full six-service breakdown still lives at
- * `/services` and in each service's own detail page via `services.cards`.
+ * Home-page teaser only — same three brands as `services.cards`
+ * (Dropshipping, YallahShip, YallahCare), each with its own real detail page
+ * at `/services/<slug>`. Kept as a separate copy set (not a re-render of
+ * `services.cards`) because this is a shorter, hero-adjacent pitch while
+ * `/services` is the full topical landing page — duplicate copy across the
+ * two would leave search engines picking between them.
  */
 export interface HomeServiceCard {
   id: "dropshipping" | "yallaship" | "yallacare";

@@ -32,6 +32,27 @@ const nextConfig: NextConfig = {
    * manifest). That is acceptable only because production never takes this
    * path — Caddy intercepts first.
    */
+  /**
+   * The six-service catalog was consolidated into three brands: Dropshipping
+   * stays as-is, Sourcing + Warehousing + Logistics merged into YallahShip,
+   * and Call Center + B2B Sales merged into YallahCare. These were public,
+   * indexed pages (`/services/<slug>`, both locale prefixes), so old links
+   * and search results get a permanent redirect to the merged page instead
+   * of a 404.
+   */
+  async redirects() {
+    const toYallaship = ["sourcing", "warehousing", "logistics"];
+    const toYallacare = ["call-center", "b2b-sales"];
+    const entries = [
+      ...toYallaship.map((slug) => [slug, "yallaship"] as const),
+      ...toYallacare.map((slug) => [slug, "yallacare"] as const),
+    ];
+    return entries.flatMap(([from, to]) => [
+      { source: `/services/${from}`, destination: `/services/${to}`, permanent: true },
+      { source: `/ar/services/${from}`, destination: `/ar/services/${to}`, permanent: true },
+    ]);
+  },
+
   async rewrites() {
     // The API origin, derived from the GraphQL URL rather than configured
     // twice: two env vars that must agree is one env var and a future outage.

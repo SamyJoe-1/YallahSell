@@ -2,7 +2,7 @@ import { MARKETING, SERVICE_SLUGS, type ServiceSlug } from "@/lib/marketing/cont
 import { ogCard, ogClamp, OG_SIZE, OG_CONTENT_TYPE } from "@/lib/og/card";
 
 /**
- * Per-service share card, prerendered alongside the six pages.
+ * Per-service share card, prerendered alongside the three brand pages.
  *
  * `generateImageMetadata` is deliberately not used: there is exactly one card
  * per route and `generateStaticParams` on the page already fixes the slug set,

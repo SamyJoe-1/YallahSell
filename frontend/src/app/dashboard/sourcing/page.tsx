@@ -1,8 +1,6 @@
-"use client";
+import { permanentRedirect } from "next/navigation";
 
-import { ServiceView } from "@/components/dashboard/service/ServiceView";
-
-/** `/dashboard/sourcing` */
+/** Sourcing folded into `/dashboard/yallaship`. */
 export default function SourcingPage() {
-  return <ServiceView slug="sourcing" />;
+  permanentRedirect("/dashboard/yallaship");
 }

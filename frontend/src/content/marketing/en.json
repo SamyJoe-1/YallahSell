@@ -5,8 +5,8 @@
       "description": "Saudi platform with 15 years of e-commerce expertise: winning products, warehousing, shipping, call center and cash-on-delivery collection in one place — with zero upfront costs."
     },
     "services": {
-      "title": "Services — Sourcing, Warehousing, Shipping & COD · YallahSell",
-      "description": "Six e-commerce services run in-house across Saudi Arabia, the UAE, Kuwait, Qatar, Bahrain and Oman: sourcing, warehousing, dropshipping, logistics, call center and B2B sales."
+      "title": "Services — Dropshipping, YallahShip & YallahCare · YallahSell",
+      "description": "Three e-commerce brands run in-house across Saudi Arabia, the UAE, Kuwait, Qatar, Bahrain and Oman: Dropshipping, YallahShip (sourcing, warehousing & logistics) and YallahCare (call center & B2B sales)."
     },
     "about": {
       "title": "About us — 15 years building Gulf e-commerce · YallahSell",
@@ -76,34 +76,16 @@
         "cta": "Start selling"
       },
       {
-        "slug": "sourcing",
-        "name": "Sourcing",
-        "tagline": "We source products from anywhere in the world, handle customs clearance, and secure the best prices and quality.",
-        "cta": "Source a product"
+        "slug": "yallaship",
+        "name": "YallahShip",
+        "tagline": "Sourcing, warehousing, fulfillment, and logistics — handled end-to-end, from the factory floor to your customer's door.",
+        "cta": "Explore YallahShip"
       },
       {
-        "slug": "warehousing",
-        "name": "Warehousing & Fulfillment",
-        "tagline": "13 warehouses with cold and specialized storage — receiving, packing, and preparing every order with care.",
-        "cta": "Store with us"
-      },
-      {
-        "slug": "logistics",
-        "name": "Shipping & Logistics",
-        "tagline": "Fast, tracked delivery across the GCC by air, sea, and land — with real-time tracking from door to door.",
-        "cta": "Ship an order"
-      },
-      {
-        "slug": "call-center",
-        "name": "Call Center & Customer Care",
-        "tagline": "Our team confirms orders, answers your customers 24/7, and handles after-sales service in your name.",
-        "cta": "Get a team"
-      },
-      {
-        "slug": "b2b-sales",
-        "name": "B2B Sales",
-        "tagline": "A dedicated phone-sales team that manages the full corporate sales cycle professionally to grow your revenue.",
-        "cta": "Grow revenue"
+        "slug": "yallacare",
+        "name": "YallahCare",
+        "tagline": "Order confirmations, 24/7 customer support, and a dedicated B2B sales team — all working under your brand.",
+        "cta": "Explore YallahCare"
       }
     ]
   },
@@ -123,37 +105,37 @@
         "name": "YallahShip",
         "tagline": "Sourcing, warehousing, fulfillment, and logistics — handled end-to-end, from the factory floor to your customer's door.",
         "cta": "Explore YallahShip",
-        "href": "/services"
+        "href": "/services/yallaship"
       },
       {
         "id": "yallacare",
         "name": "YallahCare",
         "tagline": "Order confirmations, 24/7 customer support, and a dedicated B2B sales team — all working under your brand.",
         "cta": "Explore YallahCare",
-        "href": "/services"
+        "href": "/services/yallacare"
       }
     ]
   },
   "whyUs": {
     "kicker": "",
-    "title": "Why YallahSell: no upfront cost, proven products, and every operation run in-house.",
+    "title": "Why sellers choose YallahSell",
     "subtitle": "",
     "items": [
       {
-        "title": "No upfront costs",
-        "body": "Start selling without paying any fees or operating costs — you pay only when you make sales."
+        "title": "On the ground, everywhere in the Gulf",
+        "body": "Real warehouses and real teams in every Gulf country — Saudi, UAE, Kuwait, Qatar, Bahrain, and Oman."
       },
       {
-        "title": "High-demand products, high margins",
-        "body": "A curated catalog of trending products the market actually wants, so you sell with confidence and profit smartly."
+        "title": "Dedicated Account Manager",
+        "body": "One person who knows your business, answers when you need them, and helps you grow — not a support ticket queue."
       },
       {
-        "title": "Everything in-house",
-        "body": "Sourcing, storage, shipping, and support run by one team under one roof — no intermediaries, no finger-pointing."
+        "title": "Zero upfront cost",
+        "body": "Start selling without paying fees or operating costs. You only pay when you actually make a sale."
       },
       {
-        "title": "Get paid your way",
-        "body": "Withdraw your profits anytime through flexible payout methods, with full transparency in your dashboard."
+        "title": "Sales and payouts, fully tracked",
+        "body": "See every order, every riyal earned, and every payout — in real time, with full reports."
       }
     ]
   },
@@ -182,24 +164,28 @@
     "title": "Common Questions",
     "items": [
       {
-        "q": "Who are YallahSell services suitable for?",
-        "a": "Anyone with an online project who wants to run it professionally — store owners, digital marketers, or brands looking for a reliable partner in daily operations."
+        "q": "Is there a fee or commission to sell with YallaSell?",
+        "a": "No separate fees or commission. You pay the product price plus operation — everything you sell above that is pure profit, yours to keep."
       },
       {
-        "q": "Do I need prior experience to start?",
-        "a": "Not at all. All you need is an idea or an existing online project — the YallahSell team handles the rest, from customer communication to order management and shipping."
+        "q": "Is there a minimum to get started?",
+        "a": "No minimum orders and no minimum volume required. Start with a single product and scale up whenever you're ready."
       },
       {
-        "q": "Do you offer cash on delivery?",
-        "a": "Yes. We offer cash on delivery across the Gulf to give your customers flexibility and raise your purchase completion rate."
+        "q": "Which countries do you cover?",
+        "a": "Saudi Arabia, UAE, Kuwait, Qatar, Bahrain, and Oman — with real warehouses and teams in each."
       },
       {
-        "q": "Is YallahSell a technology or a logistics company?",
-        "a": "Both. YallahSell combines technology and logistics — order management, customer communication, storage, and shipping — all in one place."
+        "q": "What happens if a COD order fails or gets returned?",
+        "a": "Return costs are on the seller — but our call center and delivery teams work hard to confirm orders properly and keep returns as low as possible before it ever gets to that point."
       },
       {
-        "q": "When do I receive my profits?",
-        "a": "Anytime you like. Withdrawals are handled easily and transparently through the platform, so you never wait long."
+        "q": "When and how do I get paid?",
+        "a": "Weekly, straight to your bank account."
+      },
+      {
+        "q": "Can I request my own products, or only sell from your catalog?",
+        "a": "Both. Sell directly from our Marketplace, or use our sourcing service to bring in a specific product you want to sell."
       }
     ]
   },
@@ -350,7 +336,7 @@
   "servicesPage": {
     "kicker": "Our services",
     "title": "Everything an online store needs, run by one team.",
-    "intro": "YallahSell is a Saudi platform that runs six e-commerce services in-house — sourcing, warehousing, dropshipping, logistics, call center and B2B sales — across six Gulf markets. You sell; we source the product, store it, ship it, confirm the order by phone, and collect the cash on delivery.",
+    "intro": "YallahSell is a Saudi platform that runs three e-commerce brands in-house — Dropshipping, YallahShip (sourcing, warehousing & logistics) and YallahCare (call center & B2B sales) — across six Gulf markets. You sell; we source the product, store it, ship it, confirm the order by phone, and collect the cash on delivery.",
     "howTitle": "How it works",
     "howSteps": [
       {
@@ -396,10 +382,10 @@
         }
       ]
     },
-    "sourcing": {
-      "name": "Sourcing",
-      "headline": "The best products, from anywhere in the world.",
-      "intro": "We source your products globally, negotiate the best prices, verify quality, and handle every customs-clearance detail — so you start your business with confidence.",
+    "yallaship": {
+      "name": "YallahShip",
+      "headline": "Sourcing, storage, and shipping — one team, start to finish.",
+      "intro": "We source your products globally, store them across 13 regional warehouses, and ship every order by air, sea, or land with real-time tracking — one accountable team from the factory floor to your customer's door.",
       "features": [
         {
           "title": "Global supplier network",
@@ -412,14 +398,7 @@
         {
           "title": "Quality control",
           "body": "Every batch is inspected before it enters our warehouses."
-        }
-      ]
-    },
-    "warehousing": {
-      "name": "Warehousing & Fulfillment",
-      "headline": "13 warehouses, ready for your products.",
-      "intro": "Our warehouses are equipped with the latest technology for cold and specialized storage — and our fulfillment team receives, packs, and prepares every order to reach your customer in perfect condition.",
-      "features": [
+        },
         {
           "title": "Cold & specialized storage",
           "body": "Modern facilities accommodating all types of goods with the highest safety standards."
@@ -431,14 +410,7 @@
         {
           "title": "Organized and accessible",
           "body": "Safe, organized systems that maintain product quality and ease of access."
-        }
-      ]
-    },
-    "logistics": {
-      "name": "Shipping & Logistics",
-      "headline": "From our door to your customer's — fast.",
-      "intro": "Fast and secure domestic and international shipping by air, sea, and land, with real-time tracking on every order — so products arrive on time, at the best cost.",
-      "features": [
+        },
         {
           "title": "GCC-wide coverage",
           "body": "Reliable delivery across Saudi Arabia, UAE, Kuwait, Qatar, Bahrain, and Oman."
@@ -453,10 +425,10 @@
         }
       ]
     },
-    "call-center": {
-      "name": "Call Center & Customer Care",
+    "yallacare": {
+      "name": "YallahCare",
       "headline": "Your customers, cared for 24/7 — in your name.",
-      "intro": "Relax and leave inquiries, order confirmations, and complaints to us. Our dedicated team handles follow-ups and after-sales service with flexibility and precision — an experience that reflects your professionalism.",
+      "intro": "Relax and leave inquiries, order confirmations, complaints, and corporate sales calls to us. Our dedicated team handles follow-ups and after-sales service with flexibility and precision — an experience that reflects your professionalism.",
       "features": [
         {
           "title": "Order confirmation calls",
@@ -469,14 +441,7 @@
         {
           "title": "After-sales service",
           "body": "Follow-ups, returns, and complaints handled end-to-end on your behalf."
-        }
-      ]
-    },
-    "b2b-sales": {
-      "name": "B2B Sales",
-      "headline": "A professional sales team, selling for you.",
-      "intro": "Our specialized corporate-sales team manages the entire phone-sales process with high professionalism — ensuring the best results and increased revenue for your business.",
-      "features": [
+        },
         {
           "title": "Full sales cycle",
           "body": "From first call to closed deal — managed entirely by our specialists."

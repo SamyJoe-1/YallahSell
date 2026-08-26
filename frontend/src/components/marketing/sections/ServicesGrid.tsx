@@ -2,12 +2,12 @@
 
 import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { useMarketing } from "@/lib/marketing/content-context";
-import { HOME_SERVICE_ICONS, ArrowEndIcon } from "@/components/marketing/icons";
+import { SERVICE_ICONS, ArrowEndIcon } from "@/components/marketing/icons";
 import { Reveal } from "@/components/marketing/Reveal";
 
 /**
  * Three-card home-page teaser (Dropshipping, YallahShip, YallahCare — see
- * `HomeServiceCard`). The full six-service breakdown lives at `/services`.
+ * `HomeServiceCard`). The full breakdown lives at `/services`.
  */
 export function ServicesGrid() {
   const s = useMarketing().homeServices;
@@ -25,7 +25,7 @@ export function ServicesGrid() {
 
         <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {s.cards.map((card, i) => {
-            const Icon = HOME_SERVICE_ICONS[card.id];
+            const Icon = SERVICE_ICONS[card.id];
             return (
               <Reveal as="li" key={card.id} delay={(i % 3) * 90}>
                 <article className="mk-card h-full">

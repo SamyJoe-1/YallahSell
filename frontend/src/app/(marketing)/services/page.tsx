@@ -10,11 +10,11 @@ export const metadata: Metadata = pageMetadata({
 });
 
 /**
- * `/services` — the hub for the six service pages.
+ * `/services` — the hub for the three service brand pages.
  *
  * This route did not exist until now, and its absence was a live 404: the
  * storefront's footer links here on every page (`MAIN_LINKS.services`), and the
- * six service pages had no parent to link them together.
+ * service pages had no parent to link them together.
  */
 export default function ServicesPage() {
   return (

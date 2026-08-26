@@ -1,8 +1,6 @@
-"use client";
+import { permanentRedirect } from "next/navigation";
 
-import { ServiceView } from "@/components/dashboard/service/ServiceView";
-
-/** `/dashboard/call-center` */
+/** Call center folded into `/dashboard/yallacare`. */
 export default function CallCenterPage() {
-  return <ServiceView slug="call-center" />;
+  permanentRedirect("/dashboard/yallacare");
 }

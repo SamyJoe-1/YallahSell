@@ -1,8 +1,6 @@
-"use client";
+import { permanentRedirect } from "next/navigation";
 
-import { ServiceView } from "@/components/dashboard/service/ServiceView";
-
-/** `/dashboard/b2b-sales` */
+/** B2B sales folded into `/dashboard/yallacare`. */
 export default function B2bSalesPage() {
-  return <ServiceView slug="b2b-sales" />;
+  permanentRedirect("/dashboard/yallacare");
 }

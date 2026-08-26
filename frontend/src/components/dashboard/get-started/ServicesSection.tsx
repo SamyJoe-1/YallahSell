@@ -14,11 +14,11 @@ import { Icon } from "@/components/shell/icons";
  * decoration; appearing in response to the answer makes the choice feel like it
  * did something, which is the whole mechanic of the page.
  *
- * A CARD GRID, not a rail or an accordion. Six items, each with a name, one
- * sentence and its own call to action: a rail hides half of them behind a
- * scroll, and an accordion hides the taglines that do the selling. Six equal
- * cards is the layout that shows every option and every CTA at once, which is
- * what a "pick a direction" screen needs.
+ * A CARD GRID, not a rail or an accordion. Three items, each with a name, one
+ * sentence and its own call to action: a rail hides them behind a scroll, and
+ * an accordion hides the taglines that do the selling. Equal cards is the
+ * layout that shows every option and every CTA at once, which is what a
+ * "pick a direction" screen needs.
  */
 export function ServicesSection({ marketName }: { marketName: string }) {
   const { locale, t } = useI18n();
@@ -65,10 +65,10 @@ export function ServicesSection({ marketName }: { marketName: string }) {
               {s.tagline}
             </p>
 
-            {/* Full-width so all six buttons line up across the grid — the row
-                of CTAs reads as one set of choices rather than six ragged
-                links. `flex-1` on the tagline above is what pins them to a
-                common baseline despite the taglines differing in length. */}
+            {/* Full-width so all buttons line up across the grid — the row of
+                CTAs reads as one set of choices rather than ragged links.
+                `flex-1` on the tagline above is what pins them to a common
+                baseline despite the taglines differing in length. */}
             <Link
               href={s.href}
               className="mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--radius-md)] px-4 py-2.5 text-[13px] font-bold text-white shadow-[var(--shadow-brand)] outline-none transition-[filter] duration-200 hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
