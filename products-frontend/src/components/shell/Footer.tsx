@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Products footer — deliberately a DIFFERENT composition from project 1's
+ * Catalog footer — deliberately a DIFFERENT composition from project 1's
  * (that one is a classic multi-column on a flat surface). This one is a single
- * elevated card floating over a brand-tinted band: big wordmark + tagline on
- * the start side, tight link columns on the end, thin legal rail underneath.
+ * elevated card floating over a brand-tinted band: logo + wordmark + tagline
+ * on the start side, tight link columns on the end, thin legal rail underneath.
  * All destination pages live on project 1 — this property is catalog-only.
  */
 import { LocaleLink as Link } from "@/components/LocaleLink";
@@ -68,7 +68,7 @@ export function Footer() {
                   className="hidden h-11 w-auto dark:block"
                 />
                 <span className="font-display text-lg font-bold tracking-tight text-primary-600 dark:text-primary-300">
-                  Products
+                  Catalog
                 </span>
               </Link>
               <p className="mt-4 text-sm leading-relaxed text-[var(--text-muted)]">
@@ -126,7 +126,7 @@ export function Footer() {
             href={MAIN_LINKS.home}
             className="transition-colors hover:text-primary-600 dark:hover:text-primary-300"
           >
-            clickshare.store
+            yallahsell.com
           </a>
         </div>
       </div>

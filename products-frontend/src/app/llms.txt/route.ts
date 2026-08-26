@@ -34,7 +34,7 @@ export async function GET(): Promise<Response> {
   const { data, error } = await fetchFacetsSafe("en", "/llms.txt");
 
   const lines: string[] = [
-    "# YallahSell Products",
+    "# YallahSell Catalog",
     "",
     "> The live sourcing and dropshipping catalog operated by YallahSell, a Riyadh-based",
     "> e-commerce company. Every product listed here is sourced, stocked in one of 13",

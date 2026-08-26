@@ -80,14 +80,14 @@ const currencySar = localFont({
 export const metadata: Metadata = {
   metadataBase: new URL(SITE.url),
   title: {
-    default: "YallahSell Products — Sourcing & Dropshipping Catalog",
-    template: "%s · YallahSell Products",
+    default: "YallahSell Catalog — Sourcing & Dropshipping Products",
+    template: "%s · YallahSell Catalog",
   },
   description:
     "Browse YallahSell's live sourcing catalog — winning products across countries and categories, ready for dropshipping and fulfillment.",
-  applicationName: "YallahSell Products",
+  applicationName: "YallahSell Catalog",
   openGraph: {
-    siteName: "YallahSell Products",
+    siteName: "YallahSell Catalog",
     type: "website",
   },
   icons: {

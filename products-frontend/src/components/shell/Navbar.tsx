@@ -114,7 +114,7 @@ export function Navbar() {
           <Link
             href="/"
             className="flex shrink-0 items-center gap-2"
-            aria-label="YallahSell Products — home"
+            aria-label="YallahSell Catalog — home"
           >
             {/* Icon-only mark — narrow screens, where width is scarcest. */}
             <span className="grid h-11 w-11 shrink-0 place-items-center lg:hidden">
