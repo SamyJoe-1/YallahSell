@@ -36,12 +36,11 @@ import type { PickerResult } from './order-picker.service';
 @Injectable()
 export class OrdersMapper {
   toPage(page: {
-    items: Array<Record<string, unknown>>;
-    endCursor: string | null;
-    hasNext: boolean;
+    rows: Array<Record<string, unknown>>;
+    pageInfo: OrderPageModel['pageInfo'];
   }): OrderPageModel {
     return {
-      items: page.items.map((o) => ({
+      rows: page.rows.map((o) => ({
         ...o,
         // The list is cached as JSON (30s TTL): a cache HIT hands back
         // `createdAt` as the ISO string it was stored as, not the Date the
@@ -54,8 +53,8 @@ export class OrdersMapper {
           o.type as OrderType,
           o.status as OrderStatus,
         ),
-      })) as OrderPageModel['items'],
-      pageInfo: { endCursor: page.endCursor, hasNext: page.hasNext },
+      })) as OrderPageModel['rows'],
+      pageInfo: page.pageInfo,
     };
   }
 
@@ -91,7 +90,9 @@ export class OrdersMapper {
     qty: number;
     unitCost: { toFixed(n: number): string };
     unitPrice: { toFixed(n: number): string } | null;
-    discountBp: number;
+    rateBp: number;
+    canUpsell?: boolean;
+    canCrossSell?: boolean;
     lineTotal: { toFixed(n: number): string };
     sku?: {
       code: string;
@@ -117,8 +118,14 @@ export class OrdersMapper {
       // UI render a zero price for a line whose revenue is order-level — the
       // single most confusing number on the page.
       unitPrice: i.unitPrice ? i.unitPrice.toFixed(2) : null,
-      discountBp: i.discountBp,
+      rateBp: i.rateBp,
       lineTotal: i.lineTotal.toFixed(2),
+      // Server-decided, never inferred in the UI. A dashboard that worked out
+      // for itself whether a cross-sell exists would drift from the picker the
+      // first time either rule moves — and the symptom is a button that opens
+      // an empty dialog.
+      canUpsell: i.canUpsell ?? false,
+      canCrossSell: i.canCrossSell ?? false,
     };
   }
 

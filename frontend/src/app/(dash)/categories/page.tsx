@@ -8,6 +8,7 @@ import { fetchCategories, type AdminCategoryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -29,6 +30,11 @@ export default function CategoriesPage() {
   const remove = useRowDialog<AdminCategoryRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const bulkArchive = useBulkArchive<AdminCategoryRow>({
+    entity: "category",
+    permission: "categories.manage",
+    onDone: refresh,
+  });
 
   const columns: Array<Column<AdminCategoryRow>> = React.useMemo(
     () => [
@@ -96,6 +102,7 @@ export default function CategoriesPage() {
         load={fetchCategories}
         showDate={false}
         refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
         headerActions={[
           {
             key: "create",
@@ -132,6 +139,7 @@ export default function CategoriesPage() {
         name={remove.row?.nameEn}
         onDone={refresh}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

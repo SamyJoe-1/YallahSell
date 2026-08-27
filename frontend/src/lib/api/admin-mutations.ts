@@ -374,6 +374,26 @@ export async function archiveEntity(
   return res.adminArchive;
 }
 
+/**
+ * Bulk archive — one entity, many ids, archived as ONE batch on the server
+ * (`SoftDeleteService.archiveMany`). The shared bulk-action bar calls this; the
+ * Archive screen then shows a single receipt and one restore brings the set
+ * back. A blocked row fails the whole call, named.
+ */
+export async function archiveManyEntities(
+  entity: string,
+  ids: string[],
+): Promise<ArchiveResult> {
+  const res = await gql<{ adminArchiveMany: ArchiveResult }>(
+    `mutation ArchiveMany($input: ArchiveManyInput!) {
+       adminArchiveMany(input: $input) { batchId total drift }
+     }`,
+    { input: { entity, ids } },
+    { auth: true },
+  );
+  return res.adminArchiveMany;
+}
+
 export async function restoreBatch(batchId: string): Promise<ArchiveResult> {
   const res = await gql<{ adminRestore: ArchiveResult }>(
     `mutation Restore($batchId: String!) {

@@ -22,6 +22,7 @@ import { useI18n } from "@/lib/i18n";
 import { EditIcon, EyeIcon, TrashIcon } from "@/components/table/cells";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -187,6 +188,11 @@ export default function UsersPage() {
   const remove = useRowDialog<AdminUserRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const bulkArchive = useBulkArchive<AdminUserRow>({
+    entity: "user",
+    permission: "users.manage",
+    onDone: refresh,
+  });
 
   // The group pins roleKeys; the user's own role filter still applies on top.
   const load = React.useCallback(
@@ -210,6 +216,7 @@ export default function UsersPage() {
       rowKey={(u) => u.id}
       load={load}
       refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
       headerActions={[
         {
           key: "create",
@@ -273,6 +280,7 @@ export default function UsersPage() {
         name={remove.row?.email ?? remove.row?.username}
         onDone={refresh}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

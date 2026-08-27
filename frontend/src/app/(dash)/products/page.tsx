@@ -22,6 +22,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -41,6 +42,11 @@ export default function ProductsPage() {
   const remove = useRowDialog<AdminProductRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const bulkArchive = useBulkArchive<AdminProductRow>({
+    entity: "product",
+    permission: "products.delete",
+    onDone: refresh,
+  });
 
   // The merchant filter's options. Loaded once from the product form's lookup
   // bundle, which already serves this exact list (and is cached server-side) —
@@ -173,6 +179,7 @@ export default function ProductsPage() {
       rowKey={(p) => p.id}
       load={fetchProducts}
       refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
       headerActions={[
         { key: "add", label: t("act.addProduct"), href: "/products/create", permission: "products.manage" },
         // Editing a product is now THREE pages behind three grants (see
@@ -216,6 +223,7 @@ export default function ProductsPage() {
         name={remove.row?.title}
         onDone={refresh}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

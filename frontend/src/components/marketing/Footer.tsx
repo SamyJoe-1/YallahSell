@@ -110,12 +110,11 @@ export function Footer() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mk-footer-chip text-sm text-white/90"
-                  dir="ltr"
                 >
                   <span className="mk-footer-chip-icon">
                     <WhatsappIcon className="h-4 w-4" />
                   </span>
-                  {SITE.whatsappDisplay}
+                  <span dir="ltr">{SITE.whatsappDisplay}</span>
                 </a>
               </li>
             </ul>

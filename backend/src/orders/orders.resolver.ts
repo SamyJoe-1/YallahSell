@@ -15,8 +15,10 @@ import { OrderPickerService } from './order-picker.service';
 import { OrdersMapper } from './orders.mappers';
 import {
   AddOrderItemInput,
+  AssignOrdersInput,
   CancelReasonModel,
   LogContactInput,
+  OrderAgentOptionModel,
   OrderCapabilitiesModel,
   OrderDetailModel,
   OrderActivityModel,
@@ -252,6 +254,41 @@ export class OrdersResolver {
         categoryId: args.categoryId ?? null,
         limit: args.limit ?? undefined,
       }),
+    );
+  }
+
+  @Query(() => [OrderAgentOptionModel], {
+    description:
+      'Staff who may be set as an order’s operator — the Assign picker. Operations roles only; cached 24h.',
+  })
+  @Permissions('orders.viewAll')
+  async orderAgents(): Promise<OrderAgentOptionModel[]> {
+    return this.orders.agentOptions();
+  }
+
+  // ── Assignment ─────────────────────────────────────────────────────────────
+
+  /**
+   * Set or clear the operator (`agent_id`) on a batch of orders. Returns the
+   * number of rows actually changed.
+   *
+   * `orders.viewAll` rather than `.status.advance`: handing work to an agent is
+   * a supervisory act, and it is the same grant that lets the caller see the
+   * whole queue they are dividing up.
+   */
+  @Mutation(() => Int, {
+    description:
+      'Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.',
+  })
+  @Permissions('orders.viewAll')
+  async assignOrders(
+    @Args('input') input: AssignOrdersInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.mutations.assign(
+      me.id,
+      input.orderIds.map((id) => BigInt(id)),
+      input.agentId ? BigInt(input.agentId) : null,
     );
   }
 

@@ -41,6 +41,8 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { CacheService } from '../cache/cache.service';
+import { SellPriceService } from './sell-price.service';
+import { SELL_CFG_NS } from './orders.cache';
 
 export type PickerKind = 'primary' | 'up_sell' | 'cross_sell' | 'free_gift';
 
@@ -73,8 +75,19 @@ export interface PickerOption {
   variety: string | null;
   thumbnail: string | null;
   categoryId: number | null;
-  /** Cost basis. NULL is impossible here — priceless SKUs are filtered out. */
-  traderPrice: string;
+  /**
+   * WHAT THIS LINE WILL COST THE CUSTOMER, already resolved (024).
+   *
+   * `trader_price + 40%` on a drop-shipping order; the merchant's own manual
+   * number on a wholesale one. NULL for `primary` and `free_gift`, which have
+   * no per-piece price at all — the same NULL the order table renders as a dash.
+   *
+   * ▲ THE COST BASIS IS DELIBERATELY NOT IN THIS PAYLOAD. `trader_price` is
+   *   what WE pay, and this dialog is open in front of a call-centre agent who
+   *   is on the phone to the customer. Same reasoning that took the unit-cost
+   *   column off the products table.
+   */
+  offerPrice: string | null;
   stock: number;
 }
 
@@ -96,6 +109,7 @@ export class OrderPickerService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly sellPrices: SellPriceService,
   ) {}
 
   /**
@@ -131,6 +145,7 @@ export class OrderPickerService {
    */
   private async eligibleProductIds(
     orderId: bigint,
+    merchantKey: bigint,
     kind: PickerKind,
     sourceProductId?: number | null,
   ): Promise<number[] | null> {
@@ -186,20 +201,40 @@ export class OrderPickerService {
           type: 'cross_sell',
           active: true,
           deletedAt: null,
+          // ▲ WHOSE LIST (024). On wholesale the merchant owns the stock and
+          // therefore owns the cross-sell list; two merchants holding the same
+          // product hold two different lists. On drop-shipping this is 0, which
+          // is the platform list — every row that existed before the column did.
+          merchantKey,
           sourceProductId: { in: roots },
         },
         select: { targetProductId: true },
         distinct: ['targetProductId'],
       });
-      return links.map((l) => l.targetProductId);
+      const targets = links.map((l) => l.targetProductId);
+      if (targets.length === 0) return [];
+
+      // A wholesale target the merchant has never priced is a menu entry that
+      // cannot be ordered: `addItem` would refuse it, and a picker that offers
+      // something the mutation then refuses is the worst kind of UI. Dropped
+      // here instead. No-op on drop-shipping, where everything is priced.
+      const priced = await this.sellPrices.pricedProductIds(
+        merchantKey,
+        targets,
+        'cross_sell',
+      );
+      return targets.filter((id) => priced.has(id));
     }
 
-    // free_gift — the GLOBAL pool (product_links rows with a NULL source).
+    // free_gift — the GLOBAL pool (product_links rows with a NULL source), and
+    // global on BOTH sides: ck_plinks_gift_global pins gift links to
+    // merchant_key 0, because the gift pool is ours to fund and ours to curate.
     const gifts = await this.db.productLink.findMany({
       where: {
         type: 'free_gift',
         active: true,
         deletedAt: null,
+        merchantKey: 0n,
         sourceProductId: null,
       },
       select: { targetProductId: true },
@@ -221,11 +256,23 @@ export class OrderPickerService {
       OrderPickerService.MAX_LIMIT,
     );
 
-    // The filter signature IS the key — never the caller's user id, which would
-    // shred the hit rate for a payload that is identical for everyone with
-    // access to this order (§5.1).
+    // ▲ THE VERSION IS PART OF THE KEY, and it has to be.
+    //
+    // This result now depends on `product_sell_prices` and on merchant-scoped
+    // `product_links` (024) — configuration that is NOT in the filter
+    // signature below. Without the version, a merchant who has just been given
+    // a cross-sell price would not see the product appear in his picker for up
+    // to six hours, and nobody would connect the two. `bumpVersion('sellcfg')`
+    // in the same flow as any write to either table orphans every picker key
+    // at once, with no wildcard scan (§5.1).
+    const version = await this.cache.version(SELL_CFG_NS);
+
+    // Beyond that, the filter signature IS the key — never the caller's user
+    // id, which would shred the hit rate for a payload that is identical for
+    // everyone with access to this order (§5.1).
     const key = [
       'ord:picker',
+      `v${version}`,
       order.countryId,
       order.merchantKey.toString(),
       q.orderId.toString(),
@@ -258,6 +305,7 @@ export class OrderPickerService {
   ): Promise<PickerResult> {
     const productIds = await this.eligibleProductIds(
       order.id,
+      order.merchantKey,
       kind,
       sourceProductId,
     );
@@ -318,18 +366,62 @@ export class OrderPickerService {
     });
 
     const hasMore = rows.length > limit;
-    const items = rows.slice(0, limit).map<PickerOption>((s) => ({
-      skuId: s.id.toString(),
-      productId: s.productId,
-      code: s.code,
-      titleEn: s.products.titleEn,
-      titleAr: s.products.titleAr,
-      variety: OrderPickerService.varietyLabel(s.varietyJson),
-      thumbnail: s.products.thumbnail,
-      categoryId: s.products.categoryId,
-      traderPrice: s.traderPrice!.toFixed(2),
-      stock: s.stock,
-    }));
+    const page = rows.slice(0, limit);
+
+    // ── Price the page ───────────────────────────────────────────────────────
+    //
+    // `primary` and `free_gift` have no per-piece price, so they are priced
+    // NULL and skip the lookup entirely. For the two that do:
+    //
+    //   drop-shipping — arithmetic on a column already in hand, no query.
+    //   wholesale     — ONE bulk read for the whole page, never one per row.
+    //                   Fifty sequential resolves would be fifty round-trips to
+    //                   render one dialog.
+    //
+    // A wholesale SKU with no price for this kind is REMOVED, not shown greyed
+    // out: it is not an option the agent may pick, and the mutation would
+    // refuse it. `eligibleProductIds` already dropped whole products with no
+    // priced variant; this is the per-variant cut inside a product that has
+    // some.
+    const isPriced = kind === 'up_sell' || kind === 'cross_sell';
+    const wholesale = order.merchantKey !== 0n;
+
+    const priceMap =
+      isPriced && wholesale
+        ? await this.sellPrices.wholesalePriceMap(
+            order.merchantKey,
+            page.map((s) => s.id),
+            kind,
+          )
+        : null;
+
+    const items: PickerOption[] = [];
+    for (const s of page) {
+      let offerPrice: string | null = null;
+      if (isPriced) {
+        if (priceMap) {
+          const manual = priceMap.get(s.id);
+          if (manual === undefined) continue; // not offered by this merchant
+          offerPrice = manual;
+        } else {
+          offerPrice = this.sellPrices
+            .dropshipPrice(kind, s.traderPrice!)
+            .toFixed(2);
+        }
+      }
+      items.push({
+        skuId: s.id.toString(),
+        productId: s.productId,
+        code: s.code,
+        titleEn: s.products.titleEn,
+        titleAr: s.products.titleAr,
+        variety: OrderPickerService.varietyLabel(s.varietyJson),
+        thumbnail: s.products.thumbnail,
+        categoryId: s.products.categoryId,
+        offerPrice,
+        stock: s.stock,
+      });
+    }
 
     return {
       items,

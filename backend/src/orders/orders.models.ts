@@ -8,6 +8,9 @@ import {
   registerEnumType,
 } from '@nestjs/graphql';
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
   IsEnum,
   IsInt,
   IsNumberString,
@@ -17,6 +20,8 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { AdminListArgs } from '../admin/admin.args';
+import { PageInfoModel } from '../admin/admin.models';
 
 /**
  * Orders, API surface.
@@ -122,30 +127,20 @@ export class OrderListItemModel {
 }
 
 /**
- * Cursor page info — deliberately NOT the shared `PageInfoModel`.
+ * The order queue is a STANDARD admin list — same `{ rows, pageInfo }` envelope
+ * as Users, Products and every other section, so the frontend renders it on the
+ * one shared `<DataTable>` with nothing bespoke.
  *
- * That one is offset-based and carries `total`, which means a COUNT(*) over the
- * filtered set on every single page. On a table heading past ten million rows
- * that count is more expensive than the page it decorates, and it buys a page
- * number nobody in a call centre uses — agents work the top of the queue, they
- * do not navigate to page 4,182.
- *
- * `endCursor` + `hasNext` is what keyset pagination can answer cheaply: the
- * extra row fetched beyond the limit IS the answer. Per-status totals still
- * exist for the tab bar — see `orderStatusCounts`, cached separately at 5m
- * precisely because they are the expensive half.
+ * Yes, `pageInfo.total` is a COUNT(*) over the filtered set per page. That cost
+ * is real and it is accepted here for the same reason `AdminListArgs` accepts
+ * it everywhere: the UI wants numbered pages and a total, offset pagination is
+ * bounded by `MAX_PAGE`, and the filtered count rides `idx_orders_queue`. The
+ * per-status strip still has its own 5-minute cache (`orderStatusCounts`).
  */
-@ObjectType('OrderPageInfo')
-export class OrderPageInfoModel {
-  @Field(() => String, { nullable: true, description: 'Pass as `after` for the next page. NULL at the end.' })
-  endCursor!: string | null;
-  @Field() hasNext!: boolean;
-}
-
 @ObjectType('OrderPage')
 export class OrderPageModel {
-  @Field(() => [OrderListItemModel]) items!: OrderListItemModel[];
-  @Field(() => OrderPageInfoModel) pageInfo!: OrderPageInfoModel;
+  @Field(() => [OrderListItemModel]) rows!: OrderListItemModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
 @ObjectType('OrderStatusCount')
@@ -174,8 +169,22 @@ export class OrderItemModel {
       'NULL on primary lines — their revenue is the order-level primaryTotal, not a per-line price.',
   })
   unitPrice!: string | null;
-  @Field(() => Int) discountBp!: number;
+  @Field(() => Int, {
+    description:
+      'Basis points of MARKUP over unitCost that produced unitPrice — 4000 = trader price +40%, the drop-shipping rule. 0 means the price was set outright: every wholesale line, and every operator override.',
+  })
+  rateBp!: number;
   @Field() lineTotal!: string;
+  @Field({
+    description:
+      'May this PRIMARY line still offer an up-sell? Drop-shipping: always true, the price is derived and cannot be missing. Wholesale: only when this merchant has set an up-sell price for this SKU. Always false on non-primary lines.',
+  })
+  canUpsell!: boolean;
+  @Field({
+    description:
+      'May this PRIMARY line still offer a cross-sell? True when the product has at least one active cross-sell link in THIS order’s merchant scope — and, on wholesale, at least one of those targets is priced by this merchant. Always false on non-primary lines.',
+  })
+  canCrossSell!: boolean;
 }
 
 @ObjectType('OrderContact')
@@ -454,8 +463,12 @@ export class OrderPickerOptionModel {
   @Field(() => String, { nullable: true }) variety!: string | null;
   @Field(() => String, { nullable: true }) thumbnail!: string | null;
   @Field(() => Int, { nullable: true }) categoryId!: number | null;
-  @Field({ description: 'Decimal string. The cost basis, and the price default.' })
-  traderPrice!: string;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Decimal string — what this line will cost the CUSTOMER, already resolved: trader price +40% on a drop-shipping order, the merchant’s own manual number on a wholesale one. NULL for primary and free_gift, which have no per-piece price. The cost basis is deliberately absent from this payload: it is what we pay, and this dialog is open in front of an agent who is on the phone to the customer.',
+  })
+  offerPrice!: string | null;
   @Field(() => Int) stock!: number;
 }
 
@@ -481,12 +494,34 @@ export class OrderPickerResultModel {
 // Args / inputs
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * The queue's list args = the shared `AdminListArgs` (page / perPage / search /
+ * sort / dir / date window) plus the order-specific filters below. Same
+ * contract as every other admin list; the frontend serialises `<DataTable>`
+ * state straight into it.
+ *
+ * `search` spans the reference and the client name, and — when it is digits —
+ * a prefix match on the stored national phone (see `OrdersService`).
+ */
 @ArgsType()
-export class OrderListArgs {
+export class OrderListArgs extends AdminListArgs {
   @Field(() => OrderStatusGql, { nullable: true })
   @IsOptional()
   @IsEnum(OrderStatusGql)
   status?: OrderStatusGql;
+
+  /**
+   * Multi-status filter — the coarse sidebar views (Processing = processing +
+   * no_answer, Shipping = wfd + dip). Takes precedence over `status` when both
+   * arrive. Bounded at the number of statuses that exist so a caller cannot
+   * turn it into an unindexed `IN (...)` of arbitrary length.
+   */
+  @Field(() => [OrderStatusGql], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsEnum(OrderStatusGql, { each: true })
+  statuses?: OrderStatusGql[];
 
   @Field(() => OrderTypeGql, { nullable: true })
   @IsOptional()
@@ -504,28 +539,13 @@ export class OrderListArgs {
   @IsNumberString()
   merchantId?: string;
 
-  @Field(() => ID, { nullable: true })
+  @Field(() => ID, {
+    nullable: true,
+    description: 'Assigned operator. The "My Orders" view pins this to the caller.',
+  })
   @IsOptional()
   @IsNumberString()
   agentId?: string;
-
-  @Field({ nullable: true, description: 'Prefix match on the client phone.' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(32)
-  phone?: string;
-
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @MaxLength(200)
-  after?: string;
-
-  @Field(() => Int, { nullable: true })
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  limit?: number;
 }
 
 @InputType()
@@ -608,6 +628,42 @@ export class SetFinalTotalInput {
   @IsOptional()
   @IsNumberString()
   total?: string;
+}
+
+/**
+ * Assign (or clear) the OPERATOR of one or more orders.
+ *
+ * The operator is `orders.agent_id` — the same column call-logging already
+ * writes — reused as "who owns this order". Setting it is how a supervisor
+ * hands a slice of the queue to an agent; that agent's non-privileged scope
+ * (`OrdersService.scopeFor`) then surfaces exactly those rows as "My Orders".
+ *
+ * `agentId: null` unassigns. Batched because the natural gesture is "tick ten
+ * rows, assign them to Sara" — one statement, not ten round trips.
+ */
+@InputType()
+export class AssignOrdersInput {
+  @Field(() => [ID])
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(200)
+  @IsNumberString({}, { each: true })
+  orderIds!: string[];
+
+  @Field(() => ID, {
+    nullable: true,
+    description: 'The staff user to assign as operator, or NULL to unassign.',
+  })
+  @IsOptional()
+  @IsNumberString()
+  agentId?: string;
+}
+
+/** One assignable operator, for the Assign dialog's picker. */
+@ObjectType('OrderAgentOption')
+export class OrderAgentOptionModel {
+  @Field(() => ID) id!: string;
+  @Field() label!: string;
 }
 
 /** One free-form pair on the order. Replaces the stored object wholesale. */

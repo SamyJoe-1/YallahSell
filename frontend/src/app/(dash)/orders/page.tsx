@@ -1,13 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { Pill } from "@/components/table/cells";
+import { useSearchParams } from "next/navigation";
+import { DataTable } from "@/components/table/DataTable";
+import {
+  Pill,
+  Num,
+  TwoLine,
+  DateCell,
+  EyeIcon,
+} from "@/components/table/cells";
+import type {
+  Column,
+  FilterDef,
+  RowAction,
+  BulkAction,
+} from "@/components/table/types";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { notify } from "@/lib/notify";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   fetchOrders,
-  fetchOrderStatusCounts,
+  fetchOrderAgents,
   formatMoney,
   STATUS_TONE,
   TYPE_LABEL,
@@ -15,52 +29,46 @@ import {
   type OrderStatus,
   type OrderType,
 } from "@/lib/api/orders";
+import { OrderStatusStrip } from "./OrderStatusStrip";
+import { AssignOrderDialog } from "./AssignOrderDialog";
 
 /**
- * Orders — the queue.
+ * Orders — one page, six sidebar views (`?view=`), the SAME `<DataTable>` as
+ * every other section.
  *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHY THIS SCREEN IS NOT BUILT ON <DataTable>
- * ─────────────────────────────────────────────────────────────────────────────
- * Every other list page is, and the consistency is worth a lot — so this needs
- * a reason. DataTable is offset-paginated: its `PageInfo` carries `total` and
- * `totalPages`, which means a COUNT(*) over the filtered set on every page.
- * Orders passes ten million rows inside a year at the volumes this platform is
- * built for, and that count costs more than the page it decorates.
+ *   (none)      All Orders  — everything the caller may see
+ *   mine        My Orders   — orders assigned to me (agent_id = my id)
+ *   pending     status = pending
+ *   processing  status ∈ {processing, no_answer}
+ *   shipping    status ∈ {wfd, dip}
+ *   returned    status = returned
  *
- * It also buys something nobody here uses. An admin browsing categories jumps
- * to page 4; a call-centre agent works the TOP of a queue and never navigates
- * to page 4,182. So the queue is keyset-paginated — "Load more" — and the
- * numbers people actually want live in the status tabs, where they come from a
- * separate 5-minute cache instead of being recomputed per page.
+ * The view is injected into the loader exactly the way `/users` injects
+ * `?group=` → `roleKeys`. A call-centre agent without `orders.viewAll` is
+ * scoped server-side to their own rows, so every view already reads as
+ * "…of mine" for them.
  *
- * Teaching DataTable a second pagination mode to serve one screen would put
- * fifteen working pages at risk for a page that does not want the feature.
- * The shared CELL components are reused, so this still reads as the same
- * dashboard.
- *
- * ─────────────────────────────────────────────────────────────────────────────
- * WHAT THE ROW ANSWERS, IN THE ORDER AN AGENT ASKS IT
- * ─────────────────────────────────────────────────────────────────────────────
- *   1. WHO DO I CALL?      → client name + phone, the widest column
- *   2. WHERE IS IT?        → status pill
- *   3. HAVE WE TRIED?      → attempts, and a live no-answer streak called out
- *                            in amber once it is close to auto-cancelling
- *   4. WHAT IS IT WORTH?   → total
+ * The per-status count strip (All / My only) is a sibling above the table, not
+ * a change to `<DataTable>` — it just sets the `status` filter in the URL.
  */
 
-const STATUS_TABS: Array<{ key: OrderStatus | "all"; labelKey: MessageKey }> = [
-  { key: "all", labelKey: "orders.tab.all" },
-  { key: "pending", labelKey: "status.pending" },
-  { key: "processing", labelKey: "status.processing" },
-  { key: "no_answer", labelKey: "status.no_answer" },
-  { key: "confirmed", labelKey: "status.confirmed" },
-  { key: "wfd", labelKey: "status.wfd" },
-  { key: "dip", labelKey: "status.dip" },
-  { key: "delivered", labelKey: "status.delivered" },
-  { key: "returned", labelKey: "status.returned" },
-  { key: "cancelled", labelKey: "status.cancelled" },
-];
+type ViewKey = "all" | "mine" | "pending" | "processing" | "shipping" | "returned";
+
+const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
+  pending: ["pending"],
+  processing: ["processing", "no_answer"],
+  shipping: ["wfd", "dip"],
+  returned: ["returned"],
+};
+
+const VIEW_TITLE: Record<ViewKey, MessageKey> = {
+  all: "nav.ordersAll",
+  mine: "nav.ordersMine",
+  pending: "nav.ordersPending",
+  processing: "nav.ordersProcessing",
+  shipping: "nav.ordersShipping",
+  returned: "nav.ordersReturned",
+};
 
 const TYPES: OrderType[] = [
   "drop_shipping",
@@ -69,237 +77,276 @@ const TYPES: OrderType[] = [
   "full_operation",
 ];
 
+const STATUS_OPTIONS: Array<{ value: OrderStatus; labelKey: MessageKey }> = [
+  { value: "pending", labelKey: "status.pending" },
+  { value: "processing", labelKey: "status.processing" },
+  { value: "no_answer", labelKey: "status.no_answer" },
+  { value: "confirmed", labelKey: "status.confirmed" },
+  { value: "wfd", labelKey: "status.wfd" },
+  { value: "dip", labelKey: "status.dip" },
+  { value: "delivered", labelKey: "status.delivered" },
+  { value: "returned", labelKey: "status.returned" },
+  { value: "cancelled", labelKey: "status.cancelled" },
+  { value: "duplicated", labelKey: "status.duplicated" },
+];
+
 /** Streak at which the order auto-cancels. Mirrors NO_ANSWER_STREAK_LIMIT. */
 const STREAK_LIMIT = 9;
+
+function AssignIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M19 8v6M22 11h-6" />
+    </svg>
+  );
+}
 
 export default function OrdersPage() {
   const { t } = useI18n();
   const router = useAppRouter();
+  const user = useDashboardUser();
+  const params = useSearchParams();
 
-  const [status, setStatus] = React.useState<OrderStatus | "all">("all");
-  const [type, setType] = React.useState<OrderType | "">("");
-  const [phone, setPhone] = React.useState("");
-  const [debouncedPhone, setDebouncedPhone] = React.useState("");
+  const canAssign = (user?.permissions ?? []).includes("orders.viewAll");
+  const view = (params.get("view") as ViewKey) || "all";
+  const showStats = view === "all" || view === "mine";
+  const meId = user?.id ?? null;
 
-  const [rows, setRows] = React.useState<OrderRow[]>([]);
-  const [cursor, setCursor] = React.useState<string | null>(null);
-  const [hasNext, setHasNext] = React.useState(false);
-  const [loading, setLoading] = React.useState(true);
-  const [counts, setCounts] = React.useState<Record<string, number>>({});
+  const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
+  const [refreshKey, setRefreshKey] = React.useState(0);
+  const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  // A keystroke per request would put the agent's search box straight onto the
-  // phone index at typing speed. 300ms is below the threshold where the box
-  // feels laggy and well above the rate at which anyone types.
+  // Agent id → name for the Agent column (viewAll only). Declared before the
+  // column memo that reads it.
+  const [agentNames, setAgentNames] = React.useState<Record<string, string>>({});
   React.useEffect(() => {
-    const id = setTimeout(() => setDebouncedPhone(phone.trim()), 300);
-    return () => clearTimeout(id);
-  }, [phone]);
-
-  const filter = React.useMemo(
-    () => ({
-      status: status === "all" ? null : status,
-      type: type || null,
-      phone: debouncedPhone || null,
-    }),
-    [status, type, debouncedPhone],
-  );
-
-  // First page. Resets the accumulated list — a filter change is a new queue,
-  // not more of the old one.
-  React.useEffect(() => {
+    if (!canAssign) return;
     let cancelled = false;
-    setLoading(true);
-    fetchOrders({ ...filter, after: null })
-      .then((page) => {
-        if (cancelled) return;
-        setRows(page.items);
-        setCursor(page.pageInfo.endCursor);
-        setHasNext(page.pageInfo.hasNext);
+    fetchOrderAgents()
+      .then((list) => {
+        if (!cancelled)
+          setAgentNames(Object.fromEntries(list.map((a) => [a.id, a.label])));
       })
-      .catch((e: Error) => !cancelled && notify.error(e.message))
-      .finally(() => !cancelled && setLoading(false));
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [filter]);
+  }, [canAssign]);
 
-  // Counts ride their own request so the tab bar's 5-minute cache is never
-  // invalidated by a page turn.
-  React.useEffect(() => {
-    fetchOrderStatusCounts({ type: filter.type, phone: filter.phone })
-      .then((list) =>
-        setCounts(Object.fromEntries(list.map((c) => [c.status, c.count]))),
-      )
-      .catch(() => setCounts({}));
-  }, [filter.type, filter.phone]);
-
-  const loadMore = React.useCallback(() => {
-    if (!cursor || loading) return;
-    setLoading(true);
-    fetchOrders({ ...filter, after: cursor })
-      .then((page) => {
-        setRows((prev) => [...prev, ...page.items]);
-        setCursor(page.pageInfo.endCursor);
-        setHasNext(page.pageInfo.hasNext);
-      })
-      .catch((e: Error) => notify.error(e.message))
-      .finally(() => setLoading(false));
-  }, [cursor, loading, filter]);
-
-  const total = React.useMemo(
-    () => Object.values(counts).reduce((a, b) => a + b, 0),
-    [counts],
+  // ── The loader — same shape every list uses; the view is folded in here ──
+  const load = React.useCallback(
+    (q: URLSearchParams) => {
+      const groupStatuses = VIEW_STATUSES[view];
+      if (groupStatuses) {
+        // The view IS the status filter — it wins over anything in the URL.
+        q.delete("status");
+        q.delete("statuses");
+        for (const s of groupStatuses) q.append("statuses", s);
+      }
+      if (view === "mine" && meId) q.set("agentId", meId);
+      return fetchOrders(q);
+    },
+    [view, meId],
   );
 
-  return (
-    <div className="flex flex-col gap-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-lg font-semibold text-[var(--text-strong)]">
-          {t("nav.orders")}
-          <span className="ms-2 text-sm font-normal text-[var(--text-muted)]">
-            {total}
-          </span>
-        </h1>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder={t("orders.searchPhone")}
-            inputMode="tel"
-            className="h-9 w-48 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-primary-500"
+  // ── Columns ──────────────────────────────────────────────────────────────
+  const columns: Array<Column<OrderRow>> = React.useMemo(() => {
+    const cols: Array<Column<OrderRow>> = [
+      {
+        key: "reference",
+        primary: true,
+        sortable: true,
+        label: t("col.order"),
+        render: (o) => <span className="font-semibold">{o.reference}</span>,
+      },
+      {
+        key: "client",
+        label: t("col.client"),
+        render: (o) => (
+          <TwoLine
+            primary={o.clientName}
+            secondary={<span dir="ltr">{o.clientPhone}</span>}
           />
-          <select
-            value={type}
-            onChange={(e) => setType(e.target.value as OrderType | "")}
-            className="h-9 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-primary-500"
-          >
-            <option value="">{t("orders.allTypes")}</option>
-            {TYPES.map((ty) => (
-              <option key={ty} value={ty}>
-                {TYPE_LABEL[ty]}
-              </option>
-            ))}
-          </select>
-        </div>
-      </header>
+        ),
+      },
+      {
+        key: "type",
+        label: t("col.type"),
+        secondary: true,
+        render: (o) => (
+          <span className="text-xs text-[var(--text-body)]">
+            {TYPE_LABEL[o.type]}
+          </span>
+        ),
+      },
+      {
+        key: "status",
+        sortable: true,
+        label: t("col.status"),
+        render: (o) => (
+          <Pill tone={STATUS_TONE[o.status]}>{t(o.statusLabelKey)}</Pill>
+        ),
+      },
+    ];
 
-      {/* Status tabs. The count comes from the cached aggregate, not from the
-          page — which is why switching tabs does not re-count anything. */}
-      <nav className="flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2">
-        {STATUS_TABS.map((tab) => {
-          const active = status === tab.key;
-          const n = tab.key === "all" ? total : (counts[tab.key] ?? 0);
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatus(tab.key)}
-              className={
-                "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors " +
-                (active
-                  ? "bg-primary-500 text-white"
-                  : "text-[var(--text-muted)] hover:bg-[var(--surface-muted)]")
-              }
-            >
-              {t(tab.labelKey)}
-              <span className={active ? "ms-1.5 opacity-80" : "ms-1.5 opacity-60"}>
-                {n}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+    if (canAssign) {
+      cols.push({
+        key: "agent",
+        label: t("orders.col.agent"),
+        secondary: true,
+        render: (o) =>
+          o.agentId ? (
+            <span className="text-xs">{agentNames[o.agentId] ?? `#${o.agentId}`}</span>
+          ) : (
+            <Pill tone="neutral">{t("orders.unassigned")}</Pill>
+          ),
+      });
+    }
 
-      <div className="overflow-x-auto rounded-xl border border-[var(--border)]">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead className="bg-[var(--surface-muted)] text-start text-xs uppercase text-[var(--text-muted)]">
-            <tr>
-              <th className="px-3 py-2 text-start font-medium">{t("col.order")}</th>
-              <th className="px-3 py-2 text-start font-medium">{t("col.client")}</th>
-              <th className="px-3 py-2 text-start font-medium">{t("col.type")}</th>
-              <th className="px-3 py-2 text-start font-medium">{t("col.status")}</th>
-              <th className="px-3 py-2 text-end font-medium">{t("col.calls")}</th>
-              <th className="px-3 py-2 text-end font-medium">{t("col.total")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr
-                key={r.id}
-                onClick={() => router.push(`/orders/${r.id}`)}
-                className="cursor-pointer border-t border-[var(--border)] hover:bg-[var(--surface-muted)]"
+    cols.push(
+      {
+        key: "calls",
+        sortable: true,
+        label: t("col.calls"),
+        align: "end",
+        render: (o) => (
+          <span className="tabular-nums">
+            {o.callAttempts}
+            {o.noAnswerStreak > 0 && (
+              <span
+                className={
+                  o.noAnswerStreak >= STREAK_LIMIT - 2
+                    ? "ms-1 text-warning"
+                    : "ms-1 text-[var(--text-body)]"
+                }
+                title={t("orders.noAnswerStreak")}
               >
-                <td className="px-3 py-2 font-medium">{r.reference}</td>
-                <td className="px-3 py-2">
-                  <span className="flex flex-col">
-                    <span>{r.clientName}</span>
-                    <span className="text-xs text-[var(--text-muted)]" dir="ltr">
-                      {r.clientPhone}
-                    </span>
-                  </span>
-                </td>
-                <td className="px-3 py-2 text-xs text-[var(--text-muted)]">
-                  {TYPE_LABEL[r.type]}
-                </td>
-                <td className="px-3 py-2">
-                  <Pill tone={STATUS_TONE[r.status]}>{t(r.statusLabelKey)}</Pill>
-                </td>
-                <td className="px-3 py-2 text-end tabular-nums">
-                  {r.callAttempts}
-                  {/* The streak is only worth showing when it is heading
-                      somewhere: at 9 the order cancels itself. */}
-                  {r.noAnswerStreak > 0 && (
-                    <span
-                      className={
-                        r.noAnswerStreak >= STREAK_LIMIT - 2
-                          ? "ms-1 text-warning"
-                          : "ms-1 text-[var(--text-muted)]"
-                      }
-                      title={t("orders.noAnswerStreak")}
-                    >
-                      ({r.noAnswerStreak}/{STREAK_LIMIT})
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2 text-end tabular-nums">
-                  {formatMoney(r.grandTotal, r.currencyCode)}
-                </td>
-              </tr>
-            ))}
-
-            {!loading && rows.length === 0 && (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="px-3 py-10 text-center text-sm text-[var(--text-muted)]"
-                >
-                  {t("orders.empty")}
-                </td>
-              </tr>
+                ({o.noAnswerStreak}/{STREAK_LIMIT})
+              </span>
             )}
-          </tbody>
-        </table>
-      </div>
+          </span>
+        ),
+      },
+      {
+        key: "grandTotal",
+        sortable: true,
+        label: t("col.total"),
+        align: "end",
+        render: (o) => <Num>{formatMoney(o.grandTotal, o.currencyCode)}</Num>,
+      },
+      {
+        key: "createdAt",
+        sortable: true,
+        label: t("col.created"),
+        secondary: true,
+        render: (o) => <DateCell iso={o.createdAt} />,
+      },
+    );
+    return cols;
+  }, [t, canAssign, agentNames]);
 
-      <div className="flex justify-center">
-        {hasNext ? (
-          <button
-            type="button"
-            onClick={loadMore}
-            disabled={loading}
-            className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-muted)] disabled:opacity-50"
-          >
-            {loading ? t("common.loading") : t("common.loadMore")}
-          </button>
-        ) : (
-          rows.length > 0 && (
-            <span className="text-xs text-[var(--text-muted)]">
-              {t("orders.endOfQueue")}
-            </span>
-          )
-        )}
-      </div>
+  // ── Filters ──────────────────────────────────────────────────────────────
+  const filters: FilterDef[] = React.useMemo(() => {
+    const fs: FilterDef[] = [
+      {
+        key: "search",
+        label: t("table.filters"),
+        kind: "search",
+        placeholder: "reference, client, phone…",
+      },
+      {
+        key: "type",
+        label: t("col.type"),
+        kind: "select",
+        options: TYPES.map((ty) => ({ value: ty, label: TYPE_LABEL[ty] })),
+      },
+    ];
+    // On a coarse status view the status IS the view — a status filter on top
+    // would only ever narrow it and reads as redundant. All / My keep it.
+    if (showStats) {
+      fs.splice(1, 0, {
+        key: "status",
+        label: t("col.status"),
+        kind: "select",
+        options: STATUS_OPTIONS.map((s) => ({
+          value: s.value,
+          label: t(s.labelKey),
+        })),
+      });
+    }
+    return fs;
+  }, [t, showStats]);
+
+  // ── Row / bulk actions ───────────────────────────────────────────────────
+  const rowActions: Array<RowAction<OrderRow>> = [
+    {
+      key: "view",
+      label: t("act.view"),
+      icon: <EyeIcon />,
+      tone: "success",
+      onSelect: (o) => router.push(`/orders/${o.id}`),
+      permission: "orders.view",
+    },
+    {
+      key: "assign",
+      label: t("orders.assign"),
+      icon: <AssignIcon />,
+      tone: "primary",
+      onSelect: (o) => setAssignFor([o.id]),
+      permission: "orders.viewAll",
+    },
+  ];
+
+  const bulkActions: Array<BulkAction<OrderRow>> = [
+    {
+      key: "assign",
+      label: t("orders.assign"),
+      icon: <AssignIcon />,
+      onSelect: (rows) => setAssignFor(rows.map((r) => r.id)),
+      permission: "orders.viewAll",
+    },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {showStats && (
+        <OrderStatusStrip
+          agentId={view === "mine" ? meId : null}
+          refreshKey={refreshKey}
+        />
+      )}
+
+      <DataTable<OrderRow>
+        title={t(VIEW_TITLE[view])}
+        columns={columns}
+        filters={filters}
+        rowKey={(o) => o.id}
+        load={load}
+        refreshKey={refreshKey}
+        showDate
+        rowActions={rowActions}
+        bulkActions={bulkActions}
+      />
+
+      <AssignOrderDialog
+        key={assignFor?.join(",") ?? "none"}
+        open={assignFor !== null}
+        orderIds={assignFor ?? []}
+        onClose={() => setAssignFor(null)}
+        onDone={refresh}
+      />
     </div>
   );
 }

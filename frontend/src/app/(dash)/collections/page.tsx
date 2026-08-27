@@ -8,6 +8,7 @@ import { fetchCollections, type AdminCollectionRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -30,6 +31,11 @@ export default function CollectionsPage() {
   const remove = useRowDialog<AdminCollectionRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const bulkArchive = useBulkArchive<AdminCollectionRow>({
+    entity: "collection",
+    permission: "collections.manage",
+    onDone: refresh,
+  });
 
   const columns: Array<Column<AdminCollectionRow>> = React.useMemo(
     () => [
@@ -97,6 +103,7 @@ export default function CollectionsPage() {
         load={fetchCollections}
         showDate={false}
         refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
         headerActions={[
           {
             key: "create",
@@ -133,6 +140,7 @@ export default function CollectionsPage() {
         name={remove.row?.nameEn}
         onDone={refresh}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

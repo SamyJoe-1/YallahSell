@@ -16,6 +16,7 @@ import { fetchRoles, type AdminRoleRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { RoleFormDialog } from "./RoleFormDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 
@@ -48,6 +49,11 @@ export default function RolesPage() {
   const create = useDialog();
   const edit = useRowDialog<AdminRoleRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
+  const bulkArchive = useBulkArchive<AdminRoleRow>({
+    entity: "role",
+    permission: "roles.manage",
+    onDone: () => setRefreshKey((k) => k + 1),
+  });
 
   const columns: Array<Column<AdminRoleRow>> = React.useMemo(
     () => [
@@ -192,6 +198,7 @@ export default function RolesPage() {
         },
       ]}
       refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
       />
       <RoleFormDialog
         open={create.open}
@@ -213,6 +220,7 @@ export default function RolesPage() {
         name={del.row?.name}
         onDone={() => setRefreshKey((k) => k + 1)}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

@@ -77,11 +77,26 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         // Above Products on purpose: for a call-centre agent this IS the app,
         // and it is the screen they return to after every other one.
+        //
+        // A toggler, not a leaf: the children are ONE page (`/orders`) sliced
+        // by `?view=`, exactly like Users' `?group=`. "My Orders" is the
+        // caller's assigned queue (agent_id = me); the status views are the
+        // coarse groups (Processing = processing + no_answer, Shipping = wfd +
+        // dip). A call-centre agent without `orders.viewAll` is already scoped
+        // to their own rows server-side, so for them every view reads as
+        // "…of mine".
         key: "orders",
         labelKey: "nav.orders",
         icon: "orders",
-        href: "/orders",
         permission: "orders.view",
+        children: [
+          { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
+          { key: "orders-mine", labelKey: "nav.ordersMine", href: "/orders?view=mine" },
+          { key: "orders-pending", labelKey: "nav.ordersPending", href: "/orders?view=pending" },
+          { key: "orders-processing", labelKey: "nav.ordersProcessing", href: "/orders?view=processing" },
+          { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping" },
+          { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned" },
+        ],
       },
       {
         key: "products",

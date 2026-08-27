@@ -12,6 +12,7 @@ import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
 import { OrderClientService } from './order-client.service';
 import { OrderPickerService } from './order-picker.service';
+import { SellPriceService } from './sell-price.service';
 import { ActorLabelService } from './actor-label.service';
 
 /**
@@ -32,6 +33,13 @@ import { ActorLabelService } from './actor-label.service';
  *                         and the CUSTOMER's latest-known one in one
  *                         transaction, and owns phone normalisation — the only
  *                         thing that may produce `clients.phone_e164`.
+ *   SellPriceService      the ONE owner of what an up-sell or a cross-sell
+ *                         costs, and of whether it is offered at all:
+ *                         trader_price+40% on drop-shipping, the merchant's own
+ *                         manual number on wholesale, NOT OFFERED when he has
+ *                         set none. Both the picker and the mutation ask it, so
+ *                         they cannot drift apart.
+ *
  *   OrderPickerService    the product picker. Its scope filters MIRROR
  *                         OrderItemsService.resolveSku, so it can never offer a
  *                         row the add mutation would then refuse.
@@ -57,6 +65,7 @@ import { ActorLabelService } from './actor-label.service';
     OrderItemsService,
     OrderClientService,
     OrderPickerService,
+    SellPriceService,
     ActorLabelService,
   ],
   exports: [OrdersService, OrderApplyService],

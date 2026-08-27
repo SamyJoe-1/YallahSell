@@ -128,9 +128,11 @@ export function ProductPickerDialog({
 
   const choose = (o: PickerOption): void => {
     setPicked(o);
-    // Pre-fill the price with the cost basis so the operator adjusts a number
-    // rather than inventing one — and so a mis-keyed blank cannot be submitted.
-    setPrice(PRICED[kind] ? o.traderPrice : "");
+    // Pre-fill with THE PRICE THIS LINE WILL ACTUALLY SELL AT, resolved by the
+    // server — trader+40% on drop-shipping, the merchant's own number on
+    // wholesale. It used to prefill the cost basis, which meant the default
+    // action on this dialog was to sell at cost.
+    setPrice(PRICED[kind] ? (o.offerPrice ?? "") : "");
     setQty(1);
   };
 
@@ -280,9 +282,15 @@ export function ProductPickerDialog({
                         </span>
                       </span>
                     </span>
-                    <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--text-strong)]">
-                      {formatMoney(o.traderPrice, currency)}
-                    </span>
+                    {/* The customer-facing price, or nothing at all for the
+                        two kinds that have none. A number here for a primary
+                        line would be read as "we sell this for X", and its
+                        revenue is the order-level total instead. */}
+                    {o.offerPrice !== null && (
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--text-strong)]">
+                        {formatMoney(o.offerPrice, currency)}
+                      </span>
+                    )}
                   </button>
                 </li>
               );

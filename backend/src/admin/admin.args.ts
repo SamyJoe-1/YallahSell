@@ -7,6 +7,9 @@ import {
   registerEnumType,
 } from '@nestjs/graphql';
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -541,6 +544,24 @@ export class ArchiveInput {
   /** An EntityKey from soft-delete/cascade-plan.ts. Validated in the service. */
   @Field() @IsString() @MaxLength(40) entity!: string;
   @Field() @IsString() @MaxLength(64) id!: string;
+}
+
+/**
+ * Bulk archive — what the shared bulk-action bar sends when an admin ticks
+ * rows and picks "Archive". One entity, many ids, archived as ONE batch.
+ * Capped so a selection cannot be turned into an unbounded fan-out of cascade
+ * plans in a single request.
+ */
+@InputType()
+export class ArchiveManyInput {
+  @Field() @IsString() @MaxLength(40) entity!: string;
+  @Field(() => [String])
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  ids!: string[];
 }
 
 /** Archive list filters. `restored` splits still-archived from already-restored. */

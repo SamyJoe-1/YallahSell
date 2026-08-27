@@ -194,15 +194,22 @@
   --sidebar-item-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
 }
 
-/* Arabic UI: swap to the Arabic-capable font stack. */
+/* Arabic UI: swap to the Arabic-capable font stack.
+   Redefining the font tokens here means every `font-sans` / `font-display`
+   utility (buttons, headings-in-buttons, etc.) inherits Tajawal too — not
+   just bare <body>/<h1..h4>, which left FAQ triggers rendering in Poppins. */
+html[lang="ar"] {
+  --font-sans: var(--font-tajawal), var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-tajawal), var(--font-poppins), ui-sans-serif, sans-serif;
+}
 html[lang="ar"] body {
-  font-family: var(--font-tajawal), var(--font-poppins), system-ui, sans-serif;
+  font-family: var(--font-sans);
 }
 html[lang="ar"] h1,
 html[lang="ar"] h2,
 html[lang="ar"] h3,
 html[lang="ar"] h4 {
-  font-family: var(--font-tajawal), var(--font-poppins), sans-serif;
+  font-family: var(--font-display);
 }
 
 /* ── Dashboard shell recipes ─────────────────────────────────────────── */

@@ -8,8 +8,8 @@
 
 import { Prisma } from '../prisma/catalog/generated';
 import {
-  DEFAULT_DISCOUNT_BP,
-  discountedUnitPrice,
+  DROPSHIP_MARKUP_BP,
+  markedUpUnitPrice,
   rollUp,
   settle,
   unitsBySku,
@@ -155,22 +155,27 @@ describe('settle — losses are reported, not clamped', () => {
   });
 });
 
-describe('discountedUnitPrice', () => {
-  it('applies the up-sell tier at 40% off', () => {
+describe('markedUpUnitPrice', () => {
+  it('marks an up-sell UP by 40% — not down', () => {
     expect(
-      discountedUnitPrice(D(100), DEFAULT_DISCOUNT_BP.up_sell).toFixed(2),
-    ).toBe('60.00');
+      markedUpUnitPrice(D(100), DROPSHIP_MARKUP_BP.up_sell).toFixed(2),
+    ).toBe('140.00');
   });
 
-  it('applies the cross-sell tier at 20% off', () => {
+  it('applies the identical rate to a cross-sell', () => {
     expect(
-      discountedUnitPrice(D(100), DEFAULT_DISCOUNT_BP.cross_sell).toFixed(2),
-    ).toBe('80.00');
+      markedUpUnitPrice(D(100), DROPSHIP_MARKUP_BP.cross_sell).toFixed(2),
+    ).toBe('140.00');
+  });
+
+  it('leaves the price alone at rate 0 — the wholesale / override case', () => {
+    expect(markedUpUnitPrice(D('12.10'), 0).toFixed(2)).toBe('12.10');
   });
 
   it('does not drift on a price that has no exact binary representation', () => {
-    // 12.10 is the classic double-precision casualty.
-    expect(discountedUnitPrice(D('12.10'), 2000).toFixed(2)).toBe('9.68');
+    // 12.10 is the classic double-precision casualty: 12.10 × 1.4 = 16.94,
+    // which a float renders as 16.939999999999998.
+    expect(markedUpUnitPrice(D('12.10'), 4000).toFixed(2)).toBe('16.94');
   });
 });
 

@@ -19,6 +19,7 @@ import {
   UpdateCountryFeesInput,
   UpsertLaneInput,
   ArchiveInput,
+  ArchiveManyInput,
   AdminArchiveArgs,
   AdminContentArgs,
   ProductTransitionInput,
@@ -735,6 +736,23 @@ export class AdminResolver {
     // knowable from the argument.
     await this.requireManage(me, entity);
     const res = await this.archive.archive(entity, input.id, me.id);
+    return { batchId: res.batchId, total: res.total, drift: [] };
+  }
+
+  /**
+   * Bulk archive — the shared bulk-action bar's "Archive selected". Same
+   * per-entity `.manage` gate as the single archive; the whole selection lands
+   * as ONE batch (see SoftDeleteService.archiveMany), so the Archive screen
+   * shows one receipt and one restore brings the set back.
+   */
+  @Mutation(() => ArchiveResultModel)
+  async adminArchiveMany(
+    @Args('input') input: ArchiveManyInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ArchiveResultModel> {
+    const entity = this.entityKey(input.entity);
+    await this.requireManage(me, entity);
+    const res = await this.archive.archiveMany(entity, input.ids, me.id);
     return { batchId: res.batchId, total: res.total, drift: [] };
   }
 

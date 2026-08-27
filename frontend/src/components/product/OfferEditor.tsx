@@ -593,9 +593,15 @@ export function OfferEditor({
 /**
  * The Drop-shipping card's own "add a market" control — the sibling of
  * `AddWholesaleRow` below, now that a shared top-of-page select no longer
- * feeds both cards. Deliberately just a country picker: a fresh market has
- * no lane/SKU/price/stock to type yet, those are edited on the row `addMarket`
- * produces the moment it's picked.
+ * feeds both cards.
+ *
+ * TWO STATES. Resting, it is ONE wide button and nothing else — the country
+ * picker was permanent screen furniture for a thing done once per market, and
+ * an empty select reading "Choose a market…" beside an idle "Add" button just
+ * asked a question no one was answering yet. Pressing the button reveals the
+ * picker (country only: a fresh market has no lane/SKU/price/stock to type
+ * yet, those are edited on the row `addMarket` produces); Add appends it and
+ * collapses back, Cancel collapses without adding.
  */
 function AddMarketRow({
   available,
@@ -606,16 +612,44 @@ function AddMarketRow({
   disabled?: boolean;
   onAdd: (countryId: number) => void;
 }) {
+  const [open, setOpen] = React.useState(false);
   const [countryId, setCountryId] = React.useState("");
   const options = available.map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }));
+  const noneLeft = options.length === 0;
 
+  const close = (): void => {
+    setCountryId("");
+    setOpen(false);
+  };
+
+  // Resting state — a single, unmissable button spanning the card.
+  if (!open) {
+    return (
+      <div className="border-t border-[var(--border)] p-3">
+        <button
+          type="button"
+          disabled={disabled || noneLeft}
+          onClick={() => setOpen(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border)] px-4 py-3 text-sm font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[var(--border)] disabled:hover:bg-transparent"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          {noneLeft ? "Every country added" : "Add a market"}
+        </button>
+      </div>
+    );
+  }
+
+  // Opened — same grid columns as the rows above, so the country picker lines
+  // up with theirs.
   return (
     <div className="grid gap-3 border-t border-[var(--border)] p-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr_1fr_auto] lg:items-end">
       <Cell label="Country">
         <Select
           aria-label="Market"
-          isDisabled={disabled || options.length === 0}
-          placeholder={options.length === 0 ? "Every country added" : "Choose a market…"}
+          isDisabled={disabled || noneLeft}
+          placeholder={noneLeft ? "Every country added" : "Choose a market…"}
           options={options}
           value={options.find((o) => o.value === countryId) ?? null}
           onChange={(opt: SelectOption | null) => setCountryId(opt?.value ?? "")}
@@ -625,14 +659,17 @@ function AddMarketRow({
       <div aria-hidden className="hidden lg:block" />
       <div aria-hidden className="hidden lg:block" />
       <div aria-hidden className="hidden lg:block" />
-      <div className="flex items-end justify-end lg:justify-self-end">
+      <div className="flex items-end justify-end gap-2 lg:justify-self-end">
+        <Button size="sm" variant="ghost" disabled={disabled} onClick={close}>
+          Cancel
+        </Button>
         <Button
           size="sm"
           variant="outline"
           disabled={disabled || !countryId}
           onClick={() => {
             onAdd(Number(countryId));
-            setCountryId("");
+            close();
           }}
         >
           Add

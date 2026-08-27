@@ -21,11 +21,23 @@
  *               is needed: the join is `skuId`, and 4 primary + 12 up-sell is
  *               16 units of one SKU.
  *   cross_sell  a DIFFERENT product, and only one reachable from a primary
- *               product's `product_links` list. The link is ONE-DIRECTIONAL:
- *               X → Y does not imply Y → X, so entering Y and expecting X's
- *               list is the misunderstanding the schema refuses to encode.
+ *               product's `product_links` list IN THIS ORDER'S MERCHANT SCOPE
+ *               (024). The link is ONE-DIRECTIONAL: X → Y does not imply
+ *               Y → X, so entering Y and expecting X's list is the
+ *               misunderstanding the schema refuses to encode.
  *   free_gift   from the GLOBAL pool (`product_links` rows with a NULL source).
- *               Priced at zero.
+ *               Priced at zero, and global on BOTH sides of the business —
+ *               `ck_plinks_gift_global` pins gift links to merchant_key 0.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * PRICE COMES FROM ONE PLACE, AND IT IS NOT THIS FILE
+ * ─────────────────────────────────────────────────────────────────────────────
+ * `SellPriceService` owns the whole rule — trader_price + 40% on drop-shipping,
+ * the merchant's own manual number on wholesale, and NOT OFFERED when a
+ * wholesale merchant has set none. That last case is REFUSED here rather than
+ * filled in from our margin rules: inventing a price for goods that are not
+ * ours is the worst outcome available, and it is why the picker hides those
+ * options rather than listing them for this method to reject.
  *
  * Every one of those checks is BELT. The braces are the composite foreign keys
  * on `order_items`: a line physically cannot reference a SKU outside the
@@ -41,12 +53,8 @@ import { CacheService } from '../cache/cache.service';
 import { ActorLabelService } from './actor-label.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { orderCacheKey } from './orders.cache';
-import {
-  DEFAULT_DISCOUNT_BP,
-  discountedUnitPrice,
-  rollUp,
-  type LineInput,
-} from './order-money';
+import { rollUp, type LineInput } from './order-money';
+import { SellPriceService } from './sell-price.service';
 import type { OrderStatus } from './order-status';
 
 type Tx = Prisma.TransactionClient;
@@ -69,6 +77,7 @@ export class OrderItemsService {
     private readonly activity: ActivityService,
     private readonly cache: CacheService,
     private readonly actorLabels: ActorLabelService,
+    private readonly sellPrices: SellPriceService,
   ) {}
 
   /**
@@ -217,6 +226,11 @@ export class OrderItemsService {
             type: 'cross_sell',
             active: true,
             deletedAt: null,
+            // THE MERCHANT'S OWN LIST, not the platform's (024). On wholesale
+            // he owns the stock and therefore decides what is offered beside
+            // it; on drop-shipping this is 0 and reads exactly the list that
+            // existed before the column did.
+            merchantKey: order.merchantKey,
             sourceProductId: { in: roots },
             targetProductId: sku.productId,
           },
@@ -248,23 +262,42 @@ export class OrderItemsService {
       }
 
       // ── Price ────────────────────────────────────────────────────────────
-      const discountBp = DEFAULT_DISCOUNT_BP[input.kind];
+      //
+      // Drop-shipping: trader_price + 40%, always available.
+      // Wholesale:     the merchant's own manual price, or NOT OFFERED — and
+      //                "not offered" is refused here rather than filled in
+      //                from our margin rules, which would invent a price for
+      //                goods that are not ours. See SellPriceService.
       let unitPrice: Prisma.Decimal | null;
+      let rateBp = 0;
       if (input.kind === 'primary') {
         // NULL by contract — ck_items_price refuses anything else.
         unitPrice = null;
       } else if (input.kind === 'free_gift') {
         unitPrice = new Prisma.Decimal(0);
       } else if (input.unitPrice != null && input.unitPrice !== '') {
-        // Operator override. `discountBp` is still snapshotted so the row
-        // records which tier it STARTED from — otherwise "was this discounted
-        // or hand-priced?" is unanswerable three months later.
+        // Operator override. `rateBp` stays 0: the number was set outright, and
+        // stamping 4000 on it would claim we derived it when we did not.
         unitPrice = new Prisma.Decimal(input.unitPrice);
         if (unitPrice.isNegative()) {
           throw AppException.validation('Price cannot be negative');
         }
       } else {
-        unitPrice = discountedUnitPrice(traderPrice, discountBp);
+        const priced = await this.sellPrices.resolve(
+          order.merchantKey,
+          sku.id,
+          input.kind,
+          traderPrice,
+        );
+        if (!priced.offered) {
+          throw AppException.validation(
+            input.kind === 'up_sell'
+              ? 'This account has no up-sell price set for that variant'
+              : 'This account has no cross-sell price set for that variant',
+          );
+        }
+        unitPrice = priced.unitPrice;
+        rateBp = priced.rateBp;
       }
 
       const lineTotal = unitPrice
@@ -291,7 +324,7 @@ export class OrderItemsService {
           qty: input.qty,
           unitCost: traderPrice,
           unitPrice,
-          discountBp,
+          rateBp,
           lineTotal,
         },
         update: {

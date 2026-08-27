@@ -217,23 +217,30 @@ export function ProductGallery({
       onPointerEnter={() => setHovering(true)}
       onPointerLeave={() => setHovering(false)}
     >
-      <div className="flex items-start gap-2.5 @max-[430px]/gal:flex-col">
-        {/* ── Thumbnail rail — VERTICAL beside the stage, horizontal under it
-               only on a narrow column.
+      <div className="relative flex items-start gap-2.5 @max-[430px]/gal:flex-col">
+        {/* ── Thumbnail rail — VERTICAL beside the stage on a wide column, an
+               OVERLAY on the stage itself on a narrow one.
 
-               Under the stage it was spending ~70px of HEIGHT in a column whose
-               entire job is to be one big picture, and it pushed the frame up
-               against the fold. Beside it, the rail costs width instead — which
-               this column has, and which the square stage was going to convert
-               into height anyway. Inactive frames sit at 55% opacity so the
-               rail reads as a set of alternates rather than as five images
-               competing with the one on show; hover and the active frame bring
-               it back to full.
+               Beside the stage it costs width, not height — which this column
+               has, and which the square stage was going to convert into height
+               anyway. Inactive frames sit at 55% opacity so the rail reads as a
+               set of alternates rather than as five images competing with the
+               one on show; hover and the active frame bring it back to full.
+
+               On a NARROW column a strip UNDER the stage is exactly the shape a
+               competitor uses, and it also spent ~70px of HEIGHT in a column
+               whose entire job is to be one big picture. So below 430px the rail
+               lifts INTO the frame: absolutely pinned to the stage's bottom edge
+               (the flex row is `relative` and, once the rail leaves the flow,
+               its only in-flow child is the full-width stage — so the row's box
+               IS the stage's box), floated on a low-opacity blurred plate that
+               keeps the thumbnails legible over any artwork, and still scrolling
+               horizontally so 5+ images never blow the layout out. The position
+               dots are redundant with it there and hide.
 
                The 430px switch is a container query on the GALLERY, not the
-               viewport: what decides whether a 64px rail can be spared is how
-               wide this column actually is. Below it the rail returns to where
-               a thumb expects it — a horizontal strip under the picture. ── */}
+               viewport: what decides whether a 64px side rail can be spared is
+               how wide this column actually is. ── */}
         {loop && (
           <div
             ref={railRef}
@@ -242,7 +249,10 @@ export function ProductGallery({
             onKeyDown={onRailKey}
             className={cn(
               "cs-scroll-thin flex min-h-0 w-16 shrink-0 flex-col gap-2 self-stretch overflow-y-auto",
-              "@max-[430px]/gal:order-2 @max-[430px]/gal:w-auto @max-[430px]/gal:flex-row @max-[430px]/gal:self-auto @max-[430px]/gal:overflow-y-hidden @max-[430px]/gal:overflow-x-auto @max-[430px]/gal:pb-1",
+              "@max-[430px]/gal:absolute @max-[430px]/gal:bottom-2 @max-[430px]/gal:left-1/2 @max-[430px]/gal:z-20 @max-[430px]/gal:-translate-x-1/2",
+              "@max-[430px]/gal:w-max @max-[430px]/gal:max-w-[calc(100%-1rem)] @max-[430px]/gal:flex-row @max-[430px]/gal:gap-1.5 @max-[430px]/gal:self-auto",
+              "@max-[430px]/gal:overflow-y-hidden @max-[430px]/gal:overflow-x-auto @max-[430px]/gal:[scrollbar-width:none] @max-[430px]/gal:[&::-webkit-scrollbar]:hidden",
+              "@max-[430px]/gal:rounded-[var(--radius-md)] @max-[430px]/gal:bg-black/40 @max-[430px]/gal:p-1.5 @max-[430px]/gal:backdrop-blur-sm",
             )}
           >
             {images.map((src, i) => (
@@ -254,7 +264,7 @@ export function ProductGallery({
                 tabIndex={i === active ? 0 : -1}
                 onClick={() => select(i)}
                 className={cn(
-                  "relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border-2 bg-[var(--surface)] transition",
+                  "relative h-14 w-14 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border-2 bg-[var(--surface)] transition @max-[430px]/gal:h-11 @max-[430px]/gal:w-11",
                   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]",
                   i === active
                     ? "border-[var(--brand)] opacity-100"
@@ -270,7 +280,7 @@ export function ProductGallery({
         {/* Stage: square viewport with a side-by-side draggable track. */}
         <div
           ref={viewportRef}
-          className="relative order-1 min-w-0 flex-1 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
+          className="relative order-1 min-w-0 flex-1 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)] @max-[430px]/gal:w-full"
         >
         <div className="aspect-square w-full">
           <div
@@ -311,9 +321,11 @@ export function ProductGallery({
           </div>
         </div>
 
-        {/* Position dots — OVERLAY, so they add no height. */}
+        {/* Position dots — OVERLAY, so they add no height. Hidden below 430px:
+            the thumbnail rail overlays the same bottom edge there and already
+            shows position via its active frame. */}
         {loop && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center">
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center @max-[430px]/gal:hidden">
             <div className="flex gap-1.5 rounded-full bg-black/30 px-2 py-1 backdrop-blur-sm">
               {images.map((src, i) => (
                 <span

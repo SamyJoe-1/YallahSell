@@ -55,15 +55,29 @@ function money(v: Dec): Dec {
   return v.toDecimalPlaces(2, D.ROUND_HALF_UP);
 }
 
-/** Basis-point tiers for the two discountable line kinds. */
-export const DEFAULT_DISCOUNT_BP = {
-  /** Up-sell: 40% off the SKU's trader price. */
+/**
+ * THE DROP-SHIPPING RATE. Basis points of MARKUP over the SKU's trader price —
+ * an uplift, not a discount (renamed with the column in migration 024).
+ *
+ * On drop-shipping we own the stock, so we own the numbers: an up-sell and a
+ * cross-sell are both `trader_price + 40%`, every product, every country, and
+ * there is nothing to configure. That is what makes the price ALWAYS available
+ * on that side, which is in turn why the Up-sell button is never hidden on a
+ * drop-shipping order.
+ *
+ * ▲ THIS TABLE DOES NOT APPLY TO WHOLESALE. There the merchant owns the stock
+ *   and sets both prices by hand per account (`product_sell_prices`); nothing
+ *   is derived and nothing falls back to these numbers. A missing wholesale
+ *   price means "not offered", never "use 40%".
+ */
+export const DROPSHIP_MARKUP_BP = {
+  /** Up-sell: +40% on trader price. */
   up_sell: 4000,
-  /** Cross-sell: 20% off. */
-  cross_sell: 2000,
-  /** A free gift is free. */
-  free_gift: 10000,
-  /** Primary lines are not discounted; their revenue is order-level. */
+  /** Cross-sell: +40% too — same rule, deliberately one number. */
+  cross_sell: 4000,
+  /** A free gift is free; it has no rate at all. */
+  free_gift: 0,
+  /** Primary lines are not priced per piece; their revenue is order-level. */
   primary: 0,
 } as const;
 
@@ -193,18 +207,19 @@ export function settle(i: SettlementInput): Settlement {
 }
 
 /**
- * Default per-piece price for a discountable line: trader price less the tier's
- * basis points.
+ * The drop-shipping per-piece price: trader price PLUS the rate's basis points.
  *
- * The result is a SUGGESTION written onto the line at creation, not a rule
- * enforced afterwards — the operator may override it, which is why
- * `discountBp` is snapshotted per row rather than read from this constant at
- * settlement time. Re-deriving the price later from a since-edited tier is how
- * a historical order silently reprices itself.
+ * `markedUpUnitPrice(100, 4000) = 140.00`.
+ *
+ * The result is written onto the line at creation, not enforced afterwards —
+ * the operator may override it, which is why `rateBp` is snapshotted per row
+ * rather than read from this constant at settlement time. Re-deriving the price
+ * later from a since-edited rate is how a historical order silently reprices
+ * itself.
  */
-export function discountedUnitPrice(traderPrice: Dec, discountBp: number): Dec {
-  const remaining = BP_SCALE.sub(new D(discountBp));
-  return money(traderPrice.mul(remaining).div(BP_SCALE));
+export function markedUpUnitPrice(traderPrice: Dec, markupBp: number): Dec {
+  const multiplier = BP_SCALE.add(new D(markupBp));
+  return money(traderPrice.mul(multiplier).div(BP_SCALE));
 }
 
 /**

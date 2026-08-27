@@ -477,6 +477,16 @@ input ArchiveInput {
   id: String!
 }
 
+input ArchiveManyInput {
+  entity: String!
+  ids: [String!]!
+}
+
+input ArchiveManyInput {
+  entity: String!
+  ids: [String!]!
+}
+
 type ArchiveResultModel {
   batchId: String!
   drift: [String!]!
@@ -488,6 +498,12 @@ type Area {
   id: ID!
   nameAr: String!
   nameEn: String!
+}
+
+input AssignOrdersInput {
+  """The staff user to assign as operator, or NULL to unassign."""
+  agentId: ID
+  orderIds: [ID!]!
 }
 
 type AuthConfig {
@@ -1021,6 +1037,8 @@ type Mutation {
   addOrderItem(input: AddOrderItemInput!): Boolean!
   adminAdjustSkuStock(input: SkuStockInput!, productId: Int!): AdminStockSku!
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
+  adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
+  adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
@@ -1046,6 +1064,11 @@ type Mutation {
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
   adminUpsertLane(input: UpsertLaneInput!): Int!
+
+  """
+  Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
+  """
+  assignOrders(input: AssignOrdersInput!): Int!
 
   """
   Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
@@ -1148,6 +1171,11 @@ type OrderActivityChange {
   after: String
   before: String
   field: String!
+}
+
+type OrderAgentOption {
+  id: ID!
+  label: String!
 }
 
 type OrderCapabilities {
@@ -1282,12 +1310,25 @@ type OrderFee {
 }
 
 type OrderItem {
-  discountBp: Int!
+  """
+  May this PRIMARY line still offer a cross-sell? True when the product has at least one active cross-sell link in THIS order’s merchant scope — and, on wholesale, at least one of those targets is priced by this merchant. Always false on non-primary lines.
+  """
+  canCrossSell: Boolean!
+
+  """
+  May this PRIMARY line still offer an up-sell? Drop-shipping: always true, the price is derived and cannot be missing. Wholesale: only when this merchant has set an up-sell price for this SKU. Always false on non-primary lines.
+  """
+  canUpsell: Boolean!
   id: ID!
   kind: OrderItemKind!
   lineTotal: String!
   productId: Int!
   qty: Int!
+
+  """
+  Basis points of MARKUP over unitCost that produced unitPrice — 4000 = trader price +40%, the drop-shipping rule. 0 means the price was set outright: every wholesale line, and every operator override.
+  """
+  rateBp: Int!
   skuCode: String!
   skuId: ID!
   thumbnail: String
@@ -1373,14 +1414,8 @@ type OrderMoney {
 }
 
 type OrderPage {
-  items: [OrderListItem!]!
-  pageInfo: OrderPageInfo!
-}
-
-type OrderPageInfo {
-  """Pass as `after` for the next page. NULL at the end."""
-  endCursor: String
-  hasNext: Boolean!
+  pageInfo: AdminPageInfo!
+  rows: [OrderListItem!]!
 }
 
 type OrderPickerCategory {
@@ -1392,15 +1427,17 @@ type OrderPickerCategory {
 type OrderPickerOption {
   categoryId: Int
   code: String!
+
+  """
+  Decimal string — what this line will cost the CUSTOMER, already resolved: trader price +40% on a drop-shipping order, the merchant’s own manual number on a wholesale one. NULL for primary and free_gift, which have no per-piece price. The cost basis is deliberately absent from this payload: it is what we pay, and this dialog is open in front of an agent who is on the phone to the customer.
+  """
+  offerPrice: String
   productId: Int!
   skuId: ID!
   stock: Int!
   thumbnail: String
   titleAr: String!
   titleEn: String!
-
-  """Decimal string. The cost basis, and the price default."""
-  traderPrice: String!
   variety: String
 }
 
@@ -1863,6 +1900,11 @@ type Query {
   """
   orderActivity(orderId: ID!): [OrderActivity!]!
 
+  """
+  Staff who may be set as an order’s operator — the Assign picker. Operations roles only; cached 24h.
+  """
+  orderAgents: [OrderAgentOption!]!
+
   """The cancellation picklist. Reference tier — cached 30 days."""
   orderCancelReasons: [CancelReason!]!
 
@@ -1898,29 +1940,39 @@ type Query {
   Per-status counts for the tab bar. Cached apart from the list at 5m — they are the expensive half and tolerate lag.
   """
   orderStatusCounts(
-    after: String
+    """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
     countryId: Int
-    limit: Int
+    dateFrom: String
+    datePreset: DatePreset! = all
+    dateTo: String
+    dir: SortDir! = desc
     merchantId: ID
-
-    """Prefix match on the client phone."""
-    phone: String
+    page: Int! = 1
+    perPage: Int! = 25
+    search: String
+    sort: String
     status: OrderStatus
+    statuses: [OrderStatus!]
     type: OrderType
   ): [OrderStatusCount!]!
 
   """The order queue. Cursor-paginated; never returns an unbounded list."""
   orders(
-    after: String
+    """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
     countryId: Int
-    limit: Int
+    dateFrom: String
+    datePreset: DatePreset! = all
+    dateTo: String
+    dir: SortDir! = desc
     merchantId: ID
-
-    """Prefix match on the client phone."""
-    phone: String
+    page: Int! = 1
+    perPage: Int! = 25
+    search: String
+    sort: String
     status: OrderStatus
+    statuses: [OrderStatus!]
     type: OrderType
   ): OrderPage!
   perfLogDays: [String!]!

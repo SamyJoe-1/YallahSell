@@ -233,6 +233,7 @@ model Product {
   linksFrom       ProductLink[]         @relation("LinkSource")
   linksTo         ProductLink[]         @relation("LinkTarget")
   product_skus    ProductSku[]
+  sellPriceReqs   ProductSellPriceRequest[]
   category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
   users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
   serviceRequests ServiceRequest[]
@@ -546,6 +547,7 @@ model ProductSku {
   offer                                     ProductCountryOffer  @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
   users_product_skus_owner_seller_idTousers users?               @relation("product_skus_owner_seller_idTousers", fields: [ownerSellerId], references: [id], onDelete: Restrict, map: "fk_sku_owner_seller")
   products                                  Product              @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
+  sellPrices                                ProductSellPrice[]
 
   @@unique([id, merchantKey], map: "uq_sku_id_merchant")
   @@unique([code, saleType, merchantKey], map: "uq_sku_code_scope")
@@ -1006,6 +1008,24 @@ model ProductLink {
   id              BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
   sourceProductId Int?            @map("source_product_id") @db.UnsignedInt
   sourceKey       Int             @default(0) @map("source_key") @db.UnsignedInt
+  /// WHOSE cross-sell list this edge belongs to (024).
+  ///
+  /// NULL / 0 = the PLATFORM list — what a drop-shipping order reads, and what
+  /// every row created before 024 means. Non-NULL = one wholesale merchant's
+  /// own list, because on wholesale he owns the stock and therefore decides
+  /// what is offered beside it. Two merchants holding the same product hold two
+  /// different lists, which is only expressible because `merchantKey` is part
+  /// of `uq_plinks_edge`.
+  ///
+  /// `merchantKey` is the NULL-collapsed mirror, same trick and same reason as
+  /// ProductSku.merchantKey: MySQL treats NULLs as DISTINCT inside a UNIQUE
+  /// index, so `merchantId` alone in the key would permit unlimited duplicate
+  /// platform edges. Held honest by `ck_plinks_merchant`.
+  ///
+  /// Free gifts are pinned to 0 by `ck_plinks_gift_global` — the gift pool is
+  /// ours to fund and ours to curate.
+  merchantId      BigInt?         @map("merchant_id")
+  merchantKey     BigInt          @default(0) @map("merchant_key")
   targetProductId Int             @map("target_product_id") @db.UnsignedInt
   type            ProductLinkType
   active          Boolean         @default(true)
@@ -1018,13 +1038,121 @@ model ProductLink {
   source          Product?        @relation("LinkSource", fields: [sourceProductId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_plinks_source")
   target          Product         @relation("LinkTarget", fields: [targetProductId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_plinks_target")
 
-  @@unique([sourceKey, targetProductId, type], map: "uq_plinks_edge")
-  @@index([sourceKey, type, active, sortOrder], map: "idx_plinks_source")
+  @@unique([merchantKey, sourceKey, targetProductId, type], map: "uq_plinks_edge")
+  @@index([merchantKey, sourceKey, type, active, sortOrder], map: "idx_plinks_source")
   @@index([sourceProductId], map: "fk_plinks_source")
   @@index([targetProductId], map: "idx_plinks_target")
   @@index([deletedAt], map: "idx_plinks_deleted")
   @@index([deletedBatch], map: "idx_plinks_batch")
   @@map("product_links")
+}
+
+/// A wholesale merchant's OWN up-sell / cross-sell prices for one of his SKUs
+/// (024).
+///
+/// ▲ WHOLESALE ONLY — `ck_sellprice_merchant` refuses `merchantKey = 0`.
+///
+/// On drop-shipping the two prices are `traderPrice × 1.40`, derived, always
+/// available, never configured. A row here for the platform would be a second
+/// answer to a question that already has exactly one, and the first symptom of
+/// two answers is an order priced differently from the quote the agent read
+/// aloud. On wholesale the merchant owns the stock, so he sets the numbers by
+/// hand and NOTHING falls back.
+///
+/// Both prices are nullable and THE NULLABILITY IS THE FEATURE: `upSellPrice
+/// IS NULL` is precisely what hides the Up-sell button on that merchant's
+/// orders. `ck_sellprice_any` refuses a row where both are NULL — that row
+/// asserts nothing and is only a slower way of having no row at all.
+///
+/// Per SKU, not per product: a merchant holding four sizes of one shirt prices
+/// them apart the moment two of them cost him different money.
+///
+/// Cache policy (§5.1): product tier. `sell:price:{merchantKey}:{skuId}`, TTL
+/// 7d, `del`-invalidated on every write here and on request approval.
+model ProductSellPrice {
+  id             BigInt     @id @default(autoincrement()) @db.UnsignedBigInt
+  /// Soft reference to users(id) — a real FK exists in MySQL, deliberately not
+  /// a Prisma relation, exactly like ProductSku.merchantId.
+  merchantId     BigInt     @map("merchant_id")
+  /// The collapsed mirror the composite scope FK is built on.
+  merchantKey    BigInt     @map("merchant_key")
+  skuId          BigInt     @map("sku_id") @db.UnsignedBigInt
+  /// Denormalized from the SKU so "does this merchant price ANY variant of
+  /// product X?" — the question that decides whether the Cross-sell button
+  /// renders — is one index range instead of a join.
+  productId      Int        @map("product_id") @db.UnsignedInt
+  upSellPrice    Decimal?   @map("up_sell_price") @db.Decimal(12, 2)
+  crossSellPrice Decimal?   @map("cross_sell_price") @db.Decimal(12, 2)
+  active         Boolean    @default(true)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt      DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt      DateTime?  @map("deleted_at") @db.Timestamp(0)
+  deletedBy      BigInt?    @map("deleted_by")
+  deletedBatch   String?    @map("deleted_batch") @db.Char(36)
+  /// The composite scope relation, riding `uq_sku_id_merchant`. A merchant
+  /// physically cannot price a SKU that is not his own stock.
+  sku            ProductSku @relation(fields: [skuId, merchantKey], references: [id, merchantKey], onDelete: Cascade, onUpdate: Restrict, map: "fk_sellprice_sku")
+
+  @@unique([merchantKey, skuId], map: "uq_sellprice_scope")
+  @@index([merchantKey, productId, active], map: "idx_sellprice_product")
+  @@index([deletedAt], map: "idx_sellprice_deleted")
+  @@index([deletedBatch], map: "idx_sellprice_batch")
+  @@map("product_sell_prices")
+}
+
+/// A merchant's PROPOSAL to change his own cross-sell list or his own prices,
+/// pending an admin decision (024).
+///
+/// He owns the stock; he does not own the switch. Approval applies the proposal
+/// into ProductSellPrice and ProductLink inside ONE transaction — a
+/// half-applied request (prices in, list out) leaves priced cross-sells that no
+/// picker offers. Admins may also write both tables directly and skip this
+/// queue entirely.
+///
+/// COLD PATH and shaped like one: no cache, no rollups. An admin opens the
+/// queue a few times a day.
+///
+/// `proposedCrossSellTargetIds` is a JSON array of product ids, and a blob is
+/// CORRECT here — unlike in the old app, where the LIVE list lived in one. This
+/// column is never filtered by its contents and never joined; it is read once
+/// and turned into ProductLink rows. Same reasoning as `Order.extraJson`.
+///
+/// NULL on any proposed* column means "not part of this request", so a merchant
+/// changing only his price leaves his list alone.
+model ProductSellPriceRequest {
+  id                         BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  merchantId                 BigInt                  @map("merchant_id")
+  merchantKey                BigInt                  @map("merchant_key")
+  productId                  Int                     @map("product_id") @db.UnsignedInt
+  /// NULL = the request concerns the cross-sell LIST only, which is a
+  /// product-level fact with no SKU to attach to.
+  skuId                      BigInt?                 @map("sku_id") @db.UnsignedBigInt
+  proposedUpSellPrice        Decimal?                @map("proposed_up_sell_price") @db.Decimal(12, 2)
+  proposedCrossSellPrice     Decimal?                @map("proposed_cross_sell_price") @db.Decimal(12, 2)
+  proposedCrossSellTargetIds Json?                   @map("proposed_cross_sell_target_ids")
+  note                       String?                 @db.VarChar(1000)
+  status                     SellPriceRequestStatus  @default(pending)
+  requestedBy                BigInt                  @map("requested_by")
+  reviewedBy                 BigInt?                 @map("reviewed_by")
+  reviewedAt                 DateTime?               @map("reviewed_at") @db.Timestamp(0)
+  reviewNote                 String?                 @map("review_note") @db.VarChar(1000)
+  /// Distinct from `reviewedAt` ON PURPOSE: a request can be approved and then
+  /// fail to apply (a target product deleted between submission and review).
+  /// Two timestamps make that visible instead of silent.
+  appliedAt                  DateTime?               @map("applied_at") @db.Timestamp(0)
+  createdAt                  DateTime                @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt                  DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt                  DateTime?               @map("deleted_at") @db.Timestamp(0)
+  deletedBy                  BigInt?                 @map("deleted_by")
+  deletedBatch               String?                 @map("deleted_batch") @db.Char(36)
+  product                    Product                 @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_sellreq_product")
+
+  @@index([status, createdAt], map: "idx_sellreq_queue")
+  @@index([merchantKey, status, createdAt], map: "idx_sellreq_merchant")
+  @@index([productId], map: "idx_sellreq_product")
+  @@index([deletedAt], map: "idx_sellreq_deleted")
+  @@index([deletedBatch], map: "idx_sellreq_batch")
+  @@map("product_sell_price_requests")
 }
 
 /// A lead that walks a status machine, moves stock, and moves money. `type`
@@ -1207,7 +1335,16 @@ model OrderItem {
   unitCost    Decimal       @map("unit_cost") @db.Decimal(12, 2)
   /// NULL on primary (revenue is order-level), 0 on free_gift.
   unitPrice   Decimal?      @map("unit_price") @db.Decimal(12, 2)
-  discountBp  Int           @default(0) @map("discount_bp") @db.UnsignedSmallInt
+  /// The RATE the price was derived at, in basis points of markup over
+  /// `unitCost` — NOT a discount, whatever 016 called it (renamed in 024).
+  ///
+  ///   4000 → unit_price = trader_price × 1.4000 (the drop-shipping rule)
+  ///   0    → unit_price was set outright: every wholesale line, and every
+  ///          operator override on either side.
+  ///
+  /// Snapshotted per row rather than recomputed, so changing the rule tomorrow
+  /// leaves settled orders alone.
+  rateBp      Int           @default(0) @map("rate_bp") @db.UnsignedInt
   lineTotal   Decimal       @default(0.00) @map("line_total") @db.Decimal(12, 2)
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
@@ -1918,6 +2055,18 @@ enum ProductLinkType {
   free_gift
 
   @@map("product_links_type")
+}
+
+/// The merchant-proposal queue's three states (024). `approved` and `rejected`
+/// are both TERMINAL — a merchant who wants a different number submits a new
+/// request, so the decided row stays an unedited record of what was asked and
+/// what was answered.
+enum SellPriceRequestStatus {
+  pending
+  approved
+  rejected
+
+  @@map("product_sell_price_requests_status")
 }
 
 enum auth_logs_event {

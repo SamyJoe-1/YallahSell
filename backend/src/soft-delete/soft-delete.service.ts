@@ -281,6 +281,69 @@ export class SoftDeleteService {
    *   would leave stamped rows belonging to no batch, which nothing could ever
    *   find again. On failure we run that compensation immediately.
    */
+  /**
+   * Stamp ONE root and its whole cascade under an already-created `batchId`.
+   *
+   * Extracted so the single and the bulk archive share the exact same
+   * three-stage ordering (catalog tx → auth tx → root last) — a second copy of
+   * that ordering is a second place for the cross-database recovery guarantee
+   * to rot. Returns the per-table counts; the caller owns the batch row, the
+   * activity entry and the compensation.
+   */
+  private async stampRoot(
+    entity: EntityKey,
+    id: string,
+    batchId: string,
+    actor: bigint | null,
+  ): Promise<StepCount[]> {
+    const plan = this.plan(entity);
+    const counts: StepCount[] = [];
+    const stamp = (table: string, where: string): string =>
+      `UPDATE \`${table}\` SET deleted_at = NOW(), deleted_by = ?, deleted_batch = ? ` +
+      `WHERE (${where}) AND deleted_at IS NULL`;
+
+    const catalogSteps = plan.steps.filter((s) => s.db === 'catalog');
+    if (catalogSteps.length > 0) {
+      await this.catalog.$transaction(async (tx) => {
+        for (const step of catalogSteps) {
+          const { sql, params } = this.bind(step.where, id, batchId);
+          const n = await tx.$executeRawUnsafe(
+            stamp(step.table, sql),
+            actor,
+            batchId,
+            ...params,
+          );
+          counts.push({ table: step.table, label: step.label, count: n });
+        }
+      });
+    }
+
+    const authSteps = plan.steps.filter((s) => s.db === 'auth');
+    await this.auth.$transaction(async (tx) => {
+      for (const step of authSteps) {
+        const { sql, params } = this.bind(step.where, id, batchId);
+        const n = await tx.$executeRawUnsafe(
+          stamp(step.table, sql),
+          actor,
+          batchId,
+          ...params,
+        );
+        counts.push({ table: step.table, label: step.label, count: n });
+      }
+    });
+
+    // The root last, so a partial failure never leaves a live parent whose
+    // children are already gone — the state a user would read as data loss.
+    const rootN = await this.client(plan.db).$executeRawUnsafe(
+      stamp(plan.table, 'id = ?'),
+      actor,
+      batchId,
+      id,
+    );
+    counts.push({ table: plan.table, label: plan.label, count: rootN });
+    return counts;
+  }
+
   async archive(entity: EntityKey, id: string, actorId: bigint | null): Promise<ArchiveResult> {
     const plan = this.plan(entity);
     const pre = await this.preview(entity, id);
@@ -301,54 +364,8 @@ export class SoftDeleteService {
       },
     });
 
-    const counts: StepCount[] = [];
     try {
-      const stamp = (table: string, where: string, params: unknown[]): string =>
-        `UPDATE \`${table}\` SET deleted_at = NOW(), deleted_by = ?, deleted_batch = ? ` +
-        `WHERE (${where}) AND deleted_at IS NULL`;
-
-      // Catalog steps, one transaction.
-      const catalogSteps = plan.steps.filter((s) => s.db === 'catalog');
-      if (catalogSteps.length > 0) {
-        await this.catalog.$transaction(async (tx) => {
-          for (const step of catalogSteps) {
-            const { sql, params } = this.bind(step.where, id, batchId);
-            const n = await tx.$executeRawUnsafe(
-              stamp(step.table, sql, params),
-              actor,
-              batchId,
-              ...params,
-            );
-            counts.push({ table: step.table, label: step.label, count: n });
-          }
-        });
-      }
-
-      // Auth steps plus the root row, one transaction.
-      const authSteps = plan.steps.filter((s) => s.db === 'auth');
-      await this.auth.$transaction(async (tx) => {
-        for (const step of authSteps) {
-          const { sql, params } = this.bind(step.where, id, batchId);
-          const n = await tx.$executeRawUnsafe(
-            stamp(step.table, sql, params),
-            actor,
-            batchId,
-            ...params,
-          );
-          counts.push({ table: step.table, label: step.label, count: n });
-        }
-      });
-
-      // The root last, so a partial failure never leaves a live parent whose
-      // children are already gone — the state a user would read as data loss.
-      const rootN = await this.client(plan.db).$executeRawUnsafe(
-        stamp(plan.table, 'id = ?', [id]),
-        actor,
-        batchId,
-        id,
-      );
-      counts.push({ table: plan.table, label: plan.label, count: rootN });
-
+      const counts = await this.stampRoot(entity, id, batchId, actor);
       const total = counts.reduce((a, c) => a + c.count, 0);
       await this.auth.deletionBatch.update({
         where: { id: batchId },
@@ -378,6 +395,94 @@ export class SoftDeleteService {
       // Archive UI as something the admin could "restore".
       SoftDeleteService.logger.error(
         `archive of ${entity}#${id} failed (batch ${batchId}) — compensating: ${(e as Error).message}`,
+      );
+      await this.unstampAll(batchId).catch((ce: unknown) =>
+        SoftDeleteService.logger.error(
+          `COMPENSATION FAILED for batch ${batchId} — manual cleanup required: ${(ce as Error).message}`,
+        ),
+      );
+      throw e;
+    }
+  }
+
+  /**
+   * Archive SEVERAL roots of the same entity as ONE batch.
+   *
+   * This is what the shared bulk-action bar calls when an admin ticks rows and
+   * picks "Archive". One `deletion_batches` row covers the whole selection, so
+   * the Archive screen shows a single receipt and `restore(batchId)` brings the
+   * entire set back together — the batch model already keys purely off
+   * `deleted_batch`, so nothing about restore changes.
+   *
+   * Blocked rows fail the WHOLE gesture up front, named — a bulk archive that
+   * silently skips the three rows it wasn't allowed to touch is how an admin
+   * thinks a job is done when it isn't. Cold path (§5): a sequential loop over
+   * a handful of ids during an admin action is nowhere near a hot query.
+   */
+  async archiveMany(
+    entity: EntityKey,
+    ids: string[],
+    actorId: bigint | null,
+  ): Promise<ArchiveResult> {
+    const uniq = [...new Set(ids.map((v) => String(v)))];
+    if (uniq.length === 0) throw new BadRequestException('Nothing selected.');
+    if (uniq.length === 1) return this.archive(entity, uniq[0], actorId);
+
+    const plan = this.plan(entity);
+    const actor = actorId ?? null;
+
+    const previews = await Promise.all(uniq.map((id) => this.preview(entity, id)));
+    const blocked = previews.find((p) => p.blocked);
+    if (blocked) {
+      throw new BadRequestException(
+        `${blocked.label ?? blocked.id}: ${blocked.blocked}`,
+      );
+    }
+
+    const batchId = randomUUID();
+    await this.auth.deletionBatch.create({
+      data: {
+        id: batchId,
+        rootType: entity,
+        // One row must still carry a single root id; the full selection lives
+        // in the summary. Restore never reads either — it keys off the stamp.
+        rootId: uniq[0],
+        rootLabel: `${uniq.length} × ${plan.label}`,
+        summaryJson: JSON.stringify({ ids: uniq }),
+        totalRows: 0,
+        actorId: actor,
+      },
+    });
+
+    try {
+      const counts: StepCount[] = [];
+      for (const id of uniq) {
+        counts.push(...(await this.stampRoot(entity, id, batchId, actor)));
+      }
+      const total = counts.reduce((a, c) => a + c.count, 0);
+      await this.auth.deletionBatch.update({
+        where: { id: batchId },
+        data: { summaryJson: JSON.stringify(counts), totalRows: total },
+      });
+      await this.invalidate();
+
+      this.activity.record({
+        action: `${entity}.archived` as `${string}.archived`,
+        entityType: entity,
+        entityId: uniq[0],
+        entityLabel: `${uniq.length} ${plan.label.toLowerCase()}`,
+        summary: `Archived ${uniq.length} ${plan.label.toLowerCase()} (${total} row(s)) as one batch`,
+        actorId: actor,
+        diff: { batch: [null, batchId] },
+      });
+
+      SoftDeleteService.logger.log(
+        `archived ${uniq.length}×${entity} as batch ${batchId} — ${total} row(s)`,
+      );
+      return { batchId, total, steps: counts };
+    } catch (e) {
+      SoftDeleteService.logger.error(
+        `bulk archive of ${entity} failed (batch ${batchId}) — compensating: ${(e as Error).message}`,
       );
       await this.unstampAll(batchId).catch((ce: unknown) =>
         SoftDeleteService.logger.error(

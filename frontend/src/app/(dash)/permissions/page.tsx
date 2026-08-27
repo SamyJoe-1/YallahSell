@@ -12,6 +12,7 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { PermissionFormDialog } from "./PermissionFormDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -36,6 +37,11 @@ export default function PermissionsPage() {
   const create = useDialog();
   const edit = useRowDialog<AdminPermissionRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
+  const bulkArchive = useBulkArchive<AdminPermissionRow>({
+    entity: "permission",
+    permission: "permissions.manage",
+    onDone: () => setRefreshKey((k) => k + 1),
+  });
   const [groups, setGroups] = React.useState<FilterOption[]>([]);
 
   React.useEffect(() => {
@@ -160,6 +166,7 @@ export default function PermissionsPage() {
         },
       ]}
       refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
       />
       <PermissionFormDialog
         open={create.open}
@@ -181,6 +188,7 @@ export default function PermissionsPage() {
         name={del.row?.key}
         onDone={() => setRefreshKey((k) => k + 1)}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

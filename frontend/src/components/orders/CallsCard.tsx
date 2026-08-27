@@ -60,65 +60,45 @@ const CARD_SKIN: Record<ContactResult, string> = {
 };
 
 /**
- * The two call-count badges in the card header.
+ * The call-count badge in the card header.
  *
  * ═════════════════════════════════════════════════════════════════════════════
- * ▲ TWO WIDGETS, AND THE SECOND ONE APPEARS ONLY ONCE THERE IS SOMETHING TO SAY
+ * ONE NUMBER: HOW MANY CALLS HAVE BEEN MADE, OUT OF 9
  * ═════════════════════════════════════════════════════════════════════════════
- * At zero calls there is no streak to report, so only "0 calls" shows, in a
- * neutral tone — a streak badge reading "0/9" beside it is a number with
- * nothing behind it yet. From the first call onward both badges show, and the
- * COUNT badge switches to the brand colour: it has stopped being a placeholder
- * and started being a fact about this order.
+ * This counts EVERY logged contact (`callAttempts`), regardless of channel or
+ * result — an answered call, a missed call and a sent WhatsApp all count as one
+ * each. It is the same "{made}/9" indicator the old app puts next to a lead
+ * (Clickshare/app/Models/Lead.php): a target of nine attempts, nothing more.
  *
- * The streak badge's colour is not a straight severity ramp — it answers "is
- * the no-answer streak actively getting worse RIGHT NOW", not just "how big is
- * it":
+ * It is NOT the no-answer streak. The streak (`noAnswerStreak`) still lives on
+ * the order and still drives auto-cancellation — it is just not what this badge
+ * shows, because "4 calls" means four calls whatever their outcome.
  *
- *   1–3   warning   normal — most orders take a few attempts.
- *   > 3   success   ...UNLESS the most recent contact logged is itself a miss,
- *         danger    in which case it is not resolved, it is still failing.
- *
- * That "unless" matters because  does not reset on a SENT
- * message — only on an answered call. An order can sit at streak=4 (four
- * missed calls) and then get a WhatsApp message sent to it; the streak number
- * does not move, but the situation is no longer "still ringing and getting
- * nowhere", it is "found another channel", and green says so. If the very
- * next contact is ALSO a miss, the streak is live and red is correct.
+ * Colour is a plain fill gauge toward the limit, not a status read:
+ *   0        neutral
+ *   1–5      info
+ *   6–8      warning   — getting close to the 9-attempt ceiling
+ *   ≥ 9      danger
  */
+const CALL_LIMIT = 9;
+
 function CallCountWidgets({ order }: { order: OrderDetail }) {
   const { t } = useI18n();
 
-  // callAttempts === 0: nothing to say yet. One neutral pill, alone.
-  if (order.callAttempts === 0) {
-    return <Pill tone="neutral">{t("orders.callCount", { n: 0 })}</Pill>;
-  }
-
-  // The RAW streak, exactly as the backend reports it — "{n}/9", ALWAYS
-  // rendered once there has been at least one call. Hiding this pill at
-  // streak === 0 read as the widget silently vanishing the moment a streak
-  // resolved, which is confusing precisely when it matters most — right after
-  // an agent finally gets an answer. Showing "0/9" in a neutral tone is the
-  // unambiguous version of the same fact.
-  const streak = order.noAnswerStreak;
-  const latest = order.contacts[0]?.result ?? null;
-
-  const streakTone: "neutral" | "warning" | "success" | "danger" =
-    streak === 0
+  const made = order.callAttempts;
+  const tone: "neutral" | "info" | "warning" | "danger" =
+    made === 0
       ? "neutral"
-      : streak > 3
-        ? latest === "no_answer"
-          ? "danger"
-          : "success"
-        : "warning";
+      : made >= CALL_LIMIT
+        ? "danger"
+        : made >= CALL_LIMIT - 3
+          ? "warning"
+          : "info";
 
   return (
-    <>
-      <Pill tone="info">{t("orders.callCount", { n: order.callAttempts })}</Pill>
-      <Pill tone={streakTone} title={t("orders.noAnswerStreak")}>
-        {t("orders.streakCount", { n: streak })}
-      </Pill>
-    </>
+    <Pill tone={tone} title={t("orders.callCount", { n: made })}>
+      {t("orders.streakCount", { n: made })}
+    </Pill>
   );
 }
 

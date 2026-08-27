@@ -15,6 +15,7 @@ import {
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 
@@ -39,6 +40,11 @@ export default function IntegrationsPage() {
   const remove = useRowDialog<IntegrationRow>();
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
   const [refreshKey, setRefreshKey] = React.useState(0);
+  const bulkArchive = useBulkArchive<IntegrationRow>({
+    entity: "integration",
+    permission: "integrations.manage",
+    onDone: () => setRefreshKey((k) => k + 1),
+  });
 
   React.useEffect(() => {
     const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
@@ -186,6 +192,7 @@ export default function IntegrationsPage() {
         load={fetchIntegrations}
         showDate={false}
         refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
         headerActions={[
           {
             key: "add",
@@ -230,6 +237,7 @@ export default function IntegrationsPage() {
           setRefreshKey((k) => k + 1);
         }}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

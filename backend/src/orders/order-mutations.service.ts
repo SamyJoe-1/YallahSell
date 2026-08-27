@@ -38,6 +38,7 @@ import {
 } from './order-status';
 import { orderCacheKey } from './orders.cache';
 import { ActorLabelService } from './actor-label.service';
+import { OrdersService } from './orders.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -81,6 +82,7 @@ export class OrderMutationsService {
     private readonly activity: ActivityService,
     private readonly cache: CacheService,
     private readonly actorLabels: ActorLabelService,
+    private readonly orders: OrdersService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -282,19 +284,86 @@ export class OrderMutationsService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
+  // Assignment
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Set (or clear) the OPERATOR of a batch of orders — `orders.agent_id`.
+   *
+   * ONE `updateMany`, no read-then-write: assignment has no per-order
+   * precondition to race on and a re-assign is a legitimate correction, so the
+   * last writer wins by design. No transaction either — a partial success
+   * across 200 ids just means the caller re-ticks the stragglers, which is
+   * cheaper than holding a write lock over the batch.
+   *
+   * Gated at the resolver on `orders.viewAll` (assigning work is a supervisory
+   * act), which is why this does not re-scope the id set.
+   */
+  async assign(
+    actorId: bigint,
+    orderIds: bigint[],
+    agentId: bigint | null,
+  ): Promise<number> {
+    if (agentId !== null && !(await this.orders.isAssignableAgent(agentId))) {
+      throw AppException.validation(
+        'That user is not an operations agent and cannot own orders.',
+      );
+    }
+
+    const actorLabel = await this.actorLabels.labelFor(actorId);
+    const targetLabel =
+      agentId === null ? null : await this.actorLabels.labelFor(agentId);
+
+    const affected = await this.db.order.updateMany({
+      where: { id: { in: orderIds }, deletedAt: null },
+      data: { agentId },
+    });
+
+    // Each touched order's document carries `agentId`, so drop them all; the
+    // queue's own 30s window covers the list side (see `invalidate`).
+    await Promise.all(orderIds.map((id) => this.invalidate(id)));
+
+    // One timeline entry per order — an agent opening one order must see "you
+    // were assigned this" on its own history, not a batch summary filed
+    // against a sibling.
+    for (const id of orderIds) {
+      this.activity.record({
+        action: 'order.assigned',
+        entityType: 'order',
+        entityId: id,
+        entityLabel: id.toString(),
+        summary:
+          agentId === null
+            ? 'Operator cleared'
+            : `Assigned to ${targetLabel ?? `user ${agentId}`}`,
+        diff: { agentId: [null, agentId === null ? null : agentId.toString()] },
+        actorId,
+        actorLabel,
+      });
+    }
+
+    return affected.count;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
   // The call flow
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
    * Log a contact attempt and let it move the order by itself.
    *
-   *   answered  → streak := 0; pending | no_answer become processing.
-   *               Confirm stays MANUAL — nothing here ever auto-confirms.
-   *   no_answer → streak += 1; pending becomes no_answer;
-   *               at the 9th consecutive miss the order cancels itself with
-   *               reason 56 ("No Answer After Multiple Attempts").
-   *   sent      → neither. A dispatched WhatsApp or email is not an answer and
-   *               must not advance a queue or burn a streak.
+   * The status only ever moves while the order is still `pending` — a call
+   * logged on an order that already left the queue never changes its status.
+   *
+   *   pending + answered → processing   (Confirm stays MANUAL — never auto)
+   *   pending + sent     → processing   (a reached customer is a reached
+   *                                      customer, whichever channel replied)
+   *   pending + no_answer→ no_answer, or cancelled (reason 56) on the 9th miss
+   *   any other status   → status untouched; only the streak/attempt counters
+   *                        move.
+   *
+   * `answered` still zeroes the streak and `no_answer` still increments it
+   * regardless of status — the counters track the calls, not the queue.
    *
    * The contact row, the counters and the status move are ONE transaction. Split
    * them and a crash between leaves a streak that disagrees with its own log —
@@ -335,16 +404,25 @@ export class OrderMutationsService {
       let next: OrderStatus | null = null;
       let cancelReasonId: number | null = null;
 
-      if (input.result === 'answered') {
-        streak = 0;
-        if (from === 'pending' || from === 'no_answer') next = 'processing';
-      } else if (input.result === 'no_answer') {
-        streak = current.noAnswerStreak + 1;
-        if (streak >= NO_ANSWER_STREAK_LIMIT) {
-          next = 'cancelled';
-          cancelReasonId = REASON_NO_ANSWER_STREAK;
-        } else if (from === 'pending') {
-          next = 'no_answer';
+      // The no-answer run is tracked whatever the status — it is a fact about
+      // the calls, not about where the order sits.
+      if (input.result === 'answered') streak = 0;
+      else if (input.result === 'no_answer') streak = current.noAnswerStreak + 1;
+
+      // STATUS IS ONLY EVER MOVED OUT OF `pending`. A call logged on an order
+      // that has already left the call-centre queue (processing, no_answer,
+      // confirmed, cancelled, …) records the contact and the streak and
+      // nothing else — it is not this call's job to drag a moved order back.
+      if (from === 'pending') {
+        if (input.result === 'answered' || input.result === 'sent') {
+          next = 'processing';
+        } else if (input.result === 'no_answer') {
+          if (streak >= NO_ANSWER_STREAK_LIMIT) {
+            next = 'cancelled';
+            cancelReasonId = REASON_NO_ANSWER_STREAK;
+          } else {
+            next = 'no_answer';
+          }
         }
       }
 

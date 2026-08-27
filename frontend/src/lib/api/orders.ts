@@ -1,5 +1,6 @@
 import { gql } from "../graphql";
 import type { MessageKey } from "../i18n";
+import type { PageInfo, TablePage } from "@/components/table/types";
 import type { Place } from "./geo";
 
 /**
@@ -18,14 +19,12 @@ import type { Place } from "./geo";
  * `formatMoney` below; never coerce.
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * THE LIST IS CURSOR-PAGINATED, NOT PAGE-NUMBERED
+ * THE LIST IS A STANDARD ADMIN LIST
  * ─────────────────────────────────────────────────────────────────────────────
- * `orders` takes `after` and returns `endCursor`/`hasNext`. There is no total
- * and no page count, deliberately: a COUNT(*) over a filtered ten-million-row
- * table costs more than the page it decorates, and nobody in a call centre
- * navigates to page 4,182 — they work the top of the queue. Per-status totals
- * still exist for the tab bar (`fetchOrderStatusCounts`), served from a
- * separate 5-minute cache because they are the expensive half.
+ * `orders` takes the same `AdminListArgs` (page / perPage / search / sort /
+ * dir / date window) as every other section plus the order filters, and returns
+ * `{ rows, pageInfo }`. The frontend renders it on the shared `<DataTable>`.
+ * The per-status strip still has its own cached query (`fetchOrderStatusCounts`).
  */
 
 export type OrderType =
@@ -75,11 +74,6 @@ export interface OrderRow {
   createdAt: string;
 }
 
-export interface OrderPage {
-  items: OrderRow[];
-  pageInfo: { endCursor: string | null; hasNext: boolean };
-}
-
 export interface OrderItemRow {
   id: string;
   skuId: string;
@@ -95,8 +89,27 @@ export interface OrderItemRow {
   unitCost: string;
   /** NULL on primary lines — their revenue is the order-level total. */
   unitPrice: string | null;
-  discountBp: number;
+  /**
+   * Basis points of MARKUP over `unitCost` that produced `unitPrice` — 4000 is
+   * the drop-shipping rule, trader price +40%. 0 means the number was set
+   * outright: every wholesale line, and every operator override.
+   */
+  rateBp: number;
   lineTotal: string;
+  /**
+   * MAY THIS PRIMARY LINE STILL OFFER AN UP-SELL / A CROSS-SELL?
+   *
+   * Decided by the server, from the same facts the picker and the add mutation
+   * use, and never re-derived here. Drop-shipping always allows an up-sell (the
+   * price is trader+40%, derived, and cannot be missing); wholesale allows one
+   * only where the merchant has set a price. Cross-sell needs at least one
+   * active link in this order's merchant scope — and, on wholesale, a priced
+   * target behind it.
+   *
+   * False on every non-primary line, which carries neither button anyway.
+   */
+  canUpsell: boolean;
+  canCrossSell: boolean;
 }
 
 export interface OrderContactRow {
@@ -282,50 +295,82 @@ const ORDER_ROW_FIELDS = `
   callAttempts noAnswerStreak stockManaged financeManaged createdAt
 `;
 
-export interface OrderListFilter {
-  status?: OrderStatus | null;
-  type?: OrderType | null;
-  countryId?: number | null;
-  phone?: string | null;
-  after?: string | null;
-  limit?: number;
+/**
+ * Extra `orders`/`orderStatusCounts` args on top of the shared admin-list block
+ * (page / perPage / search / sort / dir / date). `statuses` is the coarse
+ * sidebar view — Processing (processing + no_answer), Shipping (wfd + dip) —
+ * and the server lets it win over `status`. `agentId` is what the "My Orders"
+ * view pins to the caller.
+ */
+const ORDER_FILTER_VARS =
+  "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
+  "$countryId: Int, $agentId: ID";
+const ORDER_FILTER_ARGS =
+  "status: $status, statuses: $statuses, type: $type, countryId: $countryId, agentId: $agentId";
+
+const LIST_VARS =
+  "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
+  "$datePreset: DatePreset, $dateFrom: String, $dateTo: String";
+const LIST_ARGS =
+  "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
+  "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo";
+
+/** The `<DataTable>` state, plus the view's pinned `statuses` / `agentId`. */
+function listVars(q: URLSearchParams): Record<string, unknown> {
+  const statuses = q.getAll("statuses");
+  return {
+    page: Number(q.get("page") ?? 1) || 1,
+    perPage: Number(q.get("perPage") ?? 25) || 25,
+    search: q.get("search") || undefined,
+    sort: q.get("sort") || undefined,
+    dir: q.get("dir") === "asc" ? "asc" : "desc",
+    datePreset: q.get("date") || "all",
+    dateFrom: q.get("from") || undefined,
+    dateTo: q.get("to") || undefined,
+    status: q.get("status") || undefined,
+    statuses: statuses.length ? statuses : undefined,
+    type: q.get("type") || undefined,
+    countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
+    agentId: q.get("agentId") || undefined,
+  };
 }
 
-export function fetchOrders(filter: OrderListFilter): Promise<OrderPage> {
-  return gql<{ orders: OrderPage }>(
-    `query Orders($status: OrderStatus, $type: OrderType, $countryId: Int,
-                  $phone: String, $after: String, $limit: Int) {
-       orders(status: $status, type: $type, countryId: $countryId,
-              phone: $phone, after: $after, limit: $limit) {
-         items { ${ORDER_ROW_FIELDS} }
-         pageInfo { endCursor hasNext }
+export function fetchOrders(
+  q: URLSearchParams,
+): Promise<TablePage<OrderRow>> {
+  return gql<{ orders: { rows: OrderRow[]; pageInfo: PageInfo } }>(
+    `query Orders(${LIST_VARS}, ${ORDER_FILTER_VARS}) {
+       orders(${LIST_ARGS}, ${ORDER_FILTER_ARGS}) {
+         rows { ${ORDER_ROW_FIELDS} }
+         pageInfo { page perPage total totalPages from to clamped }
        }
      }`,
-    {
-      status: filter.status ?? null,
-      type: filter.type ?? null,
-      countryId: filter.countryId ?? null,
-      phone: filter.phone || null,
-      after: filter.after ?? null,
-      limit: filter.limit ?? 25,
-    },
+    listVars(q),
     { auth: true },
   ).then((r) => r.orders);
 }
 
+export interface OrderCountFilter {
+  type?: OrderType | null;
+  agentId?: string | null;
+  search?: string | null;
+  countryId?: number | null;
+}
+
 export function fetchOrderStatusCounts(
-  filter: Omit<OrderListFilter, "status" | "after">,
+  filter: OrderCountFilter,
 ): Promise<Array<{ status: OrderStatus; count: number }>> {
   return gql<{ orderStatusCounts: Array<{ status: OrderStatus; count: number }> }>(
-    `query OrderStatusCounts($type: OrderType, $countryId: Int, $phone: String) {
-       orderStatusCounts(type: $type, countryId: $countryId, phone: $phone) {
+    `query OrderStatusCounts($type: OrderType, $countryId: Int, $agentId: ID, $search: String) {
+       orderStatusCounts(type: $type, countryId: $countryId, agentId: $agentId, search: $search) {
          status count
        }
      }`,
     {
       type: filter.type ?? null,
       countryId: filter.countryId ?? null,
-      phone: filter.phone || null,
+      agentId: filter.agentId ?? null,
+      search: filter.search || null,
     },
     { auth: true },
   ).then((r) => r.orderStatusCounts);
@@ -347,7 +392,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          callAttempts noAnswerStreak cancelReason
          items {
            id skuId productId skuCode titleEn titleAr variety thumbnail
-           kind qty unitCost unitPrice discountBp lineTotal
+           kind qty unitCost unitPrice rateBp lineTotal canUpsell canCrossSell
          }
          contacts { id channel result note agentId agentLabel occurredAt createdAt }
          fees { feeKey label amount }
@@ -419,9 +464,44 @@ export function fetchCancelReasons(): Promise<
   ).then((r) => r.orderCancelReasons);
 }
 
+/** One assignable operator for the Assign dialog. */
+export interface OrderAgentOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * Staff who may own an order — operations roles only, cached 24h server-side.
+ * Needs `orders.viewAll`; a caller without it never sees the Assign action.
+ */
+export function fetchOrderAgents(): Promise<OrderAgentOption[]> {
+  return gql<{ orderAgents: OrderAgentOption[] }>(
+    `query OrderAgents { orderAgents { id label } }`,
+    {},
+    { auth: true },
+  ).then((r) => r.orderAgents);
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Mutations
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Assign (or clear, with `agentId: null`) the operator on one or more orders.
+ * Resolves to the number of rows actually changed.
+ */
+export function assignOrders(
+  orderIds: string[],
+  agentId: string | null,
+): Promise<number> {
+  return gql<{ assignOrders: number }>(
+    `mutation AssignOrders($input: AssignOrdersInput!) {
+       assignOrders(input: $input)
+     }`,
+    { input: { orderIds, agentId } },
+    { auth: true },
+  ).then((r) => r.assignOrders);
+}
 
 export function transitionOrder(
   orderId: string,
@@ -616,7 +696,16 @@ export interface PickerOption {
   variety: string | null;
   thumbnail: string | null;
   categoryId: number | null;
-  traderPrice: string;
+  /**
+   * What this line will cost the CUSTOMER, already resolved server-side:
+   * trader price +40% on a drop-shipping order, the merchant's own manual
+   * number on a wholesale one. NULL for primary and free_gift, which have no
+   * per-piece price at all.
+   *
+   * The cost basis is deliberately NOT in this payload — it is what we pay, and
+   * this dialog is open in front of an agent on the phone to the customer.
+   */
+  offerPrice: string | null;
   stock: number;
 }
 
@@ -649,7 +738,7 @@ export function fetchOrderPicker(args: {
                           search: $search, categoryId: $categoryId, limit: $limit) {
          items {
            skuId productId code titleEn titleAr variety thumbnail
-           categoryId traderPrice stock
+           categoryId offerPrice stock
          }
          categories { id nameEn nameAr }
          hasMore

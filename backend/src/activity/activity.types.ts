@@ -56,6 +56,10 @@ export type ActivityAction =
   | 'order.reset'
   | 'order.contacted'
   | 'order.items_changed'
+  // `order.assigned` — who set or cleared the operator (`agent_id`). Its own
+  // verb because the order view reads it to answer "why is this in my queue?"
+  // and an agent's "My Orders" is defined entirely by this field.
+  | 'order.assigned'
   // Two more from 018, and both are their own verb for the same reason as the
   // four above — each answers a question `.updated` cannot:
   //

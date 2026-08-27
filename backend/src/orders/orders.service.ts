@@ -38,8 +38,11 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
-import { decodeCursor, encodeCursor } from '../catalog/catalog.cursor';
+import { paginate, resolveDateWindow } from '../admin/admin.util';
+import { DatePreset, SortDir } from '../admin/admin.args';
 import {
+  ORDER_AGENTS_KEY,
+  ORDER_AGENTS_TTL,
   ORDER_COUNTS_TTL,
   ORDER_LIST_TTL,
   ORDER_TTL,
@@ -58,10 +61,36 @@ import {
   type OrderType,
 } from './order-status';
 import { rollUp, settle, type LineInput } from './order-money';
+import { SellPriceService } from './sell-price.service';
 
-/** Hard ceiling on a page. Never return an unbounded list (§6). */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 25;
+/**
+ * Whitelisted sort keys → Prisma orderBy. A raw column name never reaches
+ * `orderBy`; an unknown key falls back to `createdAt`. `id` is the tiebreaker on
+ * every key so a page boundary is stable when two rows share the sort value.
+ */
+const SORT_MAP: Record<
+  string,
+  (dir: 'asc' | 'desc') => Prisma.OrderOrderByWithRelationInput[]
+> = {
+  createdAt: (d) => [{ createdAt: d }, { id: d }],
+  reference: (d) => [{ reference: d }, { id: d }],
+  grandTotal: (d) => [{ grandTotal: d }, { id: d }],
+  status: (d) => [{ status: d }, { id: d }],
+  calls: (d) => [{ callAttempts: d }, { id: d }],
+};
+
+/**
+ * Role keys whose holders may be assigned as an order's operator. Mirrors the
+ * "Operations" department in the frontend's `USER_GROUPS` — kept in step by
+ * hand because "who may own an order" is a business rule, not something to
+ * derive from the roles table at runtime.
+ */
+const OPERATOR_ROLE_KEYS = [
+  'operations',
+  'call-center',
+  'warehouse',
+  'logistics',
+] as const;
 
 /**
  * `detail()` caches the RAW Prisma row as JSON (`main.ts` patches
@@ -139,14 +168,27 @@ function hydrateOrderDoc<
 
 export interface OrderListFilter {
   status?: OrderStatus | null;
+  /**
+   * Coarse multi-status view (Processing = processing + no_answer, Shipping =
+   * wfd + dip). Wins over `status` when both are set. Empty/absent = no status
+   * constraint.
+   */
+  statuses?: OrderStatus[] | null;
   type?: OrderType | null;
   countryId?: number | null;
   merchantId?: string | null;
   agentId?: string | null;
-  /** Matched against `clientPhone` — the agent's search box and dupe check. */
-  phone?: string | null;
-  after?: string | null;
-  limit?: number | null;
+  /** Free-text: reference / client name / (digits ⇒ national-phone prefix). */
+  search?: string | null;
+
+  // ── Shared admin-list controls (see AdminListArgs) ──
+  page?: number | null;
+  perPage?: number | null;
+  sort?: string | null;
+  dir?: SortDir | 'asc' | 'desc' | null;
+  datePreset?: DatePreset | null;
+  dateFrom?: string | null;
+  dateTo?: string | null;
 }
 
 export interface Viewer {
@@ -159,13 +201,23 @@ export class OrdersService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly sellPrices: SellPriceService,
   ) {}
 
   /**
    * The visibility predicate. One place, keyed off `viewAll` alone.
    */
   private scopeFor(viewer: Viewer): Prisma.OrderWhereInput {
-    return viewer.canViewAll ? {} : { merchantId: viewer.id };
+    if (viewer.canViewAll) return {};
+    // Without `orders.viewAll` a caller sees only orders CONNECTED TO THEM:
+    // their own as a merchant, and those handed to them as the operator
+    // (`agent_id`). A merchant has no `agent_id` rows and an agent has no
+    // `merchant_id` rows, so this predicate resolves to the right
+    // single-column index scan for each — without this service having to know
+    // which kind of user is asking. This is also what makes the "My Orders"
+    // view and the per-status views collapse to "…of mine" for an agent: the
+    // scope already restricts the set, the view filter just narrows status.
+    return { OR: [{ merchantId: viewer.id }, { agentId: viewer.id }] };
   }
 
   private whereFor(
@@ -175,22 +227,58 @@ export class OrdersService {
     return {
       deletedAt: null,
       ...this.scopeFor(viewer),
-      ...(f.status ? { status: f.status } : {}),
+      // `statuses` is the coarse view (Processing = processing + no_answer,
+      // Shipping = wfd + dip) and wins over the single `status` when both
+      // arrive. `status IN (…)` still rides idx_orders_queue: one range per
+      // value, merged — not a scan.
+      ...(f.statuses && f.statuses.length
+        ? { status: { in: f.statuses } }
+        : f.status
+          ? { status: f.status }
+          : {}),
       ...(f.type ? { type: f.type } : {}),
       ...(f.countryId ? { countryId: f.countryId } : {}),
       ...(f.merchantId ? { merchantId: BigInt(f.merchantId) } : {}),
       ...(f.agentId ? { agentId: BigInt(f.agentId) } : {}),
-      // `startsWith`, not `contains`: a leading wildcard cannot use
-      // idx_orders_phone and turns the agent's search box into a table scan.
-      //
-      // The term is reduced to the NATIONAL part first (see nationalDigits):
-      // agents paste "+966 50 123 4567" out of WhatsApp, and a prefix scan for
-      // that against a column holding "501234567" matches nothing at all —
-      // which reads to the agent as "this customer has never ordered".
-      ...(f.phone
-        ? { clientPhone: { startsWith: OrdersService.nationalDigits(f.phone) } }
-        : {}),
+      ...OrdersService.searchClause(f.search),
+      ...OrdersService.dateClause(f.datePreset, f.dateFrom, f.dateTo),
     };
+  }
+
+  /**
+   * The free-text box. Digits are treated as a phone: reduced to the national
+   * part (agents paste "+966 50 123 4567" and the column holds "501234567") and
+   * matched as a PREFIX, which is the only shape idx_orders_phone can serve. A
+   * non-numeric term matches the reference or the client name.
+   */
+  private static searchClause(term?: string | null): Prisma.OrderWhereInput {
+    const q = term?.trim();
+    if (!q) return {};
+    if (/^[\d +()-]+$/.test(q)) {
+      const nat = OrdersService.nationalDigits(q);
+      return nat ? { clientPhone: { startsWith: nat } } : {};
+    }
+    return {
+      OR: [
+        { reference: { contains: q } },
+        { clientName: { contains: q } },
+      ],
+    };
+  }
+
+  /** The shared date-window control, applied to `created_at`. */
+  private static dateClause(
+    preset?: DatePreset | null,
+    from?: string | null,
+    to?: string | null,
+  ): Prisma.OrderWhereInput {
+    const w = resolveDateWindow(
+      preset ?? DatePreset.all,
+      from ?? undefined,
+      to ?? undefined,
+    );
+    if (!w.gte && !w.lt) return {};
+    return { createdAt: { ...(w.gte ? { gte: w.gte } : {}), ...(w.lt ? { lt: w.lt } : {}) } };
   }
 
   /**
@@ -224,43 +312,52 @@ export class OrdersService {
     const scope = viewer.canViewAll ? 'all' : `u${viewer.id}`;
     return [
       scope,
-      f.status ?? '-',
+      // One slot for "which statuses": the sorted group, else the single
+      // status, else nothing. Sorted so ['wfd','dip'] and ['dip','wfd'] share
+      // a key.
+      f.statuses && f.statuses.length
+        ? [...f.statuses].sort().join('+')
+        : (f.status ?? '-'),
       f.type ?? '-',
       f.countryId ?? '-',
       f.merchantId ?? '-',
       f.agentId ?? '-',
-      f.phone ?? '-',
-      f.after ?? '-',
-      f.limit ?? DEFAULT_PAGE,
+      f.search?.trim() || '-',
+      `p${f.page ?? 1}`,
+      `n${f.perPage ?? 25}`,
+      `${f.sort ?? 'createdAt'}.${f.dir ?? 'desc'}`,
+      `${f.datePreset ?? 'all'}.${f.dateFrom ?? ''}.${f.dateTo ?? ''}`,
     ].join(':');
   }
 
+  /**
+   * The queue, as a STANDARD admin list: `{ rows, pageInfo }`, offset-paginated,
+   * one shared `<DataTable>` on the client. The filtered COUNT(*) is paid on
+   * every page — accepted here for the same reasons `AdminListArgs` accepts it
+   * everywhere (numbered pages + a real total, bounded by MAX_PAGE, the count
+   * rides idx_orders_queue). The 30s list cache and the separately-cached
+   * status strip keep the hot path off MySQL between writes.
+   */
   async list(viewer: Viewer, f: OrderListFilter) {
-    const limit = Math.min(Math.max(f.limit ?? DEFAULT_PAGE, 1), MAX_PAGE);
     const key = orderListKey(this.signature(viewer, f));
 
     return this.cache.getOrLoad(key, ORDER_LIST_TTL, async () => {
       const where = this.whereFor(viewer, f);
 
-      // Keyset seek. `createdAt` DESC with `id` DESC as the tiebreaker is a
-      // total order, so a page can neither skip a row nor repeat one when two
-      // orders land in the same second — which at 100k/day they constantly do.
-      if (f.after) {
-        const c = decodeCursor(f.after);
-        const at = new Date(c.v);
-        if (Number.isNaN(at.getTime())) {
-          throw AppException.validation('Invalid pagination cursor');
-        }
-        where.OR = [
-          { createdAt: { lt: at } },
-          { createdAt: at, id: { lt: BigInt(c.id) } },
-        ];
-      }
+      const total = await this.db.order.count({ where });
+      const { skip, take, info } = paginate(
+        { page: f.page ?? 1, perPage: f.perPage ?? 25 },
+        total,
+      );
 
+      const dir: 'asc' | 'desc' = f.dir === 'asc' ? 'asc' : 'desc';
       const rows = await this.db.order.findMany({
         where,
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: limit + 1, // one extra: the only way to know there IS a next page
+        // Whitelist lookup, never a client column name → orderBy. Unknown key
+        // falls back to `createdAt`.
+        orderBy: (SORT_MAP[f.sort ?? ''] ?? SORT_MAP.createdAt)(dir),
+        skip,
+        take,
         select: {
           id: true,
           reference: true,
@@ -281,32 +378,19 @@ export class OrdersService {
         },
       });
 
-      const hasNext = rows.length > limit;
-      const page = hasNext ? rows.slice(0, limit) : rows;
-      const last = page.at(-1);
-
       return {
-        items: page.map((o) => ({
+        rows: rows.map((o) => ({
           ...o,
           id: o.id.toString(),
           merchantId: o.merchantId.toString(),
           agentId: o.agentId?.toString() ?? null,
           grandTotal: o.grandTotal.toString(),
-          // Cached as JSON: a raw Date survives the FIRST (cache-miss) response,
-          // but round-trips through Redis as a string, and the DateTime scalar
-          // returns null for anything that isn't a Date — silently breaking
-          // every response served from cache. Stringify here, same as the other
-          // non-JSON-native fields above.
+          // JSON round-trips through Redis: a Date becomes a string and the
+          // DateTime scalar then returns null for every cache hit. Stringify
+          // here so the miss and the hit are identical.
           createdAt: o.createdAt.toISOString(),
         })),
-        endCursor:
-          hasNext && last
-            ? encodeCursor({
-                v: last.createdAt.toISOString(),
-                id: Number(last.id),
-              })
-            : null,
-        hasNext,
+        pageInfo: info,
       };
     });
   }
@@ -319,11 +403,27 @@ export class OrdersService {
    * and costs one pass.
    */
   async counts(viewer: Viewer, f: OrderListFilter) {
-    const sig = this.signature(viewer, { ...f, status: null, after: null });
+    // The counts are the WHOLE scoped set broken down by status — every bucket,
+    // regardless of which view or page is open. Everything that only shapes the
+    // LIST (the status filter itself, pagination, sort, the date window) is
+    // stripped from both the key and the query so they cannot disagree.
+    const listOnly: OrderListFilter = {
+      ...f,
+      status: null,
+      statuses: null,
+      page: null,
+      perPage: null,
+      sort: null,
+      dir: null,
+      datePreset: null,
+      dateFrom: null,
+      dateTo: null,
+    };
+    const sig = this.signature(viewer, listOnly);
     return this.cache.getOrLoad(orderCountsKey(sig), ORDER_COUNTS_TTL, async () => {
       const grouped = await this.db.order.groupBy({
         by: ['status'],
-        where: this.whereFor(viewer, { ...f, status: null }),
+        where: this.whereFor(viewer, listOnly),
         _count: { _all: true },
       });
       const byStatus = new Map(grouped.map((g) => [g.status, g._count._all]));
@@ -332,6 +432,129 @@ export class OrdersService {
         count: byStatus.get(s) ?? 0,
       }));
     });
+  }
+
+  /**
+   * Staff who may be set as an order's operator — the Assign dialog's picker,
+   * and the allow-list `assign()` validates a target id against.
+   *
+   * "Operational" roles only: an order handed to a finance clerk or a merchant
+   * is a misfiled order. The set mirrors the "Operations" sidebar department
+   * (`USER_GROUPS`) so the two never drift. Cached as one 24h identity-tier
+   * document (see ORDER_AGENTS_KEY).
+   */
+  async agentOptions(): Promise<Array<{ id: string; label: string }>> {
+    return this.cache.getOrLoad(ORDER_AGENTS_KEY, ORDER_AGENTS_TTL, async () => {
+      const rows = await this.db.users.findMany({
+        where: {
+          deleted_at: null,
+          status: 'active',
+          user_roles: {
+            some: { roles: { key: { in: [...OPERATOR_ROLE_KEYS] } } },
+          },
+        },
+        select: { id: true, first_name: true, last_name: true, username: true },
+        orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
+        take: 500,
+      });
+      return rows.map((u) => ({
+        id: u.id.toString(),
+        label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+      }));
+    });
+  }
+
+  /** True iff `agentId` is one of the assignable operators. */
+  async isAssignableAgent(agentId: bigint): Promise<boolean> {
+    const options = await this.agentOptions();
+    return options.some((o) => o.id === agentId.toString());
+  }
+
+  /**
+   * Whether each PRIMARY line may still offer an up-sell and a cross-sell.
+   *
+   * ═════════════════════════════════════════════════════════════════════════
+   * A BUTTON THAT OPENS AN EMPTY DIALOG IS A BUG, NOT A FEATURE
+   * ═════════════════════════════════════════════════════════════════════════
+   * The rule the owner stated: if there is no up-sell price for it, or no
+   * cross-sell products for it, do not show the option at all. So the answer
+   * is computed once, server-side, from the SAME facts the picker and the
+   * mutation use — never guessed in the UI, which would drift the moment
+   * either changes.
+   *
+   *   canUpsell     drop-shipping → ALWAYS true. The price is trader+40%,
+   *                 derived, and cannot be missing.
+   *                 wholesale → only when this merchant has set an up-sell
+   *                 price for THIS SKU.
+   *
+   *   canCrossSell  both sides → the product must have at least one active
+   *                 cross-sell link in THIS ORDER'S merchant scope. On
+   *                 wholesale, at least one of those targets must also carry a
+   *                 cross-sell price from this merchant, or the dialog would
+   *                 list products the mutation refuses.
+   *
+   * Cost: ONE query on drop-shipping, three on wholesale, all inside the
+   * cached document. Non-primary lines never carry either button, so they are
+   * not consulted at all.
+   */
+  private async itemOfferability(
+    merchantKey: bigint,
+    items: readonly { id: bigint; kind: string; skuId: bigint; productId: number }[],
+  ): Promise<Map<bigint, { canUpsell: boolean; canCrossSell: boolean }>> {
+    const out = new Map<bigint, { canUpsell: boolean; canCrossSell: boolean }>();
+    const primaries = items.filter((i) => i.kind === 'primary');
+    for (const i of items) {
+      out.set(i.id, { canUpsell: false, canCrossSell: false });
+    }
+    if (primaries.length === 0) return out;
+
+    const wholesale = merchantKey !== 0n;
+    const productIds = [...new Set(primaries.map((i) => i.productId))];
+
+    const links = await this.db.productLink.findMany({
+      where: {
+        type: 'cross_sell',
+        active: true,
+        deletedAt: null,
+        merchantKey,
+        sourceProductId: { in: productIds },
+      },
+      select: { sourceProductId: true, targetProductId: true },
+    });
+
+    // On wholesale, a link whose target this merchant has never priced is not
+    // an offer — the picker drops it and addItem refuses it, so it must not
+    // light the button either.
+    let usable = links;
+    if (wholesale && links.length > 0) {
+      const priced = await this.sellPrices.pricedProductIds(
+        merchantKey,
+        [...new Set(links.map((l) => l.targetProductId))],
+        'cross_sell',
+      );
+      usable = links.filter((l) => priced.has(l.targetProductId));
+    }
+    const hasCrossSell = new Set(
+      usable
+        .map((l) => l.sourceProductId)
+        .filter((id): id is number => id != null),
+    );
+
+    const upsellPrices = wholesale
+      ? await this.sellPrices.wholesalePriceMap(
+          merchantKey,
+          primaries.map((i) => i.skuId),
+          'up_sell',
+        )
+      : null;
+
+    for (const i of primaries) {
+      out.set(i.id, {
+        canUpsell: upsellPrices === null ? true : upsellPrices.has(i.skuId),
+        canCrossSell: hasCrossSell.has(i.productId),
+      });
+    }
+    return out;
   }
 
   /**
@@ -416,8 +639,28 @@ export class OrdersService {
             })
           : [];
 
+        // WHICH BUTTONS THE PRIMARY ROWS MAY SHOW (024).
+        //
+        // Computed HERE, inside the cached document, rather than per request:
+        // this page is refreshed constantly by call-centre agents, and two
+        // extra queries per render on a hot path to decide a button's
+        // visibility is exactly the cost the document cache exists to remove.
+        // The 60s TTL bounds how long a just-configured price stays invisible,
+        // and every order write drops the key anyway.
+        const offerability = await this.itemOfferability(
+          order.merchantKey,
+          order.items,
+        );
+
         return {
           ...order,
+          items: order.items.map((i) => ({
+            ...i,
+            ...(offerability.get(i.id) ?? {
+              canUpsell: false,
+              canCrossSell: false,
+            }),
+          })),
           agentLabels: Object.fromEntries(
             agents.map((u) => [
               u.id.toString(),
@@ -432,7 +675,16 @@ export class OrdersService {
     // Scope is checked AFTER the cache read, never baked into the key: one
     // order is one document regardless of who asks, and keying it per viewer
     // would multiply the keyspace for an identical payload.
-    if (!viewer.canViewAll && doc.merchantId !== viewer.id) {
+    //
+    // Mirrors `scopeFor`: a non-privileged caller may open an order they own
+    // as the merchant OR one assigned to them as the operator (`agentId`).
+    // Without the second clause an agent could see a row in their own queue
+    // and get a 403 trying to open it.
+    if (
+      !viewer.canViewAll &&
+      doc.merchantId !== viewer.id &&
+      doc.agentId !== viewer.id
+    ) {
       throw AppException.forbidden();
     }
 

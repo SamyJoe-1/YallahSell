@@ -57,3 +57,38 @@ export const ORDER_LIST_TTL = 30;
 export const orderCountsKey = (signature: string): string =>
   `ord:counts:${signature}`;
 export const ORDER_COUNTS_TTL = 5 * 60;
+
+/**
+ * The assignable-operators list for the Assign dialog.
+ *
+ * Identity tier (§5.1): the staff directory changes a handful of times a
+ * month, this is read only when a supervisor opens the Assign picker, and it
+ * is the SAME list for every supervisor — so one un-keyed 24h document, not
+ * one per viewer. Invalidated by nothing today (a new agent shows up within
+ * the day); wire a `del` here from the role-assignment endpoint if that lag
+ * ever needs closing.
+ */
+export const ORDER_AGENTS_KEY = 'ord:agents:all';
+export const ORDER_AGENTS_TTL = 24 * 60 * 60;
+
+/**
+ * The versioned namespace for SELL CONFIGURATION — merchant cross-sell links
+ * (`product_links`) and merchant prices (`product_sell_prices`), both added in
+ * migration 024.
+ *
+ * ▲ ANY write to either table MUST end in
+ *   `SellPriceService.invalidateConfig(...)`, which bumps this. The picker's
+ *   own 6h result cache keys on a filter signature that contains NONE of this
+ *   configuration, so without the bump a merchant handed a new cross-sell
+ *   price would not see the product appear in his picker for up to six hours —
+ *   and nobody would connect the two symptoms. A version bump orphans every
+ *   picker key at once, with no wildcard scan (§5.1).
+ *
+ * It lives HERE, beside the other cache keys, rather than on either service:
+ * the picker reads it and SellPriceService bumps it, and hanging it off either
+ * one would make the two import each other in a cycle — which TypeScript
+ * compiles happily and Nest then resolves to `undefined` at runtime, turning
+ * the key into `ver:undefined` and silently disabling the invalidation this
+ * constant exists to guarantee.
+ */
+export const SELL_CFG_NS = 'sellcfg';

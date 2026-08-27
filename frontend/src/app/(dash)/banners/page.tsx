@@ -8,6 +8,7 @@ import { fetchBanners, type AdminBannerRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -25,6 +26,11 @@ export default function BannersPage() {
   const remove = useRowDialog<AdminBannerRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const bulkArchive = useBulkArchive<AdminBannerRow>({
+    entity: "banner",
+    permission: "banners.manage",
+    onDone: refresh,
+  });
 
   const columns: Array<Column<AdminBannerRow>> = React.useMemo(
     () => [
@@ -119,6 +125,7 @@ export default function BannersPage() {
         load={fetchBanners}
         showDate={false}
         refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
         headerActions={[
           {
             key: "create",
@@ -155,6 +162,7 @@ export default function BannersPage() {
         name={remove.row?.altEn ?? `Banner ${remove.row?.id ?? ""}`}
         onDone={refresh}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

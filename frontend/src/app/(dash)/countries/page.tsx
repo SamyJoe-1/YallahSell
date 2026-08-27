@@ -8,6 +8,7 @@ import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { CountryFormDialog } from "./CountryFormDialog";
+import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
@@ -33,6 +34,11 @@ export default function CountriesPage() {
   const remove = useRowDialog<AdminCountryRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const bulkArchive = useBulkArchive<AdminCountryRow>({
+    entity: "country",
+    permission: "countries.manage",
+    onDone: refresh,
+  });
 
   const columns: Array<Column<AdminCountryRow>> = React.useMemo(
     () => [
@@ -119,6 +125,7 @@ export default function CountriesPage() {
         load={fetchCountries}
         showDate={false}
         refreshKey={refreshKey}
+      bulkActions={[bulkArchive.action]}
         headerActions={[
           {
             key: "create",
@@ -169,6 +176,7 @@ export default function CountriesPage() {
         name={remove.row?.name}
         onDone={refresh}
       />
+      {bulkArchive.dialog}
     </>
   );
 }

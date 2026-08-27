@@ -51,6 +51,14 @@ import {
  *   up/cross    Edit (qty AND price) · Delete
  *   free gift   Edit (qty) · Delete
  *
+ * The first two are CONDITIONAL. Up-sell renders only where a price for it
+ * exists, and Cross-sell only where the product actually has cross-sell
+ * products in this order's stock pool — the server answers both on the row
+ * (`canUpsell` / `canCrossSell`). On a drop-shipping order the up-sell price is
+ * always derivable (trader price +40%), so that button is always there; on a
+ * wholesale order the merchant sets both prices by hand and an unset one means
+ * he does not offer it.
+ *
  * The last primary line CANNOT be deleted: an order with no primary line is not
  * an order, it is a basket of add-ons with nothing to add them to — and the
  * server would reject the up-sells hanging off it anyway. The button is disabled
@@ -409,18 +417,40 @@ function ItemRow({
         <div className="flex flex-nowrap items-center justify-end gap-1 whitespace-nowrap">
           {editable && item.kind === "primary" && (
             <>
-              {/* Same colours as the Up-sell / Cross-sell tiles on the Totals
-                  card — this button is what feeds them. */}
-              <CardButton tone="sky" icon={<TrendIcon />} onClick={onUpsell}>
-                {t("orders.kind.up_sell")}
-              </CardButton>
-              <CardButton
-                tone="emerald"
-                icon={<SwapIcon />}
-                onClick={onCrossSell}
-              >
-                {t("orders.kind.cross_sell")}
-              </CardButton>
+              {/* ▲ HIDDEN, NOT DISABLED — the one place on this card where that
+                  is the right call, and it is deliberate.
+
+                  Everywhere else here a refused action is greyed out with its
+                  reason in the tooltip, because a button that vanishes teaches
+                  nobody why. This is different: there is no reason to teach.
+                  "This account has not priced an up-sell for this variant" is
+                  not a rule the agent can satisfy on the phone — it is
+                  configuration that belongs to someone else, on another screen,
+                  and surfacing it here would put an unfixable dead control in
+                  front of somebody mid-call.
+
+                  Both flags come from the SERVER (see OrdersService
+                  .itemOfferability), computed from the same facts the picker
+                  and the add mutation use. Deciding it here from the row's own
+                  data is impossible anyway: whether a cross-sell link exists,
+                  and whether this merchant priced it, are not on this row.
+
+                  Same colours as the Up-sell / Cross-sell tiles on the Totals
+                  card — these buttons are what feed them. */}
+              {item.canUpsell && (
+                <CardButton tone="sky" icon={<TrendIcon />} onClick={onUpsell}>
+                  {t("orders.kind.up_sell")}
+                </CardButton>
+              )}
+              {item.canCrossSell && (
+                <CardButton
+                  tone="emerald"
+                  icon={<SwapIcon />}
+                  onClick={onCrossSell}
+                >
+                  {t("orders.kind.cross_sell")}
+                </CardButton>
+              )}
             </>
           )}
           {editable && (
