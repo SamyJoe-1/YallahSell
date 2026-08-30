@@ -123,6 +123,11 @@ export default function OrderViewPage() {
           {order.reference}
         </h1>
         <Pill tone={STATUS_TONE[order.status]}>{t(order.statusLabelKey)}</Pill>
+        {/* Dispatch sub-stage — only ever set on a logistic order in wfd. Sits
+            right after the status because it IS the status, at finer grain. */}
+        {order.dispatchStageLabelKey && (
+          <Pill tone="neutral">{t(order.dispatchStageLabelKey)}</Pill>
+        )}
         <span className="text-xs text-[var(--text-muted)]">
           {TYPE_LABEL[order.type]}
         </span>

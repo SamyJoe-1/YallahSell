@@ -85,7 +85,14 @@ export interface HeaderAction {
 
 // ── Filters ──────────────────────────────────────────────────────────────────
 
-export type FilterKind = "search" | "select" | "multiselect" | "bool" | "date";
+export type FilterKind =
+  | "search"
+  | "select"
+  | "multiselect"
+  | "bool"
+  | "date"
+  | "asyncselect"
+  | "asyncmultiselect";
 
 export interface FilterOption {
   value: string;
@@ -103,6 +110,31 @@ export interface FilterDef {
   /** `select` with many options gets a type-to-filter box above the list. */
   searchable?: boolean;
   placeholder?: string;
+  /**
+   * `asyncselect` / `asyncmultiselect` only — the catalogue is too big to
+   * preload, so the panel queries the server as the user types (debounced) and
+   * `loadOptions` returns the matches for that query. An empty string means
+   * "the list before anyone types". `ctx.draft` is the panel's in-progress
+   * filter values, so a dependent field (City) can scope to the Country the
+   * user just picked but hasn't applied yet.
+   */
+  loadOptions?: (
+    query: string,
+    ctx: { draft: Record<string, string | string[] | undefined> },
+  ) => Promise<FilterOption[]>;
+  /**
+   * `asyncselect` / `asyncmultiselect` only — a currently-applied value read
+   * back from the URL has no entry in any static `options`, so this turns the
+   * raw value into a label for the chip row. Returns undefined when the label
+   * isn't known yet (the panel then shows the raw value until reopened).
+   */
+  resolveLabel?: (value: string) => string | undefined;
+  /**
+   * A filter whose available values depend on another filter's current value
+   * (City needs a Country). The panel disables it and shows this hint until
+   * `dependsOn` has a value.
+   */
+  dependsOn?: string;
 }
 
 /**

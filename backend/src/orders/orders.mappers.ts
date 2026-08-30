@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { STATUS_LABEL_KEY, type OrderStatus, type OrderType } from './order-status';
+import {
+  DISPATCH_STAGE_LABEL_KEY,
+  STATUS_LABEL_KEY,
+  type DispatchStage,
+  type OrderStatus,
+  type OrderType,
+} from './order-status';
 import type { Settlement, Totals } from './order-money';
 import type {
   OrderActivityChangeModel,
@@ -49,10 +55,18 @@ export class OrdersMapper {
         // a non-nullable field and blows up the whole response. Normalise
         // here so miss and hit produce the same wire shape.
         createdAt: new Date(o.createdAt as string | Date),
+        updatedAt: new Date(o.updatedAt as string | Date),
+        // Same JSON round-trip hazard as createdAt: a cache hit hands this back
+        // as an ISO string, and the nullable DateTime scalar only accepts Date.
+        assignedAt: o.assignedAt ? new Date(o.assignedAt as string | Date) : null,
         statusLabelKey: STATUS_LABEL_KEY(
           o.type as OrderType,
           o.status as OrderStatus,
         ),
+        dispatchStage: (o.dispatchStage as DispatchStage | null) ?? null,
+        dispatchStageLabelKey: o.dispatchStage
+          ? DISPATCH_STAGE_LABEL_KEY(o.dispatchStage as DispatchStage)
+          : null,
       })) as OrderPageModel['rows'],
       pageInfo: page.pageInfo,
     };
@@ -136,6 +150,9 @@ export class OrdersMapper {
     totals: Totals;
     projected: Settlement;
     nextStatuses: readonly OrderStatus[];
+    dispatchStage: DispatchStage | null;
+    dispatchStageLabelKey: string | null;
+    nextDispatchStages: readonly DispatchStage[];
     itemsEditable: boolean;
     canBackToPending: boolean;
     settled: boolean;
@@ -149,6 +166,8 @@ export class OrdersMapper {
       type: d.type as OrderDetailModel['type'],
       status: d.status as OrderDetailModel['status'],
       statusLabelKey: STATUS_LABEL_KEY(d.type, d.status),
+      dispatchStage: (d.dispatchStage as OrderDetailModel['dispatchStage']) ?? null,
+      dispatchStageLabelKey: d.dispatchStageLabelKey,
       epoch: o.epoch,
       countryId: o.countryId,
       currencyCode: o.currencyCode,
@@ -233,6 +252,8 @@ export class OrdersMapper {
       },
 
       nextStatuses: d.nextStatuses as OrderDetailModel['nextStatuses'],
+      nextDispatchStages:
+        d.nextDispatchStages as OrderDetailModel['nextDispatchStages'],
       itemsEditable: d.itemsEditable,
       canBackToPending: d.canBackToPending,
       can: d.can,

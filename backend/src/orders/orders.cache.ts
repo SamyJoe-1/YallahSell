@@ -72,6 +72,19 @@ export const ORDER_AGENTS_KEY = 'ord:agents:all';
 export const ORDER_AGENTS_TTL = 24 * 60 * 60;
 
 /**
+ * The queue's server-searched filter option lists — Marketer, Product, SKU.
+ *
+ * Keyed on the NORMALISED query string (lower-cased, trimmed), not the caller:
+ * "blue mug" typed by two agents is one lookup. 5 minutes — long enough that a
+ * typeahead round-tripping the same prefix twice hits Redis, short enough that
+ * a product renamed today shows up in the filter within the coffee break.
+ * `'*'` is the empty-query bucket (the list shown before anyone types).
+ */
+export const orderFilterOptKey = (kind: string, q: string): string =>
+  `ord:fopt:${kind}:${q || '*'}`;
+export const ORDER_FILTER_OPT_TTL = 5 * 60;
+
+/**
  * The versioned namespace for SELL CONFIGURATION — merchant cross-sell links
  * (`product_links`) and merchant prices (`product_sell_prices`), both added in
  * migration 024.

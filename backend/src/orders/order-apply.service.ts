@@ -46,12 +46,15 @@ import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { findFeeOption } from '../finance/fee-options';
 import {
+  dispatchStageOnEnter,
   isBillingPoint,
   stockAppliesAt,
   type OrderStatus,
   type OrderType,
 } from './order-status';
 import { rollUp, settle, unitsBySku, type LineInput } from './order-money';
+import { StockBandService } from '../notifications/stock-band.service';
+import type { StagedNotification } from '../notifications/notifications.types';
 
 /** Prisma transaction client — every method here demands one. */
 type Tx = Prisma.TransactionClient;
@@ -78,7 +81,10 @@ const DUPLICATE_KEY = 'P2002';
 export class OrderApplyService {
   private static readonly logger = new Logger(OrderApplyService.name);
 
-  constructor(private readonly db: CatalogPrismaService) {}
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly stockBands: StockBandService,
+  ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
   // The guard
@@ -132,15 +138,15 @@ export class OrderApplyService {
     tx: Tx,
     order: ApplyContext,
     actorId: bigint | null,
-  ): Promise<void> {
-    if (!order.stockManaged) return;
-    if (!(await this.claimPhase(tx, order, 'stock', actorId))) return;
+  ): Promise<StagedNotification[]> {
+    if (!order.stockManaged) return [];
+    if (!(await this.claimPhase(tx, order, 'stock', actorId))) return [];
 
     const lines = await tx.orderItem.findMany({
       where: { orderId: order.id },
       select: { skuId: true, qty: true },
     });
-    if (lines.length === 0) return;
+    if (lines.length === 0) return [];
 
     const units = [...unitsBySku(lines).entries()].sort(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
@@ -177,6 +183,21 @@ export class OrderApplyService {
       where: { id: order.id },
       data: { stockAppliedAt: new Date() },
     });
+
+    // Re-band the SKUs we just drew from, and stage a low-stock alert for any
+    // that got WORSE. This must run HERE and not anywhere else: the conditional
+    // decrements above already hold an exclusive row lock on every one of these
+    // SKUs, so two orders crossing a threshold in the same millisecond
+    // serialise and exactly one of them emits. Calling it before the decrement,
+    // or after the transaction, reintroduces the double-alert it prevents.
+    //
+    // Returned rather than published: nothing may be announced while this
+    // transaction can still roll back. The caller publishes after commit.
+    return this.stockBands.apply(
+      tx,
+      units.map(([skuId]) => skuId),
+      actorId,
+    );
   }
 
   /**
@@ -232,6 +253,17 @@ export class OrderApplyService {
         where: { id: order.id },
         data: { stockAppliedAt: null },
       });
+      // Units came BACK, so the band moved up. Re-band silently — an upward
+      // crossing never notifies (StockBandService), but it must still be
+      // WRITTEN, because that is what re-arms the alert. Skipping it here is
+      // the subtle bug: a SKU that sold out, then had a returned parcel put
+      // units back, would stay marked `out` forever and never fire again on the
+      // next real sell-out. `apply` returns nothing to publish on this path.
+      await this.stockBands.apply(
+        tx,
+        outstanding.map((o) => o.skuId),
+        actorId,
+      );
     }
   }
 
@@ -516,7 +548,14 @@ export class OrderApplyService {
         noAnswerStreak: 0,
         cancelReasonId: null,
         confirmedAt: null,
+        deliveredAt: null,
+        cancelledAt: null,
         closedAt: null,
+        // A logistic order resets back to `wfd`, so it also resets to the first
+        // dispatch stage; every other type resets to a call-centre status where
+        // no stage applies, so this is null. ck_orders_dispatch_stage would
+        // reject any other pairing.
+        dispatchStage: dispatchStageOnEnter(order.type, resetTo),
       },
     });
   }
@@ -534,9 +573,10 @@ export class OrderApplyService {
     tx: Tx,
     order: ApplyContext,
     actorId: bigint | null,
-  ): Promise<void> {
+  ): Promise<StagedNotification[]> {
+    let staged: StagedNotification[] = [];
     if (order.status === stockAppliesAt(order.type)) {
-      await this.applyStock(tx, order, actorId);
+      staged = await this.applyStock(tx, order, actorId);
     }
     if (order.status === 'returned') {
       await this.restoreStock(tx, order, 'return', actorId);
@@ -544,5 +584,6 @@ export class OrderApplyService {
     if (isBillingPoint(order.type, order.status)) {
       await this.settleFinance(tx, order, actorId);
     }
+    return staged;
   }
 }

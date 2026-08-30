@@ -185,11 +185,14 @@ export function DataTable<Row>({
     .map((f) => {
       const v = state.values[f.key];
       if (v === undefined || (Array.isArray(v) && v.length === 0)) return null;
-      const label = Array.isArray(v)
-        ? v
-            .map((x) => f.options?.find((o) => o.value === x)?.label ?? x)
-            .join(", ")
-        : (f.options?.find((o) => o.value === v)?.label ?? v);
+      const lbl = (x: string): string => {
+        const full =
+          f.options?.find((o) => o.value === x)?.label ??
+          f.resolveLabel?.(x) ??
+          x;
+        return full.length > 15 ? `${full.slice(0, 15)}…` : full;
+      };
+      const label = Array.isArray(v) ? v.map(lbl).join(", ") : lbl(v);
       return { key: f.key, text: `${f.label}: ${label}` };
     })
     .filter((c): c is { key: string; text: string } => c !== null);
@@ -443,18 +446,18 @@ export function DataTable<Row>({
                         className="inline-flex items-center gap-1 hover:text-[var(--text)]"
                       >
                         {c.label}
-                        <span aria-hidden="true" className="inline-flex flex-col justify-center gap-[1px]">
+                        <span aria-hidden="true" className="inline-flex flex-col justify-center -space-y-[4px]">
                           <CaretUpIcon
                             className={cn(
                               state.sort === c.key && state.dir === "asc"
-                                ? "opacity-100 text-primary-600 drop-shadow-[0_0_3px_var(--color-primary)]"
+                                ? "opacity-100 text-primary-600 drop-shadow-[0_0_3px_var(--color-primary)] dark:text-white dark:drop-shadow-[0_0_4px_rgba(255,255,255,0.85)]"
                                 : "opacity-25",
                             )}
                           />
                           <CaretDownIcon
                             className={cn(
                               state.sort === c.key && state.dir === "desc"
-                                ? "opacity-100 text-primary-600 drop-shadow-[0_0_3px_var(--color-primary)]"
+                                ? "opacity-100 text-primary-600 drop-shadow-[0_0_3px_var(--color-primary)] dark:text-white dark:drop-shadow-[0_0_4px_rgba(255,255,255,0.85)]"
                                 : "opacity-25",
                             )}
                           />

@@ -45,6 +45,12 @@ export type OrderStatus =
   | "delivered"
   | "returned";
 
+/**
+ * Dispatch sub-stage — a label UNDER `wfd`, `logistic` orders only. NOT a
+ * status: it moves no stock and no money. Null for every other type/status.
+ */
+export type DispatchStage = "label_created" | "preparing" | "ready";
+
 export type OrderItemKind = "primary" | "up_sell" | "cross_sell" | "free_gift";
 export type ContactChannel = "phone" | "whatsapp" | "email";
 export type ContactResult = "answered" | "no_answer" | "sent";
@@ -60,18 +66,34 @@ export interface OrderRow {
    * COMPILE error here rather than a raw `status.foo` rendered at an agent.
    */
   statusLabelKey: MessageKey;
+  /**
+   * Dispatch sub-stage — non-null ONLY for a logistic order in `wfd`. Lets the
+   * queue show "Label Created" (untouched) apart from "Preparing"/"Ready".
+   */
+  dispatchStage: DispatchStage | null;
+  dispatchStageLabelKey: MessageKey | null;
   countryId: number;
   currencyCode: string;
   merchantId: string;
   agentId: string | null;
+  /** When the operator was set. NULL when unassigned / never assigned. */
+  assignedAt: string | null;
   clientName: string;
   clientPhone: string;
   grandTotal: string;
+  /** finalTotal ?? grandTotal — what the customer actually pays. Decimal string. */
+  payableTotal: string;
+  /** The source store's own id for this order. NULL for in-house orders. */
+  externalRef: string | null;
+  /** First primary line's product title. NULL when the order has no line yet. */
+  firstProductEn: string | null;
+  firstProductAr: string | null;
   callAttempts: number;
   noAnswerStreak: number;
   stockManaged: boolean;
   financeManaged: boolean;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface OrderItemRow {
@@ -179,6 +201,8 @@ export interface OrderCapabilities {
   backToPending: boolean;
   resetOrder: boolean;
   logContact: boolean;
+  /** May move the dispatch sub-stage forward (logistic order in wfd). */
+  advanceDispatch: boolean;
   viewFees: boolean;
   viewMarketerFinance: boolean;
   viewCompanyFinance: boolean;
@@ -190,6 +214,9 @@ export interface OrderDetail {
   type: OrderType;
   status: OrderStatus;
   statusLabelKey: MessageKey;
+  /** Dispatch sub-stage — logistic + wfd only, null everywhere else. */
+  dispatchStage: DispatchStage | null;
+  dispatchStageLabelKey: MessageKey | null;
   epoch: number;
   countryId: number;
   currencyCode: string;
@@ -232,6 +259,8 @@ export interface OrderDetail {
    * the copy in the browser is the one that offers an illegal move.
    */
   nextStatuses: OrderStatus[];
+  /** Dispatch stages still reachable from here — the sub-ladder inside `wfd`. */
+  nextDispatchStages: DispatchStage[];
   itemsEditable: boolean;
   canBackToPending: boolean;
   can: OrderCapabilities;
@@ -250,6 +279,39 @@ export const TYPE_LABEL: Record<OrderType, string> = {
   call_center: "Call Center",
   logistic: "Logistics",
   full_operation: "Full Operation",
+};
+
+/**
+ * One colour per order type — the Type column renders inside a widget, not as
+ * bare text, so each type reads at a glance.
+ */
+export const TYPE_TONE: Record<OrderType, OrderTone> = {
+  drop_shipping: "info",
+  call_center: "warning",
+  logistic: "success",
+  full_operation: "neutral",
+};
+
+/**
+ * The Status column shows ONE canonical name per status, the same in every
+ * context — never the logistics-only relabel (`statusLabelKey` still carries
+ * that for screens that want it). "wfd"/"dip" are spelled out; the raw enum
+ * value is never shown to a user.
+ *
+ * These are the BASE `status.*` i18n keys — the vocabulary, before any
+ * per-type override.
+ */
+export const STATUS_KEY: Record<OrderStatus, MessageKey> = {
+  pending: "status.pending",
+  processing: "status.processing",
+  no_answer: "status.no_answer",
+  duplicated: "status.duplicated",
+  cancelled: "status.cancelled",
+  confirmed: "status.confirmed",
+  wfd: "status.wfd",
+  dip: "status.dip",
+  delivered: "status.delivered",
+  returned: "status.returned",
 };
 
 /**
@@ -290,9 +352,11 @@ export function formatMoney(value: string, currency?: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ORDER_ROW_FIELDS = `
-  id reference type status statusLabelKey countryId currencyCode
-  merchantId agentId clientName clientPhone grandTotal
-  callAttempts noAnswerStreak stockManaged financeManaged createdAt
+  id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
+  countryId currencyCode
+  merchantId agentId assignedAt clientName clientPhone
+  grandTotal payableTotal externalRef firstProductEn firstProductAr
+  callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
 `;
 
 /**
@@ -304,9 +368,14 @@ const ORDER_ROW_FIELDS = `
  */
 const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
-  "$countryId: Int, $agentId: ID";
+  "$countryId: Int, $cityId: ID, $agentId: ID, $merchantId: ID, " +
+  "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
+  "$callCount: String, $dateField: OrderDateField";
 const ORDER_FILTER_ARGS =
-  "status: $status, statuses: $statuses, type: $type, countryId: $countryId, agentId: $agentId";
+  "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
+  "cityId: $cityId, agentId: $agentId, merchantId: $merchantId, " +
+  "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
+  "callCount: $callCount, dateField: $dateField";
 
 const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
@@ -331,7 +400,22 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     statuses: statuses.length ? statuses : undefined,
     type: q.get("type") || undefined,
     countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
+    cityId: q.get("cityId") || undefined,
     agentId: q.get("agentId") || undefined,
+    merchantId: q.get("merchantId") || undefined,
+    cancelReasonId: q.get("cancelReasonId")
+      ? Number(q.get("cancelReasonId"))
+      : undefined,
+    productIds: q.getAll("productIds").length
+      ? q.getAll("productIds").map(Number)
+      : undefined,
+    skuIds: q.getAll("skuIds").length ? q.getAll("skuIds") : undefined,
+    callCount: q.get("callCount") || undefined,
+    // `created` is the server default — omit it so it never bloats the URL.
+    dateField:
+      q.get("dateField") && q.get("dateField") !== "created"
+        ? q.get("dateField")
+        : undefined,
   };
 }
 
@@ -380,7 +464,8 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
   return gql<{ order: OrderDetail }>(
     `query Order($id: ID!) {
        order(id: $id) {
-         id reference type status statusLabelKey epoch countryId currencyCode
+         id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
+         epoch countryId currencyCode
          merchantId agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng
@@ -402,10 +487,11 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
            marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
            finalTotal payableTotal liftPercent
          }
-         nextStatuses itemsEditable canBackToPending
+         nextStatuses nextDispatchStages itemsEditable canBackToPending
          can {
            editItems editClient editPrimaryTotal editFinalTotal
            advanceStatus cancelOrder backToPending resetOrder logContact
+           advanceDispatch
            viewFees viewMarketerFinance viewCompanyFinance
          }
          createdAt confirmedAt stockAppliedAt financeSettledAt
@@ -483,6 +569,68 @@ export function fetchOrderAgents(): Promise<OrderAgentOption[]> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Queue filter option lists — server-searched typeaheads (Marketer / Product /
+// SKU). The catalogue is far too large to preload; each call is debounced in
+// the panel and the server caches the result 5 minutes per normalised term.
+// ─────────────────────────────────────────────────────────────────────────────
+
+export interface OrderMarketerOption {
+  id: string;
+  label: string;
+}
+
+export function fetchOrderMarketers(
+  search: string,
+): Promise<OrderMarketerOption[]> {
+  return gql<{ orderMarketers: OrderMarketerOption[] }>(
+    `query OrderMarketers($search: String) {
+       orderMarketers(search: $search) { id label }
+     }`,
+    { search: search || null },
+    { auth: true },
+  ).then((r) => r.orderMarketers);
+}
+
+export interface OrderProductFilterOption {
+  productId: number;
+  titleEn: string;
+  titleAr: string;
+  thumbnail: string | null;
+}
+
+export function searchOrderProducts(
+  search: string,
+): Promise<OrderProductFilterOption[]> {
+  return gql<{ orderFilterProducts: OrderProductFilterOption[] }>(
+    `query OrderFilterProducts($search: String) {
+       orderFilterProducts(search: $search) { productId titleEn titleAr thumbnail }
+     }`,
+    { search: search || null },
+    { auth: true },
+  ).then((r) => r.orderFilterProducts);
+}
+
+export interface OrderSkuFilterOption {
+  skuId: string;
+  code: string;
+  titleEn: string;
+  titleAr: string;
+  variety: string | null;
+}
+
+export function searchOrderSkus(
+  search: string,
+): Promise<OrderSkuFilterOption[]> {
+  return gql<{ orderFilterSkus: OrderSkuFilterOption[] }>(
+    `query OrderFilterSkus($search: String) {
+       orderFilterSkus(search: $search) { skuId code titleEn titleAr variety }
+     }`,
+    { search: search || null },
+    { auth: true },
+  ).then((r) => r.orderFilterSkus);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Mutations
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -529,6 +677,24 @@ export function resetOrder(orderId: string): Promise<void> {
   return gql<{ resetOrder: boolean }>(
     `mutation ResetOrder($orderId: ID!) { resetOrder(orderId: $orderId) }`,
     { orderId },
+    { auth: true },
+  ).then(() => undefined);
+}
+
+/**
+ * Move a logistic order's dispatch sub-stage forward (label_created →
+ * preparing → ready) while it sits in `wfd`. No stock, no money — a warehouse
+ * progress marker. Recorded on `activity.v1` like every status change.
+ */
+export function advanceOrderDispatch(
+  orderId: string,
+  to: DispatchStage,
+): Promise<void> {
+  return gql<{ advanceOrderDispatch: boolean }>(
+    `mutation AdvanceOrderDispatch($input: AdvanceOrderDispatchInput!) {
+       advanceOrderDispatch(input: $input)
+     }`,
+    { input: { orderId, to } },
     { auth: true },
   ).then(() => undefined);
 }

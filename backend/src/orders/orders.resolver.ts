@@ -15,6 +15,7 @@ import { OrderPickerService } from './order-picker.service';
 import { OrdersMapper } from './orders.mappers';
 import {
   AddOrderItemInput,
+  AdvanceOrderDispatchInput,
   AssignOrdersInput,
   CancelReasonModel,
   LogContactInput,
@@ -22,10 +23,14 @@ import {
   OrderCapabilitiesModel,
   OrderDetailModel,
   OrderActivityModel,
+  OrderFilterOptionArgs,
   OrderListArgs,
+  OrderMarketerOptionModel,
   OrderPageModel,
   OrderPickerArgs,
   OrderPickerResultModel,
+  OrderProductFilterOptionModel,
+  OrderSkuFilterOptionModel,
   OrderStatusCountModel,
   ProductOptionModel,
   SetFinalTotalInput,
@@ -111,7 +116,12 @@ export class OrdersResolver {
    */
   private capabilities(
     perms: Set<string>,
-    d: { itemsEditable: boolean; canBackToPending: boolean; nextStatuses: readonly string[] },
+    d: {
+      itemsEditable: boolean;
+      canBackToPending: boolean;
+      nextStatuses: readonly string[];
+      nextDispatchStages: readonly string[];
+    },
   ): OrderCapabilitiesModel {
     const has = (k: string) => perms.has(k);
     return {
@@ -128,6 +138,8 @@ export class OrdersResolver {
       backToPending: has('orders.status.back') && d.canBackToPending,
       resetOrder: has('orders.reset'),
       logContact: has('orders.status.advance'),
+      advanceDispatch:
+        has('orders.dispatch.advance') && d.nextDispatchStages.length > 0,
 
       viewFees: has('orders.finance.viewFees'),
       viewMarketerFinance: has('orders.finance.viewMarketer'),
@@ -266,6 +278,41 @@ export class OrdersResolver {
     return this.orders.agentOptions();
   }
 
+  // ── Queue filter option lists (server-searched typeaheads) ──────────────────
+
+  @Query(() => [OrderMarketerOptionModel], {
+    description:
+      'Marketer / merchant accounts for the queue’s Marketer filter. Server-searched (debounced typeahead); cached 5m.',
+  })
+  @Permissions('orders.viewAll')
+  async orderMarketers(
+    @Args() args: OrderFilterOptionArgs,
+  ): Promise<OrderMarketerOptionModel[]> {
+    return this.orders.marketerOptions(args.search ?? null, args.limit ?? null);
+  }
+
+  @Query(() => [OrderProductFilterOptionModel], {
+    description:
+      'Products for the queue’s Product filter. Matches title in either language. Server-searched; cached 5m.',
+  })
+  @Permissions('orders.view')
+  async orderFilterProducts(
+    @Args() args: OrderFilterOptionArgs,
+  ): Promise<OrderProductFilterOptionModel[]> {
+    return this.orders.productOptions(args.search ?? null, args.limit ?? null);
+  }
+
+  @Query(() => [OrderSkuFilterOptionModel], {
+    description:
+      'SKUs for the queue’s SKU filter. Matches the SKU code or the parent product’s title. Server-searched; cached 5m.',
+  })
+  @Permissions('orders.view')
+  async orderFilterSkus(
+    @Args() args: OrderFilterOptionArgs,
+  ): Promise<OrderSkuFilterOptionModel[]> {
+    return this.orders.skuOptions(args.search ?? null, args.limit ?? null);
+  }
+
   // ── Assignment ─────────────────────────────────────────────────────────────
 
   /**
@@ -336,6 +383,23 @@ export class OrdersResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
     await this.mutations.backToPending(BigInt(orderId), me.id);
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'Move a logistic order’s dispatch sub-stage forward (label_created → preparing → ready) while it sits in wfd. Presentation/warehouse tracking only — no stock, no money, not the status machine. Recorded on activity.v1 like every status change.',
+  })
+  @Permissions('orders.dispatch.advance')
+  async advanceOrderDispatch(
+    @Args('input') input: AdvanceOrderDispatchInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.mutations.advanceDispatchStage(
+      BigInt(input.orderId),
+      input.to,
+      me.id,
+    );
     return true;
   }
 

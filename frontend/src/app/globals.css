@@ -2477,3 +2477,85 @@ html[lang="ar"] .mk-title {
 @media (prefers-reduced-motion: reduce) {
   .cs-status-dot--fade { animation: none; }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Orders — Status cell icons (OrderStatusBadge)
+   ─────────────────────────────────────────────────────────────────────────────
+   One motion per status, chosen to match what the status MEANS. Statuses that
+   are still in flight keep moving; terminal ones (delivered, cancelled) hold
+   still — a finished row does not need to prove it isn't stuck. All motion is
+   transform/opacity only, sits on a ~12px icon, and is disabled wholesale
+   under prefers-reduced-motion at the bottom of this block. */
+.cs-ost {
+  transform-origin: center;
+  will-change: transform;
+}
+
+/* pending — an hourglass that turns over */
+@keyframes cs-ost-flip {
+  0%, 40%   { transform: rotate(0deg); }
+  55%, 95%  { transform: rotate(180deg); }
+  100%      { transform: rotate(360deg); }
+}
+.cs-ost-flip { animation: cs-ost-flip 2.8s ease-in-out infinite; }
+
+/* processing — a spinner */
+@keyframes cs-ost-spin { to { transform: rotate(360deg); } }
+.cs-ost-spin { animation: cs-ost-spin 1s linear infinite; }
+
+/* no_answer — a phone that rings unanswered */
+@keyframes cs-ost-shake {
+  0%, 70%, 100% { transform: rotate(0deg); }
+  76%, 88%      { transform: rotate(-12deg); }
+  82%, 94%      { transform: rotate(12deg); }
+}
+.cs-ost-shake { animation: cs-ost-shake 2s ease-in-out infinite; }
+
+/* duplicated — a quiet double-beat */
+@keyframes cs-ost-pulse {
+  0%, 100% { transform: scale(1);    opacity: 1; }
+  50%      { transform: scale(1.14); opacity: 0.6; }
+}
+.cs-ost-pulse { animation: cs-ost-pulse 1.8s ease-in-out infinite; }
+
+/* confirmed — one pop on mount, then rest */
+@keyframes cs-ost-pop {
+  0%   { transform: scale(0.3); opacity: 0; }
+  60%  { transform: scale(1.15); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.cs-ost-pop { animation: cs-ost-pop 0.45s var(--ease-out, cubic-bezier(0.22,1,0.36,1)) both; }
+
+/* wfd — a parcel waiting on the dock, bobbing */
+@keyframes cs-ost-bob {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-2.5px); }
+}
+.cs-ost-bob { animation: cs-ost-bob 1.8s ease-in-out infinite; }
+
+/* dip — a truck driving across */
+@keyframes cs-ost-drive {
+  0%       { transform: translateX(-3px); }
+  50%      { transform: translateX(3px); }
+  50.01%   { transform: translateX(3px) scaleX(1); }
+  100%     { transform: translateX(-3px); }
+}
+.cs-ost-drive { animation: cs-ost-drive 1.6s ease-in-out infinite; }
+
+/* returned — a U-turn back the way it came */
+@keyframes cs-ost-uturn {
+  0%, 60%, 100% { transform: rotate(0deg); }
+  30%           { transform: rotate(-28deg) translateX(-1px); }
+}
+.cs-ost-uturn { animation: cs-ost-uturn 2.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-ost-flip,
+  .cs-ost-spin,
+  .cs-ost-shake,
+  .cs-ost-pulse,
+  .cs-ost-pop,
+  .cs-ost-bob,
+  .cs-ost-drive,
+  .cs-ost-uturn { animation: none; }
+}

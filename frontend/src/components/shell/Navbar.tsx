@@ -281,7 +281,10 @@ export function Navbar({
         <Icon name="bell" size={16} strokeWidth={2} />
         {unreadCount > 0 && (
           <span className="absolute -end-1 -top-1 grid min-w-[17px] place-items-center rounded-full bg-danger px-1 font-mono text-[9.5px] font-bold leading-[17px] text-white shadow-[0_2px_6px_rgba(224,68,68,.5)]">
-            {unreadCount > 9 ? "9+" : unreadCount}
+            {/* 99+ matches the API's cap (NotificationsService.UNREAD_CAP):
+                the server stops counting at 100, so any larger number here
+                would be invented. */}
+            {unreadCount > 99 ? "99+" : unreadCount}
           </span>
         )}
       </button>

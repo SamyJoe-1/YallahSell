@@ -518,6 +518,22 @@ model ProductSku {
   /// The number shown publicly. May be deliberately lower or rounded.
   /// DISPLAY ONLY — never the basis of a mutation decision (CLAUDE.md §5.1).
   virtualStock                              Int                  @default(0) @map("virtual_stock") @db.UnsignedInt
+  /// The stock ALERT BAND this SKU is currently sitting in (026). Derived from
+  /// `stock` — ok >30, low 16-30, critical 1-15, out 0 — but STORED, because a
+  /// derived value cannot answer the only question the notification system asks:
+  /// "did this just change?"
+  ///
+  /// Notifying on `stock <= 15` is a comparison, and it fires on every one of
+  /// the 15 orders that walk a SKU from 15 to 0. Notifying on a band TRANSITION
+  /// fires once. Climbing back out sets the band silently and re-arms the alert
+  /// for the next descent — which is the behaviour you want and which a pure
+  /// comparison cannot express at all.
+  ///
+  /// Written inside the order transaction, after `applyStock`'s conditional
+  /// decrement already holds the row lock, so concurrent crossings serialise
+  /// and exactly one of them emits. See OrderApplyService.applyStock and
+  /// StockBandService.
+  stockBand                                 SkuStockBand         @default(ok) @map("stock_band")
   /// "On request" gate (023) — same shape as ProductSku.showPrice (017). TRUE
   /// (default, matches a brand-new SKU's `stock = 0`) means nobody has ever
   /// saved a real stock figure, so the storefront shows "On Request" instead
@@ -1169,6 +1185,12 @@ model Order {
   reference             String              @unique(map: "uq_orders_reference") @db.VarChar(20)
   type                  OrderType
   status                OrderStatus
+  /// A sub-label UNDER `wfd`, for `logistic`-type orders ONLY. NOT a status:
+  /// absent from the status machine, never a billing point, never moves stock.
+  /// NULL for every other type and every other status — ck_orders_dispatch_stage
+  /// enforces it. Born `label_created` on a logistic order, cleared on `wfd` ->
+  /// `dip`, reset to `label_created` by Reset. See order-status.ts.
+  dispatchStage         OrderDispatchStage? @map("dispatch_stage")
   countryId             Int                 @map("country_id") @db.UnsignedInt
   /// Snapshots of Country.currencyCode / exchangeRate. A country
   /// re-denominating must not restate settled history.
@@ -1184,6 +1206,10 @@ model Order {
   merchantKey           BigInt              @default(0) @map("merchant_key")
   /// The call-centre agent working it. Ours, not the client's.
   agentId               BigInt?             @map("agent_id")
+  /// When `agentId` was last set — stamped by the assign path, cleared to NULL
+  /// when the operator is removed. DISPLAY ONLY (the queue's Agent column);
+  /// never filtered or sorted on, so deliberately unindexed. See 027.
+  assignedAt            DateTime?           @map("assigned_at") @db.Timestamp(0)
   /// NULL only for drop_shipping, where we ARE the operation.
   feeProfileId          Int?                @map("fee_profile_id") @db.UnsignedInt
   /// Which external storefront delivered the lead. NULL = created in-house.
@@ -1273,6 +1299,13 @@ model Order {
   stockAppliedAt        DateTime?           @map("stock_applied_at") @db.Timestamp(0)
   financeSettledAt      DateTime?           @map("finance_settled_at") @db.Timestamp(0)
   confirmedAt           DateTime?           @map("confirmed_at") @db.Timestamp(0)
+  /// Stamped on entry to `delivered`, cleared by Reset. Its own column (not
+  /// `closed_at`, which also covers returned/cancelled) so the queue's date
+  /// filter can target "delivered date" without also pinning the status. See 028.
+  deliveredAt          DateTime?           @map("delivered_at") @db.Timestamp(0)
+  /// Stamped on entry to `cancelled` (manual or the 9th-no-answer auto-cancel),
+  /// cleared by Reset. Companion to `deliveredAt`. See 028.
+  cancelledAt          DateTime?           @map("cancelled_at") @db.Timestamp(0)
   closedAt              DateTime?           @map("closed_at") @db.Timestamp(0)
   createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt             DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
@@ -1294,6 +1327,9 @@ model Order {
 
   @@unique([id, merchantKey], map: "uq_orders_id_merchant")
   @@index([deletedAt, status, createdAt, id], map: "idx_orders_queue")
+  @@index([deletedAt, status, dispatchStage, createdAt, id], map: "idx_orders_dispatch")
+  @@index([deletedAt, deliveredAt, id], map: "idx_orders_delivered")
+  @@index([deletedAt, cancelledAt, id], map: "idx_orders_cancelled")
   @@index([merchantId, status, createdAt], map: "idx_orders_merchant")
   @@index([agentId, status, createdAt], map: "idx_orders_agent")
   @@index([countryId, status, createdAt], map: "idx_orders_country")
@@ -1354,6 +1390,7 @@ model OrderItem {
   @@unique([orderId, skuId, kind], map: "uq_items_line")
   @@index([orderId, kind, id], map: "idx_items_order")
   @@index([skuId], map: "idx_items_sku")
+  @@index([productId, orderId], map: "idx_items_product")
   @@index([orderId, merchantKey], map: "idx_items_order_scope")
   @@index([skuId, merchantKey], map: "idx_items_sku_scope")
   @@map("order_items")
@@ -2000,6 +2037,17 @@ enum OrderItemKind {
   @@map("order_items_kind")
 }
 
+/// Dispatch sub-stage — a label under `wfd` for `logistic` orders only. NOT the
+/// status machine: it triggers no stock move and no settlement. label_created =
+/// nobody has picked it up yet; ready = packed, waiting for the carrier.
+enum OrderDispatchStage {
+  label_created
+  preparing
+  ready
+
+  @@map("orders_dispatch_stage")
+}
+
 enum OrderContactChannel {
   phone
   whatsapp
@@ -2121,4 +2169,96 @@ enum users_status {
   active
   suspended
   banned
+}
+
+/// The stock alert band (026). Ordered least-severe LAST on purpose: the emit
+/// decision is "did severity INCREASE?", and keeping the ordering explicit in
+/// one place stops that comparison being re-derived (wrongly) at each call site.
+/// See StockBandService.SEVERITY.
+enum SkuStockBand {
+  out
+  critical
+  low
+  ok
+
+  @@map("product_skus_stock_band")
+}
+
+/// ONE row per thing that happened. The audience is a DESCRIPTOR resolved at
+/// read time, never a materialised list — see 026_notifications.sql for the
+/// full reasoning, and NotificationsService for the query it produces.
+model NotificationEvent {
+  id              BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  /// Stable across the Kafka delivery hop; the SSE client dedupes on it.
+  eventId         String    @unique(map: "uq_notif_event_id") @map("event_id") @db.Char(36)
+  /// `section.thing_happened`. The prefix IS the section.
+  type            String    @db.VarChar(60)
+  /// ARM 1 — a permission key. Unbounded audience, zero rows.
+  audienceKey     String?   @map("audience_key") @db.VarChar(60)
+  /// Narrows arm 1 to one owner's rows (a wholesale merchant's own stock).
+  /// 0 = unscoped, the same NULL-collapse as ProductSku.ownerKey — it keeps the
+  /// feed predicate an `IN (0, :viewer)` range instead of an OR on NULL.
+  audienceOwnerId BigInt    @default(0) @map("audience_owner_id")
+  entityType      String    @map("entity_type") @db.VarChar(40)
+  entityId        String?   @map("entity_id") @db.VarChar(64)
+  /// Set ⇒ this row REPLACES the per-record notifications for a bulk operation.
+  batchId         String?   @map("batch_id") @db.Char(36)
+  itemCount       Int       @default(1) @map("item_count") @db.UnsignedInt
+  /// Rendered at write time. Resolving labels on read makes history change
+  /// retroactively — the same rule as ActivityInput.entityLabel.
+  title           String    @db.VarChar(191)
+  body            String?   @db.VarChar(500)
+  dataJson        Json?     @map("data_json")
+  actorId         BigInt?   @map("actor_id")
+  actorLabel      String?   @map("actor_label") @db.VarChar(120)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+
+  targets NotificationTarget[]
+  reads   NotificationRead[]
+
+  @@index([audienceKey, audienceOwnerId, id], map: "idx_notif_audience")
+  @@index([type, createdAt], map: "idx_notif_type_created")
+  @@index([createdAt], map: "idx_notif_created")
+  @@map("notification_events")
+}
+
+/// ARM 2 — named recipients, used ONLY where the audience is two people rather
+/// than a population (an order's merchant and its assigned agent). No relation
+/// to `users`: the event must outlive a purged recipient.
+model NotificationTarget {
+  eventId BigInt @map("event_id") @db.UnsignedBigInt
+  userId  BigInt @map("user_id")
+
+  event NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade, map: "fk_notif_targets_event")
+
+  @@id([userId, eventId])
+  @@index([eventId], map: "idx_notif_targets_event")
+  @@map("notification_targets")
+}
+
+/// Per-user state, written ONLY when a human clicks. No row = unread, so an
+/// event seen by 400k people that nobody opens costs zero rows here.
+model NotificationRead {
+  userId      BigInt    @map("user_id")
+  eventId     BigInt    @map("event_id") @db.UnsignedBigInt
+  readAt      DateTime? @map("read_at") @db.Timestamp(0)
+  dismissedAt DateTime? @map("dismissed_at") @db.Timestamp(0)
+
+  event NotificationEvent @relation(fields: [eventId], references: [id], onDelete: Cascade, map: "fk_notif_reads_event")
+
+  @@id([userId, eventId])
+  @@index([eventId], map: "idx_notif_reads_event")
+  @@map("notification_reads")
+}
+
+/// The settings gear. No row = everything this user is eligible for is on.
+/// `mutedTypes` is a DENYLIST so a newly shipped type reaches everybody.
+model NotificationPref {
+  userId       BigInt    @id @map("user_id")
+  mutedTypes   Json?     @map("muted_types")
+  /// "Mark all read" watermark — one timestamp instead of N rows.
+  readCursorAt DateTime? @map("read_cursor_at") @db.Timestamp(0)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("notification_prefs")
 }

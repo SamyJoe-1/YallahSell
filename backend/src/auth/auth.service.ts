@@ -371,6 +371,12 @@ export class AuthService {
       '2h',
     );
 
+    // Mode 2 only. In mode 1 the account is still `draft` and may never verify
+    // its email — announcing an account that does not exist yet is how the
+    // users feed fills with ghosts. That path emits from `verifyEmail`, at the
+    // moment the account actually becomes real.
+    if (instant) this.announceNewUser(user, 'signup');
+
     return {
       userId: user.id.toString(),
       email,
@@ -380,6 +386,58 @@ export class AuthService {
       // the dashboard. Absent ⇒ continue the wizard.
       payload: instant ? await this.finalizeLogin(user, meta) : undefined,
     };
+  }
+
+  /**
+   * Tell the admins a new account exists.
+   *
+   * `via` is carried because "signed up on the site" and "walked in through
+   * Google" and "an old employee's first login on the new stack" are three
+   * different facts, and the one thing an admin does with this notification is
+   * decide whether the account needs looking at.
+   *
+   * NO EMAIL AND NO PHONE IN THE BODY. The audience is `users.view`, which does
+   * NOT imply `users.viewPii` — those are separate grants precisely so contact
+   * details are not readable by everyone who can see the users list. A
+   * notification body is a payload like any other, and putting an address in it
+   * would route around the permission that exists to protect it. Name, handle,
+   * country and role are the non-PII identifiers, and they are enough to find
+   * the row.
+   */
+  private announceNewUser(
+    user: UserWithRole,
+    via: 'signup' | 'google' | 'legacy',
+  ): void {
+    // No dedicated notifications page — this is a single truncated line in a
+    // 400px offcanvas, competing for space with the title's name. The old
+    // legacy label alone ("First sign-in on the new dashboard (existing V1
+    // account)") was 58 characters before the username was even appended;
+    // country and role got cut off every single time.
+    const label =
+      via === 'google'
+        ? 'Google sign-up'
+        : via === 'legacy'
+          ? 'V1 first login'
+          : 'Signed up';
+    void this.notifications.emit({
+      type: 'user.registered',
+      entityType: 'user',
+      entityId: user.id,
+      title: `New user · ${user.firstName} ${user.lastName}`.trim(),
+      // Handle only. Country and role are real signal but are relegated to
+      // `data` rather than crammed onto the line — a click-through detail once
+      // there is somewhere to click through TO, not a fourth field racing the
+      // name for the same 46 characters today.
+      body: `${label} · @${user.username}`,
+      data: {
+        userId: user.id.toString(),
+        username: user.username,
+        via,
+        countryCode: user.countryCode ?? null,
+        role: user.role?.key ?? null,
+      },
+      // No actor: nobody on the team did this, the person outside did.
+    });
   }
 
   async saveAdditionalInfo(input: AdditionalInfoInput): Promise<void> {
@@ -457,6 +515,9 @@ export class AuthService {
     });
     await this.invalidateMe(userId); // users row changed → drop cached me()
     await this.log(userId, AuthEvent.otp_verified, meta);
+    // draft → active. THIS is the moment the registration became real, which is
+    // why the announcement lives here and not in `register`.
+    this.announceNewUser(verified, 'signup');
     return this.finalizeLogin(verified, meta);
   }
 
@@ -514,7 +575,7 @@ export class AuthService {
   ): Promise<UserWithRole> {
     if (existing) return existing;
     const roleId = await this.legacyRoleId(legacy.legacyRoleId);
-    return this.prisma.user.create({
+    const created = await this.prisma.user.create({
       data: {
         firstName: legacy.firstName || 'Clickshare',
         lastName: legacy.lastName || 'User',
@@ -530,6 +591,8 @@ export class AuthService {
       },
       include: { role: true },
     });
+    this.announceNewUser(created, 'legacy');
+    return created;
   }
 
   async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
@@ -672,6 +735,7 @@ export class AuthService {
       include: { role: true },
     });
     await this.log(created.id, AuthEvent.register, meta, { via: 'google' });
+    this.announceNewUser(created, 'google');
     return this.finalizeLogin(created, meta);
   }
 

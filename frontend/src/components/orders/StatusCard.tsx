@@ -9,10 +9,12 @@ import { notify } from "@/lib/notify";
 import { cn } from "@/lib/cn";
 import { Avatar, Card, CardButton, RelativeTime } from "./ui";
 import {
+  advanceOrderDispatch,
   backToPending,
   fetchCancelReasons,
   resetOrder,
   transitionOrder,
+  type DispatchStage,
   type OrderActivityRow,
   type OrderDetail,
   type OrderStatus,
@@ -130,6 +132,7 @@ export function StatusCard({
   const [confirming, setConfirming] = React.useState<
     "apply" | "back" | "reset" | null
   >(null);
+  const [dispatchBusy, setDispatchBusy] = React.useState(false);
 
   // Loaded once, cached server-side at the reference tier. Fetched even when no
   // cancellable status is on offer, because it is ~30 rows and fetching it at
@@ -158,6 +161,26 @@ export function StatusCard({
     );
     notify.success(t("orders.statusChanged"));
     await onChanged();
+  };
+
+  /**
+   * Dispatch sub-stage — a warehouse progress marker under `wfd`, logistic
+   * orders only. It moves no stock and no money, so unlike a status change it
+   * commits on the click with no confirmation. `nextDispatchStages` is the
+   * server's own answer for this order; there is no ladder in this file.
+   */
+  const moveDispatch = async (to: DispatchStage): Promise<void> => {
+    if (dispatchBusy) return;
+    setDispatchBusy(true);
+    try {
+      await advanceOrderDispatch(order.id, to);
+      notify.success(t("orders.dispatchMoved"));
+      await onChanged();
+    } catch (e) {
+      notify.error((e as Error).message);
+    } finally {
+      setDispatchBusy(false);
+    }
   };
 
   return (
@@ -264,6 +287,41 @@ export function StatusCard({
             >
               {t("orders.applyStatus", { status: t(`status.${picked}` as MessageKey) })}
             </CardButton>
+          </div>
+        )}
+
+        {/* Dispatch sub-stage. Shown whenever the order carries one (logistic +
+            wfd); the forward buttons appear only with orders.dispatch.advance.
+            It is a label under the status, not another status — no confirm. */}
+        {order.dispatchStage && (
+          <div className="mt-4 border-t border-[var(--border)] pt-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[var(--text-muted)]">
+                {t("orders.dispatchStage")}
+              </span>
+              <Pill tone="info">
+                {t(`status.dispatch.${order.dispatchStage}` as MessageKey)}
+              </Pill>
+              {order.can.advanceDispatch &&
+                order.nextDispatchStages.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    disabled={dispatchBusy}
+                    onClick={() => moveDispatch(s)}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-2 rounded-[var(--radius-md)] border-2 px-3",
+                      "text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
+                      SKIN.wfd.off,
+                    )}
+                  >
+                    <span className={cn("h-2 w-2 rounded-full", SKIN.wfd.dot)} />
+                    {t("orders.dispatchAdvanceTo", {
+                      stage: t(`status.dispatch.${s}` as MessageKey),
+                    })}
+                  </button>
+                ))}
+            </div>
           </div>
         )}
 

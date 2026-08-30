@@ -268,3 +268,85 @@ export function transitionPermission(to: OrderStatus): string {
   if (to === 'cancelled') return 'orders.status.cancel';
   return 'orders.status.advance';
 }
+
+/**
+ * ─────────────────────────────────────────────────────────────────────────────
+ * DISPATCH SUB-STAGE — a label UNDER `wfd`, for `logistic`-type orders only.
+ * ─────────────────────────────────────────────────────────────────────────────
+ *
+ * This is NOT a status. It is absent from EDGES, it is never a billing point,
+ * it never moves a unit of stock, `settle()` never sees it, and the database
+ * refuses to store it on any row that is not a `logistic` order sitting in
+ * `wfd` (`ck_orders_dispatch_stage`). Its ONLY jobs:
+ *
+ *   - tell a logistics operator, at a glance, which brand-new `wfd` orders
+ *     nobody has touched yet (`label_created`) from the ones already being
+ *     worked (`preparing` / `ready`) — the exact thing a single `wfd` state
+ *     could not express;
+ *   - carry that distinction into the queue as a real column, so the split is
+ *     one indexed predicate and not an aggregate.
+ *
+ * A `logistic` order is BORN at status `wfd` + stage `label_created`. Every
+ * OTHER type reaches `wfd` from `confirmed` — the call centre already did the
+ * work — so it lands with NO stage and `dispatchStage` stays null for it
+ * forever. The `wfd → dip` edge (the parcel physically moving) clears the
+ * stage; `dip` already reads "In Transit".
+ *
+ * Forward-only, one step at a time. Walking it backwards is Reset's job, and
+ * Reset drops it back to `label_created` with everything else it unwinds.
+ */
+export const DISPATCH_STAGES = ['label_created', 'preparing', 'ready'] as const;
+export type DispatchStage = (typeof DISPATCH_STAGES)[number];
+
+const DISPATCH_EDGES: Record<DispatchStage, readonly DispatchStage[]> = {
+  label_created: ['preparing'],
+  preparing: ['ready'],
+  ready: [],
+};
+
+/** True only for a `logistic` order in `wfd` — the one place a stage exists. */
+export function dispatchStageApplies(
+  type: OrderType,
+  status: OrderStatus,
+): boolean {
+  return type === 'logistic' && status === 'wfd';
+}
+
+/**
+ * The stage an order takes when it ENTERS `wfd` — at creation, and again after
+ * a Reset. Null wherever a stage does not apply, which keeps every caller from
+ * having to special-case the three non-logistic types.
+ */
+export function dispatchStageOnEnter(
+  type: OrderType,
+  status: OrderStatus,
+): DispatchStage | null {
+  return dispatchStageApplies(type, status) ? 'label_created' : null;
+}
+
+/** Legal forward stages from here. Empty when no stage applies or none remain. */
+export function nextDispatchStages(
+  type: OrderType,
+  status: OrderStatus,
+  stage: DispatchStage | null,
+): readonly DispatchStage[] {
+  if (!dispatchStageApplies(type, status) || stage === null) return [];
+  return DISPATCH_EDGES[stage];
+}
+
+export function canAdvanceDispatch(
+  type: OrderType,
+  status: OrderStatus,
+  from: DispatchStage | null,
+  to: DispatchStage,
+): boolean {
+  return from !== null && nextDispatchStages(type, status, from).includes(to);
+}
+
+/**
+ * Presentation key, same contract as STATUS_LABEL_KEY: the client resolves it,
+ * the server never ships a label. Always the logistics reading — this stage
+ * only ever exists on a `logistic` order.
+ */
+export const DISPATCH_STAGE_LABEL_KEY = (stage: DispatchStage): string =>
+  `status.dispatch.${stage}`;

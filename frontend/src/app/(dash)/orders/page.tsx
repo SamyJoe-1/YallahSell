@@ -5,7 +5,6 @@ import { useSearchParams } from "next/navigation";
 import { DataTable } from "@/components/table/DataTable";
 import {
   Pill,
-  Num,
   TwoLine,
   DateCell,
   EyeIcon,
@@ -22,14 +21,22 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   fetchOrders,
   fetchOrderAgents,
+  fetchOrderMarketers,
+  fetchCancelReasons,
+  searchOrderProducts,
+  searchOrderSkus,
   formatMoney,
-  STATUS_TONE,
+  STATUS_KEY,
   TYPE_LABEL,
+  TYPE_TONE,
   type OrderRow,
   type OrderStatus,
+  type OrderTone,
   type OrderType,
 } from "@/lib/api/orders";
-import { OrderStatusStrip } from "./OrderStatusStrip";
+import { fetchDialCodes, fetchCities, placeLabel, type DialCode } from "@/lib/api/geo";
+import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
+import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
 
 /**
@@ -93,6 +100,18 @@ const STATUS_OPTIONS: Array<{ value: OrderStatus; labelKey: MessageKey }> = [
 /** Streak at which the order auto-cancels. Mirrors NO_ANSWER_STREAK_LIMIT. */
 const STREAK_LIMIT = 9;
 
+/**
+ * Calls widget tone — driven ONLY by how many calls have been logged on the
+ * order, nothing else. 0 is a problem (danger), 1–3 is early (warning), 4–8 is
+ * normal work (neutral), 9+ is a thoroughly-worked order (success).
+ */
+function callsTone(attempts: number): OrderTone {
+  if (attempts <= 0) return "danger";
+  if (attempts <= 3) return "warning";
+  if (attempts <= 8) return "neutral";
+  return "success";
+}
+
 function AssignIcon() {
   return (
     <svg
@@ -114,7 +133,7 @@ function AssignIcon() {
 }
 
 export default function OrdersPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useAppRouter();
   const user = useDashboardUser();
   const params = useSearchParams();
@@ -123,10 +142,54 @@ export default function OrdersPage() {
   const view = (params.get("view") as ViewKey) || "all";
   const showStats = view === "all" || view === "mine";
   const meId = user?.id ?? null;
+  // The active status-card group, on All / My only. Drives the loader below.
+  const cardKey = showStats ? params.get("cards") : null;
 
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // Countries — one `fetchDialCodes` (module-cached, reference tier) feeds both
+  // the flag before the client phone AND the Country filter's options.
+  const [countries, setCountries] = React.useState<DialCode[]>([]);
+  const flags = React.useMemo(
+    () =>
+      Object.fromEntries(
+        countries.map((d) => [
+          d.countryId,
+          { code: d.code, flagSvg: d.flagSvg },
+        ]),
+      ) as Record<number, { code: string; flagSvg: string | null }>,
+    [countries],
+  );
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchDialCodes()
+      .then((list) => !cancelled && setCountries(list))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Cancellation reasons — reference tier, loaded once for the filter's picklist.
+  const [cancelReasons, setCancelReasons] = React.useState<
+    Array<{ id: number; content: string }>
+  >([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchCancelReasons()
+      .then((list) => !cancelled && setCancelReasons(list))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // value → label for async-filter chips (Marketer / Product / SKU). Populated
+  // by the loaders below as the user searches, read back by `resolveLabel` so
+  // the DataTable chip row shows names, not raw ids.
+  const asyncLabels = React.useRef<Map<string, string>>(new Map());
 
   // Agent id → name for the Agent column (viewAll only). Declared before the
   // column memo that reads it.
@@ -148,9 +211,10 @@ export default function OrdersPage() {
   // ── The loader — same shape every list uses; the view is folded in here ──
   const load = React.useCallback(
     (q: URLSearchParams) => {
-      const groupStatuses = VIEW_STATUSES[view];
-      if (groupStatuses) {
-        // The view IS the status filter — it wins over anything in the URL.
+      // Sidebar view first: a coarse view (Pending / Processing / …) IS the
+      // status filter. Otherwise, on All / My, a clicked status card is.
+      const groupStatuses = VIEW_STATUSES[view] ?? cardGroupStatuses(cardKey);
+      if (groupStatuses.length) {
         q.delete("status");
         q.delete("statuses");
         for (const s of groupStatuses) q.append("statuses", s);
@@ -158,93 +222,159 @@ export default function OrdersPage() {
       if (view === "mine" && meId) q.set("agentId", meId);
       return fetchOrders(q);
     },
-    [view, meId],
+    [view, cardKey, meId],
   );
 
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
+      // ID — the order reference, with the store's own id as a coloured chip
+      // under it when the order came from a storefront.
       {
         key: "reference",
         primary: true,
         sortable: true,
-        label: t("col.order"),
-        render: (o) => <span className="font-semibold">{o.reference}</span>,
-      },
-      {
-        key: "client",
-        label: t("col.client"),
+        label: t("col.id"),
+        // `<span>`, not `<div>`: the mobile card renders the primary column
+        // inside a `<p>`, and a block-level child there is a hydration error.
         render: (o) => (
-          <TwoLine
-            primary={o.clientName}
-            secondary={<span dir="ltr">{o.clientPhone}</span>}
-          />
-        ),
-      },
-      {
-        key: "type",
-        label: t("col.type"),
-        secondary: true,
-        render: (o) => (
-          <span className="text-xs text-[var(--text-body)]">
-            {TYPE_LABEL[o.type]}
+          <span className="flex flex-col items-start gap-0.5">
+            <span className="font-semibold">{o.reference}</span>
+            {o.externalRef && (
+              <Pill tone="info" title={o.externalRef}>
+                {o.externalRef}
+              </Pill>
+            )}
           </span>
         ),
       },
+      // Client — name over phone; a tiny country flag sits right before the
+      // phone without adding a line.
+      {
+        key: "client",
+        label: t("col.client"),
+        render: (o) => {
+          const flag = flags[o.countryId];
+          return (
+            <TwoLine
+              primary={o.clientName}
+              secondary={
+                <span className="inline-flex items-center gap-1">
+                  {flag?.flagSvg && (
+                    // eslint-disable-next-line @next/next/no-img-element -- a
+                    // 14px static flag; next/image is all overhead here.
+                    <img
+                      src={flag.flagSvg}
+                      alt=""
+                      width={14}
+                      height={10}
+                      className="shrink-0 rounded-[2px]"
+                    />
+                  )}
+                  <span dir="ltr">{o.clientPhone}</span>
+                </span>
+              }
+            />
+          );
+        },
+      },
+      // Product — first (primary) line's title, truncated, over a coloured
+      // widget of the price the customer actually pays.
+      {
+        key: "product",
+        label: t("col.product"),
+        render: (o) => {
+          const title =
+            (locale === "ar" ? o.firstProductAr : o.firstProductEn) ??
+            o.firstProductEn ??
+            o.firstProductAr;
+          return (
+            <TwoLine
+              primary={
+                <span title={title ?? undefined}>{title ?? "—"}</span>
+              }
+              secondary={
+                <Pill tone="success">
+                  {formatMoney(o.payableTotal, o.currencyCode)}
+                </Pill>
+              }
+            />
+          );
+        },
+      },
+      // Status — its own colour + its own (animated) icon, and the ONE
+      // canonical name, never the logistics relabel.
       {
         key: "status",
         sortable: true,
         label: t("col.status"),
         render: (o) => (
-          <Pill tone={STATUS_TONE[o.status]}>{t(o.statusLabelKey)}</Pill>
+          <div className="flex flex-col items-start gap-0.5">
+            <OrderStatusBadge status={o.status} label={t(STATUS_KEY[o.status])} />
+            {/* Dispatch sub-stage — logistic orders in wfd only. */}
+            {o.dispatchStageLabelKey && (
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {t(o.dispatchStageLabelKey)}
+              </span>
+            )}
+          </div>
         ),
       },
     ];
 
     if (canAssign) {
+      // Agent — "-" when nobody owns it; otherwise the name over the assigned
+      // date in a muted widget.
       cols.push({
         key: "agent",
         label: t("orders.col.agent"),
         secondary: true,
         render: (o) =>
           o.agentId ? (
-            <span className="text-xs">{agentNames[o.agentId] ?? `#${o.agentId}`}</span>
+            <div className="flex flex-col items-start gap-0.5">
+              <span className="text-xs">
+                {agentNames[o.agentId] ?? `#${o.agentId}`}
+              </span>
+              {o.assignedAt && (
+                <Pill tone="neutral">
+                  <time
+                    dateTime={o.assignedAt}
+                    title={new Date(o.assignedAt).toLocaleString()}
+                    suppressHydrationWarning
+                  >
+                    {new Date(o.assignedAt).toLocaleDateString()}
+                  </time>
+                </Pill>
+              )}
+            </div>
           ) : (
-            <Pill tone="neutral">{t("orders.unassigned")}</Pill>
+            <span className="text-xs text-[var(--text-muted)]">-</span>
           ),
       });
     }
 
     cols.push(
+      // Calls — tone purely by call count: 0 danger, 1–3 warning, 4–8 normal,
+      // 9+ success. Reads "N/9".
       {
         key: "calls",
         sortable: true,
         label: t("col.calls"),
         align: "end",
         render: (o) => (
-          <span className="tabular-nums">
-            {o.callAttempts}
-            {o.noAnswerStreak > 0 && (
-              <span
-                className={
-                  o.noAnswerStreak >= STREAK_LIMIT - 2
-                    ? "ms-1 text-warning"
-                    : "ms-1 text-[var(--text-body)]"
-                }
-                title={t("orders.noAnswerStreak")}
-              >
-                ({o.noAnswerStreak}/{STREAK_LIMIT})
-              </span>
-            )}
-          </span>
+          <Pill tone={callsTone(o.callAttempts)} title={t("orders.noAnswerStreak")}>
+            <span className="tabular-nums">
+              {o.callAttempts}/{STREAK_LIMIT}
+            </span>
+          </Pill>
         ),
       },
+      // Type — each order type in its own coloured widget, never bare text.
       {
-        key: "grandTotal",
-        sortable: true,
-        label: t("col.total"),
-        align: "end",
-        render: (o) => <Num>{formatMoney(o.grandTotal, o.currencyCode)}</Num>,
+        key: "type",
+        label: t("col.type"),
+        secondary: true,
+        render: (o) => <Pill tone={TYPE_TONE[o.type]}>{TYPE_LABEL[o.type]}</Pill>,
       },
       {
         key: "createdAt",
@@ -253,12 +383,86 @@ export default function OrdersPage() {
         secondary: true,
         render: (o) => <DateCell iso={o.createdAt} />,
       },
+      // Modified — display only; sorting on updated_at has no index and would
+      // filesort the whole queue.
+      {
+        key: "updatedAt",
+        label: t("col.modified"),
+        secondary: true,
+        render: (o) => <DateCell iso={o.updatedAt} />,
+      },
     );
     return cols;
-  }, [t, canAssign, agentNames]);
+  }, [t, locale, canAssign, agentNames, flags]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
+  // Async loaders. Each caches value→label into `asyncLabels` so the chip row
+  // can name the picked ids after the panel closes.
+  const remember = React.useCallback((key: string, label: string) => {
+    asyncLabels.current.set(key, label);
+  }, []);
+
+  const loadMarketers = React.useCallback(
+    async (q: string) => {
+      const rows = await fetchOrderMarketers(q);
+      return rows.map((m) => {
+        remember(`m:${m.id}`, m.label);
+        return { value: m.id, label: m.label };
+      });
+    },
+    [remember],
+  );
+
+  const loadProducts = React.useCallback(
+    async (q: string) => {
+      const rows = await searchOrderProducts(q);
+      return rows.map((p) => {
+        const label =
+          (locale === "ar" ? p.titleAr : p.titleEn) || p.titleEn || p.titleAr;
+        remember(`p:${p.productId}`, label);
+        return { value: String(p.productId), label };
+      });
+    },
+    [locale, remember],
+  );
+
+  const loadSkus = React.useCallback(
+    async (q: string) => {
+      const rows = await searchOrderSkus(q);
+      // The SKU code, nothing else — no product title, no variety.
+      return rows.map((s) => {
+        const label = s.code.trim();
+        remember(`s:${s.skuId}`, label);
+        return { value: s.skuId, label };
+      });
+    },
+    [remember],
+  );
+
+  const loadCities = React.useCallback(
+    async (
+      q: string,
+      ctx: { draft: Record<string, string | string[] | undefined> },
+    ) => {
+      const countryId = Number(ctx.draft.countryId);
+      if (!countryId) return [];
+      const cities = await fetchCities(countryId);
+      const ql = q.toLowerCase();
+      return cities
+        .filter((c) => !ql || placeLabel(c).toLowerCase().includes(ql))
+        .slice(0, 30)
+        .map((c) => {
+          remember(`c:${c.id}`, placeLabel(c));
+          return { value: c.id, label: placeLabel(c) };
+        });
+    },
+    [remember],
+  );
+
   const filters: FilterDef[] = React.useMemo(() => {
+    const resolve = (prefix: string) => (v: string) =>
+      asyncLabels.current.get(`${prefix}:${v}`);
+
     const fs: FilterDef[] = [
       {
         key: "search",
@@ -266,17 +470,100 @@ export default function OrdersPage() {
         kind: "search",
         placeholder: "reference, client, phone…",
       },
+      // Renders beside the date range (FilterPanel special-cases this key).
+      {
+        key: "dateField",
+        label: t("orders.filter.dateField"),
+        kind: "select",
+        options: [
+          { value: "created", label: t("orders.dateField.created") },
+          { value: "updated", label: t("orders.dateField.updated") },
+          { value: "confirmed", label: t("orders.dateField.confirmed") },
+          { value: "assigned", label: t("orders.dateField.assigned") },
+          { value: "delivered", label: t("orders.dateField.delivered") },
+          { value: "cancelled", label: t("orders.dateField.cancelled") },
+        ],
+      },
       {
         key: "type",
         label: t("col.type"),
         kind: "select",
         options: TYPES.map((ty) => ({ value: ty, label: TYPE_LABEL[ty] })),
       },
+      {
+        key: "merchantId",
+        label: t("orders.filter.marketer"),
+        kind: "asyncselect",
+        loadOptions: loadMarketers,
+        resolveLabel: resolve("m"),
+        placeholder: t("orders.filter.marketer"),
+      },
+      {
+        key: "productIds",
+        label: t("orders.filter.product"),
+        kind: "asyncmultiselect",
+        loadOptions: loadProducts,
+        resolveLabel: resolve("p"),
+        placeholder: t("orders.filter.product"),
+      },
+      {
+        key: "skuIds",
+        label: t("orders.filter.sku"),
+        kind: "asyncmultiselect",
+        loadOptions: loadSkus,
+        resolveLabel: resolve("s"),
+        placeholder: t("orders.filter.sku"),
+      },
+      {
+        key: "cancelReasonId",
+        label: t("orders.filter.cancelReason"),
+        kind: "select",
+        searchable: true,
+        options: cancelReasons.map((r) => ({
+          value: String(r.id),
+          label: r.content,
+        })),
+      },
+      {
+        key: "countryId",
+        label: t("col.country"),
+        kind: "select",
+        searchable: true,
+        options: countries.map((c) => ({
+          value: String(c.countryId),
+          label: locale === "ar" ? c.nameAr : c.nameEn,
+          icon: c.flagSvg ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={c.flagSvg} alt="" width={14} height={10} className="rounded-[2px]" />
+          ) : undefined,
+        })),
+      },
+      {
+        key: "cityId",
+        label: t("field.city"),
+        kind: "asyncselect",
+        dependsOn: "countryId",
+        loadOptions: loadCities,
+        resolveLabel: resolve("c"),
+        placeholder: t("field.city"),
+      },
+      {
+        key: "callCount",
+        label: t("orders.filter.calls"),
+        kind: "select",
+        options: [
+          ...Array.from({ length: 9 }, (_, n) => ({
+            value: String(n),
+            label: String(n),
+          })),
+          { value: "9plus", label: "9+" },
+        ],
+      },
     ];
     // On a coarse status view the status IS the view — a status filter on top
     // would only ever narrow it and reads as redundant. All / My keep it.
     if (showStats) {
-      fs.splice(1, 0, {
+      fs.splice(3, 0, {
         key: "status",
         label: t("col.status"),
         kind: "select",
@@ -287,7 +574,17 @@ export default function OrdersPage() {
       });
     }
     return fs;
-  }, [t, showStats]);
+  }, [
+    t,
+    locale,
+    showStats,
+    countries,
+    cancelReasons,
+    loadMarketers,
+    loadProducts,
+    loadSkus,
+    loadCities,
+  ]);
 
   // ── Row / bulk actions ───────────────────────────────────────────────────
   const rowActions: Array<RowAction<OrderRow>> = [

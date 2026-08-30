@@ -5,11 +5,16 @@
  */
 
 import {
+  canAdvanceDispatch,
   canGoBackToPending,
   canTransition,
+  DISPATCH_STAGE_LABEL_KEY,
+  dispatchStageApplies,
+  dispatchStageOnEnter,
   INITIAL_STATUS,
   isBillingPoint,
   itemsEditable,
+  nextDispatchStages,
   nextStatuses,
   statusAllowedForType,
   stockAppliesAt,
@@ -143,5 +148,62 @@ describe('status labels', () => {
   it('renames the logistics states for a logistic-only order, as KEYS not labels', () => {
     expect(STATUS_LABEL_KEY('logistic', 'wfd')).toBe('status.logistic.wfd');
     expect(STATUS_LABEL_KEY('full_operation', 'wfd')).toBe('status.wfd');
+  });
+});
+
+describe('dispatch sub-stage', () => {
+  it('exists ONLY for a logistic order in wfd', () => {
+    expect(dispatchStageApplies('logistic', 'wfd')).toBe(true);
+    expect(dispatchStageApplies('logistic', 'dip')).toBe(false);
+    expect(dispatchStageApplies('logistic', 'delivered')).toBe(false);
+    expect(dispatchStageApplies('drop_shipping', 'wfd')).toBe(false);
+    expect(dispatchStageApplies('full_operation', 'wfd')).toBe(false);
+    expect(dispatchStageApplies('call_center', 'confirmed')).toBe(false);
+  });
+
+  it('is born at label_created for a logistic order, and null for everyone else', () => {
+    expect(dispatchStageOnEnter('logistic', 'wfd')).toBe('label_created');
+    // A non-logistic order arriving in wfd from confirmed carries no stage —
+    // the call centre already did the work.
+    expect(dispatchStageOnEnter('drop_shipping', 'wfd')).toBeNull();
+    expect(dispatchStageOnEnter('full_operation', 'wfd')).toBeNull();
+    // Reset of a non-logistic order sends it back to pending, not wfd.
+    expect(dispatchStageOnEnter('drop_shipping', 'pending')).toBeNull();
+  });
+
+  it('walks forward one step at a time and stops at ready', () => {
+    expect(nextDispatchStages('logistic', 'wfd', 'label_created')).toEqual([
+      'preparing',
+    ]);
+    expect(nextDispatchStages('logistic', 'wfd', 'preparing')).toEqual(['ready']);
+    expect(nextDispatchStages('logistic', 'wfd', 'ready')).toEqual([]);
+  });
+
+  it('offers nothing once the order has left wfd, or when no stage is set', () => {
+    expect(nextDispatchStages('logistic', 'dip', 'ready')).toEqual([]);
+    expect(nextDispatchStages('logistic', 'wfd', null)).toEqual([]);
+    expect(nextDispatchStages('drop_shipping', 'wfd', 'label_created')).toEqual(
+      [],
+    );
+  });
+
+  it('refuses to skip a stage or move backwards — that is Reset’s job', () => {
+    expect(canAdvanceDispatch('logistic', 'wfd', 'label_created', 'ready')).toBe(
+      false,
+    );
+    expect(canAdvanceDispatch('logistic', 'wfd', 'ready', 'preparing')).toBe(
+      false,
+    );
+    expect(canAdvanceDispatch('logistic', 'wfd', null, 'preparing')).toBe(false);
+    expect(canAdvanceDispatch('logistic', 'wfd', 'label_created', 'preparing')).toBe(
+      true,
+    );
+  });
+
+  it('renders as a presentation KEY, never a label', () => {
+    expect(DISPATCH_STAGE_LABEL_KEY('label_created')).toBe(
+      'status.dispatch.label_created',
+    );
+    expect(DISPATCH_STAGE_LABEL_KEY('ready')).toBe('status.dispatch.ready');
   });
 });

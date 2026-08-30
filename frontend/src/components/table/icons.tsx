@@ -17,16 +17,16 @@ export function XIcon() {
     contrast IS the "asc / desc / none" state, no separate label needed. */
 export function CaretUpIcon({ className }: { className?: string }) {
   return (
-    <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      <path d="M12 5.5 20 17H4Z" />
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <path d="M12 7 19 16H5Z" />
     </svg>
   );
 }
 
 export function CaretDownIcon({ className }: { className?: string }) {
   return (
-    <svg width="9" height="9" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
-      <path d="M12 18.5 4 7h16Z" />
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <path d="M12 17 5 8h14Z" />
     </svg>
   );
 }

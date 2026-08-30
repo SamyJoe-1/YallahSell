@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import type {
@@ -53,6 +54,7 @@ export class AdminCrudService {
     private readonly authz: AuthzService,
     private readonly activity: ActivityService,
     private readonly storefront: StorefrontPublisherService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private async invalidateCatalog(): Promise<void> {
@@ -264,6 +266,22 @@ export class AdminCrudService {
       actorId,
       diff: this.diff(before, data),
     });
+
+    // Create only — an edit to sort order or an image is not news. Same rule as
+    // product.created.
+    if (!input.id) {
+      void this.notifications.emit({
+        type: 'collection.created',
+        entityType: 'collection',
+        entityId: row.id,
+        title: `New collection · ${input.nameEn}`,
+        // Tightened — single truncated line, no dedicated page. "not on the
+        // storefront yet" said the same thing in twice the space.
+        body: input.active ? 'Live on the storefront.' : 'Created inactive — not live yet.',
+        data: { collectionId: row.id, slug, active: input.active },
+        actorId,
+      });
+    }
     return row.id;
   }
 
@@ -324,6 +342,35 @@ export class AdminCrudService {
       actorId,
       diff: this.diff(before, data),
     });
+
+    if (!input.id) {
+      void this.notifications.emit({
+        type: 'banner.created',
+        entityType: 'banner',
+        entityId: row.id,
+        title: `New banner · ${input.altEn ?? `#${row.id}`}`,
+        // The window is stated because it is the thing that decides whether
+        // anybody will ever SEE this banner, and it is the field most often
+        // filled in wrong. "Created" without it invites nobody to check.
+        // Dates joined with an en dash and no "from"/"to" — the single
+        // truncated line has to fit two ISO dates AND a title with no
+        // dedicated page to fall back on if it doesn't.
+        body: startsAt
+          ? `Scheduled ${startsAt.toISOString().slice(0, 10)}${
+              endsAt ? `–${endsAt.toISOString().slice(0, 10)}` : ''
+            }`
+          : input.active
+            ? 'Live now, no schedule.'
+            : 'Created inactive.',
+        data: {
+          bannerId: row.id,
+          active: input.active,
+          startsAt: startsAt?.toISOString() ?? null,
+          endsAt: endsAt?.toISOString() ?? null,
+        },
+        actorId,
+      });
+    }
     return row.id;
   }
 

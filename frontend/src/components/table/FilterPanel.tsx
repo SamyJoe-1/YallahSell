@@ -3,6 +3,7 @@
 import type { MessageKey, Translate } from "@/lib/i18n";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
@@ -81,6 +82,11 @@ export function FilterPanel({
   const set = (k: string, v: string | string[] | undefined): void =>
     setDraft((d) => ({ ...d, [k]: v }));
 
+  // The date-type selector ("filter the window on Creation / Modified / …")
+  // renders beside the date control, not as another row in the grid.
+  const dateFieldFilter = filters.find((f) => f.key === "dateField");
+  const gridFilters = filters.filter((f) => f.key !== "dateField");
+
   const toggleMulti = (k: string, v: string): void => {
     const cur = (draft[k] as string[] | undefined) ?? [];
     set(k, cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]);
@@ -122,19 +128,44 @@ export function FilterPanel({
         <div className="grid gap-4 overflow-y-auto p-5 sm:grid-cols-2">
           {showDate && (
             <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-                {t("table.dateRange")}
-              </label>
-              <Select
-                value={{ value: preset, label: t(`table.date.${preset}` as MessageKey) }}
-                onChange={(o) => o && setPreset(o.value as DatePreset)}
-                options={DATE_PRESETS.map((p) => ({
-                  value: p,
-                  label: t(`table.date.${p}` as MessageKey),
-                }))}
-                isSearchable
-                aria-label={t("table.dateRange")}
-              />
+              <div className={dateFieldFilter ? "grid gap-3 sm:grid-cols-2" : undefined}>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                    {t("table.dateRange")}
+                  </label>
+                  <Select
+                    value={{ value: preset, label: t(`table.date.${preset}` as MessageKey) }}
+                    onChange={(o) => o && setPreset(o.value as DatePreset)}
+                    options={DATE_PRESETS.map((p) => ({
+                      value: p,
+                      label: t(`table.date.${p}` as MessageKey),
+                    }))}
+                    isSearchable
+                    aria-label={t("table.dateRange")}
+                  />
+                </div>
+                {dateFieldFilter && (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                      {dateFieldFilter.label}
+                    </label>
+                    <Select
+                      value={
+                        (dateFieldFilter.options ?? []).find(
+                          (o) =>
+                            o.value ===
+                            (draft[dateFieldFilter.key] ??
+                              dateFieldFilter.options?.[0]?.value),
+                        ) ?? null
+                      }
+                      onChange={(o) => set(dateFieldFilter.key, o?.value || undefined)}
+                      options={dateFieldFilter.options ?? []}
+                      isSearchable={false}
+                      aria-label={dateFieldFilter.label}
+                    />
+                  </div>
+                )}
+              </div>
               {/* Custom reveals two datetime inputs. Picking just a date
                   (leaving the time untouched) defaults "from" to the start of
                   that day and "to" to the end of it, so a bare date still
@@ -167,21 +198,50 @@ export function FilterPanel({
             </div>
           )}
 
-          {filters.map((f) => {
+          {gridFilters.map((f) => {
             const q = (optionQuery[f.key] ?? "").toLowerCase();
             const opts = (f.options ?? []).filter(
               (o) => !q || o.label.toLowerCase().includes(q),
             );
+            const isAsync =
+              f.kind === "asyncselect" || f.kind === "asyncmultiselect";
+            const blockedBy =
+              f.dependsOn && !draft[f.dependsOn] ? f.dependsOn : null;
             return (
               <div
                 key={f.key}
-                className={f.kind === "multiselect" ? "sm:col-span-2" : undefined}
+                className={
+                  f.kind === "multiselect" || f.kind === "asyncmultiselect"
+                    ? "sm:col-span-2"
+                    : undefined
+                }
               >
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
                   {f.label}
                 </label>
 
-                {f.kind === "search" && (
+                {blockedBy && (
+                  <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--border)] px-3 py-2 text-xs text-[var(--text-body)]/70">
+                    {t("table.pickFirst").replace(
+                      "{field}",
+                      filters.find((x) => x.key === blockedBy)?.label ?? blockedBy,
+                    )}
+                  </p>
+                )}
+
+                {!blockedBy && isAsync && (
+                  <AsyncField
+                    filter={f}
+                    multi={f.kind === "asyncmultiselect"}
+                    value={draft[f.key]}
+                    onChange={(v) => set(f.key, v)}
+                    draft={draft}
+                    depValue={f.dependsOn ? draft[f.dependsOn] : undefined}
+                    t={t}
+                  />
+                )}
+
+                {!blockedBy && f.kind === "search" && (
                   <input
                     type="search"
                     className={field}
@@ -191,7 +251,7 @@ export function FilterPanel({
                   />
                 )}
 
-                {f.kind === "bool" && (
+                {!blockedBy && f.kind === "bool" && (
                   <Select
                     value={
                       draft[f.key] === undefined
@@ -213,7 +273,7 @@ export function FilterPanel({
                   />
                 )}
 
-                {f.kind === "select" && (
+                {!blockedBy && f.kind === "select" && (
                   // react-select is searchable by design (type to filter) —
                   // no separate search box needed above it, unlike the
                   // pill-based multiselect below.
@@ -235,7 +295,7 @@ export function FilterPanel({
                   />
                 )}
 
-                {f.kind === "multiselect" && (
+                {!blockedBy && f.kind === "multiselect" && (
                   <>
                     {f.searchable && (f.options?.length ?? 0) > 8 && (
                       <input
@@ -314,5 +374,270 @@ export function FilterPanel({
         </footer>
       </div>
     </>
+  );
+}
+
+/**
+ * A filter whose options come from the SERVER as you type — the catalogue
+ * (products, SKUs, marketers) is far too large to preload.
+ *
+ * Behaves like a real combobox. The menu:
+ *   - opens only on focus/typing, never sits open;
+ *   - is rendered in a PORTAL with `position: fixed`, anchored to the input, so
+ *     the panel's own `overflow-y-auto` cannot clip it and it always floats
+ *     above every field;
+ *   - is height-capped (~240px, internal scroll) and flips above the input
+ *     when there is no room below;
+ *   - closes on Escape, an outside click, or — single-value filters — a pick.
+ * Nothing is fetched until it opens. Debounced 250ms; picked labels are
+ * remembered so the chips still read right after the panel is reopened.
+ */
+function AsyncField({
+  filter,
+  multi,
+  value,
+  onChange,
+  draft,
+  depValue,
+  t,
+}: {
+  filter: FilterDef;
+  multi: boolean;
+  value: string | string[] | undefined;
+  onChange: (v: string | string[] | undefined) => void;
+  draft: Record<string, string | string[] | undefined>;
+  depValue: string | string[] | undefined;
+  t: Translate;
+}) {
+  const [query, setQuery] = React.useState("");
+  const [results, setResults] = React.useState<
+    { value: string; label: string }[]
+  >([]);
+  const [loading, setLoading] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+  const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties>({});
+  // value → label, accumulated from every result set we've seen this session.
+  const labels = React.useRef<Map<string, string>>(new Map());
+  const wrapRef = React.useRef<HTMLDivElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const menuRef = React.useRef<HTMLDivElement>(null);
+
+  const selected = React.useMemo(
+    () => (multi ? ((value as string[]) ?? []) : value ? [value as string] : []),
+    [multi, value],
+  );
+
+  const draftRef = React.useRef(draft);
+  draftRef.current = draft;
+
+  // Fetch only while the menu is open. `depValue` in the deps so a dependent
+  // list (City) refetches when its parent (Country) changes in the draft.
+  React.useEffect(() => {
+    if (!open || !filter.loadOptions) return;
+    let cancelled = false;
+    setLoading(true);
+    const id = setTimeout(() => {
+      filter
+        .loadOptions!(query.trim(), { draft: draftRef.current })
+        .then((opts) => {
+          if (cancelled) return;
+          for (const o of opts) labels.current.set(o.value, o.label);
+          setResults(opts);
+        })
+        .catch(() => !cancelled && setResults([]))
+        .finally(() => !cancelled && setLoading(false));
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(id);
+    };
+  }, [query, filter, depValue, open]);
+
+  // Anchor the portalled menu to the input, in viewport coords. Re-run on any
+  // scroll (capture phase catches the panel body) or resize so it tracks.
+  const place = React.useCallback(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 8;
+    const above = r.top - 8;
+    const flipUp = below < 200 && above > below;
+    const maxHeight = Math.max(120, Math.min(240, flipUp ? above : below));
+    setMenuStyle({
+      position: "fixed",
+      left: Math.round(r.left),
+      width: Math.round(r.width),
+      maxHeight,
+      zIndex: 9999,
+      ...(flipUp
+        ? { bottom: Math.round(window.innerHeight - r.top + 4) }
+        : { top: Math.round(r.bottom + 4) }),
+    });
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    // Focusing an input inside the scrollable panel makes the browser scroll it
+    // into view AFTER this effect; re-measure over the next few frames so the
+    // menu lands under the input's final resting place, not its pre-scroll one.
+    let raf = 0;
+    let n = 0;
+    const tick = () => {
+      place();
+      if (++n < 6) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    const on = () => place();
+    window.addEventListener("scroll", on, true);
+    window.addEventListener("resize", on);
+    const ro =
+      inputRef.current && "ResizeObserver" in window
+        ? new ResizeObserver(() => place())
+        : null;
+    if (ro && inputRef.current) ro.observe(inputRef.current);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", on, true);
+      window.removeEventListener("resize", on);
+      ro?.disconnect();
+    };
+  }, [open, place, results.length, loading]);
+
+  // Close on a click outside BOTH the field and the (portalled) menu.
+  React.useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      const n = e.target as Node;
+      if (wrapRef.current?.contains(n) || menuRef.current?.contains(n)) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  const labelFor = (v: string): string =>
+    labels.current.get(v) ?? filter.resolveLabel?.(v) ?? v;
+
+  // Chips are tight on space — hard-cap the text and let the tooltip carry the
+  // rest.
+  const clip = (s: string, n: number): string =>
+    s.length > n ? `${s.slice(0, n)}…` : s;
+
+  const toggle = (v: string): void => {
+    if (multi) {
+      const cur = (value as string[]) ?? [];
+      const next = cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+      onChange(next.length ? next : undefined);
+    } else {
+      onChange(value === v ? undefined : v);
+      setOpen(false);
+      setQuery("");
+    }
+  };
+
+  const field =
+    "h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm " +
+    "focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]";
+
+  const menu =
+    open &&
+    createPortal(
+      <div
+        ref={menuRef}
+        id={`${filter.key}-listbox`}
+        role="listbox"
+        style={menuStyle}
+        // A plain scrollable block — NOT `flex flex-col`. A flex column whose
+        // rows carry `overflow:hidden` (via `truncate`) lets the browser
+        // squash each row below its line height, which is what turned every
+        // option into an unreadable 3px sliver.
+        className="block overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 text-[var(--text-heading)] shadow-2xl"
+      >
+        {loading && (
+          <span className="block px-2 py-2 text-xs text-[var(--text-body)]">
+            {t("common.loading")}
+          </span>
+        )}
+        {!loading &&
+          results.map((o) => {
+            const on = selected.includes(o.value);
+            return (
+              <button
+                key={o.value}
+                type="button"
+                role="option"
+                aria-selected={on}
+                onClick={() => toggle(o.value)}
+                title={o.label}
+                className={cn(
+                  // Fixed row height + its own line-height so a glyph is never
+                  // clipped; one line, ellipsis at the menu width, never wraps.
+                  "block h-9 w-full truncate rounded px-2 text-start text-sm leading-9 transition-colors",
+                  on
+                    ? "bg-primary-600 text-white"
+                    : "text-[var(--text-heading)] hover:bg-[var(--surface-muted)]",
+                )}
+              >
+                {o.label}
+              </button>
+            );
+          })}
+        {!loading && results.length === 0 && (
+          <span className="block px-2 py-2 text-xs text-[var(--text-body)]">
+            {t("table.noOptions")}
+          </span>
+        )}
+      </div>,
+      document.body,
+    );
+
+  return (
+    <div ref={wrapRef}>
+      {selected.length > 0 && (
+        <div className="mb-1.5 flex flex-wrap gap-1.5">
+          {selected.map((v) => (
+            <button
+              key={v}
+              type="button"
+              onClick={() => toggle(v)}
+              title={labelFor(v)}
+              className="inline-flex items-center gap-1 rounded-full border border-primary-500 bg-primary-600 px-2.5 py-1 text-xs text-white"
+            >
+              {clip(labelFor(v), 15)}
+              <span aria-hidden="true">✕</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <input
+        ref={inputRef}
+        type="search"
+        className={field}
+        placeholder={filter.placeholder ?? t("table.searchOptions")}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          // First Escape closes just the menu — don't let it bubble to the
+          // panel's own Escape-to-close handler.
+          if (e.key === "Escape" && open) {
+            e.stopPropagation();
+            setOpen(false);
+          }
+        }}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={`${filter.key}-listbox`}
+      />
+
+      {menu}
+    </div>
   );
 }

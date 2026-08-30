@@ -17,6 +17,7 @@ import {
   IsOptional,
   IsPositive,
   IsString,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -76,6 +77,17 @@ export enum OrderItemKindGql {
 }
 registerEnumType(OrderItemKindGql, { name: 'OrderItemKind' });
 
+export enum OrderDispatchStageGql {
+  label_created = 'label_created',
+  preparing = 'preparing',
+  ready = 'ready',
+}
+registerEnumType(OrderDispatchStageGql, {
+  name: 'OrderDispatchStage',
+  description:
+    'A sub-label under `wfd` for `logistic` orders only. Not the status machine — it triggers no stock move and no settlement. NULL for every other type/status.',
+});
+
 export enum ContactChannelGql {
   phone = 'phone',
   whatsapp = 'whatsapp',
@@ -92,6 +104,25 @@ registerEnumType(ContactResultGql, {
   name: 'OrderContactResult',
   description:
     '`sent` is neither an answer nor a miss — it does not advance the queue or burn the no-answer streak.',
+});
+
+/**
+ * Which timestamp the queue's date window filters on. `created` is the default
+ * and the only one guaranteed index-backed at every scale; the rest ride their
+ * own column (026/027/028) and are meant to be paired with another filter.
+ */
+export enum OrderDateFieldGql {
+  created = 'created',
+  updated = 'updated',
+  confirmed = 'confirmed',
+  assigned = 'assigned',
+  delivered = 'delivered',
+  cancelled = 'cancelled',
+}
+registerEnumType(OrderDateFieldGql, {
+  name: 'OrderDateField',
+  description:
+    'Which order timestamp the date window applies to. Defaults to `created`.',
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -111,19 +142,53 @@ export class OrderListItemModel {
    * and never becomes a second enum or a column.
    */
   @Field() statusLabelKey!: string;
+  /**
+   * Dispatch sub-stage — non-null ONLY for a `logistic` order in `wfd`. Lets
+   * the queue tell an untouched shipment (`label_created`) from one being
+   * worked. `dispatchStageLabelKey` is its i18n key, same contract as
+   * `statusLabelKey`.
+   */
+  @Field(() => OrderDispatchStageGql, { nullable: true })
+  dispatchStage!: OrderDispatchStageGql | null;
+  @Field(() => String, { nullable: true })
+  dispatchStageLabelKey!: string | null;
   @Field(() => Int) countryId!: number;
   @Field() currencyCode!: string;
   /** Soft reference to users(id); the client resolves the name via DataLoader. */
   @Field(() => ID) merchantId!: string;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
+  @Field(() => Date, {
+    nullable: true,
+    description: 'When the operator was set. NULL when unassigned or never assigned.',
+  })
+  assignedAt!: Date | null;
   @Field() clientName!: string;
   @Field() clientPhone!: string;
   @Field({ description: 'Decimal string. Never a Float.' }) grandTotal!: string;
+  @Field({
+    description:
+      'What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.',
+  })
+  payableTotal!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: "The source store's own id for this order (Shopify's #1042). NULL in-house.",
+  })
+  externalRef!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      "First (primary) line's product title, English. NULL when the order has no line yet.",
+  })
+  firstProductEn!: string | null;
+  @Field(() => String, { nullable: true, description: 'Same, Arabic.' })
+  firstProductAr!: string | null;
   @Field(() => Int) callAttempts!: number;
   @Field(() => Int) noAnswerStreak!: number;
   @Field() stockManaged!: boolean;
   @Field() financeManaged!: boolean;
   @Field() createdAt!: Date;
+  @Field() updatedAt!: Date;
 }
 
 /**
@@ -318,6 +383,12 @@ export class OrderCapabilitiesModel {
   @Field() backToPending!: boolean;
   @Field() resetOrder!: boolean;
   @Field() logContact!: boolean;
+  /**
+   * May move the dispatch sub-stage forward — `orders.dispatch.advance` AND
+   * there is a next stage (i.e. a logistic order in `wfd`, not already at
+   * `ready`).
+   */
+  @Field() advanceDispatch!: boolean;
 
   /** Delivery fee and the fee accruals — the operation's own costs. */
   @Field() viewFees!: boolean;
@@ -334,6 +405,11 @@ export class OrderDetailModel {
   @Field(() => OrderTypeGql) type!: OrderTypeGql;
   @Field(() => OrderStatusGql) status!: OrderStatusGql;
   @Field() statusLabelKey!: string;
+  /** Dispatch sub-stage — logistic + wfd only, null everywhere else. */
+  @Field(() => OrderDispatchStageGql, { nullable: true })
+  dispatchStage!: OrderDispatchStageGql | null;
+  @Field(() => String, { nullable: true })
+  dispatchStageLabelKey!: string | null;
   @Field(() => Int) epoch!: number;
   @Field(() => Int) countryId!: number;
   @Field() currencyCode!: string;
@@ -386,6 +462,13 @@ export class OrderDetailModel {
    * an illegal move.
    */
   @Field(() => [OrderStatusGql]) nextStatuses!: OrderStatusGql[];
+  /**
+   * Dispatch stages still reachable from here — the sub-ladder inside `wfd`,
+   * for logistic orders. Empty for every other type/status. Same "derive
+   * server-side, the client only renders" contract as `nextStatuses`.
+   */
+  @Field(() => [OrderDispatchStageGql])
+  nextDispatchStages!: OrderDispatchStageGql[];
   @Field({
     description:
       'The products and client sections are open only in pending/processing/no_answer — before anything has been committed.',
@@ -546,6 +629,61 @@ export class OrderListArgs extends AdminListArgs {
   @IsOptional()
   @IsNumberString()
   agentId?: string;
+
+  /**
+   * Which timestamp the shared date window (datePreset / dateFrom / dateTo)
+   * filters on. Absent ⇒ `created`.
+   */
+  @Field(() => OrderDateFieldGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(OrderDateFieldGql)
+  dateField?: OrderDateFieldGql;
+
+  /**
+   * Client city — `orders.client_city_id`. The frontend only offers this once a
+   * country is chosen (cities are country-scoped), but the server does not
+   * require the pair.
+   */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  cityId?: string;
+
+  @Field(() => Int, { nullable: true, description: 'Cancellation reason id.' })
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  cancelReasonId?: number;
+
+  /**
+   * Match orders whose lines include ANY of these products. Bounded so it can
+   * never become an unindexed `IN (...)` of arbitrary length; each id rides
+   * `idx_items_product`.
+   */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsInt({ each: true })
+  productIds?: number[];
+
+  /** Match orders whose lines include ANY of these SKUs. Rides `idx_items_sku`. */
+  @Field(() => [ID], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsNumberString({}, { each: true })
+  skuIds?: string[];
+
+  /**
+   * Call-count bucket: `"0"`..`"8"` is an exact `call_attempts`, `"9plus"` is
+   * nine or more. A string, not an Int, so "0" is a real filter and not
+   * "unset".
+   */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @Matches(/^([0-8]|9plus)$/)
+  callCount?: string;
 }
 
 @InputType()
@@ -559,6 +697,14 @@ export class TransitionOrderInput {
   @IsOptional()
   @IsInt()
   cancelReasonId?: number;
+}
+
+@InputType()
+export class AdvanceOrderDispatchInput {
+  @Field(() => ID) @IsNumberString() orderId!: string;
+  @Field(() => OrderDispatchStageGql)
+  @IsEnum(OrderDispatchStageGql)
+  to!: OrderDispatchStageGql;
 }
 
 @InputType()
@@ -664,6 +810,51 @@ export class AssignOrdersInput {
 export class OrderAgentOptionModel {
   @Field(() => ID) id!: string;
   @Field() label!: string;
+}
+
+/**
+ * One marketer/merchant, for the queue's Marketer filter. Same `{id,label}`
+ * shape as the agent option; a distinct type only so the two can diverge.
+ */
+@ObjectType('OrderMarketerOption')
+export class OrderMarketerOptionModel {
+  @Field(() => ID) id!: string;
+  @Field() label!: string;
+}
+
+/** One product hit, for the queue's Product filter (server-searched). */
+@ObjectType('OrderProductFilterOption')
+export class OrderProductFilterOptionModel {
+  @Field(() => Int) productId!: number;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+  @Field(() => String, { nullable: true }) thumbnail!: string | null;
+}
+
+/** One SKU hit, for the queue's SKU filter (server-searched). */
+@ObjectType('OrderSkuFilterOption')
+export class OrderSkuFilterOptionModel {
+  @Field(() => ID) skuId!: string;
+  @Field() code!: string;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+  @Field(() => String, { nullable: true }) variety!: string | null;
+}
+
+/** Shared args for the queue's server-searched filter option lists. */
+@ArgsType()
+export class OrderFilterOptionArgs {
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  search?: string;
+
+  @Field(() => Int, { nullable: true, description: 'Default 20, hard cap 50.' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  limit?: number;
 }
 
 /** One free-form pair on the order. Replaces the stored object wholesale. */

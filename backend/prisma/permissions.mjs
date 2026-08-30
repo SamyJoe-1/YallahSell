@@ -33,6 +33,13 @@ export const PERMISSIONS = [
   //   status.back        "Back to Pending", the call-centre mis-click fix.
   //                      Never a way out of logistics; that is Reset's job.
   ['orders.status.back', 'orders'],
+  //   dispatch.advance   move a logistic order's dispatch sub-stage
+  //                      (label_created -> preparing -> ready) while it sits in
+  //                      `wfd`. Its own key, NOT folded into status.advance: it
+  //                      is a warehouse act with no money or stock consequence,
+  //                      and the people who do it are not the people who
+  //                      confirm orders.
+  ['orders.dispatch.advance', 'orders'],
   //   reset              THE DANGEROUS ONE. Moves stock and money BACKWARDS and
   //                      re-opens the items editor. Deliberately not folded into
   //                      anything else: everyone who may edit an order should

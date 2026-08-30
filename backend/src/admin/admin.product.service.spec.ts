@@ -28,6 +28,9 @@ describe('AdminProductService — skuCode', () => {
       {} as never,
       {} as never,
       {} as never,
+      // notifications, stockBands — neither is reachable from skuCode().
+      {} as never,
+      {} as never,
     );
     return { service, tx, findFirst };
   }

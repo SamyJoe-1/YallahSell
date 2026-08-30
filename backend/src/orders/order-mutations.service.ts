@@ -27,18 +27,22 @@ import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
 import { OrderApplyService, type ApplyContext } from './order-apply.service';
 import {
+  canAdvanceDispatch,
   canGoBackToPending,
   canTransition,
   INITIAL_STATUS,
   itemsEditable,
   NO_ANSWER_STREAK_LIMIT,
   REASON_NO_ANSWER_STREAK,
+  type DispatchStage,
   type OrderStatus,
   type OrderType,
 } from './order-status';
 import { orderCacheKey } from './orders.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import type { StagedNotification } from '../notifications/notifications.types';
 
 type Tx = Prisma.TransactionClient;
 
@@ -49,7 +53,15 @@ const CONTEXT_SELECT = {
   epoch: true,
   type: true,
   status: true,
+  dispatchStage: true,
   merchantId: true,
+  /// Rendered into the notification body at emit time. Captured now, not
+  /// resolved on read: the feed must still read correctly after the order is
+  /// archived or the client renamed.
+  clientName: true,
+  /// Needed by the notification addressed arm: the assigned agent is one of the
+  /// two people an order event is delivered to by name.
+  agentId: true,
   stockManaged: true,
   financeManaged: true,
   feeProfileId: true,
@@ -83,6 +95,7 @@ export class OrderMutationsService {
     private readonly cache: CacheService,
     private readonly actorLabels: ActorLabelService,
     private readonly orders: OrdersService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -151,6 +164,11 @@ export class OrderMutationsService {
     cancelReasonId?: number | null,
   ): Promise<void> {
     const actorLabel = await this.actorLabels.labelFor(actorId);
+    // Filled inside the transaction, announced after it commits. Nothing may be
+    // pushed to a browser while the transaction that caused it can still roll
+    // back — see NotificationsService's two-phase emit.
+    let staged: StagedNotification[] = [];
+
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, id);
       const type = order.type as OrderType;
@@ -171,15 +189,25 @@ export class OrderMutationsService {
       await this.moveStatus(tx, order, to, {
         ...(to === 'cancelled' ? { cancelReasonId } : {}),
         ...(to === 'confirmed' ? { confirmedAt: now } : {}),
+        // Dedicated milestone columns (028) — filterable without also pinning
+        // the status. Mirror `confirmedAt`; `closedAt` still covers all three
+        // terminal kinds for the badge on the view page.
+        ...(to === 'delivered' ? { deliveredAt: now } : {}),
+        ...(to === 'cancelled' ? { cancelledAt: now } : {}),
         ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
           ? { closedAt: now }
           : {}),
+        // Leaving `wfd` (only `dip` or `cancelled` lead out of it) ends the
+        // dispatch sub-stage in the SAME update — a stray non-null stage on a
+        // `dip` row is exactly what ck_orders_dispatch_stage rejects.
+        ...(from === 'wfd' ? { dispatchStage: null } : {}),
       });
 
       // Side effects run against the NEW status, so the apply service can ask
       // "is this my stock point / billing point" without being told.
       const ctx: ApplyContext = { ...order, type, status: to };
-      await this.apply.onStatusEntered(tx, ctx, actorId);
+      // Carries any low-stock alerts the decrement crossed a band on.
+      staged = await this.apply.onStatusEntered(tx, ctx, actorId);
 
       // Confirmation and cancellation are themselves billable events in a
       // call-centre profile. Accrued AFTER the move so a failed transition
@@ -199,8 +227,54 @@ export class OrderMutationsService {
         actorId,
         actorLabel,
       });
+
+      // TWO status edges notify, not ten. `confirmed` is the point the order
+      // becomes real — stock is committed and the marketer is owed — and
+      // `delivered` is the point it is done and paid. The seven states in
+      // between are internal queue positions that nobody outside the operation
+      // is waiting on, and firing on each would make the panel a status log
+      // instead of a list of things that need attention.
+      if (to === 'confirmed' || to === 'delivered') {
+        staged.push(
+          await this.notifications.stage(tx, {
+            type: to === 'confirmed' ? 'order.confirmed' : 'order.delivered',
+            entityType: 'order',
+            entityId: order.id,
+            // The addressed arm: the merchant whose order this is and the agent
+            // working it. Everyone else reaches it through `orders.viewAll`, so
+            // an agent NOT assigned to this order never sees it — which is the
+            // rule orders.service.ts already enforces on the list, now holding
+            // for the feed without a second copy of the predicate.
+            targets: [order.merchantId, order.agentId],
+            title:
+              to === 'confirmed'
+                ? `Order ${order.reference} confirmed`
+                : `Order ${order.reference} delivered`,
+            // No dedicated notifications page — single truncated line. The
+            // title already says "confirmed"/"delivered", so the body's job is
+            // just to name WHOSE order this is; the old suffixes ("the parcel
+            // reached the customer") repeated the title's meaning in extra
+            // words that pushed the client's name toward the clip point.
+            body:
+              to === 'confirmed'
+                ? `${order.clientName} · stock reserved`
+                : `${order.clientName} · delivered`,
+            data: {
+              orderId: order.id.toString(),
+              reference: order.reference,
+              from,
+              to,
+            },
+            actorId,
+            actorLabel,
+          }),
+        );
+      }
     });
 
+    // After commit. Both halves — the status notification and any stock-band
+    // alert its decrement triggered — go out together.
+    this.notifications.publish(staged);
     await this.invalidate(id);
   }
 
@@ -229,6 +303,8 @@ export class OrderMutationsService {
       await this.moveStatus(tx, order, 'pending', {
         cancelReasonId: null,
         confirmedAt: null,
+        deliveredAt: null,
+        cancelledAt: null,
         closedAt: null,
       });
 
@@ -239,6 +315,70 @@ export class OrderMutationsService {
         entityLabel: order.reference,
         summary: `Order ${order.reference} sent back to pending from ${from}`,
         diff: { status: [from, 'pending'] },
+        actorId,
+        actorLabel,
+      });
+    });
+
+    await this.invalidate(id);
+  }
+
+  /**
+   * Move a `logistic` order's dispatch sub-stage forward one step
+   * (label_created → preparing → ready) while it sits in `wfd`.
+   *
+   * This is NOT a status transition. It moves no stock, settles no money, and
+   * touches no ledger — `order_phase_applied` is not consulted. It is a
+   * warehouse progress marker, and the only reason it is guarded like a real
+   * transition is concurrency: two operators clicking "Preparing" on the same
+   * parcel in the same second must not both think they moved it.
+   *
+   *   UPDATE orders SET dispatch_stage = ?
+   *    WHERE id = ? AND status = 'wfd' AND epoch = ? AND dispatch_stage = ?
+   *
+   * `affected = 0` → somebody moved it, it left `wfd`, or Reset bumped the
+   * epoch under us → 409, refetch. Same shape as `moveStatus`.
+   */
+  async advanceDispatchStage(
+    id: bigint,
+    to: DispatchStage,
+    actorId: bigint,
+  ): Promise<void> {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
+    await this.db.$transaction(async (tx) => {
+      const order = await this.load(tx, id);
+      const from: DispatchStage | null = order.dispatchStage ?? null;
+
+      if (!canAdvanceDispatch(order.type, order.status, from, to)) {
+        throw AppException.validation(
+          `Dispatch stage cannot move from ${from ?? 'none'} to ${to}`,
+        );
+      }
+
+      const affected = await tx.order.updateMany({
+        where: {
+          id: order.id,
+          status: 'wfd',
+          epoch: order.epoch,
+          dispatchStage: from,
+        },
+        data: { dispatchStage: to },
+      });
+      if (affected.count === 0) {
+        throw AppException.conflict(
+          'This order changed while you were working on it. Reload and try again.',
+        );
+      }
+
+      // Kafka: same sink as every status change. `activity.v1`, at-least-once,
+      // direct-write fallback — nothing about a dispatch move is special.
+      this.activity.record({
+        action: 'order.dispatch_changed',
+        entityType: 'order',
+        entityId: order.id,
+        entityLabel: order.reference,
+        summary: `Order ${order.reference}: dispatch ${from ?? 'none'} → ${to}`,
+        diff: { dispatchStage: [from, to] },
         actorId,
         actorLabel,
       });
@@ -316,7 +456,10 @@ export class OrderMutationsService {
 
     const affected = await this.db.order.updateMany({
       where: { id: { in: orderIds }, deletedAt: null },
-      data: { agentId },
+      // `assigned_at` tracks `agent_id`: stamped now when an operator is set,
+      // cleared with the operator when it is removed (027). The queue's Agent
+      // column reads it as the date under the name.
+      data: { agentId, assignedAt: agentId === null ? null : new Date() },
     });
 
     // Each touched order's document carries `agentId`, so drop them all; the
@@ -371,6 +514,8 @@ export class OrderMutationsService {
    */
   async logContact(input: ContactInput, actorId: bigint): Promise<void> {
     const actorLabel = await this.actorLabels.labelFor(actorId);
+    let contactStaged: StagedNotification[] = [];
+
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, input.orderId);
       const type = order.type as OrderType;
@@ -441,10 +586,16 @@ export class OrderMutationsService {
 
       if (next && canTransition(type, from, next)) {
         await this.moveStatus(tx, order, next, {
-          ...(cancelReasonId ? { cancelReasonId, closedAt: new Date() } : {}),
+          ...(cancelReasonId
+            ? { cancelReasonId, cancelledAt: new Date(), closedAt: new Date() }
+            : {}),
         });
         const entered: ApplyContext = { ...ctx, status: next };
-        await this.apply.onStatusEntered(tx, entered, actorId);
+        // No status this path can reach is a stock point today, so this is
+        // normally empty — but it is collected and published rather than
+        // dropped, because "the auto-advance can never move stock" is a fact
+        // about the current status machine, not an invariant of this code.
+        contactStaged = await this.apply.onStatusEntered(tx, entered, actorId);
       }
 
       this.activity.record({
@@ -466,6 +617,7 @@ export class OrderMutationsService {
       });
     });
 
+    this.notifications.publish(contactStaged);
     await this.invalidate(input.orderId);
   }
 

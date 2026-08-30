@@ -6,6 +6,8 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { StockBandService } from '../notifications/stock-band.service';
 import { AppException } from '../common/errors/app.exception';
 import { LABELS, type ProductStatus } from '../catalog/product-status';
 import type {
@@ -143,6 +145,8 @@ export class AdminProductService {
     /** Auth database — merchants live in `users`, SKUs in the catalog. */
     private readonly prisma: PrismaService,
     private readonly storefront: StorefrontPublisherService,
+    private readonly notifications: NotificationsService,
+    private readonly stockBands: StockBandService,
   ) {}
 
   // ── Read ───────────────────────────────────────────────────────────────────
@@ -583,6 +587,34 @@ export class AdminProductService {
       actorId,
       diff: this.diff(before, data),
     });
+
+    // CREATE only. An edit is not news: the catalog team touches products all
+    // day, and notifying on `product.updated` would drown the feed in
+    // description tweaks — the same reason ActivityAction keeps
+    // `product.status_changed` as its own verb instead of folding it into
+    // `.updated`.
+    //
+    // Emitted AFTER the transaction rather than inside it (unlike the order
+    // path) because `save()` already committed above and there is nothing left
+    // to be atomic with. `emit` swallows its own failures: a notification must
+    // never be the reason a product save reports an error the admin cannot act
+    // on.
+    if (!input.id) {
+      void this.notifications.emit({
+        type: 'product.created',
+        entityType: 'product',
+        entityId: productId,
+        title: `New product · ${data.titleEn}`,
+        // No dedicated notifications page — this single truncated line is the
+        // whole surface a reader gets. Tightened from "N markets. Awaiting the
+        // approval gates." to leave room for the title (an arbitrary-length
+        // product name, which is the part that CAN'T be shortened) before the
+        // 400px offcanvas clips it.
+        body: `${offers.length} market${offers.length === 1 ? '' : 's'} · pending approval`,
+        data: { productId, markets: offers.length },
+        actorId,
+      });
+    }
     return productId;
   }
 
@@ -1089,6 +1121,13 @@ export class AdminProductService {
           : { virtualStock: [null, input.virtualStock] }),
       },
     });
+
+    // An admin typing a new figure crosses bands too, and it is the one case
+    // where a DOWNWARD crossing is deliberate. It still notifies: the person
+    // who typed it is stripped out as the actor, but the rest of the stock team
+    // has not seen it. Fire-and-forget — the stock itself is already saved, so
+    // a failure here must not turn a successful adjustment into an error.
+    void this.stockBands.applyAndPublish([id], actorId);
 
     return toStockSku(updated);
   }

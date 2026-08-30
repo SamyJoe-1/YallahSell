@@ -416,6 +416,11 @@ type AdminUserRow {
   username: String!
 }
 
+input AdvanceOrderDispatchInput {
+  orderId: ID!
+  to: OrderDispatchStage!
+}
+
 type AppLogEntryModel {
   code: String!
   contextJson: String
@@ -475,11 +480,6 @@ type ArchiveBatchModel {
 input ArchiveInput {
   entity: String!
   id: String!
-}
-
-input ArchiveManyInput {
-  entity: String!
-  ids: [String!]!
 }
 
 input ArchiveManyInput {
@@ -1038,7 +1038,6 @@ type Mutation {
   adminAdjustSkuStock(input: SkuStockInput!, productId: Int!): AdminStockSku!
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
-  adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
@@ -1066,6 +1065,11 @@ type Mutation {
   adminUpsertLane(input: UpsertLaneInput!): Int!
 
   """
+  Move a logistic order’s dispatch sub-stage forward (label_created → preparing → ready) while it sits in wfd. Presentation/warehouse tracking only — no stock, no money, not the status machine. Recorded on activity.v1 like every status change.
+  """
+  advanceOrderDispatch(input: AdvanceOrderDispatchInput!): Boolean!
+
+  """
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
   """
   assignOrders(input: AssignOrdersInput!): Int!
@@ -1077,6 +1081,11 @@ type Mutation {
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
   deleteProfileFee(id: ID!): Boolean!
+
+  """
+  Clear one row from YOUR feed. Never deletes the event — other people can still see it.
+  """
+  dismissNotification(id: ID!): Boolean!
 
   """
   Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
@@ -1091,6 +1100,12 @@ type Mutation {
   loginWithGoogle(input: GoogleLoginInput!): AuthPayload!
   logout(input: LogoutInput!): OkResult!
   logoutAll: OkResult!
+
+  """
+  Mark everything read. Writes ONE watermark row, not one row per notification.
+  """
+  markAllNotificationsRead: Boolean!
+  markNotificationRead(id: ID!): Boolean!
   recordClientError(input: RecordClientErrorInput!): String!
   recordPageView(input: RecordPageViewInput!): Boolean!
   refreshToken(input: RefreshInput!): AuthTokens!
@@ -1109,6 +1124,7 @@ type Mutation {
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
   saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
+  saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
 
   """
@@ -1138,6 +1154,53 @@ type Mutation {
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
+}
+
+type Notification {
+  actorLabel: String
+  body: String
+  createdAt: DateTime!
+
+  """
+  Deep-link parameters as a JSON string. A scalar, not a typed object: the shape differs per notification type and freezing it into the contract would make every new type a breaking change.
+  """
+  data: String
+  entityId: String
+  entityType: String!
+  id: ID!
+
+  """
+  How many records this row stands for. >1 means it collapsed a bulk operation — an import of 900 orders is ONE notification saying 900, never 900 notifications.
+  """
+  itemCount: Int!
+  read: Boolean!
+  title: String!
+
+  """
+  `section.thing_happened`. The prefix is the section the panel files it under.
+  """
+  type: String!
+}
+
+type NotificationPage {
+  items: [Notification!]!
+
+  """
+  Opaque cursor for the next page. Null means the end. Cursor-based and not offset-based: the feed grows at the head, so page 2 by offset re-serves rows the user already read.
+  """
+  nextCursor: String
+}
+
+input NotificationPrefsInput {
+  """
+  Types to MUTE. A denylist, so a notification type shipped tomorrow reaches everybody instead of nobody who ever saved settings.
+  """
+  muted: [String!]!
+}
+
+type NotificationSettings {
+  available: [String!]!
+  muted: [String!]!
 }
 
 type OfferLogistics {
@@ -1179,6 +1242,7 @@ type OrderAgentOption {
 }
 
 type OrderCapabilities {
+  advanceDispatch: Boolean!
   advanceStatus: Boolean!
   backToPending: Boolean!
   cancelOrder: Boolean!
@@ -1223,6 +1287,18 @@ enum OrderContactResult {
   sent
 }
 
+"""
+Which order timestamp the date window applies to. Defaults to `created`.
+"""
+enum OrderDateField {
+  assigned
+  cancelled
+  confirmed
+  created
+  delivered
+  updated
+}
+
 type OrderDetail {
   agentId: ID
   callAttempts: Int!
@@ -1260,6 +1336,8 @@ type OrderDetail {
   countryId: Int!
   createdAt: DateTime!
   currencyCode: String!
+  dispatchStage: OrderDispatchStage
+  dispatchStageLabelKey: String
   epoch: Int!
 
   """The store’s own id for this order."""
@@ -1280,6 +1358,7 @@ type OrderDetail {
   itemsEditable: Boolean!
   merchantId: ID!
   money: OrderMoney!
+  nextDispatchStages: [OrderDispatchStage!]!
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
   reference: String!
@@ -1291,6 +1370,15 @@ type OrderDetail {
   """NULL when created in-house."""
   store: OrderStore
   type: OrderType!
+}
+
+"""
+A sub-label under `wfd` for `logistic` orders only. Not the status machine — it triggers no stock move and no settlement. NULL for every other type/status.
+"""
+enum OrderDispatchStage {
+  label_created
+  preparing
+  ready
 }
 
 type OrderExtra {
@@ -1352,24 +1440,53 @@ enum OrderItemKind {
 
 type OrderListItem {
   agentId: ID
+
+  """When the operator was set. NULL when unassigned or never assigned."""
+  assignedAt: DateTime
   callAttempts: Int!
   clientName: String!
   clientPhone: String!
   countryId: Int!
   createdAt: DateTime!
   currencyCode: String!
+  dispatchStage: OrderDispatchStage
+  dispatchStageLabelKey: String
+
+  """
+  The source store's own id for this order (Shopify's #1042). NULL in-house.
+  """
+  externalRef: String
   financeManaged: Boolean!
+
+  """Same, Arabic."""
+  firstProductAr: String
+
+  """
+  First (primary) line's product title, English. NULL when the order has no line yet.
+  """
+  firstProductEn: String
 
   """Decimal string. Never a Float."""
   grandTotal: String!
   id: ID!
   merchantId: ID!
   noAnswerStreak: Int!
+
+  """
+  What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
+  """
+  payableTotal: String!
   reference: String!
   status: OrderStatus!
   statusLabelKey: String!
   stockManaged: Boolean!
   type: OrderType!
+  updatedAt: DateTime!
+}
+
+type OrderMarketerOption {
+  id: ID!
+  label: String!
 }
 
 type OrderMoney {
@@ -1454,6 +1571,21 @@ type OrderPlace {
   id: ID!
   nameAr: String!
   nameEn: String!
+}
+
+type OrderProductFilterOption {
+  productId: Int!
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
+}
+
+type OrderSkuFilterOption {
+  code: String!
+  skuId: ID!
+  titleAr: String!
+  titleEn: String!
+  variety: String
 }
 
 """
@@ -1893,6 +2025,27 @@ type Query {
   me: AuthUser!
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
+
+  """
+  The gear. `available` is what THIS viewer can receive, derived from their permissions — not the whole vocabulary.
+  """
+  notificationSettings: NotificationSettings!
+
+  """
+  Unread count for the bell, capped at 100 (the client renders 99+ past that). Counting further is work nobody reads.
+  """
+  notificationUnreadCount: Int!
+
+  """
+  Your notification feed, newest first. Cursor-paginated; never returns an unbounded list.
+  """
+  notifications(
+    cursor: String
+    limit: Int = 20
+
+    """Filter to one section — the panel tabs pass `order`, `product`, …"""
+    section: String
+  ): NotificationPage!
   order(id: ID!): OrderDetail!
 
   """
@@ -1913,8 +2066,35 @@ type Query {
   """
   orderCrossSellOptions(orderId: ID!): [ProductOption!]!
 
+  """
+  Products for the queue’s Product filter. Matches title in either language. Server-searched; cached 5m.
+  """
+  orderFilterProducts(
+    """Default 20, hard cap 50."""
+    limit: Int
+    search: String
+  ): [OrderProductFilterOption!]!
+
+  """
+  SKUs for the queue’s SKU filter. Matches the SKU code or the parent product’s title. Server-searched; cached 5m.
+  """
+  orderFilterSkus(
+    """Default 20, hard cap 50."""
+    limit: Int
+    search: String
+  ): [OrderSkuFilterOption!]!
+
   """The global free-gift pool."""
   orderFreeGiftOptions: [ProductOption!]!
+
+  """
+  Marketer / merchant accounts for the queue’s Marketer filter. Server-searched (debounced typeahead); cached 5m.
+  """
+  orderMarketers(
+    """Default 20, hard cap 50."""
+    limit: Int
+    search: String
+  ): [OrderMarketerOption!]!
 
   """
   The product picker behind Add Primary / Free-Gift / Up-sell / Cross-sell. Scoped to THIS order’s country and stock pool; every row it returns is one addOrderItem will accept.
@@ -1942,7 +2122,13 @@ type Query {
   orderStatusCounts(
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
+    callCount: String
+
+    """Cancellation reason id."""
+    cancelReasonId: Int
+    cityId: ID
     countryId: Int
+    dateField: OrderDateField
     dateFrom: String
     datePreset: DatePreset! = all
     dateTo: String
@@ -1950,7 +2136,9 @@ type Query {
     merchantId: ID
     page: Int! = 1
     perPage: Int! = 25
+    productIds: [Int!]
     search: String
+    skuIds: [ID!]
     sort: String
     status: OrderStatus
     statuses: [OrderStatus!]
@@ -1961,7 +2149,13 @@ type Query {
   orders(
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
+    callCount: String
+
+    """Cancellation reason id."""
+    cancelReasonId: Int
+    cityId: ID
     countryId: Int
+    dateField: OrderDateField
     dateFrom: String
     datePreset: DatePreset! = all
     dateTo: String
@@ -1969,7 +2163,9 @@ type Query {
     merchantId: ID
     page: Int! = 1
     perPage: Int! = 25
+    productIds: [Int!]
     search: String
+    skuIds: [ID!]
     sort: String
     status: OrderStatus
     statuses: [OrderStatus!]

@@ -44,10 +44,12 @@ import {
   ORDER_AGENTS_KEY,
   ORDER_AGENTS_TTL,
   ORDER_COUNTS_TTL,
+  ORDER_FILTER_OPT_TTL,
   ORDER_LIST_TTL,
   ORDER_TTL,
   orderCacheKey,
   orderCountsKey,
+  orderFilterOptKey,
   orderListKey,
   REASONS_KEY,
   REASONS_TTL,
@@ -56,7 +58,10 @@ import {
   ORDER_STATUSES,
   itemsEditable,
   nextStatuses,
+  nextDispatchStages,
   canGoBackToPending,
+  DISPATCH_STAGE_LABEL_KEY,
+  type DispatchStage,
   type OrderStatus,
   type OrderType,
 } from './order-status';
@@ -166,6 +171,25 @@ function hydrateOrderDoc<
   };
 }
 
+/** Which timestamp the date window targets. Mirrors OrderDateFieldGql. */
+export type OrderDateField =
+  | 'created'
+  | 'updated'
+  | 'confirmed'
+  | 'assigned'
+  | 'delivered'
+  | 'cancelled';
+
+/** Date field → the Prisma column it filters. */
+const DATE_COLUMN: Record<OrderDateField, keyof Prisma.OrderWhereInput> = {
+  created: 'createdAt',
+  updated: 'updatedAt',
+  confirmed: 'confirmedAt',
+  assigned: 'assignedAt',
+  delivered: 'deliveredAt',
+  cancelled: 'cancelledAt',
+};
+
 export interface OrderListFilter {
   status?: OrderStatus | null;
   /**
@@ -176,8 +200,16 @@ export interface OrderListFilter {
   statuses?: OrderStatus[] | null;
   type?: OrderType | null;
   countryId?: number | null;
+  cityId?: string | null;
   merchantId?: string | null;
   agentId?: string | null;
+  cancelReasonId?: number | null;
+  /** Orders whose lines include ANY of these products. Bounded upstream. */
+  productIds?: number[] | null;
+  /** Orders whose lines include ANY of these SKUs. Bounded upstream. */
+  skuIds?: string[] | null;
+  /** `"0"`..`"8"` exact call_attempts, `"9plus"` = ≥ 9. */
+  callCount?: string | null;
   /** Free-text: reference / client name / (digits ⇒ national-phone prefix). */
   search?: string | null;
 
@@ -186,6 +218,8 @@ export interface OrderListFilter {
   perPage?: number | null;
   sort?: string | null;
   dir?: SortDir | 'asc' | 'desc' | null;
+  /** Which timestamp `datePreset` / `dateFrom` / `dateTo` filter on. */
+  dateField?: OrderDateField | null;
   datePreset?: DatePreset | null;
   dateFrom?: string | null;
   dateTo?: string | null;
@@ -238,11 +272,56 @@ export class OrdersService {
           : {}),
       ...(f.type ? { type: f.type } : {}),
       ...(f.countryId ? { countryId: f.countryId } : {}),
+      ...(f.cityId ? { clientCityId: BigInt(f.cityId) } : {}),
       ...(f.merchantId ? { merchantId: BigInt(f.merchantId) } : {}),
       ...(f.agentId ? { agentId: BigInt(f.agentId) } : {}),
+      ...(f.cancelReasonId ? { cancelReasonId: f.cancelReasonId } : {}),
+      ...OrdersService.callCountClause(f.callCount),
+      ...OrdersService.itemsClause(f.productIds, f.skuIds),
       ...OrdersService.searchClause(f.search),
-      ...OrdersService.dateClause(f.datePreset, f.dateFrom, f.dateTo),
+      ...OrdersService.dateClause(
+        f.datePreset,
+        f.dateFrom,
+        f.dateTo,
+        f.dateField,
+      ),
     };
+  }
+
+  /**
+   * The call-count bucket. `"0".."8"` is an exact match on `call_attempts`;
+   * `"9plus"` is the open-ended tail (the ninth no-answer auto-cancels, so 9 is
+   * effectively the ceiling anyway). `call_attempts` is unindexed — this filter
+   * is expected to ride alongside a status/type/country predicate that is not.
+   */
+  private static callCountClause(v?: string | null): Prisma.OrderWhereInput {
+    if (!v) return {};
+    if (v === '9plus') return { callAttempts: { gte: 9 } };
+    const n = Number(v);
+    return Number.isInteger(n) && n >= 0 && n <= 8 ? { callAttempts: n } : {};
+  }
+
+  /**
+   * "Orders that contain product/SKU X". Each side is an EXISTS over
+   * `order_items` (`items: { some }`), ANDed when both are given: the order has
+   * a line for that product AND a line for that SKU. Multiple ids within one
+   * side are OR (`in`). Rides `idx_items_product` / `idx_items_sku`; the id
+   * lists are capped at 50 upstream so neither `IN (...)` can grow unbounded.
+   */
+  private static itemsClause(
+    productIds?: number[] | null,
+    skuIds?: string[] | null,
+  ): Prisma.OrderWhereInput {
+    const and: Prisma.OrderWhereInput[] = [];
+    if (productIds?.length) {
+      and.push({ items: { some: { productId: { in: productIds } } } });
+    }
+    if (skuIds?.length) {
+      and.push({
+        items: { some: { skuId: { in: skuIds.map((s) => BigInt(s)) } } },
+      });
+    }
+    return and.length ? { AND: and } : {};
   }
 
   /**
@@ -266,11 +345,17 @@ export class OrdersService {
     };
   }
 
-  /** The shared date-window control, applied to `created_at`. */
+  /**
+   * The shared date-window control, applied to whichever timestamp `dateField`
+   * names (default `created_at`). `created`/`delivered`/`cancelled` each have a
+   * `(deleted_at, <ts>, id)` index; the others are unindexed and lean on a
+   * companion filter, same as `callCount`.
+   */
   private static dateClause(
     preset?: DatePreset | null,
     from?: string | null,
     to?: string | null,
+    field?: OrderDateField | null,
   ): Prisma.OrderWhereInput {
     const w = resolveDateWindow(
       preset ?? DatePreset.all,
@@ -278,7 +363,10 @@ export class OrdersService {
       to ?? undefined,
     );
     if (!w.gte && !w.lt) return {};
-    return { createdAt: { ...(w.gte ? { gte: w.gte } : {}), ...(w.lt ? { lt: w.lt } : {}) } };
+    const col = DATE_COLUMN[field ?? 'created'];
+    return {
+      [col]: { ...(w.gte ? { gte: w.gte } : {}), ...(w.lt ? { lt: w.lt } : {}) },
+    };
   }
 
   /**
@@ -320,13 +408,18 @@ export class OrdersService {
         : (f.status ?? '-'),
       f.type ?? '-',
       f.countryId ?? '-',
+      f.cityId ?? '-',
       f.merchantId ?? '-',
       f.agentId ?? '-',
+      f.cancelReasonId ?? '-',
+      f.productIds?.length ? [...f.productIds].sort((a, b) => a - b).join(',') : '-',
+      f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
+      f.callCount ?? '-',
       f.search?.trim() || '-',
       `p${f.page ?? 1}`,
       `n${f.perPage ?? 25}`,
       `${f.sort ?? 'createdAt'}.${f.dir ?? 'desc'}`,
-      `${f.datePreset ?? 'all'}.${f.dateFrom ?? ''}.${f.dateTo ?? ''}`,
+      `${f.dateField ?? 'created'}.${f.datePreset ?? 'all'}.${f.dateFrom ?? ''}.${f.dateTo ?? ''}`,
     ].join(':');
   }
 
@@ -363,33 +456,86 @@ export class OrdersService {
           reference: true,
           type: true,
           status: true,
+          dispatchStage: true,
           countryId: true,
           currencyCode: true,
           merchantId: true,
           agentId: true,
+          assignedAt: true,
           clientName: true,
           clientPhone: true,
           grandTotal: true,
+          // The customer-facing total: the operator override when set, the
+          // derived total otherwise. Resolved to one string below so the client
+          // never has to know the precedence.
+          finalTotal: true,
+          // The store's own id for this order — rendered as a secondary chip
+          // under the reference. Already on the row, no join.
+          externalRef: true,
           callAttempts: true,
           noAnswerStreak: true,
           stockManaged: true,
           financeManaged: true,
           createdAt: true,
+          updatedAt: true,
         },
       });
 
+      // FIRST PRODUCT PER ORDER — for the Product column's top line.
+      //
+      // NOT a join on the list path (doctrine: the queue query must not join).
+      // One bounded follow-up keyed on the 25 ids just fetched, riding
+      // idx_items_order (order_id, kind, id): the primary line is the lowest id
+      // for kind='primary', so `distinct: ['orderId']` after that order gives
+      // exactly one row per order. The SKU→product title is one hop inside that
+      // same query. Lives inside the 30s list cache, so a hit costs nothing.
+      const orderIds = rows.map((o) => o.id);
+      const firstItems = orderIds.length
+        ? await this.db.orderItem.findMany({
+            where: { orderId: { in: orderIds }, kind: 'primary' },
+            orderBy: { id: 'asc' },
+            distinct: ['orderId'],
+            select: {
+              orderId: true,
+              sku: { select: { products: { select: { titleEn: true, titleAr: true } } } },
+            },
+          })
+        : [];
+      const firstByOrder = new Map(
+        firstItems.map((i) => [
+          i.orderId.toString(),
+          {
+            en: i.sku?.products.titleEn ?? null,
+            ar: i.sku?.products.titleAr ?? null,
+          },
+        ]),
+      );
+
       return {
-        rows: rows.map((o) => ({
-          ...o,
-          id: o.id.toString(),
-          merchantId: o.merchantId.toString(),
-          agentId: o.agentId?.toString() ?? null,
-          grandTotal: o.grandTotal.toString(),
-          // JSON round-trips through Redis: a Date becomes a string and the
-          // DateTime scalar then returns null for every cache hit. Stringify
-          // here so the miss and the hit are identical.
-          createdAt: o.createdAt.toISOString(),
-        })),
+        rows: rows.map((o) => {
+          const first = firstByOrder.get(o.id.toString()) ?? { en: null, ar: null };
+          return {
+            ...o,
+            id: o.id.toString(),
+            merchantId: o.merchantId.toString(),
+            agentId: o.agentId?.toString() ?? null,
+            dispatchStage: o.dispatchStage ?? null,
+            grandTotal: o.grandTotal.toString(),
+            // finalTotal ?? grandTotal, pre-resolved. `toFixed(2)` not
+            // `toString()`: the client's formatMoney expects exactly two
+            // decimals (Decimal.toString() drops a trailing zero → "1053.4").
+            payableTotal: (o.finalTotal ?? o.grandTotal).toFixed(2),
+            externalRef: o.externalRef ?? null,
+            firstProductEn: first.en,
+            firstProductAr: first.ar,
+            // JSON round-trips through Redis: a Date becomes a string and the
+            // DateTime scalar then returns null for every cache hit. Stringify
+            // here so the miss and the hit are identical.
+            createdAt: o.createdAt.toISOString(),
+            updatedAt: o.updatedAt.toISOString(),
+            assignedAt: o.assignedAt?.toISOString() ?? null,
+          };
+        }),
         pageInfo: info,
       };
     });
@@ -468,6 +614,177 @@ export class OrdersService {
   async isAssignableAgent(agentId: bigint): Promise<boolean> {
     const options = await this.agentOptions();
     return options.some((o) => o.id === agentId.toString());
+  }
+
+  private static optLimit(limit?: number | null): number {
+    return Math.min(Math.max(limit ?? 20, 1), 50);
+  }
+
+  /**
+   * Marketer / merchant accounts, for the queue's Marketer filter.
+   *
+   * SERVER-SEARCHED, not preloaded: `merchant` is the default user role, so the
+   * full list is unbounded. A debounced typeahead sends `search`; the empty
+   * query returns the first page alphabetically. Cached 5m on the normalised
+   * term (see orderFilterOptKey).
+   */
+  async marketerOptions(
+    search?: string | null,
+    limit?: number | null,
+  ): Promise<Array<{ id: string; label: string }>> {
+    const q = (search ?? '').trim();
+    const take = OrdersService.optLimit(limit);
+    return this.cache.getOrLoad(
+      orderFilterOptKey('mkt', `${q.toLowerCase()}:${take}`),
+      ORDER_FILTER_OPT_TTL,
+      async () => {
+        const rows = await this.db.users.findMany({
+          where: {
+            deleted_at: null,
+            user_roles: { some: { roles: { key: 'merchant' } } },
+            ...(q
+              ? {
+                  OR: [
+                    { first_name: { contains: q } },
+                    { last_name: { contains: q } },
+                    { username: { contains: q } },
+                  ],
+                }
+              : {}),
+          },
+          select: {
+            id: true,
+            first_name: true,
+            last_name: true,
+            username: true,
+          },
+          orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
+          take,
+        });
+        return rows.map((u) => ({
+          id: u.id.toString(),
+          label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+        }));
+      },
+    );
+  }
+
+  /** Products, for the queue's Product filter. Server-searched, cached 5m. */
+  async productOptions(
+    search?: string | null,
+    limit?: number | null,
+  ): Promise<
+    Array<{
+      productId: number;
+      titleEn: string;
+      titleAr: string;
+      thumbnail: string | null;
+    }>
+  > {
+    const q = (search ?? '').trim();
+    const take = OrdersService.optLimit(limit);
+    return this.cache.getOrLoad(
+      orderFilterOptKey('prod', `${q.toLowerCase()}:${take}`),
+      ORDER_FILTER_OPT_TTL,
+      async () => {
+        const rows = await this.db.product.findMany({
+          where: {
+            deletedAt: null,
+            ...(q
+              ? {
+                  OR: [
+                    { titleEn: { contains: q } },
+                    { titleAr: { contains: q } },
+                  ],
+                }
+              : {}),
+          },
+          select: { id: true, titleEn: true, titleAr: true, thumbnail: true },
+          orderBy: { titleEn: 'asc' },
+          take,
+        });
+        return rows.map((p) => ({
+          productId: p.id,
+          titleEn: p.titleEn,
+          titleAr: p.titleAr,
+          thumbnail: p.thumbnail,
+        }));
+      },
+    );
+  }
+
+  /**
+   * SKUs, for the queue's SKU filter. Matches the SKU code or the parent
+   * product's title, so "blue" and "SKU-1042" both land. Server-searched,
+   * cached 5m.
+   */
+  async skuOptions(
+    search?: string | null,
+    limit?: number | null,
+  ): Promise<
+    Array<{
+      skuId: string;
+      code: string;
+      titleEn: string;
+      titleAr: string;
+      variety: string | null;
+    }>
+  > {
+    const q = (search ?? '').trim();
+    const take = OrdersService.optLimit(limit);
+    return this.cache.getOrLoad(
+      orderFilterOptKey('sku', `${q.toLowerCase()}:${take}`),
+      ORDER_FILTER_OPT_TTL,
+      async () => {
+        const rows = await this.db.productSku.findMany({
+          where: {
+            deletedAt: null,
+            ...(q
+              ? {
+                  OR: [
+                    { code: { contains: q } },
+                    { products: { titleEn: { contains: q } } },
+                    { products: { titleAr: { contains: q } } },
+                  ],
+                }
+              : {}),
+          },
+          select: {
+            id: true,
+            code: true,
+            varietyJson: true,
+            products: { select: { titleEn: true, titleAr: true } },
+          },
+          orderBy: { code: 'asc' },
+          take,
+        });
+        return rows.map((s) => ({
+          skuId: s.id.toString(),
+          code: s.code,
+          titleEn: s.products?.titleEn ?? '',
+          titleAr: s.products?.titleAr ?? '',
+          variety: OrdersService.skuVariety(s.varietyJson),
+        }));
+      },
+    );
+  }
+
+  /** `variety_json` → "Red / XL". Values only; malformed → null, never throws. */
+  private static skuVariety(json: unknown): string | null {
+    if (!json) return null;
+    let v: unknown = json;
+    if (typeof v === 'string') {
+      try {
+        v = JSON.parse(v);
+      } catch {
+        return null;
+      }
+    }
+    if (!v || typeof v !== 'object') return null;
+    const parts = Object.values(v as Record<string, unknown>)
+      .filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+      .map((x) => x.trim());
+    return parts.length ? parts.join(' / ') : null;
   }
 
   /**
@@ -715,6 +1032,18 @@ export class OrdersService {
       nextStatuses: nextStatuses(type, status),
       itemsEditable: itemsEditable(status),
       canBackToPending: canGoBackToPending(type, status),
+      // The dispatch sub-stage (logistic + wfd only; null everywhere else) and
+      // the steps still open from it — same "derive server-side" contract as
+      // nextStatuses.
+      dispatchStage: doc.dispatchStage ?? null,
+      dispatchStageLabelKey: doc.dispatchStage
+        ? DISPATCH_STAGE_LABEL_KEY(doc.dispatchStage)
+        : null,
+      nextDispatchStages: nextDispatchStages(
+        type,
+        status,
+        doc.dispatchStage ?? null,
+      ),
       settled: doc.financeSettledAt !== null,
     };
   }
