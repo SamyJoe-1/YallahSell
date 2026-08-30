@@ -25,19 +25,25 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
  * from the top, so the guarantee widget takes the bottom and the two do not
  * fight for the same space.
  *
- * TWO MODES, TIED TO THE THUMBNAIL RAIL (not the device). ProductGallery
- * measures the gallery container against the SAME breakpoint the rail's CSS
- * uses and passes `insideImage`. When the rail sits BESIDE the stage there is
- * margin to the left, so this is the full widget out there — grip, unfolding
- * labels, tooltip to the right. When the rail OVERLAYS the image there is no
- * such margin, so the widget becomes just the three icon tiles pinned INSIDE
- * the bottom-right corner (clear of the rail and the hidden position dots), and
- * a tap opens that tile's tooltip directly, leftward, back over the image.
+ * MODES — driven by TWO measurements ProductGallery takes (never a device
+ * width), passed as `insideImage` and `canExpand`:
  *
- * DESKTOP vs TOUCH (outside mode only). A mouse or pen opens the labels on
- * hover and closes a beat after leaving. A touch with no hover gets a two-step:
- * first tap widens, next tap on a tile opens its tooltip. An outside tap or
- * Escape closes either mode.
+ *  • FULL (`!insideImage && canExpand`) — the grip + unfolding labels widget,
+ *    in the margin beside the image. Mouse/pen opens it on hover and closes a
+ *    beat after leaving; a hoverless touch gets a two-step (first tap widens,
+ *    next tap on a tile opens its tooltip).
+ *
+ *  • COMPACT (`!canExpand`) — there is not enough room in the margin to open
+ *    the full widget without cropping, so the grip and the labels are dropped
+ *    entirely. Just the three tiles, still in the margin; one tap opens that
+ *    tile's tooltip directly.
+ *
+ *  • INSIDE (`insideImage`) — the thumbnail rail is overlaying the image, so
+ *    there is no margin at all. Same bare-tiles-plus-direct-tooltip behaviour
+ *    as COMPACT, but pinned INSIDE the image's bottom-right corner (clear of
+ *    the rail and the hidden position dots).
+ *
+ * An outside tap or Escape closes any open tooltip in every mode.
  */
 const ITEMS: {
   id: string;
@@ -82,13 +88,17 @@ const ITEMS: {
 
 export function Assurance({
   insideImage = false,
+  canExpand = true,
   className,
 }: {
-  /** True when the thumbnail rail is overlaying the image (narrow gallery). The
-   *  widget then drops its expand behaviour and sits inside the image as a
-   *  plain 3-icon strip. Driven by ProductGallery measuring the SAME breakpoint
-   *  the rail's CSS uses — never a device media query. */
+  /** True when the thumbnail rail overlays the image (narrow gallery) — the
+   *  widget then sits INSIDE the bottom-right corner instead of in the margin.
+   *  Measured in ProductGallery against the rail's own CSS breakpoint. */
   insideImage?: boolean;
+  /** True when there is room in the margin to open the widget fully without
+   *  cropping. False ⇒ no grip, no unfolding labels; tiles open their tooltip
+   *  on one tap. Also measured once per layout change in ProductGallery. */
+  canExpand?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
@@ -96,6 +106,11 @@ export function Assurance({
   const [detail, setDetail] = React.useState<string | null>(null);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const closeTimer = React.useRef<number | undefined>(undefined);
+
+  // The full "grip + hover-to-unfold labels" widget only when it is in the
+  // margin AND there is room to open it. Otherwise: bare icon tiles, one tap
+  // opens that tile's tooltip.
+  const expandable = !insideImage && canExpand;
 
   const shut = React.useCallback(() => {
     setOpen(false);
@@ -130,20 +145,20 @@ export function Assurance({
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
   };
   const onEnter = (e: React.PointerEvent) => {
-    if (insideImage || e.pointerType === "touch") return;
+    if (!expandable || e.pointerType === "touch") return;
     cancelClose();
     setOpen(true);
   };
   const onLeave = (e: React.PointerEvent) => {
-    if (insideImage || e.pointerType === "touch") return;
+    if (!expandable || e.pointerType === "touch") return;
     cancelClose();
     closeTimer.current = window.setTimeout(shut, 240);
   };
 
   const activate = (id: string) => {
-    // Inside mode: straight to the tooltip. Outside mode: the first press only
-    // widens the strip (the "hover" a touch user never got), the next opens it.
-    if (!insideImage && !open) {
+    // Compact: straight to the tooltip. Expandable: the first press only widens
+    // the strip (the "hover" a touch user never got), the next opens the tip.
+    if (expandable && !open) {
       setOpen(true);
       return;
     }
@@ -151,7 +166,7 @@ export function Assurance({
   };
 
   const activeBody =
-    (insideImage || open) && detail
+    (!expandable || open) && detail
       ? ITEMS.find((i) => i.id === detail)?.body
       : undefined;
 
@@ -194,8 +209,9 @@ export function Assurance({
         {activeBody ? t(activeBody) : ""}
       </p>
 
-      {/* Grip + label column — outside mode only; inside mode has no expand. */}
-      {!insideImage && (
+      {/* Grip + unfolding labels — only when the widget is expandable (in the
+          margin AND with room to open). Otherwise it is just the tiles. */}
+      {expandable && (
         <>
           <span
             aria-hidden="true"
@@ -230,9 +246,10 @@ export function Assurance({
           "flex shrink-0 flex-col gap-1 p-1 shadow-[var(--shadow-md)] backdrop-blur-lg",
           // Light: frosted glass. Dark: near-solid black (unchanged).
           "bg-white/70 dark:bg-black/90 dark:shadow-none dark:backdrop-blur-none",
-          insideImage
-            ? "rounded-[var(--radius-md)]"
-            : "ltr:rounded-r-[var(--radius-sm)] rtl:rounded-l-[var(--radius-sm)]",
+          expandable
+            ? // Asymmetric: flatter on the grip side, rounder toward the image.
+              "ltr:rounded-r-[var(--radius-sm)] rtl:rounded-l-[var(--radius-sm)]"
+            : "rounded-[var(--radius-md)]",
         )}
       >
         {ITEMS.map((item) => {
@@ -245,7 +262,7 @@ export function Assurance({
               aria-label={t(item.title)}
               onClick={() => activate(item.id)}
               onFocus={(e) => {
-                if (!insideImage && e.currentTarget.matches(":focus-visible")) {
+                if (expandable && e.currentTarget.matches(":focus-visible")) {
                   setOpen(true);
                 }
               }}

@@ -51,19 +51,36 @@ export function ProductGallery({
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const trackRef = React.useRef<HTMLDivElement>(null);
 
-  // Does the thumbnail rail overlay the image (narrow) or sit beside it (wide)?
-  // Rather than re-derive the `@max-[430px]/gal` breakpoint with width math
-  // (which the `container-type` element makes fiddly), a hidden sentinel span
-  // carries that exact container query in its class — the browser resolves it,
-  // and we just read its computed `display`. The guarantee widget then follows
-  // the SAME switch as the rail, never a device media query.
+  // Two facts the guarantee widget needs, both measured HERE, once per layout
+  // change (a ResizeObserver callback is cheap and browser-throttled — no
+  // polling, no per-frame work):
+  //
+  //  1. `railInside` — does the thumbnail rail overlay the image (narrow) or
+  //     sit beside it (wide)? Read from a hidden sentinel that carries the
+  //     rail's exact `@max-[430px]/gal` container query, so the widget follows
+  //     the SAME switch, never a device media query.
+  //
+  //  2. `canExpand` — is there room OUTSIDE the image (the side the widget
+  //     opens toward) for its full expanded width without cropping? If not, the
+  //     widget drops the grip and the unfolding labels and becomes a plain
+  //     icon strip whose tiles open their tooltip on a single tap.
+  const EXPAND_ROOM_PX = 200;
   const [railInside, setRailInside] = React.useState(false);
+  const [canExpand, setCanExpand] = React.useState(true);
   React.useEffect(() => {
     const gal = galRef.current;
     const probe = railBreakRef.current;
     if (!gal || !probe || typeof ResizeObserver === "undefined") return;
-    const measure = () =>
+    const measure = () => {
       setRailInside(getComputedStyle(probe).display !== "none");
+      const stage = viewportRef.current?.parentElement;
+      if (stage) {
+        const r = stage.getBoundingClientRect();
+        const rtl = getComputedStyle(gal).direction === "rtl";
+        const room = rtl ? window.innerWidth - r.right : r.left;
+        setCanExpand(room >= EXPAND_ROOM_PX);
+      }
+    };
     const ro = new ResizeObserver(measure);
     ro.observe(gal);
     measure();
@@ -390,13 +407,15 @@ export function ProductGallery({
         )}
         </div>
 
-        {/* Guarantees — outside the image's left edge when the thumbnail rail
-            is beside the stage; a plain 3-icon strip inside the bottom-right
-            corner when the rail overlays the image. Follows the rail, not the
-            device width. */}
+        {/* Guarantees — the full expandable widget beside the image when the
+            rail is beside the stage AND there is room to open it; otherwise a
+            plain 3-icon strip whose tiles open a tooltip on one tap (inside the
+            image when the rail overlays it, in the margin when it does not).
+            Follows measured layout, never a device width. */}
         <Assurance
-          key={railInside ? "inside" : "outside"}
+          key={`${railInside}-${canExpand}`}
           insideImage={railInside}
+          canExpand={canExpand}
         />
         </div>
       </div>
