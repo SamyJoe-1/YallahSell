@@ -22,7 +22,6 @@ import { ServicesPanel } from "./ServicesPanel";
 import { TipsBody, TipsIcon } from "./TipsPanel";
 import { InfoTip } from "./InfoTip";
 import { ProductBadge } from "@/lib/badges";
-import { Assurance } from "./Assurance";
 import { SpecPanel } from "./SpecPanel";
 import { Sheet, SheetBody, SheetDisclosure, Row } from "./Sheet";
 
@@ -165,7 +164,6 @@ export function ProductView({ product }: { product: ProductDetail }) {
               entire job. */}
           <div className="flex min-w-0 flex-1 basis-[300px] flex-col gap-2.5 @min-[782px]:sticky @min-[782px]:top-4">
             <ProductGallery images={product.images} title={product.title} />
-            <Assurance className="@max-[782px]:hidden" />
           </div>
 
           {/* ── Right: the decision. One sheet, and the prose above it. ── */}
@@ -274,8 +272,6 @@ export function ProductView({ product }: { product: ProductDetail }) {
                 )}
               </SheetBody>
             </Sheet>
-
-            <Assurance className="@min-[782px]:hidden" />
           </div>
         </div>
       </div>

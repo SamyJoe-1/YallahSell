@@ -5,43 +5,46 @@ import { cn } from "@/lib/cn";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 
 /**
- * The three guarantees — a segmented tray.
+ * The three guarantees — a widget that sits BESIDE the image, in the margin to
+ * its left, never over it.
  *
- * THIRD ATTEMPT, AND THE FIRST ONE THAT WORKS. v1 gave each guarantee a
- * bordered tile with a stacked icon-over-label: the icon-circle-over-label row
- * the whole category ships, and ~80px for information that is reassurance, not
- * a decision input. v2's first pass squashed that into a hairline-divided strip
- * of three cells, which was shorter but read as an afterthought — three
- * outlines with nothing in them, and labels long enough to be cut off mid-word.
+ * COLLAPSED. Three small square icon tiles, stacked, with their RIGHT edge
+ * against the image's left edge. A short accent-yellow grip protrudes from the
+ * tiles' left-centre — the "there is more here, hover me" hint, raised only at
+ * the middle so it reads as a pull-tab, not a full rail.
  *
- * This version is a TRAY: one sunken container, three cells that lift onto the
- * surface on hover/focus, and the icon in a small brand-tinted tile so each
- * item has something to look at. It reads as one object with three parts rather
- * than three boxes that happen to be adjacent, and it rhymes with the sheet's
- * own inline fact rows.
+ * OPEN. A label column unfolds to the LEFT of the tiles. The widget is pinned
+ * by its right edge, so the extra width can only push LEFT — away from the
+ * picture. The grip travels out with it, like a drawer being pulled. Click a
+ * tile and that row's sentence opens as a tooltip to the RIGHT — the one part
+ * that deliberately lands over the image, because that is the only direction
+ * with room for a readable block. One at a time; Escape or an outside tap
+ * closes.
  *
- * THE COPY IS SHORTER ON PURPOSE. "Named account manager" cannot fit a third of
- * this column at any width worth having, and a guarantee that reads "Named
- * account mana…" reassures nobody. The strip uses two-word forms; the full
- * sentence is still one hover away, and the long labels stay in the dictionary
- * for the layout that has room to stack them.
+ * VERTICAL. Anchored to the BOTTOM of the left strip. The thumbnail rail fills
+ * from the top, so the guarantee widget takes the bottom and the two do not
+ * fight for the same space.
  *
- * The DETAIL still costs zero layout height. On md+ it floats over the gallery
- * on hover/focus; below md the float would be unusable on touch, so it degrades
- * to a real disclosure — ONE tap expands a line beneath the strip.
+ * TWO MODES, TIED TO THE THUMBNAIL RAIL (not the device). ProductGallery
+ * measures the gallery container against the SAME breakpoint the rail's CSS
+ * uses and passes `insideImage`. When the rail sits BESIDE the stage there is
+ * margin to the left, so this is the full widget out there — grip, unfolding
+ * labels, tooltip to the right. When the rail OVERLAYS the image there is no
+ * such margin, so the widget becomes just the three icon tiles pinned INSIDE
+ * the bottom-right corner (clear of the rail and the hidden position dots), and
+ * a tap opens that tile's tooltip directly, leftward, back over the image.
  *
- * That "one tap" needed work. Hover intent and tap were both wired to the same
- * element, and on touch the browser synthesises pointerenter BEFORE click: the
- * enter opened the panel, then the click read it as already-open and toggled it
- * shut, so the first tap appeared to do nothing and only the second "worked".
- * The fix is to ignore hover entirely for touch pointers (`e.pointerType`),
- * which leaves the mouse behaviour untouched.
- *
- * Copy is B2B on purpose. "Easy Returns" and "Dedicated Support" are retail
- * register; a seller comparing suppliers wants to know who carries the risk and
- * who picks up the phone.
+ * DESKTOP vs TOUCH (outside mode only). A mouse or pen opens the labels on
+ * hover and closes a beat after leaving. A touch with no hover gets a two-step:
+ * first tap widens, next tap on a tile opens its tooltip. An outside tap or
+ * Escape closes either mode.
  */
-const ITEMS: { id: string; title: MessageKey; body: MessageKey; icon: React.ReactNode }[] = [
+const ITEMS: {
+  id: string;
+  title: MessageKey;
+  body: MessageKey;
+  icon: React.ReactNode;
+}[] = [
   {
     id: "price",
     title: "product.assurePriceShort",
@@ -77,85 +80,199 @@ const ITEMS: { id: string; title: MessageKey; body: MessageKey; icon: React.Reac
   },
 ];
 
-export function Assurance({ className }: { className?: string }) {
+export function Assurance({
+  insideImage = false,
+  className,
+}: {
+  /** True when the thumbnail rail is overlaying the image (narrow gallery). The
+   *  widget then drops its expand behaviour and sits inside the image as a
+   *  plain 3-icon strip. Driven by ProductGallery measuring the SAME breakpoint
+   *  the rail's CSS uses — never a device media query. */
+  insideImage?: boolean;
+  className?: string;
+}) {
   const { t } = useI18n();
-  const [open, setOpen] = React.useState<string | null>(null);
+  const [open, setOpen] = React.useState(false);
+  const [detail, setDetail] = React.useState<string | null>(null);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const closeTimer = React.useRef<number | undefined>(undefined);
+
+  const shut = React.useCallback(() => {
+    setOpen(false);
+    setDetail(null);
+  }, []);
+
+  const anyOpen = open || detail !== null;
+  React.useEffect(() => {
+    if (!anyOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!rootRef.current?.contains(e.target as Node)) shut();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") shut();
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [anyOpen, shut]);
+
+  React.useEffect(
+    () => () => {
+      if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  const cancelClose = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+  };
+  const onEnter = (e: React.PointerEvent) => {
+    if (insideImage || e.pointerType === "touch") return;
+    cancelClose();
+    setOpen(true);
+  };
+  const onLeave = (e: React.PointerEvent) => {
+    if (insideImage || e.pointerType === "touch") return;
+    cancelClose();
+    closeTimer.current = window.setTimeout(shut, 240);
+  };
+
+  const activate = (id: string) => {
+    // Inside mode: straight to the tooltip. Outside mode: the first press only
+    // widens the strip (the "hover" a touch user never got), the next opens it.
+    if (!insideImage && !open) {
+      setOpen(true);
+      return;
+    }
+    setDetail((d) => (d === id ? null : id));
+  };
+
+  const activeBody =
+    (insideImage || open) && detail
+      ? ITEMS.find((i) => i.id === detail)?.body
+      : undefined;
 
   return (
-    <div className={className}>
-      <div className="flex items-stretch gap-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-sunken)] p-1">
-        {ITEMS.map((item) => {
-          const isOpen = open === item.id;
-          return (
-            <div key={item.id} className="relative min-w-0 flex-1">
-              <button
-                type="button"
-                aria-expanded={isOpen}
-                aria-controls={`assure-${item.id}`}
-                onClick={() => setOpen(isOpen ? null : item.id)}
-                onPointerEnter={(e) => {
-                  if (e.pointerType === "mouse") setOpen(item.id);
-                }}
-                onPointerLeave={(e) => {
-                  if (e.pointerType === "mouse") {
-                    setOpen((v) => (v === item.id ? null : v));
-                  }
-                }}
-                onFocus={(e) => {
-                  // Focus follows a tap too, and re-opening here would resurrect
-                  // the same double-tap bug. Keyboard focus only.
-                  if (e.currentTarget.matches(":focus-visible")) setOpen(item.id);
-                }}
-                className={cn(
-                  "flex h-full w-full items-center gap-2 rounded-[var(--radius-xs)] px-2 py-1.5 text-start transition-colors",
-                  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ring)]",
-                  isOpen
-                    ? "bg-[var(--surface)] text-[var(--text-heading)] shadow-[var(--shadow-xs)]"
-                    : "text-[var(--text-body)] hover:bg-[var(--surface)] hover:text-[var(--text-heading)]",
-                )}
-              >
-                <span
-                  aria-hidden="true"
-                  className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] bg-[color-mix(in_srgb,var(--brand)_13%,transparent)] text-[var(--brand)]"
-                >
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    className="h-3.5 w-3.5"
-                  >
-                    {item.icon}
-                  </svg>
-                </span>
-                <span className="min-w-0 text-[11px] font-bold leading-tight">
-                  {t(item.title)}
-                </span>
-              </button>
+    <div
+      ref={rootRef}
+      onPointerEnter={onEnter}
+      onPointerLeave={onLeave}
+      className={cn(
+        "absolute z-30 flex items-center",
+        insideImage
+          ? // Inside mode: bottom corner opposite the overlaying rail (the rail
+            // is pinned to the physical left, so this stays physical right in
+            // both directions) and above the hidden position dots.
+            "bottom-2 right-2"
+          : // Outside mode: OUTSIDE the image on the thumbnail side, in the page
+            // margin. Explicit ltr/rtl physical classes so it truly flips in
+            // Arabic (where the whole gallery mirrors).
+            "bottom-3 ltr:right-full ltr:mr-1 rtl:left-full rtl:ml-1",
+        className,
+      )}
+    >
+      {/* Tooltip — opens toward the image and grows up from the widget's bottom
+          edge. Outside mode: toward the LEADING side (logical, mirrors in
+          Arabic). Inside mode: toward the image centre, which is always to the
+          widget's physical left there. */}
+      <p
+        role="tooltip"
+        hidden={!activeBody}
+        className={cn(
+          "absolute bottom-0 w-[184px] rounded-[var(--radius-sm)] border px-2.5 py-2 text-[10.5px] leading-relaxed shadow-[var(--shadow-lg)]",
+          // Light: frosted-glass panel. Dark: near-solid black (unchanged).
+          "border-black/10 bg-white/85 text-[var(--text-body)] backdrop-blur-lg",
+          "dark:border-white/20 dark:bg-black/95 dark:text-white/90 dark:backdrop-blur-none",
+          insideImage
+            ? "right-full mr-1.5"
+            : "ltr:left-full ltr:ml-1.5 rtl:right-full rtl:mr-1.5",
+        )}
+      >
+        {activeBody ? t(activeBody) : ""}
+      </p>
 
-              {/* md+ : floats over the gallery, costs no layout height. */}
-              <div
-                id={`assure-${item.id}`}
-                role="tooltip"
-                hidden={!isOpen}
-                className="absolute bottom-full left-1/2 z-30 mb-2 hidden w-56 -translate-x-1/2 rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)] p-3 text-[11.5px] leading-relaxed text-[var(--text-body)] shadow-[var(--shadow-lg)] md:block"
+      {/* Grip + label column — outside mode only; inside mode has no expand. */}
+      {!insideImage && (
+        <>
+          <span
+            aria-hidden="true"
+            className="z-10 flex h-10 w-[10px] shrink-0 flex-col items-center justify-center gap-[3px] bg-white/70 shadow-[var(--shadow-sm)] backdrop-blur-lg ltr:rounded-l-[var(--radius-md)] rtl:rounded-r-[var(--radius-md)] dark:bg-white/25 dark:backdrop-blur-none"
+          >
+            <span className="block h-1 w-1 rounded-full bg-[var(--color-accent-400)]" />
+            <span className="block h-1 w-1 rounded-full bg-[var(--color-accent-400)]" />
+            <span className="block h-1 w-1 rounded-full bg-[var(--color-accent-400)]" />
+          </span>
+
+          <div
+            className={cn(
+              "flex flex-col justify-center gap-1 overflow-hidden bg-white/70 py-1 backdrop-blur-lg transition-[max-width] duration-200 ease-out dark:bg-black/90 dark:backdrop-blur-none",
+              open ? "max-w-[132px]" : "max-w-0",
+            )}
+          >
+            {ITEMS.map((item) => (
+              <span
+                key={item.id}
+                className="flex h-8 items-center whitespace-nowrap px-2 text-[11px] font-bold text-[var(--text-heading)] dark:text-white/90"
               >
-                {t(item.body)}
-              </div>
-            </div>
+                {t(item.title)}
+              </span>
+            ))}
+          </div>
+        </>
+      )}
+
+      {/* Icon tiles — always. */}
+      <div
+        className={cn(
+          "flex shrink-0 flex-col gap-1 p-1 shadow-[var(--shadow-md)] backdrop-blur-lg",
+          // Light: frosted glass. Dark: near-solid black (unchanged).
+          "bg-white/70 dark:bg-black/90 dark:shadow-none dark:backdrop-blur-none",
+          insideImage
+            ? "rounded-[var(--radius-md)]"
+            : "ltr:rounded-r-[var(--radius-sm)] rtl:rounded-l-[var(--radius-sm)]",
+        )}
+      >
+        {ITEMS.map((item) => {
+          const isDetail = detail === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-expanded={isDetail}
+              aria-label={t(item.title)}
+              onClick={() => activate(item.id)}
+              onFocus={(e) => {
+                if (!insideImage && e.currentTarget.matches(":focus-visible")) {
+                  setOpen(true);
+                }
+              }}
+              className={cn(
+                "grid h-8 w-8 shrink-0 place-items-center rounded-[var(--radius-sm)] transition-colors",
+                "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ring)]",
+                isDetail
+                  ? "bg-[var(--brand)] text-[var(--text-on-brand)]"
+                  : "bg-black/[0.06] text-[var(--color-primary-600)] hover:bg-black/10 dark:bg-white/15 dark:text-[var(--color-primary-400)] dark:hover:bg-white/25",
+              )}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+                aria-hidden="true"
+              >
+                {item.icon}
+              </svg>
+            </button>
           );
         })}
       </div>
-
-      {/* < md : the same copy, in flow. Rendered once, below the strip, so a
-          tap expands beneath all three cells instead of inside one of them. */}
-      {open && (
-        <p className="mt-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--text-body)] md:hidden">
-          {t(ITEMS.find((i) => i.id === open)!.body)}
-        </p>
-      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { SmartImg } from "@/components/ui/SmartImg";
 import { ImageLightbox } from "./ImageLightbox";
+import { Assurance } from "./Assurance";
 import { snapTrack, isTrackTransition } from "@/lib/carousel";
 
 /**
@@ -44,9 +45,30 @@ export function ProductGallery({
   const count = images.length;
   const loop = count > 1;
 
+  const galRef = React.useRef<HTMLDivElement>(null);
+  const railBreakRef = React.useRef<HTMLSpanElement>(null);
   const railRef = React.useRef<HTMLDivElement>(null);
   const viewportRef = React.useRef<HTMLDivElement>(null);
   const trackRef = React.useRef<HTMLDivElement>(null);
+
+  // Does the thumbnail rail overlay the image (narrow) or sit beside it (wide)?
+  // Rather than re-derive the `@max-[430px]/gal` breakpoint with width math
+  // (which the `container-type` element makes fiddly), a hidden sentinel span
+  // carries that exact container query in its class — the browser resolves it,
+  // and we just read its computed `display`. The guarantee widget then follows
+  // the SAME switch as the rail, never a device media query.
+  const [railInside, setRailInside] = React.useState(false);
+  React.useEffect(() => {
+    const gal = galRef.current;
+    const probe = railBreakRef.current;
+    if (!gal || !probe || typeof ResizeObserver === "undefined") return;
+    const measure = () =>
+      setRailInside(getComputedStyle(probe).display !== "none");
+    const ro = new ResizeObserver(measure);
+    ro.observe(gal);
+    measure();
+    return () => ro.disconnect();
+  }, []);
 
   // `pos` indexes the RENDERED track (clones included): real frame i sits at
   // pos i+1 when looping.
@@ -213,13 +235,21 @@ export function ProductGallery({
 
   return (
     <div
+      ref={galRef}
       className={cn("@container/gal", className)}
       onPointerEnter={() => setHovering(true)}
       onPointerLeave={() => setHovering(false)}
     >
+      {/* Sentinel: mirrors the rail's own `@max-[430px]/gal` switch so JS can
+          read which side of it we are on without measuring widths. */}
+      <span
+        ref={railBreakRef}
+        aria-hidden="true"
+        className="hidden @max-[430px]/gal:block"
+      />
       <div className="relative flex items-start gap-2.5 @max-[430px]/gal:flex-col">
-        {/* ── Thumbnail rail — VERTICAL beside the stage on a wide column, an
-               OVERLAY on the stage itself on a narrow one.
+        {/* ── Thumbnail rail — VERTICAL beside the stage on a wide column, a
+               VERTICAL OVERLAY inside the stage on a narrow one.
 
                Beside the stage it costs width, not height — which this column
                has, and which the square stage was going to convert into height
@@ -230,13 +260,15 @@ export function ProductGallery({
                On a NARROW column a strip UNDER the stage is exactly the shape a
                competitor uses, and it also spent ~70px of HEIGHT in a column
                whose entire job is to be one big picture. So below 430px the rail
-               lifts INTO the frame: absolutely pinned to the stage's bottom edge
-               (the flex row is `relative` and, once the rail leaves the flow,
-               its only in-flow child is the full-width stage — so the row's box
-               IS the stage's box), floated on a low-opacity blurred plate that
-               keeps the thumbnails legible over any artwork, and still scrolling
-               horizontally so 5+ images never blow the layout out. The position
-               dots are redundant with it there and hide.
+               lifts INTO the frame and stays VERTICAL: absolutely pinned to the
+               stage's left edge and vertically centred (the flex row is
+               `relative` and, once the rail leaves the flow, its only in-flow
+               child is the full-width stage — so the row's box IS the stage's
+               box). It floats on a low-opacity plate — NO backdrop blur, so the
+               selected artwork behind it stays sharp — and scrolls VERTICALLY
+               with a `max-h` cap, so 10+ images stack and scroll inside the
+               widget instead of blowing the layout out. The position dots are
+               redundant with it there and hide.
 
                The 430px switch is a container query on the GALLERY, not the
                viewport: what decides whether a 64px side rail can be spared is
@@ -249,10 +281,10 @@ export function ProductGallery({
             onKeyDown={onRailKey}
             className={cn(
               "cs-scroll-thin flex min-h-0 w-16 shrink-0 flex-col gap-2 self-stretch overflow-y-auto",
-              "@max-[430px]/gal:absolute @max-[430px]/gal:bottom-2 @max-[430px]/gal:left-1/2 @max-[430px]/gal:z-20 @max-[430px]/gal:-translate-x-1/2",
-              "@max-[430px]/gal:w-max @max-[430px]/gal:max-w-[calc(100%-1rem)] @max-[430px]/gal:flex-row @max-[430px]/gal:gap-1.5 @max-[430px]/gal:self-auto",
-              "@max-[430px]/gal:overflow-y-hidden @max-[430px]/gal:overflow-x-auto @max-[430px]/gal:[scrollbar-width:none] @max-[430px]/gal:[&::-webkit-scrollbar]:hidden",
-              "@max-[430px]/gal:rounded-[var(--radius-md)] @max-[430px]/gal:bg-black/40 @max-[430px]/gal:p-1.5 @max-[430px]/gal:backdrop-blur-sm",
+              "@max-[430px]/gal:absolute @max-[430px]/gal:left-2 @max-[430px]/gal:top-1/2 @max-[430px]/gal:z-20 @max-[430px]/gal:-translate-y-1/2",
+              "@max-[430px]/gal:h-auto @max-[430px]/gal:max-h-[calc(100%-1rem)] @max-[430px]/gal:w-auto @max-[430px]/gal:gap-1.5 @max-[430px]/gal:self-auto",
+              "@max-[430px]/gal:overflow-x-hidden @max-[430px]/gal:overflow-y-auto @max-[430px]/gal:[scrollbar-width:none] @max-[430px]/gal:[&::-webkit-scrollbar]:hidden",
+              "@max-[430px]/gal:rounded-[var(--radius-md)] @max-[430px]/gal:bg-black/35 @max-[430px]/gal:p-1.5",
             )}
           >
             {images.map((src, i) => (
@@ -277,10 +309,26 @@ export function ProductGallery({
           </div>
         )}
 
-        {/* Stage: square viewport with a side-by-side draggable track. */}
+        {/* No rail on a single-image product — but still reserve its lateral
+            band so the guarantee widget lands in the SAME place it would beside
+            a rail (and the hero stays the same width across products). Hidden
+            below 430px, where the widget goes inside the image instead. */}
+        {!loop && (
+          <div
+            aria-hidden="true"
+            className="w-16 shrink-0 self-stretch @max-[430px]/gal:hidden"
+          />
+        )}
+
+        {/* Stage column: carries the sizing and is the positioning context for
+            the guarantee widget. NOT `overflow-hidden` — the widget hugs the
+            image's LEFT edge and pokes into the margin beside it, and its
+            hover-panel grows back over the image; the clipping the artwork
+            needs stays on the `viewportRef` child. */}
+        <div className="relative order-1 min-w-0 flex-1 @max-[430px]/gal:w-full">
         <div
           ref={viewportRef}
-          className="relative order-1 min-w-0 flex-1 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)] @max-[430px]/gal:w-full"
+          className="relative w-full overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]"
         >
         <div className="aspect-square w-full">
           <div
@@ -340,6 +388,16 @@ export function ProductGallery({
             </div>
           </div>
         )}
+        </div>
+
+        {/* Guarantees — outside the image's left edge when the thumbnail rail
+            is beside the stage; a plain 3-icon strip inside the bottom-right
+            corner when the rail overlays the image. Follows the rail, not the
+            device width. */}
+        <Assurance
+          key={railInside ? "inside" : "outside"}
+          insideImage={railInside}
+        />
         </div>
       </div>
 
