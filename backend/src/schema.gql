@@ -381,6 +381,10 @@ type AdminRoleRow {
 }
 
 type AdminSkuStockDetail {
+  """
+  There are older movements than the ones returned — the caller may ask for a larger `limit`.
+  """
+  hasMore: Boolean!
   movements: [AdminStockMovement!]!
   sku: AdminStockSku!
 }
@@ -616,6 +620,53 @@ type BulkArchiveOpSummaryModel {
   ok: Int!
   results: [BulkArchiveOpResultModel!]!
   totalRows: Int!
+}
+
+input BulkTransitionOrdersInput {
+  """
+  Required when `to` is `cancelled` or `returned`. Applied to every order in the batch.
+  """
+  cancelReasonId: Int
+  orderIds: [ID!]!
+
+  """The single target status."""
+  to: OrderStatus!
+}
+
+type BulkTransitionOutcome {
+  kind: BulkTransitionResultKind!
+
+  """
+  Why it was skipped or failed. NULL on `moved`. Never an internal detail — the same user-safe sentence the single-order page would show.
+  """
+  message: String
+  orderId: ID!
+
+  """The order reference, for the report. NULL if the id was unknown."""
+  reference: String
+}
+
+type BulkTransitionResult {
+  failed: Int!
+  moved: Int!
+
+  """Every order in the selection, in the order it was submitted."""
+  outcomes: [BulkTransitionOutcome!]!
+  skipped: Int!
+
+  """
+  Low-stock SKUs the successful moves left behind, de-duplicated across the batch. Not errors — the moves worked.
+  """
+  stockWarnings: [OrderStockWarning!]!
+}
+
+"""
+`moved` — the transition ran. `skipped` — the target is not a legal edge from this order’s current status/type. `failed` — it was legal but the move was refused (out of stock, a concurrent change, …); `message` carries why.
+"""
+enum BulkTransitionResultKind {
+  failed
+  moved
+  skipped
 }
 
 """One flushable cache group, rendered from the backend cache registry."""
@@ -1174,6 +1225,11 @@ type Mutation {
   Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
   """
   backToPending(orderId: ID!): Boolean!
+
+  """
+  Move up to 200 orders to one status. Per-order: `moved`, `skipped` (not a legal edge from where it is), or `failed` (legal but refused). No order rolls back another.
+  """
+  bulkTransitionOrders(input: BulkTransitionOrdersInput!): BulkTransitionResult!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
 
@@ -2281,7 +2337,7 @@ type Query {
   adminRoleOptions: [AdminRoleOption!]!
   adminRoles(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
   adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
-  adminSkuStock(productId: Int!, skuId: ID!): AdminSkuStockDetail!
+  adminSkuStock(limit: Int, productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
   adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!

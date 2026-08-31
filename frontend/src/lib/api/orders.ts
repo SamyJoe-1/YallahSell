@@ -749,6 +749,55 @@ export function transitionOrder(
   ).then((r) => r.transitionOrder.stockWarnings);
 }
 
+/** One order's fate in a bulk status change. */
+export interface BulkTransitionOutcome {
+  orderId: string;
+  reference: string | null;
+  /**
+   * `moved` — the transition ran. `skipped` — the target is not a legal edge
+   * from this order's current status/type. `failed` — legal but refused (out of
+   * stock, a concurrent change); `message` says why.
+   */
+  kind: "moved" | "skipped" | "failed";
+  message: string | null;
+}
+
+export interface BulkTransitionResult {
+  moved: number;
+  skipped: number;
+  failed: number;
+  /** Every submitted order, in submit order. */
+  outcomes: BulkTransitionOutcome[];
+  /** Low-stock SKUs the successful moves left behind, de-duplicated. */
+  stockWarnings: OrderStockWarning[];
+}
+
+/**
+ * Move up to 200 orders to ONE status.
+ *
+ * Each order runs the same per-order transition as the single-order page — the
+ * legality check, the stock gate, fee accrual, the activity row. Orders the
+ * target is not legal from come back `skipped`; the rest `moved` or `failed`.
+ * Nothing is all-or-nothing.
+ */
+export function bulkTransitionOrders(
+  orderIds: string[],
+  to: OrderStatus,
+  cancelReasonId?: number,
+): Promise<BulkTransitionResult> {
+  return gql<{ bulkTransitionOrders: BulkTransitionResult }>(
+    `mutation BulkTransitionOrders($input: BulkTransitionOrdersInput!) {
+       bulkTransitionOrders(input: $input) {
+         moved skipped failed
+         outcomes { orderId reference kind message }
+         stockWarnings { skuId skuCode remaining band }
+       }
+     }`,
+    { input: { orderIds, to, cancelReasonId: cancelReasonId ?? null } },
+    { auth: true },
+  ).then((r) => r.bulkTransitionOrders);
+}
+
 export function backToPending(orderId: string): Promise<void> {
   return gql<{ backToPending: boolean }>(
     `mutation BackToPending($orderId: ID!) { backToPending(orderId: $orderId) }`,

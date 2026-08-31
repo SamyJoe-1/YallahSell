@@ -997,15 +997,41 @@ export class AdminProductService {
     );
   }
 
+  /** Movement-log page size. Cold path (one SKU's detail page) — a wide window. */
+  private static readonly MOVEMENTS_PAGE = 60;
+  private static readonly MOVEMENTS_MAX = 200;
+
   /**
-   * One SKU and its movement ledger.
+   * One SKU and its REAL movement ledger.
    *
-   * The SKU is real. The ledger is NOT — see `AdminStockMovementModel`. Every
-   * movement returned here is derived fixture data flagged `prototype: true`,
-   * and the only thing that changes when `stock_movements` exists is this
-   * method's second half.
+   * ─────────────────────────────────────────────────────────────────────────────
+   * TWO SOURCES, ONE TIMELINE — AND NO `stock_movements` TABLE
+   * ─────────────────────────────────────────────────────────────────────────────
+   * Every unit that moves through a SKU is already recorded, in one of two
+   * places, INSIDE the transaction that moved it:
+   *
+   *   • `order_stock_moves` — the order-driven ledger. `applyStock` writes a
+   *     negative row on `→ wfd` (`confirm`), `restoreStock` a positive one on a
+   *     return / reset / archive. Append-only, keyed `(sku_id, created_at)`.
+   *   • `activity_log` (`sku.stock_changed`) — a manual admin correction from
+   *     `adjustStock`. It has no order, so it is not in the ledger above; the
+   *     before/after pair is in `diff_json.stock`.
+   *
+   * Both live in the catalog connection (`activity_log` is cloned into it, same
+   * as `orders.service` reads it there), so this is two indexed range scans and
+   * an in-memory merge — no cross-database round trip.
+   *
+   * `balance` is NOT stored; it is walked back from the SKU's CURRENT `stock`,
+   * newest row first, so the top row's balance always equals the live figure.
+   * That is the same contract the page had under the fixture, and it is exact
+   * as long as these two are the only writers of `product_skus.stock` — which
+   * they are today (`applyStock`, `restoreStock`, `adjustStock`).
    */
-  async skuStock(productId: number, skuId: string): Promise<AdminSkuStockDetailModel> {
+  async skuStock(
+    productId: number,
+    skuId: string,
+    limit?: number | null,
+  ): Promise<AdminSkuStockDetailModel> {
     const row = await this.db.productSku.findFirst({
       // `productId` is in the WHERE, not just the path: without it, any SKU id
       // in the system resolves through any product's URL, and the permission
@@ -1015,7 +1041,171 @@ export class AdminProductService {
     });
     if (!row) throw AppException.notFound('That SKU does not exist on this product.');
     const sku = toStockSku(row);
-    return { sku, movements: prototypeMovements(sku) };
+
+    const take = Math.min(
+      Math.max(1, limit ?? AdminProductService.MOVEMENTS_PAGE),
+      AdminProductService.MOVEMENTS_MAX,
+    );
+    const { movements, hasMore } = await this.skuMovements(
+      BigInt(skuId),
+      sku.stock,
+      take,
+    );
+    return { sku, movements, hasMore };
+  }
+
+  /**
+   * The merged ledger for one SKU, newest first, with a walked running balance.
+   *
+   * Each source is asked for `take + 1` rows so "is there an older page" is
+   * answered without a COUNT. The merge is sliced back to `take`; `hasMore` is
+   * true when either source was capped or the slice dropped a row.
+   */
+  private async skuMovements(
+    skuId: bigint,
+    currentStock: number,
+    take: number,
+  ): Promise<{ movements: AdminStockMovementModel[]; hasMore: boolean }> {
+    const probe = take + 1;
+
+    const [ledger, corrections] = await Promise.all([
+      this.db.$queryRaw<
+        Array<{
+          id: bigint;
+          qty: number;
+          reason: string;
+          actorId: bigint | null;
+          at: Date;
+          reference: string | null;
+        }>
+      >`
+        SELECT m.id, m.qty, m.reason,
+               m.actor_id  AS actorId,
+               m.created_at AS at,
+               o.reference  AS reference
+          FROM order_stock_moves m
+          JOIN orders o ON o.id = m.order_id
+         WHERE m.sku_id = ${skuId}
+         ORDER BY m.created_at DESC, m.id DESC
+         LIMIT ${probe}
+      `,
+      this.db.$queryRaw<
+        Array<{
+          id: bigint;
+          at: Date;
+          actorId: bigint | null;
+          actorLabel: string | null;
+          summary: string | null;
+          diffJson: string | null;
+        }>
+      >`
+        SELECT id,
+               occurred_at AS at,
+               actor_id    AS actorId,
+               actor_label AS actorLabel,
+               summary,
+               diff_json   AS diffJson
+          FROM activity_log
+         WHERE entity_type = 'sku'
+           AND entity_id = ${skuId.toString()}
+           AND action = 'sku.stock_changed'
+         ORDER BY occurred_at DESC, id DESC
+         LIMIT ${probe}
+      `,
+    ]);
+
+    // Actor labels for the order ledger (the correction rows already carry one,
+    // captured at write time). One batched lookup, never one per row.
+    const actorIds = ledger
+      .map((r) => r.actorId)
+      .filter((v): v is bigint => v !== null);
+    const actorLabels = await this.merchantNames(actorIds);
+
+    interface Merged {
+      id: string;
+      delta: number;
+      kind: string;
+      summary: string;
+      reference?: string;
+      actorLabel?: string;
+      at: Date;
+    }
+
+    const KIND: Record<string, string> = {
+      confirm: 'order',
+      return: 'return',
+      reset: 'reset',
+      archive: 'archive',
+    };
+
+    const merged: Merged[] = [];
+
+    for (const r of ledger) {
+      const delta = Number(r.qty);
+      if (delta === 0) continue; // never happens; a defensive skip
+      const kind = KIND[r.reason] ?? r.reason;
+      const dir = delta > 0 ? 'returned to shelf' : 'left the shelf';
+      merged.push({
+        id: `mv-${r.id.toString()}`,
+        delta,
+        kind,
+        summary: `${Math.abs(delta)} unit${Math.abs(delta) === 1 ? '' : 's'} ${dir} — ${r.reason}`,
+        reference: r.reference ?? undefined,
+        actorLabel:
+          r.actorId === null
+            ? undefined
+            : (actorLabels.get(r.actorId.toString()) ?? undefined),
+        at: r.at,
+      });
+    }
+
+    for (const r of corrections) {
+      const pair = readStockDiff(r.diffJson);
+      if (!pair) continue; // a stock_changed row with no numeric stock pair
+      const delta = pair[1] - pair[0];
+      if (delta === 0) continue;
+      merged.push({
+        id: `adj-${r.id.toString()}`,
+        delta,
+        kind: 'correction',
+        summary: r.summary ?? `Stock corrected ${pair[0]} → ${pair[1]}`,
+        actorLabel: r.actorLabel ?? undefined,
+        at: r.at,
+      });
+    }
+
+    merged.sort((a, b) => {
+      const d = b.at.getTime() - a.at.getTime();
+      return d !== 0 ? d : b.id.localeCompare(a.id);
+    });
+
+    const hasMore =
+      ledger.length > take ||
+      corrections.length > take ||
+      merged.length > take;
+
+    const shown = merged.slice(0, take);
+
+    // Walk the balance back from the live figure. `balance` is the total AFTER
+    // that movement, so the newest row's balance is the current stock.
+    let running = currentStock;
+    const movements: AdminStockMovementModel[] = shown.map((m) => {
+      const balance = running;
+      running -= m.delta;
+      return {
+        id: m.id,
+        delta: m.delta,
+        balance,
+        kind: m.kind,
+        summary: m.summary,
+        reference: m.reference,
+        actorLabel: m.actorLabel,
+        at: m.at.toISOString(),
+        prototype: false,
+      };
+    });
+
+    return { movements, hasMore };
   }
 
   /**
@@ -1761,67 +1951,30 @@ function toStockSku(row: {
 }
 
 /**
- * PROTOTYPE LEDGER. Delete this function when `stock_movements` exists.
+ * Pull the `[before, after]` stock pair out of an `activity_log` diff blob.
  *
- * It fabricates a plausible history that ARRIVES AT the SKU's real current
- * stock, walking backwards from it so the last row's balance is always the
- * number shown above the table. A ledger whose final balance disagreed with the
- * live figure would train everyone to distrust the column that matters most.
- *
- * Deterministic in the SKU id, not random: a list that reshuffles itself on
- * every refresh reads as a bug, and the UI work this exists to unblock — sort
- * order, running balances, in/out styling, the empty state — needs a stable
- * fixture to be judged against.
- *
- * What the real implementation must preserve: append-only, keyed on the SKU,
- * one row written INSIDE the same transaction as every stock change (the order
- * decrement, `adjustStock` above, returns, transfers), and `balance` stored
- * rather than summed at read time.
+ * `adjustStock` writes `diff_json` as `{ stock: [before, after], ... }`. The
+ * column is TEXT written by our own mutation code, but it is still parsed
+ * defensively — a malformed row degrades to "not a stock movement" rather than
+ * throwing the whole ledger.
  */
-function prototypeMovements(sku: AdminStockSkuModel): AdminStockMovementModel[] {
-  const KINDS = [
-    ['restock', 'Warehouse intake'],
-    ['order', 'Sold on order'],
-    ['return', 'Customer return'],
-    ['damage', 'Written off — damaged'],
-    ['correction', 'Stock count correction'],
-  ] as const;
-  const ACTORS = ['admin@clickshare.store', 'warehouse-ops', 'system'];
-
-  // Cheap deterministic PRNG seeded from the SKU id — same SKU, same history.
-  let seed = Number(BigInt(sku.id) % 9973n) + 7;
-  const next = (n: number): number => {
-    seed = (seed * 1103515245 + 12345) % 2147483648;
-    return seed % n;
-  };
-
-  const rows: AdminStockMovementModel[] = [];
-  let balance = sku.stock;
-  const day = 86_400_000;
-  const count = 5 + next(4);
-
-  for (let i = 0; i < count; i++) {
-    const [kind, label] = KINDS[next(KINDS.length)];
-    const inbound = kind === 'restock' || kind === 'return';
-    const size = inbound ? 5 + next(46) : -(1 + next(12));
-    // Never walk the history below zero — a balance of −8 in the fixture would
-    // have people reporting the prototype as the bug.
-    const delta = balance - size < 0 ? Math.abs(size) : size;
-
-    rows.push({
-      id: `proto-${sku.id}-${i}`,
-      delta,
-      balance,
-      kind,
-      summary: `${label} · ${delta > 0 ? '+' : ''}${delta} units`,
-      reference: kind === 'order' ? `#${40_000 + next(9_000)}` : undefined,
-      actorLabel: ACTORS[next(ACTORS.length)],
-      at: new Date(Date.now() - (i * 2 + next(3)) * day).toISOString(),
-      prototype: true,
-    });
-    balance -= delta; // walking backwards in time
+function readStockDiff(raw: string | null): [number, number] | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    const pair = (parsed as { stock?: unknown }).stock;
+    if (
+      Array.isArray(pair) &&
+      pair.length === 2 &&
+      typeof pair[0] === 'number' &&
+      typeof pair[1] === 'number'
+    ) {
+      return [pair[0], pair[1]];
+    }
+    return null;
+  } catch {
+    return null;
   }
-  return rows;
 }
 
 function parseImages(raw: string | null): string[] {

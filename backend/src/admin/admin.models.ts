@@ -776,14 +776,15 @@ export class AdminStockSkuModel {
 }
 
 /**
- * One movement in or out of a SKU.
+ * One movement in or out of a SKU — the REAL ledger.
  *
- * PROTOTYPE. There is no stock-movement table yet, so `AdminProductService`
- * serves fixture rows for this type and `prototype` is true on every one of
- * them. The SHAPE is real and is what the eventual `stock_movements` table has
- * to produce — an append-only ledger keyed on the SKU, written in the same
- * transaction as the stock change that caused it — so wiring the real table in
- * later replaces the loader and touches no UI.
+ * Merged server-side from two append-only sources, each written inside the
+ * transaction that moved the stock: `order_stock_moves` (a confirm deducts, a
+ * return / reset / archive puts back) and `activity_log`'s `sku.stock_changed`
+ * (a manual admin correction). `balance` is walked back from the SKU's current
+ * `stock`, so the newest row's balance is the live figure. `prototype` is now
+ * always false — it stays on the type so the UI's guard is a no-op rather than
+ * a compile break.
  */
 @ObjectType('AdminStockMovement')
 export class AdminStockMovementModel {
@@ -792,15 +793,15 @@ export class AdminStockMovementModel {
   @Field(() => Int) delta!: number;
   /** The running total AFTER this movement — what the ledger column shows. */
   @Field(() => Int) balance!: number;
-  /** restock | order | return | damage | correction | transfer */
+  /** order | return | reset | archive | correction */
   @Field() kind!: string;
   /** Human sentence for the row. Built server-side, never assembled in the UI. */
   @Field() summary!: string;
-  /** The order/transfer this movement belongs to, when there is one. */
+  /** The order this movement belongs to, when there is one. */
   @Field({ nullable: true }) reference?: string;
   @Field({ nullable: true }) actorLabel?: string;
   @Field() at!: string;
-  /** TRUE while this row is fixture data. The UI banners the list when set. */
+  /** Always false now — the ledger is real. Kept for a one-release UI grace. */
   @Field() prototype!: boolean;
 }
 
@@ -809,6 +810,11 @@ export class AdminStockMovementModel {
 export class AdminSkuStockDetailModel {
   @Field(() => AdminStockSkuModel) sku!: AdminStockSkuModel;
   @Field(() => [AdminStockMovementModel]) movements!: AdminStockMovementModel[];
+  @Field({
+    description:
+      'There are older movements than the ones returned — the caller may ask for a larger `limit`.',
+  })
+  hasMore!: boolean;
 }
 
 /** Everything the product form needs to paint, in one response. */

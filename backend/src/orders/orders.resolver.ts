@@ -17,6 +17,9 @@ import {
   AddOrderItemInput,
   AdvanceOrderDispatchInput,
   AssignOrdersInput,
+  BulkTransitionOrdersInput,
+  BulkTransitionResultKindGql,
+  BulkTransitionResultModel,
   CancelReasonModel,
   LogContactInput,
   OrderAgentOptionModel,
@@ -393,6 +396,48 @@ export class OrdersResolver {
       input.cancelReasonId ?? null,
     );
     return { ok: true, stockWarnings };
+  }
+
+  /**
+   * Move a selection of orders to one chosen status.
+   *
+   * Same two risk levels as `transitionOrder`: `orders.status.advance` is the
+   * decorator gate, and a `to` of `cancelled` additionally needs
+   * `orders.status.cancel` — checked here because @Permissions takes one key and
+   * this endpoint carries both. Each order then runs the identical per-order
+   * transition; the result is a per-order breakdown, never all-or-nothing.
+   */
+  @Mutation(() => BulkTransitionResultModel, {
+    description:
+      'Move up to 200 orders to one status. Per-order: `moved`, `skipped` ' +
+      '(not a legal edge from where it is), or `failed` (legal but refused). ' +
+      'No order rolls back another.',
+  })
+  @Permissions('orders.status.advance')
+  async bulkTransitionOrders(
+    @Args('input') input: BulkTransitionOrdersInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BulkTransitionResultModel> {
+    if (input.to === 'cancelled') {
+      if (!(await this.authz.hasAll(me.id, ['orders.status.cancel']))) {
+        throw AppException.forbidden(
+          'You do not have permission to cancel orders',
+        );
+      }
+    }
+    const res = await this.mutations.bulkTransition(
+      input.orderIds.map((id) => BigInt(id)),
+      input.to,
+      me.id,
+      input.cancelReasonId ?? null,
+    );
+    return {
+      ...res,
+      outcomes: res.outcomes.map((o) => ({
+        ...o,
+        kind: o.kind as BulkTransitionResultKindGql,
+      })),
+    };
   }
 
   @Mutation(() => Boolean, {

@@ -40,6 +40,7 @@ import { notify } from "@/lib/notify";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
+import { BulkStatusDialog } from "./BulkStatusDialog";
 import { OrderQuickView } from "./OrderQuickView";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
 
@@ -217,6 +218,24 @@ function TrashIcon() {
   );
 }
 
+function StatusSwapIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 8h13l-3-3M20 16H7l3 3" />
+    </svg>
+  );
+}
+
 export default function OrdersPage() {
   const { t, locale } = useI18n();
   const router = useAppRouter();
@@ -231,6 +250,7 @@ export default function OrdersPage() {
   const cardKey = showStats ? params.get("cards") : null;
 
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
+  const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -726,6 +746,16 @@ export default function OrdersPage() {
   ];
 
   const bulkActions: Array<BulkAction<OrderRow>> = [
+    // Change status — one chosen target, applied per order through the same
+    // transition the view page runs. Orders the target is illegal from are
+    // skipped and listed; see BulkStatusDialog.
+    {
+      key: "status",
+      label: t("orders.bulkStatus"),
+      icon: <StatusSwapIcon />,
+      onSelect: (rows) => setBulkStatusFor(rows.map((r) => r.id)),
+      permission: "orders.status.advance",
+    },
     // Assign and Unassign are a pair — both bulk-only, side by side.
     {
       key: "assign",
@@ -804,6 +834,14 @@ export default function OrdersPage() {
         open={assignFor !== null}
         orderIds={assignFor ?? []}
         onClose={() => setAssignFor(null)}
+        onDone={refresh}
+      />
+
+      <BulkStatusDialog
+        key={bulkStatusFor?.join(",") ?? "none"}
+        open={bulkStatusFor !== null}
+        orderIds={bulkStatusFor ?? []}
+        onClose={() => setBulkStatusFor(null)}
         onDone={refresh}
       />
 

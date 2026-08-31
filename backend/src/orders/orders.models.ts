@@ -250,6 +250,67 @@ export class OrderStatusCountModel {
   @Field(() => Int) count!: number;
 }
 
+/**
+ * BULK STATUS CHANGE — one chosen target, applied to a selection.
+ *
+ * Each order runs the SAME per-order transition as the single-order page: the
+ * legality check (`canTransition(type, from, to)`), the stock gate on the way
+ * into `wfd`, fee accrual at the billing points, the activity row, the
+ * notifications, the cache invalidation. Nothing is short-circuited — a bulk
+ * move of 60 orders to `wfd` deducts 60 baskets of stock exactly as 60 clicks
+ * would.
+ *
+ * PARTIAL SUCCESS IS THE CONTRACT. An order the target is not legal from is
+ * `skipped` (reported, not an error); an order that fails the stock gate or
+ * loses a concurrency race is `failed` with the reason; the rest are `moved`.
+ * One bad order never rolls back its neighbours — there is no outer
+ * transaction, only one per order.
+ */
+export enum BulkTransitionResultKindGql {
+  moved = 'moved',
+  skipped = 'skipped',
+  failed = 'failed',
+}
+registerEnumType(BulkTransitionResultKindGql, {
+  name: 'BulkTransitionResultKind',
+  description:
+    '`moved` — the transition ran. `skipped` — the target is not a legal edge from this order’s current status/type. `failed` — it was legal but the move was refused (out of stock, a concurrent change, …); `message` carries why.',
+});
+
+@ObjectType('BulkTransitionOutcome')
+export class BulkTransitionOutcomeModel {
+  @Field(() => ID) orderId!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'The order reference, for the report. NULL if the id was unknown.',
+  })
+  reference!: string | null;
+  @Field(() => BulkTransitionResultKindGql)
+  kind!: BulkTransitionResultKindGql;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Why it was skipped or failed. NULL on `moved`. Never an internal detail — the same user-safe sentence the single-order page would show.',
+  })
+  message!: string | null;
+}
+
+@ObjectType('BulkTransitionResult')
+export class BulkTransitionResultModel {
+  @Field(() => Int) moved!: number;
+  @Field(() => Int) skipped!: number;
+  @Field(() => Int) failed!: number;
+  @Field(() => [BulkTransitionOutcomeModel], {
+    description: 'Every order in the selection, in the order it was submitted.',
+  })
+  outcomes!: BulkTransitionOutcomeModel[];
+  @Field(() => [OrderStockWarningModel], {
+    description:
+      'Low-stock SKUs the successful moves left behind, de-duplicated across the batch. Not errors — the moves worked.',
+  })
+  stockWarnings!: OrderStockWarningModel[];
+}
+
 @ObjectType('OrderItem')
 export class OrderItemModel {
   @Field(() => ID) id!: string;
@@ -933,6 +994,37 @@ export class AssignOrdersInput {
   @IsOptional()
   @IsNumberString()
   agentId?: string;
+}
+
+/**
+ * Move a selection of orders to ONE chosen status.
+ *
+ * Capped at 200 like `AssignOrdersInput` — that is `MAX_PER_PAGE`, so it is
+ * every row the queue can have ticked at once, and it keeps the server-side
+ * fan-out (one transaction per order) bounded. A day's 2,000-order throughput
+ * is many bulk actions, not one giant selection.
+ */
+@InputType()
+export class BulkTransitionOrdersInput {
+  @Field(() => [ID])
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(200)
+  @IsNumberString({}, { each: true })
+  orderIds!: string[];
+
+  @Field(() => OrderStatusGql, { description: 'The single target status.' })
+  @IsEnum(OrderStatusGql)
+  to!: OrderStatusGql;
+
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      'Required when `to` is `cancelled` or `returned`. Applied to every order in the batch.',
+  })
+  @IsOptional()
+  @IsInt()
+  cancelReasonId?: number;
 }
 
 /** One assignable operator, for the Assign dialog's picker. */

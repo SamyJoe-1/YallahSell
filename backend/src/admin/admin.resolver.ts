@@ -660,18 +660,20 @@ export class AdminResolver {
   }
 
   /**
-   * Page 3's detail — one SKU and its movement ledger.
+   * Page 3's detail — one SKU and its REAL movement ledger, newest first.
    *
-   * The ledger is PROTOTYPE data today (flagged `prototype: true` on every row);
-   * the SKU beside it is real. See `AdminStockMovementModel`.
+   * Merged from `order_stock_moves` and `activity_log` (`sku.stock_changed`);
+   * `limit` bounds the window (default 60, hard cap 200) and `hasMore` says
+   * whether older rows exist.
    */
   @Query(() => AdminSkuStockDetailModel)
   @Permissions('products.view')
   adminSkuStock(
     @Args('productId', { type: () => Int }) productId: number,
     @Args('skuId', { type: () => ID }) skuId: string,
+    @Args('limit', { type: () => Int, nullable: true }) limit?: number,
   ): Promise<AdminSkuStockDetailModel> {
-    return this.products.skuStock(productId, skuId);
+    return this.products.skuStock(productId, skuId, limit);
   }
 
   /**

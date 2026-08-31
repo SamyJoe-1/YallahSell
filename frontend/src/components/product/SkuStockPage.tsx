@@ -65,11 +65,12 @@ const STOCK_SCHEMA: FormSchema<StockValues> = {
  * An admin who opened this at 40 units and types 45 while three sell underneath
  * them gets a conflict, not three resurrected units.
  *
- * THE MOVEMENT LOG IS A PROTOTYPE. There is no `stock_movements` table yet, so
- * the server returns fixture rows flagged `prototype`, and this page says so
- * out loud. The shape is the real one — append-only, keyed on the SKU, running
- * balance stored — so wiring the table in later changes the loader and not this
- * component.
+ * THE MOVEMENT LOG IS REAL. The server merges `order_stock_moves` (a confirm
+ * deducts, a return/reset/archive puts back) with the manual-correction rows in
+ * `activity_log`, newest first, and walks the running balance back from the
+ * SKU's current stock. `hasMore` is true when older rows exist beyond the
+ * window; the note under the table says so rather than paginating — this is a
+ * cold path nobody scrolls for years of history on.
  */
 export function SkuStockPage({
   productId,
@@ -170,7 +171,7 @@ export function SkuStockPage({
     );
   }
 
-  const { sku, movements } = detail;
+  const { sku, movements, hasMore } = detail;
   const owned = Boolean(sku.ownerSellerId);
   const editable = canEdit && !owned;
   const delta = (Math.floor(Number(stock) || 0)) - expectedRef.current;
@@ -289,14 +290,6 @@ export function SkuStockPage({
       <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
         <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3">
           <h2 className="text-sm font-semibold tracking-tight">Movement log</h2>
-          {movements.some((m) => m.prototype) && (
-            <span
-              className="rounded-full bg-warning/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-warning"
-              title="There is no stock_movements table yet. These rows are placeholder data in the shape the real ledger will return."
-            >
-              Prototype data
-            </span>
-          )}
         </div>
 
         {movements.length === 0 ? (
@@ -342,6 +335,13 @@ export function SkuStockPage({
               </tbody>
             </table>
           </div>
+        )}
+
+        {hasMore && (
+          <p className="border-t border-[var(--border)] px-4 py-2.5 text-center text-xs text-[var(--text-body)]">
+            Showing the {movements.length} most recent movements. Older history
+            exists.
+          </p>
         )}
       </section>
     </div>

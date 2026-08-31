@@ -428,9 +428,17 @@ export class OrderApplyService {
       // and it stays, as an assertion. If it ever matches zero rows the lock
       // did not do what this whole design assumes, and the correct response is
       // to abort the transaction rather than to write a number nobody checked.
+      // `virtual_stock` — the storefront figure — moves with `stock`, or a
+      // dispatch quietly leaves the shop promising units that are no longer on
+      // the shelf. Same delta, clamped at 0 for a SKU whose public count was
+      // deliberately throttled below the real one (`virtual_stock < qty`).
+      // MySQL evaluates the assignments left to right, so this stays one atomic
+      // conditional UPDATE — the `stock >= qty` guard is still the whole race
+      // protection.
       const affected = await tx.$executeRaw`
         UPDATE product_skus
-           SET stock = stock - ${qty}
+           SET stock = stock - ${qty},
+               virtual_stock = GREATEST(CAST(virtual_stock AS SIGNED) - ${qty}, 0)
          WHERE id = ${skuId}
            AND stock >= ${qty}
       `;
@@ -565,8 +573,15 @@ export class OrderApplyService {
       .sort((a, b) => (a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0));
 
     for (const { skuId, qty } of outstanding) {
+      // Mirror the give-back onto `virtual_stock` too — capped at the new
+      // `stock` so a SKU whose public count was throttled below the real one
+      // never ends up promising MORE than exists. `stock` in the second
+      // assignment already holds the incremented value (left-to-right).
       await tx.$executeRaw`
-        UPDATE product_skus SET stock = stock + ${qty} WHERE id = ${skuId}
+        UPDATE product_skus
+           SET stock = stock + ${qty},
+               virtual_stock = LEAST(virtual_stock + ${qty}, stock)
+         WHERE id = ${skuId}
       `;
       await tx.orderStockMove.create({
         data: {

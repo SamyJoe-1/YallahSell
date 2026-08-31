@@ -204,11 +204,13 @@ export interface StockSku {
 }
 
 /**
- * One movement in or out of a SKU.
+ * One real movement in or out of a SKU.
  *
- * `prototype` is TRUE on every row today — there is no `stock_movements` table
- * yet, so the server serves fixture data in this exact shape and the UI banners
- * the list. When the real table lands, only the server's loader changes.
+ * Merged server-side from `order_stock_moves` (a confirm deducts, a
+ * return/reset/archive puts back) and the manual-correction rows in
+ * `activity_log`. `balance` is walked back from the SKU's current stock, so the
+ * newest row's balance is the live figure. `prototype` is always false now —
+ * kept on the type for one release so the page's guard is a no-op.
  */
 export interface StockMovement {
   id: string;
@@ -216,6 +218,7 @@ export interface StockMovement {
   delta: number;
   /** The running total AFTER this movement. */
   balance: number;
+  /** order | return | reset | archive | correction */
   kind: string;
   summary: string;
   reference?: string;
@@ -227,6 +230,8 @@ export interface StockMovement {
 export interface SkuStockDetail {
   sku: StockSku;
   movements: StockMovement[];
+  /** Older movements exist beyond the returned window — ask with a larger limit. */
+  hasMore: boolean;
 }
 
 const STOCK_SKU_FIELDS = `
@@ -249,15 +254,17 @@ export async function fetchProductStock(productId: number): Promise<StockSku[]> 
 export async function fetchSkuStock(
   productId: number,
   skuId: string,
+  limit?: number,
 ): Promise<SkuStockDetail> {
   const res = await gql<{ adminSkuStock: SkuStockDetail }>(
-    `query SkuStock($productId: Int!, $skuId: ID!) {
-       adminSkuStock(productId: $productId, skuId: $skuId) {
+    `query SkuStock($productId: Int!, $skuId: ID!, $limit: Int) {
+       adminSkuStock(productId: $productId, skuId: $skuId, limit: $limit) {
          sku { ${STOCK_SKU_FIELDS} }
          movements { id delta balance kind summary reference actorLabel at prototype }
+         hasMore
        }
      }`,
-    { productId, skuId },
+    { productId, skuId, limit: limit ?? null },
     { auth: true },
   );
   return res.adminSkuStock;

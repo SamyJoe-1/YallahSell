@@ -206,6 +206,10 @@ export class OrderMutationsService {
           if (!canTransition(type, from, to)) {
             throw AppException.validation(
               `An order cannot move from ${from} to ${to}`,
+              // Lets the bulk caller tell "not a legal edge" (report as SKIPPED)
+              // apart from "legal but refused" (out of stock, 409 — FAILED)
+              // without string-matching the message.
+              { rule: 'illegal_transition' },
             );
           }
           if (to === 'cancelled' && !cancelReasonId) {
@@ -324,6 +328,146 @@ export class OrderMutationsService {
     this.notifications.publish(staged);
     await this.invalidate(id);
     return warnings;
+  }
+
+  /**
+   * Move a SELECTION of orders to one chosen target status.
+   *
+   * ─────────────────────────────────────────────────────────────────────────────
+   * IT IS `transition()` IN A LOOP, AND THAT IS THE POINT
+   * ─────────────────────────────────────────────────────────────────────────────
+   * Every order goes through the exact same per-order path the single-order page
+   * calls — same legality check, same stock gate into `wfd`, same fee accrual at
+   * the billing points, same activity row, same notifications, same cache
+   * invalidation. There is deliberately NO bulk `UPDATE` fast-path and NO outer
+   * transaction: the stock deduction on `→ wfd` takes row locks on every SKU in
+   * each basket and MUST resolve per order (two orders on the last unit is the
+   * canonical race), and wrapping 200 of those in one transaction would hold
+   * that many locks across the Orders hot path and turn one bad order into a
+   * rollback of all 200.
+   *
+   * PARTIAL SUCCESS IS THE CONTRACT:
+   *   moved   — the transition ran.
+   *   skipped — the target is not a legal edge from this order's status/type.
+   *             Reported, not an error; the selection is always mixed.
+   *   failed  — legal, but refused (out of stock, a concurrent change). The
+   *             user-safe reason rides in `message`.
+   *
+   * CONCURRENCY: a small fixed pool, not a serial loop and not `Promise.all`.
+   * Serial makes a 200-order call a visible wait; unbounded fan-out stampedes
+   * MySQL and the SKU locks. Each `transition()` opens its own transaction and
+   * carries its own `withDeadlockRetry`, so pool members are independent and a
+   * lock race between two of them is retried, not surfaced.
+   */
+  async bulkTransition(
+    orderIds: bigint[],
+    to: OrderStatus,
+    actorId: bigint,
+    cancelReasonId?: number | null,
+  ): Promise<{
+    moved: number;
+    skipped: number;
+    failed: number;
+    outcomes: Array<{
+      orderId: string;
+      reference: string | null;
+      kind: 'moved' | 'skipped' | 'failed';
+      message: string | null;
+    }>;
+    stockWarnings: StockWarning[];
+  }> {
+    // De-dupe while preserving submit order — the report reads back in the
+    // order the operator ticked.
+    const ids = [...new Set(orderIds.map((id) => id.toString()))].map((s) =>
+      BigInt(s),
+    );
+
+    // One read for every reference up front: the outcome list names orders, and
+    // asking `transition()` to also return one would widen a hot single-order
+    // path for a batch-only need. An id absent here was deleted or never
+    // existed — recorded as failed, never silently dropped.
+    const rows = await this.db.order.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true, reference: true },
+    });
+    const refById = new Map(rows.map((r) => [r.id.toString(), r.reference]));
+
+    type Outcome = {
+      orderId: string;
+      reference: string | null;
+      kind: 'moved' | 'skipped' | 'failed';
+      message: string | null;
+    };
+    const outcomes: Outcome[] = new Array(ids.length);
+    // De-duplicated across the whole batch: 40 orders of the same SKU crossing
+    // the critical band should say "BLU-M is down to 3" once, not 40 times.
+    const warnByKey = new Map<string, StockWarning>();
+
+    const POOL = 6;
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const i = cursor++;
+        if (i >= ids.length) return;
+        const id = ids[i];
+        const key = id.toString();
+        const reference = refById.get(key) ?? null;
+
+        if (!refById.has(key)) {
+          outcomes[i] = {
+            orderId: key,
+            reference: null,
+            kind: 'failed',
+            message: 'Order not found.',
+          };
+          continue;
+        }
+
+        try {
+          const warnings = await this.transition(
+            id,
+            to,
+            actorId,
+            cancelReasonId ?? null,
+          );
+          for (const w of warnings) warnByKey.set(w.skuId.toString(), w);
+          outcomes[i] = { orderId: key, reference, kind: 'moved', message: null };
+        } catch (e) {
+          if (e instanceof AppException) {
+            const illegal = e.details?.['rule'] === 'illegal_transition';
+            outcomes[i] = {
+              orderId: key,
+              reference,
+              kind: illegal ? 'skipped' : 'failed',
+              message: e.message,
+            };
+          } else {
+            // Never leak an internal — mirror the envelope the GraphQL layer
+            // would have produced. The real error is already logged upstream.
+            outcomes[i] = {
+              orderId: key,
+              reference,
+              kind: 'failed',
+              message: 'Something went wrong. Please try again.',
+            };
+          }
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(POOL, ids.length) }, worker));
+
+    const moved = outcomes.filter((o) => o.kind === 'moved').length;
+    const skipped = outcomes.filter((o) => o.kind === 'skipped').length;
+    const failed = outcomes.filter((o) => o.kind === 'failed').length;
+
+    return {
+      moved,
+      skipped,
+      failed,
+      outcomes,
+      stockWarnings: [...warnByKey.values()],
+    };
   }
 
   /**
