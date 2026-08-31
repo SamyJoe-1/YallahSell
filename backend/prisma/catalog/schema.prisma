@@ -1312,6 +1312,11 @@ model Order {
   marketerPrimaryNet    Decimal?            @map("marketer_primary_net") @db.Decimal(12, 2)
   marketerLiftNet       Decimal?            @map("marketer_lift_net") @db.Decimal(12, 2)
   companyLiftNet        Decimal?            @map("company_lift_net") @db.Decimal(12, 2)
+  /// Card 3 (Estimated Revenue) input: the `settle()` payout this order WOULD
+  /// produce, in USD, while it is an open finance order (status confirmed/wfd/
+  /// dip, financeManaged). NULL otherwise. Stored, not derived — card 3 SUMs
+  /// this across a merchant's open book. Refreshed on totals/status writes. 031.
+  projectedPayoutBase   Decimal?            @map("projected_payout_base") @db.Decimal(14, 2)
   feesTotal             Decimal?            @map("fees_total") @db.Decimal(12, 2)
   /// Denormalized from OrderContact, written in the same transaction. The log
   /// is the truth; these exist so the queue can filter without an aggregate.
@@ -1343,6 +1348,7 @@ model Order {
   ledger                OrderLedger[]
   phasesApplied         OrderPhaseApplied[]
   stockMoves            OrderStockMove[]
+  walletTxns            WalletTxn[]
   area                  Area?               @relation(fields: [clientAreaId], references: [id], onUpdate: Restrict, map: "fk_orders_area")
   city                  City?               @relation(fields: [clientCityId], references: [id], onUpdate: Restrict, map: "fk_orders_city")
   country               Country             @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
@@ -1514,6 +1520,11 @@ model OrderLedger {
   userId    BigInt?            @map("user_id")
   account   OrderLedgerAccount
   amount    Decimal            @db.Decimal(12, 2)
+  /// `amount` in USD, converted ONCE at settlement via Order.exchangeRate
+  /// (units of local per 1 USD, so base = amount / exchangeRate) and frozen.
+  /// The only ledger figure that is summable across a multi-country wallet.
+  /// Never recomputed — a rate edit must not restate a paid wallet. See 031.
+  baseAmount Decimal           @default(0.00) @map("base_amount") @db.Decimal(14, 2)
   reason    OrderLedgerReason
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamp(0)
   order     Order              @relation(fields: [orderId], references: [id], onUpdate: Restrict, map: "fk_ledger_order")
@@ -1541,6 +1552,88 @@ model OrderPhaseApplied {
 
   @@id([orderId, epoch, phase])
   @@map("order_phase_applied")
+}
+
+/// One row per settled payout — "a user was settled for one order at one
+/// epoch". The grain of the wallet transaction grid. NOT a money ledger:
+/// `order_ledger` (016) is still the only place money exists. `grossBase` is
+/// Σ of this user's OrderLedger.baseAmount for (order, epoch), settle + reverse
+/// rows, so it nets his fee charge against his payout and a Reset-unwound epoch
+/// nets to zero (and gets no row).
+///
+/// `status` is the accountant flag and the only mutable column:
+///   approved  written on delivery, auto — feeds Withdrawn Balance (card 2)
+///   pending   accountant parked it       — feeds Pending Balance (card 1)
+///   rejected  accountant refused it      — feeds neither; order_ledger untouched
+///
+/// `uq_wtxn_event` is the idempotency guard, same shape as OrderPhaseApplied:
+/// a retried settlement or redelivered webhook collides on it. Reset re-settles
+/// under epoch N+1 (a new row) and flips the epoch-N row to 'rejected'. See 031.
+model WalletTxn {
+  id           BigInt          @id @default(autoincrement()) @db.UnsignedBigInt
+  /// The wallet owner = Order.merchantId for a 'order' row. Soft reference to
+  /// users(id), resolved by the resolver-layer DataLoader. The company's own
+  /// position (OrderLedger.userId IS NULL) is never a wallet and never here.
+  userId       BigInt          @map("user_id")
+  kind         WalletTxnKind   @default(order)
+  /// Set for kind 'order', NULL otherwise (ck_wtxn_order_shape).
+  orderId      BigInt?         @map("order_id") @db.UnsignedBigInt
+  epoch        Int?            @db.UnsignedInt
+  /// USD, signed. Negative is real (a returned drop-shipping order settles only
+  /// an RTO fee). The only figure the cards sum.
+  grossBase    Decimal         @map("gross_base") @db.Decimal(14, 2)
+  /// The order's own currency and the same money in it — display only, never
+  /// reconverted.
+  currencyCode String?         @map("currency_code") @db.Char(3)
+  grossSrc     Decimal?        @map("gross_src") @db.Decimal(14, 2)
+  status       WalletTxnStatus @default(approved)
+  /// Accountant trail; also carries system reasons ('reset').
+  note         String?         @db.VarChar(500)
+  decidedBy    BigInt?         @map("decided_by")
+  decidedAt    DateTime?       @map("decided_at") @db.Timestamp(0)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
+  order        Order?          @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_wtxn_order")
+
+  @@unique([userId, kind, orderId, epoch], map: "uq_wtxn_event")
+  @@index([userId, createdAt, id], map: "idx_wtxn_list")
+  @@index([userId, status, createdAt], map: "idx_wtxn_status")
+  @@index([orderId, epoch], map: "idx_wtxn_order")
+  @@map("wallet_txn")
+}
+
+/// Cards 1 & 2, one row per user, delta-maintained inside the transaction of
+/// every event that can move a settled figure (settle, reverse/Reset,
+/// accountant approve/hold/reject). Never touched by an order-total edit.
+/// A wallet page refresh is ONE PK read here — no SUM over history.
+///
+/// `ver` increments on every mutation and is the cache-key version for the
+/// wallet document, so a stale Redis copy cannot be served. Rows are created
+/// lazily on first settlement; a missing row is an implicit all-zero wallet.
+/// See 031.
+model WalletRollup {
+  userId        BigInt   @id @map("user_id")
+  pendingBase   Decimal  @default(0.00) @map("pending_base") @db.Decimal(16, 2)
+  withdrawnBase Decimal  @default(0.00) @map("withdrawn_base") @db.Decimal(16, 2)
+  ver           BigInt   @default(0) @db.UnsignedBigInt
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("wallet_rollup")
+}
+
+enum WalletTxnKind {
+  order
+  adjustment
+  payout
+
+  @@map("wallet_txn_kind")
+}
+
+enum WalletTxnStatus {
+  approved
+  pending
+  rejected
+
+  @@map("wallet_txn_status")
 }
 
 model catalog_migrations {

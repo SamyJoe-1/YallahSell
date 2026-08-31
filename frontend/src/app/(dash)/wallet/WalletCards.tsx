@@ -1,0 +1,172 @@
+"use client";
+
+import * as React from "react";
+import { cn } from "@/lib/cn";
+import {
+  fetchWalletOverview,
+  formatUsd,
+  type WalletOverview,
+} from "@/lib/api/wallet";
+
+/**
+ * The three wallet cards above the transaction table (031).
+ *
+ * Same tile treatment as the order-totals grid (`components/orders/TotalsCard`):
+ * a tinted tile per concept, watermark icon, big tabular number + unit suffix —
+ * colour is how you find the figure you want before reading a word.
+ *
+ *   1  Pending Balance     amber   — settled money an accountant has parked
+ *   2  Withdrawn Balance    emerald — approved, available
+ *   3  Estimated Revenue    violet  — projected payout of orders still in flight
+ */
+
+interface Props {
+  /** Whose wallet — set when staff open a merchant's wallet. Null = mine. */
+  userId?: string | null;
+  /** Bump after an approve/hold/reject so the cards don't lag the table. */
+  refreshKey?: number;
+}
+
+type Tile = {
+  key: keyof Pick<
+    WalletOverview,
+    "pendingBase" | "withdrawnBase" | "estimatedBase"
+  >;
+  label: string;
+  sub: string;
+  skin: string;
+  text: string;
+  icon: React.ReactNode;
+};
+
+const TILES: Tile[] = [
+  {
+    key: "pendingBase",
+    label: "Pending Balance",
+    sub: "on hold",
+    skin: "bg-amber-50 dark:bg-amber-500/10",
+    text: "text-amber-700 dark:text-amber-300",
+    icon: <ClockIcon />,
+  },
+  {
+    key: "withdrawnBase",
+    label: "Withdrawn Balance",
+    sub: "available",
+    skin: "bg-emerald-50 dark:bg-emerald-500/10",
+    text: "text-emerald-700 dark:text-emerald-300",
+    icon: <WalletIcon />,
+  },
+  {
+    key: "estimatedBase",
+    label: "Estimated Revenue",
+    sub: "in flight",
+    skin: "bg-violet-50 dark:bg-violet-500/10",
+    text: "text-violet-700 dark:text-violet-300",
+    icon: <PulseIcon />,
+  },
+];
+
+export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
+  const [data, setData] = React.useState<WalletOverview | null>(null);
+  const [failed, setFailed] = React.useState(false);
+
+  React.useEffect(() => {
+    // No synchronous reset — the page keys this component by `userId`, so a
+    // different wallet is a fresh mount. `refreshKey` re-fetches in place.
+    let cancelled = false;
+    fetchWalletOverview(userId)
+      .then((d) => !cancelled && setData(d))
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, refreshKey]);
+
+  const unit = data?.baseCurrency ?? "USD";
+
+  return (
+    <div className="grid auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-3">
+      {TILES.map((tile) => (
+        <div
+          key={tile.key}
+          className={cn(
+            "relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-lg)] p-3.5",
+            tile.skin,
+          )}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <p className={cn("min-w-0 text-xs font-semibold", tile.text)}>
+              {tile.label}
+              <span className="font-normal text-[var(--text-muted)]">
+                {" "}
+                • {tile.sub}
+              </span>
+            </p>
+            <span className={cn("shrink-0 opacity-20", tile.text)}>
+              {tile.icon}
+            </span>
+          </div>
+          <p className="mt-1 flex items-baseline gap-1.5">
+            <span
+              className={cn(
+                "text-3xl font-extrabold leading-none tabular-nums",
+                tile.text,
+              )}
+            >
+              {failed ? "—" : data ? formatUsd(data[tile.key]) : "…"}
+            </span>
+            <span className={cn("text-sm font-bold", tile.text)}>{unit}</span>
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const ICON = { className: "h-9 w-9", fill: "none", viewBox: "0 0 24 24" } as const;
+
+function ClockIcon() {
+  return (
+    <svg {...ICON} aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M12 7v5l3 3"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function WalletIcon() {
+  return (
+    <svg {...ICON} aria-hidden="true">
+      <path
+        d="M3 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16 12.5h4.5V17H16a2.25 2.25 0 0 1 0-4.5z"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function PulseIcon() {
+  return (
+    <svg {...ICON} aria-hidden="true">
+      <path
+        d="M2 12h4l3 7 4-14 3 7h6"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

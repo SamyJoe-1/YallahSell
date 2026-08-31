@@ -55,6 +55,21 @@ import {
 import { rollUp, settle, unitsBySku, type LineInput } from './order-money';
 import { StockBandService } from '../notifications/stock-band.service';
 import type { StagedNotification } from '../notifications/notifications.types';
+import { WalletWriteService } from '../wallet/wallet-write.service';
+
+/** Round half-up to 2dp — money boundary rounding, applied once. */
+const D = Prisma.Decimal;
+function money(v: Prisma.Decimal): Prisma.Decimal {
+  return v.toDecimalPlaces(2, D.ROUND_HALF_UP);
+}
+/**
+ * One ledger row's `amount` in USD. `exchangeRate` is units of local per 1 USD
+ * (a USD country's is 1.000000, so this is a no-op there); a zero rate is bad
+ * data, and treating the amount as already-USD is the least-wrong fallback.
+ */
+function toBase(amount: Prisma.Decimal, exchangeRate: Prisma.Decimal): Prisma.Decimal {
+  return exchangeRate.isZero() ? money(amount) : money(amount.div(exchangeRate));
+}
 
 /** Prisma transaction client — every method here demands one. */
 type Tx = Prisma.TransactionClient;
@@ -75,6 +90,10 @@ export interface ApplyContext {
   deliveryFee: Prisma.Decimal;
   rtoFee: Prisma.Decimal;
   liftSplitBp: number;
+  /** Order currency (snapshot). Stamped onto the wallet transaction. */
+  currencyCode: string;
+  /** Units of local per 1 USD (snapshot). base = amount / exchangeRate. */
+  exchangeRate: Prisma.Decimal;
 }
 
 /** MySQL duplicate-key. The guard table's whole vocabulary. */
@@ -87,6 +106,7 @@ export class OrderApplyService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly stockBands: StockBandService,
+    private readonly wallet: WalletWriteService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -499,7 +519,17 @@ export class OrderApplyService {
     }
 
     if (rows.length > 0) {
-      await tx.orderLedger.createMany({ data: rows });
+      // Freeze each row's USD value NOW, from the order's snapshotted rate — the
+      // only figure the wallet can sum across countries, and never recomputed
+      // (031). Then let the wallet layer project this settlement into a
+      // transaction row + the owner's rollup, in THIS transaction.
+      await tx.orderLedger.createMany({
+        data: rows.map((r) => ({
+          ...r,
+          baseAmount: toBase(new D(r.amount as Prisma.Decimal.Value), order.exchangeRate),
+        })),
+      });
+      await this.wallet.onSettled(tx, order);
     }
 
     await tx.order.update({
@@ -578,7 +608,7 @@ export class OrderApplyService {
     const nets = await tx.orderLedger.groupBy({
       by: ['userId', 'account'],
       where: { orderId: order.id },
-      _sum: { amount: true },
+      _sum: { amount: true, baseAmount: true },
     });
 
     const rows = nets
@@ -589,11 +619,17 @@ export class OrderApplyService {
         userId: n.userId,
         account: n.account,
         amount: n._sum.amount!.negated(),
+        // The frozen USD figure claws back in lock-step with `amount`, so the
+        // wallet's sum of this order nets to zero exactly.
+        baseAmount: (n._sum.baseAmount ?? new D(0)).negated(),
         reason: 'reverse' as const,
       }));
 
     if (rows.length > 0) {
       await tx.orderLedger.createMany({ data: rows });
+      // Flip this order's current-epoch wallet transaction to 'rejected' and
+      // back the money out of whichever card it was sitting in.
+      await this.wallet.onReversed(tx, order);
     }
 
     await tx.order.update({
@@ -656,7 +692,20 @@ export class OrderApplyService {
         // no stage applies, so this is null. ck_orders_dispatch_stage would
         // reject any other pairing.
         dispatchStage: dispatchStageOnEnter(order.type, resetTo),
+        // Card 3 is recomputed from the fresh state just below; null it here so
+        // a reset-to-`pending` order stops counting immediately even if the
+        // recompute path early-returns.
+        projectedPayoutBase: null,
       },
+    });
+
+    // Recompute the projection against the post-reset state: a logistic order
+    // reset to `wfd` is still an open finance order and belongs on card 3; a
+    // call-centre reset to `pending` is not, and the null above already stands.
+    await this.refreshProjection(tx, {
+      ...order,
+      status: resetTo,
+      epoch: order.epoch + 1,
     });
   }
 
@@ -684,6 +733,89 @@ export class OrderApplyService {
     if (isBillingPoint(order.type, order.status)) {
       await this.settleFinance(tx, order, actorId);
     }
+    // Keep card 3 (Estimated Revenue) honest: recompute the projection on entry
+    // to confirmed/wfd/dip, clear it on the way out (delivered/returned/
+    // cancelled). One call site for the whole status machine.
+    await this.refreshProjection(tx, order);
     return staged;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Card 3 — the projected payout of an OPEN finance order, in USD
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Write (or clear) `orders.projected_payout_base` — the `settle()` payout this
+   * order WOULD produce if it delivered right now, converted to USD. Card 3 is
+   * SUM(this) over a merchant's open book (031), so it is a STORED column and
+   * this is where it is kept current: on every status entry, and after Reset.
+   *
+   * Meaningful only while the order is an open finance order (confirmed / wfd /
+   * dip, financeManaged). Anywhere else it is NULL and does not count.
+   *
+   * This deliberately mirrors `settleFinance`'s own math — same `rollUp` +
+   * `settle`, same drop-shipping delivery-leg resolution — minus any accrued
+   * profile fees, so the estimate lands within a rounding cent of what
+   * settlement will actually post.
+   */
+  async refreshProjection(tx: Tx, order: ApplyContext): Promise<void> {
+    const open =
+      order.financeManaged &&
+      (order.status === 'confirmed' ||
+        order.status === 'wfd' ||
+        order.status === 'dip');
+
+    if (!open) {
+      // Cheap no-op when it was already NULL — avoids a pointless row write on
+      // every call-centre transition.
+      await tx.order.updateMany({
+        where: { id: order.id, projectedPayoutBase: { not: null } },
+        data: { projectedPayoutBase: null },
+      });
+      return;
+    }
+
+    const lines = await tx.orderItem.findMany({
+      where: { orderId: order.id },
+      select: { kind: true, qty: true, unitCost: true, unitPrice: true },
+    });
+    const totals = rollUp(lines as LineInput[], order.primaryTotal);
+
+    // Drop-shipping carries no fee-profile column, so the delivery leg is
+    // resolved live exactly as settlement does it; every other type already has
+    // the snapshot on the row.
+    let deliveryFee = order.deliveryFee;
+    if (order.feeProfileId === null) {
+      deliveryFee = (await this.resolveShipmentFees(tx, order)).deliveryFee;
+    }
+
+    const s = settle({
+      primaryTotal: order.primaryTotal,
+      primaryCostTotal: totals.primaryCostTotal,
+      deliveryFee,
+      rtoFee: new D(0),
+      liftTotal: totals.liftTotal,
+      liftCostTotal: totals.liftCostTotal,
+      freeGiftCost: totals.freeGiftCost,
+      liftSplitBp: order.liftSplitBp,
+    });
+
+    // Profile fees are charged to the merchant at settlement and reduce what
+    // lands in his wallet; fold the accrual in so the estimate matches.
+    const feesAccrued =
+      order.feeProfileId === null
+        ? new D(0)
+        : ((
+            await tx.orderFee.aggregate({
+              where: { orderId: order.id, epoch: order.epoch },
+              _sum: { amount: true },
+            })
+          )._sum.amount ?? new D(0));
+
+    const payoutSrc = s.payout.sub(feesAccrued);
+    await tx.order.update({
+      where: { id: order.id },
+      data: { projectedPayoutBase: toBase(payoutSrc, order.exchangeRate) },
+    });
   }
 }

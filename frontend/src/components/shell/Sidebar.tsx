@@ -477,22 +477,22 @@ export function Sidebar({
         {/* One provider per sidebar instance (desktop + mobile drawer keep
             their own accordion state — they are never visible at once). */}
         <NavAccordionProvider>
-        {sections.map((s) => (
-          <div key={s.key}>
-            {!isCollapsed ? (
-              <p className="px-3 pb-1 pt-4 text-[10.5px] font-bold uppercase tracking-[.07em] text-[var(--text-faint)]">
-                {t(s.labelKey)}
-              </p>
-            ) : (
-              <div className="mx-auto my-3 h-px w-6 bg-[var(--border-default,var(--border))]" />
-            )}
-            <div className="flex flex-col gap-0.5">
+        {/* Section titles ("Platform", "Store", …) removed by request — every
+            entry sits in ONE flat column so the gap between "Products" and
+            "Users" is the same as between any two togglers. The collapsed rail
+            keeps a thin per-section divider so the groups still read apart. */}
+        <div className="flex flex-col gap-0.5">
+          {sections.map((s) => (
+            <React.Fragment key={s.key}>
+              {isCollapsed && (
+                <div className="mx-auto my-3 h-px w-6 bg-[var(--border-default,var(--border))]" />
+              )}
               {s.entries.map((e) => (
                 <Entry key={e.key} entry={e} collapsed={isCollapsed} badges={badges} onNavigate={onNavigate} />
               ))}
-            </div>
-          </div>
-        ))}
+            </React.Fragment>
+          ))}
+        </div>
         </NavAccordionProvider>
       </nav>
 

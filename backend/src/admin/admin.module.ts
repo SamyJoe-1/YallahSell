@@ -19,6 +19,7 @@ import { AdminProductService } from './admin.product.service';
 import { AdminActivityService } from './admin.activity.service';
 import { AdminMutationsService } from './admin.mutations.service';
 import { AdminExportController } from './admin.export.controller';
+import { WalletModule } from '../wallet/wallet.module';
 
 /**
  * Admin read surface: every list screen in the dashboard, plus their exports.
@@ -39,6 +40,8 @@ import { AdminExportController } from './admin.export.controller';
     StorefrontModule,
     AuthModule,
     AuthzModule,
+    // Provides WalletService for the `wallet-txn` export fetcher.
+    WalletModule,
   ],
   controllers: [AdminExportController],
   providers: [

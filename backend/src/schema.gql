@@ -1245,6 +1245,11 @@ type Mutation {
   The marketer’s declared total for the whole order. Its own permission: it moves his profit without touching a line.
   """
   setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
+
+  """
+  Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
+  """
+  setWalletTxnStatus(input: SetWalletTxnStatusInput!): Boolean!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
@@ -2485,6 +2490,17 @@ type Query {
   redisStats: RedisStatsModel!
   socialPlatforms: [SocialPlatformOption!]!
   userProfile(userId: ID!): UserProfile!
+
+  """The three wallet cards: Pending, Withdrawn, Estimated Revenue. USD."""
+  walletOverview(userId: ID): WalletOverview!
+
+  """
+  One transaction expanded — order, fee lines, product cost, the ledger split, the settlement math.
+  """
+  walletTransaction(id: ID!): WalletTxnDetail!
+
+  """The wallet transaction grid. Page-paginated; never unbounded."""
+  walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 }
 
 input RecordClientErrorInput {
@@ -2661,6 +2677,12 @@ input SetUserRolesInput {
   primaryRoleId: ID
   roleIds: [ID!]!
   userId: ID!
+}
+
+input SetWalletTxnStatusInput {
+  note: String
+  status: WalletTxnStatus!
+  txnId: ID!
 }
 
 type SitemapEntry {
@@ -2859,4 +2881,100 @@ input VerifyLoginOtpInput {
 input VerifyPasswordResetCodeInput {
   code: String!
   email: String!
+}
+
+type WalletOverview {
+  baseCurrency: String!
+  displayCurrencyCode: String
+  estimatedBase: String!
+  pendingBase: String!
+  withdrawnBase: String!
+}
+
+type WalletTxnBreakdown {
+  companyLiftNet: String!
+  deliveryFee: String!
+  exchangeRate: String!
+  feesTotal: String!
+  freeGiftCost: String!
+  liftCostTotal: String!
+  liftProfit: String!
+  liftTotal: String!
+  marketerLiftNet: String!
+  payout: String!
+  primaryCostTotal: String!
+  primaryNet: String!
+  primaryTotal: String!
+  rtoFee: String!
+}
+
+type WalletTxnCostLine {
+  kind: String!
+  lineCost: String!
+  productId: Int!
+  qty: Int!
+  unitCost: String!
+}
+
+type WalletTxnDetail {
+  breakdown: WalletTxnBreakdown
+  costLines: [WalletTxnCostLine!]!
+  countryId: Int
+  fees: [WalletTxnFeeLine!]!
+  ledger: [WalletTxnLedgerLine!]!
+  orderStatus: String
+  orderType: String
+  row: WalletTxnRow!
+}
+
+type WalletTxnFeeLine {
+  amount: String!
+  feeKey: String!
+  label: String!
+}
+
+"""
+order = one order settlement; adjustment = manual correction; payout = cash-out (reserved).
+"""
+enum WalletTxnKind {
+  adjustment
+  order
+  payout
+}
+
+type WalletTxnLedgerLine {
+  account: String!
+  amount: String!
+  baseAmount: String!
+  reason: String!
+}
+
+type WalletTxnPage {
+  pageInfo: AdminPageInfo!
+  rows: [WalletTxnRow!]!
+}
+
+type WalletTxnRow {
+  createdAt: DateTime!
+  currencyCode: String
+  decidedAt: DateTime
+  epoch: Int
+  grossBase: String!
+  grossSrc: String
+  id: ID!
+  kind: WalletTxnKind!
+  note: String
+  orderId: ID
+  orderReference: String
+  status: WalletTxnStatus!
+  userId: ID!
+}
+
+"""
+approved → Withdrawn Balance; pending → Pending Balance; rejected → neither.
+"""
+enum WalletTxnStatus {
+  approved
+  pending
+  rejected
 }

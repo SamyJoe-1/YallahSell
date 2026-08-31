@@ -84,6 +84,11 @@ export type ActivityAction =
   //                        and it is what the driver collects at the door.
   | 'order.client_updated'
   | 'order.final_total_changed'
+  // Wallet (031). The accountant's approve / hold / reject on a settled
+  // transaction. Its own verb because the wallet page's history reads it to
+  // answer "who withheld this payout, and when?" — and because it moves a
+  // balance card without any order changing.
+  | 'wallet.txn_status_changed'
   | 'user.roles_changed'
   | 'role.permissions_changed'
   | 'country.rate_changed'

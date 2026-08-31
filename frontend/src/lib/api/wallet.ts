@@ -1,0 +1,235 @@
+import { gql } from "../graphql";
+import type { PageInfo, TablePage } from "@/components/table/types";
+
+/**
+ * Wallet (031).
+ *
+ * Its own file, matching `orders.ts` / `finance.ts` — one file per backend
+ * module.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * EVERY MONEY FIELD IS A STRING AND MUST STAY ONE
+ * ─────────────────────────────────────────────────────────────────────────────
+ * The API returns DECIMAL as a string so it never passes through an IEEE
+ * double. `Number(row.grossBase)` here would undo that. Format for display with
+ * `formatUsd` / `formatMoney`; never coerce.
+ *
+ * The internal figure is USD (`*Base`). `*Src` fields are the same money in the
+ * order's own currency — display only.
+ */
+
+export type WalletTxnKind = "order" | "adjustment" | "payout";
+export type WalletTxnStatus = "approved" | "pending" | "rejected";
+
+export interface WalletOverview {
+  /** Card 1 — Σ settled money parked by an accountant. USD. */
+  pendingBase: string;
+  /** Card 2 — Σ settled money approved by an accountant. USD. */
+  withdrawnBase: string;
+  /** Card 3 — Σ projected payout of the owner's OPEN finance orders. USD. */
+  estimatedBase: string;
+  baseCurrency: string;
+  displayCurrencyCode: string | null;
+}
+
+export interface WalletTxnRow {
+  id: string;
+  kind: WalletTxnKind;
+  status: WalletTxnStatus;
+  userId: string;
+  orderId: string | null;
+  orderReference: string | null;
+  epoch: number | null;
+  /** USD, signed decimal string. */
+  grossBase: string;
+  /** Same money in the order's currency. */
+  grossSrc: string | null;
+  currencyCode: string | null;
+  note: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface WalletTxnFeeLine {
+  feeKey: string;
+  label: string;
+  amount: string;
+}
+export interface WalletTxnCostLine {
+  productId: number;
+  kind: string;
+  qty: number;
+  unitCost: string;
+  lineCost: string;
+}
+export interface WalletTxnLedgerLine {
+  account: string;
+  reason: string;
+  amount: string;
+  baseAmount: string;
+}
+export interface WalletTxnBreakdown {
+  primaryTotal: string;
+  primaryCostTotal: string;
+  deliveryFee: string;
+  rtoFee: string;
+  primaryNet: string;
+  liftTotal: string;
+  liftCostTotal: string;
+  liftProfit: string;
+  marketerLiftNet: string;
+  companyLiftNet: string;
+  freeGiftCost: string;
+  feesTotal: string;
+  payout: string;
+  exchangeRate: string;
+}
+export interface WalletTxnDetail {
+  row: WalletTxnRow;
+  orderStatus: string | null;
+  orderType: string | null;
+  countryId: number | null;
+  fees: WalletTxnFeeLine[];
+  costLines: WalletTxnCostLine[];
+  ledger: WalletTxnLedgerLine[];
+  breakdown: WalletTxnBreakdown | null;
+}
+
+const ROW_FIELDS = `
+  id kind status userId orderId orderReference epoch
+  grossBase grossSrc currencyCode note createdAt decidedAt
+`;
+
+// ── Overview ────────────────────────────────────────────────────────────────
+
+export function fetchWalletOverview(
+  userId?: string | null,
+): Promise<WalletOverview> {
+  return gql<{ walletOverview: WalletOverview }>(
+    `query WalletOverview($userId: ID) {
+       walletOverview(userId: $userId) {
+         pendingBase withdrawnBase estimatedBase baseCurrency displayCurrencyCode
+       }
+     }`,
+    { userId: userId ?? null },
+    { auth: true },
+  ).then((r) => r.walletOverview);
+}
+
+// ── Transaction grid ────────────────────────────────────────────────────────
+
+const LIST_VARS =
+  "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
+  "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
+  "$userId: ID, $status: WalletTxnStatus, $kind: WalletTxnKind, " +
+  "$orderRef: String, $currencyCode: String, $minAmount: String, $maxAmount: String";
+const LIST_ARGS =
+  "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
+  "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
+  "userId: $userId, status: $status, kind: $kind, " +
+  "orderRef: $orderRef, currencyCode: $currencyCode, minAmount: $minAmount, maxAmount: $maxAmount";
+
+function listVars(q: URLSearchParams): Record<string, unknown> {
+  return {
+    page: Number(q.get("page") ?? 1) || 1,
+    perPage: Number(q.get("perPage") ?? 25) || 25,
+    search: q.get("search") || undefined,
+    sort: q.get("sort") || undefined,
+    dir: q.get("dir") === "asc" ? "asc" : "desc",
+    datePreset: q.get("date") || "all",
+    dateFrom: q.get("from") || undefined,
+    dateTo: q.get("to") || undefined,
+    userId: q.get("userId") || undefined,
+    status: q.get("status") || undefined,
+    kind: q.get("kind") || undefined,
+    orderRef: q.get("orderRef") || undefined,
+    currencyCode: q.get("currencyCode") || undefined,
+    minAmount: q.get("minAmount") || undefined,
+    maxAmount: q.get("maxAmount") || undefined,
+  };
+}
+
+export function fetchWalletTransactions(
+  q: URLSearchParams,
+): Promise<TablePage<WalletTxnRow>> {
+  return gql<{ walletTransactions: { rows: WalletTxnRow[]; pageInfo: PageInfo } }>(
+    `query WalletTransactions(${LIST_VARS}) {
+       walletTransactions(${LIST_ARGS}) {
+         rows { ${ROW_FIELDS} }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    listVars(q),
+    { auth: true },
+  ).then((r) => r.walletTransactions);
+}
+
+export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
+  return gql<{ walletTransaction: WalletTxnDetail }>(
+    `query WalletTransaction($id: ID!) {
+       walletTransaction(id: $id) {
+         row { ${ROW_FIELDS} }
+         orderStatus orderType countryId
+         fees { feeKey label amount }
+         costLines { productId kind qty unitCost lineCost }
+         ledger { account reason amount baseAmount }
+         breakdown {
+           primaryTotal primaryCostTotal deliveryFee rtoFee primaryNet
+           liftTotal liftCostTotal liftProfit marketerLiftNet companyLiftNet
+           freeGiftCost feesTotal payout exchangeRate
+         }
+       }
+     }`,
+    { id },
+    { auth: true },
+  ).then((r) => r.walletTransaction);
+}
+
+export function setWalletTxnStatus(
+  txnId: string,
+  status: WalletTxnStatus,
+  note?: string | null,
+): Promise<boolean> {
+  return gql<{ setWalletTxnStatus: boolean }>(
+    `mutation SetWalletTxnStatus($input: SetWalletTxnStatusInput!) {
+       setWalletTxnStatus(input: $input)
+     }`,
+    { input: { txnId, status, note: note ?? null } },
+    { auth: true },
+  ).then((r) => r.setWalletTxnStatus);
+}
+
+// ── Formatting ──────────────────────────────────────────────────────────────
+
+/** A decimal string → grouped, 2dp, with a sign. Never via Number(). */
+export function formatUsd(value: string | null | undefined): string {
+  if (value == null || value === "") return "—";
+  const neg = value.trimStart().startsWith("-");
+  const digits = value.replace("-", "");
+  const [whole, frac = "00"] = digits.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${neg ? "-" : ""}$${grouped}.${(frac + "00").slice(0, 2)}`;
+}
+
+/** Same, in an arbitrary currency code (display of `*Src`). */
+export function formatMoney(
+  value: string | null | undefined,
+  currency?: string | null,
+): string {
+  if (value == null || value === "") return "—";
+  const neg = value.trimStart().startsWith("-");
+  const digits = value.replace("-", "");
+  const [whole, frac = "00"] = digits.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const body = `${neg ? "-" : ""}${grouped}.${(frac + "00").slice(0, 2)}`;
+  return currency ? `${body} ${currency}` : body;
+}
+
+export const WALLET_STATUS_TONE: Record<
+  WalletTxnStatus,
+  "success" | "warning" | "danger"
+> = {
+  approved: "success",
+  pending: "warning",
+  rejected: "danger",
+};

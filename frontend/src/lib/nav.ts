@@ -189,6 +189,14 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: "wallet",
         children: [
           {
+            // One wallet per user — the caller's own by default. Staff reach a
+            // merchant's from the Users table's Wallet row action (?userId=).
+            key: "finance-wallet",
+            labelKey: "nav.wallet",
+            href: "/wallet",
+            permission: "wallet.view",
+          },
+          {
             key: "finance-profile-fees",
             labelKey: "nav.profileFees",
             href: "/profile-fees",

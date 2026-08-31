@@ -1,0 +1,376 @@
+import { Injectable } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { CacheService } from '../cache/cache.service';
+import { AppException } from '../common/errors/app.exception';
+import { paginate, resolveDateWindow } from '../admin/admin.util';
+import { DatePreset, SortDir } from '../admin/admin.args';
+import {
+  walletListKey,
+  walletOverviewKey,
+  WALLET_LIST_TTL,
+  WALLET_OVERVIEW_TTL,
+} from './wallet.cache';
+import {
+  WalletTxnKindGql,
+  WalletTxnStatusGql,
+  type WalletTxnBreakdownModel,
+  type WalletTxnListArgs,
+} from './wallet.models';
+
+const D = Prisma.Decimal;
+const ZERO = new D(0);
+
+/** Whitelisted sort keys → Prisma orderBy. A raw column never reaches orderBy. */
+const SORT_MAP: Record<
+  string,
+  (d: 'asc' | 'desc') => Prisma.WalletTxnOrderByWithRelationInput[]
+> = {
+  date: (d) => [{ createdAt: d }, { id: d }],
+  amount: (d) => [{ grossBase: d }, { id: d }],
+  status: (d) => [{ status: d }, { id: 'desc' }],
+};
+
+export interface WalletViewer {
+  id: bigint;
+  canViewAll: boolean;
+}
+
+/**
+ * Wallet — the READ side (031).
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * CACHE POLICY (doctrine §5.1)
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   overview   `wallet:ov:u{id}` — the three cards. TTL 60s, `del`-invalidated
+ *              by the accountant mutation. Loader is two cheap queries: one PK
+ *              row from `wallet_rollup` (cards 1 & 2) and one bounded SUM over
+ *              the owner's open orders (card 3). Never sums `wallet_txn`.
+ *   list       `wallet:list:{sig}` — a page of the grid. TTL 30s, signature in
+ *              the key (scope + every filter), never the raw viewer id.
+ *   detail     not cached — a drawer click, low volume, and it must reflect an
+ *              approve/reject the instant the operator makes it.
+ *
+ * SCOPE: a caller without `wallet.viewAll` is pinned to their own id on every
+ * path here — the resolver passes `canViewAll`, and it is the ONLY thing that
+ * widens the query beyond `userId = viewer.id`.
+ */
+@Injectable()
+export class WalletService {
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly cache: CacheService,
+  ) {}
+
+  // ── Overview: the three cards ─────────────────────────────────────────────
+
+  async overview(viewer: WalletViewer, forUserId?: string | null) {
+    const userId = this.resolveTarget(viewer, forUserId);
+    return this.cache.getOrLoad(
+      walletOverviewKey(userId),
+      WALLET_OVERVIEW_TTL,
+      async () => {
+        const [rollup, est] = await Promise.all([
+          this.db.walletRollup.findUnique({ where: { userId } }),
+          // Card 3: Σ of the STORED per-order projection over the owner's open
+          // finance book — a bounded set behind idx_orders_merchant, not a
+          // re-run of the settlement formula per row.
+          this.db.order.aggregate({
+            _sum: { projectedPayoutBase: true },
+            where: {
+              merchantId: userId,
+              deletedAt: null,
+              financeManaged: true,
+              status: { in: ['confirmed', 'wfd', 'dip'] },
+            },
+          }),
+        ]);
+
+        return {
+          pendingBase: (rollup?.pendingBase ?? ZERO).toFixed(2),
+          withdrawnBase: (rollup?.withdrawnBase ?? ZERO).toFixed(2),
+          estimatedBase: (est._sum.projectedPayoutBase ?? ZERO).toFixed(2),
+          baseCurrency: 'USD',
+          // The user→country link lives in the auth DB; wiring the display
+          // currency is a follow-up. Null ⇒ the client shows USD.
+          displayCurrencyCode: null as string | null,
+        };
+      },
+    );
+  }
+
+  // ── Transaction grid ────────────────────────────────────────────────────────
+
+  async list(viewer: WalletViewer, args: WalletTxnListArgs) {
+    const userId = this.resolveTarget(viewer, args.userId);
+    const where = this.buildWhere(userId, args);
+
+    const dir: 'asc' | 'desc' = args.dir === SortDir.asc ? 'asc' : 'desc';
+    const orderBy = (SORT_MAP[args.sort ?? ''] ?? SORT_MAP.date)(dir);
+
+    const sig = [
+      userId,
+      args.page,
+      args.perPage,
+      args.sort ?? 'date',
+      dir,
+      args.status ?? '',
+      args.kind ?? '',
+      args.orderRef ?? '',
+      args.currencyCode ?? '',
+      args.minAmount ?? '',
+      args.maxAmount ?? '',
+      args.search ?? '',
+      args.datePreset ?? 'all',
+      args.dateFrom ?? '',
+      args.dateTo ?? '',
+    ].join('|');
+
+    return this.cache.getOrLoad(
+      walletListKey(sig),
+      WALLET_LIST_TTL,
+      async () => {
+        const total = await this.db.walletTxn.count({ where });
+        const { skip, take, info } = paginate(args, total);
+
+        const rows = await this.db.walletTxn.findMany({
+          where,
+          orderBy,
+          skip,
+          take,
+          include: {
+            order: { select: { reference: true } },
+          },
+        });
+
+        return { rows: rows.map((r) => this.toRow(r)), pageInfo: info };
+      },
+    );
+  }
+
+  // ── Detail drawer ───────────────────────────────────────────────────────────
+
+  async detail(viewer: WalletViewer, txnId: string) {
+    let id: bigint;
+    try {
+      id = BigInt(txnId);
+    } catch {
+      throw AppException.validation('Bad transaction id.');
+    }
+
+    const row = await this.db.walletTxn.findUnique({
+      where: { id },
+      include: { order: { select: { reference: true } } },
+    });
+    if (!row) throw AppException.notFound('That transaction no longer exists.');
+    if (!viewer.canViewAll && row.userId !== viewer.id) {
+      // Same answer as "not found" — an id-guessing caller learns nothing.
+      throw AppException.notFound('That transaction no longer exists.');
+    }
+
+    const base = {
+      row: this.toRow(row),
+      orderStatus: null as string | null,
+      orderType: null as string | null,
+      countryId: null as number | null,
+      fees: [] as {
+        feeKey: string;
+        label: string;
+        amount: string;
+      }[],
+      costLines: [] as {
+        productId: number;
+        kind: string;
+        qty: number;
+        unitCost: string;
+        lineCost: string;
+      }[],
+      ledger: [] as {
+        account: string;
+        reason: string;
+        amount: string;
+        baseAmount: string;
+      }[],
+      breakdown: null as WalletTxnBreakdownModel | null,
+    };
+
+    if (row.kind !== 'order' || row.orderId == null || row.epoch == null) {
+      return base;
+    }
+
+    const [order, fees, items, ledger] = await Promise.all([
+      this.db.order.findUnique({
+        where: { id: row.orderId },
+        select: {
+          status: true,
+          type: true,
+          countryId: true,
+          exchangeRate: true,
+          primaryTotal: true,
+          primaryCostTotal: true,
+          liftTotal: true,
+          liftCostTotal: true,
+          freeGiftCost: true,
+          deliveryFee: true,
+          rtoFee: true,
+          marketerPrimaryNet: true,
+          marketerLiftNet: true,
+          companyLiftNet: true,
+          feesTotal: true,
+        },
+      }),
+      this.db.orderFee.findMany({
+        where: { orderId: row.orderId, epoch: row.epoch },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.db.orderItem.findMany({
+        where: { orderId: row.orderId },
+        select: { productId: true, kind: true, qty: true, unitCost: true },
+        orderBy: [{ kind: 'asc' }, { id: 'asc' }],
+      }),
+      this.db.orderLedger.findMany({
+        where: { orderId: row.orderId, epoch: row.epoch, userId: row.userId },
+        orderBy: [{ account: 'asc' }, { id: 'asc' }],
+      }),
+    ]);
+
+    base.orderStatus = order?.status ?? null;
+    base.orderType = order?.type ?? null;
+    base.countryId = order?.countryId ?? null;
+
+    base.fees = fees.map((f) => ({
+      feeKey: f.feeKey,
+      label: f.label,
+      amount: f.amount.toFixed(2),
+    }));
+
+    base.costLines = items.map((it) => ({
+      productId: it.productId,
+      kind: it.kind,
+      qty: it.qty,
+      unitCost: it.unitCost.toFixed(2),
+      lineCost: it.unitCost.mul(new D(it.qty)).toFixed(2),
+    }));
+
+    base.ledger = ledger.map((l) => ({
+      account: l.account,
+      reason: l.reason,
+      amount: l.amount.toFixed(2),
+      baseAmount: l.baseAmount.toFixed(2),
+    }));
+
+    if (order) {
+      const primaryNet = order.marketerPrimaryNet ?? ZERO;
+      const liftNet = order.marketerLiftNet ?? ZERO;
+      const feesTotal = order.feesTotal ?? ZERO;
+      base.breakdown = {
+        primaryTotal: order.primaryTotal.toFixed(2),
+        primaryCostTotal: order.primaryCostTotal.toFixed(2),
+        deliveryFee: order.deliveryFee.toFixed(2),
+        rtoFee: order.rtoFee.toFixed(2),
+        primaryNet: primaryNet.toFixed(2),
+        liftTotal: order.liftTotal.toFixed(2),
+        liftCostTotal: order.liftCostTotal.toFixed(2),
+        liftProfit: order.liftTotal.sub(order.liftCostTotal).toFixed(2),
+        marketerLiftNet: liftNet.toFixed(2),
+        companyLiftNet: (order.companyLiftNet ?? ZERO).toFixed(2),
+        freeGiftCost: order.freeGiftCost.toFixed(2),
+        feesTotal: feesTotal.toFixed(2),
+        // What actually landed in this wallet = his profit minus the fees
+        // charged to him. Equals row.grossSrc by construction.
+        payout: primaryNet.add(liftNet).sub(feesTotal).toFixed(2),
+        exchangeRate: order.exchangeRate.toFixed(6),
+      };
+    }
+
+    return base;
+  }
+
+  // ── Cache invalidation (called by the write service after commit) ───────────
+
+  async invalidateOverview(userId: bigint | string): Promise<void> {
+    await this.cache.del(walletOverviewKey(userId));
+  }
+
+  // ── internals ──────────────────────────────────────────────────────────────
+
+  /**
+   * One `wallet_txn` row → the wire shape. The Prisma enum literals and the
+   * GraphQL enums carry identical string values (031 / wallet.models.ts); the
+   * cast is the assertion that they still agree.
+   */
+  private toRow(
+    r: Prisma.WalletTxnGetPayload<{
+      include: { order: { select: { reference: true } } };
+    }>,
+  ) {
+    return {
+      id: r.id.toString(),
+      kind: r.kind as unknown as WalletTxnKindGql,
+      status: r.status as unknown as WalletTxnStatusGql,
+      userId: r.userId.toString(),
+      orderId: r.orderId?.toString() ?? null,
+      orderReference: r.order?.reference ?? null,
+      epoch: r.epoch ?? null,
+      grossBase: r.grossBase.toFixed(2),
+      grossSrc: r.grossSrc?.toFixed(2) ?? null,
+      currencyCode: r.currencyCode ?? null,
+      note: r.note ?? null,
+      createdAt: r.createdAt,
+      decidedAt: r.decidedAt ?? null,
+    };
+  }
+
+  /**
+   * The scope gate. A caller may target another user's wallet ONLY with
+   * `wallet.viewAll`; everyone else is their own id, whatever they passed.
+   */
+  private resolveTarget(
+    viewer: WalletViewer,
+    forUserId?: string | null,
+  ): bigint {
+    if (!viewer.canViewAll || !forUserId) return viewer.id;
+    try {
+      return BigInt(forUserId);
+    } catch {
+      throw AppException.validation('Bad user id.');
+    }
+  }
+
+  private buildWhere(
+    userId: bigint,
+    args: WalletTxnListArgs,
+  ): Prisma.WalletTxnWhereInput {
+    const w: Prisma.WalletTxnWhereInput = { userId };
+
+    if (args.status) w.status = args.status;
+    if (args.kind) w.kind = args.kind;
+    if (args.currencyCode) w.currencyCode = args.currencyCode.toUpperCase();
+
+    const ref = (args.orderRef ?? args.search)?.trim();
+    if (ref) w.order = { reference: { contains: ref } };
+
+    const min = args.minAmount ? new D(args.minAmount) : null;
+    const max = args.maxAmount ? new D(args.maxAmount) : null;
+    if (min || max) {
+      w.grossBase = {
+        ...(min ? { gte: min } : {}),
+        ...(max ? { lte: max } : {}),
+      };
+    }
+
+    const win = resolveDateWindow(
+      args.datePreset ?? DatePreset.all,
+      args.dateFrom ?? undefined,
+      args.dateTo ?? undefined,
+    );
+    if (win.gte || win.lt) {
+      w.createdAt = {
+        ...(win.gte ? { gte: win.gte } : {}),
+        ...(win.lt ? { lt: win.lt } : {}),
+      };
+    }
+
+    return w;
+  }
+}

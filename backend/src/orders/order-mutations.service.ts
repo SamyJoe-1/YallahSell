@@ -68,6 +68,11 @@ const CONTEXT_SELECT = {
   primaryTotal: true,
   /// Destination country — keys the delivery / RTO fee lookup at settlement.
   countryId: true,
+  /// Snapshot pair. `exchangeRate` (units of local per 1 USD) converts every
+  /// ledger row to its frozen `base_amount`; `currencyCode` is stamped onto the
+  /// wallet transaction for display. See 031.
+  currencyCode: true,
+  exchangeRate: true,
   deliveryFee: true,
   rtoFee: true,
   liftSplitBp: true,

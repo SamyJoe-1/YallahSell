@@ -79,6 +79,8 @@ import { AdminActivityService } from './admin.activity.service';
 import { ProductStatusService } from '../catalog/product-status.service';
 import { SoftDeleteService } from '../soft-delete/soft-delete.service';
 import { AuthzService } from '../authz/authz.service';
+import { WalletService } from '../wallet/wallet.service';
+import type { WalletTxnListArgs } from '../wallet/wallet.models';
 import { CASCADE_PLANS, isEntityKey, type EntityKey } from '../soft-delete/cascade-plan';
 import { AppException } from '../common/errors/app.exception';
 
@@ -126,6 +128,7 @@ export class AdminResolver {
     private readonly archive: SoftDeleteService,
     private readonly activity: AdminActivityService,
     private readonly authz: AuthzService,
+    private readonly wallet: WalletService,
   ) {}
 
   /** Reject an unknown entity before it reaches a cascade plan lookup. */
@@ -930,6 +933,17 @@ export class AdminResolver {
       { key: 'denyCount', label: 'User denies', type: 'number', width: 13 },
       { key: 'orphaned', label: 'Unused', type: 'bool', width: 10 },
     ],
+    'wallet-txn': [
+      { key: 'createdAt', label: 'Date', type: 'date', width: 20 },
+      { key: 'orderReference', label: 'Source', width: 18 },
+      { key: 'kind', label: 'Kind', width: 12 },
+      { key: 'status', label: 'Status', width: 12 },
+      { key: 'grossBase', label: 'Amount (USD)', type: 'number', width: 14 },
+      { key: 'grossSrc', label: 'Order amount', type: 'number', width: 14 },
+      { key: 'currencyCode', label: 'Currency', width: 10 },
+      { key: 'note', label: 'Note', width: 30 },
+      { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
+    ],
   };
 
   /**
@@ -1045,6 +1059,23 @@ export class AdminResolver {
         return async (page, perPage) => {
           const r = await this.access.permissions(
             withPage(base as AdminPermissionsArgs, page, perPage),
+          );
+          return { total: r.pageInfo.total, rows: r.rows };
+        };
+      case 'wallet-txn':
+        return async (page, perPage) => {
+          // Export is "the current view" — and for the wallet that view is the
+          // caller's OWN transactions. Staff exporting a specific merchant's
+          // wallet is a later refinement (the shared startExport mutation does
+          // not forward `?userId=`).
+          const canViewAll = await this.authz.hasAll(me.id, ['wallet.viewAll']);
+          const r = await this.wallet.list(
+            { id: me.id, canViewAll },
+            withPage(
+              base as unknown as WalletTxnListArgs,
+              page,
+              perPage,
+            ) as WalletTxnListArgs,
           );
           return { total: r.pageInfo.total, rows: r.rows };
         };

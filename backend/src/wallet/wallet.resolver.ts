@@ -1,0 +1,113 @@
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { Permissions } from '../authz/permissions.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AuthzService } from '../authz/authz.service';
+import { WalletService, type WalletViewer } from './wallet.service';
+import { WalletWriteService } from './wallet-write.service';
+import {
+  SetWalletTxnStatusInput,
+  WalletOverviewModel,
+  WalletTxnDetailModel,
+  WalletTxnListArgs,
+  WalletTxnPageModel,
+  WalletTxnStatusGql,
+} from './wallet.models';
+
+/**
+ * Wallet (031).
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THREE GRANTS
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   wallet.view      see MY wallet — the three cards, my transactions, my
+ *                    detail drawer. Every seller holds it.
+ *   wallet.viewAll   see ANYONE'S. Staff / accounting. The ONLY thing that
+ *                    widens a query past `userId = me`; the decision lives in
+ *                    WalletService.resolveTarget, one place, for the reason
+ *                    OrdersService.scopeFor spells out.
+ *   wallet.review    approve / hold / reject a settled transaction. The
+ *                    accountant grant. Split from `.viewAll` because reading a
+ *                    balance and withholding a payout are different trust
+ *                    levels.
+ *
+ * NOTHING HERE IS PUBLIC — a wallet is money tied to a named user.
+ */
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+export class WalletResolver {
+  constructor(
+    private readonly wallet: WalletService,
+    private readonly write: WalletWriteService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  private async viewer(me: AuthContextUser): Promise<WalletViewer> {
+    return {
+      id: me.id,
+      canViewAll: await this.authz.hasAll(me.id, ['wallet.viewAll']),
+    };
+  }
+
+  // ── Reads ──────────────────────────────────────────────────────────────────
+
+  @Query(() => WalletOverviewModel, {
+    description:
+      'The three wallet cards: Pending, Withdrawn, Estimated Revenue. USD.',
+  })
+  @Permissions('wallet.view')
+  async walletOverview(
+    @CurrentUser() me: AuthContextUser,
+    @Args('userId', { type: () => ID, nullable: true }) userId?: string,
+  ): Promise<WalletOverviewModel> {
+    return this.wallet.overview(await this.viewer(me), userId ?? null);
+  }
+
+  @Query(() => WalletTxnPageModel, {
+    name: 'walletTransactions',
+    description:
+      'The wallet transaction grid. Page-paginated; never unbounded.',
+  })
+  @Permissions('wallet.view')
+  async walletTransactions(
+    @Args() args: WalletTxnListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<WalletTxnPageModel> {
+    return this.wallet.list(await this.viewer(me), args);
+  }
+
+  @Query(() => WalletTxnDetailModel, {
+    description:
+      'One transaction expanded — order, fee lines, product cost, the ledger split, the settlement math.',
+  })
+  @Permissions('wallet.view')
+  async walletTransaction(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<WalletTxnDetailModel> {
+    return this.wallet.detail(await this.viewer(me), id);
+  }
+
+  // ── Write ──────────────────────────────────────────────────────────────────
+
+  @Mutation(() => Boolean, {
+    description:
+      'Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.',
+  })
+  @Permissions('wallet.review')
+  async setWalletTxnStatus(
+    @Args('input') input: SetWalletTxnStatusInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.write.setTxnStatus(
+      BigInt(input.txnId),
+      input.status,
+      me.id,
+      input.note ?? null,
+    );
+    return true;
+  }
+}

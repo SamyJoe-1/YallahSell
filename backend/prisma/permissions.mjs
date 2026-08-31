@@ -96,6 +96,14 @@ export const PERMISSIONS = [
   ['products.view', 'products'], ['products.manage', 'products'],
   ['leads.view', 'leads'], ['leads.manage', 'leads'],
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
+  // Wallet (031). `wallet.view` is the self-service grant — my three cards, my
+  // transactions. The two below split what `.manage` was too coarse for:
+  //   viewAll  see ANYONE'S wallet. Staff / accounting. The only grant that
+  //            widens scope past self — same shape as orders.viewAll.
+  //   review   approve / hold / reject a settled transaction. Reading a
+  //            balance and withholding a payout are different trust levels.
+  ['wallet.viewAll', 'wallet'],
+  ['wallet.review', 'wallet'],
   ['users.view', 'users'], ['users.manage', 'users'],
   // Reading other people's email address and phone number. Checked in six
   // places (AdminUsersService, ProfileService) and, until now, NEVER SEEDED —

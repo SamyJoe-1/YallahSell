@@ -44,6 +44,15 @@ function ProductsIcon() {
   );
 }
 
+function WalletIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M16 12h4M16 12a1.5 1.5 0 0 0 0 3h5v-3Z" />
+    </svg>
+  );
+}
+
 export default function UsersPage() {
   const { t } = useI18n();
   const router = useAppRouter();
@@ -256,6 +265,19 @@ export default function UsersPage() {
           permission: "products.view",
           // Merchant-only — the same role-key set USER_GROUPS uses for the
           // "Merchants" sidebar entry, so the two can never drift apart.
+          hidden: (u) => !u.roles.some((r) => MERCHANT_ROLE_KEYS.includes(r.key)),
+        },
+        {
+          key: "wallet",
+          label: "Wallet",
+          icon: <WalletIcon />,
+          tone: "warning",
+          // Opens this user's wallet — the three cards + their transaction
+          // grid. `wallet.viewAll` is the staff grant that lets the server
+          // serve a wallet that isn't the caller's own (031).
+          onSelect: (u) => router.push(`/wallet?userId=${u.id}`),
+          permission: "wallet.viewAll",
+          // Merchant-only, same set as Products above.
           hidden: (u) => !u.roles.some((r) => MERCHANT_ROLE_KEYS.includes(r.key)),
         },
         {

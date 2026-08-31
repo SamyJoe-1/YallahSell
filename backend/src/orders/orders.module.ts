@@ -4,6 +4,7 @@ import { GeoModule } from '../geo/geo.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { ActivityModule } from '../activity/activity.module';
+import { WalletModule } from '../wallet/wallet.module';
 import { OrdersResolver } from './orders.resolver';
 import { OrdersService } from './orders.service';
 import { OrdersMapper } from './orders.mappers';
@@ -74,7 +75,16 @@ import { OrderImportController } from './order-import.controller';
  * listed here.
  */
 @Module({
-  imports: [CacheModule, AuthModule, AuthzModule, ActivityModule, GeoModule],
+  imports: [
+    CacheModule,
+    AuthModule,
+    AuthzModule,
+    ActivityModule,
+    GeoModule,
+    // OrderApplyService writes the wallet projection (wallet_txn + wallet_rollup)
+    // inside its own settlement transaction — see WalletWriteService.
+    WalletModule,
+  ],
   controllers: [OrderImportController],
   providers: [
     OrdersResolver,

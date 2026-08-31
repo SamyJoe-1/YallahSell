@@ -61,6 +61,11 @@ export interface DataTableProps<Row> {
   load: (query: URLSearchParams) => Promise<TablePage<Row>>;
   /** Hide the date control for entities with no timestamp (countries, lanes). */
   showDate?: boolean;
+  /**
+   * Suppress the `<h1>` + count row. For pages that carry their own heading
+   * above the table (the Wallet page's card strip is its heading).
+   */
+  hideHeader?: boolean;
   emptyHint?: string;
   /**
    * Bump to refetch — how a page tells the table "a mutation succeeded".
@@ -84,6 +89,7 @@ export function DataTable<Row>({
   rowKey,
   load,
   showDate = true,
+  hideHeader = false,
   emptyHint,
   refreshKey = 0,
 }: DataTableProps<Row>) {
@@ -210,6 +216,7 @@ export function DataTable<Row>({
   return (
     <div className="space-y-4">
       {/* ── Header row ── */}
+      {!hideHeader && (
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-baseline gap-2">
           <h1 className="text-xl font-bold tracking-tight">{title}</h1>
@@ -253,6 +260,7 @@ export function DataTable<Row>({
           )}
         </div>
       </div>
+      )}
 
       <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
         {/* ── Row 1: filter / chips / bulk / export ──

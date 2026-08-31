@@ -1,0 +1,232 @@
+import {
+  ArgsType,
+  Field,
+  ID,
+  InputType,
+  Int,
+  ObjectType,
+  registerEnumType,
+} from '@nestjs/graphql';
+import {
+  IsEnum,
+  IsNumberString,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { AdminListArgs } from '../admin/admin.args';
+import { PageInfoModel } from '../admin/admin.models';
+
+/**
+ * Wallet, API surface (031).
+ *
+ * Enums are declared HERE, not imported from the generated Prisma client — same
+ * rule as `orders.models.ts` / `finance.models.ts`: the published contract must
+ * not change shape because an introspection re-ran.
+ *
+ * MONEY CROSSES THE WIRE AS `String`. Every figure below is a DECIMAL rendered
+ * to a fixed-point string; a GraphQL `Float` is an IEEE double and cannot hold
+ * 12.10 — and this is a wallet, where that is somebody's balance.
+ *
+ * The internal figure is USD (`*Base`). `*Src` fields carry the same money in
+ * the order's own currency for display only, never for maths.
+ */
+
+export enum WalletTxnKindGql {
+  order = 'order',
+  adjustment = 'adjustment',
+  payout = 'payout',
+}
+registerEnumType(WalletTxnKindGql, {
+  name: 'WalletTxnKind',
+  description:
+    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved).',
+});
+
+export enum WalletTxnStatusGql {
+  approved = 'approved',
+  pending = 'pending',
+  rejected = 'rejected',
+}
+registerEnumType(WalletTxnStatusGql, {
+  name: 'WalletTxnStatus',
+  description:
+    'approved → Withdrawn Balance; pending → Pending Balance; rejected → neither.',
+});
+
+// ── Overview: the three cards ────────────────────────────────────────────────
+
+@ObjectType('WalletOverview')
+export class WalletOverviewModel {
+  /** Card 1 — Σ settled money an accountant has parked. USD, decimal string. */
+  @Field() pendingBase!: string;
+  /** Card 2 — Σ settled money an accountant has approved. USD. */
+  @Field() withdrawnBase!: string;
+  /** Card 3 — Σ projected payout of the owner's OPEN finance orders. USD. */
+  @Field() estimatedBase!: string;
+  /** Always 'USD' — the currency every stored figure above is in. */
+  @Field() baseCurrency!: string;
+  /**
+   * The owner's country currency, for the page's display toggle. Null until the
+   * user→country link is wired; the client falls back to `baseCurrency`.
+   */
+  @Field(() => String, { nullable: true }) displayCurrencyCode!: string | null;
+}
+
+// ── Transaction grid ────────────────────────────────────────────────────────
+
+@ObjectType('WalletTxnRow')
+export class WalletTxnRowModel {
+  @Field(() => ID) id!: string;
+  @Field(() => WalletTxnKindGql) kind!: WalletTxnKindGql;
+  @Field(() => WalletTxnStatusGql) status!: WalletTxnStatusGql;
+  @Field(() => ID) userId!: string;
+  /** Set for kind 'order'. */
+  @Field(() => ID, { nullable: true }) orderId!: string | null;
+  @Field(() => String, { nullable: true }) orderReference!: string | null;
+  @Field(() => Int, { nullable: true }) epoch!: number | null;
+  /** USD, signed decimal string. The only figure the cards sum. */
+  @Field() grossBase!: string;
+  /** Same money in the order's currency — display only. */
+  @Field(() => String, { nullable: true }) grossSrc!: string | null;
+  @Field(() => String, { nullable: true }) currencyCode!: string | null;
+  @Field(() => String, { nullable: true }) note!: string | null;
+  @Field() createdAt!: Date;
+  @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
+}
+
+@ObjectType('WalletTxnPage')
+export class WalletTxnPageModel {
+  @Field(() => [WalletTxnRowModel]) rows!: WalletTxnRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+// ── Detail drawer ───────────────────────────────────────────────────────────
+
+@ObjectType('WalletTxnFeeLine')
+export class WalletTxnFeeLineModel {
+  @Field() feeKey!: string;
+  @Field() label!: string;
+  /** Order currency. */
+  @Field() amount!: string;
+}
+
+@ObjectType('WalletTxnCostLine')
+export class WalletTxnCostLineModel {
+  @Field(() => Int) productId!: number;
+  @Field() kind!: string;
+  @Field(() => Int) qty!: number;
+  /** Order currency, per unit. */
+  @Field() unitCost!: string;
+  /** Order currency, qty × unitCost. */
+  @Field() lineCost!: string;
+}
+
+@ObjectType('WalletTxnLedgerLine')
+export class WalletTxnLedgerLineModel {
+  @Field() account!: string;
+  @Field() reason!: string;
+  /** Order currency. */
+  @Field() amount!: string;
+  /** USD, frozen at settlement. */
+  @Field() baseAmount!: string;
+}
+
+@ObjectType('WalletTxnBreakdown')
+export class WalletTxnBreakdownModel {
+  /** All figures in the order's currency; this is the settle() math, echoed. */
+  @Field() primaryTotal!: string;
+  @Field() primaryCostTotal!: string;
+  @Field() deliveryFee!: string;
+  @Field() rtoFee!: string;
+  @Field() primaryNet!: string;
+  @Field() liftTotal!: string;
+  @Field() liftCostTotal!: string;
+  @Field() liftProfit!: string;
+  @Field() marketerLiftNet!: string;
+  @Field() companyLiftNet!: string;
+  @Field() freeGiftCost!: string;
+  @Field() feesTotal!: string;
+  /** primaryNet + marketerLiftNet − feesTotal. Order currency. */
+  @Field() payout!: string;
+  @Field() exchangeRate!: string;
+}
+
+@ObjectType('WalletTxnDetail')
+export class WalletTxnDetailModel {
+  @Field(() => WalletTxnRowModel) row!: WalletTxnRowModel;
+  /** Present only for kind 'order'. */
+  @Field(() => String, { nullable: true }) orderStatus!: string | null;
+  @Field(() => String, { nullable: true }) orderType!: string | null;
+  @Field(() => Int, { nullable: true }) countryId!: number | null;
+  @Field(() => [WalletTxnFeeLineModel]) fees!: WalletTxnFeeLineModel[];
+  @Field(() => [WalletTxnCostLineModel]) costLines!: WalletTxnCostLineModel[];
+  @Field(() => [WalletTxnLedgerLineModel]) ledger!: WalletTxnLedgerLineModel[];
+  @Field(() => WalletTxnBreakdownModel, { nullable: true })
+  breakdown!: WalletTxnBreakdownModel | null;
+}
+
+// ── Inputs ──────────────────────────────────────────────────────────────────
+
+@InputType()
+export class SetWalletTxnStatusInput {
+  @Field(() => ID)
+  @IsString()
+  txnId!: string;
+
+  @Field(() => WalletTxnStatusGql)
+  @IsEnum(WalletTxnStatusGql)
+  status!: WalletTxnStatusGql;
+
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+@ArgsType()
+export class WalletTxnListArgs extends AdminListArgs {
+  /**
+   * Whose wallet. Ignored unless the caller holds `wallet.viewAll`; a
+   * self-service caller is always pinned to their own id by the service.
+   */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  userId?: string;
+
+  @Field(() => WalletTxnStatusGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(WalletTxnStatusGql)
+  status?: WalletTxnStatusGql;
+
+  @Field(() => WalletTxnKindGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(WalletTxnKindGql)
+  kind?: WalletTxnKindGql;
+
+  /** Order reference substring. Also what `search` matches. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  orderRef?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currencyCode?: string;
+
+  /** USD, inclusive bounds on gross_base. Decimal strings. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  minAmount?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  maxAmount?: string;
+}
