@@ -53,7 +53,10 @@ import {
   type OrderType,
 } from './order-status';
 import { rollUp, settle, unitsBySku, type LineInput } from './order-money';
-import { StockBandService } from '../notifications/stock-band.service';
+import {
+  StockBandService,
+  type StockBand,
+} from '../notifications/stock-band.service';
 import type { StagedNotification } from '../notifications/notifications.types';
 import { WalletWriteService } from '../wallet/wallet-write.service';
 
@@ -67,8 +70,13 @@ function money(v: Prisma.Decimal): Prisma.Decimal {
  * (a USD country's is 1.000000, so this is a no-op there); a zero rate is bad
  * data, and treating the amount as already-USD is the least-wrong fallback.
  */
-function toBase(amount: Prisma.Decimal, exchangeRate: Prisma.Decimal): Prisma.Decimal {
-  return exchangeRate.isZero() ? money(amount) : money(amount.div(exchangeRate));
+function toBase(
+  amount: Prisma.Decimal,
+  exchangeRate: Prisma.Decimal,
+): Prisma.Decimal {
+  return exchangeRate.isZero()
+    ? money(amount)
+    : money(amount.div(exchangeRate));
 }
 
 /** Prisma transaction client — every method here demands one. */
@@ -98,6 +106,44 @@ export interface ApplyContext {
 
 /** MySQL duplicate-key. The guard table's whole vocabulary. */
 const DUPLICATE_KEY = 'P2002';
+
+/**
+ * A SKU this order just drew down to the danger zone. NOT an error — the move
+ * SUCCEEDED — so it travels back to the resolver beside the success rather than
+ * as an exception.
+ */
+export interface StockWarning {
+  skuId: string;
+  skuCode: string;
+  /** Units left AFTER this order's deduction. */
+  remaining: number;
+  band: StockBand;
+}
+
+/** What a status entry produced: things to announce, and things to warn about. */
+export interface ApplyOutcome {
+  staged: StagedNotification[];
+  warnings: StockWarning[];
+}
+
+const EMPTY_OUTCOME: ApplyOutcome = { staged: [], warnings: [] };
+
+/**
+ * The order's stock position, read under a row lock.
+ *
+ * `appliedAt` is `orders.stock_applied_at` — THE GATE (see applyStock).
+ * `unitsOut` and `overReturned` are the ledger's own account of the same
+ * question, and the whole point of reading both is that they must agree.
+ */
+interface StockGate {
+  appliedAt: Date | null;
+  /** Units this order still holds off the shelf, summed across every SKU. */
+  unitsOut: number;
+  /** SKUs given back MORE than was ever taken. Non-empty is always corruption. */
+  overReturned: bigint[];
+  /** Per-SKU net, negative = still out. The quantity source for a give-back. */
+  nets: Array<{ skuId: bigint; net: number }>;
+}
 
 @Injectable()
 export class OrderApplyService {
@@ -146,36 +192,242 @@ export class OrderApplyService {
   // Stock
   // ───────────────────────────────────────────────────────────────────────────
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // The gate
+  // ───────────────────────────────────────────────────────────────────────────
+
   /**
-   * Take the order's units off the shelf.
+   * Read this order's stock position under a ROW LOCK, from both sources.
+   *
+   * ═══════════════════════════════════════════════════════════════════════════
+   * ▲ `orders.stock_applied_at` IS THE AUTHORITY ON *WHETHER*.
+   *   `order_stock_moves`       IS THE AUTHORITY ON *HOW MANY*.
+   * ═══════════════════════════════════════════════════════════════════════════
+   *
+   * The column answers the only question a human ever asks — "did this order
+   * take its stock?" — in one indexed read, with no history to interpret. NULL
+   * means it did not. That is the owner's ruling and it is the right one: the
+   * scenario it defends against is somebody editing `status` to `delivered`
+   * straight in the database and an operator then pressing Reset, which without
+   * a gate would hand back units that were never taken and MINT inventory.
+   *
+   * The column cannot answer "how many", because the lines may legitimately
+   * change between the take and the give-back — that is what `epoch` and the
+   * signed move rows exist for. So the give-back quantity still comes from the
+   * ledger, and the two are CROSS-CHECKED here on every single stock operation.
+   *
+   * The 016 schema note says never to branch a mutation on `stock_applied_at`.
+   * That warning was about reading it OUTSIDE a transaction, where it is a
+   * stale boolean and the classic double-apply. Read here it is neither: the
+   * `FOR UPDATE` below serialises every concurrent stock operation on this
+   * order, and `order_phase_applied`'s primary key remains the hard idempotency
+   * guard underneath. Column, guard table and ledger must all three agree.
+   */
+  private async readStockGate(tx: Tx, orderId: bigint): Promise<StockGate> {
+    // FOR UPDATE, not a plain read. This is the serialisation point for
+    // everything below it: two agents pushing the same order to `wfd` in the
+    // same millisecond queue here, so the second one reads the FIRST one's
+    // committed result instead of racing it.
+    const [row] = await tx.$queryRaw<{ stock_applied_at: Date | null }[]>`
+      SELECT stock_applied_at FROM orders WHERE id = ${orderId} FOR UPDATE
+    `;
+
+    // Every epoch, deliberately — not just the current one. "Does this order
+    // hold units?" is a question about physical goods, and goods do not care
+    // which generation of the order took them. Scoping this to the current
+    // epoch is how a reset could lose track of units taken under the last one.
+    const moves = await tx.orderStockMove.groupBy({
+      by: ['skuId'],
+      where: { orderId },
+      _sum: { qty: true },
+    });
+
+    const nets = moves.map((m) => ({
+      skuId: m.skuId,
+      net: m._sum.qty ?? 0,
+    }));
+
+    return {
+      appliedAt: row?.stock_applied_at ?? null,
+      unitsOut: nets.reduce((n, x) => (x.net < 0 ? n - x.net : n), 0),
+      overReturned: nets.filter((x) => x.net > 0).map((x) => x.skuId),
+      nets,
+    };
+  }
+
+  /**
+   * The column and the ledger disagree. STOP — do not guess.
+   *
+   * This is the "something is generating stock" alarm the owner asked for, and
+   * it is deliberately a hard refusal rather than a self-heal: every way the
+   * two can disagree means either somebody wrote to the database behind the
+   * application, or there is a bug in this file. Both are cases where guessing
+   * a correction writes a second wrong number on top of the first.
+   */
+  private refuseDrift(
+    order: ApplyContext,
+    gate: StockGate,
+    what: string,
+  ): never {
+    const detail = {
+      orderId: order.id.toString(),
+      epoch: order.epoch,
+      stockAppliedAt: gate.appliedAt?.toISOString() ?? null,
+      unitsOut: gate.unitsOut,
+      overReturned: gate.overReturned.map((s) => s.toString()),
+    };
+    OrderApplyService.logger.error(
+      `STOCK DRIFT on order ${order.id}: ${what} — ${JSON.stringify(detail)}`,
+    );
+    throw AppException.conflict(
+      "This order's stock records disagree with its stock flag, so the change " +
+        'was refused to avoid creating or destroying inventory. An administrator ' +
+        'must review it before it can move again.',
+      detail,
+    );
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Take
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Take the order's units off the shelf. Runs on the way into `wfd`, and
+   * nowhere else (`stockAppliesAt`).
+   *
+   * ─────────────────────────────────────────────────────────────────────────
+   * WHY THE WHOLE BASKET IS CHECKED BEFORE ANY OF IT IS DEDUCTED
+   * ─────────────────────────────────────────────────────────────────────────
+   * The old shape decremented SKU by SKU and threw on the first one that came
+   * up short. That answered "an item is out of stock" when the operator needed
+   * "WHICH items, and by how much" — and on a six-line order they discovered
+   * the shortfalls one failed click at a time.
+   *
+   * So: lock every SKU in the basket in ascending id order, compare the whole
+   * basket against what is on the shelf, and refuse with the COMPLETE list.
+   * Locking first also removes the check-then-write window entirely — by the
+   * time we have the locks, nothing else can move these numbers.
+   *
+   * Ascending id order is what makes that safe to do in bulk: two orders
+   * touching the same pair of SKUs in opposite orders deadlock, and a total
+   * order on the lock sequence makes that impossible rather than rare. The
+   * caller retries the transaction on the ones that still collide
+   * (`withDeadlockRetry`).
    *
    * Units are summed PER SKU across every line kind first: 4 primary + 12
-   * up-sell of the same SKU is 16 units and ONE conditional update, not two
-   * that can half-succeed.
-   *
-   * SKUs are locked in ASCENDING ID ORDER. Two orders touching the same pair of
-   * SKUs in opposite orders deadlock; a total order on the lock sequence makes
-   * that impossible rather than rare.
+   * up-sell of the same SKU is 16 units leaving the shelf and ONE decrement,
+   * not two that can half-succeed.
    */
   async applyStock(
     tx: Tx,
     order: ApplyContext,
     actorId: bigint | null,
-  ): Promise<StagedNotification[]> {
-    if (!order.stockManaged) return [];
-    if (!(await this.claimPhase(tx, order, 'stock', actorId))) return [];
+  ): Promise<ApplyOutcome> {
+    // ▲ STOCK OFF MEANS STOCK OFF. No lock, no read, no validation, no error —
+    // an order for 999,999 units of something we hold none of is a legitimate
+    // row when nobody asked us to hold the goods.
+    if (!order.stockManaged) return EMPTY_OUTCOME;
+
+    const gate = await this.readStockGate(tx, order.id);
+
+    // Given back more than was ever taken: impossible through this file, so
+    // something else wrote the rows. Refuse before touching anything.
+    if (gate.overReturned.length > 0) {
+      this.refuseDrift(order, gate, 'more units returned than were ever taken');
+    }
+    // The flag says we never deducted, yet units are out against this order.
+    // Deducting again would take them twice.
+    if (!gate.appliedAt && gate.unitsOut > 0) {
+      this.refuseDrift(
+        order,
+        gate,
+        'units are out but stock_applied_at is NULL',
+      );
+    }
+    // Already holding stock. Not an error — a retried request, a double click,
+    // or an order re-entering `wfd` after a partial failure. Nothing to do.
+    if (gate.appliedAt) return EMPTY_OUTCOME;
+
+    // The hard idempotency guard, underneath the gate. The primary key decides;
+    // no SELECT, no window. Belt to the row lock's braces.
+    if (!(await this.claimPhase(tx, order, 'stock', actorId))) {
+      return EMPTY_OUTCOME;
+    }
 
     const lines = await tx.orderItem.findMany({
       where: { orderId: order.id },
       select: { skuId: true, qty: true },
     });
-    if (lines.length === 0) return [];
+    if (lines.length === 0) return EMPTY_OUTCOME;
 
     const units = [...unitsBySku(lines).entries()].sort(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
     );
+    const skuIds = units.map(([skuId]) => skuId);
 
+    // ── Lock the whole basket, ascending, and read what is really there ──────
+    const placeholders = skuIds.map(() => '?').join(',');
+    const shelf = await tx.$queryRawUnsafe<
+      { id: bigint; code: string; stock: number }[]
+    >(
+      `SELECT id, code, stock FROM product_skus
+        WHERE id IN (${placeholders})
+        ORDER BY id
+          FOR UPDATE`,
+      ...skuIds,
+    );
+    // ▲ `stock` COMES BACK AS A BigInt. The MariaDB driver maps INT UNSIGNED to
+    // BigInt on a raw query (Prisma's typed client does not), and `bigint - number`
+    // is a TypeError in JS — not a wrong number, a thrown one, which is how this
+    // surfaced as "Something went wrong" on the first real dispatch. Normalised
+    // once, here, so nothing downstream has to remember.
+    const onShelf = new Map(
+      shelf.map((s) => [s.id, { ...s, stock: Number(s.stock) }]),
+    );
+
+    // ── One pass: collect EVERY shortfall before rejecting anything ──────────
+    const short: Array<{ code: string; need: number; have: number }> = [];
     for (const [skuId, qty] of units) {
+      const row = onShelf.get(skuId);
+      if (!row) {
+        // The SKU vanished between the line being added and this moment. A
+        // RESTRICT foreign key makes that near-impossible, so treat it as a
+        // shortfall rather than crashing on an undefined.
+        short.push({ code: `#${skuId}`, need: qty, have: 0 });
+        continue;
+      }
+      if (row.stock < qty) {
+        short.push({ code: row.code, need: qty, have: row.stock });
+      }
+    }
+
+    if (short.length > 0) {
+      // Nothing has been decremented — the pre-check is the whole point. The
+      // message NAMES the SKUs, because "an item is out of stock" on a six-line
+      // order is a puzzle, not an error.
+      const list = short
+        .map((s) => `${s.code} (need ${s.need}, have ${s.have})`)
+        .join(', ');
+      throw AppException.conflict(
+        `Not enough stock to dispatch this order — ${list}`,
+        {
+          shortages: short.map((s) => ({
+            skuCode: s.code,
+            required: s.need,
+            available: s.have,
+          })),
+        },
+      );
+    }
+
+    // ── Deduct. The basket is locked, so none of these can fail ──────────────
+    const warnings: StockWarning[] = [];
+    for (const [skuId, qty] of units) {
+      const row = onShelf.get(skuId)!;
+      // The `AND stock >= ?` guard is redundant now that the row is locked —
+      // and it stays, as an assertion. If it ever matches zero rows the lock
+      // did not do what this whole design assumes, and the correct response is
+      // to abort the transaction rather than to write a number nobody checked.
       const affected = await tx.$executeRaw`
         UPDATE product_skus
            SET stock = stock - ${qty}
@@ -183,13 +435,13 @@ export class OrderApplyService {
            AND stock >= ${qty}
       `;
       if (affected === 0) {
-        // The whole transaction dies here. A partial deduction is worse than a
-        // refused confirmation: it leaves stock missing for goods nobody sold.
-        throw AppException.conflict(
-          'Not enough stock to confirm this order',
-          { skuId: skuId.toString(), required: qty },
+        this.refuseDrift(
+          order,
+          gate,
+          `locked SKU ${row.code} refused its decrement`,
         );
       }
+
       await tx.orderStockMove.create({
         data: {
           orderId: order.id,
@@ -200,27 +452,40 @@ export class OrderApplyService {
           actorId,
         },
       });
+
+      // Succeeded, but left the shelf thin. The band is the SAME definition the
+      // alert system uses (`critical` is 1–15, `out` is 0) rather than a second
+      // literal 15 in this file that could drift away from it.
+      const remaining = row.stock - qty;
+      const band = StockBandService.bandOf(remaining);
+      if (band === 'critical' || band === 'out') {
+        warnings.push({
+          skuId: skuId.toString(),
+          skuCode: row.code,
+          remaining,
+          band,
+        });
+      }
     }
 
+    // ▲ THE FLAG, written in the same transaction as the moves that justify it.
+    // Nothing else in the system may set this column.
     await tx.order.update({
       where: { id: order.id },
       data: { stockAppliedAt: new Date() },
     });
 
     // Re-band the SKUs we just drew from, and stage a low-stock alert for any
-    // that got WORSE. This must run HERE and not anywhere else: the conditional
-    // decrements above already hold an exclusive row lock on every one of these
-    // SKUs, so two orders crossing a threshold in the same millisecond
-    // serialise and exactly one of them emits. Calling it before the decrement,
-    // or after the transaction, reintroduces the double-alert it prevents.
+    // that got WORSE. This must run HERE and not anywhere else: we hold an
+    // exclusive row lock on every one of these SKUs, so two orders crossing a
+    // threshold in the same millisecond serialise and exactly one of them
+    // emits. Calling it before the decrement, or after the transaction,
+    // reintroduces the double-alert it prevents.
     //
     // Returned rather than published: nothing may be announced while this
     // transaction can still roll back. The caller publishes after commit.
-    return this.stockBands.apply(
-      tx,
-      units.map(([skuId]) => skuId),
-      actorId,
-    );
+    const staged = await this.stockBands.apply(tx, skuIds, actorId);
+    return { staged, warnings };
   }
 
   /**
@@ -244,14 +509,58 @@ export class OrderApplyService {
     reason: 'reset' | 'return' | 'archive',
     actorId: bigint | null,
   ): Promise<void> {
-    const held = await tx.orderStockMove.groupBy({
-      by: ['skuId'],
-      where: { orderId: order.id },
-      _sum: { qty: true },
-    });
+    // Stock was never ours to hold on this order, so there is nothing to give
+    // back and nothing to check.
+    if (!order.stockManaged) return;
 
-    const outstanding = held
-      .map((h) => ({ skuId: h.skuId, qty: -(h._sum.qty ?? 0) }))
+    const gate = await this.readStockGate(tx, order.id);
+
+    // Impossible through this file. Refuse before adding to it.
+    if (gate.overReturned.length > 0) {
+      this.refuseDrift(order, gate, 'more units returned than were ever taken');
+    }
+
+    // ▲ THE SCENARIO THIS EXISTS FOR, in the owner's words: somebody sets
+    //   `status` to `delivered` directly in the database, an operator then
+    //   presses Reset, and a give-back computed from the lines hands over units
+    //   that were never taken. The flag says we never deducted, so we restore
+    //   NOTHING — whatever the status happens to say.
+    if (!gate.appliedAt) {
+      if (gate.unitsOut > 0) {
+        // …unless the ledger says units really are out. Then the two disagree
+        // in the dangerous direction and a human has to look.
+        this.refuseDrift(
+          order,
+          gate,
+          'units are out but stock_applied_at is NULL',
+        );
+      }
+      OrderApplyService.logger.log(
+        `Order ${order.id}: ${reason} restored no stock — never deducted ` +
+          '(stock_applied_at is NULL)',
+      );
+      return;
+    }
+
+    // Flag set but the ledger holds nothing. This CANNOT mint inventory, so it
+    // is not worth blocking a return over — clear the flag so the two agree
+    // again, and log it loudly enough to be found.
+    if (gate.unitsOut === 0) {
+      OrderApplyService.logger.warn(
+        `Order ${order.id}: stock_applied_at was set but no units are out — ` +
+          'clearing the flag, restoring nothing.',
+      );
+      await tx.order.update({
+        where: { id: order.id },
+        data: { stockAppliedAt: null },
+      });
+      return;
+    }
+
+    // THE QUANTITY COMES FROM THE LEDGER, never from the lines — see the gate's
+    // header. Ascending id, same total lock order as `applyStock`.
+    const outstanding = gate.nets
+      .map((h) => ({ skuId: h.skuId, qty: -h.net }))
       .filter((h) => h.qty > 0)
       .sort((a, b) => (a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0));
 
@@ -306,11 +615,7 @@ export class OrderApplyService {
    * Drop-shipping has no fee profile: we ARE the operation and there is no
    * price list to charge against.
    */
-  async accrueFee(
-    tx: Tx,
-    order: ApplyContext,
-    feeKey: string,
-  ): Promise<void> {
+  async accrueFee(tx: Tx, order: ApplyContext, feeKey: string): Promise<void> {
     if (order.feeProfileId === null) return;
 
     const option = findFeeOption(feeKey);
@@ -526,7 +831,10 @@ export class OrderApplyService {
       await tx.orderLedger.createMany({
         data: rows.map((r) => ({
           ...r,
-          baseAmount: toBase(new D(r.amount as Prisma.Decimal.Value), order.exchangeRate),
+          baseAmount: toBase(
+            new D(r.amount as Prisma.Decimal.Value),
+            order.exchangeRate,
+          ),
         })),
       });
       await this.wallet.onSettled(tx, order);
@@ -586,7 +894,8 @@ export class OrderApplyService {
         },
         select: { deliveryFeeOverride: true, rtoFeeOverride: true },
       });
-      if (pco?.deliveryFeeOverride != null) deliveryFee = pco.deliveryFeeOverride;
+      if (pco?.deliveryFeeOverride != null)
+        deliveryFee = pco.deliveryFeeOverride;
       if (pco?.rtoFeeOverride != null) rtoFee = pco.rtoFeeOverride;
     }
     return { deliveryFee, rtoFee };
@@ -601,10 +910,7 @@ export class OrderApplyService {
    * the same reason `restoreStock` is: once the nets are zero, there is nothing
    * left to negate.
    */
-  async reverseFinance(
-    tx: Tx,
-    order: ApplyContext,
-  ): Promise<void> {
+  async reverseFinance(tx: Tx, order: ApplyContext): Promise<void> {
     const nets = await tx.orderLedger.groupBy({
       by: ['userId', 'account'],
       where: { orderId: order.id },
@@ -722,10 +1028,10 @@ export class OrderApplyService {
     tx: Tx,
     order: ApplyContext,
     actorId: bigint | null,
-  ): Promise<StagedNotification[]> {
-    let staged: StagedNotification[] = [];
+  ): Promise<ApplyOutcome> {
+    let outcome: ApplyOutcome = EMPTY_OUTCOME;
     if (order.status === stockAppliesAt(order.type)) {
-      staged = await this.applyStock(tx, order, actorId);
+      outcome = await this.applyStock(tx, order, actorId);
     }
     if (order.status === 'returned') {
       await this.restoreStock(tx, order, 'return', actorId);
@@ -737,7 +1043,7 @@ export class OrderApplyService {
     // to confirmed/wfd/dip, clear it on the way out (delivered/returned/
     // cancelled). One call site for the whole status machine.
     await this.refreshProjection(tx, order);
-    return staged;
+    return outcome;
   }
 
   // ───────────────────────────────────────────────────────────────────────────

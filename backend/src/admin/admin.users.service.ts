@@ -178,6 +178,7 @@ export class AdminUsersService {
     avatar: true,
     countryCode: true,
     status: true,
+    active: true,
     emailVerifiedAt: true,
     phoneVerifiedAt: true,
     twoFactorEmail: true,
@@ -205,6 +206,7 @@ export class AdminUsersService {
       avatar: string | null;
       countryCode: string | null;
       status: string;
+      active: boolean;
       emailVerifiedAt: Date | null;
       phoneVerifiedAt: Date | null;
       twoFactorEmail: boolean;
@@ -242,6 +244,7 @@ export class AdminUsersService {
       avatar: u.avatar ?? undefined,
       countryCode: u.countryCode ?? undefined,
       status: u.status,
+      active: u.active,
       emailVerified: u.emailVerifiedAt !== null,
       phoneVerified: u.phoneVerifiedAt !== null,
       twoFactorEmail: u.twoFactorEmail,
@@ -314,6 +317,7 @@ export class AdminUsersService {
     }
 
     if (args.status) where.status = args.status as Prisma.UserWhereInput['status'];
+    if (args.active !== undefined) where.active = args.active;
     if (args.countryCode) where.countryCode = args.countryCode.toUpperCase();
     if (args.verified !== undefined) {
       where.emailVerifiedAt = args.verified ? { not: null } : null;

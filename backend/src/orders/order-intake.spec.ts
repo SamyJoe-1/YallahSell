@@ -77,13 +77,17 @@ describe('orderShape', () => {
     expect(s.status).toBe('pending');
   });
 
-  it('logistic: born in wfd at label_created, flags from the contract', () => {
+  it('logistic: born at pending with NO dispatch stage, flags from the contract', () => {
     const s = orderShape('logistic', MERCHANT, {
       inventory: true,
       payment: false,
     });
-    expect(s.status).toBe('wfd');
-    expect(s.dispatchStage).toBe('label_created');
+    // 032. It used to be born straight into `wfd` — the status its stock leaves
+    // in — which meant a logistic order could never be refused for being out of
+    // stock, because there was no edge to refuse. It now walks pending → wfd
+    // like everything else, and picks up `label_created` when it gets there.
+    expect(s.status).toBe('pending');
+    expect(s.dispatchStage).toBeNull();
     expect(s.stockManaged).toBe(true);
     expect(s.financeManaged).toBe(false);
   });

@@ -12,15 +12,34 @@
  *                             │            └──► cancelled        │
  *                             └──► no_answer ──► cancelled       │
  *                                                                ▼
- *   LOGISTICS                                    wfd ──► dip ──► delivered
- *                                                          └───► returned
+ *   LOGISTICS              pending ─────────────────► wfd ──► dip ──► delivered
+ *                        (logistic only)               │        └───► returned
+ *                                                      └──► cancelled
  *
  * Which phases an order walks is decided by its `type`, ONCE, at creation:
  *
  *   drop_shipping   both        stock ON  finance ON   (forced, no profile)
  *   call_center     call centre stock OFF finance OFF  (ends at confirmed)
- *   logistic        logistics   from the fee profile   (starts at wfd)
+ *   logistic        logistics   from the fee profile
  *   full_operation  both        from the fee profile
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHY `logistic` ALSO STARTS AT `pending`
+ * ─────────────────────────────────────────────────────────────────────────────
+ * It used to be BORN at `wfd`, and that made the one rule this file exists to
+ * express unstatable: STOCK LEAVES THE SHELF ON THE WAY INTO `wfd`, and a
+ * status an order is born in has no "way in" to hang a check on. A logistic
+ * order therefore had no gate at all — it could not be refused for being out of
+ * stock, because there was no transition to refuse.
+ *
+ * Giving it a `pending` of its own restores the edge. `pending → wfd` is now
+ * the SAME gate as `confirmed → wfd`, so all three stock-bearing types deduct
+ * at exactly one place and an import creating 2,000 rows at `pending` moves
+ * nothing, whatever its type.
+ *
+ * `pending` is therefore PHASE-NEUTRAL — it is the intake state every type
+ * begins in, not a call-centre state — which is why `statusAllowedForType`
+ * treats it the way it treats `cancelled`.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * WHY A TABLE AND NOT A PILE OF `if`s
@@ -84,13 +103,17 @@ export const TYPE_PHASES: Record<OrderType, readonly Phase[]> = {
 
 /**
  * Where an order of each type BEGINS — and, just as importantly, where Reset
- * puts it back. A logistic order has no `pending`; resetting one to `pending`
- * would produce a row `ck_orders_status_type` refuses to store.
+ * puts it back.
+ *
+ * ALL FOUR START AT `pending` (032). A logistic order used to be born at `wfd`,
+ * which is the status its stock leaves in — so it had no gate. Reset lands it
+ * back here too, which means a reset logistic order must walk `pending → wfd`
+ * again and pass the stock check again, exactly like a fresh one.
  */
 export const INITIAL_STATUS: Record<OrderType, OrderStatus> = {
   drop_shipping: 'pending',
   call_center: 'pending',
-  logistic: 'wfd',
+  logistic: 'pending',
   full_operation: 'pending',
 };
 
@@ -123,6 +146,25 @@ export const TERMINAL: ReadonlySet<OrderStatus> = new Set([
   'returned',
 ]);
 
+/**
+ * Per-type edge overrides, for the one case the phase filter cannot express.
+ *
+ * `pending → wfd` must be legal for `logistic` and ILLEGAL for everything else:
+ * a drop-shipping order reaching `wfd` without passing the call centre would
+ * ship goods nobody confirmed. The phase filter cannot say that — `wfd` is in
+ * drop-shipping's phases, so it would let the edge through — so the exception
+ * is stated here, in one place, rather than as a condition inside the filter
+ * where it would read as a special case of a general rule it is not.
+ */
+const TYPE_EDGES: Partial<
+  Record<OrderType, Partial<Record<OrderStatus, readonly OrderStatus[]>>>
+> = {
+  logistic: {
+    // No call centre to walk. Straight to dispatch, or dead.
+    pending: ['wfd', 'cancelled'],
+  },
+};
+
 /** Is this status reachable by an order of this type at all? */
 export function statusAllowedForType(
   type: OrderType,
@@ -131,7 +173,12 @@ export function statusAllowedForType(
   // `cancelled` is reachable in either phase: an order can die on the doorstep
   // as easily as on the phone, and a logistic order with no exit but delivery
   // would strand every bad row in `wfd` forever.
-  if (status === 'cancelled') return true;
+  //
+  // `pending` is reachable for the same reason it is every type's
+  // INITIAL_STATUS — it is the intake state, not a call-centre state. Filtering
+  // it by phase would make a logistic order unable to exist in the status it is
+  // created in.
+  if (status === 'cancelled' || status === 'pending') return true;
   return TYPE_PHASES[type].includes(STATUS_PHASE[status]);
 }
 
@@ -145,6 +192,8 @@ export function nextStatuses(
   type: OrderType,
   status: OrderStatus,
 ): readonly OrderStatus[] {
+  const override = TYPE_EDGES[type]?.[status];
+  if (override) return override;
   return EDGES[status].filter((s) => statusAllowedForType(type, s));
 }
 
@@ -195,27 +244,29 @@ export function canGoBackToPending(
 }
 
 /**
- * Where stock leaves the shelf, per type.
+ * Where stock leaves the shelf: `wfd`, for every type that handles goods (032).
  *
- *   drop_shipping / full_operation — `confirmed`. The customer said yes.
- *   logistic                       — `wfd`, which is where that type's road
- *                                    starts; there is no confirmation step to
- *                                    hang it on.
+ *   drop_shipping / full_operation — on `confirmed → wfd`
+ *   logistic                       — on `pending → wfd`
  *   call_center                    — never. It handles no goods.
+ *
+ * ONE STATUS, ONE GATE, DELIBERATELY. It used to be `confirmed` for two types
+ * and `wfd` for the third, which meant the check that refuses an out-of-stock
+ * order lived in two places and did not exist at all for the type that was born
+ * past it. Now every unit that ever leaves the shelf leaves it crossing this
+ * single edge, so "was this order's stock taken?" has one answer and one
+ * enforcement point.
+ *
+ * THE COST, STATED: nothing is reserved at `confirmed`. Two drop-shipping
+ * orders can both be confirmed against the last unit, and the second one is
+ * refused when it tries to move to `wfd`. That is the owner's ruling — a
+ * confirmation is a customer saying yes, not a claim on inventory.
  *
  * Returned to the shelf ONLY at `returned`, and never at any earlier status:
  * through `wfd` and `dip` the units are genuinely gone.
  */
 export function stockAppliesAt(type: OrderType): OrderStatus | null {
-  switch (type) {
-    case 'drop_shipping':
-    case 'full_operation':
-      return 'confirmed';
-    case 'logistic':
-      return 'wfd';
-    case 'call_center':
-      return null;
-  }
+  return type === 'call_center' ? null : 'wfd';
 }
 
 /**
@@ -266,7 +317,10 @@ export const REASON_NO_ANSWER_STREAK = 56;
  * i18n keys, resolved in the frontend. No second enum, no column, no branch in
  * any query. `status.{type}.{code}` falls back to `status.{code}`.
  */
-export const STATUS_LABEL_KEY = (type: OrderType, status: OrderStatus): string =>
+export const STATUS_LABEL_KEY = (
+  type: OrderType,
+  status: OrderStatus,
+): string =>
   type === 'logistic' ? `status.logistic.${status}` : `status.${status}`;
 
 /** Permission required to take a given edge. */

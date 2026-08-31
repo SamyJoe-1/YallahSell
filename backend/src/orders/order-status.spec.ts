@@ -32,9 +32,14 @@ describe('phases by type', () => {
     expect(canTransition('full_operation', 'confirmed', 'wfd')).toBe(true);
   });
 
-  it('never lets a logistic order see a call-centre status', () => {
-    expect(statusAllowedForType('logistic', 'pending')).toBe(false);
+  it('never lets a logistic order see a call-centre WORKING status', () => {
+    // `pending` is the exception, and since 032 it is not a call-centre status
+    // at all — it is the intake state every type is born in. The states that
+    // mean "an agent is working the phone" stay unreachable.
     expect(statusAllowedForType('logistic', 'processing')).toBe(false);
+    expect(statusAllowedForType('logistic', 'no_answer')).toBe(false);
+    expect(statusAllowedForType('logistic', 'duplicated')).toBe(false);
+    expect(statusAllowedForType('logistic', 'confirmed')).toBe(false);
     expect(statusAllowedForType('logistic', 'wfd')).toBe(true);
   });
 
@@ -43,8 +48,8 @@ describe('phases by type', () => {
     expect(canTransition('logistic', 'wfd', 'cancelled')).toBe(true);
   });
 
-  it('starts a logistic order at wfd, everything else at pending', () => {
-    expect(INITIAL_STATUS.logistic).toBe('wfd');
+  it('starts EVERY type at pending, so entering wfd is always a refusable edge', () => {
+    expect(INITIAL_STATUS.logistic).toBe('pending');
     expect(INITIAL_STATUS.drop_shipping).toBe('pending');
     expect(INITIAL_STATUS.call_center).toBe('pending');
     expect(INITIAL_STATUS.full_operation).toBe('pending');
@@ -110,17 +115,48 @@ describe('back to pending', () => {
 });
 
 describe('where stock moves', () => {
-  it('deducts at confirmation for the types that have one', () => {
-    expect(stockAppliesAt('drop_shipping')).toBe('confirmed');
-    expect(stockAppliesAt('full_operation')).toBe('confirmed');
-  });
-
-  it('deducts at wfd for logistic — its road starts there', () => {
+  // 032: ONE gate for every type that handles goods. It used to be `confirmed`
+  // for two types and `wfd` for the third, which put the out-of-stock refusal
+  // in two places and left `logistic` — born at `wfd` — with no gate at all.
+  it('deducts on the way into wfd, for every type that handles goods', () => {
+    expect(stockAppliesAt('drop_shipping')).toBe('wfd');
+    expect(stockAppliesAt('full_operation')).toBe('wfd');
     expect(stockAppliesAt('logistic')).toBe('wfd');
   });
 
   it('never touches goods for a call-centre-only order', () => {
     expect(stockAppliesAt('call_center')).toBeNull();
+  });
+});
+
+describe('logistic starts at pending (032)', () => {
+  it('is born at pending, not wfd — so entering wfd is an edge that can be refused', () => {
+    expect(INITIAL_STATUS.logistic).toBe('pending');
+  });
+
+  it('walks pending → wfd, with no call-centre states in between', () => {
+    expect(nextStatuses('logistic', 'pending')).toEqual(['wfd', 'cancelled']);
+    expect(canTransition('logistic', 'pending', 'wfd')).toBe(true);
+    expect(canTransition('logistic', 'pending', 'processing')).toBe(false);
+    expect(canTransition('logistic', 'pending', 'confirmed')).toBe(false);
+  });
+
+  it('does NOT let any other type skip the call centre into wfd', () => {
+    expect(canTransition('drop_shipping', 'pending', 'wfd')).toBe(false);
+    expect(canTransition('full_operation', 'pending', 'wfd')).toBe(false);
+    // The only legal way in stays confirmed → wfd.
+    expect(canTransition('drop_shipping', 'confirmed', 'wfd')).toBe(true);
+  });
+
+  it('resets a logistic order back to pending, so it must pass the stock gate again', () => {
+    expect(INITIAL_STATUS.logistic).toBe('pending');
+    expect(dispatchStageOnEnter('logistic', 'pending')).toBeNull();
+    // …and picks the first dispatch stage up again on the way back into wfd.
+    expect(dispatchStageOnEnter('logistic', 'wfd')).toBe('label_created');
+  });
+
+  it('still refuses Back to Pending out of logistics — that is Reset’s job', () => {
+    expect(canGoBackToPending('logistic', 'wfd')).toBe(false);
   });
 });
 

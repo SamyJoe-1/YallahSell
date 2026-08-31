@@ -7,15 +7,18 @@ import { DataTable } from "@/components/table/DataTable";
 import {
   ChipRow,
   DateCell,
-  FlagCell,
   Num,
   Pill,
   StatusPill,
   TwoLine,
 } from "@/components/table/cells";
+import { CountryFlag } from "@/lib/flag";
 import type { Column, FilterDef, FilterOption } from "@/components/table/types";
 import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { setUserActive } from "@/lib/api/admin-mutations";
 import { groupFor, USER_GROUPS } from "@/lib/dashboard/user-groups";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
 const MERCHANT_ROLE_KEYS = USER_GROUPS.find((g) => g.slug === "merchants")?.roleKeys ?? [];
 import { useI18n } from "@/lib/i18n";
@@ -53,11 +56,47 @@ function WalletIcon() {
   );
 }
 
+/** Disable — a circle with a slash, the universal "blocked" mark. */
+function BanIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m5.6 5.6 12.8 12.8" />
+    </svg>
+  );
+}
+
+/** Activate — a check. */
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+/**
+ * The one place the client mirrors the server's privilege guard on
+ * `adminSetUserActive` — see AdminCrudService.assertOutranks. It only HIDES a
+ * button that would 403; the server is still the authority.
+ *
+ * `me.roleKey` is the single primary-role key the dashboard user carries, so
+ * the only rank fact we can check here is super-admin. The admin-scoped-vs-not
+ * edge is left to the server's 403 (with its explanatory message).
+ */
+function cannotToggle(row: AdminUserRow, meId?: string, meRoleKey?: string | null): boolean {
+  if (meId && String(row.id) === String(meId)) return true;
+  const targetIsSuperAdmin = row.roles.some((r) => r.key === "super-admin");
+  if (targetIsSuperAdmin && meRoleKey !== "super-admin") return true;
+  return false;
+}
+
 export default function UsersPage() {
   const { t } = useI18n();
   const router = useAppRouter();
   const params = useSearchParams();
   const group = groupFor(params.get("group"));
+  const me = useDashboardUser();
 
   const [roleOptions, setRoleOptions] = React.useState<FilterOption[]>([]);
   React.useEffect(() => {
@@ -84,25 +123,34 @@ export default function UsersPage() {
         key: "name",
         sortable: true,
         label: t("col.user"),
-        render: (u) => (
-          <TwoLine
-            primary={
-              // The name is the obvious thing to click to open someone, so it
-              // is the link — the Profile row action exists for discoverability,
-              // not as the only way in.
-              <Link
-                href={`/users/${u.id}`}
-                className="hover:text-[var(--color-primary)] hover:underline"
-              >
-                {/* firstName is null for a viewer without users.viewPii — the
-                    API omits it rather than the client hiding it. The username
-                    is the non-PII identity that always renders. */}
-                {u.firstName ? `${u.firstName} ${u.lastName ?? ""}`.trim() : u.username}
-              </Link>
-            }
-            secondary={u.firstName ? `@${u.username}` : undefined}
-          />
-        ),
+        render: (u) => {
+          return (
+            <span className="flex min-w-0 items-center gap-2">
+              {/* The country flag lives here now — the standalone Country
+                  column was removed. Renders the SVG from /public/flags, which
+                  is the only thing that actually draws a flag on Windows;
+                  falls back to the emoji for any code without an asset. */}
+              <CountryFlag code={u.countryCode} className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15" size={22} />
+              <TwoLine
+                primary={
+                  // The name is the obvious thing to click to open someone, so
+                  // it is the link — the Profile row action exists for
+                  // discoverability, not as the only way in.
+                  <Link
+                    href={`/users/${u.id}`}
+                    className="hover:text-[var(--color-primary)] hover:underline"
+                  >
+                    {/* firstName is null for a viewer without users.viewPii —
+                        the API omits it rather than the client hiding it. The
+                        username is the non-PII identity that always renders. */}
+                    {u.firstName ? `${u.firstName} ${u.lastName ?? ""}`.trim() : u.username}
+                  </Link>
+                }
+                secondary={u.firstName ? `@${u.username}` : undefined}
+              />
+            </span>
+          );
+        },
       },
       {
         key: "contact",
@@ -144,14 +192,16 @@ export default function UsersPage() {
         key: "status",
         sortable: true,
         label: t("col.status"),
-        render: (u) => <StatusPill status={u.status} />,
-      },
-      {
-        key: "country",
-        sortable: true,
-        label: t("col.country"),
-        secondary: true,
-        render: (u) => (u.countryCode ? <FlagCell code={u.countryCode} /> : <span>—</span>),
+        // A disabled account shows ONE thing — "disabled" — not its lifecycle
+        // status stacked under a contradicting badge. `active` (the admin
+        // kill-switch) wins the cell whenever it is off; the lifecycle
+        // `status` is what shows the rest of the time.
+        render: (u) =>
+          u.active ? (
+            <StatusPill status={u.status} />
+          ) : (
+            <Pill tone="danger">{t("users.access.disabled")}</Pill>
+          ),
       },
       {
         key: "createdAt",
@@ -185,6 +235,15 @@ export default function UsersPage() {
           { value: "banned", label: "banned" },
         ],
       },
+      {
+        key: "active",
+        label: t("col.access"),
+        kind: "select",
+        options: [
+          { value: "true", label: t("users.access.enabled") },
+          { value: "false", label: t("users.access.disabled") },
+        ],
+      },
       { key: "verified", label: "Email verified", kind: "bool" },
       { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: [] },
     ],
@@ -195,6 +254,7 @@ export default function UsersPage() {
   // archive confirmation is still a dialog, and it stays one: it is a yes/no
   // about a cascade, not a form.
   const remove = useRowDialog<AdminUserRow>();
+  const toggleAccess = useRowDialog<AdminUserRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const bulkArchive = useBulkArchive<AdminUserRow>({
@@ -255,6 +315,29 @@ export default function UsersPage() {
           permission: "users.manage",
         },
         {
+          // The account kill-switch. Two actions, not one toggle, because a
+          // RowAction label is static — `hidden` picks which one shows for a
+          // given row.
+          key: "disable",
+          label: t("act.disable"),
+          icon: <BanIcon />,
+          tone: "secondary",
+          onSelect: toggleAccess.show,
+          permission: "users.setStatus",
+          hidden: (u) =>
+            !u.active || cannotToggle(u, me?.id, me?.roleKey),
+        },
+        {
+          key: "activate",
+          label: t("act.activate"),
+          icon: <CheckIcon />,
+          tone: "info",
+          onSelect: toggleAccess.show,
+          permission: "users.setStatus",
+          hidden: (u) =>
+            u.active || cannotToggle(u, me?.id, me?.roleKey),
+        },
+        {
           key: "products",
           label: "Products",
           icon: <ProductsIcon />,
@@ -302,6 +385,29 @@ export default function UsersPage() {
         name={remove.row?.email ?? remove.row?.username}
         onDone={refresh}
       />
+
+      {(() => {
+        const row = toggleAccess.row;
+        const disabling = row?.active === true;
+        const name = row?.email ?? (row ? `@${row.username}` : "");
+        return (
+          <ConfirmDialog
+            open={toggleAccess.open}
+            onClose={toggleAccess.close}
+            tone={disabling ? "danger" : "default"}
+            title={t(disabling ? "users.disable.title" : "users.activate.title")}
+            body={t(disabling ? "users.disable.body" : "users.activate.body", { name })}
+            confirmLabel={t(disabling ? "act.disable" : "act.activate")}
+            t={t}
+            onConfirm={async () => {
+              if (!row) return;
+              await setUserActive(row.id, !row.active);
+              refresh();
+            }}
+          />
+        );
+      })()}
+
       {bulkArchive.dialog}
     </>
   );

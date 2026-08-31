@@ -160,7 +160,8 @@ export class OrderListItemModel {
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Date, {
     nullable: true,
-    description: 'When the operator was set. NULL when unassigned or never assigned.',
+    description:
+      'When the operator was set. NULL when unassigned or never assigned.',
   })
   assignedAt!: Date | null;
   @Field() clientName!: string;
@@ -173,7 +174,8 @@ export class OrderListItemModel {
   payableTotal!: string;
   @Field(() => String, {
     nullable: true,
-    description: "The source store's own id for this order (Shopify's #1042). NULL in-house.",
+    description:
+      "The source store's own id for this order (Shopify's #1042). NULL in-house.",
   })
   externalRef!: string | null;
   @Field(() => String, {
@@ -207,6 +209,39 @@ export class OrderListItemModel {
 export class OrderPageModel {
   @Field(() => [OrderListItemModel]) rows!: OrderListItemModel[];
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+/**
+ * A SKU this order's dispatch just drew into the danger zone (032).
+ *
+ * NOT an error — the transition SUCCEEDED. It rides back beside the success so
+ * the client can show "moved to Waiting for Delivery" AND "SKU BLU-M is down to
+ * 4 units" in one place, instead of the operator finding out from an alert two
+ * screens away.
+ */
+@ObjectType('OrderStockWarning')
+export class OrderStockWarningModel {
+  @Field(() => ID) skuId!: string;
+  @Field() skuCode!: string;
+  /** Units left AFTER this order's deduction. */
+  @Field(() => Int) remaining!: number;
+  /** `critical` (1–15) or `out` (0) — the same bands the alert system uses. */
+  @Field() band!: string;
+}
+
+/**
+ * The result of a status advance.
+ *
+ * An object rather than the `Boolean` this used to be, because "it worked" and
+ * "it worked, and you should look at this" are different answers and a boolean
+ * can only carry the first. A refusal is still an exception — warnings here are
+ * exclusively for things that did NOT stop the move.
+ */
+@ObjectType('OrderTransitionResult')
+export class OrderTransitionResultModel {
+  @Field() ok!: boolean;
+  @Field(() => [OrderStockWarningModel])
+  stockWarnings!: OrderStockWarningModel[];
 }
 
 @ObjectType('OrderStatusCount')
@@ -304,9 +339,15 @@ export class OrderMoneyModel {
   operationFee!: string;
   @Field(() => Int) liftSplitBp!: number;
 
-  @Field({ description: 'Projected. May be negative — a loss is reported, not clamped.' })
+  @Field({
+    description:
+      'Projected. May be negative — a loss is reported, not clamped.',
+  })
   marketerPrimaryNet!: string;
-  @Field({ description: 'Projected. Floored at zero; the original profit is untouchable.' })
+  @Field({
+    description:
+      'Projected. Floored at zero; the original profit is untouchable.',
+  })
   marketerLiftNet!: string;
   @Field() companyLiftNet!: string;
   @Field() payout!: string;
@@ -333,7 +374,9 @@ export class OrderMoneyModel {
   payableTotal!: string;
 
   /** Revenue the operation added on top of what the marketer sold. */
-  @Field({ description: 'liftTotal as a percentage of primaryTotal, one decimal.' })
+  @Field({
+    description: 'liftTotal as a percentage of primaryTotal, one decimal.',
+  })
   liftPercent!: string;
 
   // ── Finance-card display figures (composed server-side, §6) ────────────────
@@ -345,10 +388,13 @@ export class OrderMoneyModel {
       'Drop-shipping only. Σ(unitCost × qty) over every line kind — the whole basket that left the shelf. "0.00" on non-drop orders, which do not show this line.',
   })
   productCost!: string;
-  @Field({ description: 'Projected marketerPrimaryNet — the "Primary Profit" line.' })
+  @Field({
+    description: 'Projected marketerPrimaryNet — the "Primary Profit" line.',
+  })
   primaryProfit!: string;
   @Field({
-    description: 'Projected payout (primary + marketer lift) — the "Total Profit" line.',
+    description:
+      'Projected payout (primary + marketer lift) — the "Total Profit" line.',
   })
   totalProfit!: string;
   @Field({
@@ -458,29 +504,50 @@ export class OrderDetailModel {
   @Field() financeManaged!: boolean;
 
   @Field() clientName!: string;
-  @Field({ description: 'The NATIONAL part only. The prefix is clientPhoneCode.' })
+  @Field({
+    description: 'The NATIONAL part only. The prefix is clientPhoneCode.',
+  })
   clientPhone!: string;
   @Field() clientPhoneCode!: string;
-  @Field({ description: 'Canonical digits, code + national. The identity we match on.' })
+  @Field({
+    description: 'Canonical digits, code + national. The identity we match on.',
+  })
   clientPhoneE164!: string;
   @Field(() => String, { nullable: true }) clientPhoneAlt!: string | null;
   @Field(() => String, { nullable: true }) clientEmail!: string | null;
-  @Field(() => OrderPlaceModel, { nullable: true }) clientCity!: OrderPlaceModel | null;
-  @Field(() => OrderPlaceModel, { nullable: true }) clientArea!: OrderPlaceModel | null;
-  @Field(() => String, { nullable: true }) clientNationalAddress!: string | null;
+  @Field(() => OrderPlaceModel, { nullable: true })
+  clientCity!: OrderPlaceModel | null;
+  @Field(() => OrderPlaceModel, { nullable: true })
+  clientArea!: OrderPlaceModel | null;
+  @Field(() => String, { nullable: true }) clientNationalAddress!:
+    string | null;
   @Field(() => String, { nullable: true }) clientAddress!: string | null;
-  @Field(() => String, { nullable: true, description: 'Decimal string. Never a Float.' })
+  @Field(() => String, {
+    nullable: true,
+    description: 'Decimal string. Never a Float.',
+  })
   clientLat!: string | null;
   @Field(() => String, { nullable: true }) clientLng!: string | null;
   @Field(() => String, { nullable: true }) clientNote!: string | null;
-  @Field(() => ID, { nullable: true, description: 'The customer record this order was matched to.' })
+  @Field(() => ID, {
+    nullable: true,
+    description: 'The customer record this order was matched to.',
+  })
   clientId!: string | null;
 
-  @Field(() => OrderStoreModel, { nullable: true, description: 'NULL when created in-house.' })
+  @Field(() => OrderStoreModel, {
+    nullable: true,
+    description: 'NULL when created in-house.',
+  })
   store!: OrderStoreModel | null;
-  @Field(() => String, { nullable: true, description: 'The store’s own id for this order.' })
+  @Field(() => String, {
+    nullable: true,
+    description: 'The store’s own id for this order.',
+  })
   externalRef!: string | null;
-  @Field(() => [OrderExtraModel], { description: 'Free-form pairs the source sent. Usually empty.' })
+  @Field(() => [OrderExtraModel], {
+    description: 'Free-form pairs the source sent. Usually empty.',
+  })
   extra!: OrderExtraModel[];
 
   @Field(() => Int) callAttempts!: number;
@@ -513,7 +580,8 @@ export class OrderDetailModel {
   itemsEditable!: boolean;
   @Field() canBackToPending!: boolean;
   @Field(() => OrderCapabilitiesModel, {
-    description: 'What THIS caller may do. Permissions × state machine, resolved server-side.',
+    description:
+      'What THIS caller may do. Permissions × state machine, resolved server-side.',
   })
   can!: OrderCapabilitiesModel;
 
@@ -606,7 +674,9 @@ export class OrderPickerResultModel {
     description: 'Only categories that actually have a product in this scope.',
   })
   categories!: OrderPickerCategoryModel[];
-  @Field({ description: 'The scope had more rows than the limit — refine the search.' })
+  @Field({
+    description: 'The scope had more rows than the limit — refine the search.',
+  })
   hasMore!: boolean;
 }
 
@@ -661,7 +731,8 @@ export class OrderListArgs extends AdminListArgs {
 
   @Field(() => ID, {
     nullable: true,
-    description: 'Assigned operator. The "My Orders" view pins this to the caller.',
+    description:
+      'Assigned operator. The "My Orders" view pins this to the caller.',
   })
   @IsOptional()
   @IsNumberString()
@@ -675,7 +746,8 @@ export class OrderListArgs extends AdminListArgs {
    */
   @Field(() => Boolean, {
     nullable: true,
-    description: 'Only orders with no assigned operator. Takes precedence over agentId.',
+    description:
+      'Only orders with no assigned operator. Takes precedence over agentId.',
   })
   @IsOptional()
   @IsBoolean()
@@ -761,8 +833,12 @@ export class AdvanceOrderDispatchInput {
 @InputType()
 export class LogContactInput {
   @Field(() => ID) @IsNumberString() orderId!: string;
-  @Field(() => ContactChannelGql) @IsEnum(ContactChannelGql) channel!: ContactChannelGql;
-  @Field(() => ContactResultGql) @IsEnum(ContactResultGql) result!: ContactResultGql;
+  @Field(() => ContactChannelGql)
+  @IsEnum(ContactChannelGql)
+  channel!: ContactChannelGql;
+  @Field(() => ContactResultGql)
+  @IsEnum(ContactResultGql)
+  result!: ContactResultGql;
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
@@ -770,7 +846,8 @@ export class LogContactInput {
   note?: string;
   @Field(() => Date, {
     nullable: true,
-    description: 'When the call happened. Defaults to now; a future time is refused.',
+    description:
+      'When the call happened. Defaults to now; a future time is refused.',
   })
   @IsOptional()
   occurredAt?: Date;
@@ -780,7 +857,9 @@ export class LogContactInput {
 export class AddOrderItemInput {
   @Field(() => ID) @IsNumberString() orderId!: string;
   @Field(() => ID) @IsNumberString() skuId!: string;
-  @Field(() => OrderItemKindGql) @IsEnum(OrderItemKindGql) kind!: OrderItemKindGql;
+  @Field(() => OrderItemKindGql)
+  @IsEnum(OrderItemKindGql)
+  kind!: OrderItemKindGql;
   @Field(() => Int) @IsInt() @IsPositive() qty!: number;
   @Field({
     nullable: true,
@@ -925,7 +1004,8 @@ export class OrderDeletePreviewModel {
   blockers!: OrderDeleteBlockerModel[];
 
   @Field(() => [OrderDeleteLinkModel], {
-    description: 'Attached records across the selection — kept, hidden with the order.',
+    description:
+      'Attached records across the selection — kept, hidden with the order.',
   })
   links!: OrderDeleteLinkModel[];
 }
@@ -971,7 +1051,10 @@ export class UpdateOrderClientInput {
   @Field(() => ID) @IsNumberString() orderId!: string;
 
   @Field() @IsString() @MaxLength(120) name!: string;
-  @Field({ description: 'Dial prefix, digits only. A hint — a pasted prefix overrides it.' })
+  @Field({
+    description:
+      'Dial prefix, digits only. A hint — a pasted prefix overrides it.',
+  })
   @IsString()
   @MaxLength(6)
   phoneCode!: string;
@@ -980,16 +1063,41 @@ export class UpdateOrderClientInput {
   @MaxLength(32)
   phone!: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(32) phoneAlt?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(190) email?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  phoneAlt?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(190)
+  email?: string;
 
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() cityId?: string;
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() areaId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  cityId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  areaId?: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(190) nationalAddress?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) address?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(190)
+  nationalAddress?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  address?: string;
 
-  @Field({ nullable: true, description: 'Decimal string. Sent WITH lng or not at all.' })
+  @Field({
+    nullable: true,
+    description: 'Decimal string. Sent WITH lng or not at all.',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(24)
@@ -1000,7 +1108,11 @@ export class UpdateOrderClientInput {
   @MaxLength(24)
   lng?: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(1000) note?: string;
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
 
   @Field(() => [OrderExtraInput], { nullable: true })
   @IsOptional()

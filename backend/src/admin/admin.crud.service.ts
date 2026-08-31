@@ -7,6 +7,7 @@ import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ActivityService } from '../activity/activity.service';
+import { TokenService } from '../auth/token.service';
 import { AppException } from '../common/errors/app.exception';
 import type {
   BannerInput,
@@ -55,6 +56,7 @@ export class AdminCrudService {
     private readonly activity: ActivityService,
     private readonly storefront: StorefrontPublisherService,
     private readonly notifications: NotificationsService,
+    private readonly tokens: TokenService,
   ) {}
 
   private async invalidateCatalog(): Promise<void> {
@@ -784,6 +786,151 @@ export class AdminCrudService {
     }
 
     return true;
+  }
+
+  /**
+   * The account kill-switch — `users.active` true/false.
+   *
+   * `active: false` means the target cannot sign in AND every request from a
+   * session they already hold is refused. This method makes that immediate
+   * rather than "within 15 minutes":
+   *
+   *   1. flip the column,
+   *   2. revoke EVERY refresh session — a stolen or open session cannot rotate,
+   *   3. write-through the cache flag the auth guards read, so the very next
+   *      request from an already-issued (still-unexpired) access token is
+   *      turned away too.
+   *
+   * The ~15-minute access-token lifetime is the only remaining window, and only
+   * if steps 2–3 are somehow both missed (Redis down at exactly this moment) —
+   * `TokenService.rotate` and `AuthService.finalizeLogin` re-check the column
+   * from MySQL regardless.
+   *
+   * GUARDS (server-authoritative; the UI hides the button but never decides):
+   *   • cannot disable your own account,
+   *   • cannot act on an account whose role outranks yours — a non-super-admin
+   *     cannot touch a super-admin, and someone with no admin-scoped role
+   *     cannot touch anyone who has one.
+   *
+   * Idempotent: setting the state it is already in is a no-op, no audit row.
+   */
+  async setUserActive(
+    userId: string,
+    active: boolean,
+    actorId: bigint | null,
+  ): Promise<boolean> {
+    const uid = BigInt(userId);
+
+    if (actorId !== null && uid === actorId) {
+      throw AppException.forbidden(
+        'You cannot change access for your own account.',
+      );
+    }
+
+    const target = await this.prisma.user.findFirst({
+      where: { id: uid, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        active: true,
+        roles: { select: { role: { select: { key: true, scope: true } } } },
+      },
+    });
+    if (!target) throw AppException.notFound('That user does not exist.');
+
+    await this.assertOutranks(actorId, target.roles);
+
+    if (target.active === active) return true;
+
+    await this.prisma.user.update({
+      where: { id: uid },
+      data: { active },
+    });
+
+    // Disabling: kill every session NOW so a held refresh token is dead before
+    // the access token even expires. Re-enabling does NOT restore sessions —
+    // the user signs in fresh, which is the safe default.
+    if (!active) await this.tokens.revokeAllForUser(uid);
+
+    // The guards read this flag on every request; write it through so the
+    // change lands on the next request, not on the next cache miss.
+    await this.tokens.setAccountActiveFlag(uid, active);
+
+    // The same snapshots `saveUser` drops on a user-row write: this user's
+    // resolved permissions, their `me()` / profile snapshots, and the admin
+    // counts that will now bucket them differently.
+    await this.authz.invalidateUserPerms(uid);
+    const v = await this.cache.version('authz');
+    await this.cache.del(
+      `auth:v${v}:me:u${uid}`,
+      `auth:v${v}:profile:u${uid}`,
+    );
+    await this.cache.bumpVersion('admincount');
+
+    this.activity.record({
+      action: active ? 'user.enabled' : 'user.disabled',
+      entityType: 'user',
+      entityId: String(uid),
+      entityLabel: target.email,
+      summary: `${active ? 'Enabled' : 'Disabled'} account ${target.email}`,
+      actorId,
+      diff: { active: [!active, active] },
+    });
+
+    void this.notifications.emit({
+      type: active ? 'user.enabled' : 'user.disabled',
+      entityType: 'user',
+      entityId: uid,
+      title: `Account ${active ? 'enabled' : 'disabled'} · @${target.username}`,
+      // No PII in the body — same rule as `AuthService.announceNewUser`. The
+      // audience is `users.view`, which does not imply `users.viewPii`.
+      body: active
+        ? 'Sign-in restored.'
+        : 'Signed out everywhere; new logins blocked.',
+      data: { userId: String(uid), username: target.username, active },
+      actorId,
+    });
+
+    return true;
+  }
+
+  /**
+   * "You cannot act on someone more privileged than you."
+   *
+   * There is no numeric role rank in the schema, so privilege is read off role
+   * SCOPE plus the `super-admin` key:
+   *   • a `super-admin` target may only be touched by a `super-admin` actor;
+   *   • any admin-scoped target may only be touched by an actor who themselves
+   *     hold at least one admin-scoped role.
+   * A `null` actor (system / CLI) bypasses the check.
+   */
+  private async assertOutranks(
+    actorId: bigint | null,
+    targetRoles: Array<{ role: { key: string; scope: string } }>,
+  ): Promise<void> {
+    if (actorId === null) return;
+
+    const actorRoles = await this.prisma.userRole.findMany({
+      where: { userId: actorId },
+      select: { role: { select: { key: true, scope: true } } },
+    });
+
+    const isSuper = (rs: Array<{ role: { key: string } }>) =>
+      rs.some((r) => r.role.key === 'super-admin');
+    const isAdminScoped = (rs: Array<{ role: { scope: string } }>) =>
+      rs.some((r) => r.role.scope === 'admin');
+
+    if (isSuper(targetRoles) && !isSuper(actorRoles)) {
+      throw AppException.forbidden(
+        'Only a super-admin can change access for another super-admin.',
+      );
+    }
+    if (isAdminScoped(targetRoles) && !isAdminScoped(actorRoles)) {
+      throw AppException.forbidden(
+        'You cannot change access for an account with a higher role than yours.',
+      );
+    }
   }
 
   /**

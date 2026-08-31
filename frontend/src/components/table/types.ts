@@ -40,10 +40,19 @@ export interface RowAction<Row> {
   /**
    * The button's fill. Every row action renders as a SOLID button:
    * `primary` blue (edit / open), `success` green (restore, approve),
+   * `info` sky (a non-destructive state toggle, e.g. re-enable),
    * `warning` amber, `danger` red (destructive, and only destructive),
+   * `secondary` muted (a reversible off-switch, e.g. disable an account),
    * `default` grey (neutral). See RowActionGroup.
    */
-  tone?: "default" | "primary" | "danger" | "warning" | "success";
+  tone?:
+    | "default"
+    | "primary"
+    | "danger"
+    | "warning"
+    | "success"
+    | "info"
+    | "secondary";
   onSelect: (row: Row) => void;
   /** Per-row availability — a suspended user cannot be suspended again. */
   disabled?: (row: Row) => boolean;

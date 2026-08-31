@@ -20,6 +20,15 @@ import type { PageInfo, TablePage } from "@/components/table/types";
 
 export type WalletTxnKind = "order" | "adjustment" | "payout";
 export type WalletTxnStatus = "approved" | "pending" | "rejected";
+/**
+ * What the settled order produced. `payout` = we owe the merchant; `invoice` =
+ * he owes us (fees exceeded profit — always the case for a call-centre order,
+ * and for any order whose fee profile leaves finance with the client).
+ *
+ * Derived server-side from the sign of `grossBase`, never re-derived here — the
+ * grid, the drawer and the export must not each decide separately.
+ */
+export type WalletDocType = "payout" | "invoice";
 
 export interface WalletOverview {
   /** Card 1 — Σ settled money parked by an accountant. USD. */
@@ -35,6 +44,9 @@ export interface WalletOverview {
 export interface WalletTxnRow {
   id: string;
   kind: WalletTxnKind;
+  docType: WalletDocType;
+  /** Server-built one-liner: "Payout of order #CS-…" / "Invoice of order #CS-…". */
+  label: string;
   status: WalletTxnStatus;
   userId: string;
   orderId: string | null;
@@ -96,7 +108,7 @@ export interface WalletTxnDetail {
 }
 
 const ROW_FIELDS = `
-  id kind status userId orderId orderReference epoch
+  id kind docType label status userId orderId orderReference epoch
   grossBase grossSrc currencyCode note createdAt decidedAt
 `;
 
@@ -121,12 +133,12 @@ export function fetchWalletOverview(
 const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
-  "$userId: ID, $status: WalletTxnStatus, $kind: WalletTxnKind, " +
+  "$userId: ID, $status: WalletTxnStatus, $kind: WalletTxnKind, $docType: WalletDocType, " +
   "$orderRef: String, $currencyCode: String, $minAmount: String, $maxAmount: String";
 const LIST_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
-  "userId: $userId, status: $status, kind: $kind, " +
+  "userId: $userId, status: $status, kind: $kind, docType: $docType, " +
   "orderRef: $orderRef, currencyCode: $currencyCode, minAmount: $minAmount, maxAmount: $maxAmount";
 
 function listVars(q: URLSearchParams): Record<string, unknown> {
@@ -142,6 +154,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     userId: q.get("userId") || undefined,
     status: q.get("status") || undefined,
     kind: q.get("kind") || undefined,
+    docType: q.get("docType") || undefined,
     orderRef: q.get("orderRef") || undefined,
     currencyCode: q.get("currencyCode") || undefined,
     minAmount: q.get("minAmount") || undefined,

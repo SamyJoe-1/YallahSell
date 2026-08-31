@@ -712,18 +712,41 @@ export function fetchOrderDeletePreview(
   ).then((r) => r.orderDeletePreview);
 }
 
+/**
+ * A SKU the dispatch just drew into the danger zone. NOT an error — the move
+ * succeeded. `critical` is 1–15 units left, `out` is 0.
+ */
+export interface OrderStockWarning {
+  skuId: string;
+  skuCode: string;
+  remaining: number;
+  band: string;
+}
+
+/**
+ * Advance one legal edge.
+ *
+ * Out of stock is an ERROR (the move is refused, and the message names every
+ * short SKU). `stockWarnings` is the other half: the move WORKED and left one
+ * or more SKUs nearly empty, which the caller shows beside the success.
+ */
 export function transitionOrder(
   orderId: string,
   to: OrderStatus,
   cancelReasonId?: number,
-): Promise<void> {
-  return gql<{ transitionOrder: boolean }>(
+): Promise<OrderStockWarning[]> {
+  return gql<{
+    transitionOrder: { ok: boolean; stockWarnings: OrderStockWarning[] };
+  }>(
     `mutation TransitionOrder($input: TransitionOrderInput!) {
-       transitionOrder(input: $input)
+       transitionOrder(input: $input) {
+         ok
+         stockWarnings { skuId skuCode remaining band }
+       }
      }`,
     { input: { orderId, to, cancelReasonId: cancelReasonId ?? null } },
     { auth: true },
-  ).then(() => undefined);
+  ).then((r) => r.transitionOrder.stockWarnings);
 }
 
 export function backToPending(orderId: string): Promise<void> {

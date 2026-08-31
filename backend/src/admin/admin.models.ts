@@ -73,6 +73,8 @@ export class AdminUserRowModel {
   @Field({ nullable: true }) avatar?: string;
   @Field({ nullable: true }) countryCode?: string;
   @Field() status!: string;
+  /** The admin kill-switch (`users.active`). Orthogonal to `status`. */
+  @Field() active!: boolean;
   @Field() emailVerified!: boolean;
   @Field() phoneVerified!: boolean;
   @Field() twoFactorEmail!: boolean;

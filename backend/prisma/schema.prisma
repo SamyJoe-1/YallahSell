@@ -93,6 +93,16 @@ model User {
   countryCode     String?    @map("country_code") @db.Char(2) // ISO-3166 alpha-2
   password        String?    @db.VarChar(255) // argon2 hash; null for OAuth-only users
   status          UserStatus @default(draft)
+  /// Admin kill-switch, independent of `status`. `false` = the account cannot
+  /// sign in and every authenticated request is refused (login gate + refresh
+  /// rotation + a cache-backed check in the auth guards). Mirrors the old
+  /// Laravel app's `users.active` boolean + `IsDisabled` middleware.
+  ///
+  /// Orthogonal to `status` on purpose: `status` is a lifecycle (draft →
+  /// active → suspended/banned), `active` is a reversible on/off an operator
+  /// flips from the Users list. A `suspended` account and a disabled one are
+  /// different facts, filtered and reported separately.
+  active          Boolean    @default(true)
   twoFactorEmail  Boolean    @default(true) @map("two_factor_email") // 2FA on by default
   avatar          String?    @db.VarChar(255)
   /// Profile COVER image. Nullable, and expected to stay null for most rows —
@@ -140,6 +150,7 @@ model User {
 
   @@index([roleId])
   @@index([status])
+  @@index([active])
   @@index([phone])
   @@index([deletedAt], map: "idx_users_deleted")
   @@index([deletedBatch], map: "idx_users_batch")

@@ -67,6 +67,8 @@ export interface AdminUserRow {
   avatar?: string | null;
   countryCode?: string | null;
   status: string;
+  /** The admin kill-switch (`users.active`). Orthogonal to `status`. */
+  active: boolean;
   emailVerified: boolean;
   phoneVerified: boolean;
   twoFactorEmail: boolean;
@@ -81,11 +83,11 @@ export async function fetchUsers(
 ): Promise<TablePage<AdminUserRow>> {
   const res = await gql<{ adminUsers: { rows: AdminUserRow[]; pageInfo: PageInfo } }>(
     `query AdminUsers(${LIST_VARS}, $roleKeys: [String!], $status: String,
-                      $countryCode: String, $verified: Boolean) {
+                      $active: Boolean, $countryCode: String, $verified: Boolean) {
        adminUsers(${LIST_ARGS}, roleKeys: $roleKeys, status: $status,
-                  countryCode: $countryCode, verified: $verified) {
+                  active: $active, countryCode: $countryCode, verified: $verified) {
          rows { id username firstName lastName email phone avatar countryCode
-                status emailVerified phoneVerified twoFactorEmail overrideCount
+                status active emailVerified phoneVerified twoFactorEmail overrideCount
                 storeName createdAt roles { id key name scope } }
          ${PAGE_INFO}
        }
@@ -94,6 +96,7 @@ export async function fetchUsers(
       ...baseVars(q),
       roleKeys: q.getAll("roleKeys").length ? q.getAll("roleKeys") : undefined,
       status: q.get("status") || undefined,
+      active: bool(q.get("active")),
       countryCode: q.get("countryCode") || undefined,
       verified: bool(q.get("verified")),
     },
@@ -113,7 +116,7 @@ export async function fetchUser(id: string): Promise<AdminUserRow> {
     `query AdminUser($id: ID!) {
        adminUser(id: $id) {
          id username firstName lastName email phone avatar countryCode
-         status emailVerified phoneVerified twoFactorEmail overrideCount
+         status active emailVerified phoneVerified twoFactorEmail overrideCount
          storeName createdAt roles { id key name scope }
        }
      }`,

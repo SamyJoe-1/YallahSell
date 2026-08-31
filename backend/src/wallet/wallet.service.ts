@@ -12,6 +12,7 @@ import {
   WALLET_OVERVIEW_TTL,
 } from './wallet.cache';
 import {
+  WalletDocTypeGql,
   WalletTxnKindGql,
   WalletTxnStatusGql,
   type WalletTxnBreakdownModel,
@@ -116,6 +117,7 @@ export class WalletService {
       dir,
       args.status ?? '',
       args.kind ?? '',
+      args.docType ?? '',
       args.orderRef ?? '',
       args.currencyCode ?? '',
       args.minAmount ?? '',
@@ -304,9 +306,21 @@ export class WalletService {
       include: { order: { select: { reference: true } } };
     }>,
   ) {
+    // The sign IS the document type — see WalletDocTypeGql. A settlement that
+    // netted to zero cannot exist (`ck_wtxn_gross`), so there is no third case.
+    const docType = r.grossBase.isNegative()
+      ? WalletDocTypeGql.invoice
+      : WalletDocTypeGql.payout;
+
     return {
       id: r.id.toString(),
       kind: r.kind as unknown as WalletTxnKindGql,
+      docType,
+      label: WalletService.labelFor(
+        r.kind,
+        docType,
+        r.order?.reference ?? null,
+      ),
       status: r.status as unknown as WalletTxnStatusGql,
       userId: r.userId.toString(),
       orderId: r.orderId?.toString() ?? null,
@@ -319,6 +333,24 @@ export class WalletService {
       createdAt: r.createdAt,
       decidedAt: r.decidedAt ?? null,
     };
+  }
+
+  /**
+   * The grid's one-line description of a transaction.
+   *
+   * Built HERE, not in the browser, so the table, the drawer and the exported
+   * spreadsheet cannot word the same row three different ways.
+   */
+  private static labelFor(
+    kind: string,
+    docType: WalletDocTypeGql,
+    reference: string | null,
+  ): string {
+    if (kind !== 'order') {
+      return kind.charAt(0).toUpperCase() + kind.slice(1);
+    }
+    const verb = docType === WalletDocTypeGql.invoice ? 'Invoice' : 'Payout';
+    return `${verb} of order #${reference ?? '—'}`;
   }
 
   /**
@@ -350,14 +382,16 @@ export class WalletService {
     const ref = (args.orderRef ?? args.search)?.trim();
     if (ref) w.order = { reference: { contains: ref } };
 
-    const min = args.minAmount ? new D(args.minAmount) : null;
-    const max = args.maxAmount ? new D(args.maxAmount) : null;
-    if (min || max) {
-      w.grossBase = {
-        ...(min ? { gte: min } : {}),
-        ...(max ? { lte: max } : {}),
-      };
-    }
+    // One predicate on `gross_base` carries both the amount range and the
+    // document type, because payout/invoice IS the sign of that column. Prisma
+    // ANDs the keys together, so `{ gte: 10, gt: 0 }` is just the tighter of
+    // the two — no branching needed to combine them.
+    const amount: Prisma.DecimalFilter = {};
+    if (args.minAmount) amount.gte = new D(args.minAmount);
+    if (args.maxAmount) amount.lte = new D(args.maxAmount);
+    if (args.docType === WalletDocTypeGql.payout) amount.gt = new D(0);
+    if (args.docType === WalletDocTypeGql.invoice) amount.lt = new D(0);
+    if (Object.keys(amount).length > 0) w.grossBase = amount;
 
     const win = resolveDateWindow(
       args.datePreset ?? DatePreset.all,

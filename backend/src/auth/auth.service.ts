@@ -213,6 +213,17 @@ export class AuthService {
     user: UserWithRole,
     meta: RequestMeta,
   ): Promise<AuthPayload> {
+    // The single chokepoint every successful auth path funnels through
+    // (password login, 2FA verify, Google, legacy first-login). The account
+    // kill-switch is checked here so no entry point can forget it — a disabled
+    // account never gets a session, whatever door it came in through.
+    if (!user.active) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'Your account is disabled. Contact support.',
+      );
+    }
+
     const isNew = await this.tokens.isNewDevice(user.id, meta);
     const issued = await this.tokens.issueSession(user.id, user.roleId, meta);
     await this.log(user.id, AuthEvent.login, meta);
@@ -636,6 +647,16 @@ export class AuthService {
       );
     }
 
+    // The admin kill-switch, checked BEFORE the 2FA branch so a disabled
+    // account is turned away cleanly instead of being emailed an OTP it can
+    // never complete. `finalizeLogin` re-checks it as the funnel backstop.
+    if (!user.active) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'Your account is disabled. Contact support.',
+      );
+    }
+
     if (user.twoFactorEmail) {
       await this.otp.issue(user.email, OtpPurpose.login_2fa, user.id);
       await this.log(user.id, AuthEvent.otp_sent, meta);
@@ -776,7 +797,13 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { email: normalized },
     });
-    if (!user || user.deletedAt || user.status === UserStatus.banned) return;
+    if (
+      !user ||
+      user.deletedAt ||
+      !user.active ||
+      user.status === UserStatus.banned
+    )
+      return;
 
     await this.otp.issue(normalized, OtpPurpose.password_reset, user.id);
     await this.log(user.id, AuthEvent.otp_sent, meta, {
@@ -799,7 +826,12 @@ export class AuthService {
     const user = await this.prisma.user.findUnique({
       where: { email: normalized },
     });
-    if (!user || user.deletedAt || user.status === UserStatus.banned) {
+    if (
+      !user ||
+      user.deletedAt ||
+      !user.active ||
+      user.status === UserStatus.banned
+    ) {
       // Same error as a wrong code — no account enumeration on this path either.
       throw new AppException(ErrorCode.OTP_INVALID, 'Incorrect code.');
     }

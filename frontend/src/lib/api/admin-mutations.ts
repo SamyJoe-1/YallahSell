@@ -317,6 +317,26 @@ export async function setUserPermissionOverrides(
   return res.adminSetUserPermissionOverrides;
 }
 
+/**
+ * The account kill-switch. `active: false` signs the user out everywhere and
+ * blocks their next login; `true` restores sign-in (sessions are NOT brought
+ * back — they log in fresh). Server-guarded: you cannot disable yourself or an
+ * account whose role outranks yours (the UI hides the button in those cases).
+ */
+export async function setUserActive(
+  userId: string,
+  active: boolean,
+): Promise<boolean> {
+  const res = await gql<{ adminSetUserActive: boolean }>(
+    `mutation SetUserActive($userId: ID!, $active: Boolean!) {
+       adminSetUserActive(userId: $userId, active: $active)
+     }`,
+    { userId, active },
+    { auth: true },
+  );
+  return res.adminSetUserActive;
+}
+
 // ── Archive / restore ────────────────────────────────────────────────────────
 //
 // "Delete" means ARCHIVE everywhere in this application. Nothing is ever

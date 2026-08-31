@@ -112,6 +112,13 @@ export const PERMISSIONS = [
   // permission that is enforced but not seeded is not a security control, it is
   // an outage: the check works perfectly and the answer is always no.
   ['users.viewPii', 'users'],
+  // The account kill-switch (`adminSetUserActive`). SEPARATE from `users.manage`
+  // on purpose: disabling an account signs the person out everywhere and blocks
+  // their next login, which is routinely a support/ops action delegated without
+  // also handing over the full user-edit form. Enforced but not seeded = an
+  // outage wearing a security control's clothes — see the `users.viewPii` note
+  // above; run `node scripts/sync-permissions.mjs` after deploy.
+  ['users.setStatus', 'users'],
   ['roles.view', 'roles'], ['roles.manage', 'roles'],
   ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
   ['countries.view', 'countries'], ['countries.manage', 'countries'],

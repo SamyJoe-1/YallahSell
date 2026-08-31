@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import { createHash, randomBytes } from 'node:crypto';
 import type { StringValue } from 'ms';
 import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { ErrorCode } from '../common/errors/error-codes';
 
@@ -42,10 +43,46 @@ export class TokenService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
     private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
   ) {}
 
   private hashToken(raw: string): string {
     return createHash('sha256').update(raw).digest('hex');
+  }
+
+  /**
+   * The account kill-switch, cache-first.
+   *
+   * `users.active` is checked on EVERY authenticated request (see the auth
+   * guards), so it cannot be a query — this is one Redis GET on the hot path,
+   * with the DB touched only on a miss. `getOrLoad` single-flights the miss and
+   * degrades to the loader when Redis is down (doctrine §5.1).
+   *
+   * TTL = the access-token lifetime (900s): freshness comes from
+   * `setAccountActiveFlag` on the toggle, and this bound just caps the damage
+   * of a missed invalidation to the same 15-minute window a stale access token
+   * already carries.
+   *
+   * Soft-deleted counts as inactive here so an archived user is locked out the
+   * same way, without the guards needing a second check.
+   */
+  private activeKey(userId: bigint): string {
+    return `auth:actv:u${userId}`;
+  }
+
+  async isAccountActive(userId: bigint): Promise<boolean> {
+    return this.cache.getOrLoad(this.activeKey(userId), 900, async () => {
+      const row = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { active: true, deletedAt: true },
+      });
+      return !!row && row.active && row.deletedAt === null;
+    });
+  }
+
+  /** Write-through the kill-switch so the guards see a toggle on the next request. */
+  async setAccountActiveFlag(userId: bigint, active: boolean): Promise<void> {
+    await this.cache.set(this.activeKey(userId), active, 900);
   }
 
   private accessTtl(): string {
@@ -150,6 +187,18 @@ export class TokenService {
       throw new AppException(
         ErrorCode.SESSION_INVALID,
         'Session expired. Please sign in again.',
+      );
+    }
+
+    // A disabled (or archived) account must not be able to mint a fresh access
+    // token off a refresh token it still holds. The toggle already revokes
+    // every session, so this is the backstop for a token issued in the
+    // millisecond before that ran — and it keeps `rotate` correct on its own
+    // rather than trusting the revoke to have won the race.
+    if (!session.user.active || session.user.deletedAt) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'Your account is disabled. Contact support.',
       );
     }
 

@@ -542,6 +542,22 @@ export class AdminResolver {
     return this.crud.setUserPermissionOverrides(userId, permissionIds, me.id);
   }
 
+  /**
+   * The account kill-switch. Its OWN permission (`users.setStatus`), not
+   * `users.manage`: "disable this account right now" is a sharper, more
+   * dangerous act than editing a profile, and is routinely delegated to
+   * support/ops without handing over the whole user-edit form.
+   */
+  @Mutation(() => Boolean)
+  @Permissions('users.setStatus')
+  adminSetUserActive(
+    @Args('userId', { type: () => ID }) userId: string,
+    @Args('active', { type: () => Boolean }) active: boolean,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.crud.setUserActive(userId, active, me.id);
+  }
+
 
   // ── Product create / edit ──────────────────────────────────────────────────
   //

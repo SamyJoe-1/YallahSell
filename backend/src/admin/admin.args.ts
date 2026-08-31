@@ -183,6 +183,12 @@ export class AdminUsersArgs extends AdminListArgs {
   @MaxLength(20)
   status?: string;
 
+  /** The `users.active` kill-switch — "Access: enabled/disabled" filter. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
   @Field({ nullable: true })
   @IsOptional()
   @IsString()

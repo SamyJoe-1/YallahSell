@@ -25,11 +25,17 @@ import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
-import { OrderApplyService, type ApplyContext } from './order-apply.service';
+import {
+  OrderApplyService,
+  type ApplyContext,
+  type StockWarning,
+} from './order-apply.service';
+import { withDeadlockRetry } from '../common/db/retry-transaction';
 import {
   canAdvanceDispatch,
   canGoBackToPending,
   canTransition,
+  dispatchStageOnEnter,
   INITIAL_STATUS,
   itemsEditable,
   NO_ANSWER_STREAK_LIMIT,
@@ -170,120 +176,154 @@ export class OrderMutationsService {
     to: OrderStatus,
     actorId: bigint,
     cancelReasonId?: number | null,
-  ): Promise<void> {
+  ): Promise<StockWarning[]> {
     const actorLabel = await this.actorLabels.labelFor(actorId);
     // Filled inside the transaction, announced after it commits. Nothing may be
     // pushed to a browser while the transaction that caused it can still roll
     // back — see NotificationsService's two-phase emit.
     let staged: StagedNotification[] = [];
+    // Non-fatal: "it worked, and SKU X is down to 4". Surfaced beside the
+    // success, never as an error.
+    let warnings: StockWarning[] = [];
 
-    await this.db.$transaction(async (tx) => {
-      const order = await this.load(tx, id);
-      const type = order.type as OrderType;
-      const from = order.status as OrderStatus;
+    // ▲ RETRIED ON LOCK CONFLICTS ONLY. Entering `wfd` locks the order row and
+    // every SKU in the basket; two of those interleaving is a transient
+    // deadlock that costs nothing to redo, and an operator should never see it.
+    // A business rejection (out of stock, 409, already applied) is NOT retried
+    // — see withDeadlockRetry.
+    await withDeadlockRetry(
+      () =>
+        this.db.$transaction(async (tx) => {
+          // Re-read inside every attempt. A retry that reused state from the
+          // rolled-back attempt would decide against a world that no longer
+          // exists.
+          staged = [];
+          warnings = [];
+          const order = await this.load(tx, id);
+          const type = order.type as OrderType;
+          const from = order.status as OrderStatus;
 
-      if (!canTransition(type, from, to)) {
-        throw AppException.validation(
-          `An order cannot move from ${from} to ${to}`,
-        );
-      }
-      if (to === 'cancelled' && !cancelReasonId) {
-        throw AppException.validation('A cancellation reason is required', {
-          field: 'cancelReasonId',
-        });
-      }
+          if (!canTransition(type, from, to)) {
+            throw AppException.validation(
+              `An order cannot move from ${from} to ${to}`,
+            );
+          }
+          if (to === 'cancelled' && !cancelReasonId) {
+            throw AppException.validation('A cancellation reason is required', {
+              field: 'cancelReasonId',
+            });
+          }
 
-      const now = new Date();
-      await this.moveStatus(tx, order, to, {
-        ...(to === 'cancelled' ? { cancelReasonId } : {}),
-        ...(to === 'confirmed' ? { confirmedAt: now } : {}),
-        // Dedicated milestone columns (028) — filterable without also pinning
-        // the status. Mirror `confirmedAt`; `closedAt` still covers all three
-        // terminal kinds for the badge on the view page.
-        ...(to === 'delivered' ? { deliveredAt: now } : {}),
-        ...(to === 'cancelled' ? { cancelledAt: now } : {}),
-        ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
-          ? { closedAt: now }
-          : {}),
-        // Leaving `wfd` (only `dip` or `cancelled` lead out of it) ends the
-        // dispatch sub-stage in the SAME update — a stray non-null stage on a
-        // `dip` row is exactly what ck_orders_dispatch_stage rejects.
-        ...(from === 'wfd' ? { dispatchStage: null } : {}),
-      });
+          const now = new Date();
+          await this.moveStatus(tx, order, to, {
+            ...(to === 'cancelled' ? { cancelReasonId } : {}),
+            ...(to === 'confirmed' ? { confirmedAt: now } : {}),
+            // Dedicated milestone columns (028) — filterable without also pinning
+            // the status. Mirror `confirmedAt`; `closedAt` still covers all three
+            // terminal kinds for the badge on the view page.
+            ...(to === 'delivered' ? { deliveredAt: now } : {}),
+            ...(to === 'cancelled' ? { cancelledAt: now } : {}),
+            ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
+              ? { closedAt: now }
+              : {}),
+            // ENTERING `wfd` starts the dispatch sub-stage — `label_created` for a
+            // logistic order, null for every other type. Needed since 032: a
+            // logistic order is born at `pending` now and reaches `wfd` through
+            // THIS edge, where before it was stamped at creation.
+            ...(to === 'wfd'
+              ? { dispatchStage: dispatchStageOnEnter(type, 'wfd') }
+              : {}),
+            // Leaving `wfd` (only `dip` or `cancelled` lead out of it) ends the
+            // dispatch sub-stage in the SAME update — a stray non-null stage on a
+            // `dip` row is exactly what ck_orders_dispatch_stage rejects.
+            ...(from === 'wfd' ? { dispatchStage: null } : {}),
+          });
 
-      // Side effects run against the NEW status, so the apply service can ask
-      // "is this my stock point / billing point" without being told.
-      const ctx: ApplyContext = { ...order, type, status: to };
-      // Carries any low-stock alerts the decrement crossed a band on.
-      staged = await this.apply.onStatusEntered(tx, ctx, actorId);
+          // Side effects run against the NEW status, so the apply service can ask
+          // "is this my stock point / billing point" without being told.
+          const ctx: ApplyContext = { ...order, type, status: to };
+          // Carries any low-stock alerts the decrement crossed a band on, plus the
+          // "succeeded, but this SKU is down to 4" warnings the caller shows beside
+          // the success toast.
+          const outcome = await this.apply.onStatusEntered(tx, ctx, actorId);
+          staged = outcome.staged;
+          warnings = outcome.warnings;
 
-      // Confirmation and cancellation are themselves billable events in a
-      // call-centre profile. Accrued AFTER the move so a failed transition
-      // charges nothing.
-      if (to === 'confirmed') await this.apply.accrueFee(tx, ctx, 'order.confirmed');
-      if (to === 'delivered') await this.apply.accrueFee(tx, ctx, 'order.delivered');
-      if (to === 'returned') await this.apply.accrueFee(tx, ctx, 'order.returned');
-      if (to === 'wfd') await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
+          // Confirmation and cancellation are themselves billable events in a
+          // call-centre profile. Accrued AFTER the move so a failed transition
+          // charges nothing.
+          if (to === 'confirmed')
+            await this.apply.accrueFee(tx, ctx, 'order.confirmed');
+          if (to === 'delivered')
+            await this.apply.accrueFee(tx, ctx, 'order.delivered');
+          if (to === 'returned')
+            await this.apply.accrueFee(tx, ctx, 'order.returned');
+          if (to === 'wfd')
+            await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
 
-      this.activity.record({
-        action: 'order.status_changed',
-        entityType: 'order',
-        entityId: order.id,
-        entityLabel: order.reference,
-        summary: `Order ${order.reference}: ${from} → ${to}`,
-        diff: { status: [from, to] },
-        actorId,
-        actorLabel,
-      });
-
-      // TWO status edges notify, not ten. `confirmed` is the point the order
-      // becomes real — stock is committed and the marketer is owed — and
-      // `delivered` is the point it is done and paid. The seven states in
-      // between are internal queue positions that nobody outside the operation
-      // is waiting on, and firing on each would make the panel a status log
-      // instead of a list of things that need attention.
-      if (to === 'confirmed' || to === 'delivered') {
-        staged.push(
-          await this.notifications.stage(tx, {
-            type: to === 'confirmed' ? 'order.confirmed' : 'order.delivered',
+          this.activity.record({
+            action: 'order.status_changed',
             entityType: 'order',
             entityId: order.id,
-            // The addressed arm: the merchant whose order this is and the agent
-            // working it. Everyone else reaches it through `orders.viewAll`, so
-            // an agent NOT assigned to this order never sees it — which is the
-            // rule orders.service.ts already enforces on the list, now holding
-            // for the feed without a second copy of the predicate.
-            targets: [order.merchantId, order.agentId],
-            title:
-              to === 'confirmed'
-                ? `Order ${order.reference} confirmed`
-                : `Order ${order.reference} delivered`,
-            // No dedicated notifications page — single truncated line. The
-            // title already says "confirmed"/"delivered", so the body's job is
-            // just to name WHOSE order this is; the old suffixes ("the parcel
-            // reached the customer") repeated the title's meaning in extra
-            // words that pushed the client's name toward the clip point.
-            body:
-              to === 'confirmed'
-                ? `${order.clientName} · stock reserved`
-                : `${order.clientName} · delivered`,
-            data: {
-              orderId: order.id.toString(),
-              reference: order.reference,
-              from,
-              to,
-            },
+            entityLabel: order.reference,
+            summary: `Order ${order.reference}: ${from} → ${to}`,
+            diff: { status: [from, to] },
             actorId,
             actorLabel,
-          }),
-        );
-      }
-    });
+          });
+
+          // TWO status edges notify, not ten. `confirmed` is the point the order
+          // becomes real — stock is committed and the marketer is owed — and
+          // `delivered` is the point it is done and paid. The seven states in
+          // between are internal queue positions that nobody outside the operation
+          // is waiting on, and firing on each would make the panel a status log
+          // instead of a list of things that need attention.
+          if (to === 'confirmed' || to === 'delivered') {
+            staged.push(
+              await this.notifications.stage(tx, {
+                type:
+                  to === 'confirmed' ? 'order.confirmed' : 'order.delivered',
+                entityType: 'order',
+                entityId: order.id,
+                // The addressed arm: the merchant whose order this is and the agent
+                // working it. Everyone else reaches it through `orders.viewAll`, so
+                // an agent NOT assigned to this order never sees it — which is the
+                // rule orders.service.ts already enforces on the list, now holding
+                // for the feed without a second copy of the predicate.
+                targets: [order.merchantId, order.agentId],
+                title:
+                  to === 'confirmed'
+                    ? `Order ${order.reference} confirmed`
+                    : `Order ${order.reference} delivered`,
+                // No dedicated notifications page — single truncated line. The
+                // title already says "confirmed"/"delivered", so the body's job is
+                // just to name WHOSE order this is; the old suffixes ("the parcel
+                // reached the customer") repeated the title's meaning in extra
+                // words that pushed the client's name toward the clip point.
+                body:
+                  to === 'confirmed'
+                    ? `${order.clientName} · stock reserved`
+                    : `${order.clientName} · delivered`,
+                data: {
+                  orderId: order.id.toString(),
+                  reference: order.reference,
+                  from,
+                  to,
+                },
+                actorId,
+                actorLabel,
+              }),
+            );
+          }
+        }),
+      'order.transition',
+    );
 
     // After commit. Both halves — the status notification and any stock-band
     // alert its decrement triggered — go out together.
     this.notifications.publish(staged);
     await this.invalidate(id);
+    return warnings;
   }
 
   /**
@@ -560,7 +600,8 @@ export class OrderMutationsService {
       // The no-answer run is tracked whatever the status — it is a fact about
       // the calls, not about where the order sits.
       if (input.result === 'answered') streak = 0;
-      else if (input.result === 'no_answer') streak = current.noAnswerStreak + 1;
+      else if (input.result === 'no_answer')
+        streak = current.noAnswerStreak + 1;
 
       // STATUS IS ONLY EVER MOVED OUT OF `pending`. A call logged on an order
       // that has already left the call-centre queue (processing, no_answer,
@@ -603,7 +644,8 @@ export class OrderMutationsService {
         // normally empty — but it is collected and published rather than
         // dropped, because "the auto-advance can never move stock" is a fact
         // about the current status machine, not an invariant of this code.
-        contactStaged = await this.apply.onStatusEntered(tx, entered, actorId);
+        contactStaged = (await this.apply.onStatusEntered(tx, entered, actorId))
+          .staged;
       }
 
       this.activity.record({

@@ -27,6 +27,10 @@ const TONE: Record<NonNullable<RowAction<unknown>["tone"]>, string> = {
     "bg-warning text-primary-950 hover:brightness-110 active:brightness-95 focus-visible:outline-warning",
   danger:
     "bg-danger text-white hover:brightness-110 active:brightness-95 focus-visible:outline-danger",
+  info:
+    "bg-info text-white hover:brightness-110 active:brightness-95 focus-visible:outline-info",
+  secondary:
+    "bg-[var(--surface-muted)] text-[var(--text)] hover:brightness-95 active:brightness-90 focus-visible:outline-neutral-400 dark:hover:bg-[#1c2a39]",
   default:
     "bg-neutral-500 text-white hover:bg-neutral-400 active:bg-neutral-600 focus-visible:outline-neutral-500",
 };

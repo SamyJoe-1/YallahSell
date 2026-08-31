@@ -421,6 +421,7 @@ type AdminUserPage {
 }
 
 type AdminUserRow {
+  active: Boolean!
   avatar: String
   countryCode: String
   createdAt: String!
@@ -1150,6 +1151,7 @@ type Mutation {
   adminSaveRole(input: RoleInput!): ID!
   adminSaveUser(input: UserInput!): ID!
   adminSaveUserProfile(input: SaveProfileInput!): ID!
+  adminSetUserActive(active: Boolean!, userId: ID!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
   adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
@@ -1253,7 +1255,11 @@ type Mutation {
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
-  transitionOrder(input: TransitionOrderInput!): Boolean!
+
+  """
+  Advance one legal edge. Refusals are errors; `stockWarnings` carries the low-stock SKUs a successful dispatch left behind.
+  """
+  transitionOrder(input: TransitionOrderInput!): OrderTransitionResult!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
 
@@ -1888,11 +1894,23 @@ type OrderStatusCount {
   status: OrderStatus!
 }
 
+type OrderStockWarning {
+  band: String!
+  remaining: Int!
+  skuCode: String!
+  skuId: ID!
+}
+
 type OrderStore {
   id: ID!
   label: String!
   platform: String!
   url: String
+}
+
+type OrderTransitionResult {
+  ok: Boolean!
+  stockWarnings: [OrderStockWarning!]!
 }
 
 """
@@ -2266,7 +2284,7 @@ type Query {
   adminSkuStock(productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
-  adminUsers(countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+  adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
@@ -2500,7 +2518,7 @@ type Query {
   walletTransaction(id: ID!): WalletTxnDetail!
 
   """The wallet transaction grid. Page-paginated; never unbounded."""
-  walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 }
 
 input RecordClientErrorInput {
@@ -2883,6 +2901,14 @@ input VerifyPasswordResetCodeInput {
   email: String!
 }
 
+"""
+payout = we owe the merchant; invoice = he owes us. Derived from the sign of grossBase.
+"""
+enum WalletDocType {
+  invoice
+  payout
+}
+
 type WalletOverview {
   baseCurrency: String!
   displayCurrencyCode: String
@@ -2958,11 +2984,13 @@ type WalletTxnRow {
   createdAt: DateTime!
   currencyCode: String
   decidedAt: DateTime
+  docType: WalletDocType!
   epoch: Int
   grossBase: String!
   grossSrc: String
   id: ID!
   kind: WalletTxnKind!
+  label: String!
   note: String
   orderId: ID
   orderReference: String

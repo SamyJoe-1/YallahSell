@@ -43,6 +43,35 @@ registerEnumType(WalletTxnKindGql, {
     'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved).',
 });
 
+/**
+ * What a settled order PRODUCED — derived from the sign of `grossBase`, never
+ * stored.
+ *
+ * Every order ends as exactly one of these, whether or not finance was ours to
+ * handle:
+ *
+ *   payout    profit − fees came out POSITIVE. We owe the merchant.
+ *   invoice   it came out NEGATIVE. He owes us. That is the ONLY outcome for a
+ *             `call_center` order (it earns no profit by definition, so its
+ *             fees stand alone), and the usual one for a `logistic` /
+ *             `full_operation` order whose fee profile leaves finance with the
+ *             client — there, we bill the work and never touch the revenue.
+ *
+ * DERIVED, and deliberately so: the sign of the summed ledger IS the answer,
+ * and a stored copy is a second source of truth that can disagree with the
+ * number printed beside it. It lives on the API rather than in the browser so
+ * the grid, the drawer and the spreadsheet cannot each decide differently.
+ */
+export enum WalletDocTypeGql {
+  payout = 'payout',
+  invoice = 'invoice',
+}
+registerEnumType(WalletDocTypeGql, {
+  name: 'WalletDocType',
+  description:
+    'payout = we owe the merchant; invoice = he owes us. Derived from the sign of grossBase.',
+});
+
 export enum WalletTxnStatusGql {
   approved = 'approved',
   pending = 'pending',
@@ -79,6 +108,10 @@ export class WalletOverviewModel {
 export class WalletTxnRowModel {
   @Field(() => ID) id!: string;
   @Field(() => WalletTxnKindGql) kind!: WalletTxnKindGql;
+  /** payout (we owe him) or invoice (he owes us). Derived from the sign. */
+  @Field(() => WalletDocTypeGql) docType!: WalletDocTypeGql;
+  /** Ready-made one-liner: "Payout of order #CS-…" / "Invoice of order #CS-…". */
+  @Field() label!: string;
   @Field(() => WalletTxnStatusGql) status!: WalletTxnStatusGql;
   @Field(() => ID) userId!: string;
   /** Set for kind 'order'. */
@@ -205,6 +238,16 @@ export class WalletTxnListArgs extends AdminListArgs {
   @IsOptional()
   @IsEnum(WalletTxnKindGql)
   kind?: WalletTxnKindGql;
+
+  /**
+   * payout / invoice. Filtered as a SIGN PREDICATE on `gross_base`, not on a
+   * stored column — `idx_wtxn_list` still drives the scan and the filter costs
+   * nothing extra.
+   */
+  @Field(() => WalletDocTypeGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(WalletDocTypeGql)
+  docType?: WalletDocTypeGql;
 
   /** Order reference substring. Also what `search` matches. */
   @Field({ nullable: true })

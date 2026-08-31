@@ -32,6 +32,7 @@ import {
   OrderProductFilterOptionModel,
   OrderSkuFilterOptionModel,
   OrderStatusCountModel,
+  OrderTransitionResultModel,
   ProductOptionModel,
   SetFinalTotalInput,
   SetPrimaryTotalInput,
@@ -155,7 +156,8 @@ export class OrdersResolver {
     // injected service on `this`), but the published field must be, because
     // `orders_` is not a name any client should have to type.
     name: 'orders',
-    description: 'The order queue. Cursor-paginated; never returns an unbounded list.',
+    description:
+      'The order queue. Cursor-paginated; never returns an unbounded list.',
   })
   @Permissions('orders.view')
   async listOrders(
@@ -364,12 +366,16 @@ export class OrdersResolver {
    * because the guard decorator takes one key and this endpoint carries two
    * risk levels depending on its argument.
    */
-  @Mutation(() => Boolean)
+  @Mutation(() => OrderTransitionResultModel, {
+    description:
+      'Advance one legal edge. Refusals are errors; `stockWarnings` carries the ' +
+      'low-stock SKUs a successful dispatch left behind.',
+  })
   @Permissions('orders.status.advance')
   async transitionOrder(
     @Args('input') input: TransitionOrderInput,
     @CurrentUser() me: AuthContextUser,
-  ): Promise<boolean> {
+  ): Promise<OrderTransitionResultModel> {
     if (input.to === 'cancelled') {
       // Checked here rather than by the decorator: this endpoint carries two
       // different risk levels depending on its argument, and @Permissions takes
@@ -380,13 +386,13 @@ export class OrdersResolver {
         );
       }
     }
-    await this.mutations.transition(
+    const stockWarnings = await this.mutations.transition(
       BigInt(input.orderId),
       input.to,
       me.id,
       input.cancelReasonId ?? null,
     );
-    return true;
+    return { ok: true, stockWarnings };
   }
 
   @Mutation(() => Boolean, {
@@ -510,11 +516,7 @@ export class OrdersResolver {
     @Args('input') input: SetPrimaryTotalInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
-    await this.items.setPrimaryTotal(
-      BigInt(input.orderId),
-      input.total,
-      me.id,
-    );
+    await this.items.setPrimaryTotal(BigInt(input.orderId), input.total, me.id);
     return true;
   }
 

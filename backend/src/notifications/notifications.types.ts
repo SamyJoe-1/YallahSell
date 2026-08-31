@@ -46,6 +46,8 @@ export type NotificationType =
   // ── Users. Admin-exclusive by construction — see AUDIENCE below. ──────────
   | 'user.registered' //    self-service sign-up
   | 'user.created' //       created by an admin from the dashboard
+  | 'user.disabled' //      an admin flipped the account kill-switch off
+  | 'user.enabled' //       …and back on
   // ── Content ───────────────────────────────────────────────────────────────
   | 'banner.created'
   | 'collection.created'
@@ -154,6 +156,8 @@ export const AUDIENCE: Record<NotificationType, AudienceSpec> = {
   // not have. There is no code path that could leak these.
   'user.registered': { permission: 'users.view' },
   'user.created': { permission: 'users.view' },
+  'user.disabled': { permission: 'users.view' },
+  'user.enabled': { permission: 'users.view' },
 
   'banner.created': { permission: 'banners.view' },
   'collection.created': { permission: 'collections.view' },

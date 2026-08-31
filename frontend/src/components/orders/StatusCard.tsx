@@ -154,12 +154,23 @@ export function StatusCard({
 
   const apply = async (): Promise<void> => {
     if (!picked) return;
-    await transitionOrder(
+    const warnings = await transitionOrder(
       order.id,
       picked,
       needsReason ? Number(reasonId) : undefined,
     );
     notify.success(t("orders.statusChanged"));
+    // The move SUCCEEDED and left one or more SKUs nearly empty. Shown as a
+    // second, non-blocking notice rather than folded into the success line:
+    // "it worked" and "you are about to run out of BLU-M" are two facts, and
+    // the operator needs to act on only one of them.
+    for (const w of warnings) {
+      notify.warning(
+        w.remaining === 0
+          ? `${w.skuCode} is now out of stock.`
+          : `${w.skuCode} is down to ${w.remaining} unit${w.remaining === 1 ? "" : "s"}.`,
+      );
+    }
     await onChanged();
   };
 

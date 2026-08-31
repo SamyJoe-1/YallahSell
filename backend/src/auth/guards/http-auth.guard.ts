@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import type { Request } from 'express';
 import { AppException } from '../../common/errors/app.exception';
+import { ErrorCode } from '../../common/errors/error-codes';
 import { TokenService } from '../token.service';
 
 /** A request that has passed this guard carries a verified user. */
@@ -27,8 +28,19 @@ export class HttpAuthGuard implements CanActivate {
     if (scheme !== 'Bearer' || !token) throw AppException.unauthenticated();
 
     const payload = await this.tokens.verifyAccess(token);
+    const userId = BigInt(payload.sub);
+
+    // Same account kill-switch check as GqlAuthGuard — a disabled user loses
+    // the REST surface (exports, downloads) on their next request too.
+    if (!(await this.tokens.isAccountActive(userId))) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'Your account is disabled. Contact support.',
+      );
+    }
+
     (req as AuthedRequest).user = {
-      id: BigInt(payload.sub),
+      id: userId,
       roleId: payload.roleId ? BigInt(payload.roleId) : null,
     };
     return true;

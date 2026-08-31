@@ -90,6 +90,13 @@ export type ActivityAction =
   // balance card without any order changing.
   | 'wallet.txn_status_changed'
   | 'user.roles_changed'
+  // The account kill-switch (`users.active`). Its own verb, not `user.updated`:
+  // "who locked this person out, and when?" is the question the audit trail is
+  // read to answer after someone loses access, and folding it into a generic
+  // edit would bury it under profile tweaks. Same reasoning as
+  // `integration.enabled` / `integration.disabled` above.
+  | 'user.disabled'
+  | 'user.enabled'
   | 'role.permissions_changed'
   | 'country.rate_changed'
   | 'cache.flushed'

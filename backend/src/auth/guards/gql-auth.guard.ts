@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { GqlExecutionContext } from '@nestjs/graphql';
 import type { Request } from 'express';
 import { AppException } from '../../common/errors/app.exception';
+import { ErrorCode } from '../../common/errors/error-codes';
 import { TokenService } from '../token.service';
 
 /**
@@ -20,8 +21,21 @@ export class GqlAuthGuard implements CanActivate {
     if (scheme !== 'Bearer' || !token) throw AppException.unauthenticated();
 
     const payload = await this.tokens.verifyAccess(token);
+    const userId = BigInt(payload.sub);
+
+    // The one thing a stateless token cannot carry: whether the account was
+    // disabled AFTER it was issued. One Redis GET (see TokenService), so a user
+    // an admin just disabled loses the dashboard on their very next request
+    // rather than whenever their 15-minute access token happens to expire.
+    if (!(await this.tokens.isAccountActive(userId))) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'Your account is disabled. Contact support.',
+      );
+    }
+
     (req as Request & { user?: unknown }).user = {
-      id: BigInt(payload.sub),
+      id: userId,
       roleId: payload.roleId ? BigInt(payload.roleId) : null,
     };
     return true;

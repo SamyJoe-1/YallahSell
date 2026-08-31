@@ -18,22 +18,6 @@ import {
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
 
-/**
- * The grid's one-line label for a transaction.
- *
- *   order settlement, credit  → "Payout of order #CS-260830-…"
- *   order settlement, charge   → "Invoice of order #CS-260830-…"  (negative — a
- *                                fee we billed, e.g. RTO on a returned order)
- *   adjustment / payout        → the kind, capitalised
- */
-function labelFor(r: WalletTxnRow): string {
-  if (r.kind === "order") {
-    const ref = r.orderReference ?? r.orderId ?? "";
-    const verb = r.grossBase.startsWith("-") ? "Invoice" : "Payout";
-    return `${verb} of order #${ref}`;
-  }
-  return r.kind.charAt(0).toUpperCase() + r.kind.slice(1);
-}
 
 /**
  * Wallet (031).
@@ -73,7 +57,9 @@ export default function WalletPage() {
         key: "label",
         label: "Label",
         render: (r) => {
-          const text = labelFor(r);
+          // Built server-side (WalletService.labelFor) so the grid, the drawer
+          // and the exported sheet cannot word the same row differently.
+          const text = r.label;
           return r.orderId ? (
             <button
               type="button"
@@ -142,8 +128,20 @@ export default function WalletPage() {
         ],
       },
       {
+        // payout vs invoice — the sign of the amount, and the question an
+        // accountant actually opens this page with ("what do we owe / what are
+        // we owed").
+        key: "docType",
+        label: "Type",
+        kind: "select",
+        options: [
+          { value: "payout", label: "Payout — we owe" },
+          { value: "invoice", label: "Invoice — they owe" },
+        ],
+      },
+      {
         key: "kind",
-        label: "Kind",
+        label: "Source",
         kind: "select",
         options: [
           { value: "order", label: "order" },
