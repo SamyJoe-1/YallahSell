@@ -52,6 +52,14 @@ export type ActivityAction =
   // stock and money BACKWARDS, and after it the lines may legitimately change —
   // so the audit trail has to distinguish it from an ordinary edit or the
   // before/after of a reset looks like tampering.
+  // `order.created` — the row came into existence, and by which of the two
+  // doors. Its own verb rather than a `status_changed` to the initial state:
+  // "who created this?" is the first question asked of a disputed order, and
+  // an import writes ONE `order.imported` event for a whole sheet rather than
+  // 2,000 `order.created` ones, which would bury every other verb in the feed
+  // and cost 2,000 buffer slots for a single operator action.
+  | 'order.created'
+  | 'order.imported'
   | 'order.status_changed'
   | 'order.reset'
   | 'order.contacted'

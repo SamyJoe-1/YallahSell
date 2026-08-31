@@ -11,6 +11,7 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsNumberString,
@@ -291,6 +292,16 @@ export class OrderMoneyModel {
   @Field() liftCostTotal!: string;
   @Field() freeGiftCost!: string;
   @Field() deliveryFee!: string;
+  @Field({
+    description:
+      'Return-to-origin fee. Non-zero only on a RETURNED drop-shipping order; 0.00 otherwise. Mutually exclusive with deliveryFee.',
+  })
+  rtoFee!: string;
+  @Field({
+    description:
+      'The drop-shipping Operation line in force given status: deliveryFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.',
+  })
+  operationFee!: string;
   @Field(() => Int) liftSplitBp!: number;
 
   @Field({ description: 'Projected. May be negative — a loss is reported, not clamped.' })
@@ -324,6 +335,32 @@ export class OrderMoneyModel {
   /** Revenue the operation added on top of what the marketer sold. */
   @Field({ description: 'liftTotal as a percentage of primaryTotal, one decimal.' })
   liftPercent!: string;
+
+  // ── Finance-card display figures (composed server-side, §6) ────────────────
+  // The card renders these directly rather than re-deriving margin from raw
+  // settlement internals on the client.
+
+  @Field({
+    description:
+      'Drop-shipping only. Σ(unitCost × qty) over every line kind — the whole basket that left the shelf. "0.00" on non-drop orders, which do not show this line.',
+  })
+  productCost!: string;
+  @Field({ description: 'Projected marketerPrimaryNet — the "Primary Profit" line.' })
+  primaryProfit!: string;
+  @Field({
+    description: 'Projected payout (primary + marketer lift) — the "Total Profit" line.',
+  })
+  totalProfit!: string;
+  @Field({
+    description:
+      "Projected companyLiftNet — the platform's share of the extra profit. Shown only when > 0, drop-shipping only.",
+  })
+  platformShare!: string;
+  @Field({
+    description:
+      'Non-drop-shipping "Profit" line: payableTotal − feesTotal, i.e. the order value net of every profile fee owed. "0.00" of interest only to non-drop orders.',
+  })
+  merchantNet!: string;
 }
 
 /** A city or an area on the order, resolved for display. */
@@ -631,6 +668,20 @@ export class OrderListArgs extends AdminListArgs {
   agentId?: string;
 
   /**
+   * "Unassigned" sidebar view — orders with no operator (`agent_id IS NULL`).
+   * A dedicated flag rather than a magic `agentId` value: `agent_id` is a
+   * numeric FK with no sentinel, and `IS NULL` is a different index probe on
+   * `idx_orders_agent` than an equality. Wins over `agentId` when both arrive.
+   */
+  @Field(() => Boolean, {
+    nullable: true,
+    description: 'Only orders with no assigned operator. Takes precedence over agentId.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  unassigned?: boolean;
+
+  /**
    * Which timestamp the shared date window (datePreset / dateFrom / dateTo)
    * filters on. Absent ⇒ `created`.
    */
@@ -839,6 +890,44 @@ export class OrderSkuFilterOptionModel {
   @Field() titleEn!: string;
   @Field() titleAr!: string;
   @Field(() => String, { nullable: true }) variety!: string | null;
+}
+
+/**
+ * Delete-confirmation payload for the queue's Delete action (single or bulk).
+ *
+ * NOT `adminArchivePreview`: the `order` cascade plan is childless (see
+ * cascade-plan.ts), so that preview only ever says "1 record". This reports the
+ * children the archive keeps but hides, and names the orders it must refuse.
+ */
+@ObjectType('OrderDeleteLink')
+export class OrderDeleteLinkModel {
+  @Field() label!: string;
+  @Field(() => Int) count!: number;
+}
+
+@ObjectType('OrderDeleteBlocker')
+export class OrderDeleteBlockerModel {
+  @Field(() => ID) id!: string;
+  @Field() reference!: string;
+  @Field() reason!: string;
+}
+
+@ObjectType('OrderDeletePreview')
+export class OrderDeletePreviewModel {
+  @Field(() => Int, {
+    description: 'Orders in the selection the caller may archive right now.',
+  })
+  archivable!: number;
+
+  @Field(() => [OrderDeleteBlockerModel], {
+    description: 'Orders that cannot be archived, each with the reason.',
+  })
+  blockers!: OrderDeleteBlockerModel[];
+
+  @Field(() => [OrderDeleteLinkModel], {
+    description: 'Attached records across the selection — kept, hidden with the order.',
+  })
+  links!: OrderDeleteLinkModel[];
 }
 
 /** Shared args for the queue's server-searched filter option lists. */

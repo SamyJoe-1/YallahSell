@@ -35,12 +35,17 @@ export interface ModalProps {
   loading?: boolean;
   /** Block dismissal while a mutation is in flight. */
   busy?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   /** Red accent + danger framing, for destructive confirmations. */
   tone?: "default" | "danger";
 }
 
-const SIZES = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl" } as const;
+const SIZES = {
+  sm: "max-w-sm",
+  md: "max-w-lg",
+  lg: "max-w-2xl",
+  xl: "max-w-5xl",
+} as const;
 
 export function Modal({
   open,

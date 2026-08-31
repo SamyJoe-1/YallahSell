@@ -25,6 +25,7 @@ import {
   fetchCancelReasons,
   searchOrderProducts,
   searchOrderSkus,
+  assignOrders,
   formatMoney,
   STATUS_KEY,
   TYPE_LABEL,
@@ -35,9 +36,12 @@ import {
   type OrderType,
 } from "@/lib/api/orders";
 import { fetchDialCodes, fetchCities, placeLabel, type DialCode } from "@/lib/api/geo";
+import { notify } from "@/lib/notify";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
+import { OrderQuickView } from "./OrderQuickView";
+import { OrderDeleteDialog } from "./OrderDeleteDialog";
 
 /**
  * Orders — one page, six sidebar views (`?view=`), the SAME `<DataTable>` as
@@ -45,6 +49,7 @@ import { AssignOrderDialog } from "./AssignOrderDialog";
  *
  *   (none)      All Orders  — everything the caller may see
  *   mine        My Orders   — orders assigned to me (agent_id = my id)
+ *   unassigned  Unassigned  — orders with no operator (agent_id IS NULL)
  *   pending     status = pending
  *   processing  status ∈ {processing, no_answer}
  *   shipping    status ∈ {wfd, dip}
@@ -59,7 +64,14 @@ import { AssignOrderDialog } from "./AssignOrderDialog";
  * a change to `<DataTable>` — it just sets the `status` filter in the URL.
  */
 
-type ViewKey = "all" | "mine" | "pending" | "processing" | "shipping" | "returned";
+type ViewKey =
+  | "all"
+  | "mine"
+  | "unassigned"
+  | "pending"
+  | "processing"
+  | "shipping"
+  | "returned";
 
 const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
   pending: ["pending"],
@@ -71,6 +83,7 @@ const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
 const VIEW_TITLE: Record<ViewKey, MessageKey> = {
   all: "nav.ordersAll",
   mine: "nav.ordersMine",
+  unassigned: "nav.ordersUnassigned",
   pending: "nav.ordersPending",
   processing: "nav.ordersProcessing",
   shipping: "nav.ordersShipping",
@@ -112,6 +125,41 @@ function callsTone(attempts: number): OrderTone {
   return "success";
 }
 
+function PlusIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+function UploadIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
+    </svg>
+  );
+}
+
 function AssignIcon() {
   return (
     <svg
@@ -132,6 +180,43 @@ function AssignIcon() {
   );
 }
 
+function EditIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m2 0v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6" />
+    </svg>
+  );
+}
+
 export default function OrdersPage() {
   const { t, locale } = useI18n();
   const router = useAppRouter();
@@ -146,6 +231,8 @@ export default function OrdersPage() {
   const cardKey = showStats ? params.get("cards") : null;
 
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
+  const [viewFor, setViewFor] = React.useState<string | null>(null);
+  const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
@@ -220,6 +307,7 @@ export default function OrdersPage() {
         for (const s of groupStatuses) q.append("statuses", s);
       }
       if (view === "mine" && meId) q.set("agentId", meId);
+      if (view === "unassigned") q.set("unassigned", "1");
       return fetchOrders(q);
     },
     [view, cardKey, meId],
@@ -279,7 +367,9 @@ export default function OrdersPage() {
         },
       },
       // Product — first (primary) line's title, truncated, over a coloured
-      // widget of the price the customer actually pays.
+      // widget of the price the customer actually pays. A zero payable total is
+      // almost always a data problem (missing prices / a broken import), so it
+      // flips the widget to danger rather than reading as a legitimate "free".
       {
         key: "product",
         label: t("col.product"),
@@ -288,13 +378,14 @@ export default function OrdersPage() {
             (locale === "ar" ? o.firstProductAr : o.firstProductEn) ??
             o.firstProductEn ??
             o.firstProductAr;
+          const zeroTotal = Number(o.payableTotal) === 0;
           return (
             <TwoLine
               primary={
                 <span title={title ?? undefined}>{title ?? "—"}</span>
               }
               secondary={
-                <Pill tone="success">
+                <Pill tone={zeroTotal ? "danger" : "success"}>
                   {formatMoney(o.payableTotal, o.currencyCode)}
                 </Pill>
               }
@@ -586,33 +677,77 @@ export default function OrdersPage() {
     loadCities,
   ]);
 
+  // Bulk "Unassign" — the mirror of Assign, so it lives right beside it in the
+  // selection bar rather than as a per-row control. Clears `agent_id` in one
+  // batch call; no dialog, because there is nothing to pick.
+  const unassignSelected = React.useCallback(
+    async (rows: OrderRow[]): Promise<void> => {
+      const ids = rows.map((r) => r.id);
+      try {
+        const n = await assignOrders(ids, null);
+        notify.success(t("orders.assignCleared", { n }));
+        refresh();
+      } catch (e) {
+        notify.error((e as Error).message);
+      }
+    },
+    [t, refresh],
+  );
+
   // ── Row / bulk actions ───────────────────────────────────────────────────
+  // View opens the quick-look POPUP (short, merchant-facing). Edit goes to the
+  // full editable page. That split is not permission-enforced yet — both ride
+  // `orders.view` for now; see OrderQuickView.
   const rowActions: Array<RowAction<OrderRow>> = [
     {
       key: "view",
       label: t("act.view"),
       icon: <EyeIcon />,
       tone: "success",
+      onSelect: (o) => setViewFor(o.id),
+      permission: "orders.view",
+    },
+    {
+      key: "edit",
+      label: t("act.edit"),
+      icon: <EditIcon />,
+      tone: "primary",
       onSelect: (o) => router.push(`/orders/${o.id}`),
       permission: "orders.view",
     },
     {
-      key: "assign",
-      label: t("orders.assign"),
-      icon: <AssignIcon />,
-      tone: "primary",
-      onSelect: (o) => setAssignFor([o.id]),
-      permission: "orders.viewAll",
+      key: "delete",
+      label: t("act.delete"),
+      icon: <TrashIcon />,
+      tone: "danger",
+      onSelect: (o) => setDeleteFor([o.id]),
+      permission: "orders.delete",
     },
   ];
 
   const bulkActions: Array<BulkAction<OrderRow>> = [
+    // Assign and Unassign are a pair — both bulk-only, side by side.
     {
       key: "assign",
       label: t("orders.assign"),
       icon: <AssignIcon />,
       onSelect: (rows) => setAssignFor(rows.map((r) => r.id)),
       permission: "orders.viewAll",
+    },
+    {
+      key: "unassign",
+      label: t("orders.unassign"),
+      icon: <AssignIcon />,
+      onSelect: unassignSelected,
+      permission: "orders.viewAll",
+    },
+    {
+      key: "delete",
+      label: t("act.delete"),
+      icon: <TrashIcon />,
+      tone: "danger",
+      onSelect: (rows) => setDeleteFor(rows.map((r) => r.id)),
+      permission: "orders.delete",
     },
   ];
 
@@ -635,6 +770,33 @@ export default function OrdersPage() {
         showDate
         rowActions={rowActions}
         bulkActions={bulkActions}
+        /*
+          The two doors into the section, each behind its OWN permission.
+          `orders.create` is the ordinary grant — one order, typed by whoever
+          took the call. `orders.import` is supervisory: one mis-picked merchant
+          on the wizard's confirm step writes two thousand rows against the
+          wrong account, so it is granted deliberately and to fewer people.
+          <DataTable> hides an action whose permission the caller lacks, so an
+          agent simply never sees Import.
+        */
+        headerActions={[
+          {
+            key: "import",
+            label: t("act.importOrders"),
+            href: "/orders/import",
+            variant: "outline",
+            permission: "orders.import",
+            icon: <UploadIcon />,
+          },
+          {
+            key: "create",
+            label: t("act.createOrder"),
+            href: "/orders/create",
+            variant: "primary",
+            permission: "orders.create",
+            icon: <PlusIcon />,
+          },
+        ]}
       />
 
       <AssignOrderDialog
@@ -642,6 +804,21 @@ export default function OrdersPage() {
         open={assignFor !== null}
         orderIds={assignFor ?? []}
         onClose={() => setAssignFor(null)}
+        onDone={refresh}
+      />
+
+      <OrderQuickView
+        key={viewFor ?? "none"}
+        open={viewFor !== null}
+        orderId={viewFor}
+        onClose={() => setViewFor(null)}
+      />
+
+      <OrderDeleteDialog
+        key={deleteFor?.join(",") ?? "none"}
+        open={deleteFor !== null}
+        orderIds={deleteFor ?? []}
+        onClose={() => setDeleteFor(null)}
         onDone={refresh}
       />
     </div>

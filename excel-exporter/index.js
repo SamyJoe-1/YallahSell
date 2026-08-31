@@ -161,6 +161,213 @@ app.post('/export', async (req, res) => {
   }
 });
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * POST /parse — the other direction. Workbook in, JSON out.
+ * ═══════════════════════════════════════════════════════════════════════════
+ *
+ * WHY THE PARSER LIVES HERE AND NOT IN THE API OR THE BROWSER
+ * -----------------------------------------------------------
+ *   • THE BROWSER cannot read .xlsx without a spreadsheet library, and adding
+ *     one is a new dependency on the front end. This service already has
+ *     ExcelJS and already exists.
+ *   • THE API must not grow one either, and — more to the point — must not grow
+ *     ExcelJS's memory profile. Parsing a 50k-row workbook allocates the whole
+ *     sheet; doing that inside the process that serves every dashboard request
+ *     is how one operator's import becomes everybody's latency spike.
+ *
+ * So the same isolation argument that put the WRITER here applies to the
+ * READER, and this service keeps its one property: it knows nothing about
+ * Clickshare's database, schema or domain. It turns bytes into a grid of
+ * strings. Deciding what those strings MEAN is the API's job.
+ *
+ * CONTRACT
+ *   POST /parse?format=xlsx|csv        body: the raw file bytes
+ *   → { headers: string[], rows: string[][], totalRows, truncated }
+ *
+ * EVERY CELL COMES BACK AS A STRING, deliberately. A phone number is the
+ * canonical case: Excel stores 0501234567 as the NUMBER 501234567 and the
+ * leading zero — the trunk prefix the normaliser needs — is gone before anyone
+ * sees it. Dates, SKU codes like "007-A" and quantities all have the same
+ * problem in different clothes. Handing the API strings makes the type
+ * decisions happen in one place that knows what each column is for.
+ */
+
+const PARSE_MAX_ROWS = 50_000;
+const PARSE_MAX_COLS = 100;
+
+/** ExcelJS hands back a value that may be a formula result, a rich text run… */
+function cellText(value) {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) {
+    // ISO date only. A sheet's dates are never a field we import today, but
+    // returning "[object Date]" would be a silent data loss if one ever is.
+    return value.toISOString().slice(0, 10);
+  }
+  if (typeof value === 'object') {
+    // { formula, result } | { richText: [...] } | { text, hyperlink } | { error }
+    if (Array.isArray(value.richText)) {
+      return value.richText.map((r) => r.text ?? '').join('');
+    }
+    if ('result' in value) return cellText(value.result);
+    if ('text' in value) return String(value.text);
+    if ('error' in value) return '';
+    return '';
+  }
+  return String(value).trim();
+}
+
+/**
+ * CSV, parsed properly rather than by `split(',')`.
+ *
+ * Addresses contain commas and quotes — "Flat 3, Al Olaya" is ONE field, and
+ * the naive split turns it into two, shifting every column after it by one for
+ * that row only. That is the bug that imports a phone number into the address
+ * column for 4% of a file and nobody notices until the drivers call.
+ *
+ * Handles: quoted fields, escaped quotes (""), CRLF/LF/CR line endings, and a
+ * UTF-8 BOM (which Excel writes, and which otherwise becomes part of the first
+ * header's name so nothing maps to it).
+ */
+function parseCsv(text) {
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else quoted = false;
+      } else field += ch;
+      continue;
+    }
+
+    if (ch === '"') {
+      quoted = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i += 1;
+      row.push(field);
+      field = '';
+      rows.push(row);
+      row = [];
+      if (rows.length > PARSE_MAX_ROWS + 1) break;
+    } else {
+      field += ch;
+    }
+  }
+  // The last line usually has no terminator. Dropping it silently loses one
+  // real order per file.
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.map((r) => r.map((c) => c.trim()));
+}
+
+app.post(
+  '/parse',
+  express.raw({ type: '*/*', limit: '25mb' }),
+  async (req, res) => {
+    const format = String(req.query.format || '').toLowerCase();
+    const buf = req.body;
+
+    if (!Buffer.isBuffer(buf) || buf.length === 0) {
+      return res.status(400).json({ error: 'Send the file as the raw request body.' });
+    }
+
+    try {
+      let grid;
+
+      if (format === 'csv') {
+        grid = parseCsv(buf.toString('utf8'));
+      } else {
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(buf);
+        // The FIRST sheet, always. Asking the operator which tab to use is a
+        // whole extra wizard step to serve a case that is nearly always "the
+        // only one there is" — and when it is not, the first is the one they
+        // were looking at.
+        const sheet = wb.worksheets[0];
+        if (!sheet) {
+          return res.status(400).json({ error: 'That workbook has no sheets.' });
+        }
+        grid = [];
+        // `includeEmpty: false` skips blank rows, but the SHEET ROW NUMBER is
+        // what the whole import reports against — so it is carried explicitly
+        // rather than inferred from array position.
+        sheet.eachRow({ includeEmpty: false }, (r, rowNumber) => {
+          if (grid.length > PARSE_MAX_ROWS + 1) return;
+          const cells = [];
+          for (let c = 1; c <= Math.min(sheet.columnCount, PARSE_MAX_COLS); c += 1) {
+            cells.push(cellText(r.getCell(c).value));
+          }
+          cells.sheetRow = rowNumber;
+          grid.push(cells);
+        });
+      }
+
+      if (grid.length === 0) {
+        return res.status(400).json({ error: 'That file is empty.' });
+      }
+
+      // ▲ TRIM THE PHANTOM COLUMNS.
+      //
+      // `sheet.columnCount` is the widest extent Excel has ever TOUCHED, not the
+      // width of the data: a cell that was formatted and then cleared, or a
+      // stray space in row 900, permanently widens it. Reading to that width
+      // hands the mapping step trailing unnamed columns that hold nothing —
+      // and the operator then has to scroll past them wondering which one is
+      // theirs. The header row is the authority on how wide the sheet is.
+      const rawHeaders = (grid[0] || []).map((h) => String(h || '').trim());
+      let width = rawHeaders.length;
+      while (width > 0 && rawHeaders[width - 1] === '') width -= 1;
+
+      const headers = rawHeaders.slice(0, width);
+      const body = grid.slice(1);
+
+      // A row that is blank across every column is Excel padding, not data.
+      // Left in, it becomes an order with no customer and six "missing field"
+      // lines in the report for something the operator never typed.
+      const rows = [];
+      for (let i = 0; i < body.length && rows.length < PARSE_MAX_ROWS; i += 1) {
+        const r = body[i];
+        if (r.slice(0, width).every((c) => String(c || '').trim() === '')) continue;
+        rows.push({
+          // 1-based and counted from the top of the FILE, so it matches what
+          // the operator sees in the row gutter of their own spreadsheet.
+          sheetRow: r.sheetRow ?? i + 2,
+          // Padded as well as trimmed: a short row (Excel omits trailing empty
+          // cells) must still line up with the header, or every mapped index
+          // past the gap reads `undefined` on that row alone.
+          cells: Array.from({ length: width }, (_, c) => String(r[c] ?? '')),
+        });
+      }
+
+      return res.json({
+        headers,
+        rows,
+        totalRows: rows.length,
+        truncated: body.length > PARSE_MAX_ROWS,
+      });
+    } catch (err) {
+      console.error('[exporter] parse failed:', err);
+      return res
+        .status(400)
+        .json({ error: 'That file could not be read as a spreadsheet.' });
+    }
+  },
+);
+
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
 // Bound to loopback by default: server-to-server only. Set EXPORT_HOST to

@@ -116,6 +116,7 @@ function hydrateOrderDoc<
     agentId: unknown;
     primaryTotal: unknown;
     deliveryFee: unknown;
+    rtoFee: unknown;
     feesTotal: unknown;
     createdAt: unknown;
     confirmedAt: unknown;
@@ -142,6 +143,7 @@ function hydrateOrderDoc<
     agentId: big(doc.agentId),
     primaryTotal: dec(doc.primaryTotal),
     deliveryFee: dec(doc.deliveryFee),
+    rtoFee: dec(doc.rtoFee),
     feesTotal: dec(doc.feesTotal),
     finalTotal: dec(doc.finalTotal),
     // Coordinates stay Decimal all the way to the wire, where they become
@@ -203,6 +205,8 @@ export interface OrderListFilter {
   cityId?: string | null;
   merchantId?: string | null;
   agentId?: string | null;
+  /** "Unassigned" view — `agent_id IS NULL`. Wins over `agentId`. */
+  unassigned?: boolean | null;
   cancelReasonId?: number | null;
   /** Orders whose lines include ANY of these products. Bounded upstream. */
   productIds?: number[] | null;
@@ -274,7 +278,14 @@ export class OrdersService {
       ...(f.countryId ? { countryId: f.countryId } : {}),
       ...(f.cityId ? { clientCityId: BigInt(f.cityId) } : {}),
       ...(f.merchantId ? { merchantId: BigInt(f.merchantId) } : {}),
-      ...(f.agentId ? { agentId: BigInt(f.agentId) } : {}),
+      // `unassigned` wins over a concrete `agentId`: the "Unassigned" view is
+      // exactly `agent_id IS NULL`, and it rides the leading column of
+      // idx_orders_agent.
+      ...(f.unassigned
+        ? { agentId: null }
+        : f.agentId
+          ? { agentId: BigInt(f.agentId) }
+          : {}),
       ...(f.cancelReasonId ? { cancelReasonId: f.cancelReasonId } : {}),
       ...OrdersService.callCountClause(f.callCount),
       ...OrdersService.itemsClause(f.productIds, f.skuIds),
@@ -410,7 +421,7 @@ export class OrdersService {
       f.countryId ?? '-',
       f.cityId ?? '-',
       f.merchantId ?? '-',
-      f.agentId ?? '-',
+      f.unassigned ? 'unassigned' : (f.agentId ?? '-'),
       f.cancelReasonId ?? '-',
       f.productIds?.length ? [...f.productIds].sort((a, b) => a - b).join(',') : '-',
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
@@ -1015,7 +1026,12 @@ export class OrdersService {
     const projected = settle({
       primaryTotal: doc.primaryTotal,
       primaryCostTotal: totals.primaryCostTotal,
+      // Both pass straight through: settlement guarantees they are mutually
+      // exclusive (a delivered order snapshots `deliveryFee` and leaves
+      // `rtoFee` at 0; a returned drop-shipping order does the reverse), and
+      // both are still 0 before the billing point.
       deliveryFee: doc.deliveryFee,
+      rtoFee: doc.rtoFee ?? new Prisma.Decimal(0),
       liftTotal: totals.liftTotal,
       liftCostTotal: totals.liftCostTotal,
       freeGiftCost: totals.freeGiftCost,
@@ -1098,5 +1114,80 @@ export class OrdersService {
         select: { id: true, content: true },
       }),
     );
+  }
+
+  /**
+   * "What is attached to these orders, and may they be archived at all?"
+   *
+   * The `order` cascade plan is childless on purpose (see cascade-plan.ts), so
+   * the generic `adminArchivePreview` only ever reports "1 record". This reads
+   * the children the archive KEEPS but hides — so the Delete dialog can warn
+   * before the click — and names the orders it must refuse (finance settled).
+   *
+   * Cold path: an admin clicked Delete on a handful of ticked rows. Scoped
+   * through the same visibility predicate as every other read so a caller with
+   * `orders.delete` but not `orders.viewAll` still cannot probe rows outside
+   * their own set. Not cached — it is a pre-action check, and stale counts here
+   * would defeat the warning.
+   */
+  async deletePreview(viewer: Viewer, ids: bigint[]) {
+    const uniq = [...new Set(ids.map((v) => v.toString()))].map((v) => BigInt(v));
+    if (uniq.length === 0) {
+      return { archivable: 0, blockers: [], links: [] };
+    }
+
+    const visible = await this.db.order.findMany({
+      where: {
+        AND: [this.scopeFor(viewer), { id: { in: uniq }, deletedAt: null }],
+      },
+      select: { id: true, reference: true, financeSettledAt: true },
+    });
+
+    const blockers = visible
+      .filter((o) => o.financeSettledAt !== null)
+      .map((o) => ({
+        id: o.id.toString(),
+        reference: o.reference,
+        reason:
+          'Financially settled — archiving it would hide a paid order from the wallet ledger. Reset or cancel it first.',
+      }));
+
+    const archivableIds = visible
+      .filter((o) => o.financeSettledAt === null)
+      .map((o) => o.id);
+
+    if (archivableIds.length === 0) {
+      return { archivable: 0, blockers, links: [] };
+    }
+
+    const scope = { orderId: { in: archivableIds } };
+    const [lines, calls, ledger, fees, stock] = await Promise.all([
+      this.db.orderItem.count({ where: scope }),
+      this.db.orderContact.count({ where: scope }),
+      this.db.orderLedger.count({ where: scope }),
+      this.db.orderFee.count({ where: scope }),
+      this.db.orderStockMove.groupBy({
+        by: ['skuId'],
+        where: scope,
+        _sum: { qty: true },
+      }),
+    ]);
+
+    // `order_stock_moves.qty` is signed — negative = taken, positive = returned.
+    // Net negative per SKU means the order is still holding that many units.
+    const heldUnits = stock.reduce(
+      (a, s) => a + Math.max(0, -(s._sum.qty ?? 0)),
+      0,
+    );
+
+    const links = [
+      { label: 'Product lines', count: lines },
+      { label: 'Logged calls', count: calls },
+      { label: 'Units still held', count: heldUnits },
+      { label: 'Fee accruals', count: fees },
+      { label: 'Wallet ledger entries', count: ledger },
+    ].filter((l) => l.count > 0);
+
+    return { archivable: archivableIds.length, blockers, links };
   }
 }

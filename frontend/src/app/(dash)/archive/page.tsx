@@ -132,6 +132,7 @@ export default function ArchivePage() {
         label: "Section",
         kind: "select",
         options: [
+          { value: "order", label: "Orders" },
           { value: "country", label: "Countries" },
           { value: "category", label: "Categories" },
           { value: "collection", label: "Collections" },

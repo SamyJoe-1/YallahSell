@@ -25,9 +25,14 @@ import { STATUS_TONE, type OrderStatus } from "@/lib/api/orders";
 type IconProps = { className?: string };
 
 function Hourglass({ className }: IconProps) {
+  // ساعة رملية — real hourglass: two caps, two funnels meeting at a waist,
+  // with the sand shown as a filled wedge in the lower bulb.
   return (
     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
-      <path d="M6 3h12M6 21h12M6 3c0 5 12 5 12 0M6 21c0-5 12-5 12 0" />
+      <path d="M5 3h14M5 21h14" />
+      <path d="M7 3v3.2a2 2 0 0 0 .6 1.45L12 12l4.4-4.35A2 2 0 0 0 17 6.2V3" />
+      <path d="M7 21v-3.2a2 2 0 0 1 .6-1.45L12 12l4.4 4.35a2 2 0 0 1 .6 1.45V21" />
+      <path d="M9.2 19.2 12 15l2.8 4.2Z" fill="currentColor" stroke="none" />
     </svg>
   );
 }
@@ -41,10 +46,11 @@ function Spinner({ className }: IconProps) {
 }
 
 function PhoneOff({ className }: IconProps) {
+  // "no answer" — a phone handset with an X over it (missed call).
   return (
     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
-      <path d="M10.7 5.1 8.6 3H4a2 2 0 0 0-2 2c.3 4 1.9 7.7 4.5 10.5M22 19v-2.6a2 2 0 0 0-1.7-2l-3-.4a2 2 0 0 0-1.7.6l-1.2 1.2" />
-      <path d="M2 2l20 20" />
+      <path d="M13.5 15.2a1 1 0 0 0 1.2-.3l.35-.46A2 2 0 0 1 16.7 13.6H20a1.7 1.7 0 0 1 1.7 1.7v3a1.7 1.7 0 0 1-1.7 1.7A16 16 0 0 1 4 4 1.7 1.7 0 0 1 5.7 2.3h3A1.7 1.7 0 0 1 10.4 4v2.6a2 2 0 0 1-.8 1.6l-.47.35a1 1 0 0 0-.3 1.25 12 12 0 0 0 4.67 4.65" />
+      <path d="M22 3 16 9M16 3l6 6" />
     </svg>
   );
 }

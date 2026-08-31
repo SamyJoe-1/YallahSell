@@ -27,15 +27,21 @@ import { notify } from "@/lib/notify";
 
 interface FeeValues extends Record<string, unknown> {
   deliveryFee: string;
+  rtoFee: string;
   callcenterFee: string;
 }
 
 const SCHEMA: FormSchema<FeeValues> = {
   deliveryFee: { label: "Delivery fee", rules: [decimal(2)] },
+  rtoFee: { label: "RTO fee", rules: [decimal(2)] },
   callcenterFee: { label: "Call centre fee", rules: [decimal(2)] },
 };
 
-const EMPTY: FeeValues = { deliveryFee: "0.00", callcenterFee: "0.00" };
+const EMPTY: FeeValues = {
+  deliveryFee: "0.00",
+  rtoFee: "0.00",
+  callcenterFee: "0.00",
+};
 
 export function CountryFeesForm({
   countryId,
@@ -56,6 +62,7 @@ export function CountryFeesForm({
       await updateCountryFees({
         id: Number(countryId),
         deliveryFee: v.deliveryFee.trim() || undefined,
+        rtoFee: v.rtoFee.trim() || undefined,
         callcenterFee: v.callcenterFee.trim() || undefined,
       });
     },
@@ -71,6 +78,7 @@ export function CountryFeesForm({
         // and the notice below says so.
         reset({
           deliveryFee: c.deliveryFee ?? "0.00",
+          rtoFee: c.rtoFee ?? "0.00",
           callcenterFee: c.callcenterFee ?? "0.00",
         });
         setReady(true);
@@ -104,6 +112,14 @@ export function CountryFeesForm({
             {...form.field("deliveryFee")}
             value={form.values.deliveryFee}
             onChange={(v) => form.setValue("deliveryFee", v)}
+            mode="decimal"
+          />
+        </div>
+        <div className="w-32">
+          <TextField
+            {...form.field("rtoFee")}
+            value={form.values.rtoFee}
+            onChange={(v) => form.setValue("rtoFee", v)}
             mode="decimal"
           />
         </div>

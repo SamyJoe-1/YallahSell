@@ -2,6 +2,22 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+type ActivityLogRow {
+  action: String!
+  actorId: String
+  actorLabel: String
+  diff: String
+  entityId: String
+  entityLabel: String
+  eventId: String!
+  id: ID!
+  ip: String
+  occurredAt: String!
+  requestId: String
+  section: String!
+  summary: String
+}
+
 input AddOrderItemInput {
   kind: OrderItemKind!
   orderId: ID!
@@ -19,6 +35,11 @@ input AdditionalInfoInput {
   mainConcern: String
   registrationToken: String!
   storeName: String
+}
+
+type AdminActivityPageModel {
+  pageInfo: AdminPageInfo!
+  rows: [ActivityLogRow!]!
 }
 
 type AdminArchivePageModel {
@@ -100,6 +121,7 @@ type AdminCountryDetail {
   nameAr: String!
   nameEn: String!
   nameRu: String!
+  rtoFee: String
   sortOrder: Int!
 }
 
@@ -281,6 +303,7 @@ type AdminProductOffer {
   id: Int
   markupMaxBp: Int
   markupMinBp: Int
+  rtoFeeOverride: String
   shipsFromCountryId: Int!
   skus: [AdminProductSku!]!
   sortOrder: Int!
@@ -718,6 +741,50 @@ type CountryTile {
   productsCountRounded: Int!
 }
 
+input CreateOrderInputGql {
+  address: String
+  areaId: ID
+  cityId: ID
+  clientName: String!
+  countryId: Int!
+
+  """
+  REQUIRED for call_center / logistic / full_operation and refused on drop_shipping — ck_orders_profile and ck_orders_dropship. It is the price list the work is billed against, and on logistic/full_operation it also decides whether stock and finance are ours.
+  """
+  feeProfileId: Int
+
+  """Decimal degrees. Stored only with lng."""
+  lat: String
+
+  """Decimal degrees. Stored only with lat."""
+  lng: String
+
+  """
+  Who owns the order — the marketer on drop-shipping, the merchant on every other type.
+  """
+  merchantId: ID!
+
+  """
+  Whatever was typed or pasted. Normalised SERVER-SIDE — `clients.phone_e164` is UNIQUE and that only holds while one code path produces the value.
+  """
+  phone: String!
+
+  """
+  The dial prefix chosen in the form, digits only. A HINT: a prefix pasted into `phone` overrides it, because an agent who pastes a Kuwaiti number into a Saudi form has a Kuwaiti customer.
+  """
+  phoneCode: String!
+
+  """
+  Frozen at creation. It decides where the order starts, which stock pool it may draw from, and whether we hold its goods and money.
+  """
+  type: OrderType!
+}
+
+type CreatedOrder {
+  id: ID!
+  reference: String!
+}
+
 enum DatePreset {
   all
   custom
@@ -840,6 +907,16 @@ enum IdentityType {
   other
   passport
   personal_id
+}
+
+input ImportOrdersInput {
+  groups: [OrderImportGroupInput!]!
+  scope: OrderImportScopeInput!
+
+  """
+  Phones (E.164) imported by EARLIER chunks of this same file. Echoed back from each chunk’s `importedPhones` — this is what makes the in-file duplicate check work across a chunk boundary with no server-side session.
+  """
+  seenPhones: [String!]
 }
 
 type Integration {
@@ -1080,6 +1157,11 @@ type Mutation {
   backToPending(orderId: ID!): Boolean!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
+
+  """
+  Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
+  """
+  createOrder(input: CreateOrderInputGql!): CreatedOrder!
   deleteProfileFee(id: ID!): Boolean!
 
   """
@@ -1091,6 +1173,11 @@ type Mutation {
   Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
   """
   flushCache(input: FlushCacheInput!): FlushResultModel!
+
+  """
+  Phase 2: import one chunk of grouped rows. Eight statements regardless of chunk size. Each chunk is its own transaction — partial success is intended.
+  """
+  importOrders(input: ImportOrdersInput!): OrderImportResult!
 
   """
   Log a contact attempt. May move the order by itself: answered → processing, no-answer → no_answer, and the 9th consecutive miss cancels with reason 56.
@@ -1106,6 +1193,11 @@ type Mutation {
   """
   markAllNotificationsRead: Boolean!
   markNotificationRead(id: ID!): Boolean!
+
+  """
+  Phase 1 of a bulk import: group the sheet’s rows into orders (server-side phone normalisation) and validate the scope. Writes nothing.
+  """
+  planOrderImport(input: PlanOrderImportInput!): OrderPlan!
   recordClientError(input: RecordClientErrorInput!): String!
   recordPageView(input: RecordPageViewInput!): Boolean!
   refreshToken(input: RefreshInput!): AuthTokens!
@@ -1299,6 +1391,28 @@ enum OrderDateField {
   updated
 }
 
+type OrderDeleteBlocker {
+  id: ID!
+  reason: String!
+  reference: String!
+}
+
+type OrderDeleteLink {
+  count: Int!
+  label: String!
+}
+
+type OrderDeletePreview {
+  """Orders in the selection the caller may archive right now."""
+  archivable: Int!
+
+  """Orders that cannot be archived, each with the reason."""
+  blockers: [OrderDeleteBlocker!]!
+
+  """Attached records across the selection — kept, hidden with the order."""
+  links: [OrderDeleteLink!]!
+}
+
 type OrderDetail {
   agentId: ID
   callAttempts: Int!
@@ -1395,6 +1509,92 @@ type OrderFee {
   amount: String!
   feeKey: String!
   label: String!
+}
+
+type OrderFeeProfileOption {
+  id: Int!
+
+  """Do WE hold the goods under this contract?"""
+  inventory: Boolean!
+
+  """TRUE = a standard price list; FALSE = negotiated."""
+  isPublic: Boolean!
+  name: String!
+
+  """Do WE hold the money under this contract?"""
+  payment: Boolean!
+}
+
+type OrderImportColumn {
+  """
+  Header fragments that identify this field in SOMEONE ELSE’S sheet. The client’s auto-mapper scores against these.
+  """
+  aliases: [String!]!
+  hint: String!
+  key: String!
+  label: String!
+  required: Boolean!
+}
+
+input OrderImportGroupInput {
+  key: String!
+  rows: [OrderImportRowInput!]!
+}
+
+type OrderImportOutcome {
+  clientName: String!
+  groupKey: String!
+
+  """The sentence shown to the operator."""
+  message: String
+  ok: Boolean!
+  orderId: ID
+  phone: String!
+  products: String!
+
+  """Machine code — missing_field, duplicated, …"""
+  reason: String
+  reference: String
+
+  """The FIRST sheet row of this order."""
+  row: Int!
+}
+
+type OrderImportResult {
+  created: Int!
+
+  """Accumulate these and send them as `seenPhones` on the next chunk."""
+  importedPhones: [String!]!
+  outcomes: [OrderImportOutcome!]!
+  skipped: Int!
+}
+
+input OrderImportRowInput {
+  address: String!
+  area: String
+  city: String
+
+  """Decimal as text. The WHOLE order’s price, repeated per row."""
+  codAmount: String!
+  lat: String
+  lng: String
+  mobile: String!
+  name: String!
+  nationalAddress: String
+  note: String
+  product: String!
+
+  """Whole number as text — the sheet may hand us "3.0"."""
+  quantity: String!
+  reference: String
+  row: Int!
+}
+
+input OrderImportScopeInput {
+  countryId: Int!
+  feeProfileId: Int
+  merchantId: ID!
+  type: OrderType!
 }
 
 type OrderItem {
@@ -1522,12 +1722,43 @@ type OrderMoney {
   marketerPrimaryNet: String!
 
   """
+  Non-drop-shipping "Profit" line: payableTotal − feesTotal, i.e. the order value net of every profile fee owed. "0.00" of interest only to non-drop orders.
+  """
+  merchantNet: String!
+
+  """
+  The drop-shipping Operation line in force given status: deliveryFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.
+  """
+  operationFee: String!
+
+  """
   What to collect: finalTotal when set, grandTotal otherwise. The number the driver is told.
   """
   payableTotal: String!
   payout: String!
+
+  """
+  Projected companyLiftNet — the platform's share of the extra profit. Shown only when > 0, drop-shipping only.
+  """
+  platformShare: String!
   primaryCostTotal: String!
+
+  """Projected marketerPrimaryNet — the "Primary Profit" line."""
+  primaryProfit: String!
   primaryTotal: String!
+
+  """
+  Drop-shipping only. Σ(unitCost × qty) over every line kind — the whole basket that left the shelf. "0.00" on non-drop orders, which do not show this line.
+  """
+  productCost: String!
+
+  """
+  Return-to-origin fee. Non-zero only on a RETURNED drop-shipping order; 0.00 otherwise. Mutually exclusive with deliveryFee.
+  """
+  rtoFee: String!
+
+  """Projected payout (primary + marketer lift) — the "Total Profit" line."""
+  totalProfit: String!
 }
 
 type OrderPage {
@@ -1571,6 +1802,32 @@ type OrderPlace {
   id: ID!
   nameAr: String!
   nameEn: String!
+}
+
+type OrderPlan {
+  """How many ORDERS the sheet will produce."""
+  groupCount: Int!
+  rows: [OrderPlanRow!]!
+  totalRows: Int!
+}
+
+type OrderPlanRow {
+  error: String
+
+  """
+  The order this row belongs to. Rows sharing a key are ONE order and must be sent in the same chunk.
+  """
+  groupKey: String!
+  phoneE164: String
+  row: Int!
+}
+
+input OrderPlanRowInput {
+  mobile: String!
+  reference: String
+
+  """1-based row number in the operator’s own sheet."""
+  row: Int!
 }
 
 type OrderProductFilterOption {
@@ -1683,6 +1940,11 @@ input PermissionInput {
   key: String!
 }
 
+input PlanOrderImportInput {
+  rows: [OrderPlanRowInput!]!
+  scope: OrderImportScopeInput!
+}
+
 type ProductCard {
   badge: String
   badgeColor: BadgeColor
@@ -1779,6 +2041,7 @@ input ProductMarketOfferInput {
   id: Int
   markupMaxBp: Int
   markupMinBp: Int
+  rtoFeeOverride: String
   shipsFromCountryId: Int!
   skus: [ProductMarketSkuInput!]! = []
   sortOrder: Int! = 0
@@ -1814,6 +2077,7 @@ input ProductOfferInput {
   id: Int
   markupMaxBp: Int
   markupMinBp: Int
+  rtoFeeOverride: String
   shipsFromCountryId: Int!
   skus: [ProductSkuInput!]! = []
   sortOrder: Int! = 0
@@ -1952,6 +2216,7 @@ type PurgePreviewModel {
 }
 
 type Query {
+  adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
   adminBanner(id: ID!): AdminBannerRowModel!
@@ -2067,6 +2332,16 @@ type Query {
   orderCrossSellOptions(orderId: ID!): [ProductOption!]!
 
   """
+  What is attached to these orders, and may they be archived at all — drives the Delete confirmation.
+  """
+  orderDeletePreview(orderIds: [ID!]!): OrderDeletePreview!
+
+  """
+  Fee profiles that may be attached to a new order of this type in this country. Empty for drop_shipping, which takes none. Reference tier, cached 30d.
+  """
+  orderFeeProfiles(countryId: Int!, type: OrderType!): [OrderFeeProfileOption!]!
+
+  """
   Products for the queue’s Product filter. Matches title in either language. Server-searched; cached 5m.
   """
   orderFilterProducts(
@@ -2086,6 +2361,11 @@ type Query {
 
   """The global free-gift pool."""
   orderFreeGiftOptions: [ProductOption!]!
+
+  """
+  The import sheet’s columns, their aliases (for auto-mapping the operator’s own headers) and their hints. Static.
+  """
+  orderImportColumns: [OrderImportColumn!]!
 
   """
   Marketer / merchant accounts for the queue’s Marketer filter. Server-searched (debounced typeahead); cached 5m.
@@ -2143,6 +2423,9 @@ type Query {
     status: OrderStatus
     statuses: [OrderStatus!]
     type: OrderType
+
+    """Only orders with no assigned operator. Takes precedence over agentId."""
+    unassigned: Boolean
   ): [OrderStatusCount!]!
 
   """The order queue. Cursor-paginated; never returns an unbounded list."""
@@ -2170,6 +2453,9 @@ type Query {
     status: OrderStatus
     statuses: [OrderStatus!]
     type: OrderType
+
+    """Only orders with no assigned operator. Takes precedence over agentId."""
+    unassigned: Boolean
   ): OrderPage!
   perfLogDays: [String!]!
   perfLogEntries(input: PerfLogFilterInput!): PerfLogPage!
@@ -2419,6 +2705,7 @@ input UpdateCountryFeesInput {
   callcenterFee: String
   deliveryFee: String
   id: Int!
+  rtoFee: String
 }
 
 input UpdateOrderClientInput {

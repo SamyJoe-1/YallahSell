@@ -14,7 +14,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import dotenv from 'dotenv';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,4 +74,15 @@ export function q(sql, { table = true } = {}) {
   return out.replace(/\r\n/g, '\n');
 }
 
-if (process.argv[2]) console.log(q(process.argv[2]));
+/**
+ * CLI mode — but ONLY when this file is what node was asked to run.
+ *
+ * Without the guard, every script that `import { q }`s this one also executes
+ * its own first argument as SQL: `node scripts/order-import-bench.mjs 2000`
+ * ran the statement `2000` before main() had started, and
+ * `order-intake-smoke.mjs --keep` would have run `--keep`. An import must not
+ * have side effects that depend on the IMPORTER's argv.
+ */
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href && process.argv[2]) {
+  console.log(q(process.argv[2]));
+}

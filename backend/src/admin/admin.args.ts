@@ -337,6 +337,12 @@ export class UpdateCountryFeesInput {
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/, { message: 'rtoFee must be a positive amount' })
+  rtoFee?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
   @Matches(/^\d+(\.\d{1,2})?$/, { message: 'callcenterFee must be a positive amount' })
   callcenterFee?: string;
 }
@@ -593,6 +599,40 @@ export class AdminArchiveArgs extends AdminListArgs {
   state?: string;
 }
 
+/**
+ * Activity-log list filters — "user, section and action", the three the owner
+ * asked for, on top of the shared search + date window.
+ *
+ * All three are plain equality/contains narrows, never a client-supplied
+ * column: `section` and `action` map to `entity_type` / `action`, and `actor`
+ * is matched as an id when it is all digits and as an `actor_label` contains
+ * otherwise. The date window is the one that matters at scale — it is what
+ * prunes the monthly partitions of a table that is the largest in the system.
+ */
+@ArgsType()
+export class AdminActivityArgs extends AdminListArgs {
+  /** `entity_type` — exact. The section prefix of the dotted action verb. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  section?: string;
+
+  /** Full dotted verb, exact — e.g. `order.status_changed`. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  action?: string;
+
+  /** A numeric actor id (exact) or a fragment of the captured actor label. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  actor?: string;
+}
+
 /** Categories / Collections / Banners share one filter shape. */
 @ArgsType()
 export class AdminContentArgs extends AdminListArgs {
@@ -686,6 +726,9 @@ export class ProductOfferInput {
   /** NULL = inherit the country's configured fee. ~100% NULL in practice. */
   @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
   deliveryFeeOverride?: string;
+  /** NULL = inherit CountryFee.rtoFee. Negotiated per-product return rate. */
+  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  rtoFeeOverride?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
   callcenterFeeOverride?: string;
   /** Basis points of landed cost — 22000 = 220% = "+120%". Integers, not floats. */
@@ -900,6 +943,8 @@ export class ProductMarketOfferInput {
   compareAtPrice?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
   deliveryFeeOverride?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
+  rtoFeeOverride?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @Matches(/^\d+(\.\d{1,2})?$/)
   callcenterFeeOverride?: string;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(65535)

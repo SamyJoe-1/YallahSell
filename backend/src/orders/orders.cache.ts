@@ -105,3 +105,17 @@ export const ORDER_FILTER_OPT_TTL = 5 * 60;
  * constant exists to guarantee.
  */
 export const SELL_CFG_NS = 'sellcfg';
+
+/**
+ * The fee-profile picker on the create form and the import wizard.
+ *
+ * Reference tier (§5.1): profile_fees holds tens of rows and changes when a
+ * contract is renegotiated — a few times a year. Keyed by (country, operation)
+ * because that is exactly the filter, and 30d because the TTL is not the
+ * freshness mechanism here; `profile-fees.manage` writes are what should
+ * invalidate it, and a stale label on a picker for up to a day is the entire
+ * downside if one is ever missed.
+ */
+export const orderFeeProfileKey = (countryId: number, operation: string): string =>
+  `ord:fprof:${countryId}:${operation}`;
+export const ORDER_FEE_PROFILE_TTL = 30 * 24 * 60 * 60;

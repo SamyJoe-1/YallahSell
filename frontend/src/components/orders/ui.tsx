@@ -28,6 +28,7 @@ export function Card({
   children,
   className,
   bodyClassName,
+  fill = true,
 }: {
   title: React.ReactNode;
   icon?: React.ReactNode;
@@ -35,17 +36,31 @@ export function Card({
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
+  /**
+   * `h-full` — stretch to the height of the surrounding GRID CELL. This is
+   * what makes two cards in one grid row end flush (the order view's whole
+   * layout depends on it): a grid already stretches its items, but a card
+   * whose height is content-driven ignores that and leaves the shorter of a
+   * pair floating with a gap under it.
+   *
+   * ▲ SET `fill={false}` WHEN THE CARD IS NOT IN A GRID — a plain vertical
+   *   stack (`space-y-*`), a single column, a form with several cards one
+   *   under another. Outside a grid, `h-full` resolves against the nearest
+   *   ancestor with a DEFINITE height (a scrollable panel, say), so EVERY
+   *   card in the stack tries to be that panel's full height and each pushes
+   *   the next one below the fold — the exact bug this flag exists to
+   *   prevent: a form that renders correctly in the DOM (every field is
+   *   there) and looks broken on screen (only the first card is visible,
+   *   the rest scrolled out of view behind a scrollbar nobody expects).
+   */
+  fill?: boolean;
 }) {
   return (
     <section
       className={cn(
-        // `flex h-full flex-col` + a `flex-1` body is what makes two cards in
-        // one grid row END FLUSH. A grid already stretches its items, but a
-        // card whose height is content-driven ignores that and leaves the
-        // shorter of the pair floating with a gap under it. The taller card
-        // sets the row height; this makes the other one actually use it.
-        "flex h-full flex-col overflow-hidden rounded-[var(--radius-lg)]",
+        "flex flex-col overflow-hidden rounded-[var(--radius-lg)]",
         "border border-[var(--border)] bg-[var(--surface)]",
+        fill && "h-full",
         className,
       )}
     >
@@ -56,7 +71,9 @@ export function Card({
         </h2>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </header>
-      <div className={cn("flex-1 p-4", bodyClassName)}>{children}</div>
+      <div className={cn(fill && "flex-1", "p-4", bodyClassName)}>
+        {children}
+      </div>
     </section>
   );
 }
@@ -272,4 +289,47 @@ export function RelativeTime({ value }: { value: string }) {
 /** A muted em-dash. One place, so "not set" looks identical everywhere. */
 export function Empty() {
   return <span className="text-[var(--text-muted)]">—</span>;
+}
+
+/**
+ * 36px, not the 44px the rest of the dashboard uses.
+ *
+ * This card carries nine fields beside a six-tile Totals card, and the two have
+ * to end flush in the same grid row. Four pixels a row over five rows plus the
+ * tighter gaps below is what closes that difference — without dropping a field
+ * or shrinking the text, both of which would cost the agent something real.
+ */
+export const INPUT =
+  "h-9 w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--text)] outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-[var(--ring)]/30 disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)] disabled:text-[var(--text-muted)]";
+
+/**
+ * A labelled field.
+ *
+ * REQUIRED is marked, optional is not. The inverse — tagging every optional
+ * field with the word "optional" — is what this used to do, and on a form where
+ * most fields are optional it prints the same word six times and buries the two
+ * that actually matter. An asterisk on the two is one glyph and one meaning.
+ */
+export function Field({
+  label,
+  required,
+  children,
+}: {
+  label: string;
+  required?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+        {label}
+        {required && (
+          <span aria-hidden="true" className="text-danger">
+            *
+          </span>
+        )}
+      </span>
+      {children}
+    </label>
+  );
 }

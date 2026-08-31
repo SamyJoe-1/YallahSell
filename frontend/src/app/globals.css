@@ -2559,3 +2559,54 @@ html[lang="ar"] .mk-title {
   .cs-ost-drive,
   .cs-ost-uturn { animation: none; }
 }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   ProgressOverlay (components/feedback/ProgressOverlay.tsx)
+
+   Three animations, all on the compositor (transform / opacity only) — no
+   layout, no paint, and no JS timer holding a value in React state at 60fps.
+   That matters here more than usual: this overlay is on screen precisely while
+   the main thread is busy chunking a two-thousand-row import, and an animation
+   that needed a re-render would stutter exactly when it is meant to reassure.
+   ───────────────────────────────────────────────────────────────────────── */
+
+@keyframes cs-progress-sweep {
+  0%   { transform: translateX(-100%); }
+  100% { transform: translateX(400%); }
+}
+
+/* The INDETERMINATE bar. Used only when an operation genuinely cannot report a
+   fraction — never as a decorative overlay on a real one. */
+.cs-progress-sweep {
+  animation: cs-progress-sweep 1.4s var(--ease-out, ease) infinite;
+}
+
+@keyframes cs-progress-pulse {
+  0%   { transform: scale(0.85); opacity: 0.55; }
+  70%  { transform: scale(1.25); opacity: 0; }
+  100% { transform: scale(1.25); opacity: 0; }
+}
+
+.cs-progress-pulse {
+  animation: cs-progress-pulse 1.8s ease-out infinite;
+}
+
+@keyframes cs-progress-spin {
+  to { transform: rotate(360deg); }
+}
+
+.cs-progress-spin {
+  animation: cs-progress-spin 700ms linear infinite;
+}
+
+/* Someone who has asked the OS to stop moving things gets a static overlay.
+   The percentage and the phase list still carry all the information — the
+   motion was never the message. */
+@media (prefers-reduced-motion: reduce) {
+  .cs-progress-sweep,
+  .cs-progress-pulse,
+  .cs-progress-spin {
+    animation: none;
+  }
+  .cs-progress-sweep { width: 100%; opacity: 0.4; }
+}

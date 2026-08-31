@@ -16,6 +16,7 @@ import { SoftDeleteModule } from '../soft-delete/soft-delete.module';
 import { AdminContentService } from './admin.content.service';
 import { AdminCrudService } from './admin.crud.service';
 import { AdminProductService } from './admin.product.service';
+import { AdminActivityService } from './admin.activity.service';
 import { AdminMutationsService } from './admin.mutations.service';
 import { AdminExportController } from './admin.export.controller';
 
@@ -51,6 +52,7 @@ import { AdminExportController } from './admin.export.controller';
     AdminCrudService,
     AdminContentService,
     AdminProductService,
+    AdminActivityService,
   ],
 })
 export class AdminModule {}

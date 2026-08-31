@@ -159,6 +159,14 @@ export interface OrderMoney {
   liftCostTotal: string;
   freeGiftCost: string;
   deliveryFee: string;
+  /** Return-to-origin fee. Non-zero only on a returned drop-shipping order. */
+  rtoFee: string;
+  /**
+   * The drop-shipping Operation line in force given status: deliveryFee once
+   * delivered, rtoFee once returned, "0.00" before either. Non-drop orders
+   * itemise `fees` instead.
+   */
+  operationFee: string;
   liftSplitBp: number;
   marketerPrimaryNet: string;
   marketerLiftNet: string;
@@ -167,6 +175,16 @@ export interface OrderMoney {
   giftOverflow: string;
   feesTotal: string | null;
   isSettled: boolean;
+  /** Drop-shipping Merchant block — Σ(unitCost × qty) over every line kind. */
+  productCost: string;
+  /** Projected marketerPrimaryNet. */
+  primaryProfit: string;
+  /** Projected payout (primary + marketer lift). */
+  totalProfit: string;
+  /** Projected companyLiftNet — shown only when > 0, drop-shipping only. */
+  platformShare: string;
+  /** Non-drop Merchant "Profit" line: payableTotal − feesTotal. */
+  merchantNet: string;
   /** Operator override of what the customer pays. NULL = no override. */
   finalTotal: string | null;
   /** What to collect: `finalTotal ?? grandTotal`, resolved server-side. */
@@ -368,12 +386,12 @@ const ORDER_ROW_FIELDS = `
  */
 const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
-  "$countryId: Int, $cityId: ID, $agentId: ID, $merchantId: ID, " +
+  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $dateField: OrderDateField";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
-  "cityId: $cityId, agentId: $agentId, merchantId: $merchantId, " +
+  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
   "callCount: $callCount, dateField: $dateField";
 
@@ -402,6 +420,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
     cityId: q.get("cityId") || undefined,
     agentId: q.get("agentId") || undefined,
+    unassigned: q.get("unassigned") === "1" ? true : undefined,
     merchantId: q.get("merchantId") || undefined,
     cancelReasonId: q.get("cancelReasonId")
       ? Number(q.get("cancelReasonId"))
@@ -483,9 +502,10 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          fees { feeKey label amount }
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
-           freeGiftCost deliveryFee liftSplitBp marketerPrimaryNet
+           freeGiftCost deliveryFee rtoFee operationFee liftSplitBp marketerPrimaryNet
            marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
            finalTotal payableTotal liftPercent
+           productCost primaryProfit totalProfit platformShare merchantNet
          }
          nextStatuses nextDispatchStages itemsEditable canBackToPending
          can {
@@ -649,6 +669,47 @@ export function assignOrders(
     { input: { orderIds, agentId } },
     { auth: true },
   ).then((r) => r.assignOrders);
+}
+
+/** One "kept but hidden" child count for the Delete confirmation. */
+export interface OrderDeleteLink {
+  label: string;
+  count: number;
+}
+export interface OrderDeleteBlocker {
+  id: string;
+  reference: string;
+  reason: string;
+}
+export interface OrderDeletePreview {
+  /** Orders in the selection the caller may archive right now. */
+  archivable: number;
+  /** Orders that cannot be archived (finance settled), each with the reason. */
+  blockers: OrderDeleteBlocker[];
+  /** Attached records across the selection — kept, hidden with the order. */
+  links: OrderDeleteLink[];
+}
+
+/**
+ * What the Delete action would touch. The `order` cascade plan is childless, so
+ * the generic archive preview only says "1 record" — this reports the calls,
+ * lines, held stock and ledger rows the archive keeps but hides, and names the
+ * settled orders it must refuse.
+ */
+export function fetchOrderDeletePreview(
+  orderIds: string[],
+): Promise<OrderDeletePreview> {
+  return gql<{ orderDeletePreview: OrderDeletePreview }>(
+    `query OrderDeletePreview($orderIds: [ID!]!) {
+       orderDeletePreview(orderIds: $orderIds) {
+         archivable
+         blockers { id reference reason }
+         links { label count }
+       }
+     }`,
+    { orderIds },
+    { auth: true },
+  ).then((r) => r.orderDeletePreview);
 }
 
 export function transitionOrder(

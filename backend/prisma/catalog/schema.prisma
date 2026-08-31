@@ -382,6 +382,9 @@ model ProductCountryOffer {
   /// rate — ~100% NULL in practice, which is what keeps anyone from inventing a
   /// per-product fee table.
   deliveryFeeOverride   Decimal?     @map("delivery_fee_override") @db.Decimal(12, 2)
+  /// NULL = inherit CountryFee.rtoFee. Negotiated per-product return rate, the
+  /// mirror of deliveryFeeOverride.
+  rtoFeeOverride        Decimal?     @map("rto_fee_override") @db.Decimal(12, 2)
   callcenterFeeOverride Decimal?     @map("callcenter_fee_override") @db.Decimal(12, 2)
   /// Suggested-selling-price band in BASIS POINTS of landed cost, held as a
   /// MULTIPLIER of that cost rather than as the uplift:
@@ -592,6 +595,10 @@ model ProductSku {
 model CountryFee {
   countryId     Int       @id @map("country_id") @db.UnsignedInt
   deliveryFee   Decimal   @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  /// Return-to-origin fee, charged on a drop-shipping order that comes back.
+  /// Beside deliveryFee because it is priced, overridden and snapshotted the
+  /// exact same way — the two are the two outcomes of one journey.
+  rtoFee        Decimal   @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
   callcenterFee Decimal   @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
   /// Default suggested-selling band, as a MULTIPLIER of landed cost in basis
   /// points (22000 = 220% = "+120%"). Here rather than in a component constant
@@ -623,6 +630,7 @@ model CountryFeeHistory {
   id            BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
   countryId     Int      @map("country_id") @db.UnsignedInt
   deliveryFee   Decimal  @map("delivery_fee") @db.Decimal(12, 2)
+  rtoFee        Decimal  @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
   callcenterFee Decimal  @map("callcenter_fee") @db.Decimal(12, 2)
   markupMinBp   Int      @map("markup_min_bp") @db.UnsignedSmallInt
   markupMaxBp   Int      @map("markup_max_bp") @db.UnsignedSmallInt
@@ -1253,6 +1261,18 @@ model Order {
   clientLat             Decimal?            @map("client_lat") @db.Decimal(10, 8)
   clientLng             Decimal?            @map("client_lng") @db.Decimal(11, 8)
   clientNote            String?             @map("client_note") @db.VarChar(1000)
+  /// GENERATED, VIRTUAL, READ-ONLY (029). The phone WHILE THE ORDER IS OPEN;
+  /// NULL the moment it closes (delivered / returned / cancelled / duplicated)
+  /// or is soft-deleted. MySQL has no partial indexes, so this column plus
+  /// `idx_orders_open_phone` is how we build one: the index's live section
+  /// holds only the OPEN backlog, which is roughly constant, instead of five
+  /// years of history.
+  ///
+  /// ▲ NEVER WRITE TO THIS FIELD. The database computes it and will reject any
+  ///   INSERT or UPDATE that names it. It exists in this model only so the
+  ///   duplicate checkpoint can SELECT and filter on it. See
+  ///   `order-import.constants.ts` for the matching status set.
+  openPhoneKey          String?             @map("open_phone_key") @db.VarChar(24)
   /// The marketer declares ONE number for the whole order; he never prices a
   /// primary line. That is why OrderItem.unitPrice is NULL on primary rows.
   primaryTotal          Decimal             @default(0.00) @map("primary_total") @db.Decimal(12, 2)
@@ -1272,6 +1292,11 @@ model Order {
   /// Snapshot of CountryFee.deliveryFee, charged ONCE PER ORDER — one order is
   /// one country, one lane, one delivery.
   deliveryFee           Decimal             @default(0.00) @map("delivery_fee") @db.Decimal(12, 2)
+  /// Snapshot of CountryFee.rtoFee (+ any per-product override), charged ONCE on
+  /// a drop-shipping order that is RETURNED — the leg back from the customer's
+  /// door. Mutually exclusive with deliveryFee: an order is delivered OR
+  /// returned, never both. 0.00 on every non-returned / non-drop-shipping order.
+  rtoFee                Decimal             @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
   /// Basis points of the lift going to the marketer. 5000 = the 50/50 default.
   /// A column, not a constant: renegotiating the split must not be a deploy.
   liftSplitBp           Int                 @default(5000) @map("lift_split_bp") @db.UnsignedSmallInt
@@ -1344,6 +1369,7 @@ model Order {
   @@index([clientId, createdAt], map: "idx_orders_client")
   @@index([integrationId, externalRef], map: "idx_orders_external")
   @@index([clientPhoneE164], map: "idx_orders_phone_e164")
+  @@index([openPhoneKey, id], map: "idx_orders_open_phone")
   @@map("orders")
 }
 

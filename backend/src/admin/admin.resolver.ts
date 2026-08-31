@@ -21,6 +21,7 @@ import {
   ArchiveInput,
   ArchiveManyInput,
   AdminArchiveArgs,
+  AdminActivityArgs,
   AdminContentArgs,
   ProductTransitionInput,
   ProductInput,
@@ -53,6 +54,7 @@ import {
   AdminCountryDetailModel,
   ExportJobModel,
   AdminArchivePageModel,
+  AdminActivityPageModel,
   ArchiveResultModel,
   DeletePreviewModel,
   ProductStatusModel,
@@ -72,6 +74,7 @@ import { AdminMutationsService } from './admin.mutations.service';
 import { AdminCrudService } from './admin.crud.service';
 import { AdminContentService } from './admin.content.service';
 import { AdminProductService } from './admin.product.service';
+import { AdminActivityService } from './admin.activity.service';
 import { ProductStatusService } from '../catalog/product-status.service';
 import { SoftDeleteService } from '../soft-delete/soft-delete.service';
 import { AuthzService } from '../authz/authz.service';
@@ -120,6 +123,7 @@ export class AdminResolver {
     private readonly products: AdminProductService,
     private readonly status: ProductStatusService,
     private readonly archive: SoftDeleteService,
+    private readonly activity: AdminActivityService,
     private readonly authz: AuthzService,
   ) {}
 
@@ -139,6 +143,10 @@ export class AdminResolver {
    * permission is only knowable from the argument.
    */
   private static readonly MANAGE_GRANT: Record<EntityKey, string> = {
+    // Archiving an order is its own supervisory act — a dedicated grant, not
+    // `orders.manage` (legacy) or a status permission. Single and bulk both ride
+    // it; the money-settled block lives in the cascade plan.
+    order: 'orders.delete',
     country: 'countries.manage',
     lane: 'countries.manage',
     category: 'categories.manage',
@@ -795,6 +803,20 @@ export class AdminResolver {
     @Args() args: AdminArchiveArgs,
   ): Promise<AdminArchivePageModel> {
     return this.archive.listBatches(args);
+  }
+
+  /**
+   * The dashboard-wide audit trail — "Activity Logs" under Access Control.
+   *
+   * Read-only, hence a single `activity.view` grant and no mutation sibling:
+   * nothing in the product edits an activity row (see AdminActivityService).
+   */
+  @Query(() => AdminActivityPageModel)
+  @Permissions('activity.view')
+  adminActivityLog(
+    @Args() args: AdminActivityArgs,
+  ): Promise<AdminActivityPageModel> {
+    return this.activity.list(args);
   }
 
   // ── Export ─────────────────────────────────────────────────────────────────

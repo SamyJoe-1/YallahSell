@@ -61,6 +61,7 @@ describe('settle — the owner’s worked example', () => {
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
       deliveryFee: D(25),
+      rtoFee: D(0),
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -76,6 +77,7 @@ describe('settle — the owner’s worked example', () => {
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
       deliveryFee: D(25),
+      rtoFee: D(0),
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(0),
@@ -93,6 +95,7 @@ describe('settle — the owner’s worked example', () => {
       primaryTotal: D(0),
       primaryCostTotal: D(0),
       deliveryFee: D(0),
+      rtoFee: D(0),
       liftTotal: D('0.01'),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -111,6 +114,7 @@ describe('settle — the free gift rules', () => {
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
       deliveryFee: D(25),
+      rtoFee: D(0),
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(10),
@@ -126,6 +130,7 @@ describe('settle — the free gift rules', () => {
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
       deliveryFee: D(25),
+      rtoFee: D(0),
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(500),
@@ -145,6 +150,7 @@ describe('settle — losses are reported, not clamped', () => {
       primaryTotal: D(500),
       primaryCostTotal: D(800),
       deliveryFee: D(25),
+      rtoFee: D(0),
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -152,6 +158,38 @@ describe('settle — losses are reported, not clamped', () => {
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('-325.00');
     expect(s.payout.toFixed(2)).toBe('-325.00');
+  });
+});
+
+describe('settle — the RTO fee (returned drop-shipping)', () => {
+  it('subtracts the RTO fee from primaryNet exactly like a delivery fee', () => {
+    // A returned order: no delivery fee applied, the RTO fee is what bites.
+    const s = settle({
+      primaryTotal: D(1000),
+      primaryCostTotal: D(800),
+      deliveryFee: D(0),
+      rtoFee: D(25),
+      liftTotal: D(0),
+      liftCostTotal: D(0),
+      freeGiftCost: D(0),
+      liftSplitBp: 5000,
+    });
+    expect(s.marketerPrimaryNet.toFixed(2)).toBe('175.00');
+    expect(s.payout.toFixed(2)).toBe('175.00');
+  });
+
+  it('delivery and RTO are additive when both are passed (never happens in practice, but the math must not double-count silently)', () => {
+    const s = settle({
+      primaryTotal: D(1000),
+      primaryCostTotal: D(800),
+      deliveryFee: D(25),
+      rtoFee: D(15),
+      liftTotal: D(0),
+      liftCostTotal: D(0),
+      freeGiftCost: D(0),
+      liftSplitBp: 5000,
+    });
+    expect(s.marketerPrimaryNet.toFixed(2)).toBe('160.00'); // 200 − 25 − 15
   });
 });
 

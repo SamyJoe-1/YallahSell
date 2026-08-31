@@ -103,6 +103,25 @@ async function bootstrap() {
   */
   app.use('/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 
+  /*
+    THE ORDER-IMPORT UPLOAD, for the same reason and with the same caveat: it
+    must be mounted BEFORE the JSON parser, because whichever body parser reads
+    the stream first wins.
+
+    One file, no other form fields — so multipart would buy nothing and cost a
+    `multer` dependency plus a temp-file lifecycle to get wrong. The browser
+    PUTs the workbook's bytes and names it in `?name=`.
+
+    25mb: a 50,000-row .xlsx (the importer's own hard row cap) is comfortably
+    under 10MB even with formatting, so this is headroom, not an invitation.
+    Scoped to the one path, and behind HttpAuthGuard + the `orders.import`
+    permission — unlike /webhook, nothing here is reachable unauthenticated.
+  */
+  app.use(
+    '/orders/import/parse',
+    express.raw({ type: '*/*', limit: '25mb' }),
+  );
+
   app.useBodyParser('json', { limit: '12mb' });
   app.useBodyParser('urlencoded', { limit: '12mb', extended: true });
 

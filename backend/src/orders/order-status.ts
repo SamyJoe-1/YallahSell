@@ -225,15 +225,21 @@ export function stockAppliesAt(type: OrderType): OrderStatus | null {
  *                                      did its job either way, and the fee
  *                                      profile prices both outcomes.
  *   logistic / full_operation          delivered OR returned.
- *   drop_shipping                      delivered only. A returned drop-shipping
- *                                      order earns nobody anything.
+ *   drop_shipping                      delivered OR returned. A returned
+ *                                      drop-shipping order earns nobody a
+ *                                      PROFIT, but it still incurs the RTO fee
+ *                                      (the shipment back), so settlement must
+ *                                      run to charge it — see
+ *                                      OrderApplyService.settleFinance, where
+ *                                      `earns = status !== 'returned'`
+ *                                      suppresses the profit rows and leaves
+ *                                      only the fee.
  */
 export function isBillingPoint(type: OrderType, status: OrderStatus): boolean {
   switch (type) {
     case 'call_center':
       return status === 'confirmed' || status === 'cancelled';
     case 'drop_shipping':
-      return status === 'delivered';
     case 'logistic':
     case 'full_operation':
       return status === 'delivered' || status === 'returned';

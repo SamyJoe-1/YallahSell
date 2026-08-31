@@ -74,6 +74,25 @@ export const PERMISSIONS = [
   ['orders.finance.viewMarketer', 'orders'],
   //   finance.viewCompany   the company's cut of the lift. Management only.
   ['orders.finance.viewCompany', 'orders'],
+  //
+  // ── Intake (029). TWO grants, and deliberately not one. ───────────────────
+  //   create   type ONE order into the form. The ordinary grant — this is what
+  //            a call-centre agent does with a phone lead, and its blast radius
+  //            is one row they are looking at.
+  ['orders.create', 'orders'],
+  //   import   push a FILE of two thousand at once, for any merchant. A
+  //            supervisory act with a supervisory blast radius: one mis-picked
+  //            merchant on the wizard's confirm step writes 2,000 rows against
+  //            the wrong account, and no amount of care on the form prevents
+  //            it. Folding this into `create` would hand every agent that
+  //            gesture on the day they are hired.
+  ['orders.import', 'orders'],
+  //   delete   archive an order (single or bulk) into the Archive section,
+  //            restorable as one batch. A supervisory act, separate from every
+  //            status grant: cancelling an order and hiding it from the queue
+  //            are different decisions. Refused outright once the order's
+  //            finance is settled — see the `order` cascade plan.
+  ['orders.delete', 'orders'],
   ['products.view', 'products'], ['products.manage', 'products'],
   ['leads.view', 'leads'], ['leads.manage', 'leads'],
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
@@ -186,6 +205,12 @@ export const PERMISSIONS = [
   // and making it permanent are opposite decisions, and the person trusted with
   // the first is not automatically trusted with the second.
   ['archive.purge', 'archive'],
+  // The dashboard-wide audit trail (`activity_log`). Read-only: there is no
+  // `.manage` because nothing in the product edits or deletes an activity row —
+  // retention is a partition-drop cron, not a user action. Filed under its own
+  // `activity` group so the Permissions screen lists it beside Archive under
+  // the Access Control area it is reached from.
+  ['activity.view', 'activity'],
 ];
 
 export const SELLER_PERMS = [

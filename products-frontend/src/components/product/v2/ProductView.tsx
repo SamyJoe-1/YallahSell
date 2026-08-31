@@ -391,7 +391,13 @@ function SkuRow({ code }: { code: string | undefined }) {
           has nothing else in it. This row's column is the sheet's shared
           value gutter, so the field stays sized to the CODE — `inline-block`,
           not `block` — and does not inherit that column's full width. */}
-      <div className="relative inline-block max-w-full align-top">
+      {/* `dir="ltr"` on the wrapper too, not just the <code>: the copy button is
+          positioned with `end-1`, which resolves to the LEFT under the page's
+          RTL direction — putting it on the opposite side from the `pe-9` gap the
+          code reserves for it, so it lands on top of the (always-LTR) SKU text.
+          Forcing the whole control LTR keeps the button welded to the code's
+          trailing edge in every locale. */}
+      <div dir="ltr" className="relative inline-block max-w-full align-top">
         <code
           dir="ltr"
           className="block max-w-full truncate rounded-[var(--radius-xs)] bg-[var(--surface-sunken)] py-1.5 pe-9 ps-2.5 font-mono text-[12.5px] tracking-wide text-[var(--text-heading)]"

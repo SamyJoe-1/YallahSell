@@ -102,11 +102,16 @@ export class AdminMutationsService {
   async updateCountryFees(input: {
     id: number;
     deliveryFee?: string;
+    rtoFee?: string;
     callcenterFee?: string;
     actorId: bigint;
   }): Promise<void> {
     const { id, actorId } = input;
-    if (input.deliveryFee === undefined && input.callcenterFee === undefined) {
+    if (
+      input.deliveryFee === undefined &&
+      input.rtoFee === undefined &&
+      input.callcenterFee === undefined
+    ) {
       return;
     }
 
@@ -120,10 +125,13 @@ export class AdminMutationsService {
       const delivery = new Prisma.Decimal(
         input.deliveryFee ?? current.fees?.deliveryFee?.toFixed(2) ?? '0.00',
       );
+      const rto = new Prisma.Decimal(
+        input.rtoFee ?? current.fees?.rtoFee?.toFixed(2) ?? '0.00',
+      );
       const callcenter = new Prisma.Decimal(
         input.callcenterFee ?? current.fees?.callcenterFee?.toFixed(2) ?? '0.00',
       );
-      if (delivery.isNegative() || callcenter.isNegative()) {
+      if (delivery.isNegative() || rto.isNegative() || callcenter.isNegative()) {
         throw AppException.validation('Fees cannot be negative.');
       }
 
@@ -135,11 +143,12 @@ export class AdminMutationsService {
         create: {
           countryId: id,
           deliveryFee: delivery,
+          rtoFee: rto,
           callcenterFee: callcenter,
           markupMinBp: minBp,
           markupMaxBp: maxBp,
         },
-        update: { deliveryFee: delivery, callcenterFee: callcenter },
+        update: { deliveryFee: delivery, rtoFee: rto, callcenterFee: callcenter },
       });
 
       // Fee history is written INSIDE the transaction. An audit row that can
@@ -148,6 +157,7 @@ export class AdminMutationsService {
         data: {
           countryId: id,
           deliveryFee: delivery,
+          rtoFee: rto,
           callcenterFee: callcenter,
           markupMinBp: minBp,
           markupMaxBp: maxBp,

@@ -298,7 +298,7 @@ export class AdminCatalogService {
         exchangeRate: true,
         active: true,
         productsCount: true,
-        fees: { select: { deliveryFee: true, callcenterFee: true } },
+        fees: { select: { deliveryFee: true, rtoFee: true, callcenterFee: true } },
         _count: { select: { lanesTo: true } },
       },
     });
@@ -361,7 +361,7 @@ export class AdminCatalogService {
         currencyCode: true,
         currencySymbol: true,
         exchangeRate: true,
-        fees: { select: { deliveryFee: true, callcenterFee: true } },
+        fees: { select: { deliveryFee: true, rtoFee: true, callcenterFee: true } },
       },
     });
     if (!row) throw AppException.notFound('That country does not exist.');
@@ -380,6 +380,7 @@ export class AdminCatalogService {
       currencySymbol: row.currencySymbol ?? undefined,
       exchangeRate: row.exchangeRate.toFixed(6),
       deliveryFee: row.fees?.deliveryFee.toFixed(2),
+      rtoFee: row.fees?.rtoFee.toFixed(2),
       callcenterFee: row.fees?.callcenterFee.toFixed(2),
     };
   }

@@ -377,7 +377,39 @@ const USER: CascadePlan = {
   ],
 };
 
+/**
+ * ORDER — childless on purpose, same reasoning as ROLE and INTEGRATION.
+ *
+ * An order's children — `order_items`, `order_contacts`, `order_fees`,
+ * `order_ledger`, `order_stock_moves`, `order_phase_applied` — carry no
+ * tombstone columns and are only ever read THROUGH a live order (every orders
+ * query already filters `deleted_at IS NULL`, and `idx_orders_queue` leads with
+ * it). Stamping just the root hides the entire tree from every list, and a
+ * restore that un-stamps the root brings it back exactly, because nothing
+ * underneath was ever touched. Adding tombstones to `order_items` — the hottest
+ * child table in the schema — to express a delete that a single root stamp
+ * already expresses would be cost with no benefit.
+ *
+ * BLOCKED once finance is settled. `finance_settled_at` is stamped when the
+ * payout ledger is finalised; the wallet balance is `SUM(amount)` over
+ * `order_ledger`, so hiding a settled order would silently move a real balance.
+ * Reset (which bumps `epoch` and supersedes the old ledger rows) or cancel the
+ * order first. Unsettled accruals and reversals are fine to archive over — they
+ * are superseded by epoch, not by row deletion.
+ */
+const ORDER: CascadePlan = {
+  table: 'orders',
+  db: 'catalog',
+  label: 'Order',
+  labelColumn: 'reference',
+  blockWhen: 'finance_settled_at IS NOT NULL',
+  blockReason:
+    'This order is financially settled — archiving it would hide a paid order from the wallet ledger. Reset or cancel it first.',
+  steps: [],
+};
+
 export const CASCADE_PLANS = {
+  order: ORDER,
   country: COUNTRY,
   category: CATEGORY,
   product: PRODUCT,

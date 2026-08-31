@@ -311,6 +311,7 @@ export interface AdminCountryDetail {
   currencySymbol?: string | null;
   exchangeRate: string;
   deliveryFee?: string | null;
+  rtoFee?: string | null;
   callcenterFee?: string | null;
 }
 
@@ -319,7 +320,7 @@ export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
     `query AdminCountry($id: Int!) {
        adminCountry(id: $id) {
          id nameAr nameEn nameRu code flagSvg image active sortOrder
-         currencyCode currencySymbol exchangeRate deliveryFee callcenterFee
+         currencyCode currencySymbol exchangeRate deliveryFee rtoFee callcenterFee
        }
      }`,
     { id },
@@ -648,6 +649,55 @@ export async function fetchBanner(id: string): Promise<AdminBannerRow> {
     { auth: true },
   );
   return res.adminBanner;
+}
+
+// ── Activity log ─────────────────────────────────────────────────────────────
+
+export interface ActivityLogRow {
+  id: string;
+  eventId: string;
+  occurredAt: string;
+  actorId?: string | null;
+  actorLabel?: string | null;
+  action: string;
+  /** `entity_type` — the section the row belongs to. */
+  section: string;
+  entityId?: string | null;
+  entityLabel?: string | null;
+  summary?: string | null;
+  /** Raw `diff_json` string, `{field:[before,after]}`. */
+  diff?: string | null;
+  ip?: string | null;
+  requestId?: string | null;
+}
+
+/**
+ * The dashboard-wide audit trail. Same `URLSearchParams` contract as every
+ * other list; `section` / `action` / `actor` are this screen's own narrows on
+ * top of the shared search + date window.
+ */
+export async function fetchActivityLog(
+  q: URLSearchParams,
+): Promise<TablePage<ActivityLogRow>> {
+  const res = await gql<{
+    adminActivityLog: { rows: ActivityLogRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminActivityLog(${LIST_VARS}, $section: String, $action: String, $actor: String) {
+       adminActivityLog(${LIST_ARGS}, section: $section, action: $action, actor: $actor) {
+         rows { id eventId occurredAt actorId actorLabel action section
+                entityId entityLabel summary diff ip requestId }
+         ${PAGE_INFO}
+       }
+     }`,
+    {
+      ...baseVars(q),
+      section: q.get("section") || undefined,
+      action: q.get("action") || undefined,
+      actor: q.get("actor") || undefined,
+    },
+    { auth: true },
+  );
+  return res.adminActivityLog;
 }
 
 export async function fetchArchive(

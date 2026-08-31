@@ -66,7 +66,10 @@ const CONTEXT_SELECT = {
   financeManaged: true,
   feeProfileId: true,
   primaryTotal: true,
+  /// Destination country — keys the delivery / RTO fee lookup at settlement.
+  countryId: true,
   deliveryFee: true,
+  rtoFee: true,
   liftSplitBp: true,
 } satisfies Prisma.OrderSelect;
 

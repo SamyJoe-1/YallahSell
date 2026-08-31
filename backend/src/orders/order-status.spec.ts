@@ -137,9 +137,11 @@ describe('billing points', () => {
     expect(isBillingPoint('full_operation', 'returned')).toBe(true);
   });
 
-  it('never pays out a returned drop-shipping order', () => {
+  it('settles a returned drop-shipping order too — to charge the RTO fee, not to pay a profit', () => {
     expect(isBillingPoint('drop_shipping', 'delivered')).toBe(true);
-    expect(isBillingPoint('drop_shipping', 'returned')).toBe(false);
+    // Returned is now a billing point: settleFinance runs so the RTO fee is
+    // posted. `earns = status !== 'returned'` still suppresses the profit rows.
+    expect(isBillingPoint('drop_shipping', 'returned')).toBe(true);
     expect(isBillingPoint('drop_shipping', 'confirmed')).toBe(false);
   });
 });

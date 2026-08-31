@@ -172,6 +172,8 @@ export class AdminCountryDetailModel {
   @Field() exchangeRate!: string;
   /** Null when `country_fees` has no row yet — the fee screen shows "0.00". */
   @Field({ nullable: true }) deliveryFee?: string;
+  /** Return-to-origin fee, charged on a returned drop-shipping order. */
+  @Field({ nullable: true }) rtoFee?: string;
   @Field({ nullable: true }) callcenterFee?: string;
 }
 
@@ -571,6 +573,7 @@ export class AdminProductOfferModel {
   @Field({ nullable: true }) defaultTraderPrice?: string;
   @Field({ nullable: true }) compareAtPrice?: string;
   @Field({ nullable: true }) deliveryFeeOverride?: string;
+  @Field({ nullable: true }) rtoFeeOverride?: string;
   @Field({ nullable: true }) callcenterFeeOverride?: string;
   @Field(() => Int, { nullable: true }) markupMinBp?: number;
   @Field(() => Int, { nullable: true }) markupMaxBp?: number;
@@ -796,4 +799,40 @@ export class AdminProductFormDataModel {
    * round trip the moment somebody ticks Wholesale, mid-typing.
    */
   @Field(() => [AdminMerchantOptionModel]) merchants!: AdminMerchantOptionModel[];
+}
+
+// ── Activity log (dashboard-wide audit trail) ───────────────────────────────
+//
+// One denormalized row out of `activity_log`. Every label (`actorLabel`,
+// `entityLabel`) was captured at write time on purpose — the timeline must
+// still read correctly after the actor or the entity is renamed or archived,
+// so nothing here is resolved against a live row.
+
+@ObjectType('ActivityLogRow')
+export class ActivityLogRowModel {
+  @Field(() => ID) id!: string;
+  @Field() eventId!: string;
+  /** ISO-8601. When the ACTION happened, not when the row landed. */
+  @Field() occurredAt!: string;
+  /** Null = the system acted (cron, consumer, migration). */
+  @Field(() => String, { nullable: true }) actorId?: string | null;
+  @Field(() => String, { nullable: true }) actorLabel?: string | null;
+  /** Dotted verb, e.g. `order.status_changed`. The prefix is the section. */
+  @Field() action!: string;
+  /** `entity_type` — the section the row belongs to. */
+  @Field() section!: string;
+  @Field(() => String, { nullable: true }) entityId?: string | null;
+  @Field(() => String, { nullable: true }) entityLabel?: string | null;
+  /** Pre-rendered human sentence. The UI shows this directly. */
+  @Field(() => String, { nullable: true }) summary?: string | null;
+  /** Raw `diff_json` ({field:[before,after]}), already truncated by the producer. */
+  @Field(() => String, { nullable: true }) diff?: string | null;
+  @Field(() => String, { nullable: true }) ip?: string | null;
+  @Field(() => String, { nullable: true }) requestId?: string | null;
+}
+
+@ObjectType()
+export class AdminActivityPageModel {
+  @Field(() => [ActivityLogRowModel]) rows!: ActivityLogRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }

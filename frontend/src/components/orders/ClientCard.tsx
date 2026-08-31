@@ -6,7 +6,7 @@ import { Select } from "@/components/ui/Select";
 import { Pill } from "@/components/table/cells";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
-import { Card, CardButton } from "./ui";
+import { Card, CardButton, Field, INPUT } from "./ui";
 import { PhoneField } from "./PhoneField";
 import {
   fetchAreas,
@@ -539,48 +539,5 @@ function ExtraFields({
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * 36px, not the 44px the rest of the dashboard uses.
- *
- * This card carries nine fields beside a six-tile Totals card, and the two have
- * to end flush in the same grid row. Four pixels a row over five rows plus the
- * tighter gaps below is what closes that difference — without dropping a field
- * or shrinking the text, both of which would cost the agent something real.
- */
-const INPUT =
-  "h-9 w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2.5 text-sm text-[var(--text)] outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-[var(--ring)]/30 disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)] disabled:text-[var(--text-muted)]";
-
-/**
- * A labelled field.
- *
- * REQUIRED is marked, optional is not. The inverse — tagging every optional
- * field with the word "optional" — is what this used to do, and on a form where
- * most fields are optional it prints the same word six times and buries the two
- * that actually matter. An asterisk on the two is one glyph and one meaning.
- */
-function Field({
-  label,
-  required,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
-        {label}
-        {required && (
-          <span aria-hidden="true" className="text-danger">
-            *
-          </span>
-        )}
-      </span>
-      {children}
-    </label>
   );
 }

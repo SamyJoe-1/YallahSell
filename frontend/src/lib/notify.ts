@@ -80,6 +80,45 @@ export interface ToastItem extends ToastOptions {
   leaving?: boolean;
 }
 
+/**
+ * One button on a multi-choice popup.
+ *
+ * WHY THIS EXISTS ALONGSIDE confirm/cancel
+ * ----------------------------------------
+ * `popup.confirm` answers a yes/no question, and its two buttons are the two
+ * answers. But the most useful dialog in the app is not a question — it is a
+ * RESULT with somewhere to go next: "Order created. View it? Create another?
+ * Back to the list?" Squeezing that into confirm/cancel means the third option
+ * has to become a link somewhere else on the screen, and the moment after a
+ * successful save is exactly when the user is looking at the dialog and nowhere
+ * else.
+ *
+ * So: up to three buttons, each with a key, and the promise resolves with the
+ * key that was pressed (or `null` for Escape / backdrop). The caller switches on
+ * it. No callbacks stored in the store, because a callback captured from an
+ * unmounting component is the classic stale-closure crash — and this bus is
+ * deliberately callable from code that is already dying.
+ */
+export interface PopupAction {
+  /** What `popup.choose` resolves with when this button is pressed. */
+  key: string;
+  label: string;
+  /**
+   * `primary` takes the popup's own type colour and the initial focus.
+   * `outline` and `ghost` recede — use them for "not now".
+   */
+  variant?: "primary" | "outline" | "ghost";
+  /**
+   * Leave the dialog open after this button is pressed.
+   *
+   * For actions that do not navigate anywhere — "Download the report" is the
+   * case this was added for. Pressing it must not dismiss the summary the
+   * report is about. The promise still resolves, so the caller runs its work
+   * and may call `popup.close()` itself afterwards.
+   */
+  keepOpen?: boolean;
+}
+
 export interface PopupOptions extends ToastOptions {
   confirmText?: string;
   cancelText?: string;
@@ -87,13 +126,23 @@ export interface PopupOptions extends ToastOptions {
   showCancel?: boolean;
   /** Only read by `popup.confirm`, where the type isn't in the method name. */
   type?: NotifyType;
+  /**
+   * Two or three buttons instead of confirm/cancel. When present, `confirmText`
+   * / `cancelText` / `showCancel` are ignored — see `PopupAction`.
+   */
+  actions?: PopupAction[];
 }
 
 export interface PopupItem extends PopupOptions {
   id: number;
   type: NotifyType;
   message: string;
-  resolve: (ok: boolean) => void;
+  /**
+   * Settled with the pressed action's `key`, or `null` for a dismissal
+   * (Escape, backdrop, Cancel). `popup.confirm` maps that onto a boolean; the
+   * store itself has no opinion about how many answers a dialog has.
+   */
+  resolve: (key: string | null) => void;
   /** Closing, but still animating out. See ToastItem.leaving. */
   leaving?: boolean;
 }
@@ -292,18 +341,22 @@ function pushToast(
   return id;
 }
 
-function openPopup(
+/**
+ * The one primitive. Resolves with the pressed action's key, or `null`.
+ * `openPopup` below is the yes/no shorthand built on top of it.
+ */
+function openChoice(
   message: string,
   type: NotifyType,
   options: PopupOptions = {},
-): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
+): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
     // Only one modal at a time — a stack of dialogs is a trap, not a UI. A
     // second request resolves the first as dismissed and replaces it outright:
     // there is no room to animate one dialog out while another arrives in the
     // same spot, so the swap is instant by design.
     if (state.popup) {
-      state.popup.resolve(false);
+      state.popup.resolve(null);
       if (popupExitTimer) clearTimeout(popupExitTimer);
       popupExitTimer = null;
     }
@@ -312,6 +365,20 @@ function openPopup(
     });
   });
 }
+
+function openPopup(
+  message: string,
+  type: NotifyType,
+  options: PopupOptions = {},
+): Promise<boolean> {
+  // `CONFIRM_KEY` and nothing else counts as yes. Escape, the backdrop and
+  // Cancel all arrive here as `null`, which is the only safe default for a
+  // dialog that might be destructive.
+  return openChoice(message, type, options).then((key) => key === CONFIRM_KEY);
+}
+
+/** The key the single confirm button resolves with. */
+export const CONFIRM_KEY = "confirm";
 
 let popupExitTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -322,17 +389,32 @@ let popupExitTimer: ReturnType<typeof setTimeout> | null = null;
  * `popup.confirm` must not be made to wait on a CSS animation before it can
  * start the delete it just got permission for.
  */
-export function closePopup(ok: boolean): void {
+export function closePopup(result: string | null): void {
   const current = state.popup;
   if (!current || current.leaving) return;
   set({ popup: { ...current, leaving: true } });
-  current.resolve(ok);
+  current.resolve(result);
   popupExitTimer = setTimeout(() => {
     popupExitTimer = null;
     // Guard against a NEW popup having opened during the exit window; clearing
     // unconditionally would erase a dialog the user is already looking at.
     if (state.popup?.id === current.id) set({ popup: null });
   }, EXIT_MS);
+}
+
+/**
+ * Settle the promise WITHOUT dismissing the dialog — `PopupAction.keepOpen`.
+ *
+ * The button has done its job (started a download, copied a value) and the
+ * summary behind it is still the thing the user wants to look at. The store
+ * drops its `resolve` afterwards so a later Escape cannot settle the same
+ * promise twice; the dialog then closes as an ordinary dismissal.
+ */
+export function answerPopup(result: string): void {
+  const current = state.popup;
+  if (!current || current.leaving) return;
+  current.resolve(result);
+  set({ popup: { ...current, resolve: () => undefined } });
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +454,23 @@ interface PopupFn {
   warning(message: string, options?: PopupOptions): Promise<boolean>;
   /** Resolves true on confirm, false on cancel / backdrop / Escape. */
   confirm(options: PopupOptions & { message: string }): Promise<boolean>;
+  /**
+   * Two or three buttons. Resolves with the pressed action's `key`, or `null`
+   * when the dialog was dismissed. See `PopupAction`.
+   *
+   *   const next = await popup.choose({
+   *     type: "success",
+   *     title: "Order created",
+   *     message: "CS-260830-K7M2Q4XB is in the queue.",
+   *     actions: [
+   *       { key: "view",  label: "View order" },
+   *       { key: "stay",  label: "Create another", variant: "outline" },
+   *     ],
+   *   });
+   */
+  choose(
+    options: PopupOptions & { message: string; actions: PopupAction[] },
+  ): Promise<string | null>;
   close(): void;
 }
 
@@ -388,5 +487,10 @@ export const popup: PopupFn = Object.assign(popupImpl, {
   warning: (m: string, o?: PopupOptions) => openPopup(m, "warning", o),
   confirm: ({ message, ...o }: PopupOptions & { message: string }) =>
     openPopup(message, o.type ?? "warning", { ...o, showCancel: true }),
-  close: () => closePopup(false),
+  choose: ({
+    message,
+    ...o
+  }: PopupOptions & { message: string; actions: PopupAction[] }) =>
+    openChoice(message, o.type ?? "info", o),
+  close: () => closePopup(null),
 });

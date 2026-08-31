@@ -231,6 +231,15 @@ export class OrdersMapper {
         liftCostTotal: d.totals.liftCostTotal.toFixed(2),
         freeGiftCost: d.totals.freeGiftCost.toFixed(2),
         deliveryFee: o.deliveryFee.toFixed(2),
+        rtoFee: o.rtoFee ? o.rtoFee.toFixed(2) : '0.00',
+        // The Operation line for a drop-shipping order, chosen by the terminal
+        // status it has reached. Nothing before then — the card shows "0.00".
+        operationFee:
+          o.status === 'delivered'
+            ? o.deliveryFee.toFixed(2)
+            : o.status === 'returned'
+              ? (o.rtoFee ? o.rtoFee.toFixed(2) : '0.00')
+              : '0.00',
         liftSplitBp: o.liftSplitBp,
         marketerPrimaryNet: d.projected.marketerPrimaryNet.toFixed(2),
         marketerLiftNet: d.projected.marketerLiftNet.toFixed(2),
@@ -249,6 +258,20 @@ export class OrdersMapper {
           d.totals.liftTotal,
           o.primaryTotal,
         ),
+
+        // Finance-card figures. Drop-shipping Merchant block:
+        productCost: d.totals.primaryCostTotal
+          .plus(d.totals.liftCostTotal)
+          .plus(d.totals.freeGiftCost)
+          .toFixed(2),
+        primaryProfit: d.projected.marketerPrimaryNet.toFixed(2),
+        totalProfit: d.projected.payout.toFixed(2),
+        platformShare: d.projected.companyLiftNet.toFixed(2),
+        // Non-drop Merchant block: order value net of every profile fee owed.
+        merchantNet: (() => {
+          const payable = o.finalTotal ?? d.totals.grandTotal;
+          return (o.feesTotal ? payable.minus(o.feesTotal) : payable).toFixed(2);
+        })(),
       },
 
       nextStatuses: d.nextStatuses as OrderDetailModel['nextStatuses'],

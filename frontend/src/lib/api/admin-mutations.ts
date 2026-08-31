@@ -38,6 +38,7 @@ export async function updateCountryCurrency(
 export interface UpdateCountryFeesInput {
   id: number;
   deliveryFee?: string;
+  rtoFee?: string;
   callcenterFee?: string;
 }
 

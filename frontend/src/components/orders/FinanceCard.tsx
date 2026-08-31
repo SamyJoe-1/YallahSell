@@ -11,40 +11,63 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  * Finance.
  *
  * ═════════════════════════════════════════════════════════════════════════════
- * ▲ THREE PERMISSIONS, NOT ONE
+ * ONE CARD, TWO WORLDS: DROP-SHIPPING vs EVERYTHING ELSE
  * ═════════════════════════════════════════════════════════════════════════════
- * This card shows three different people's money and it is gated in three
- * pieces, because "can see the finance card" is not a real permission — it is
- * how a call-centre agent ends up reading a merchant's margin:
+ * The money on an order reads completely differently depending on whether WE
+ * own the operation (drop-shipping) or a fee profile prices it (call centre /
+ * logistics / full operation). This card branches on `order.type` once and
+ * renders one of two layouts.
  *
- *   viewFees             the OPERATION's costs — delivery fee, per-event
- *                        accruals. The widest of the three; a logistics lead
- *                        needs it to argue about a lane's pricing.
- *   viewMarketerFinance  the MARKETER's payout lines. His business, and the
- *                        numbers that reveal his sourcing margin.
- *   viewCompanyFinance   the company's cut of the lift. Management only.
+ *   OPERATION   — what the fulfilment costs.
+ *     drop-shipping   ONE line, and only once the journey has ended:
+ *                     "Delivery Fees" when the order was delivered,
+ *                     "RTO Fees" when it came back. Nothing before then —
+ *                     the outcome that decides which fee applies has not
+ *                     happened yet.
+ *     otherwise       every accrued profile fee, itemised and labelled, so
+ *                     the reader can see WHAT each charge was for
+ *                     ("per confirmed order", "per delivered order", …). It
+ *                     grows as the order moves through its statuses.
  *
- * A caller holding none of them gets a card that says so, not an empty one:
- * "you cannot see this" and "there is nothing here" are different facts, and
- * conflating them sends people to support over a working permission model.
+ *   MERCHANT    — the marketer's side.
+ *     drop-shipping   Product Cost (what the goods cost us), Primary Profit
+ *                     (the base margin), Total Profit (base + the extra from
+ *                     up/cross-sells).
+ *     otherwise       ONE line: the order value minus every fee we owe him
+ *                     against — that is simply what we owe the marketer.
  *
- * The flags arrive from the server on `order.can` — this file never asks "what
- * role is this?", and there is no client-side permission table to drift.
+ *   PLATFORM    — our cut of the EXTRA profit, drop-shipping only, and only
+ *                 when there is any.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════
+ * THREE PERMISSIONS, NOT ONE
+ * ═════════════════════════════════════════════════════════════════════════════
+ * "Can see the finance card" is not a real permission — it is how a call-centre
+ * agent ends up reading a merchant's margin. Each block is gated on its own
+ * grant, arriving from the server on `order.can`:
+ *
+ *   viewFees             the OPERATION section.
+ *   viewMarketerFinance  the MERCHANT section.
+ *   viewCompanyFinance   the PLATFORM section.
+ *
+ * A caller holding none of them gets a card that says so, not an empty one.
  *
  * ═════════════════════════════════════════════════════════════════════════════
  * PROJECTED vs SETTLED
  * ═════════════════════════════════════════════════════════════════════════════
- * Until the billing point, every figure here is a PROJECTION computed per
+ * Until the billing point every figure here is a PROJECTION computed per
  * request — nothing has moved and nobody is owed anything yet. The badge in the
- * header says which of the two you are reading, because a projection mistaken
- * for a payout is a support ticket that starts "where is my money".
+ * header says which of the two you are reading.
  */
 
+type Tone = "danger" | "success" | "strong" | "muted";
+
 type Line = {
-  key: MessageKey;
+  /** Pre-resolved label — some come from i18n, some (fee accruals) from the API. */
+  label: string;
+  /** Pre-formatted money string, or a placeholder like "—". */
   value: string;
-  tone?: "danger" | "strong";
-  hint?: MessageKey;
+  tone?: Tone;
 };
 
 export function FinanceCard({ order }: { order: OrderDetail }) {
@@ -52,39 +75,79 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
   const m = order.money;
   const can = order.can;
   const money = (v: string): string => formatMoney(v, order.currencyCode);
+  /**
+   * Fees / costs are stored positive; they are money leaving, so they read with
+   * a leading "−". A zero is just "0.00" — "−0.00" reads like a bug.
+   */
+  const neg = (v: string): string =>
+    Number(v) === 0 ? money(v) : `−${money(v)}`;
+  /** A profit line is green — unless it is actually a loss, which is not. */
+  const profitTone = (v: string): Tone =>
+    Number(v) < 0 ? "danger" : "success";
+
+  const isDrop = order.type === "drop_shipping";
+  const isTerminal =
+    order.status === "delivered" || order.status === "returned";
 
   const nothing =
     !can.viewFees && !can.viewMarketerFinance && !can.viewCompanyFinance;
 
-  const feeLines: Line[] = [
-    { key: "orders.deliveryFee", value: money(m.deliveryFee) },
-    ...(m.feesTotal ? [{ key: "orders.fees" as MessageKey, value: money(m.feesTotal) }] : []),
-  ];
+  // ── Operation ─────────────────────────────────────────────────────────────
+  const operationLines: Line[] = React.useMemo(() => {
+    if (isDrop) {
+      if (!isTerminal) {
+        return [{ label: t("orders.financePendingOutcome"), value: "—", tone: "muted" }];
+      }
+      return [
+        {
+          label:
+            order.status === "returned"
+              ? t("orders.rtoFee")
+              : t("orders.deliveryFee"),
+          value: neg(m.operationFee),
+          tone: "danger",
+        },
+      ];
+    }
+    if (order.fees.length === 0) {
+      return [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }];
+    }
+    return order.fees.map((f) => ({
+      label: f.label,
+      value: neg(f.amount),
+      tone: "danger" as const,
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isDrop, isTerminal, order.status, order.fees, m.operationFee]);
 
-  const marketerLines: Line[] = [
-    {
-      key: "orders.marketerPrimary",
-      value: money(m.marketerPrimaryNet),
-      // Negative is not an error state to hide: a marketer who declared a price
-      // below cost sold at a loss, and the wallet has to say so.
-      tone: m.marketerPrimaryNet.startsWith("-") ? "danger" : undefined,
-    },
-    { key: "orders.marketerLift", value: money(m.marketerLiftNet) },
-    { key: "orders.payout", value: money(m.payout), tone: "strong" },
-  ];
+  // ── Merchant ──────────────────────────────────────────────────────────────
+  const merchantLines: Line[] = isDrop
+    ? [
+        { label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" },
+        {
+          label: t("orders.primaryProfit"),
+          value: money(m.primaryProfit),
+          tone: profitTone(m.primaryProfit),
+        },
+        {
+          label: t("orders.totalProfit"),
+          value: money(m.totalProfit),
+          tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+        },
+      ]
+    : [
+        {
+          label: t("orders.merchantProfit"),
+          value: money(m.merchantNet),
+          tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
+        },
+      ];
 
-  const companyLines: Line[] = [
-    { key: "orders.companyLift", value: money(m.companyLiftNet) },
-    ...(m.giftOverflow !== "0.00"
-      ? [
-          {
-            key: "orders.giftOverflow" as MessageKey,
-            value: money(m.giftOverflow),
-            tone: "danger" as const,
-          },
-        ]
-      : []),
-  ];
+  // ── Platform ──────────────────────────────────────────────────────────────
+  const showPlatform = isDrop && Number(m.platformShare) > 0;
+  const platformLines: Line[] = showPlatform
+    ? [{ label: t("orders.platformShare"), value: money(m.platformShare), tone: "success" }]
+    : [];
 
   return (
     <Card
@@ -104,38 +167,13 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
         <table className="w-full text-sm">
           <tbody>
             {can.viewFees && (
-              <Section title={t("orders.financeOperation")} lines={feeLines} />
+              <Section title={t("orders.financeOperation")} lines={operationLines} />
             )}
             {can.viewMarketerFinance && (
-              <Section title={t("orders.financeMarketer")} lines={marketerLines} />
+              <Section title={t("orders.financeMerchant")} lines={merchantLines} />
             )}
-            {can.viewCompanyFinance && (
-              <Section title={t("orders.financeCompany")} lines={companyLines} />
-            )}
-
-            {/* The individual accruals, itemised — same permission as the fee
-                total they add up to. */}
-            {can.viewFees && order.fees.length > 0 && (
-              <>
-                <tr className="bg-[var(--surface-muted)]">
-                  <th
-                    colSpan={2}
-                    className="px-4 py-1.5 text-start text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]"
-                  >
-                    {t("orders.feeBreakdown")}
-                  </th>
-                </tr>
-                {order.fees.map((f) => (
-                  <tr key={f.feeKey} className="border-t border-[var(--border)]">
-                    <td className="px-4 py-1.5 text-xs text-[var(--text-muted)]">
-                      {f.label}
-                    </td>
-                    <td className="px-4 py-1.5 text-end text-xs tabular-nums">
-                      {money(f.amount)}
-                    </td>
-                  </tr>
-                ))}
-              </>
+            {can.viewCompanyFinance && showPlatform && (
+              <Section title={t("orders.financePlatform")} lines={platformLines} />
             )}
           </tbody>
         </table>
@@ -155,23 +193,24 @@ function Section({ title, lines }: { title: string; lines: Line[] }) {
           {title}
         </th>
       </tr>
-      {lines.map((l) => (
-        <LineRow key={l.key} line={l} />
+      {lines.map((l, i) => (
+        <LineRow key={`${l.label}:${i}`} line={l} />
       ))}
     </>
   );
 }
 
 function LineRow({ line }: { line: Line }) {
-  const { t } = useI18n();
   return (
     <tr className="border-t border-[var(--border)]">
-      <td className="px-4 py-2 text-[var(--text-muted)]">{t(line.key)}</td>
+      <td className="px-4 py-2 text-[var(--text-muted)]">{line.label}</td>
       <td
         className={cn(
           "px-4 py-2 text-end tabular-nums",
           line.tone === "danger" && "font-semibold text-danger",
-          line.tone === "strong" && "text-base font-bold text-[var(--text-strong)]",
+          line.tone === "success" && "font-semibold text-success",
+          line.tone === "strong" && "text-base font-bold text-success",
+          line.tone === "muted" && "text-[var(--text-muted)]",
         )}
       >
         {line.value}

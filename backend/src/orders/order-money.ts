@@ -14,8 +14,14 @@
  * THE SETTLEMENT FORMULA
  * ─────────────────────────────────────────────────────────────────────────────
  *
- *   primaryNet      = primaryTotal − primaryCostTotal − deliveryFee
+ *   primaryNet      = primaryTotal − primaryCostTotal − deliveryFee − rtoFee
  *   liftProfit      = liftTotal − liftCostTotal
+ *
+ * `deliveryFee` and `rtoFee` are the two outcomes of one journey and are
+ * mutually exclusive on any single order: a delivered order carries a
+ * `deliveryFee` and `rtoFee = 0`; a returned drop-shipping order carries an
+ * `rtoFee` and `deliveryFee = 0`. Subtracting both is safe precisely because
+ * one is always zero.
  *   marketerLift    = liftProfit × liftSplitBp / 10000
  *   companyLift     = liftProfit − marketerLift
  *   marketerLiftNet = max(0, marketerLift − freeGiftCost)
@@ -146,6 +152,13 @@ export interface SettlementInput {
   primaryTotal: Dec;
   primaryCostTotal: Dec;
   deliveryFee: Dec;
+  /**
+   * Return-to-origin fee. Non-zero only on a RETURNED drop-shipping order, and
+   * when it is, `deliveryFee` is zero — the caller picks one based on the
+   * order's terminal status. Subtracted from `primaryNet` alongside
+   * `deliveryFee`.
+   */
+  rtoFee: Dec;
   liftTotal: Dec;
   liftCostTotal: Dec;
   freeGiftCost: Dec;
@@ -171,7 +184,10 @@ export interface Settlement {
 }
 
 export function settle(i: SettlementInput): Settlement {
-  const primaryNet = i.primaryTotal.sub(i.primaryCostTotal).sub(i.deliveryFee);
+  const primaryNet = i.primaryTotal
+    .sub(i.primaryCostTotal)
+    .sub(i.deliveryFee)
+    .sub(i.rtoFee);
 
   // ROUNDING ORDER IS LOAD-BEARING, and getting it wrong invents money.
   //

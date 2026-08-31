@@ -14,6 +14,11 @@ import { OrderClientService } from './order-client.service';
 import { OrderPickerService } from './order-picker.service';
 import { SellPriceService } from './sell-price.service';
 import { ActorLabelService } from './actor-label.service';
+import { OrderIntakeResolver } from './order-intake.resolver';
+import { OrderCreateService } from './order-create.service';
+import { OrderImportService } from './order-import.service';
+import { OrderSheetService } from './order-sheet.service';
+import { OrderImportController } from './order-import.controller';
 
 /**
  * Orders (016).
@@ -45,6 +50,20 @@ import { ActorLabelService } from './actor-label.service';
  *                         row the add mutation would then refuse.
  *   OrdersMapper          BigInt/Decimal → wire.
  *
+ * INTAKE (029) — the two doors an order comes in through, kept apart from the
+ * seven services above, which all operate on an order that already exists:
+ *
+ *   OrderCreateService    the single-order form. Also owns `resolveContext`,
+ *                         the one place country + merchant + fee profile are
+ *                         vetted, which the importer calls ONCE per sheet.
+ *   OrderImportService    the bulk importer. EIGHT statements per chunk however
+ *                         many rows it holds, and its duplicate checkpoint is a
+ *                         single covered probe thanks to `open_phone_key` (029).
+ *   OrderSheetService     workbook ↔ JSON, proxied to `excel-exporter/`. The API
+ *                         process never allocates a spreadsheet — which is also
+ *                         why this whole feature adds no dependency to either
+ *                         `backend/` or `frontend/`.
+ *
  * `OrderApplyService` is exported because the inbound-lead pipeline
  * (IntegrationIngestService) will create orders directly from webhook payloads,
  * and a lead that arrives already confirmed must move stock through the SAME
@@ -56,8 +75,13 @@ import { ActorLabelService } from './actor-label.service';
  */
 @Module({
   imports: [CacheModule, AuthModule, AuthzModule, ActivityModule, GeoModule],
+  controllers: [OrderImportController],
   providers: [
     OrdersResolver,
+    OrderIntakeResolver,
+    OrderCreateService,
+    OrderImportService,
+    OrderSheetService,
     OrdersService,
     OrdersMapper,
     OrderApplyService,

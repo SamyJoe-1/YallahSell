@@ -38,6 +38,7 @@ import {
   TransitionOrderInput,
   UpdateOrderClientInput,
   UpdateOrderItemInput,
+  OrderDeletePreviewModel,
 } from './orders.models';
 
 /**
@@ -218,6 +219,21 @@ export class OrdersResolver {
       summary: r.summary,
       changes: this.mapper.toActivityChanges(r.diffJson),
     }));
+  }
+
+  @Query(() => OrderDeletePreviewModel, {
+    description:
+      'What is attached to these orders, and may they be archived at all — drives the Delete confirmation.',
+  })
+  @Permissions('orders.delete')
+  async orderDeletePreview(
+    @Args('orderIds', { type: () => [ID] }) orderIds: string[],
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderDeletePreviewModel> {
+    // Cap the selection the same way bulk archive does (200) so a hand-crafted
+    // request cannot turn the count fan-out into a large IN (...).
+    const ids = [...new Set(orderIds)].slice(0, 200).map((id) => BigInt(id));
+    return this.orders.deletePreview(await this.viewer(me), ids);
   }
 
   @Query(() => [CancelReasonModel], {

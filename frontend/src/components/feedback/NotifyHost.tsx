@@ -4,12 +4,15 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import {
+  answerPopup,
   closePopup,
+  CONFIRM_KEY,
   dismissToast,
   pauseToast,
   resumeToast,
   subscribeNotify,
   type NotifyType,
+  type PopupAction,
   type PopupItem,
   type ToastItem,
   type ToastPosition,
@@ -215,7 +218,7 @@ function PopupDialog({ item }: { item: PopupItem }) {
   React.useEffect(() => {
     confirmRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closePopup(false);
+      if (e.key === "Escape") closePopup(null);
       // Escape resolves false — for a confirm that means "don't do it", which
       // is the only safe default for a dialog that might be destructive.
     };
@@ -237,7 +240,7 @@ function PopupDialog({ item }: { item: PopupItem }) {
       )}
       style={{ background: "var(--scrim)" }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) closePopup(false);
+        if (e.target === e.currentTarget) closePopup(null);
       }}
     >
       <div
@@ -266,30 +269,97 @@ function PopupDialog({ item }: { item: PopupItem }) {
           </p>
         )}
 
-        <div className="mt-6 flex items-center justify-center gap-2.5">
-          {item.showCancel && (
-            <button
-              type="button"
-              onClick={() => closePopup(false)}
-              className="h-10 rounded-full border border-[var(--border)] bg-[var(--surface-card)]/70 px-5 text-[13px] font-bold text-[var(--text-body)] transition-colors hover:text-[var(--brand)]"
-            >
-              {item.cancelText ?? "Cancel"}
-            </button>
+        {/*
+          Two shapes, one dialog. `actions` (2–3 buttons, each resolving its own
+          key) supersedes confirm/cancel when present — see PopupAction. The
+          row WRAPS and each button keeps a minimum width, because three labels
+          in Arabic overflow a 24rem dialog on a phone and a clipped "Create
+          another" is a button nobody presses.
+        */}
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+          {item.actions?.length ? (
+            item.actions.slice(0, 3).map((action, i) => (
+              <ActionButton
+                key={action.key}
+                action={action}
+                color={color}
+                // The first button is the recommended next step and takes focus,
+                // so Enter does the obvious thing without a reach for the mouse.
+                buttonRef={i === 0 ? confirmRef : undefined}
+              />
+            ))
+          ) : (
+            <>
+              {item.showCancel && (
+                <button
+                  type="button"
+                  onClick={() => closePopup(null)}
+                  className="h-10 rounded-full border border-[var(--border)] bg-[var(--surface-card)]/70 px-5 text-[13px] font-bold text-[var(--text-body)] transition-colors hover:text-[var(--brand)]"
+                >
+                  {item.cancelText ?? "Cancel"}
+                </button>
+              )}
+              <button
+                ref={confirmRef}
+                type="button"
+                onClick={() => closePopup(CONFIRM_KEY)}
+                className="h-10 rounded-full px-6 text-[13px] font-bold text-white outline-none transition-all hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                style={{
+                  background: color,
+                  boxShadow: `0 8px 22px color-mix(in srgb, ${color} 35%, transparent)`,
+                }}
+              >
+                {item.confirmText ?? "OK"}
+              </button>
+            </>
           )}
-          <button
-            ref={confirmRef}
-            type="button"
-            onClick={() => closePopup(true)}
-            className="h-10 rounded-full px-6 text-[13px] font-bold text-white outline-none transition-all hover:brightness-110 focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            style={{
-              background: color,
-              boxShadow: `0 8px 22px color-mix(in srgb, ${color} 35%, transparent)`,
-            }}
-          >
-            {item.confirmText ?? "OK"}
-          </button>
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * One button of a multi-choice popup.
+ *
+ * `keepOpen` settles the promise WITHOUT dismissing — the "Download the report"
+ * case, where closing the summary the report is about would be exactly wrong.
+ */
+function ActionButton({
+  action,
+  color,
+  buttonRef,
+}: {
+  action: PopupAction;
+  color: string;
+  buttonRef?: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const variant = action.variant ?? "primary";
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      onClick={() =>
+        action.keepOpen ? answerPopup(action.key) : closePopup(action.key)
+      }
+      className={cn(
+        "h-10 min-w-[7rem] rounded-full px-5 text-[13px] font-bold outline-none transition-all focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+        variant === "primary" && "text-white hover:brightness-110",
+        variant === "outline" &&
+          "border border-[var(--border)] bg-[var(--surface-card)]/70 text-[var(--text-body)] hover:text-[var(--brand)]",
+        variant === "ghost" &&
+          "text-[var(--text-muted)] hover:text-[var(--text-body)]",
+      )}
+      style={
+        variant === "primary"
+          ? {
+              background: color,
+              boxShadow: `0 8px 22px color-mix(in srgb, ${color} 35%, transparent)`,
+            }
+          : undefined
+      }
+    >
+      {action.label}
+    </button>
   );
 }

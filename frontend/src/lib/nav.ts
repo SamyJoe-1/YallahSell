@@ -92,6 +92,14 @@ export const NAV_SECTIONS: NavSection[] = [
         children: [
           { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
           { key: "orders-mine", labelKey: "nav.ordersMine", href: "/orders?view=mine" },
+          {
+            key: "orders-unassigned",
+            labelKey: "nav.ordersUnassigned",
+            href: "/orders?view=unassigned",
+            // Agents without viewAll are already scoped to their own rows, so
+            // "no operator" would always be empty for them — hide it.
+            permission: "orders.viewAll",
+          },
           { key: "orders-pending", labelKey: "nav.ordersPending", href: "/orders?view=pending" },
           { key: "orders-processing", labelKey: "nav.ordersProcessing", href: "/orders?view=processing" },
           { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping" },
@@ -199,6 +207,8 @@ export const NAV_SECTIONS: NavSection[] = [
         children: [
           { key: "access-roles", labelKey: "nav.roles", href: "/roles", permission: "roles.view" },
           { key: "access-permissions", labelKey: "nav.permissions", href: "/permissions", permission: "permissions.view" },
+          // The audit trail for every section, read-only, behind its own grant.
+          { key: "access-activity", labelKey: "nav.activityLogs", href: "/activity-logs", permission: "activity.view" },
         ],
       },
       {

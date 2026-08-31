@@ -66,11 +66,14 @@ export interface ApplyContext {
   type: OrderType;
   status: OrderStatus;
   merchantId: bigint;
+  /** Destination country — keys the delivery / RTO fee lookup. */
+  countryId: number;
   stockManaged: boolean;
   financeManaged: boolean;
   feeProfileId: number | null;
   primaryTotal: Prisma.Decimal;
   deliveryFee: Prisma.Decimal;
+  rtoFee: Prisma.Decimal;
   liftSplitBp: number;
 }
 
@@ -369,6 +372,48 @@ export class OrderApplyService {
 
     const rows: Prisma.OrderLedgerCreateManyInput[] = [];
 
+    // ── The shipment fee (drop-shipping only) ────────────────────────────────
+    // Drop-shipping carries no fee profile — WE are the operation. Its billable
+    // event is the shipment itself: the delivery leg when the order arrives,
+    // the return leg (RTO) when it comes back. They are mutually exclusive on
+    // one order. Resolve the in-force rate now and snapshot it onto the order;
+    // a DELIVERED order's fee is then carried inside `marketerPrimaryNet` by
+    // `settle()` below, while a RETURNED order (which earns no profit, so never
+    // reaches `settle()`) gets an explicit ledger pair here.
+    const ZERO = new Prisma.Decimal(0);
+    let deliveryFee = order.deliveryFee;
+    let rtoFee = order.rtoFee;
+    if (order.feeProfileId === null) {
+      const resolved = await this.resolveShipmentFees(tx, order);
+      if (order.status === 'returned') {
+        deliveryFee = ZERO;
+        rtoFee = resolved.rtoFee;
+        if (!rtoFee.isZero()) {
+          rows.push(
+            {
+              orderId: order.id,
+              epoch: order.epoch,
+              userId: order.merchantId,
+              account: 'fees',
+              amount: rtoFee.negated(),
+              reason: 'settle',
+            },
+            {
+              orderId: order.id,
+              epoch: order.epoch,
+              userId: null,
+              account: 'fees',
+              amount: rtoFee,
+              reason: 'settle',
+            },
+          );
+        }
+      } else {
+        deliveryFee = resolved.deliveryFee;
+        rtoFee = ZERO;
+      }
+    }
+
     // Fees are owed to us whether or not we handle the client's money — they
     // price the WORK, not the cash flow. `financeManaged` gates the profit
     // split only.
@@ -407,7 +452,10 @@ export class OrderApplyService {
       const s = settle({
         primaryTotal: order.primaryTotal,
         primaryCostTotal: totals.primaryCostTotal,
-        deliveryFee: order.deliveryFee,
+        // The resolved rate, not the pre-settlement column (which is still
+        // 0.00 on a drop-shipping order that has never been here before).
+        deliveryFee,
+        rtoFee,
         liftTotal: totals.liftTotal,
         liftCostTotal: totals.liftCostTotal,
         freeGiftCost: totals.freeGiftCost,
@@ -459,11 +507,59 @@ export class OrderApplyService {
       data: {
         financeSettledAt: new Date(),
         feesTotal,
+        // Snapshot the shipment fee that actually applied — immutable record,
+        // and what the view-page projection and Finance card read back.
+        deliveryFee,
+        rtoFee,
         marketerPrimaryNet,
         marketerLiftNet,
         companyLiftNet,
       },
     });
+  }
+
+  /**
+   * The drop-shipping shipment fee for this order's country: the delivery leg
+   * and the return leg (RTO).
+   *
+   * Base rate is `country_fees` keyed on destination. A negotiated per-product
+   * rate on `product_country_offers` overrides it — but only when the order is
+   * a SINGLE distinct primary product, because a mixed basket has no one
+   * contract to read. Same precedence as `catalog.product.service`, each fee
+   * resolved independently (delivery and RTO are separate line items here, not
+   * a summed "fulfillment fee").
+   */
+  private async resolveShipmentFees(
+    tx: Tx,
+    order: ApplyContext,
+  ): Promise<{ deliveryFee: Prisma.Decimal; rtoFee: Prisma.Decimal }> {
+    const ZERO = new Prisma.Decimal(0);
+    const cf = await tx.countryFee.findUnique({
+      where: { countryId: order.countryId },
+      select: { deliveryFee: true, rtoFee: true },
+    });
+    let deliveryFee = cf?.deliveryFee ?? ZERO;
+    let rtoFee = cf?.rtoFee ?? ZERO;
+
+    const primaries = await tx.orderItem.findMany({
+      where: { orderId: order.id, kind: 'primary' },
+      select: { sku: { select: { productId: true } } },
+    });
+    const productIds = [...new Set(primaries.map((p) => p.sku.productId))];
+    if (productIds.length === 1) {
+      const pco = await tx.productCountryOffer.findUnique({
+        where: {
+          productId_countryId: {
+            productId: productIds[0],
+            countryId: order.countryId,
+          },
+        },
+        select: { deliveryFeeOverride: true, rtoFeeOverride: true },
+      });
+      if (pco?.deliveryFeeOverride != null) deliveryFee = pco.deliveryFeeOverride;
+      if (pco?.rtoFeeOverride != null) rtoFee = pco.rtoFeeOverride;
+    }
+    return { deliveryFee, rtoFee };
   }
 
   /**
@@ -505,6 +601,10 @@ export class OrderApplyService {
       data: {
         financeSettledAt: null,
         feesTotal: null,
+        // Back to the pre-settlement default — the fresh epoch has not been
+        // delivered or returned, so no shipment fee applies to it yet.
+        deliveryFee: new Prisma.Decimal(0),
+        rtoFee: new Prisma.Decimal(0),
         marketerPrimaryNet: null,
         marketerLiftNet: null,
         companyLiftNet: null,
