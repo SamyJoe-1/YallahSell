@@ -508,6 +508,13 @@ export class OrdersService {
             distinct: ['orderId'],
             select: {
               orderId: true,
+              // NO `deletedAt: null` on this nested sku→product hop, and that is
+              // deliberate: an order is immutable history. Archiving a product
+              // or SKU from the catalog must NOT blank its name in orders that
+              // already sold it. The FK is ON DELETE RESTRICT so the row is
+              // always physically present; this read returns it regardless of
+              // its tombstone. Locked by leak-verify ("archived product still
+              // renders in its order").
               sku: { select: { products: { select: { titleEn: true, titleAr: true } } } },
             },
           })
@@ -907,6 +914,13 @@ export class OrdersService {
               // phone is describing a blue case, and a row of numbers does not
               // let them confirm it. One join per order, inside the cached
               // document, so it costs nothing on a hit.
+              //
+              // These nested sku / product hops carry NO `deletedAt: null`
+              // filter ON PURPOSE. An order is history; a product archived from
+              // the catalog afterwards must still show its real name and photo
+              // on the orders that sold it. `fk_items_sku` is RESTRICT so the
+              // row cannot vanish under it. See the matching note on the list
+              // path and leak-verify's "archived product still renders" check.
               include: {
                 sku: {
                   select: {

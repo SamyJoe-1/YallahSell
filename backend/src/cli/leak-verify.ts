@@ -65,6 +65,14 @@ async function main(): Promise<void> {
   const cache = app.get(CacheService);
 
   const cleanup = async (): Promise<void> => {
+    // Orders (016) may not exist in every catalog DB this is pointed at — the
+    // fixture that needs them is itself guarded, so tolerate their absence here.
+    try {
+      await catalog.$executeRawUnsafe(`DELETE FROM order_items WHERE order_id IN (SELECT id FROM orders WHERE reference LIKE '${TAG}%')`);
+      await catalog.$executeRawUnsafe(`DELETE FROM orders WHERE reference LIKE '${TAG}%'`);
+    } catch {
+      /* no orders table here */
+    }
     await catalog.$executeRawUnsafe(`DELETE FROM product_skus WHERE code LIKE '${TAG}%'`);
     await catalog.$executeRawUnsafe(
       `DELETE FROM product_country_offers WHERE product_id IN (SELECT id FROM products WHERE slug LIKE '${TAG}%')`,
@@ -116,12 +124,46 @@ async function main(): Promise<void> {
         active: true, skuCount: 1,
       },
     });
-    await catalog.productSku.create({
+    const sku = await catalog.productSku.create({
       data: {
         productId: product.id, countryId: country.id, code: `${TAG}-sku-1`,
         varietyKey: '', traderPrice: '99.00', stock: 10, active: true,
       },
     });
+
+    // A SOLD order that already bought this exact SKU. An order is history: the
+    // catalog moving underneath it — a product archived, a SKU retired — must
+    // not rewrite what the customer bought or blank its name on the record.
+    // `merchant_key = 0` (drop_shipping) matches the SKU's own key, so the
+    // composite FKs order_items -> orders and order_items -> product_skus hold.
+    //
+    // The `orders` schema (migration 016) is not present in every catalog DB
+    // this script may be pointed at. When it is missing the fixture cannot be
+    // built, and the three checks below are reported as skipped rather than
+    // failing the suite — they are additive coverage, not the file's core.
+    let orderId: bigint | null = null;
+    try {
+      await catalog.$executeRawUnsafe(
+        `INSERT INTO orders
+           (reference, type, status, country_id, currency_code, merchant_id, merchant_key,
+            stock_managed, finance_managed, client_name, client_phone, epoch, created_at)
+         VALUES (?, 'drop_shipping', 'pending', ?, 'ZLD', 1, 0, 1, 1, ?, '+900000000', 1, NOW())`,
+        `${TAG}-ORD-1`, country.id, `${TAG} Buyer`,
+      );
+      const orderRow = await catalog.$queryRawUnsafe<Array<{ id: bigint }>>(
+        `SELECT id FROM orders WHERE reference = ?`, `${TAG}-ORD-1`,
+      );
+      orderId = orderRow[0].id;
+      await catalog.$executeRawUnsafe(
+        `INSERT INTO order_items
+           (order_id, sku_id, product_id, kind, merchant_key, qty, unit_cost, unit_price, line_total)
+         VALUES (?, ?, ?, 'primary', 0, 2, '89.00', NULL, '0.00')`,
+        orderId, sku.id, product.id,
+      );
+    } catch (e) {
+      const msg = (e as Error).message.replace(/\s+/g, ' ').trim().slice(0, 160);
+      console.log(`  ⚠ orders fixture unavailable — skipping orders-history checks (${msg || 'orders table not usable here'})`);
+    }
 
     // The cache is version-namespaced; archiving bumps it, but the fixture was
     // created behind Prisma directly, so clear it explicitly to be certain the
@@ -135,6 +177,34 @@ async function main(): Promise<void> {
     console.log('\nArchiving the product …');
     const batch = await soft.archive('product', String(product.id), null);
     console.log(`  batch ${batch.batchId} — ${batch.total} row(s)`);
+
+    // ── Orders are history: an archived product must NOT touch a sold order ───
+    if (orderId !== null) {
+      console.log('\nOrders (immutable history):');
+      // Same nested read the queue and the detail page use (orders.service.ts)
+      // — no `deletedAt` filter on the sku/product hop, on purpose. The line
+      // and its product title must still resolve with the product archived.
+      const soldLine = await catalog.orderItem.findFirst({
+        where: { orderId },
+        select: {
+          qty: true,
+          productId: true,
+          sku: { select: { products: { select: { titleEn: true } } } },
+        },
+      });
+      check('archived product still names its line in a sold order',
+        soldLine?.sku?.products.titleEn ?? null, `${TAG} Leaky Product`);
+      check('sold order line is untouched (qty, product id preserved)',
+        { qty: soldLine?.qty ?? null, productId: soldLine?.productId ?? null },
+        { qty: 2, productId: product.id });
+
+      // And force-delete must be REFUSED while an order line points at the SKU
+      // — fk_items_sku is ON DELETE RESTRICT, surfaced as a named blocker
+      // before any transaction opens.
+      const purgeView = await soft.purgePreview(batch.batchId);
+      check('purge of a product batch referenced by an order is blocked',
+        purgeView.blockers.some((b) => b.table === 'order_items'), true);
+    }
 
     // ── Public storefront ────────────────────────────────────────────────────
     console.log('\nPublic storefront:');

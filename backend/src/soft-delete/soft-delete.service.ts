@@ -122,6 +122,30 @@ export interface PurgeResult {
 }
 
 /**
+ * One entry in a bulk restore / bulk purge report.
+ *
+ * The batches in a bulk call are UNRELATED — different roots, different
+ * sections, different owners — so they succeed or fail independently. A single
+ * blocked country must not sink the four banners selected alongside it. `error`
+ * carries the refusal sentence for the ones that did not run.
+ */
+export interface BulkOpResult {
+  batchId: string;
+  ok: boolean;
+  total: number;
+  drift: string[];
+  error: string | null;
+}
+
+export interface BulkOpSummary {
+  results: BulkOpResult[];
+  ok: number;
+  failed: number;
+  /** Rows restored / destroyed across every batch that succeeded. */
+  totalRows: number;
+}
+
+/**
  * Cascading soft delete and exact restore.
  *
  * The contract, in one line: **archiving stamps every affected row with one
@@ -406,31 +430,38 @@ export class SoftDeleteService {
   }
 
   /**
-   * Archive SEVERAL roots of the same entity as ONE batch.
+   * Archive SEVERAL roots of the same entity — as ONE BATCH PER ROOT.
    *
-   * This is what the shared bulk-action bar calls when an admin ticks rows and
-   * picks "Archive". One `deletion_batches` row covers the whole selection, so
-   * the Archive screen shows a single receipt and `restore(batchId)` brings the
-   * entire set back together — the batch model already keys purely off
-   * `deleted_batch`, so nothing about restore changes.
+   * The shared bulk-action bar calls this when an admin ticks rows and picks
+   * "Archive". It used to bundle the whole selection into a single
+   * `deletion_batches` row; the owner rejected that outright. Bulk-archiving 17
+   * products is 17 INDEPENDENT decisions — each product has its own subtree,
+   * each can be restored or force-deleted on its own without orphaning
+   * anything, and the person who did it wants to act on them one by one OR in
+   * bulk, not as an all-or-nothing lump. So this is now a plain loop over
+   * `archive()`: N roots ⇒ N batch rows ⇒ N rows on the Archive screen, each
+   * with its own Restore / Delete-forever. "Do all 17 at once" is served by
+   * `restoreMany` / `purgeMany` selecting those rows.
    *
-   * Blocked rows fail the WHOLE gesture up front, named — a bulk archive that
-   * silently skips the three rows it wasn't allowed to touch is how an admin
-   * thinks a job is done when it isn't. Cold path (§5): a sequential loop over
-   * a handful of ids during an admin action is nowhere near a hot query.
+   * (Bundling is still the right model for a CASCADE — one country plus its
+   * offers/SKUs/lanes — because those children cannot be restored
+   * independently. That is a single `archive()` call with one root, and is
+   * unchanged.)
+   *
+   * Blocked rows fail the WHOLE gesture UP FRONT, named — nothing is archived
+   * until every selected root has passed its preview, so a bulk archive never
+   * half-completes because row 9 wasn't allowed. Cold path (§5): a sequential
+   * loop over a handful of admin-selected ids is nowhere near a hot query.
    */
   async archiveMany(
     entity: EntityKey,
     ids: string[],
     actorId: bigint | null,
-  ): Promise<ArchiveResult> {
+  ): Promise<{ batchIds: string[]; total: number }> {
     const uniq = [...new Set(ids.map((v) => String(v)))];
     if (uniq.length === 0) throw new BadRequestException('Nothing selected.');
-    if (uniq.length === 1) return this.archive(entity, uniq[0], actorId);
 
-    const plan = this.plan(entity);
-    const actor = actorId ?? null;
-
+    // Every root must be archivable before any row is touched.
     const previews = await Promise.all(uniq.map((id) => this.preview(entity, id)));
     const blocked = previews.find((p) => p.blocked);
     if (blocked) {
@@ -439,58 +470,21 @@ export class SoftDeleteService {
       );
     }
 
-    const batchId = randomUUID();
-    await this.auth.deletionBatch.create({
-      data: {
-        id: batchId,
-        rootType: entity,
-        // One row must still carry a single root id; the full selection lives
-        // in the summary. Restore never reads either — it keys off the stamp.
-        rootId: uniq[0],
-        rootLabel: `${uniq.length} × ${plan.label}`,
-        summaryJson: JSON.stringify({ ids: uniq }),
-        totalRows: 0,
-        actorId: actor,
-      },
-    });
-
-    try {
-      const counts: StepCount[] = [];
-      for (const id of uniq) {
-        counts.push(...(await this.stampRoot(entity, id, batchId, actor)));
-      }
-      const total = counts.reduce((a, c) => a + c.count, 0);
-      await this.auth.deletionBatch.update({
-        where: { id: batchId },
-        data: { summaryJson: JSON.stringify(counts), totalRows: total },
-      });
-      await this.invalidate();
-
-      this.activity.record({
-        action: `${entity}.archived` as `${string}.archived`,
-        entityType: entity,
-        entityId: uniq[0],
-        entityLabel: `${uniq.length} ${plan.label.toLowerCase()}`,
-        summary: `Archived ${uniq.length} ${plan.label.toLowerCase()} (${total} row(s)) as one batch`,
-        actorId: actor,
-        diff: { batch: [null, batchId] },
-      });
-
-      SoftDeleteService.logger.log(
-        `archived ${uniq.length}×${entity} as batch ${batchId} — ${total} row(s)`,
-      );
-      return { batchId, total, steps: counts };
-    } catch (e) {
-      SoftDeleteService.logger.error(
-        `bulk archive of ${entity} failed (batch ${batchId}) — compensating: ${(e as Error).message}`,
-      );
-      await this.unstampAll(batchId).catch((ce: unknown) =>
-        SoftDeleteService.logger.error(
-          `COMPENSATION FAILED for batch ${batchId} — manual cleanup required: ${(ce as Error).message}`,
-        ),
-      );
-      throw e;
+    const batchIds: string[] = [];
+    let total = 0;
+    for (const id of uniq) {
+      // Each call owns its own batch row, activity entry, cache bump and
+      // compensation — a mid-loop failure leaves the roots already done as
+      // valid, individually-restorable batches and throws.
+      const res = await this.archive(entity, id, actorId);
+      batchIds.push(res.batchId);
+      total += res.total;
     }
+
+    SoftDeleteService.logger.log(
+      `bulk-archived ${uniq.length}×${entity} as ${batchIds.length} separate batches — ${total} row(s)`,
+    );
+    return { batchIds, total };
   }
 
   // ── Restore ────────────────────────────────────────────────────────────────
@@ -892,6 +886,80 @@ export class SoftDeleteService {
       `PURGED batch ${batchId} (${batch.rootType}#${batch.rootId}) — ${total} row(s) destroyed`,
     );
     return { batchId, total, steps: counts };
+  }
+
+  // ── Bulk restore / bulk purge ──────────────────────────────────────────────
+  //
+  // The Archive screen's bulk bar. Both are a plain sequential loop over the
+  // single-batch operation — NOT one transaction spanning the selection. The
+  // batches are independent by construction (disjoint row sets, unrelated
+  // roots), so wrapping them together would only mean one late failure rolls
+  // back nine good restores. Each entry's outcome is captured; the caller shows
+  // "7 restored, 1 blocked: <reason>".
+
+  /** Cap mirrors `ArchiveManyInput` (200) but lower — restore does real work per batch. */
+  private static readonly BULK_CAP = 100;
+
+  async restoreMany(
+    batchIds: string[],
+    actorId: bigint | null,
+  ): Promise<BulkOpSummary> {
+    return this.runBulk(batchIds, (id) => this.restore(id, actorId));
+  }
+
+  async purgeMany(
+    batchIds: string[],
+    actorId: bigint | null,
+  ): Promise<BulkOpSummary> {
+    return this.runBulk(batchIds, (id) => this.purge(id, actorId));
+  }
+
+  private async runBulk(
+    batchIds: string[],
+    op: (batchId: string) => Promise<{ total: number; drift?: string[] }>,
+  ): Promise<BulkOpSummary> {
+    const ids = [...new Set(batchIds)].filter((s) => s && s.trim());
+    if (ids.length === 0) {
+      throw new BadRequestException('No archive entries were selected.');
+    }
+    if (ids.length > SoftDeleteService.BULK_CAP) {
+      throw new BadRequestException(
+        `Too many entries selected at once (max ${SoftDeleteService.BULK_CAP}).`,
+      );
+    }
+
+    const results: BulkOpResult[] = [];
+    for (const batchId of ids) {
+      try {
+        const r = await op(batchId);
+        results.push({
+          batchId,
+          ok: true,
+          total: r.total,
+          drift: r.drift ?? [],
+          error: null,
+        });
+      } catch (e) {
+        // A refused batch (RESTRICT blocker, already-restored, still-archived
+        // parent) is reported, never rethrown — the rest of the selection has
+        // nothing to do with it.
+        results.push({
+          batchId,
+          ok: false,
+          total: 0,
+          drift: [],
+          error: e instanceof Error ? e.message : 'Unknown error',
+        });
+      }
+    }
+
+    const okRows = results.filter((r) => r.ok);
+    return {
+      results,
+      ok: okRows.length,
+      failed: results.length - okRows.length,
+      totalRows: okRows.reduce((a, r) => a + r.total, 0),
+    };
   }
 
   // ── Archive listing ────────────────────────────────────────────────────────

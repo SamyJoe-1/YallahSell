@@ -602,6 +602,21 @@ input BannerInput {
   startsAt: String
 }
 
+type BulkArchiveOpResultModel {
+  batchId: String!
+  drift: [String!]!
+  error: String
+  ok: Boolean!
+  total: Int!
+}
+
+type BulkArchiveOpSummaryModel {
+  failed: Int!
+  ok: Int!
+  results: [BulkArchiveOpResultModel!]!
+  totalRows: Int!
+}
+
 """One flushable cache group, rendered from the backend cache registry."""
 type CacheGroupModel {
   """Group ids also flushed when this one is flushed."""
@@ -1120,7 +1135,9 @@ type Mutation {
   adminDeleteRole(id: ID!): Boolean!
   adminPublishProduct(productId: Int!): String!
   adminPurge(batchId: String!): ArchiveResultModel!
+  adminPurgeMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
   adminRestore(batchId: String!): ArchiveResultModel!
+  adminRestoreMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
   adminSaveBanner(input: BannerInput!): Int!
   adminSaveCategory(input: CategoryInput!): Int!
   adminSaveCollection(input: CollectionInput!): Int!

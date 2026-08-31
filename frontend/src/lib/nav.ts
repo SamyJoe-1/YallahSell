@@ -212,6 +212,35 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // ARCHIVE — its own toggler, not a Settings child, because it is a
+        // full section: one page per archivable thing, each a batch table with
+        // the shared filter bar + bulk Restore / Delete-forever. Every child is
+        // `/archive?entity=<key>` (the `EntityKey`s in the backend cascade
+        // plans), folded into the loader exactly like Orders' `?view=`. No "All"
+        // child on purpose — the unfiltered `/archive` still exists as a route
+        // (and the header opens children[0]), it just has no sidebar row. Every
+        // child rides `archive.view`, so the group is gated once on the parent.
+        key: "archive",
+        labelKey: "nav.archive",
+        icon: "archive",
+        permission: "archive.view",
+        children: [
+          { key: "archive-orders", labelKey: "nav.archiveOrders", href: "/archive?entity=order" },
+          { key: "archive-users", labelKey: "nav.archiveUsers", href: "/archive?entity=user" },
+          { key: "archive-products", labelKey: "nav.archiveProducts", href: "/archive?entity=product" },
+          { key: "archive-offers", labelKey: "nav.archiveOffers", href: "/archive?entity=offer" },
+          { key: "archive-categories", labelKey: "nav.archiveCategories", href: "/archive?entity=category" },
+          { key: "archive-collections", labelKey: "nav.archiveCollections", href: "/archive?entity=collection" },
+          { key: "archive-banners", labelKey: "nav.archiveBanners", href: "/archive?entity=banner" },
+          { key: "archive-countries", labelKey: "nav.archiveCountries", href: "/archive?entity=country" },
+          { key: "archive-lanes", labelKey: "nav.archiveLanes", href: "/archive?entity=lane" },
+          { key: "archive-integrations", labelKey: "nav.archiveIntegrations", href: "/archive?entity=integration" },
+          { key: "archive-roles", labelKey: "nav.archiveRoles", href: "/archive?entity=role" },
+          { key: "archive-permissions", labelKey: "nav.archivePermissions", href: "/archive?entity=permission" },
+          { key: "archive-service-requests", labelKey: "nav.archiveServiceRequests", href: "/archive?entity=serviceRequest" },
+        ],
+      },
+      {
         // Last entry of the sidebar: collapsible "Settings" toggler holding the
         // former bottom-bar pages (that slot is now the contact widget).
         key: "settings",
@@ -228,10 +257,6 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "app-logs", labelKey: "nav.appLogs", href: "/dashboard/logs", permission: "logs.view" },
           { key: "perf-logs", labelKey: "nav.perfLogs", href: "/dashboard/perf-logs", permission: "logs.view" },
           { key: "cache", labelKey: "nav.cache", href: "/dashboard/cache", permission: "cache.flush" },
-          // Archive sits under Settings rather than beside each section: it is
-          // ONE screen covering every section's deletions, so hanging it off
-          // any single section would misrepresent its scope.
-          { key: "archive", labelKey: "nav.archive", href: "/archive", permission: "archive.view" },
         ],
       },
     ],

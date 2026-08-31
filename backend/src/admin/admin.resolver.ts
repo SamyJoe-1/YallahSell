@@ -56,6 +56,7 @@ import {
   AdminArchivePageModel,
   AdminActivityPageModel,
   ArchiveResultModel,
+  BulkArchiveOpSummaryModel,
   DeletePreviewModel,
   ProductStatusModel,
   PurgePreviewModel,
@@ -749,9 +750,11 @@ export class AdminResolver {
 
   /**
    * Bulk archive — the shared bulk-action bar's "Archive selected". Same
-   * per-entity `.manage` gate as the single archive; the whole selection lands
-   * as ONE batch (see SoftDeleteService.archiveMany), so the Archive screen
-   * shows one receipt and one restore brings the set back.
+   * per-entity `.manage` gate as the single archive. Each selected root becomes
+   * its OWN batch (see SoftDeleteService.archiveMany), so the Archive screen
+   * lists them separately and each can be restored or force-deleted on its own
+   * — or several at once via adminRestoreMany / adminPurgeMany. `batchId` here
+   * is the first of the N created; `total` is rows across all of them.
    */
   @Mutation(() => ArchiveResultModel)
   async adminArchiveMany(
@@ -761,7 +764,7 @@ export class AdminResolver {
     const entity = this.entityKey(input.entity);
     await this.requireManage(me, entity);
     const res = await this.archive.archiveMany(entity, input.ids, me.id);
-    return { batchId: res.batchId, total: res.total, drift: [] };
+    return { batchId: res.batchIds[0] ?? '', total: res.total, drift: [] };
   }
 
   @Mutation(() => ArchiveResultModel)
@@ -772,6 +775,21 @@ export class AdminResolver {
   ): Promise<ArchiveResultModel> {
     const res = await this.archive.restore(batchId, me.id);
     return { batchId: res.batchId, total: res.total, drift: res.drift };
+  }
+
+  /**
+   * Bulk restore — the Archive screen's "Restore selected". A sequential loop
+   * over `adminRestore`, NOT one transaction: the selected batches are
+   * unrelated, so a blocked one is reported in its `results` entry and the rest
+   * still come back. Same `archive.restore` grant as the single version.
+   */
+  @Mutation(() => BulkArchiveOpSummaryModel)
+  @Permissions('archive.restore')
+  adminRestoreMany(
+    @Args('batchIds', { type: () => [String] }) batchIds: string[],
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BulkArchiveOpSummaryModel> {
+    return this.archive.restoreMany(batchIds, me.id);
   }
 
   // ── Force delete ───────────────────────────────────────────────────────────
@@ -795,6 +813,21 @@ export class AdminResolver {
   ): Promise<ArchiveResultModel> {
     const res = await this.archive.purge(batchId, me.id);
     return { batchId: res.batchId, total: res.total, drift: [] };
+  }
+
+  /**
+   * Bulk force-delete — "Delete forever" on a multi-selection. Sequential loop
+   * over `adminPurge`; a batch the database refuses (RESTRICT blocker, e.g. an
+   * order line still pointing at the SKU) lands as `ok:false` with the reason
+   * and never aborts the others. Same `archive.purge` grant.
+   */
+  @Mutation(() => BulkArchiveOpSummaryModel)
+  @Permissions('archive.purge')
+  adminPurgeMany(
+    @Args('batchIds', { type: () => [String] }) batchIds: string[],
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BulkArchiveOpSummaryModel> {
+    return this.archive.purgeMany(batchIds, me.id);
   }
 
   @Query(() => AdminArchivePageModel)

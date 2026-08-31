@@ -376,10 +376,11 @@ export async function archiveEntity(
 }
 
 /**
- * Bulk archive — one entity, many ids, archived as ONE batch on the server
- * (`SoftDeleteService.archiveMany`). The shared bulk-action bar calls this; the
- * Archive screen then shows a single receipt and one restore brings the set
- * back. A blocked row fails the whole call, named.
+ * Bulk archive — one entity, many ids. The server archives each selected root
+ * as ITS OWN batch (`SoftDeleteService.archiveMany`), so the Archive screen
+ * lists them separately and each can be restored or force-deleted on its own,
+ * or several at once via the Archive screen's own bulk bar. A blocked row fails
+ * the whole call up front, named — nothing is archived until all pass.
  */
 export async function archiveManyEntities(
   entity: string,
@@ -404,6 +405,46 @@ export async function restoreBatch(batchId: string): Promise<ArchiveResult> {
     { auth: true },
   );
   return res.adminRestore;
+}
+
+/**
+ * One batch's outcome inside a bulk restore / bulk purge. The batches are
+ * unrelated, so each stands or falls alone — `ok:false` carries the refusal
+ * (`error`) while the rest still succeed.
+ */
+export interface BulkArchiveOpResult {
+  batchId: string;
+  ok: boolean;
+  total: number;
+  drift: string[];
+  error?: string | null;
+}
+
+export interface BulkArchiveOpSummary {
+  results: BulkArchiveOpResult[];
+  ok: number;
+  failed: number;
+  totalRows: number;
+}
+
+const BULK_OP_FIELDS = `results { batchId ok total drift error } ok failed totalRows`;
+
+/**
+ * Bulk restore — the Archive screen's "Restore selected". Server loops
+ * `adminRestore` per batch (NOT one transaction — the batches are unrelated),
+ * so a blocked one comes back in `results` and the rest are restored.
+ */
+export async function restoreBatches(
+  batchIds: string[],
+): Promise<BulkArchiveOpSummary> {
+  const res = await gql<{ adminRestoreMany: BulkArchiveOpSummary }>(
+    `mutation RestoreMany($batchIds: [String!]!) {
+       adminRestoreMany(batchIds: $batchIds) { ${BULK_OP_FIELDS} }
+     }`,
+    { batchIds },
+    { auth: true },
+  );
+  return res.adminRestoreMany;
 }
 
 // ── Force delete ─────────────────────────────────────────────────────────────
@@ -450,4 +491,22 @@ export async function purgeBatch(batchId: string): Promise<ArchiveResult> {
     { auth: true },
   );
   return res.adminPurge;
+}
+
+/**
+ * Bulk force-delete. Server loops `adminPurge`; a batch the database refuses
+ * (RESTRICT — e.g. an order line still points at the SKU) lands as `ok:false`
+ * with the reason and never aborts the others.
+ */
+export async function purgeBatches(
+  batchIds: string[],
+): Promise<BulkArchiveOpSummary> {
+  const res = await gql<{ adminPurgeMany: BulkArchiveOpSummary }>(
+    `mutation PurgeMany($batchIds: [String!]!) {
+       adminPurgeMany(batchIds: $batchIds) { ${BULK_OP_FIELDS} }
+     }`,
+    { batchIds },
+    { auth: true },
+  );
+  return res.adminPurgeMany;
 }

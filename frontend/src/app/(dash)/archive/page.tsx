@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
 import { DataTable } from "@/components/table/DataTable";
 import { Num, Pill } from "@/components/table/cells";
-import type { Column, FilterDef } from "@/components/table/types";
+import type { BulkAction, Column, FilterDef } from "@/components/table/types";
 import { fetchArchive, type ArchiveBatchRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useRowDialog } from "@/components/table/useRowDialog";
@@ -13,6 +14,30 @@ import { restoreBatch } from "@/lib/api/admin-mutations";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { PurgeDialog } from "./PurgeDialog";
+import { BulkRestoreDialog } from "./BulkRestoreDialog";
+import { BulkPurgeDialog } from "./BulkPurgeDialog";
+
+/**
+ * The archivable sections, in sidebar order. One source for the "Section"
+ * filter's options AND for the per-section child pages (`/archive?entity=<key>`)
+ * — the toggler in lib/nav.ts links here, this pins the filter and titles the
+ * page. Keys are the `EntityKey`s in backend/src/soft-delete/cascade-plan.ts.
+ */
+const SECTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "order", label: "Orders" },
+  { value: "user", label: "Users" },
+  { value: "product", label: "Products" },
+  { value: "offer", label: "Country offers" },
+  { value: "category", label: "Categories" },
+  { value: "collection", label: "Collections" },
+  { value: "banner", label: "Banners" },
+  { value: "country", label: "Countries" },
+  { value: "lane", label: "Shipping lanes" },
+  { value: "integration", label: "Integrations" },
+  { value: "role", label: "Roles" },
+  { value: "permission", label: "Permissions" },
+  { value: "serviceRequest", label: "Service requests" },
+];
 
 /**
  * Archive — everything deleted anywhere in the dashboard, and the way back.
@@ -29,10 +54,53 @@ import { PurgeDialog } from "./PurgeDialog";
  */
 export default function ArchivePage() {
   const { t } = useI18n();
+  const params = useSearchParams();
   const restore = useRowDialog<ArchiveBatchRow>();
   const purge = useRowDialog<ArchiveBatchRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // Sidebar child pages pin the section via `?entity=`. When pinned, the loader
+  // forces it and the "Section" filter is hidden (it would only let the user
+  // navigate away from the page they clicked).
+  const pinnedEntityRaw = params.get("entity");
+  const pinned = SECTIONS.find((s) => s.value === pinnedEntityRaw) ?? null;
+
+  // Bulk selection → dialog. `rows` is the ticked ArchiveBatchRow set from the
+  // shared <DataTable> bulk bar.
+  const [restoreRows, setRestoreRows] = React.useState<ArchiveBatchRow[] | null>(null);
+  const [purgeRows, setPurgeRows] = React.useState<ArchiveBatchRow[] | null>(null);
+
+  // Fold the pinned section into the query, exactly the way /orders folds
+  // `?view=` — the API client already reads `entity` from the params it is given.
+  const load = React.useCallback(
+    (q: URLSearchParams) => {
+      if (pinned) q.set("entity", pinned.value);
+      return fetchArchive(q);
+    },
+    [pinned],
+  );
+
+  const bulkActions: Array<BulkAction<ArchiveBatchRow>> = React.useMemo(
+    () => [
+      {
+        key: "restore",
+        label: "Restore",
+        tone: "default",
+        // Same grant as the single-row Restore; both replay retired content.
+        permission: "archive.restore",
+        onSelect: (rows) => setRestoreRows(rows),
+      },
+      {
+        key: "purge",
+        label: "Delete forever",
+        tone: "danger",
+        permission: "archive.purge",
+        onSelect: (rows) => setPurgeRows(rows),
+      },
+    ],
+    [],
+  );
 
   const columns: Array<Column<ArchiveBatchRow>> = React.useMemo(
     () => [
@@ -127,25 +195,17 @@ export default function ArchivePage() {
   const filters: FilterDef[] = React.useMemo(
     () => [
       { key: "search", label: t("table.filters"), kind: "search", placeholder: "name…" },
-      {
-        key: "entity",
-        label: "Section",
-        kind: "select",
-        options: [
-          { value: "order", label: "Orders" },
-          { value: "country", label: "Countries" },
-          { value: "category", label: "Categories" },
-          { value: "collection", label: "Collections" },
-          { value: "banner", label: "Banners" },
-          { value: "product", label: "Products" },
-          { value: "offer", label: "Country offers" },
-          { value: "lane", label: "Shipping lanes" },
-          { value: "serviceRequest", label: "Service requests" },
-          { value: "role", label: "Roles" },
-          { value: "permission", label: "Permissions" },
-          { value: "user", label: "Users" },
-        ],
-      },
+      // Hidden on a pinned child page — the section is the page.
+      ...(pinned
+        ? []
+        : [
+            {
+              key: "entity",
+              label: "Section",
+              kind: "select" as const,
+              options: SECTIONS.map((s) => ({ value: s.value, label: s.label })),
+            },
+          ]),
       {
         key: "state",
         label: "State",
@@ -158,20 +218,25 @@ export default function ArchivePage() {
         ],
       },
     ],
-    [t],
+    [t, pinned],
   );
 
   return (
     <>
       <DataTable<ArchiveBatchRow>
-        title="Archive"
+        title={pinned ? `Archive · ${pinned.label}` : "Archive"}
         exportKind="archive"
         columns={columns}
         filters={filters}
         rowKey={(b) => b.id}
-        load={fetchArchive}
+        load={load}
         refreshKey={refreshKey}
-        emptyHint="Nothing has been archived yet."
+        emptyHint={
+          pinned
+            ? `Nothing archived in ${pinned.label}.`
+            : "Nothing has been archived yet."
+        }
+        bulkActions={bulkActions}
         rowActions={[
           {
             key: "restore",
@@ -205,6 +270,18 @@ export default function ArchivePage() {
       />
       <RestoreDialog dialog={restore} onDone={refresh} />
       <PurgeDialog dialog={purge} onDone={refresh} />
+      <BulkRestoreDialog
+        open={restoreRows !== null}
+        rows={restoreRows ?? []}
+        onClose={() => setRestoreRows(null)}
+        onDone={refresh}
+      />
+      <BulkPurgeDialog
+        open={purgeRows !== null}
+        rows={purgeRows ?? []}
+        onClose={() => setPurgeRows(null)}
+        onDone={refresh}
+      />
     </>
   );
 }

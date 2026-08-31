@@ -70,6 +70,9 @@ export const ICON_PATHS = {
     "M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0ZM12 9v4M12 17h.01",
   alertOctagon:
     "M7.86 2h8.28L22 7.86v8.28L16.14 22H7.86L2 16.14V7.86L7.86 2ZM12 8v4M12 16h.01",
+  // Archive: lidded box with a pull-slot — the deleted-things drawer.
+  archive:
+    "M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M9 12h6",
 } as const;
 
 export type IconName = keyof typeof ICON_PATHS;

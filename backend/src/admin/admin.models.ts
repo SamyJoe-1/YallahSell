@@ -418,6 +418,31 @@ export class AdminArchivePageModel {
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
+// ── Bulk restore / bulk purge ───────────────────────────────────────────────
+
+/**
+ * One batch's outcome inside a bulk restore/purge. The batches are unrelated,
+ * so each stands or falls alone: `ok:false` carries the refusal (`error`) while
+ * its neighbours still succeed.
+ */
+@ObjectType()
+export class BulkArchiveOpResultModel {
+  @Field() batchId!: string;
+  @Field() ok!: boolean;
+  @Field(() => Int) total!: number;
+  @Field(() => [String]) drift!: string[];
+  @Field(() => String, { nullable: true }) error?: string | null;
+}
+
+@ObjectType()
+export class BulkArchiveOpSummaryModel {
+  @Field(() => [BulkArchiveOpResultModel]) results!: BulkArchiveOpResultModel[];
+  @Field(() => Int) ok!: number;
+  @Field(() => Int) failed!: number;
+  /** Rows restored / destroyed across every batch that succeeded. */
+  @Field(() => Int) totalRows!: number;
+}
+
 // ── Content sections (Categories / Collections / Banners) ────────────────────
 
 @ObjectType()
