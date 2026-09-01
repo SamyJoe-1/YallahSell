@@ -47,6 +47,18 @@ ENV NEXT_PUBLIC_PRODUCTS_URL=${NEXT_PUBLIC_PRODUCTS_URL}
 ARG NEXT_PUBLIC_API_ORIGIN=http://localhost:4000
 ENV NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN}
 
+# Server-to-server API origin, baked into the rewrite manifest at build time
+# (next.config.ts `rewrites()` resolves at build, not run). The ONLY consumer
+# is the `/api/:path*` passthrough — today just the admin export download.
+# Left unset it defaults to `http://localhost:4000`, which is nothing inside
+# the frontend container in production, so every export download fails with
+# "The file could not be downloaded." Must be the in-cluster API URL.
+# Runtime code (graphqlUrl/downloadUrl in Server Components) still reads this
+# from the real environment — compose sets it on the service — so this ARG
+# only governs what the build freezes into routes-manifest.json.
+ARG INTERNAL_GRAPHQL_URL=http://localhost:4000/graphql
+ENV INTERNAL_GRAPHQL_URL=${INTERNAL_GRAPHQL_URL}
+
 # Build in production mode so Next tree-shakes and minifies as it will at run.
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production

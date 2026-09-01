@@ -168,6 +168,11 @@ services:
         # rendered on the storefront. Left unset, this used to silently bake
         # in `http://localhost:4000` and break every uploaded image in prod.
         NEXT_PUBLIC_API_ORIGIN: https://${APP_DOMAIN}
+        # Baked into the `/api/:path*` rewrite (next.config.ts resolves rewrites
+        # at build time). Points at the API container over the compose network —
+        # NOT localhost, which is nothing inside this container. Without it the
+        # admin export download 404s: "The file could not be downloaded."
+        INTERNAL_GRAPHQL_URL: http://backend:4000/graphql
     image: clickshare/frontend:${TAG:-latest}
     restart: unless-stopped
     init: true
