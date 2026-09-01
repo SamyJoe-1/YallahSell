@@ -60,6 +60,7 @@ describe('AdminCrudService.setUserActive', () => {
       {} as never, // storefront — unreachable here
       notifications as never,
       tokens as never,
+      { invalidateDialCodes: jest.fn(() => Promise.resolve()) } as never, // geo — unused on this path
     );
     return {
       service,

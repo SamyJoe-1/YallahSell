@@ -20,6 +20,7 @@ import { AdminActivityService } from './admin.activity.service';
 import { AdminMutationsService } from './admin.mutations.service';
 import { AdminExportController } from './admin.export.controller';
 import { WalletModule } from '../wallet/wallet.module';
+import { GeoModule } from '../geo/geo.module';
 
 /**
  * Admin read surface: every list screen in the dashboard, plus their exports.
@@ -42,6 +43,10 @@ import { WalletModule } from '../wallet/wallet.module';
     AuthzModule,
     // Provides WalletService for the `wallet-txn` export fetcher.
     WalletModule,
+    // Provides GeoService so a country write invalidates the dial-code / flag
+    // list the phone pickers read (its own flat `geo:dialcodes` key, outside
+    // the catalog/admin version namespaces this service already bumps).
+    GeoModule,
   ],
   controllers: [AdminExportController],
   providers: [

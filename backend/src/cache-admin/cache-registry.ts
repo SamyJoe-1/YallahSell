@@ -94,7 +94,7 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     description:
       'Every cache the system owns: catalog, dashboard lists, permissions and profile snapshots. Three version bumps — atomic and instant regardless of key count. Expect a brief window where reads rebuild from MySQL; the homepage is re-warmed before this returns, so the public storefront is not part of that window.',
     strategy: { kind: 'noop' },
-    cascades: ['catalog', 'admin', 'authz'],
+    cascades: ['catalog', 'admin', 'authz', 'geo'],
     rewarm: true,
     nextTags: ['catalog'],
     impact: 'high',
@@ -308,6 +308,25 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
       patterns: async () => ['finance:pfees:all'],
     },
     inspect: async () => ['finance:pfees:all'],
+    impact: 'low',
+  },
+
+  // ── Geography ─────────────────────────────────────────────────────────────
+  {
+    id: 'geo',
+    label: 'Geography (dial codes, cities, areas)',
+    description:
+      'The country dial-code + flag list behind every phone field, and the city/area address pickers. Reference tier — a 30-day TTL and no per-write invalidation on the seed path, so this is the button to press after editing countries, cities or areas (flag_svg, phone_code, names, sort order) directly in SQL. Rebuild is one indexed query per list, lazily on next form open.',
+    strategy: {
+      // Literal key + two parent-scoped globs, expressed as patterns because
+      // that is the strategy that takes a literal (same shape as
+      // finance.profileFees). NOT versioned: these keys carry no `v{N}` segment,
+      // and adding one would make GeoService pay a `ver:` GET before every
+      // read of a list that changes a few times a year.
+      kind: 'pattern',
+      patterns: async () => ['geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
+    },
+    inspect: async () => ['geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
     impact: 'low',
   },
 ] as const;

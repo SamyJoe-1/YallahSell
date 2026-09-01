@@ -8,6 +8,7 @@ import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.
 import { NotificationsService } from '../notifications/notifications.service';
 import { ActivityService } from '../activity/activity.service';
 import { TokenService } from '../auth/token.service';
+import { GeoService } from '../geo/geo.service';
 import { AppException } from '../common/errors/app.exception';
 import type {
   BannerInput,
@@ -57,6 +58,7 @@ export class AdminCrudService {
     private readonly storefront: StorefrontPublisherService,
     private readonly notifications: NotificationsService,
     private readonly tokens: TokenService,
+    private readonly geo: GeoService,
   ) {}
 
   private async invalidateCatalog(): Promise<void> {
@@ -177,6 +179,12 @@ export class AdminCrudService {
     const id = row.id;
 
     await this.invalidateCatalog();
+    // The dial-code / flag list read by every phone picker (order intake, the
+    // order view, the customer directory) is cached under GeoService's own flat
+    // `geo:dialcodes` key — no `v{N}` segment, so the catalog/admin version
+    // bumps above do not touch it. Without this, a flag_svg or phone_code edit
+    // stays invisible on those screens for up to the 30-day reference TTL.
+    await this.geo.invalidateDialCodes();
     this.activity.record({
       action: input.id ? 'country.updated' : 'country.created',
       entityType: 'country',
