@@ -380,9 +380,9 @@ export default function OrdersPage() {
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
-      // ID — the raw order id, nothing appended. Under it, up to two widgets:
-      // the order reference and the store's own id, each shown ONLY when the
-      // order actually has one.
+      // The id is ours and is the identifier for every order. `reference` is
+      // the marketer's own number and only exists on orders that came from a
+      // storefront — an in-house order shows the id alone.
       {
         key: "reference",
         primary: true,
@@ -393,14 +393,9 @@ export default function OrdersPage() {
         render: (o) => (
           <span className="flex flex-col items-start gap-0.5">
             <span className="font-semibold">{o.id}</span>
-            {o.reference && (
+            {o.integrationId && o.reference && (
               <Pill tone="neutral" title={o.reference}>
                 {o.reference}
-              </Pill>
-            )}
-            {o.externalRef && (
-              <Pill tone="info" title={o.externalRef}>
-                {o.externalRef}
               </Pill>
             )}
           </span>

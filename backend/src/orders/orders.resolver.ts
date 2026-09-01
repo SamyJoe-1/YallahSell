@@ -36,6 +36,7 @@ import {
   OrderFilterOptionArgs,
   OrderListArgs,
   OrderMarketerOptionModel,
+  OrderNeighborsModel,
   OrderPageModel,
   OrderPickerArgs,
   OrderPickerResultModel,
@@ -209,6 +210,18 @@ export class OrdersResolver {
       ...detail,
       can: this.capabilities(perms, detail),
     });
+  }
+
+  @Query(() => OrderNeighborsModel, {
+    description:
+      "Prev/Next targets for the order-view pager: the caller's pending/processing queue, ordered by id, no wrap. null at the ends.",
+  })
+  @Permissions('orders.view')
+  async orderNeighbors(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderNeighborsModel> {
+    return this.orders.neighbors(await this.viewer(me), BigInt(id));
   }
 
   @Query(() => [OrderActivityModel], {
@@ -637,7 +650,6 @@ export class OrdersResolver {
   /** Sheet columns. Server-side, so no caller can widen the projection. */
   private static readonly EXPORT_COLUMNS: ExportColumn[] = [
     { key: 'reference', label: 'Reference', width: 16 },
-    { key: 'externalRef', label: 'Store ref', width: 14 },
     { key: 'status', label: 'Status', width: 14 },
     { key: 'type', label: 'Type', width: 16 },
     { key: 'dispatchStage', label: 'Dispatch stage', width: 16 },

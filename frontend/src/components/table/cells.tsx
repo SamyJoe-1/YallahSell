@@ -11,15 +11,22 @@ import { cn } from "@/lib/cn";
  * the dashboard looks assembled rather than designed.
  */
 
-type Tone = "neutral" | "success" | "danger" | "warning" | "info";
+export type Tone = "neutral" | "success" | "danger" | "warning" | "info";
 
-const TONES: Record<Tone, string> = {
+/**
+ * The pill palette, exported so anything that needs to read as "the same chip"
+ * (e.g. the order-view header's Stock/Finance indicators) uses these exact
+ * classes instead of a second, drifting copy.
+ */
+export const TONE_CLASS: Record<Tone, string> = {
   neutral: "bg-[var(--surface-muted)] text-[var(--text-body)]",
   success: "bg-success/10 text-success",
   danger: "bg-danger/10 text-danger",
   warning: "bg-warning/10 text-warning",
   info: "bg-primary-500/10 text-primary-600 dark:text-primary-300",
 };
+
+const TONES = TONE_CLASS;
 
 export function Pill({
   children,
@@ -185,10 +192,15 @@ export function FlagCell({
   code,
   src,
   name,
+  showCode = true,
 }: {
   code: string;
   src?: string | null;
   name?: string;
+  // Some tables already carry the country in an adjacent column, so the code
+  // label next to the flag is pure noise there — `showCode={false}` drops it
+  // and leaves just the mark.
+  showCode?: boolean;
 }) {
   return (
     <span className="inline-flex items-center gap-1.5" title={name ?? code}>
@@ -196,9 +208,9 @@ export function FlagCell({
         // eslint-disable-next-line @next/next/no-img-element -- flags are tiny
         // static SVGs from /public; next/image adds a loader round trip and a
         // layout wrapper for a 16px mark.
-        <img src={src} alt="" width={16} height={12} className="rounded-[2px]" />
+        <img src={src} alt={showCode ? "" : name ?? code} width={16} height={12} className="rounded-[2px]" />
       ) : null}
-      <span className="text-xs font-semibold">{code}</span>
+      {showCode ? <span className="text-xs font-semibold">{code}</span> : null}
     </span>
   );
 }

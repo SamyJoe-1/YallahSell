@@ -57,7 +57,12 @@ export default function ProfileFeesPage() {
         label: t("col.profile"),
         render: (r) => (
           <span className="flex items-center gap-2">
-            <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} />
+            <FlagCell
+              code={r.countryCode}
+              src={r.flagSvg ?? undefined}
+              name={r.countryName}
+              showCode={false}
+            />
             <span className="font-medium">{r.name}</span>
           </span>
         ),

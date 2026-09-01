@@ -221,15 +221,6 @@ export function TotalsCard({
           ))}
         </div>
 
-        {/* Only when an override exists. A permanent "no override" line is a
-            row every reader has to dismiss on every order. */}
-        {m.finalTotal !== null && (
-          <p className="mt-2 text-[11px] text-[var(--text-muted)]">
-            {t("orders.finalOverride", {
-              grand: formatMoney(m.grandTotal, cur),
-            })}
-          </p>
-        )}
       </Card>
 
       {editing && (

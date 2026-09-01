@@ -2,7 +2,10 @@
 
 import * as React from "react";
 import { useParams } from "next/navigation";
-import { Pill } from "@/components/table/cells";
+import { Pill, TONE_CLASS } from "@/components/table/cells";
+import { Icon, type IconName } from "@/components/shell/icons";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { ProductsCard } from "@/components/orders/ProductsCard";
@@ -15,10 +18,13 @@ import { ActivityCard } from "@/components/orders/ActivityCard";
 import {
   fetchOrder,
   fetchOrderActivity,
+  fetchOrderNeighbors,
   STATUS_TONE,
   TYPE_LABEL,
+  TYPE_TONE,
   type OrderActivityRow,
   type OrderDetail,
+  type OrderNeighbors,
 } from "@/lib/api/orders";
 
 /**
@@ -66,10 +72,15 @@ import {
 export default function OrderViewPage() {
   const { t } = useI18n();
   const params = useParams<{ id: string }>();
+  // The wrapped router: Prev/Next then ride the app's global navigation
+  // overlay, the same one every other page transition uses, instead of the
+  // bare "Loading…" fallback flashing between orders.
+  const router = useAppRouter();
   const id = params?.id;
 
   const [order, setOrder] = React.useState<OrderDetail | null>(null);
   const [activity, setActivity] = React.useState<OrderActivityRow[]>([]);
+  const [nav, setNav] = React.useState<OrderNeighbors | null>(null);
   const [failed, setFailed] = React.useState<string | null>(null);
 
   /**
@@ -83,9 +94,16 @@ export default function OrderViewPage() {
   const reload = React.useCallback(async (): Promise<void> => {
     if (!id) return;
     try {
-      const [o, a] = await Promise.all([fetchOrder(id), fetchOrderActivity(id)]);
+      const [o, a, n] = await Promise.all([
+        fetchOrder(id),
+        fetchOrderActivity(id),
+        // The pager set moves as orders are worked, so it refreshes on the same
+        // path as everything else rather than once on mount.
+        fetchOrderNeighbors(id),
+      ]);
       setOrder(o);
       setActivity(a);
+      setNav(n);
       setFailed(null);
     } catch (e) {
       const message = (e as Error).message;
@@ -115,29 +133,67 @@ export default function OrderViewPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Header. Reference, status and the two policy flags — the flags belong
-          here rather than in the finance card because they explain the whole
-          page: an order with stock off shows no stock consequences anywhere. */}
+      {/* Header.
+          - `#id` is the identifier, with a copy control that yields the bare
+            number (no `#`).
+          - Type + status live in ONE widget, tinted by the order type so it
+            reads at a glance.
+          - Stock / Finance are presence indicators, not the finance card's job
+            to explain — two circles, each with a tooltip on hover or focus.
+          - `reference` is the marketer's own number and rides as a chip only on
+            storefront orders; an in-house order shows the id alone.
+          - Prev / Next walks the caller's pending+processing queue by id (see
+            `fetchOrderNeighbors`): deterministic, never wraps, cannot loop. */}
       <header className="flex flex-wrap items-center gap-2">
-        <h1 className="text-lg font-semibold text-[var(--text-strong)]">
-          {order.reference}
+        <h1 className="flex items-center gap-1.5 text-lg font-semibold text-[var(--text-strong)]">
+          <span>#{order.id}</span>
+          <CopyIdButton id={order.id} label={t("orders.copyId")} />
         </h1>
+
+        {order.store && (
+          <Pill tone="neutral" title={order.reference}>
+            {order.reference}
+          </Pill>
+        )}
+
+        {/* Two separate widgets: the type carries the type colour, the status
+            keeps its own status colour. */}
+        <Pill tone={TYPE_TONE[order.type]}>{TYPE_LABEL[order.type]}</Pill>
         <Pill tone={STATUS_TONE[order.status]}>{t(order.statusLabelKey)}</Pill>
-        {/* Dispatch sub-stage — only ever set on a logistic order in wfd. Sits
-            right after the status because it IS the status, at finer grain. */}
+        {/* Dispatch sub-stage — only ever set on a logistic order in wfd. */}
         {order.dispatchStageLabelKey && (
           <Pill tone="neutral">{t(order.dispatchStageLabelKey)}</Pill>
         )}
-        <span className="text-xs text-[var(--text-muted)]">
-          {TYPE_LABEL[order.type]}
-        </span>
-        {order.stockManaged && <Pill tone="info">{t("orders.stockOn")}</Pill>}
-        {order.financeManaged && <Pill tone="info">{t("orders.financeOn")}</Pill>}
-        {order.epoch > 1 && (
-          <Pill tone="warning" title={t("orders.epochHint")}>
-            {t("orders.resetCount", { n: order.epoch - 1 })}
-          </Pill>
-        )}
+
+        {/* Same chip palette as the pills beside them — Stock reads as
+            `warning`, Finance as `success`. */}
+        <HeaderIndicator
+          active={order.stockManaged}
+          icon="warehouses"
+          label={t("orders.stockManagement")}
+          activeClass={TONE_CLASS.warning}
+        />
+        <HeaderIndicator
+          active={order.financeManaged}
+          icon="wallet"
+          label={t("orders.finance")}
+          activeClass={TONE_CLASS.success}
+        />
+
+        <nav className="ml-auto flex items-center gap-1">
+          <PagerButton
+            dir="prev"
+            targetId={nav?.prevId ?? null}
+            label={t("orders.prev")}
+            onGo={(oid) => router.push(`/orders/${oid}`)}
+          />
+          <PagerButton
+            dir="next"
+            targetId={nav?.nextId ?? null}
+            label={t("orders.next")}
+            onGo={(oid) => router.push(`/orders/${oid}`)}
+          />
+        </nav>
       </header>
 
       <ProductsCard order={order} onChanged={reload} />
@@ -172,5 +228,119 @@ export default function OrderViewPage() {
         <ActivityCard rows={activity} />
       </div>
     </div>
+  );
+}
+
+/**
+ * Copy the bare order id (no `#`) to the clipboard. Swaps to a tick for a beat
+ * so the click has visible feedback without a toast for something this small.
+ */
+function CopyIdButton({ id, label }: { id: string; label: string }) {
+  const [done, setDone] = React.useState(false);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={() => {
+        void navigator.clipboard
+          .writeText(id)
+          .then(() => {
+            setDone(true);
+            if (timer.current) clearTimeout(timer.current);
+            timer.current = setTimeout(() => setDone(false), 1200);
+          })
+          .catch(() => notify.error(label));
+      }}
+      className="grid h-6 w-6 place-items-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
+    >
+      <Icon name={done ? "check" : "copy"} size={13} />
+    </button>
+  );
+}
+
+/**
+ * Stock / Finance presence indicator — a circle, filled when the policy is on,
+ * muted when off. The name shows in a tooltip on hover and on focus (a click
+ * focuses it, so "tap to see it" works on touch too).
+ */
+function HeaderIndicator({
+  active,
+  icon,
+  label,
+  activeClass,
+}: {
+  active: boolean;
+  icon: IconName;
+  label: string;
+  /** Colour when the policy is on — one hue per indicator, theme-aware. */
+  activeClass: string;
+}) {
+  return (
+    <span className="group relative inline-flex">
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        className={cn(
+          "grid h-7 w-7 place-items-center rounded-full border transition",
+          active
+            ? cn("border-transparent", activeClass)
+            : "border-[var(--border)] text-[var(--text-muted)] opacity-60",
+        )}
+      >
+        <Icon name={icon} size={14} />
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none absolute left-1/2 top-full z-10 mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-md bg-black/85 px-2 py-1 text-[11px] font-semibold text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+      >
+        {label}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * One arm of the order pager. Disabled — not hidden — at the end of the queue,
+ * so the control keeps its shape and the user can see they have reached the
+ * edge rather than wondering where the button went.
+ */
+function PagerButton({
+  dir,
+  targetId,
+  label,
+  onGo,
+}: {
+  dir: "prev" | "next";
+  targetId: string | null;
+  label: string;
+  onGo: (orderId: string) => void;
+}) {
+  const chevron = (
+    <Icon
+      name="chevronEnd"
+      size={14}
+      className={dir === "prev" ? "rotate-180" : undefined}
+    />
+  );
+  return (
+    <button
+      type="button"
+      disabled={!targetId}
+      onClick={() => targetId && onGo(targetId)}
+      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text)] transition hover:bg-[var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {dir === "prev" && chevron}
+      {label}
+      {dir === "next" && chevron}
+    </button>
   );
 }

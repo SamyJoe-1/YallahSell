@@ -196,7 +196,6 @@ export class OrdersMapper {
       clientId: o.clientId ? o.clientId.toString() : null,
 
       store: OrdersMapper.store(o.integration),
-      externalRef: o.externalRef ?? null,
       extra: OrdersMapper.extra(o.extraJson),
 
       callAttempts: o.callAttempts,

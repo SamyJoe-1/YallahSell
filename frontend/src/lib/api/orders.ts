@@ -83,8 +83,9 @@ export interface OrderRow {
   grandTotal: string;
   /** finalTotal ?? grandTotal — what the customer actually pays. Decimal string. */
   payableTotal: string;
-  /** The source store's own id for this order. NULL for in-house orders. */
-  externalRef: string | null;
+  /** The storefront this order came from. NULL for in-house orders — the list
+   * shows the reference chip only when this is set. */
+  integrationId: string | null;
   /** First primary line's product title. NULL when the order has no line yet. */
   firstProductEn: string | null;
   firstProductAr: string | null;
@@ -262,7 +263,6 @@ export interface OrderDetail {
   clientId: string | null;
 
   store: OrderStore | null;
-  externalRef: string | null;
   extra: Array<{ key: string; value: string }>;
   callAttempts: number;
   noAnswerStreak: number;
@@ -373,7 +373,7 @@ const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode
   merchantId agentId assignedAt clientName clientPhone
-  grandTotal payableTotal externalRef firstProductEn firstProductAr
+  grandTotal payableTotal integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
 `;
 
@@ -488,7 +488,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          merchantId agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng
-         clientNote clientId externalRef
+         clientNote clientId
          clientCity { id nameEn nameAr }
          clientArea { id nameEn nameAr }
          store { id label platform url }
@@ -558,6 +558,29 @@ export function fetchOrderActivity(
     { orderId },
     { auth: true },
   ).then((r) => r.orderActivity);
+}
+
+/**
+ * Prev/Next targets for the order-view pager.
+ *
+ * The navigable set is the caller's work queue — pending/processing orders
+ * inside their scope (all orders, or just their own if they lack
+ * `orders.viewAll`). Ordered by id, so the walk is deterministic and cannot
+ * loop; either id is null at the end of the queue and the button disables.
+ */
+export interface OrderNeighbors {
+  prevId: string | null;
+  nextId: string | null;
+}
+
+export function fetchOrderNeighbors(id: string): Promise<OrderNeighbors> {
+  return gql<{ orderNeighbors: OrderNeighbors }>(
+    `query OrderNeighbors($id: ID!) {
+       orderNeighbors(id: $id) { prevId nextId }
+     }`,
+    { id },
+    { auth: true },
+  ).then((r) => r.orderNeighbors);
 }
 
 export function fetchCancelReasons(): Promise<

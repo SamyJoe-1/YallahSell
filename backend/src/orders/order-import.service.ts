@@ -203,7 +203,6 @@ interface StagedOrder {
   row: number;
   phone: NormalisedPhone;
   name: string;
-  externalRef: string | null;
   cityId: bigint | null;
   areaId: bigint | null;
   cityText: string | null;
@@ -358,7 +357,6 @@ export class OrderImportService {
       row: number;
       name: string;
       phone: NormalisedPhone;
-      externalRef: string | null;
       cod: Prisma.Decimal;
       lines: Array<{ code: string; qty: number; row: number }>;
       first: ImportRow;
@@ -452,7 +450,6 @@ export class OrderImportService {
         row: head.row,
         name: String(head.name).trim().slice(0, 120),
         phone,
-        externalRef: (head.reference ?? '').trim() || null,
         cod,
         lines,
         first: head,
@@ -671,7 +668,6 @@ export class OrderImportService {
         row: p.row,
         phone: p.phone,
         name: p.name,
-        externalRef: p.externalRef ? p.externalRef.slice(0, 120) : null,
         cityId: match?.id ?? null,
         // The area is deliberately not resolved: it needs a second cached list
         // PER MATCHED CITY, and a sheet touching 40 cities would be 40 cache
@@ -827,11 +823,6 @@ export class OrderImportService {
                 merchantId: ctx.merchantId,
                 merchantKey: ctx.shape.merchantKey,
                 feeProfileId: ctx.feeProfileId,
-                // The operator's own order number from the sheet. It is exactly
-                // what this column means — a reference issued OUTSIDE this
-                // system — and `idx_orders_external` makes "find the order for
-                // their #1042" one lookup.
-                externalRef: s.externalRef,
                 stockManaged: ctx.shape.stockManaged,
                 financeManaged: ctx.shape.financeManaged,
                 clientId: clientByPhone.get(s.phone.e164) ?? null,

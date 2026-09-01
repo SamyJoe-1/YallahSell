@@ -401,13 +401,12 @@ export function ClientCard({
 /**
  * Where the order came from.
  *
- * Both fields are frequently absent — an order created in-house has neither —
- * so the whole block disappears rather than rendering two permanent "—" rows
- * that every agent has to learn to ignore.
+ * Absent for an order created in-house, so the whole block disappears rather
+ * than rendering a permanent "—" row that every agent has to learn to ignore.
  */
 function SourceBlock({ order }: { order: OrderDetail }) {
   const { t } = useI18n();
-  if (!order.store && !order.externalRef) return null;
+  if (!order.store) return null;
 
   return (
     <div className="mt-2.5 flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t border-[var(--border)] pt-2 text-sm">
@@ -432,14 +431,6 @@ function SourceBlock({ order }: { order: OrderDetail }) {
             <span className="font-medium">{order.store.label}</span>
           )}
           <Pill tone="info">{order.store.platform}</Pill>
-        </span>
-      )}
-      {order.externalRef && (
-        <span className="flex items-center gap-2">
-          <span className="text-xs text-[var(--text-muted)]">
-            {t("orders.externalRef")}
-          </span>
-          <Pill>{order.externalRef}</Pill>
         </span>
       )}
     </div>

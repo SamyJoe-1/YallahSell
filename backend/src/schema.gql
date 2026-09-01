@@ -1572,9 +1572,6 @@ type OrderDetail {
   dispatchStageLabelKey: String
   epoch: Int!
 
-  """The store’s own id for this order."""
-  externalRef: String
-
   """Free-form pairs the source sent. Usually empty."""
   extra: [OrderExtra!]!
   feeProfileId: Int
@@ -1769,11 +1766,6 @@ type OrderListItem {
   currencyCode: String!
   dispatchStage: OrderDispatchStage
   dispatchStageLabelKey: String
-
-  """
-  The source store's own id for this order (Shopify's #1042). NULL in-house.
-  """
-  externalRef: String
   financeManaged: Boolean!
 
   """Same, Arabic."""
@@ -1787,6 +1779,11 @@ type OrderListItem {
   """Decimal string. Never a Float."""
   grandTotal: String!
   id: ID!
+
+  """
+  The storefront this order came from. NULL for in-house orders — the list shows the reference chip only when this is set.
+  """
+  integrationId: ID
   merchantId: ID!
   noAnswerStreak: Int!
 
@@ -1877,6 +1874,11 @@ type OrderMoney {
 
   """Projected payout (primary + marketer lift) — the "Total Profit" line."""
   totalProfit: String!
+}
+
+type OrderNeighbors {
+  nextId: ID
+  prevId: ID
 }
 
 type OrderPage {
@@ -2506,6 +2508,11 @@ type Query {
     limit: Int
     search: String
   ): [OrderMarketerOption!]!
+
+  """
+  Prev/Next targets for the order-view pager: the caller's pending/processing queue, ordered by id, no wrap. null at the ends.
+  """
+  orderNeighbors(id: ID!): OrderNeighbors!
 
   """
   The product picker behind Add Primary / Free-Gift / Up-sell / Cross-sell. Scoped to THIS order’s country and stock pool; every row it returns is one addOrderItem will accept.

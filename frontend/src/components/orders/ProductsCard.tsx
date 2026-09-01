@@ -132,8 +132,15 @@ export function ProductsCard({
               )}
             </>
           ) : (
-            <Pill tone="warning" title={t("orders.itemsLockedHint")}>
-              {t("orders.itemsLocked")}
+            <Pill
+              tone="warning"
+              title={
+                order.can.resetOrder ? t("orders.itemsLockedHint") : undefined
+              }
+            >
+              {order.can.resetOrder
+                ? t("orders.itemsLocked")
+                : t("orders.itemsLockedPlain")}
             </Pill>
           )
         }

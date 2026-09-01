@@ -480,9 +480,9 @@ export class OrdersService {
           // derived total otherwise. Resolved to one string below so the client
           // never has to know the precedence.
           finalTotal: true,
-          // The store's own id for this order — rendered as a secondary chip
-          // under the reference. Already on the row, no join.
-          externalRef: true,
+          // Whether the order came from a storefront — the list shows the
+          // reference chip only for integration orders (in-house = id only).
+          integrationId: true,
           callAttempts: true,
           noAnswerStreak: true,
           stockManaged: true,
@@ -543,7 +543,7 @@ export class OrdersService {
             // `toString()`: the client's formatMoney expects exactly two
             // decimals (Decimal.toString() drops a trailing zero → "1053.4").
             payableTotal: (o.finalTotal ?? o.grandTotal).toFixed(2),
-            externalRef: o.externalRef ?? null,
+            integrationId: o.integrationId ?? null,
             firstProductEn: first.en,
             firstProductAr: first.ar,
             // JSON round-trips through Redis: a Date becomes a string and the
@@ -591,7 +591,6 @@ export class OrdersService {
       select: {
         id: true,
         reference: true,
-        externalRef: true,
         type: true,
         status: true,
         dispatchStage: true,
@@ -650,7 +649,6 @@ export class OrdersService {
       rows: rows.map((o) => ({
         id: o.id.toString(),
         reference: o.reference,
-        externalRef: o.externalRef ?? '',
         type: o.type,
         status: o.status,
         dispatchStage: o.dispatchStage ?? '',
@@ -759,6 +757,56 @@ export class OrdersService {
   async isAssignableAgent(agentId: bigint): Promise<boolean> {
     const options = await this.agentOptions();
     return options.some((o) => o.id === agentId.toString());
+  }
+
+  /**
+   * The order-view Prev/Next targets.
+   *
+   * The navigable set is the WORK QUEUE: orders still in `pending` or
+   * `processing`, inside the caller's scope (`orders.viewAll` → all, otherwise
+   * their own as merchant or operator — `scopeFor`, verbatim). The order the
+   * caller is currently looking at need NOT be in that set: they can sit on a
+   * `returned` order and still jump to the nearest queued one.
+   *
+   * Ordering is by `id` — the one column on the row that never changes. Prev is
+   * the greatest id below the current, Next the smallest above it; both null at
+   * the ends (the button disables — it never wraps). This is what makes the
+   * control loop-free: the sequence is a fixed total order on an immutable key,
+   * so Next then Prev always returns to where you were and no oscillation is
+   * possible. Ordering by anything mutable — recency, "last touched", status —
+   * is exactly how a naive version sends you 1 → 2 → 1 → 2 forever.
+   *
+   * Cache policy: NONE. The result depends on the live pending/processing set,
+   * which every status write anywhere mutates; a correct TTL would be seconds.
+   * It is two covered LIMIT 1 index lookups over an inherently small working
+   * set (the queue is thousands of rows, not millions, whatever the table
+   * total), so it rides `idx_orders_queue` / `idx_orders_agent` cheaply.
+   */
+  async neighbors(
+    viewer: Viewer,
+    id: bigint,
+  ): Promise<{ prevId: string | null; nextId: string | null }> {
+    const base: Prisma.OrderWhereInput = {
+      deletedAt: null,
+      status: { in: ['pending', 'processing'] },
+      ...this.scopeFor(viewer),
+    };
+    const [prev, next] = await Promise.all([
+      this.db.order.findFirst({
+        where: { ...base, id: { lt: id } },
+        orderBy: { id: 'desc' },
+        select: { id: true },
+      }),
+      this.db.order.findFirst({
+        where: { ...base, id: { gt: id } },
+        orderBy: { id: 'asc' },
+        select: { id: true },
+      }),
+    ]);
+    return {
+      prevId: prev?.id.toString() ?? null,
+      nextId: next?.id.toString() ?? null,
+    };
   }
 
   private static optLimit(limit?: number | null): number {

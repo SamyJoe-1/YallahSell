@@ -205,11 +205,8 @@ export function ActivityCard({ rows }: { rows: OrderActivityRow[] }) {
 }
 
 /**
- * One side of a change.
- *
- * The "before" is struck through as well as red: colour alone does not survive
- * a colour-blind reader or a greyscale print, and this is a page people
- * screenshot into support threads.
+ * One side of a change. The "before" is tinted red and the "after" green; the
+ * old value is shown plainly, never struck through.
  */
 function Chip({
   tone,
@@ -223,7 +220,7 @@ function Chip({
       className={cn(
         "max-w-[220px] truncate rounded-full px-1.5 py-0.5 font-medium",
         tone === "before"
-          ? "bg-danger/15 text-danger line-through"
+          ? "bg-danger/15 text-danger"
           : "bg-success/15 text-success",
       )}
       title={typeof children === "string" ? children : undefined}

@@ -1234,10 +1234,6 @@ model Order {
   feeProfileId          Int?                @map("fee_profile_id") @db.UnsignedInt
   /// Which external storefront delivered the lead. NULL = created in-house.
   integrationId         String?             @map("integration_id") @db.Char(7)
-  /// The STORE's own reference for this same order (Shopify's #1042). NULL when
-  /// the order was created in-house. Identified by the pair with integrationId,
-  /// because two stores may both number an order 1042.
-  externalRef           String?             @map("external_ref") @db.VarChar(120)
   /// Whatever the source sent that has no column here — a JSON object of
   /// string→string, rendered behind a collapsed toggle. Deliberately never
   /// queried BY its contents: a key that needs filtering has earned a column.
@@ -1385,7 +1381,6 @@ model Order {
   @@index([clientAreaId], map: "fk_orders_area")
   @@index([clientCityId], map: "idx_orders_city")
   @@index([clientId, createdAt], map: "idx_orders_client")
-  @@index([integrationId, externalRef], map: "idx_orders_external")
   @@index([clientPhoneE164], map: "idx_orders_phone_e164")
   @@index([openPhoneKey, id], map: "idx_orders_open_phone")
   @@map("orders")

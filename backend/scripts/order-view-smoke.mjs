@@ -96,7 +96,7 @@ const DETAIL = `
       id reference status statusLabelKey epoch countryId currencyCode
       clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
       clientEmail clientNationalAddress clientAddress clientLat clientLng
-      clientNote clientId externalRef
+      clientNote clientId
       clientCity { id nameEn nameAr }
       clientArea { id nameEn nameAr }
       store { id label platform url }

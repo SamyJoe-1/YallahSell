@@ -172,12 +172,12 @@ export class OrderListItemModel {
       'What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.',
   })
   payableTotal!: string;
-  @Field(() => String, {
+  @Field(() => ID, {
     nullable: true,
     description:
-      "The source store's own id for this order (Shopify's #1042). NULL in-house.",
+      'The storefront this order came from. NULL for in-house orders — the list shows the reference chip only when this is set.',
   })
-  externalRef!: string | null;
+  integrationId!: string | null;
   @Field(() => String, {
     nullable: true,
     description:
@@ -248,6 +248,17 @@ export class OrderTransitionResultModel {
 export class OrderStatusCountModel {
   @Field(() => OrderStatusGql) status!: OrderStatusGql;
   @Field(() => Int) count!: number;
+}
+
+/**
+ * Prev/Next targets for the order-view pager. Either is null at the end of the
+ * caller's queue — the button disables, it does not wrap. Ordered by `id`, so
+ * the walk is deterministic and cannot oscillate. See `OrdersService.neighbors`.
+ */
+@ObjectType('OrderNeighbors')
+export class OrderNeighborsModel {
+  @Field(() => ID, { nullable: true }) prevId!: string | null;
+  @Field(() => ID, { nullable: true }) nextId!: string | null;
 }
 
 /**
@@ -601,11 +612,6 @@ export class OrderDetailModel {
     description: 'NULL when created in-house.',
   })
   store!: OrderStoreModel | null;
-  @Field(() => String, {
-    nullable: true,
-    description: 'The store’s own id for this order.',
-  })
-  externalRef!: string | null;
   @Field(() => [OrderExtraModel], {
     description: 'Free-form pairs the source sent. Usually empty.',
   })
