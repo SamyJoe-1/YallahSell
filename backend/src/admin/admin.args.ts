@@ -82,11 +82,16 @@ export class AdminListArgs {
    * Free-text box. Each service decides which columns it spans — deliberately
    * NOT a client-supplied column list, which would let a caller search an
    * unindexed column and turn the search box into a scan generator.
+   *
+   * NO length cap: sections that support it (orders, products) accept a pasted
+   * list of ids / references / SKU codes here, split it into tokens and match
+   * each through an indexed `IN`, so a long paste is bounded index ranges, not
+   * a scan. MySQL's `max_allowed_packet` is the only real ceiling.
    */
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(1200)
   search?: string;
 
   /**
