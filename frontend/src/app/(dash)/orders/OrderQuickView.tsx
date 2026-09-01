@@ -8,9 +8,10 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { ClientCard } from "@/components/orders/ClientCard";
+import { MiniTotals, MiniFinance } from "@/components/orders/OrderMiniFacts";
+import { OrderStatusMini } from "@/components/orders/OrderStatusMini";
 import {
   fetchOrder,
-  formatMoney,
   STATUS_TONE,
   TYPE_LABEL,
   type OrderDetail,
@@ -21,12 +22,19 @@ import {
  *
  * SHORT ON PURPOSE. This is the merchant-facing summary (the full, editable
  * page at `/orders/[id]` stays the operator/admin surface — that split is not
- * enforced yet, hence the single `orders.view` gate on both for now). It shows
- * only what answers "is this the order I think it is, and where does it stand":
- * the basket, the client (editable exactly as far as the caller's permission
- * allows — same `<ClientCard>` as the full page), the money, the status and the
- * last call. Marketer profit shows only when the server says the caller may see
- * it.
+ * enforced yet, hence the single `orders.view` gate on both for now).
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * IT REUSES THE FULL PAGE'S OWN CARDS — IT DOES NOT RE-DRAW THEM
+ * ─────────────────────────────────────────────────────────────────────────────
+ * The left column is the SKU list, then the page's own <TotalsCard>, its own
+ * <FinanceCard>, and a shrunk status switch (<OrderStatusMini>) — the same
+ * components `/orders/[id]` renders, so the money reads identically in both
+ * places and there is no second hand-rolled copy to drift. The right column is
+ * the same editable <ClientCard> as the full page.
+ *
+ * Anything past that — the call log, the activity feed, the line editors — is
+ * on `/orders/[id]` and only there.
  */
 interface Props {
   open: boolean;
@@ -73,17 +81,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
     };
   }, [open, orderId]);
 
-  const m = order?.money;
-  const cur = order?.currencyCode ?? "";
   const latest = order?.contacts?.[0] ?? null;
-
-  const marketerTotal =
-    m && m.marketerPrimaryNet != null && m.marketerLiftNet != null
-      ? formatMoney(
-          String(Number(m.marketerPrimaryNet) + Number(m.marketerLiftNet)),
-          cur,
-        )
-      : null;
 
   return (
     <Modal
@@ -118,7 +116,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
         </p>
       )}
 
-      {order && m && (
+      {order && (
         <div className="flex flex-col gap-4">
           {/* Status line — full width */}
           <div className="flex flex-wrap items-center gap-2">
@@ -141,8 +139,9 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
             )}
           </div>
 
-          {/* Two columns at width so the whole thing fits without scrolling:
-              basket + money on the left, the client form on the right. */}
+          {/* Two columns at width so the whole thing fits without scrolling.
+              LEFT: the basket, then the page's own Totals / Finance / status
+              cards. RIGHT: the same editable client form as the full page. */}
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="flex flex-col gap-4">
               {/* Products — SKU (with thumbnail) · Qty · Type only */}
@@ -186,38 +185,11 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
                 </table>
               </div>
 
-              {/* Totals */}
-              <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-                <Amount label={t("orders.primaryTotal")} value={formatMoney(m.primaryTotal, cur)} />
-                <Amount label={t("orders.liftTotal")} value={formatMoney(m.liftTotal, cur)} />
-                <Amount label={t("orders.freeGiftCost")} value={formatMoney(m.freeGiftCost, cur)} />
-                <Amount label={t("orders.grandTotal")} value={formatMoney(m.grandTotal, cur)} strong />
-                <Amount label={t("orders.payable")} value={formatMoney(m.payableTotal, cur)} strong />
-              </dl>
-
-              {/* Marketer profit — only when the server permits it */}
-              {order.can.viewMarketerFinance && (
-                <div className="rounded-[var(--radius-md)] border border-[var(--border)] p-3">
-                  <p className="mb-1.5 text-xs font-medium text-[var(--text-muted)]">
-                    {t("orders.financeMarketer")}
-                  </p>
-                  <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
-                    <Amount
-                      label={t("orders.marketerPrimary")}
-                      value={m.marketerPrimaryNet != null ? formatMoney(m.marketerPrimaryNet, cur) : "—"}
-                    />
-                    <Amount
-                      label={t("orders.marketerLift")}
-                      value={m.marketerLiftNet != null ? formatMoney(m.marketerLiftNet, cur) : "—"}
-                    />
-                    <Amount
-                      label={t("orders.marketerTotal")}
-                      value={marketerTotal ?? "—"}
-                      strong
-                    />
-                  </dl>
-                </div>
-              )}
+              {/* The full page's Totals / Finance numbers, in dense
+                  label-value widgets so the pop-up stays one screen. */}
+              <MiniTotals order={order} />
+              <MiniFinance order={order} />
+              <OrderStatusMini order={order} onChanged={reload} />
             </div>
 
             {/* Client — the SAME editable card as the full page */}
@@ -230,30 +202,5 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
         </div>
       )}
     </Modal>
-  );
-}
-
-function Amount({
-  label,
-  value,
-  strong,
-}: {
-  label: string;
-  value: string;
-  strong?: boolean;
-}) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
-      <dd
-        className={
-          strong
-            ? "font-semibold tabular-nums text-[var(--text-strong)]"
-            : "tabular-nums text-[var(--text-body)]"
-        }
-      >
-        {value}
-      </dd>
-    </div>
   );
 }

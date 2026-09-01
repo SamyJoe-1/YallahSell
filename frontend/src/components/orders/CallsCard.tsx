@@ -210,7 +210,7 @@ function CallCard({ contact }: { contact: OrderContactRow }) {
  * one glance and one click. The channel chips above it default to Phone, which
  * is what the overwhelming majority of these are.
  */
-function AddCallDialog({
+export function AddCallDialog({
   onClose,
   orderId,
   onLogged,

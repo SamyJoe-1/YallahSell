@@ -43,6 +43,7 @@ import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
 import { BulkStatusDialog } from "./BulkStatusDialog";
 import { OrderQuickView } from "./OrderQuickView";
+import { AddCallDialog } from "@/components/orders/CallsCard";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
 
 /**
@@ -219,6 +220,24 @@ function TrashIcon() {
   );
 }
 
+function PhoneIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L16 12l5 2v4a1 1 0 0 1-1.1 1A16 16 0 0 1 4 5.1 1 1 0 0 1 5 4z" />
+    </svg>
+  );
+}
+
 function StatusSwapIcon() {
   return (
     <svg
@@ -253,6 +272,7 @@ export default function OrdersPage() {
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
   const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
+  const [callsFor, setCallsFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
@@ -380,9 +400,8 @@ export default function OrdersPage() {
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
-      // The id is ours and is the identifier for every order. `reference` is
-      // the marketer's own number and only exists on orders that came from a
-      // storefront — an in-house order shows the id alone.
+      // The id is ours and is the identifier for every order; the `reference`
+      // rides as a chip directly under it whenever the order has one.
       {
         key: "reference",
         primary: true,
@@ -393,7 +412,7 @@ export default function OrdersPage() {
         render: (o) => (
           <span className="flex flex-col items-start gap-0.5">
             <span className="font-semibold">{o.id}</span>
-            {o.integrationId && o.reference && (
+            {o.reference && (
               <Pill tone="neutral" title={o.reference}>
                 {o.reference}
               </Pill>
@@ -624,7 +643,7 @@ export default function OrdersPage() {
         key: "search",
         label: t("table.filters"),
         kind: "search",
-        placeholder: "reference, client, phone…",
+        placeholder: "Searching...",
       },
       // Renders beside the date range (FilterPanel special-cases this key).
       {
@@ -773,6 +792,18 @@ export default function OrdersPage() {
       permission: "orders.view",
     },
     {
+      // Straight to the "Add call" dialog — the SAME <AddCallDialog> the order
+      // view page opens, nothing between the click and logging the attempt.
+      // Gated on the grant the server uses for logging a contact
+      // (`orders.status.advance`).
+      key: "calls",
+      label: t("orders.calls"),
+      icon: <PhoneIcon />,
+      tone: "warning",
+      onSelect: (o) => setCallsFor(o.id),
+      permission: "orders.status.advance",
+    },
+    {
       key: "edit",
       label: t("act.edit"),
       icon: <EditIcon />,
@@ -898,6 +929,14 @@ export default function OrdersPage() {
         orderId={viewFor}
         onClose={() => setViewFor(null)}
       />
+
+      {callsFor !== null && (
+        <AddCallDialog
+          orderId={callsFor}
+          onClose={() => setCallsFor(null)}
+          onLogged={refresh}
+        />
+      )}
 
       <OrderDeleteDialog
         key={deleteFor?.join(",") ?? "none"}

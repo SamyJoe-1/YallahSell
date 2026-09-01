@@ -98,12 +98,37 @@ export class AdminCatalogService {
     }
     if (args.search?.trim()) {
       const q = args.search.trim();
-      where.OR = [
-        { titleEn: { contains: q } },
-        { titleAr: { contains: q } },
-        { slug: { contains: q } },
-        { code: { contains: q } },
-      ];
+      // Two or more whitespace/comma-separated tokens is a bulk lookup — paste a
+      // column of product ids or SKU codes and get every matching product. Each
+      // arm is an indexed `IN` (products PK; product_skus.code is the leading
+      // column of uq_sku_code_scope), so a long list stays one range per bucket.
+      const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
+      if (tokens.length > 1) {
+        const ids = tokens.filter((t) => /^\d+$/.test(t)).map(Number);
+        const codes = tokens.filter((t) => !/^\d+$/.test(t));
+        const or: Prisma.ProductWhereInput[] = [];
+        if (ids.length) or.push({ id: { in: ids } });
+        if (codes.length) {
+          or.push({ code: { in: codes } });
+          or.push({ product_skus: { some: { code: { in: codes } } } });
+        }
+        where.OR = or;
+      } else {
+        // Match the CLEANED token, never `q` — "X  X" collapses to one token
+        // but `q` still carries the whitespace and would miss every `contains`.
+        const one = tokens[0] ?? q;
+        where.OR = [
+          { titleEn: { contains: one } },
+          { titleAr: { contains: one } },
+          { slug: { contains: one } },
+          { code: { contains: one } },
+          // A lone code-shaped term also matches a child SKU's code, so
+          // searching one SKU finds its product.
+          ...(one.includes('-') && /\d/.test(one)
+            ? [{ product_skus: { some: { code: { contains: one } } } }]
+            : []),
+        ];
+      }
     }
     if (args.categoryId) where.categoryId = args.categoryId;
     if (args.availability !== undefined) where.availability = args.availability;

@@ -140,7 +140,7 @@ export default function ProductsPage() {
 
   const filters: FilterDef[] = React.useMemo(
     () => [
-      { key: "search", label: t("table.filters"), kind: "search", placeholder: "title, slug, code…" },
+      { key: "search", label: t("table.filters"), kind: "search", placeholder: "Searching..." },
       { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: [] },
       // A Both product matches EITHER value — the server reads the flag, not an
       // enum, so "wholesale" means `is_wholesale = 1` rather than "wholesale

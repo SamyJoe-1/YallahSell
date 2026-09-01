@@ -336,24 +336,77 @@ export class OrdersService {
   }
 
   /**
-   * The free-text box. Digits are treated as a phone: reduced to the national
-   * part (agents paste "+966 50 123 4567" and the column holds "501234567") and
-   * matched as a PREFIX, which is the only shape idx_orders_phone can serve. A
-   * non-numeric term matches the reference or the client name.
+   * The free-text box.
+   *
+   * ── One term ──────────────────────────────────────────────────────────────
+   * Digits (a single token, or anything starting `+`/`00`) are a phone: reduced
+   * to the national part (agents paste "+966 50 123 4567" and the column holds
+   * "501234567") and matched as a PREFIX, the only shape idx_orders_phone can
+   * serve. Any other single term matches the reference or the client name by
+   * `contains` — and, when it looks like a code (`has a '-' and a digit`), a
+   * line whose SKU code contains it too. That last arm is a `contains`, not an
+   * `IN`: the EXISTS is anchored to the order's own handful of items, so the
+   * LIKE never sees more than those rows — partial SKU search stays cheap.
+   *
+   * ── Many terms (paste a list) ────────────────────────────────────────────
+   * Two or more whitespace/comma-separated tokens is a bulk lookup — paste a
+   * column of order ids, references, or SKU codes and get every matching order.
+   * Each token is classified on its own shape and the buckets are OR-ed:
+   *   all-digits          → orders.id IN (…)            (PK)
+   *   CS-…                → orders.reference IN (…)     (uq_orders_reference)
+   *   has a '-' and digit  → a line whose SKU code is in the list
+   *                         (product_skus.code, leading col of uq_sku_code_scope)
+   * Unmatched tokens simply contribute nothing. No cap: every arm is an
+   * indexed `IN`, so a long list is one index range per bucket, not a scan.
    */
   private static searchClause(term?: string | null): Prisma.OrderWhereInput {
     const q = term?.trim();
     if (!q) return {};
-    if (/^[\d +()-]+$/.test(q)) {
+
+    // A phone is pasted as ONE token, or with an international prefix — keep
+    // that on the single-term path even when it carries grouping spaces.
+    const isPhone =
+      /^[\d +()-]+$/.test(q) && (/^(\+|00)/.test(q) || !/\s/.test(q));
+    if (isPhone) {
       const nat = OrdersService.nationalDigits(q);
       return nat ? { clientPhone: { startsWith: nat } } : {};
     }
-    return {
-      OR: [
-        { reference: { contains: q } },
-        { clientName: { contains: q } },
-      ],
-    };
+
+    // A token that carries both a '-' and a digit is a code (SKU or reference),
+    // never a name.
+    const looksLikeCode = (s: string): boolean => s.includes('-') && /\d/.test(s);
+
+    const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
+    if (tokens.length <= 1) {
+      // Match the CLEANED token, never `q` — "X  X" and "X " both collapse to
+      // one token, but `q` still carries the whitespace and would miss.
+      const one = tokens[0] ?? q;
+      const or: Prisma.OrderWhereInput[] = [
+        { reference: { contains: one } },
+        { clientName: { contains: one } },
+      ];
+      if (looksLikeCode(one)) {
+        or.push({ items: { some: { sku: { code: { contains: one } } } } });
+      }
+      return { OR: or };
+    }
+
+    const ids: bigint[] = [];
+    const refs: string[] = [];
+    const skuCodes: string[] = [];
+    for (const tok of tokens) {
+      if (/^\d+$/.test(tok)) ids.push(BigInt(tok));
+      else if (/^CS-/i.test(tok)) refs.push(tok.toUpperCase());
+      else if (looksLikeCode(tok)) skuCodes.push(tok);
+    }
+
+    const or: Prisma.OrderWhereInput[] = [];
+    if (ids.length) or.push({ id: { in: ids } });
+    if (refs.length) or.push({ reference: { in: refs } });
+    if (skuCodes.length) {
+      or.push({ items: { some: { sku: { code: { in: skuCodes } } } } });
+    }
+    return or.length ? { OR: or } : {};
   }
 
   /**
