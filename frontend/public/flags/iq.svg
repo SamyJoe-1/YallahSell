@@ -1,18 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" width="900" height="600" role="img" aria-label="Flag of Iraq">
-  <!--
-    STAND-IN ARTWORK — INCOMPLETE ON PURPOSE.
-
-    The flag of Iraq carries the takbīr (الله أكبر) in green Kufic script across
-    the centre band. It is omitted here rather than approximated: hand-built
-    vector paths produced unreadable shapes, and an SVG loaded through <img>
-    cannot use the page's Arabic webfont, so an <text> node would render as
-    tofu boxes on any machine without an Arabic font installed.
-
-    Shipping a garbled inscription on a national flag is worse than shipping
-    none. Replace this file with proper artwork — ideally a painted version
-    matching ksa.png / uae.png / kwait.png — keeping the same filename.
-  -->
-  <rect width="900" height="600" fill="#fff"/>
-  <rect width="900" height="200" fill="#ce1126"/>
-  <rect y="400" width="900" height="200" fill="#000"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600">
+<rect width="900" height="200" y="0" fill="#ce1126"/>
+<rect width="900" height="200" y="200" fill="#fff"/>
+<rect width="900" height="200" y="400" fill="#000"/>
+<text x="450" y="330" font-family="serif" font-size="55" fill="#007a3d" text-anchor="middle">الله أكبر</text>
 </svg>

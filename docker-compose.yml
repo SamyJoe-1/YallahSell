@@ -61,6 +61,13 @@ services:
 
       REDIS_URL: redis://redis:6379
 
+      # Spreadsheet engine (excel-exporter service below). Every Orders import
+      # parse and every admin Excel export is proxied here — the API never
+      # loads a workbook's bytes itself. Container-to-container on the compose
+      # network; unset in prod meant the code fell back to localhost:4010,
+      # where nothing listens, and every import/export failed.
+      EXPORT_SERVICE_URL: http://excel-exporter:4010
+
       # CORS allow-list. With same-origin /graphql routing these requests are no
       # longer cross-origin at all, but the list stays correct and tight rather
       # than being loosened on the assumption that nothing needs it.
@@ -119,6 +126,31 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      excel-exporter:
+        condition: service_healthy
+    networks: [edge]
+    logging: *default-logging
+
+  # ── Spreadsheet engine ─────────────────────────────────────────────────────
+  # JSON ↔ xlsx. Internal-only: no `ports:` mapping, no public domain. The
+  # backend reaches it over the compose network as http://excel-exporter:4010
+  # (EXPORT_SERVICE_URL) for Orders bulk-import parsing and all admin exports.
+  # Parsing a 50k-row workbook allocates the whole sheet — done here, one
+  # operator's import is not everyone's latency spike, and a malformed file
+  # OOM-kills this container, not the API.
+  excel-exporter:
+    build:
+      context: ./excel-exporter
+      dockerfile: Dockerfile
+    image: clickshare/excel-exporter:${TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "4010"
+      # Bind 0.0.0.0 INSIDE the container; the container stays unpublished, so
+      # this is still only reachable from the compose network.
+      EXPORT_HOST: 0.0.0.0
     networks: [edge]
     logging: *default-logging
 

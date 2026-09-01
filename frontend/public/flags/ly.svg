@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" width="900" height="450" role="img" aria-label="Flag of Libya">
-  <rect width="900" height="450" fill="#000"/>
-  <rect width="900" height="112.5" fill="#e70013"/>
-  <rect y="337.5" width="900" height="112.5" fill="#239e46"/>
-  <!-- Crescent + star, centred on the black band -->
-  <circle cx="427" cy="225" r="60" fill="#fff"/>
-  <circle cx="452" cy="225" r="50" fill="#000"/>
-  <path fill="#fff" d="M519 189.5 528.9 220h32.1l-26 18.9 9.9 30.6-26-18.9-26 18.9 9.9-30.6-26-18.9h32.1z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600">
+<rect width="900" height="600" fill="#000"/>
+<rect width="900" height="150" y="0" fill="#ce1126"/>
+<rect width="900" height="150" y="450" fill="#009639"/>
+<g transform="translate(450,300)" fill="#fff">
+<path d="M -20,0 A 40,40 0 1 0 20,-35 A 32,32 0 1 1 -20,0 Z"/>
+<polygon points="55,-20 62,-2 82,-2 66,10 72,30 55,18 38,30 44,10 28,-2 48,-2" />
+</g>
 </svg>

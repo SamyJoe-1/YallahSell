@@ -1,10 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" width="900" height="450" role="img" aria-label="Flag of Jordan">
-  <rect width="900" height="150" fill="#000"/>
-  <rect y="150" width="900" height="150" fill="#fff"/>
-  <rect y="300" width="900" height="150" fill="#007a3d"/>
-  <path d="M0 0 450 225 0 450Z" fill="#ce1126"/>
-  <!-- Seven-pointed white star -->
-  <g fill="#fff" transform="translate(150 225)">
-    <path d="M0-38 8.4-16.9 29.4-24.3 17-5.6 37.1 3.9 15.2 8.5 18.1 30.7 0 17.5-18.1 30.7-15.2 8.5-37.1 3.9-17-5.6-29.4-24.3-8.4-16.9Z"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600">
+<rect width="900" height="200" y="0" fill="#000"/>
+<rect width="900" height="200" y="200" fill="#fff"/>
+<rect width="900" height="200" y="400" fill="#007a3d"/>
+<polygon points="0,0 400,300 0,600" fill="#ce1126"/>
+<g transform="translate(120,300)">
+<polygon points="0,-40 11.8,-12.4 41,-12.4 17.6,4.7 27.3,33 0,15.8 -27.3,33 -17.6,4.7 -41,-12.4 -11.8,-12.4" fill="#fff"/>
+</g>
 </svg>
