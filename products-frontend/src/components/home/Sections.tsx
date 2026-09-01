@@ -61,7 +61,7 @@ function SectionHeader({
 }
 
 export function CategoriesSection({ items }: { items: CategoryTile[] }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   if (items.length === 0) return null;
   return (
     <section aria-labelledby="cats-title">
@@ -92,10 +92,12 @@ export function CategoriesSection({ items }: { items: CategoryTile[] }) {
                 the gradient stays welded to the bottom of the tile. */}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent p-3 pt-12 transition-[padding] duration-300 group-hover:pb-12">
               <p className="cs-clamp-1 text-sm font-bold text-white drop-shadow">{c.name}</p>
+              {/* Product-count line hidden for now — will be shown again later.
               <p className="text-[11px] text-white/70">
                 {formatCount(c.productsCount, c.productsCountRounded, locale)}{" "}
                 {t("home.products")}
               </p>
+              */}
             </div>
 
             {/* Explore button — rises on hover */}
@@ -130,20 +132,25 @@ export function CategoriesSection({ items }: { items: CategoryTile[] }) {
  * from the same source as the rest — same filenames, nothing else to change.
  */
 export function CountriesSection({ items }: { items: CountryTile[] }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   if (items.length === 0) return null;
+
+  const cardClass =
+    "group relative block overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
+
   return (
     <section aria-labelledby="countries-title">
       <SectionHeader title={t("home.countriesTitle")} sub={t("home.countriesSub")} />
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
         {items.map((c) => {
           const art = c.image ?? c.flagSvg;
-          return (
-            <Link
-              key={c.id}
-              href={countryPath(c)}
-              className="group relative block overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] transition-all duration-200 hover:-translate-y-1 hover:border-primary-300 hover:shadow-[var(--shadow-md)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-            >
+          // A country with no live inventory is shown but not yet browsable:
+          // rendered as a static tile (no link) with a "Coming soon" hint that
+          // surfaces on hover. Gated strictly on productsCount === 0.
+          const comingSoon = c.productsCount === 0;
+
+          const inner = (
+            <>
               {/* Light field: the paintings are on white, so the panel stays
                   near-white in BOTH themes. Tinting it for dark mode would put
                   a hard white rectangle inside a dark card. */}
@@ -152,7 +159,9 @@ export function CountriesSection({ items }: { items: CountryTile[] }) {
                   <SmartImg
                     src={art}
                     alt=""
-                    className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.06]"
+                    className={`h-full w-full object-contain transition-transform duration-300 group-hover:scale-[1.06] ${
+                      comingSoon ? "opacity-60 grayscale" : ""
+                    }`}
                   />
                 ) : (
                   <span className="font-display text-3xl font-bold uppercase text-primary-600">
@@ -163,10 +172,44 @@ export function CountriesSection({ items }: { items: CountryTile[] }) {
 
               <div className="flex items-center justify-between gap-2 p-3">
                 <span className="cs-clamp-1 text-sm font-semibold">{c.name}</span>
+                {/* Product-count chip hidden for now — will be shown again later.
                 <span className="shrink-0 rounded-full bg-primary-50 px-2 py-0.5 text-[11px] font-bold text-primary-700 dark:bg-primary-950/50 dark:text-primary-300">
                   {formatCount(c.productsCount, c.productsCountRounded, locale)}
                 </span>
+                */}
               </div>
+
+              {/* "Coming soon" hover hint — only on countries with no products. */}
+              {comingSoon && (
+                <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/40 opacity-0 backdrop-blur-[1px] transition-opacity duration-200 group-hover:opacity-100">
+                  <span className="rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-primary-700 shadow-[var(--shadow-md)]">
+                    {t("home.comingSoon")}
+                  </span>
+                </span>
+              )}
+            </>
+          );
+
+          if (comingSoon) {
+            return (
+              <div
+                key={c.id}
+                aria-disabled="true"
+                title={t("home.comingSoon")}
+                className={`${cardClass} cursor-not-allowed`}
+              >
+                {inner}
+              </div>
+            );
+          }
+
+          return (
+            <Link
+              key={c.id}
+              href={countryPath(c)}
+              className={`${cardClass} hover:-translate-y-1 hover:border-primary-300 hover:shadow-[var(--shadow-md)]`}
+            >
+              {inner}
             </Link>
           );
         })}
