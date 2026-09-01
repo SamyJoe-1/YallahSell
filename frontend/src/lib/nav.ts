@@ -297,20 +297,65 @@ export function visibleSections(permissions: string[]): NavSection[] {
  * duplicate key it caused. The parent crumb is therefore skipped when it would
  * simply repeat the crumb before it.
  */
+/** One breadcrumb node. `href` present ⇒ it renders as a link (unless it is the
+ * last crumb, which is always plain text — you don't link the page you're on). */
+export interface Crumb {
+  labelKey: MessageKey;
+  href?: string;
+}
+
+/**
+ * Deep pages that live UNDER a section list (a create / edit / sub-tab screen)
+ * and earn their own trailing crumb after the — now clickable — section crumb.
+ *
+ * First regex to match `pathname` wins. A deep route that is not listed still
+ * gets its clickable parent crumb; it just has no leaf label of its own. Every
+ * label here is an existing i18n key, so nothing needs translating.
+ */
+const LEAF_CRUMBS: Array<[RegExp, MessageKey]> = [
+  [/^\/products\/create$/, "act.addProduct"],
+  [/^\/products\/[^/]+\/edit$/, "act.edit"],
+  [/^\/products\/[^/]+\/skus$/, "col.skus"],
+  [/^\/orders\/create$/, "act.createOrder"],
+  [/^\/orders\/import$/, "act.importOrders"],
+  [/^\/categories\/[^/]+\/edit$/, "act.edit"],
+  [/^\/collections\/[^/]+\/edit$/, "act.edit"],
+  [/^\/banners\/[^/]+\/edit$/, "act.edit"],
+  [/^\/users\/create$/, "act.addUser"],
+  [/^\/users\/[^/]+\/edit$/, "act.edit"],
+  [/^\/integrations\/create$/, "act.addIntegration"],
+  [/^\/integrations\/[^/]+\/edit$/, "act.edit"],
+  [/^\/profile-fees\/create$/, "act.addProfileFee"],
+  [/^\/roles\/[^/]+\/permissions$/, "nav.permissions"],
+];
+
 /**
  * `search` disambiguates routes that share a pathname and differ only by
  * query — e.g. `/users` (All Users) vs `/users?group=operations`
  * (Operations). Without it, both always matched on pathname alone and the
  * first one (All Users) won regardless of which department was actually
  * open.
+ *
+ * Every crumb except the last carries an `href` and is rendered as a link, so
+ * that from `/products/create` a click on "Products" lands on the list. The
+ * section crumb is linked only when the current page sits BENEATH it — on the
+ * list page itself it is the last crumb and stays plain.
  */
-export function breadcrumbFor(pathname: string, search = ""): MessageKey[] {
-  const crumbs: MessageKey[] = ["nav.dashboard"];
-  const all: Array<{ href: string; labelKey: MessageKey; parent?: MessageKey }> = [];
+export function breadcrumbFor(pathname: string, search = ""): Crumb[] {
+  const crumbs: Crumb[] = [{ labelKey: "nav.dashboard", href: "/dashboard" }];
+  const all: Array<{
+    href: string;
+    labelKey: MessageKey;
+    parent?: MessageKey;
+    /** Where the group header itself points (its first child). */
+    parentHref?: string;
+  }> = [];
   for (const s of NAV_SECTIONS) {
     for (const e of s.entries) {
       if (isGroup(e)) {
-        for (const c of e.children) all.push({ href: c.href, labelKey: c.labelKey, parent: e.labelKey });
+        const parentHref = e.children[0]?.href;
+        for (const c of e.children)
+          all.push({ href: c.href, labelKey: c.labelKey, parent: e.labelKey, parentHref });
       } else if (e.href !== "/dashboard") {
         all.push({ href: e.href, labelKey: e.labelKey });
       }
@@ -331,8 +376,19 @@ export function breadcrumbFor(pathname: string, search = ""): MessageKey[] {
     })
     .sort((a, b) => b.href.length - a.href.length)[0];
   if (match) {
-    if (match.parent && match.parent !== crumbs[crumbs.length - 1]) crumbs.push(match.parent);
-    crumbs.push(match.labelKey);
+    const matchPath = match.href.split("?")[0];
+    const deeper = pathname !== matchPath && pathname.startsWith(matchPath + "/");
+
+    if (match.parent && match.parent !== crumbs[crumbs.length - 1]?.labelKey) {
+      crumbs.push({ labelKey: match.parent, href: match.parentHref });
+    }
+    // Linked when we're on a page below it; plain when it IS the current page.
+    crumbs.push({ labelKey: match.labelKey, href: deeper ? match.href : undefined });
+
+    if (deeper) {
+      const leaf = LEAF_CRUMBS.find(([re]) => re.test(pathname))?.[1];
+      if (leaf) crumbs.push({ labelKey: leaf });
+    }
   }
   return crumbs;
 }

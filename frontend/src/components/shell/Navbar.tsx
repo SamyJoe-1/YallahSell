@@ -206,20 +206,32 @@ export function Navbar({
         <BrandLogo collapsed />
       </Link>
 
-      {/* Breadcrumb — start side, desktop only */}
+      {/* Breadcrumb — start side, desktop only. Every crumb but the last is a
+          link back to that section (e.g. "Products" from the Add Product page). */}
       <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
         {crumbs.map((c, i) => {
           const last = i === crumbs.length - 1;
+          const base = cn(
+            "truncate text-[13px] font-semibold",
+            last ? "text-[var(--text-heading)]" : "text-[var(--text-faint)]",
+          );
           return (
-            <React.Fragment key={c}>
-              <span
-                className={cn(
-                  "truncate text-[13px] font-semibold",
-                  last ? "text-[var(--text-heading)]" : "text-[var(--text-faint)]",
-                )}
-              >
-                {t(c)}
-              </span>
+            <React.Fragment key={`${c.labelKey}-${i}`}>
+              {last || !c.href ? (
+                <span className={base} aria-current={last ? "page" : undefined}>
+                  {t(c.labelKey)}
+                </span>
+              ) : (
+                <Link
+                  href={c.href}
+                  className={cn(
+                    base,
+                    "rounded transition-colors hover:text-[var(--text-body)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]",
+                  )}
+                >
+                  {t(c.labelKey)}
+                </Link>
+              )}
               {!last && (
                 <span className="text-[var(--text-faint)] rtl:-scale-x-100">
                   <Icon name="chevronEnd" size={11} strokeWidth={2.5} />
