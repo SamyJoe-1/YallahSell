@@ -42,6 +42,8 @@ export interface IntegrationRow {
   flagSvg?: string | null;
   userId: string;
   userName?: string | null;
+  /** The pinned fee profile (033), or null. `ProfileFee.id` is an integer. */
+  feeProfileId?: number | null;
   target: IntegrationTarget;
   /**
    * The URL WITHOUT its token. The full credential is returned exactly once, by
@@ -93,6 +95,7 @@ export interface IntegrationDetail {
 const ROW_FIELDS = `
   id label type market state status
   countryId countryName countryCode flagSvg
+  feeProfileId
   userId userName
   target {
     storeName storefrontUrl shopDomain
@@ -201,6 +204,8 @@ export interface SaveIntegrationInput {
   type: IntegrationType;
   market: IntegrationMarket;
   countryId: number;
+  /** Fee profile to pin (033). Omit / null to leave the connection unpinned. */
+  feeProfileId?: number | null;
   userId?: string;
   storeName?: string;
   storefrontUrl?: string;

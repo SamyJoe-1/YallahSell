@@ -6,8 +6,18 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { Stepper } from "@/components/ui/Stepper";
 import { Input } from "@/components/ui/Input";
-import { SearchSelectField, SelectField, TextField } from "@/components/form/Field";
-import { useI18n, type MessageKey } from "@/lib/i18n";
+import {
+  controlClass,
+  SearchSelectField,
+  SelectField,
+  TextField,
+} from "@/components/form/Field";
+import { useI18n, type MessageKey, type Translate } from "@/lib/i18n";
+import {
+  fetchProfileFeePicks,
+  type ProfileFeePick,
+} from "@/lib/api/finance";
+import { OPERATION_LABEL } from "@/components/finance/ProfileFeeForm";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { fetchCountries, fetchUsers, type AdminCountryRow, type AdminUserRow } from "@/lib/api/admin";
 import { ErrorState } from "@/components/feedback/ErrorState";
@@ -52,6 +62,15 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [countryId, setCountryId] = React.useState("");
   const [userId, setUserId] = React.useState("");
   const [skuIds, setSkuIds] = React.useState<string[]>([]);
+  // The fetched picks, tagged with the country they belong to so a stale list
+  // from the previous country is ignored rather than cleared in an effect.
+  const [feeProfiles, setFeeProfiles] = React.useState<{
+    country: string;
+    rows: ProfileFeePick[];
+  }>({ country: "", rows: [] });
+  // `null` = follow the auto-pick for the current market. A string (an id, or
+  // "" for "none") = the operator chose it and we stop auto-selecting.
+  const [feeChoice, setFeeChoice] = React.useState<string | null>(null);
   const [storeName, setStoreName] = React.useState("");
   const [storefrontUrl, setStorefrontUrl] = React.useState("");
   const [spreadsheetId, setSpreadsheetId] = React.useState("");
@@ -99,6 +118,9 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         setCountryId(String(r.countryId));
         setUserId(r.userId);
         setSkuIds(d.products.map((p) => p.skuId));
+        // Editing: the stored choice wins, never an auto-pick. `""` = the
+        // connection was deliberately saved without one.
+        setFeeChoice(r.feeProfileId ? String(r.feeProfileId) : "");
         setStoreName(r.target.storeName ?? "");
         setStorefrontUrl(r.target.storefrontUrl ?? "");
         setSpreadsheetId(r.target.spreadsheetId ?? "");
@@ -123,6 +145,51 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     if (lastScope.current !== null && lastScope.current !== scope) setSkuIds([]);
     lastScope.current = scope;
   }, [scope]);
+
+  // Fee profiles are a per-country price list, so the picker's option set
+  // follows the chosen country. Only `.then` touches state — no synchronous
+  // setState in the effect body.
+  React.useEffect(() => {
+    if (!countryId) return;
+    let alive = true;
+    fetchProfileFeePicks(Number(countryId))
+      .then((rows) => {
+        if (alive) setFeeProfiles({ country: countryId, rows });
+      })
+      .catch(() => {
+        if (alive) setFeeProfiles({ country: countryId, rows: [] });
+      });
+    return () => { alive = false; };
+  }, [countryId]);
+
+  // "Services shows everything except the drop-shipping option." A drop-shipping
+  // connection sees every profile. A list from a previous country is ignored.
+  const visibleFeeProfiles = React.useMemo(() => {
+    const rows = feeProfiles.country === countryId ? feeProfiles.rows : [];
+    return market === "wholesale"
+      ? rows.filter((p) => p.operation !== "dropshipping")
+      : rows;
+  }, [feeProfiles, countryId, market]);
+
+  // The standard price list for this market — the drop-shipping bundle for a
+  // drop-shipping connection, full operation for a services one.
+  const autoFeeProfileId = React.useMemo(() => {
+    const wantOp = market === "dropshipping" ? "dropshipping" : "full_operation";
+    return (
+      visibleFeeProfiles.find((p) => p.public && p.operation === wantOp)?.id ?? ""
+    );
+  }, [visibleFeeProfiles, market]);
+
+  // DERIVED, not an effect: a hand-picked profile stands only while it is still
+  // visible (country/market may have changed under it); otherwise the auto-pick
+  // takes over.
+  const feeProfileId =
+    feeChoice !== null &&
+    (feeChoice === "" || visibleFeeProfiles.some((p) => p.id === feeChoice))
+      ? feeChoice
+      : autoFeeProfileId;
+
+  const onFeeProfileChange = (v: string): void => setFeeChoice(v);
 
   const pickType = (next: IntegrationType): void => {
     setType(next);
@@ -165,6 +232,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
           type,
           market,
           countryId: Number(countryId),
+          feeProfileId: feeProfileId ? Number(feeProfileId) : null,
           userId: isAdmin && userId ? userId : undefined,
           storeName: storeName.trim() || fallbackStoreName,
           storefrontUrl: storefrontUrl.trim() || undefined,
@@ -242,6 +310,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         type,
         market,
         countryId: Number(countryId),
+        feeProfileId: feeProfileId ? Number(feeProfileId) : null,
         userId: isAdmin && userId ? userId : undefined,
         storeName: storeName.trim() || undefined,
         storefrontUrl: storefrontUrl.trim() || undefined,
@@ -392,6 +461,11 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               webhookUrl={webhookUrl}
               generating={generating}
               onGenerate={!editing ? () => void handleGenerate() : undefined}
+              feeProfiles={visibleFeeProfiles}
+              feeProfileId={feeProfileId}
+              onFeeProfileChange={onFeeProfileChange}
+              countryChosen={Boolean(countryId)}
+              t={t}
             />
 
             {isMappedType(type) && (
@@ -512,6 +586,11 @@ function SetupFields({
   webhookUrl,
   generating,
   onGenerate,
+  feeProfiles,
+  feeProfileId,
+  onFeeProfileChange,
+  countryChosen,
+  t,
 }: {
   type: IntegrationType;
   storeName: string;
@@ -525,7 +604,22 @@ function SetupFields({
   webhookUrl: string | null;
   generating: boolean;
   onGenerate?: () => void;
+  feeProfiles: ProfileFeePick[];
+  feeProfileId: string;
+  onFeeProfileChange: (v: string) => void;
+  countryChosen: boolean;
+  t: Translate;
 }) {
+  const profilePicker = (
+    <ProfileFeePicker
+      profiles={feeProfiles}
+      value={feeProfileId}
+      onChange={onFeeProfileChange}
+      countryChosen={countryChosen}
+      t={t}
+    />
+  );
+
   if (type === "google_sheet") {
     return (
       <div className="grid gap-4 sm:grid-cols-2">
@@ -548,6 +642,7 @@ function SetupFields({
           onChange={setSheetName}
           placeholder="Sheet1"
         />
+        {profilePicker}
       </div>
     );
   }
@@ -561,6 +656,7 @@ function SetupFields({
           onGenerate={onGenerate}
         />
       )}
+      {profilePicker}
       <TextField
         label="Store name"
         name="storeName"
@@ -633,7 +729,7 @@ function WebhookField({
   };
 
   return (
-    <div className="flex flex-col gap-1.5 sm:col-span-2">
+    <div className="flex flex-col gap-1.5">
       <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
         Webhook URL
       </span>
@@ -678,6 +774,79 @@ function WebhookField({
           Already issued. Regenerate it from the list if it leaked.
         </span>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * Profile Fees — the price list this connection's orders bill against.
+ *
+ * Sits beside the webhook URL on the same row. Two groups: the country's
+ * STANDARD price lists ("Default profiles", `public`) and anything negotiated
+ * for one client ("Other profiles"). The option set is already market-filtered
+ * by the parent — a services connection never sees the drop-shipping bundle.
+ *
+ * The parent auto-selects the standard list for the market (drop-shipping
+ * bundle / full operation) until the operator picks another; this control only
+ * renders and reports.
+ */
+function ProfileFeePicker({
+  profiles,
+  value,
+  onChange,
+  countryChosen,
+  t,
+}: {
+  profiles: ProfileFeePick[];
+  value: string;
+  onChange: (v: string) => void;
+  countryChosen: boolean;
+  t: Translate;
+}) {
+  const def = profiles.filter((p) => p.public);
+  const other = profiles.filter((p) => !p.public);
+  const label = (p: ProfileFeePick): string =>
+    `${p.name} · ${t(OPERATION_LABEL[p.operation])}`;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+        Profile Fees
+      </span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        disabled={!countryChosen}
+        aria-label="Profile Fees"
+        className={controlClass(false, "h-10")}
+      >
+        <option value="">
+          {countryChosen
+            ? "No price list pinned"
+            : "Pick a country first"}
+        </option>
+        {def.length > 0 && (
+          <optgroup label="Default profiles">
+            {def.map((p) => (
+              <option key={p.id} value={p.id}>
+                {label(p)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {other.length > 0 && (
+          <optgroup label="Other profiles">
+            {other.map((p) => (
+              <option key={p.id} value={p.id}>
+                {label(p)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      <span className="text-xs text-[var(--text-body)]">
+        The price list this connection’s orders bill against.
+      </span>
     </div>
   );
 }

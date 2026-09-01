@@ -127,7 +127,7 @@ export const SALE_TYPE_CHIPS: ReadonlyArray<ToggleChipOption<"dropshipping" | "w
       label: "Drop-shipping",
       title: "Sold on the marketplace",
     },
-    { value: "wholesale", label: "Wholesale", title: "Sold in bulk to merchants" },
+    { value: "wholesale", label: "Services", title: "Sold in bulk to merchants" },
   ];
 
 /** `{isDropshipping, isWholesale}` → the chip selection, and back. */

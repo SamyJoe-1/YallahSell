@@ -774,6 +774,10 @@ model ProfileFee {
   /// Two would make the fee charged depend on which row the optimizer returned.
   publicKey String?          @map("public_key") @db.VarChar(16)
   orders    Order[]
+  /// 033. Connections that pinned this price list. ON DELETE SET NULL — a
+  /// deleted profile unpins itself from every connection rather than blocking
+  /// the delete (contrast `orders`, RESTRICT: settled history vs live config).
+  integrations Integration[]
   country   Country          @relation(fields: [countryId], references: [id], map: "fk_pfees_country")
 
   @@unique([countryId, publicKey], map: "uq_pfees_public")
@@ -810,6 +814,12 @@ model Integration {
   /// rows may be attached, so the two are the same vocabulary by construction.
   /// A second enum would be two lists to keep in step for no gain.
   market          SaleType                @default(dropshipping)
+  /// 033. The fee profile pinned to this connection, chosen in the setup
+  /// wizard beside the webhook URL. NULLABLE — every row predating 033 backfills
+  /// to NULL, and NULL means "no price list pinned yet". Read by the (not yet
+  /// built) webhook → lead path to stamp `orders.fee_profile_id`; nothing
+  /// consumes it today. ON DELETE SET NULL — see the note on ProfileFee.integrations.
+  feeProfileId    Int?                    @map("fee_profile_id") @db.UnsignedInt
   /// Never true until `verifiedAt` is set — `ck_int_verified` enforces it.
   status          Boolean                 @default(false)
   verifiedAt      DateTime?               @map("verified_at") @db.Timestamp(0)
@@ -846,9 +856,11 @@ model Integration {
   easyOrder       IntegrationEasyOrder?   @relation(fields: [easyOrderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_easyorder")
   googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_gsheet")
   shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_shopify")
+  feeProfile      ProfileFee?             @relation(fields: [feeProfileId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_int_profile")
   orders          Order[]
 
   @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
+  @@index([feeProfileId], map: "idx_int_profile")
   @@unique([userId, label, deletedKey], map: "uq_int_label")
   @@index([userId, deletedAt, createdAt], map: "idx_int_user")
   @@index([countryId, deletedAt], map: "idx_int_country")
@@ -2059,6 +2071,12 @@ enum ProfileOperation {
   call_center
   logistic
   full_operation
+  /// 033. The drop-shipping bundle, priced end to end. Used ONLY to pin a
+  /// price list to a drop-shipping Integration (Stores → Integrations) — it is
+  /// NOT 1:1 with an order type the way the other three are, and
+  /// `ck_orders_dropship` still keeps it off `orders.fee_profile_id`. Fee
+  /// groups match `full_operation` (see GROUPS_FOR_OPERATION in fee-options.ts).
+  dropshipping
 
   @@map("profile_operation")
 }

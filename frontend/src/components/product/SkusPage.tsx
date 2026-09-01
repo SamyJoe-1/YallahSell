@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { ProductNav } from "./ProductNav";
 import { VarietyEditor } from "./VarietyEditor";
-import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
+import {
+  hydratePricing,
+  makeOfferDraft,
+  OfferEditor,
+  pickLane,
+  reconcileSkus,
+} from "./OfferEditor";
 import { SkuWorkspace } from "./SkuWorkspace";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
@@ -273,9 +279,15 @@ export function SkusPage({ productId }: { productId: number }) {
     code?: string,
     traderPrice?: string,
   ): void => {
+    if (!data) return;
     const keys = combinations(groups);
-    setOffers((prev) =>
-      prev.map((o) => {
+    setOffers((prev) => {
+      // A Services SKU may name a country this product has no market in yet —
+      // mint the shared container the same way `OfferEditor.addMarket` does.
+      const withCountry = prev.some((o) => o.countryId === countryId)
+        ? prev
+        : [...prev, makeOfferDraft(countryId, data, title, prev.length)];
+      return withCountry.map((o) => {
         if (o.countryId !== countryId) return o;
         // Idempotent: adding a merchant who already has rows here is a no-op
         // rather than a second set nothing can tell apart.
@@ -294,8 +306,8 @@ export function SkusPage({ productId }: { productId: number }) {
           merchantId,
         }));
         return { ...o, skus: [...o.skus, ...rows] };
-      }),
-    );
+      });
+    });
   };
 
   /**

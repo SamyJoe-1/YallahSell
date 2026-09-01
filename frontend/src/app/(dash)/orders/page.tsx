@@ -37,6 +37,7 @@ import {
 } from "@/lib/api/orders";
 import { fetchDialCodes, fetchCities, placeLabel, type DialCode } from "@/lib/api/geo";
 import { notify } from "@/lib/notify";
+import type { TableState } from "@/components/table/types";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
@@ -333,11 +334,55 @@ export default function OrdersPage() {
     [view, cardKey, meId],
   );
 
+  // Export args — the SAME projection `load` sends, minus the page/date bits
+  // <ExportDialog> owns. The sidebar view is folded in here exactly as above so
+  // the sheet is scoped to what the screen shows, never the whole queue.
+  const exportArgs = React.useCallback(
+    (state: TableState): Record<string, unknown> => {
+      const v = state.values;
+      const arr = (x: string | string[] | undefined): string[] =>
+        Array.isArray(x) ? x : x ? [x] : [];
+      const num = (x: string | string[] | undefined): number | undefined =>
+        typeof x === "string" && x !== "" ? Number(x) : undefined;
+
+      const groupStatuses = VIEW_STATUSES[view] ?? cardGroupStatuses(cardKey);
+      const args: Record<string, unknown> = {
+        perPage: state.perPage,
+        sort: state.sort,
+        dir: state.dir,
+        search: (v.search as string) || undefined,
+        type: (v.type as string) || undefined,
+        countryId: num(v.countryId),
+        cityId: (v.cityId as string) || undefined,
+        merchantId: (v.merchantId as string) || undefined,
+        cancelReasonId: num(v.cancelReasonId),
+        productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
+        skuIds: arr(v.skuIds).length ? arr(v.skuIds) : undefined,
+        callCount: (v.callCount as string) || undefined,
+        dateField:
+          v.dateField && v.dateField !== "created"
+            ? (v.dateField as string)
+            : undefined,
+      };
+      // View wins over an on-screen status filter, same precedence as `load`.
+      if (groupStatuses.length) {
+        args.statuses = groupStatuses;
+      } else if (v.status) {
+        args.status = v.status as string;
+      }
+      if (view === "mine" && meId) args.agentId = meId;
+      if (view === "unassigned") args.unassigned = true;
+      return args;
+    },
+    [view, cardKey, meId],
+  );
+
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
-      // ID — the order reference, with the store's own id as a coloured chip
-      // under it when the order came from a storefront.
+      // ID — the raw order id, nothing appended. Under it, up to two widgets:
+      // the order reference and the store's own id, each shown ONLY when the
+      // order actually has one.
       {
         key: "reference",
         primary: true,
@@ -347,7 +392,12 @@ export default function OrdersPage() {
         // inside a `<p>`, and a block-level child there is a hydration error.
         render: (o) => (
           <span className="flex flex-col items-start gap-0.5">
-            <span className="font-semibold">{o.reference}</span>
+            <span className="font-semibold">{o.id}</span>
+            {o.reference && (
+              <Pill tone="neutral" title={o.reference}>
+                {o.reference}
+              </Pill>
+            )}
             {o.externalRef && (
               <Pill tone="info" title={o.externalRef}>
                 {o.externalRef}
@@ -798,6 +848,8 @@ export default function OrdersPage() {
         load={load}
         refreshKey={refreshKey}
         showDate
+        exportKind="orders"
+        exportArgs={exportArgs}
         rowActions={rowActions}
         bulkActions={bulkActions}
         /*

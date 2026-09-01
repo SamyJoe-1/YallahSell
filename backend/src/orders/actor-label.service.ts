@@ -54,6 +54,26 @@ export class ActorLabelService {
   }
 
   /**
+   * Many ids → id-string → label, for the export fetcher (merchant + operator
+   * columns on a drained page). Each id rides the same 24h-cached single-id
+   * path, so a chunk of 500 orders owned by ~30 merchants costs ~30 misses
+   * once and nothing thereafter. `null` ids are skipped, not looked up.
+   */
+  async labelForMany(
+    ids: Array<bigint | null | undefined>,
+  ): Promise<Map<string, string | null>> {
+    const uniq = [
+      ...new Set(
+        ids.filter((v): v is bigint => v !== null && v !== undefined).map(String),
+      ),
+    ];
+    const pairs = await Promise.all(
+      uniq.map(async (s) => [s, await this.labelFor(BigInt(s))] as const),
+    );
+    return new Map(pairs);
+  }
+
+  /**
    * Invalidate one user's cached label.
    *
    * Not wired to anything yet — no profile-edit endpoint calls it — which

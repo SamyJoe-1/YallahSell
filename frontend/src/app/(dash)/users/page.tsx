@@ -311,6 +311,7 @@ export default function UsersPage() {
           label: t("act.edit"),
           icon: <EditIcon />,
           tone: "primary",
+          menu: true,
           onSelect: (u) => router.push(`/users/${u.id}/edit`),
           permission: "users.manage",
         },
@@ -321,7 +322,8 @@ export default function UsersPage() {
           key: "disable",
           label: t("act.disable"),
           icon: <BanIcon />,
-          tone: "secondary",
+          tone: "danger",
+          menu: true,
           onSelect: toggleAccess.show,
           permission: "users.setStatus",
           hidden: (u) =>
@@ -332,6 +334,7 @@ export default function UsersPage() {
           label: t("act.activate"),
           icon: <CheckIcon />,
           tone: "info",
+          menu: true,
           onSelect: toggleAccess.show,
           permission: "users.setStatus",
           hidden: (u) =>
@@ -341,7 +344,8 @@ export default function UsersPage() {
           key: "products",
           label: "Products",
           icon: <ProductsIcon />,
-          tone: "default",
+          tone: "success",
+          menu: true,
           // Pre-filters the products list to this user's own listings — the
           // same `merchantId` filter the wholesale SKU picker already sends.
           onSelect: (u) => router.push(`/products?merchantId=${u.id}`),
@@ -355,6 +359,7 @@ export default function UsersPage() {
           label: "Wallet",
           icon: <WalletIcon />,
           tone: "warning",
+          menu: true,
           // Opens this user's wallet — the three cards + their transaction
           // grid. `wallet.viewAll` is the staff grant that lets the server
           // serve a wallet that isn't the caller's own (031).

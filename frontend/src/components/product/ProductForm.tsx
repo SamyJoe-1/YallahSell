@@ -28,7 +28,13 @@ import { friendlyMessage } from "@/lib/useResource";
 import { RichTextField } from "@/components/form/RichTextField";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
-import { hydratePricing, OfferEditor, pickLane, reconcileSkus } from "./OfferEditor";
+import {
+  hydratePricing,
+  makeOfferDraft,
+  OfferEditor,
+  pickLane,
+  reconcileSkus,
+} from "./OfferEditor";
 import { SkuWorkspace } from "./SkuWorkspace";
 import { StatusPanel } from "./StatusPanel";
 import { DevicePreview } from "./DevicePreview";
@@ -500,9 +506,15 @@ export function ProductForm({ productId }: { productId?: number }) {
     traderPrice?: string,
     stock?: number,
   ): void => {
+    if (!data) return;
     const keys = combinations(groups);
-    setOffers((prev) =>
-      prev.map((o) => {
+    setOffers((prev) => {
+      // A Services SKU can name a country with no Drop-shipping market yet —
+      // mint the shared container the same way `addMarket` does, then attach.
+      const withCountry = prev.some((o) => o.countryId === countryId)
+        ? prev
+        : [...prev, makeOfferDraft(countryId, data, title.en, prev.length)];
+      return withCountry.map((o) => {
         if (o.countryId !== countryId) return o;
         if (o.skus.some((s) => s.saleType === "wholesale" && s.merchantId === merchantId)) {
           return o;
@@ -527,8 +539,8 @@ export function ProductForm({ productId }: { productId?: number }) {
           };
         });
         return { ...o, skus: [...o.skus, ...rows] };
-      }),
-    );
+      });
+    });
   };
 
   const removeMerchant = (countryId: number, merchantId: string): void => {
@@ -945,11 +957,12 @@ export function ProductForm({ productId }: { productId?: number }) {
         )}
 
         {step === 1 && (
-          <div className="grid gap-4 sm:grid-cols-2">
+          // Thumbnail and Gallery share one row; each drops to its own row
+          // when the panel is too narrow to hold both dropzones side by side.
+          <div className="grid items-start gap-4 sm:grid-cols-2">
             <MediaInput
               label="Thumbnail"
               required
-              wide
               name="thumbnail"
               value={thumbnail}
               onChange={setThumbnail}
@@ -961,7 +974,6 @@ export function ProductForm({ productId }: { productId?: number }) {
               value={images}
               onChange={setImages}
               folder="products"
-              accept="image/*,video/*"
             />
           </div>
         )}

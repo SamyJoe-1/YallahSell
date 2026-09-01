@@ -223,8 +223,8 @@ export class OrderSheetService {
       },
     ];
 
-    const buf = await this.encode('clickshare-orders-template.xlsx', 'Orders', columns, rows);
-    return { buf, filename: 'clickshare-orders-template.xlsx' };
+    const buf = await this.encode('yallahsell-orders-template.xlsx', 'Orders', columns, rows);
+    return { buf, filename: 'yallahsell-orders-template.xlsx' };
   }
 
   /**

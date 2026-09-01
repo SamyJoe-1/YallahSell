@@ -24,6 +24,7 @@ import type {
   HeaderAction,
   RowAction,
   TablePage,
+  TableState,
 } from "./types";
 
 /**
@@ -50,6 +51,13 @@ export interface DataTableProps<Row> {
    * no export because a twenty-row price list is read on screen, not in Excel.
    */
   exportKind?: string;
+  /**
+   * Sections whose export needs filters the shared export args cannot carry
+   * (Orders: ~12 filters + sidebar views) pass this. It maps the live table
+   * state to that section's own start-export mutation args, and its presence
+   * routes <ExportDialog> to the dedicated mutation. Requires `exportKind`.
+   */
+  exportArgs?: (state: TableState) => Record<string, unknown>;
   columns: Array<Column<Row>>;
   filters: FilterDef[];
   headerActions?: HeaderAction[];
@@ -81,6 +89,7 @@ export interface DataTableProps<Row> {
 export function DataTable<Row>({
   title,
   exportKind,
+  exportArgs,
   columns,
   filters,
   headerActions = [],
@@ -634,6 +643,7 @@ export function DataTable<Row>({
         showDate={showDate}
         total={page?.pageInfo.total}
         t={t}
+        buildArgs={exportArgs}
       />
     </div>
   );

@@ -5,6 +5,7 @@ import { DataTable } from "@/components/table/DataTable";
 import {
   ChipRow,
   DateCell,
+  EyeIcon,
   FlagCell,
   Num,
   EditIcon,
@@ -191,6 +192,25 @@ export default function ProductsPage() {
         { key: "market", label: t("act.marketplace"), href: PRODUCTS_URL, variant: "outline" },
       ]}
       rowActions={[
+        {
+          // Open the product's public storefront page. No permission gate —
+          // anyone who can see the list can look at what's live. It is live
+          // only at `accepted_admin` AND drop-shipping (a wholesale-only
+          // product has no storefront page, see publicProductSql); any other
+          // state renders the button disabled with an "under review" tooltip
+          // rather than 404-ing a new tab.
+          key: "view",
+          label: t("act.view"),
+          icon: <EyeIcon />,
+          tone: "success",
+          disabled: (p) => !(p.status === "accepted_admin" && p.isDropshipping),
+          title: (p) =>
+            p.status === "accepted_admin" && p.isDropshipping
+              ? undefined
+              : t("act.viewUnderReview"),
+          onSelect: (p) =>
+            window.open(`${PRODUCTS_URL}/product/${p.slug}`, "_blank", "noopener"),
+        },
         {
           key: "edit",
           label: t("act.edit"),

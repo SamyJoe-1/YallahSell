@@ -155,7 +155,7 @@ export function SkuWorkspace({
       >
         {wholesaleSkuTotal === 0 ? (
           <p className="px-3 py-6 text-center text-xs text-[var(--text-body)]">
-            No wholesale merchants yet — attach one in Markets first.
+            No Services merchants yet — attach one in Markets first.
           </p>
         ) : (
           <div className="divide-y divide-[var(--border)]">

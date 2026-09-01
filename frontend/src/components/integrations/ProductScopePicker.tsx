@@ -125,7 +125,7 @@ export function ProductScopePicker({
           <h2 className="text-sm font-semibold">{t("col.products")}</h2>
           <p className="mt-1 text-xs text-[var(--text-body)]">
             {market === "wholesale"
-              ? "Your own wholesale stock for this country."
+              ? "Your own Services stock for this country."
               : "Platform drop-shipping stock for this country."}{" "}
             Orders naming any other SKU are ignored.
           </p>
@@ -193,7 +193,7 @@ export function ProductScopePicker({
                   : search
                     ? "No products match that search."
                     : market === "wholesale"
-                      ? "You have no wholesale stock in this country yet."
+                      ? "You have no Services stock in this country yet."
                       : "No drop-shipping stock available in this country."}
               </p>
             ) : (

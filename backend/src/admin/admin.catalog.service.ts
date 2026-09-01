@@ -168,6 +168,7 @@ export class AdminCatalogService {
         isDropshipping: true,
         isWholesale: true,
         availability: true,
+        status: true,
         createdAt: true,
         category: { select: { nameEn: true } },
         offers: {
@@ -203,6 +204,7 @@ export class AdminCatalogService {
           isDropshipping: p.isDropshipping,
           isWholesale: p.isWholesale,
           availability: p.availability,
+          status: p.status,
           countryCodes: p.offers.map((o) => o.country.code.toUpperCase()),
           skuCount: p.offers.reduce((n, o) => n + o.skuCount, 0),
           availableUnits: p.offers.reduce((n, o) => n + o.availableUnits, 0),

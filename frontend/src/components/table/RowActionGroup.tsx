@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { RowActionMenu } from "./RowActionMenu";
 import type { RowAction } from "./types";
 
 /**
@@ -45,10 +46,69 @@ interface Props<Row> {
   variant: "row" | "card";
 }
 
+/**
+ * Base classes every segment shares — the logical seam between buttons (LTR and
+ * RTL alike, last child never draws a trailing line) and the flex centering.
+ * Exported so `RowActionMenu`'s "Options" trigger welds into the same pill.
+ */
+export const ROW_ACTION_SEGMENT =
+  "inline-flex items-center justify-center gap-1.5 font-semibold transition-[filter,background-color] " +
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 " +
+  "border-e border-black/15 last:border-e-0 dark:border-white/15";
+
 export function RowActionGroup<Row>({ row, actions, variant }: Props<Row>) {
   const visible = actions.filter((a) => !a.hidden?.(row));
   if (visible.length === 0) return null;
   const card = variant === "card";
+
+  // `menu` actions collapse into one "Options" trigger; the rest stay as their
+  // own buttons. The trigger sits in the MIDDLE of the pill — after the plain
+  // actions (View), before the destructive ones (Delete) — so "Options" reads
+  // as the centre of gravity and the red button stays pinned to the edge where
+  // a mis-click is least likely.
+  const inline = visible.filter((a) => !a.menu);
+  const menu = visible.filter((a) => a.menu);
+  const splitAt = (() => {
+    const i = inline.findIndex((a) => a.tone === "danger");
+    return i === -1 ? inline.length : i;
+  })();
+  const leading = inline.slice(0, splitAt);
+  const trailing = inline.slice(splitAt);
+
+  const renderBtn = (a: RowAction<Row>) => {
+    const off = a.disabled?.(row) ?? false;
+    // Default hover text is the label; a disabled row can override it to say
+    // WHY (e.g. "Under review").
+    const hint = a.title?.(row) ?? a.label;
+    return (
+      <button
+        key={a.key}
+        type="button"
+        // NOT the native `disabled` attribute: a disabled button receives no
+        // pointer events, so its `title` tooltip never shows — and the tooltip
+        // is the whole point of an off row here. `aria-disabled` plus an
+        // onClick guard keeps it inert while still hoverable.
+        aria-disabled={off || undefined}
+        onClick={() => {
+          if (off) return;
+          a.onSelect(row);
+        }}
+        title={hint}
+        aria-label={hint}
+        className={cn(
+          ROW_ACTION_SEGMENT,
+          off && "cursor-not-allowed opacity-45 hover:brightness-100",
+          // Compact on the desktop row; the mobile card keeps a 36px target,
+          // which is the floor a thumb can hit reliably.
+          card ? "h-9 flex-1 px-2.5 text-[11px]" : "h-7 gap-1 px-2 text-[11px] leading-none",
+          TONE[a.tone ?? "default"],
+        )}
+      >
+        {a.icon}
+        <span className={card ? undefined : "hidden lg:inline"}>{a.label}</span>
+      </button>
+    );
+  };
 
   return (
     <div
@@ -60,37 +120,18 @@ export function RowActionGroup<Row>({ row, actions, variant }: Props<Row>) {
       )}
       role="group"
     >
-      {visible.map((a) => {
-        const off = a.disabled?.(row) ?? false;
-        return (
-          <button
-            key={a.key}
-            type="button"
-            disabled={off}
-            onClick={() => a.onSelect(row)}
-            title={a.label}
-            aria-label={a.label}
-            className={cn(
-              "inline-flex items-center justify-center gap-1.5 font-semibold transition-[filter,background-color] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
-              // Logical border: the seam sits between buttons in LTR and RTL
-              // alike, and the last button never draws a trailing line.
-              "border-e border-black/15 last:border-e-0 dark:border-white/15",
-              "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:brightness-100",
-              // Compact on the desktop row; the mobile card keeps a 36px
-              // target, which is the floor a thumb can hit reliably.
-              card
-                ? "h-9 flex-1 px-2.5 text-[11px]"
-                : "h-7 gap-1 px-2 text-[11px] leading-none",
-              TONE[a.tone ?? "default"],
-            )}
-          >
-            {a.icon}
-            <span className={card ? undefined : "hidden lg:inline"}>
-              {a.label}
-            </span>
-          </button>
-        );
-      })}
+      {leading.map(renderBtn)}
+
+      {menu.length > 0 && (
+        <RowActionMenu
+          row={row}
+          actions={menu}
+          variant={variant}
+          triggerClassName={ROW_ACTION_SEGMENT}
+        />
+      )}
+
+      {trailing.map(renderBtn)}
     </div>
   );
 }

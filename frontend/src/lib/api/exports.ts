@@ -62,3 +62,51 @@ export async function pollExportJob(id: string): Promise<ExportJob> {
   );
   return res.adminExportJob;
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Orders export — its own mutation, its own `orders.export` grant.
+//
+// The Orders queue has ~12 filters and six sidebar views that the shared
+// `AdminExportArgs` does not carry, so it cannot ride `adminStartExport`
+// without the sheet silently ignoring every filter. Same job engine underneath
+// (register → poll → download-once); the download URL is still `/admin/
+// exports/:id`, authorised by the per-job owner check, so `download()` in
+// ExportDialog is unchanged.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const ORDER_EXPORT_VARS =
+  "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
+  "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
+  "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
+  "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
+  "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
+  "$callCount: String, $dateField: OrderDateField";
+const ORDER_EXPORT_ARGS =
+  "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
+  "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
+  "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
+  "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
+  "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
+  "callCount: $callCount, dateField: $dateField";
+
+export async function startOrdersExport(
+  args: Record<string, unknown>,
+): Promise<ExportJob> {
+  const res = await gql<{ ordersStartExport: ExportJob }>(
+    `mutation StartOrdersExport(${ORDER_EXPORT_VARS}) {
+       ordersStartExport(${ORDER_EXPORT_ARGS}) { ${FIELDS} }
+     }`,
+    { page: 1, ...args },
+    { auth: true },
+  );
+  return res.ordersStartExport;
+}
+
+export async function pollOrdersExportJob(id: string): Promise<ExportJob> {
+  const res = await gql<{ ordersExportJob: ExportJob }>(
+    `query OrdersExportJob($id: ID!) { ordersExportJob(id: $id) { ${FIELDS} } }`,
+    { id },
+    { auth: true },
+  );
+  return res.ordersExportJob;
+}

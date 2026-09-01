@@ -3,7 +3,16 @@
 import * as React from "react";
 import { FieldShell, controlClass } from "./Field";
 import { notify } from "@/lib/notify";
-import { uploadMedia, uploadMediaWithProgress } from "@/lib/api/media";
+import {
+  uploadMedia,
+  uploadMediaWithProgress,
+  MEDIA_IMAGE_ACCEPT,
+  MEDIA_VIDEO_ACCEPT,
+  MEDIA_ANY_ACCEPT,
+  MEDIA_IMAGE_LABEL,
+  MEDIA_ANY_LABEL,
+  MEDIA_MAX_MB,
+} from "@/lib/api/media";
 
 /**
  * One media field, two ways to fill it — drag/drop OR paste a URL — swapped by
@@ -39,6 +48,15 @@ export interface MediaInputProps {
   folder?: string;
   /** Overrides the file-picker filter, e.g. "image/*,video/*" for a gallery. */
   accept?: string;
+  /**
+   * Controlled input mode. When `onModeChange` is passed the parent owns the
+   * upload↔URL switch and renders the toggle itself (the gallery does this so
+   * the one toggle sits on the "Gallery (n/max)" row, not on every add slot).
+   * Left unset, the field keeps its own mode and renders the toggle at the end
+   * of its label row.
+   */
+  mode?: "drop" | "url";
+  onModeChange?: (m: "drop" | "url") => void;
 }
 
 const VIDEO_EXT = /\.(mp4|webm|ogg|ogv|mov|m4v|avi|mkv)(\?|#|$)/i;
@@ -66,27 +84,54 @@ function UploadIcon() {
 }
 
 /**
- * The empty dropzone's marker. Big on purpose: the zone used to be centred
- * text only, which reads as a caption rather than as a target you can throw a
- * file at.
+ * Google Material Icons `add_photo_alternate` (Outlined), verbatim from
+ * github.com/google/material-design-icons — the empty dropzone's marker.
  */
 function DropzoneIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="h-12 w-12 text-[var(--text-muted)]"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
+      className="h-12 w-12 fill-current text-[var(--text-muted)]"
       aria-hidden="true"
     >
-      <rect x="3" y="4" width="18" height="14" rx="2.5" />
-      <circle cx="8.5" cy="9" r="1.5" />
-      <path d="m4 16 4.5-4.5L13 16" />
-      <path d="M17 21v-7m0 0-2.5 2.5M17 14l2.5 2.5" />
+      <path d="M18 20H4V6h9V4H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-9h-2v9zm-7.79-3.17l-1.96-2.36L5.5 18h11l-3.54-4.71zM20 4V1h-2v3h-3c.01.01 0 2 0 2h3v2.99c.01.01 2 0 2 0V6h3V4h-3z" />
     </svg>
+  );
+}
+
+/**
+ * Google Material Icons `close` (Outlined), verbatim from
+ * github.com/google/material-design-icons — the Remove affordance.
+ */
+function RemoveIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden="true">
+      <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z" />
+    </svg>
+  );
+}
+
+/** The one control that switches a media field between upload and paste-a-URL. */
+function MediaModeToggle({
+  mode,
+  onToggle,
+  disabled,
+}: {
+  mode: "drop" | "url";
+  onToggle: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      disabled={disabled}
+      title={mode === "drop" ? "Paste a link instead" : "Upload a file instead"}
+      aria-label={mode === "drop" ? "Paste a link instead" : "Upload a file instead"}
+      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-body)] transition hover:text-[var(--text-strong)] disabled:opacity-50"
+    >
+      {mode === "drop" ? <LinkIcon /> : <UploadIcon />}
+    </button>
   );
 }
 
@@ -104,8 +149,17 @@ export function MediaInput({
   kind = "image",
   folder = "misc",
   accept: acceptProp,
+  mode: modeProp,
+  onModeChange,
 }: MediaInputProps) {
-  const [mode, setMode] = React.useState<"drop" | "url">("drop");
+  const modeControlled = onModeChange !== undefined;
+  const [modeState, setModeState] = React.useState<"drop" | "url">("drop");
+  const mode = modeControlled ? (modeProp ?? "drop") : modeState;
+  const toggleMode = (): void => {
+    const next = mode === "drop" ? "url" : "drop";
+    if (modeControlled) onModeChange(next);
+    else setModeState(next);
+  };
   const [dragging, setDragging] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [progress, setProgress] = React.useState(0);
@@ -115,7 +169,22 @@ export function MediaInput({
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const abortRef = React.useRef<AbortController | null>(null);
 
-  const accept = acceptProp ?? (kind === "video" ? "video/*" : "image/*");
+  const accept =
+    acceptProp ?? (kind === "video" ? MEDIA_VIDEO_ACCEPT : MEDIA_IMAGE_ACCEPT);
+  // The exact MIME types this field permits, parsed from `accept`. The dropzone
+  // needs this too: a native file DROP does not consult the file input's
+  // `accept`, so without an explicit check a `.mov` dragged onto an image field
+  // reaches the server and comes back as an `@IsIn` rejection.
+  const allowedTypes = React.useMemo(
+    () => accept.split(",").map((t) => t.trim()).filter(Boolean),
+    [accept],
+  );
+  const supportedLabel =
+    accept === MEDIA_ANY_ACCEPT
+      ? MEDIA_ANY_LABEL
+      : accept === MEDIA_VIDEO_ACCEPT
+        ? "MP4, WebM"
+        : MEDIA_IMAGE_LABEL;
   // A URL is all this field stores, so what it PREVIEWS has to be read off the
   // value when the caller allows both kinds (the gallery does).
   const shown = kind === "video" || isVideoUrl(value) ? "video" : "image";
@@ -136,6 +205,22 @@ export function MediaInput({
 
   const send = React.useCallback(
     async (file: File): Promise<void> => {
+      // Refused HERE, before the network: a native drop skips the file input's
+      // `accept`, and the friendly sentence beats the server's `@IsIn` error.
+      const ok = allowedTypes.some((a) =>
+        a.endsWith("/*") ? file.type.startsWith(a.slice(0, -1)) : a === file.type,
+      );
+      if (!ok) {
+        failed(
+          new Error(
+            file.type
+              ? `${file.type} is not a supported file type. Use ${supportedLabel}.`
+              : `That file type is not recognised. Use ${supportedLabel}.`,
+          ),
+        );
+        return;
+      }
+
       setBusy(true);
       setUploadError(null);
       setProgress(0);
@@ -181,7 +266,7 @@ export function MediaInput({
         setBusy(false);
       }
     },
-    [folder, onChange],
+    [folder, onChange, allowedTypes, supportedLabel, failed],
   );
 
   const cancel = React.useCallback(() => {
@@ -196,29 +281,17 @@ export function MediaInput({
     if (file) void send(file);
   };
 
-  const toggle = (
-    <button
-      type="button"
-      // The whole feature in one control: press it in either mode to get the
-      // other. Labelled and titled because an unlabelled icon that changes the
-      // input method is a guessing game.
-      //
-      // THE ONLY thing that switches input method. The shell is a `group`, not
-      // a <label>, precisely so that no other click in this field can reach
-      // here — see the `group` prop below.
-      onClick={() => setMode((m) => (m === "drop" ? "url" : "drop"))}
-      disabled={disabled}
-      title={mode === "drop" ? "Paste a link instead" : "Upload a file instead"}
-      aria-label={mode === "drop" ? "Paste a link instead" : "Upload a file instead"}
-      className="inline-flex h-6 w-6 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-body)] transition hover:text-[var(--text-strong)] disabled:opacity-50"
-    >
-      {mode === "drop" ? <LinkIcon /> : <UploadIcon />}
-    </button>
-  );
-
   return (
     <FieldShell
       label={label}
+      // The upload/URL mode switch sits at the END of the label row, not on a
+      // row of its own in the field body — unless a parent (the gallery) owns
+      // the mode and renders the one toggle on its own header instead.
+      labelRight={
+        modeControlled ? undefined : (
+          <MediaModeToggle mode={mode} onToggle={toggleMode} disabled={disabled} />
+        )
+      }
       error={error ?? uploadError}
       hint={hint}
       required={required}
@@ -249,13 +322,6 @@ export function MediaInput({
       group
     >
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-[var(--text-muted)]">
-            {mode === "drop" ? "Drag & drop, or click to browse" : "Paste a direct link"}
-          </span>
-          {toggle}
-        </div>
-
         {mode === "url" ? (
           <input
             className={controlClass(
@@ -283,7 +349,7 @@ export function MediaInput({
                 inputRef.current?.click();
               }
             }}
-            className={`flex min-h-[150px] cursor-pointer items-center justify-center gap-3 rounded-[var(--radius-md)] border border-dashed p-4 text-center transition ${
+            className={`flex min-h-[150px] cursor-pointer items-center justify-center gap-3 rounded-[var(--radius-md)] border-2 border-dashed p-4 text-center transition ${
               dragging
                 ? "border-primary-400 bg-[var(--color-primary)]/5"
                 : "border-[var(--border)] bg-[var(--surface)]"
@@ -358,20 +424,25 @@ export function MediaInput({
                     e.stopPropagation();
                     onChange("");
                   }}
-                  className="shrink-0 rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-danger hover:bg-danger/10"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] px-2 py-1 text-[11px] font-medium text-danger hover:bg-danger/10"
                 >
+                  <RemoveIcon />
                   Remove
                 </button>
               </div>
             ) : (
-              <span className="flex flex-col items-center gap-2">
+              <span className="flex flex-col items-center gap-1.5">
                 <DropzoneIcon />
+                {/* Icon, then the supported types + size, then the one prompt. */}
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  {supportedLabel} · up to {MEDIA_MAX_MB}MB
+                </span>
                 <span className="text-xs text-[var(--text-muted)]">
                   {accept.includes("video/") && accept.includes("image/")
-                    ? "Drop an image or video"
+                    ? "Drag & drop an image/video, or click to browse"
                     : kind === "video"
-                      ? "Drop a video"
-                      : "Drop an image"}
+                      ? "Drag & drop a video, or click to browse"
+                      : "Drag & drop an image, or click to browse"}
                 </span>
               </span>
             )}
@@ -396,7 +467,7 @@ export function MediaListInput({
   folder = "products",
   max = 12,
   hint,
-  accept = "image/*,video/*",
+  accept = MEDIA_ANY_ACCEPT,
 }: {
   label: string;
   value: string[];
@@ -408,14 +479,25 @@ export function MediaListInput({
   accept?: string;
 }) {
   const [draft, setDraft] = React.useState("");
+  // One upload↔URL toggle for the whole gallery, on the label row — not one
+  // per add slot. The add `MediaInput` below runs in controlled mode off this.
+  const [mode, setMode] = React.useState<"drop" | "url">("drop");
 
   return (
-    <div className="flex flex-col gap-2 sm:col-span-2">
-      <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-        {label}
-        <span className="ml-1 font-normal normal-case text-[var(--text-muted)]">
-          ({value.length}/{max})
+    <div className="flex flex-col gap-2">
+      <span className="flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+          {label}
+          <span className="ml-1 font-normal normal-case text-[var(--text-muted)]">
+            ({value.length}/{max})
+          </span>
         </span>
+        {value.length < max && (
+          <MediaModeToggle
+            mode={mode}
+            onToggle={() => setMode((m) => (m === "drop" ? "url" : "drop"))}
+          />
+        )}
       </span>
       {hint && <span className="text-[11px] text-[var(--text-muted)]">{hint}</span>}
 
@@ -442,37 +524,46 @@ export function MediaListInput({
                   MAIN
                 </span>
               )}
-              <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/60 opacity-0 transition group-hover:opacity-100">
+              <div className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-black/60 opacity-0 transition group-hover:opacity-100">
                 <button
                   type="button"
                   disabled={i === 0}
+                  aria-label="Move earlier"
                   onClick={() => {
                     const next = [...value];
                     [next[i - 1], next[i]] = [next[i], next[i - 1]];
                     onChange(next);
                   }}
-                  className="px-1 text-[10px] text-white disabled:opacity-30"
+                  className="grid h-6 w-6 place-items-center text-white disabled:opacity-30"
                 >
-                  ←
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12l4.58-4.59z" />
+                  </svg>
                 </button>
                 <button
                   type="button"
+                  aria-label="Remove"
                   onClick={() => onChange(value.filter((_, j) => j !== i))}
-                  className="px-1 text-[10px] text-white"
+                  className="grid h-6 w-6 place-items-center text-white"
                 >
-                  ✕
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z" />
+                  </svg>
                 </button>
                 <button
                   type="button"
                   disabled={i === value.length - 1}
+                  aria-label="Move later"
                   onClick={() => {
                     const next = [...value];
                     [next[i], next[i + 1]] = [next[i + 1], next[i]];
                     onChange(next);
                   }}
-                  className="px-1 text-[10px] text-white disabled:opacity-30"
+                  className="grid h-6 w-6 place-items-center text-white disabled:opacity-30"
                 >
-                  →
+                  <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+                    <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6z" />
+                  </svg>
                 </button>
               </div>
             </li>
@@ -486,6 +577,8 @@ export function MediaListInput({
           value={draft}
           folder={folder}
           accept={accept}
+          mode={mode}
+          onModeChange={setMode}
           onChange={(url) => {
             // Appends and clears, so the control is immediately ready for the
             // next one instead of holding the last upload as if it were unsaved.

@@ -12,7 +12,14 @@ import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
 import { OrderClientService } from './order-client.service';
 import { OrderPickerService } from './order-picker.service';
+import { ActorLabelService } from './actor-label.service';
 import { OrdersMapper } from './orders.mappers';
+import {
+  AdminExportService,
+  type ExportColumn,
+  type ExportFetcher,
+} from '../admin/admin.export.service';
+import { ExportJobModel } from '../admin/admin.models';
 import {
   AddOrderItemInput,
   AdvanceOrderDispatchInput,
@@ -93,6 +100,8 @@ export class OrdersResolver {
     private readonly picker: OrderPickerService,
     private readonly authz: AuthzService,
     private readonly mapper: OrdersMapper,
+    private readonly labels: ActorLabelService,
+    private readonly exports: AdminExportService,
   ) {}
 
   /**
@@ -613,5 +622,103 @@ export class OrdersResolver {
       me.id,
     );
     return true;
+  }
+
+  // ── Export ─────────────────────────────────────────────────────────────────
+  //
+  // The queue, as the caller currently sees it, to xlsx. Runs on the shared
+  // `AdminExportService` job engine (register → poll → download-once), but with
+  // ITS OWN column set, ITS OWN fetcher, and ITS OWN grant: `orders.export`,
+  // which merchants hold — `exports.create` guards the admin lists and they do
+  // not have it. The fetcher goes through `OrdersService.exportPage`, which
+  // reuses `whereFor`/`scopeFor` verbatim, so nothing lands in the sheet that
+  // was not visible on the screen.
+
+  /** Sheet columns. Server-side, so no caller can widen the projection. */
+  private static readonly EXPORT_COLUMNS: ExportColumn[] = [
+    { key: 'reference', label: 'Reference', width: 16 },
+    { key: 'externalRef', label: 'Store ref', width: 14 },
+    { key: 'status', label: 'Status', width: 14 },
+    { key: 'type', label: 'Type', width: 16 },
+    { key: 'dispatchStage', label: 'Dispatch stage', width: 16 },
+    { key: 'clientName', label: 'Client', width: 24 },
+    { key: 'clientPhone', label: 'Phone', width: 18 },
+    { key: 'clientPhoneAlt', label: 'Alt phone', width: 18 },
+    { key: 'clientEmail', label: 'Email', width: 26 },
+    { key: 'country', label: 'Country', width: 18 },
+    { key: 'clientCity', label: 'City', width: 18 },
+    { key: 'clientAddress', label: 'Address', width: 40 },
+    { key: 'product', label: 'Product', width: 34 },
+    { key: 'itemCount', label: 'Lines', type: 'number', width: 8 },
+    { key: 'primaryTotal', label: 'Primary total', type: 'number', width: 14 },
+    { key: 'liftTotal', label: 'Lift total', type: 'number', width: 12 },
+    { key: 'grandTotal', label: 'Grand total', type: 'number', width: 14 },
+    { key: 'payableTotal', label: 'Payable', type: 'number', width: 14 },
+    { key: 'deliveryFee', label: 'Delivery fee', type: 'number', width: 12 },
+    { key: 'rtoFee', label: 'RTO fee', type: 'number', width: 12 },
+    { key: 'currencyCode', label: 'Currency', width: 10 },
+    { key: 'merchant', label: 'Merchant', width: 24 },
+    { key: 'agent', label: 'Operator', width: 24 },
+    { key: 'assignedAt', label: 'Assigned', type: 'date', width: 20 },
+    { key: 'callAttempts', label: 'Calls', type: 'number', width: 8 },
+    { key: 'noAnswerStreak', label: 'No-answer streak', type: 'number', width: 10 },
+    { key: 'cancelReason', label: 'Cancel reason', width: 28 },
+    { key: 'createdAt', label: 'Created', type: 'date', width: 20 },
+    { key: 'confirmedAt', label: 'Confirmed', type: 'date', width: 20 },
+    { key: 'deliveredAt', label: 'Delivered', type: 'date', width: 20 },
+    { key: 'cancelledAt', label: 'Cancelled', type: 'date', width: 20 },
+    { key: 'updatedAt', label: 'Modified', type: 'date', width: 20 },
+  ];
+
+  @Mutation(() => ExportJobModel, {
+    description:
+      'Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.',
+  })
+  @Permissions('orders.export')
+  async ordersStartExport(
+    @Args() args: OrderListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    const viewer = await this.viewer(me);
+
+    const fetcher: ExportFetcher = async (page, perPage) => {
+      const { rows, total } = await this.orders.exportPage(
+        viewer,
+        args,
+        page,
+        perPage,
+      );
+      // Merchant + operator are soft references to `users` — resolved the same
+      // 24h-cached way the activity timeline resolves an actor, once per
+      // distinct id per chunk.
+      const labels = await this.labels.labelForMany([
+        ...rows.map((r) => BigInt(r.merchantId)),
+        ...rows.map((r) => (r.agentId ? BigInt(r.agentId) : null)),
+      ]);
+      return {
+        total,
+        rows: rows.map((r) => ({
+          ...r,
+          merchant: labels.get(r.merchantId) ?? `#${r.merchantId}`,
+          agent: r.agentId ? (labels.get(r.agentId) ?? `#${r.agentId}`) : '',
+        })),
+      };
+    };
+
+    return this.exports.start(
+      { kind: 'orders', columns: OrdersResolver.EXPORT_COLUMNS, args, ownerId: me.id },
+      fetcher,
+    );
+  }
+
+  @Query(() => ExportJobModel, {
+    description: 'Poll an order export job started with `ordersStartExport`.',
+  })
+  @Permissions('orders.export')
+  ordersExportJob(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    return this.exports.get(id, me.id);
   }
 }

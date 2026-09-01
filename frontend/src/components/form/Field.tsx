@@ -71,6 +71,13 @@ export interface FieldShellProps {
   /** Span both columns of the two-column grid. */
   wide?: boolean;
   children: React.ReactNode;
+  /**
+   * Rendered on the SAME row as the label, pushed to the end — for a small
+   * control that belongs with the field's title rather than in its body (e.g.
+   * `MediaInput`'s upload/URL mode toggle). Only safe on a `group` shell: a
+   * `<label>` would forward clicks on it to the first input.
+   */
+  labelRight?: React.ReactNode;
   htmlFor?: string;
   /**
    * Render a labelled GROUP instead of a `<label>`.
@@ -110,21 +117,26 @@ export function FieldShell({
   name,
   wide,
   children,
+  labelRight,
   htmlFor,
   group,
 }: FieldShellProps) {
   const className = `flex flex-col gap-1.5 ${wide ? "sm:col-span-2" : ""}`;
   const flagged = invalid ?? Boolean(error);
-  const caption = (
-    <span
-      className={`text-xs font-semibold uppercase tracking-wide ${
-        flagged ? "text-danger" : "text-[var(--text-body)]"
-      }`}
-    >
-      {label}
-      {required && <span className="ml-0.5 text-danger">*</span>}
-    </span>
-  );
+  const caption =
+    label || labelRight ? (
+      <span className="flex min-h-[1.25rem] items-center justify-between gap-2">
+        <span
+          className={`text-xs font-semibold uppercase tracking-wide ${
+            flagged ? "text-danger" : "text-[var(--text-body)]"
+          }`}
+        >
+          {label}
+          {required && <span className="ml-0.5 text-danger">*</span>}
+        </span>
+        {labelRight}
+      </span>
+    ) : null;
   const body = (
     <>
       {caption}

@@ -7,7 +7,6 @@ import { AdminResolver } from './admin.resolver';
 import { AdminUsersService } from './admin.users.service';
 import { AdminCatalogService } from './admin.catalog.service';
 import { AdminAccessService } from './admin.access.service';
-import { AdminExportService } from './admin.export.service';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheModule } from './admin.read-cache.module';
 import { StorefrontModule } from '../cache-admin/storefront.module';
@@ -18,7 +17,7 @@ import { AdminCrudService } from './admin.crud.service';
 import { AdminProductService } from './admin.product.service';
 import { AdminActivityService } from './admin.activity.service';
 import { AdminMutationsService } from './admin.mutations.service';
-import { AdminExportController } from './admin.export.controller';
+import { ExportModule } from '../export/export.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { GeoModule } from '../geo/geo.module';
 
@@ -47,14 +46,15 @@ import { GeoModule } from '../geo/geo.module';
     // list the phone pickers read (its own flat `geo:dialcodes` key, outside
     // the catalog/admin version namespaces this service already bumps).
     GeoModule,
+    // The export job engine + its download route. AdminResolver still owns the
+    // per-kind column sets and fetchers for the admin lists.
+    ExportModule,
   ],
-  controllers: [AdminExportController],
   providers: [
     AdminResolver,
     AdminUsersService,
     AdminCatalogService,
     AdminAccessService,
-    AdminExportService,
     AdminCountService,
     AdminMutationsService,
     AdminCrudService,

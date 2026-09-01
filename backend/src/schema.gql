@@ -327,6 +327,7 @@ type AdminProductRow {
   isWholesale: Boolean!
   skuCount: Int!
   slug: String!
+  status: String!
   thumbnail: String
   title: String!
 }
@@ -991,6 +992,7 @@ type Integration {
   countryId: Int!
   countryName: String!
   createdAt: String!
+  feeProfileId: Int
   flagSvg: String
   id: ID!
   label: String!
@@ -1268,6 +1270,38 @@ type Mutation {
   """
   markAllNotificationsRead: Boolean!
   markNotificationRead(id: ID!): Boolean!
+
+  """
+  Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
+  """
+  ordersStartExport(
+    """Assigned operator. The "My Orders" view pins this to the caller."""
+    agentId: ID
+    callCount: String
+
+    """Cancellation reason id."""
+    cancelReasonId: Int
+    cityId: ID
+    countryId: Int
+    dateField: OrderDateField
+    dateFrom: String
+    datePreset: DatePreset! = all
+    dateTo: String
+    dir: SortDir! = desc
+    merchantId: ID
+    page: Int! = 1
+    perPage: Int! = 25
+    productIds: [Int!]
+    search: String
+    skuIds: [ID!]
+    sort: String
+    status: OrderStatus
+    statuses: [OrderStatus!]
+    type: OrderType
+
+    """Only orders with no assigned operator. Takes precedence over agentId."""
+    unassigned: Boolean
+  ): ExportJob!
 
   """
   Phase 1 of a bulk import: group the sheet’s rows into orders (server-side phone normalisation) and validate the scope. Writes nothing.
@@ -2279,6 +2313,7 @@ input ProfileFeeLineInput {
 """Which side of the business a fee profile prices."""
 enum ProfileOperation {
   call_center
+  dropshipping
   full_operation
   logistic
 }
@@ -2553,6 +2588,9 @@ type Query {
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
   ): OrderPage!
+
+  """Poll an order export job started with `ordersStartExport`."""
+  ordersExportJob(id: ID!): ExportJob!
   perfLogDays: [String!]!
   perfLogEntries(input: PerfLogFilterInput!): PerfLogPage!
   perfLogHours(day: String!): [String!]!
@@ -2656,6 +2694,7 @@ input RoleInput {
 
 input SaveIntegrationInput {
   countryId: Int!
+  feeProfileId: Int
   id: ID
   label: String!
   mapping: MappingInputGql

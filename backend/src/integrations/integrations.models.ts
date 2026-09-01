@@ -187,6 +187,13 @@ export class IntegrationModel {
   @Field(() => IntegrationTargetModel) target!: IntegrationTargetModel;
 
   /**
+   * The fee profile pinned to this connection (033), or null. `ProfileFee.id`
+   * is an Int; the picker in the setup wizard writes it, and the future
+   * webhook → lead path will read it. Nothing consumes it yet.
+   */
+  @Field(() => Int, { nullable: true }) feeProfileId?: number;
+
+  /**
    * The inbound URL, WITHOUT the secret — `…/webhook/shopify/{id}`. The secret
    * is appended only by `createIntegration` / `rotateIntegrationSecret`, which
    * return the full URL exactly once. This field exists so the list can show
@@ -350,6 +357,17 @@ export class SaveIntegrationInput {
   market!: IntegrationMarket;
 
   @Field(() => Int) @IsInt() @IsPositive() countryId!: number;
+
+  /**
+   * The fee profile to pin (033). Optional — a connection with no price list
+   * yet is a valid state. The service checks it exists, belongs to
+   * `countryId`, and is not a drop-shipping profile on a services connection.
+   */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
+  feeProfileId?: number;
 
   /**
    * ADMIN ONLY. A merchant's own id is forced; sending someone else's is not an

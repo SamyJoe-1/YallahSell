@@ -7,7 +7,13 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
-import { startExport, pollExportJob, type ExportJob } from "@/lib/api/exports";
+import {
+  startExport,
+  pollExportJob,
+  startOrdersExport,
+  pollOrdersExportJob,
+  type ExportJob,
+} from "@/lib/api/exports";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { authStore } from "@/lib/auth-store";
@@ -32,6 +38,15 @@ interface Props {
   state: TableState;
   showDate: boolean;
   /**
+   * Sections whose export takes filters the shared `AdminExportArgs` cannot
+   * carry (currently only Orders) supply this. It turns the CURRENT table
+   * state + anything the page folds in itself (sidebar view → pinned statuses)
+   * into the argument object for that section's own start-export mutation. Its
+   * presence is what routes this dialog to `startOrdersExport` instead of the
+   * generic `adminStartExport`.
+   */
+  buildArgs?: (state: TableState) => Record<string, unknown>;
+  /**
    * Row count for the CURRENT filtered view — passed down from the list
    * query the table already ran (`page.pageInfo.total`), never fetched here.
    * A dedicated "how many would this export" call would be a second query
@@ -49,7 +64,7 @@ const POLL_MS = 1200;
 /** Give up after 15 minutes rather than polling a dead job forever. */
 const MAX_POLLS = (15 * 60 * 1000) / POLL_MS;
 
-export function ExportDialog({ open, onClose, kind, state, showDate, total, t }: Props) {
+export function ExportDialog({ open, onClose, kind, state, showDate, total, t, buildArgs }: Props) {
   const [preset, setPreset] = React.useState<DatePreset>(state.datePreset);
   const [from, setFrom] = React.useState(state.dateFrom ?? "");
   const [to, setTo] = React.useState(state.dateTo ?? "");
@@ -96,12 +111,18 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
   const run = async (): Promise<void> => {
     setBusy(true);
     try {
-      const started = await startExport(kind, {
-        ...state,
+      const dateArgs = {
         datePreset: preset,
         dateFrom: preset === "custom" ? from || undefined : undefined,
         dateTo: preset === "custom" ? to || undefined : undefined,
-      });
+      };
+      const started = buildArgs
+        ? await startOrdersExport({
+            perPage: state.perPage,
+            ...buildArgs(state),
+            ...dateArgs,
+          })
+        : await startExport(kind, { ...state, ...dateArgs });
       setJob(started);
 
       let polls = 0;
@@ -112,7 +133,9 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t }:
           return;
         }
         try {
-          const next = await pollExportJob(started.id);
+          const next = await (buildArgs ? pollOrdersExportJob : pollExportJob)(
+            started.id,
+          );
           setJob(next);
           if (next.status === "ready") {
             setBusy(false);

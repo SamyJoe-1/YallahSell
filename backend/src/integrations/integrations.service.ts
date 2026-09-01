@@ -377,6 +377,7 @@ export class IntegrationsService {
       state,
       status: !!r.status,
       countryId: r.countryId as number,
+      feeProfileId: r.feeProfileId ?? undefined,
       countryName: r.country?.nameEn ?? '',
       countryCode: r.country?.code ?? '',
       flagSvg: r.country?.flagSvg ?? undefined,
@@ -593,6 +594,47 @@ export class IntegrationsService {
   }
 
   /**
+   * Vet the pinned fee profile (033).
+   *
+   * The FK (`fk_int_profile`) only proves the row exists. These are the
+   * BUSINESS rules it cannot express:
+   *   • a profile priced for another country prices the wrong lane and currency
+   *   • a drop-shipping price list on a SERVICES connection is a category error
+   *     — the picker hides that option, this refuses a hand-rolled request that
+   *     bypassed it
+   * A drop-shipping connection may pin any profile; the drop-shipping one is
+   * simply its natural pick. `null` in, `null` out — clearing the pin is valid.
+   */
+  private async resolveFeeProfile(
+    id: number | null,
+    countryId: number,
+    market: IntegrationMarket,
+  ): Promise<number | null> {
+    if (id == null) return null;
+    const profile = await this.db.profileFee.findFirst({
+      where: { id },
+      select: { id: true, countryId: true, operation: true },
+    });
+    if (!profile) {
+      throw AppException.validation('That fee profile no longer exists.');
+    }
+    if (profile.countryId !== countryId) {
+      throw AppException.validation(
+        'That fee profile belongs to a different country.',
+      );
+    }
+    if (
+      market === IntegrationMarket.wholesale &&
+      profile.operation === 'dropshipping'
+    ) {
+      throw AppException.validation(
+        'A services connection cannot use a drop-shipping price list.',
+      );
+    }
+    return profile.id;
+  }
+
+  /**
    * Create or update one connection, WHOLE.
    *
    * The platform row, the mapping and the product scope move together inside a
@@ -620,6 +662,15 @@ export class IntegrationsService {
     if (!country) {
       throw AppException.validation('Pick a country that still exists.');
     }
+
+    // 033. The pinned fee profile, if the picker sent one. Same treatment as
+    // the country above: the FK guarantees the row EXISTS, these checks
+    // guarantee it is the RIGHT row.
+    const feeProfileId = await this.resolveFeeProfile(
+      input.feeProfileId ?? null,
+      input.countryId,
+      input.market,
+    );
 
     const existing = input.id
       ? await this.db.integration.findFirst({
@@ -667,6 +718,9 @@ export class IntegrationsService {
             // Market change is allowed but re-scopes the products, which is why
             // `validateSkus` re-checks every id against the NEW market above.
             market: input.market as never,
+            // 033. Re-pick or clear the price list. Already vetted against the
+            // (possibly new) country and market by `resolveFeeProfile`.
+            feeProfileId,
           },
         });
         await this.writeDocument(tx, type, targetId, document);
@@ -692,6 +746,7 @@ export class IntegrationsService {
           type: type as never,
           label: input.label.trim(),
           market: input.market as never,
+          feeProfileId,
           // ALWAYS created off. Only a successful Test Connection may set
           // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
           status: false,

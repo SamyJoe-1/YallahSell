@@ -41,7 +41,7 @@ export type SaleType = "dropshipping" | "wholesale";
 
 export const SALE_TYPE_LABEL: Record<SaleType, string> = {
   dropshipping: "Drop-shipping",
-  wholesale: "Wholesale",
+  wholesale: "Services",
 };
 
 /**

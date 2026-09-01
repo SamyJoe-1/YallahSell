@@ -134,7 +134,9 @@ export default function ProfileFeesPage() {
         key: "operation",
         label: t("col.operation"),
         kind: "select",
-        options: (["call_center", "logistic", "full_operation"] as const).map((o) => ({
+        options: (
+          ["call_center", "logistic", "full_operation", "dropshipping"] as const
+        ).map((o) => ({
           value: o,
           label: t(OPERATION_LABEL[o]),
         })),

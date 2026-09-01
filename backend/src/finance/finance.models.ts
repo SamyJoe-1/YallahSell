@@ -30,6 +30,12 @@ export enum ProfileOperation {
   call_center = 'call_center',
   logistic = 'logistic',
   full_operation = 'full_operation',
+  /**
+   * 033. The drop-shipping bundle. Offered ONLY as a pickable price list on a
+   * drop-shipping Integration — unlike the other three it is not 1:1 with an
+   * order type, and `ck_orders_dropship` keeps it off `orders.fee_profile_id`.
+   */
+  dropshipping = 'dropshipping',
 }
 
 registerEnumType(ProfileOperation, {

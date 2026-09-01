@@ -14,6 +14,66 @@ import { getPerfHeaders } from "../perf";
  */
 const MAX_BYTES = 8 * 1024 * 1024;
 
+/**
+ * The MIME types `uploadMedia` accepts — mirrored BY HAND from the server's
+ * `MIME_EXT` allow-list in `backend/src/media/media.resolver.ts`. A type that
+ * is offered here but missing there fails the GraphQL `@IsIn` check with an
+ * unfriendly driver error, and a type the OS file picker volunteers on its own
+ * (`image/*` happily offers HEIC, `video/*` offers QuickTime) does the same —
+ * which is the exact failure this explicit list exists to make impossible.
+ */
+export const MEDIA_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/svg+xml",
+] as const;
+
+export const MEDIA_VIDEO_TYPES = ["video/mp4", "video/webm"] as const;
+
+export const MEDIA_ALL_TYPES: readonly string[] = [
+  ...MEDIA_IMAGE_TYPES,
+  ...MEDIA_VIDEO_TYPES,
+];
+
+/** Values for an `<input accept>` attribute — real MIME types, never `*`. */
+export const MEDIA_IMAGE_ACCEPT = MEDIA_IMAGE_TYPES.join(",");
+export const MEDIA_VIDEO_ACCEPT = MEDIA_VIDEO_TYPES.join(",");
+export const MEDIA_ANY_ACCEPT = MEDIA_ALL_TYPES.join(",");
+
+/** Human-facing, for the line printed under every dropzone. */
+export const MEDIA_IMAGE_LABEL = "JPG, PNG, WebP, GIF, SVG";
+export const MEDIA_ANY_LABEL = "JPG, PNG, WebP, GIF, SVG, MP4, WebM";
+export const MEDIA_MAX_MB = 8;
+
+/**
+ * Refuse an unsupported file BEFORE it is base64-encoded and sent.
+ *
+ * Mirrors what `uploadAvatar` already does for its own three formats: a clear
+ * sentence naming the fix, instead of a round-trip that ends in the server's
+ * `@IsIn` rejection. `imagesOnly` narrows it for a field that takes a
+ * thumbnail — `uploadMedia` itself accepts video, but a thumbnail column does
+ * not — and an empty `file.type` (some browsers leave it blank for types they
+ * do not know) is treated as unsupported for the same reason the server does.
+ */
+export function assertSupportedMedia(
+  file: File,
+  opts: { imagesOnly?: boolean } = {},
+): void {
+  const allowed = opts.imagesOnly
+    ? (MEDIA_IMAGE_TYPES as readonly string[])
+    : MEDIA_ALL_TYPES;
+  const label = opts.imagesOnly ? MEDIA_IMAGE_LABEL : MEDIA_ANY_LABEL;
+  if (!allowed.includes(file.type)) {
+    throw new Error(
+      file.type
+        ? `${file.type} is not a supported file type. Use ${label}.`
+        : `That file type is not recognised. Use ${label}.`,
+    );
+  }
+}
+
 /** `FileReader` gives a data URI; the API wants the payload without the prefix. */
 function toBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -29,6 +89,7 @@ function toBase64(file: File): Promise<string> {
 }
 
 export async function uploadMedia(file: File, folder: string): Promise<string> {
+  assertSupportedMedia(file);
   if (file.size > MAX_BYTES) {
     throw new Error(
       `${file.name} is ${Math.round(file.size / 1024 / 1024)}MB — the limit is 8MB.`,
@@ -155,6 +216,12 @@ export function uploadMediaWithProgress(
   opts: { onProgress?: (pct: number) => void; signal?: AbortSignal } = {},
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    try {
+      assertSupportedMedia(file);
+    } catch (e) {
+      reject(e instanceof Error ? e : new Error("Unsupported file type"));
+      return;
+    }
     if (file.size > MAX_BYTES) {
       reject(
         new Error(

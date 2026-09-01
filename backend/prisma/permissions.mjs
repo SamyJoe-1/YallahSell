@@ -93,6 +93,13 @@ export const PERMISSIONS = [
   //            are different decisions. Refused outright once the order's
   //            finance is settled — see the `order` cascade plan.
   ['orders.delete', 'orders'],
+  //   export   pull the queue the caller can currently see to xlsx, under the
+  //            active filters and sidebar view. Its own grant, NOT `exports.
+  //            create` (which guards the admin lists and no merchant holds):
+  //            a merchant exporting his own orders is routine self-service,
+  //            scoped by the same `scopeFor` predicate as the screen, so the
+  //            sheet can never carry a row the screen would not show.
+  ['orders.export', 'orders'],
   ['products.view', 'products'], ['products.manage', 'products'],
   ['leads.view', 'leads'], ['leads.manage', 'leads'],
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
@@ -229,7 +236,7 @@ export const PERMISSIONS = [
 ];
 
 export const SELLER_PERMS = [
-  'dashboard.view', 'orders.view', 'products.view', 'wallet.view', 'profile.manage',
+  'dashboard.view', 'orders.view', 'orders.export', 'products.view', 'wallet.view', 'profile.manage',
   // Both, and neither is an administrative grant: connecting his own Shopify
   // store is the whole point of the Stores section, and a merchant who could
   // see his integrations but not create one would be looking at an empty page

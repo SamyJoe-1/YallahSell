@@ -54,8 +54,23 @@ export interface RowAction<Row> {
     | "info"
     | "secondary";
   onSelect: (row: Row) => void;
+  /**
+   * Collapse this action into the shared "Options" overflow menu instead of
+   * giving it its own button in the segmented group. The Action cell then reads
+   * as the few high-frequency verbs (View, Delete) plus one "Options" trigger
+   * that opens the rest in a dropdown on desktop and a bottom sheet on mobile.
+   * Grouping is decided by the page, not the row — a `menu` action is always in
+   * the menu; `hidden` still removes it entirely.
+   */
+  menu?: boolean;
   /** Per-row availability — a suspended user cannot be suspended again. */
   disabled?: (row: Row) => boolean;
+  /**
+   * Per-row hover text, overriding the default (the label). Use it to say WHY a
+   * `disabled` row is disabled — e.g. a "View" action that is off until the
+   * product clears approval shows "Under review" instead of "View".
+   */
+  title?: (row: Row) => string | undefined;
   /**
    * Per-row PRESENCE, not just enablement — a merchant-only action (e.g.
    * "Products" on the Users table) on a non-merchant row. Unlike `disabled`,

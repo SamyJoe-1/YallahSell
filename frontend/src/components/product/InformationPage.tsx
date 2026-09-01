@@ -333,11 +333,10 @@ export function InformationPage({ productId }: { productId: number }) {
 
         <Divider>Media</Divider>
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid items-start gap-4 sm:grid-cols-2">
           <MediaInput
             label="Thumbnail"
             required
-            wide
             name="thumbnail"
             value={thumbnail}
             onChange={setThumbnail}
@@ -350,7 +349,6 @@ export function InformationPage({ productId }: { productId: number }) {
             value={images}
             onChange={setImages}
             folder="products"
-            accept="image/*,video/*"
           />
         </div>
 

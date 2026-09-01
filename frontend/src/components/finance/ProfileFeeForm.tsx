@@ -85,9 +85,10 @@ const EMPTY_FEE: FeeValues = {
 /** Amount rows are addressed `fee:<key>` so each priced line owns its error. */
 const feeFieldName = (key: string): string => `fee:${key}`;
 
-/** Which fee groups an operation is allowed to price. One definition. */
+/** Which fee groups an operation is allowed to price. One definition.
+ *  Mirrors GROUPS_FOR_OPERATION in backend/src/finance/fee-options.ts. */
 function groupsFor(op: ProfileOperation): Array<"call_center" | "logistic"> {
-  return op === "full_operation"
+  return op === "full_operation" || op === "dropshipping"
     ? ["call_center", "logistic"]
     : [op as "call_center" | "logistic"];
 }
@@ -333,9 +334,9 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             {...form.field("operation")}
             value={form.values.operation}
             onChange={(v) => form.setValue("operation", v as ProfileOperation)}
-            options={(["call_center", "logistic", "full_operation"] as const).map(
-              (o) => ({ value: o, label: t(OPERATION_LABEL[o]) }),
-            )}
+            options={(
+              ["call_center", "logistic", "full_operation", "dropshipping"] as const
+            ).map((o) => ({ value: o, label: t(OPERATION_LABEL[o]) }))}
           />
 
           <div className="flex flex-wrap gap-x-6 gap-y-3 sm:col-span-2">
@@ -397,6 +398,7 @@ export const OPERATION_LABEL: Record<ProfileOperation, MessageKey> = {
   call_center: "op.callCenter",
   logistic: "op.logistic",
   full_operation: "op.fullOperation",
+  dropshipping: "op.dropshipping",
 };
 
 /**

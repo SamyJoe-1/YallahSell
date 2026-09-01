@@ -129,11 +129,19 @@ export function findFeeOption(key: string): FeeOption | undefined {
  * form that hides a section still saves it.
  */
 export const GROUPS_FOR_OPERATION: Readonly<
-  Record<'call_center' | 'logistic' | 'full_operation', readonly FeeGroup[]>
+  Record<
+    'call_center' | 'logistic' | 'full_operation' | 'dropshipping',
+    readonly FeeGroup[]
+  >
 > = {
   call_center: ['call_center'],
   logistic: ['logistic'],
   full_operation: ['call_center', 'logistic'],
+  // 033. The drop-shipping bundle prices the SAME two groups as
+  // `full_operation` — it is "the full package" by another name. Its only
+  // distinct role is as a pickable price list on a drop-shipping Integration
+  // (Stores → Integrations); it is never attached to an order.
+  dropshipping: ['call_center', 'logistic'],
 } as const;
 
 /**

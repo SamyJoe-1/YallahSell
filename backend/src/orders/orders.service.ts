@@ -560,6 +560,133 @@ export class OrdersService {
   }
 
   /**
+   * One page of the queue for the EXPORT job — same visibility predicate and
+   * same filter shape as `list`, a wider projection, and no cache.
+   *
+   * WHY IT IS NOT `list()`
+   *   • `list` caches every page under a 30s key. An export drains the whole
+   *     set at `perPage: 500`; reusing it would write hundreds of list-cache
+   *     entries that nothing will ever read back at that page size.
+   *   • The sheet carries columns the queue row does not (address, city,
+   *     cancellation reason, the confirmed/delivered/cancelled stamps, line
+   *     count). Those are cheap here — this runs a few times a day in a
+   *     background job, not on the hot path — and do not belong on `list`'s
+   *     `select`.
+   *
+   * `whereFor` is shared verbatim, so scope (`orders.viewAll` → own rows only)
+   * and every filter behave identically to the screen. Export is not a second,
+   * weaker door.
+   */
+  async exportPage(viewer: Viewer, f: OrderListFilter, page: number, perPage: number) {
+    const where = this.whereFor(viewer, f);
+    const total = await this.db.order.count({ where });
+    const { skip, take, info } = paginate({ page, perPage }, total);
+
+    const dir: 'asc' | 'desc' = f.dir === 'asc' ? 'asc' : 'desc';
+    const rows = await this.db.order.findMany({
+      where,
+      orderBy: (SORT_MAP[f.sort ?? ''] ?? SORT_MAP.createdAt)(dir),
+      skip,
+      take,
+      select: {
+        id: true,
+        reference: true,
+        externalRef: true,
+        type: true,
+        status: true,
+        dispatchStage: true,
+        countryId: true,
+        country: { select: { nameEn: true } },
+        currencyCode: true,
+        merchantId: true,
+        agentId: true,
+        assignedAt: true,
+        clientName: true,
+        clientPhone: true,
+        clientPhoneAlt: true,
+        clientEmail: true,
+        clientCity: true,
+        clientAddress: true,
+        primaryTotal: true,
+        liftTotal: true,
+        grandTotal: true,
+        finalTotal: true,
+        deliveryFee: true,
+        rtoFee: true,
+        callAttempts: true,
+        noAnswerStreak: true,
+        cancelReason: { select: { content: true } },
+        confirmedAt: true,
+        deliveredAt: true,
+        cancelledAt: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: { select: { items: true } },
+      },
+    });
+
+    // First primary line's product title — the same bounded follow-up `list`
+    // uses, keyed on the ids just fetched. No join on the page query.
+    const orderIds = rows.map((o) => o.id);
+    const firstItems = orderIds.length
+      ? await this.db.orderItem.findMany({
+          where: { orderId: { in: orderIds }, kind: 'primary' },
+          orderBy: { id: 'asc' },
+          distinct: ['orderId'],
+          select: {
+            orderId: true,
+            sku: { select: { products: { select: { titleEn: true, titleAr: true } } } },
+          },
+        })
+      : [];
+    const firstByOrder = new Map(
+      firstItems.map((i) => [
+        i.orderId.toString(),
+        i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? null,
+      ]),
+    );
+
+    return {
+      rows: rows.map((o) => ({
+        id: o.id.toString(),
+        reference: o.reference,
+        externalRef: o.externalRef ?? '',
+        type: o.type,
+        status: o.status,
+        dispatchStage: o.dispatchStage ?? '',
+        country: o.country?.nameEn ?? '',
+        currencyCode: o.currencyCode,
+        merchantId: o.merchantId.toString(),
+        agentId: o.agentId?.toString() ?? null,
+        assignedAt: o.assignedAt?.toISOString() ?? null,
+        clientName: o.clientName,
+        clientPhone: o.clientPhone,
+        clientPhoneAlt: o.clientPhoneAlt ?? '',
+        clientEmail: o.clientEmail ?? '',
+        clientCity: o.clientCity ?? '',
+        clientAddress: o.clientAddress ?? '',
+        product: firstByOrder.get(o.id.toString()) ?? '',
+        itemCount: o._count.items,
+        primaryTotal: o.primaryTotal.toFixed(2),
+        liftTotal: o.liftTotal.toFixed(2),
+        grandTotal: o.grandTotal.toFixed(2),
+        payableTotal: (o.finalTotal ?? o.grandTotal).toFixed(2),
+        deliveryFee: o.deliveryFee.toFixed(2),
+        rtoFee: o.rtoFee.toFixed(2),
+        callAttempts: o.callAttempts,
+        noAnswerStreak: o.noAnswerStreak,
+        cancelReason: o.cancelReason?.content ?? '',
+        confirmedAt: o.confirmedAt?.toISOString() ?? null,
+        deliveredAt: o.deliveredAt?.toISOString() ?? null,
+        cancelledAt: o.cancelledAt?.toISOString() ?? null,
+        createdAt: o.createdAt.toISOString(),
+        updatedAt: o.updatedAt.toISOString(),
+      })),
+      total: info.total,
+    };
+  }
+
+  /**
    * Per-status counts for the tab bar. Separate key, 5m TTL — these are the
    * expensive half of the screen and the only part that tolerates lag.
    *

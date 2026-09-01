@@ -352,11 +352,16 @@ export class FinanceService {
   }
 
   private operationLabel(op: ProfileOperation): string {
-    return op === ProfileOperation.call_center
-      ? 'call center'
-      : op === ProfileOperation.logistic
-        ? 'logistics'
-        : 'full operation';
+    switch (op) {
+      case ProfileOperation.call_center:
+        return 'call center';
+      case ProfileOperation.logistic:
+        return 'logistics';
+      case ProfileOperation.dropshipping:
+        return 'drop-shipping';
+      default:
+        return 'full operation';
+    }
   }
 
   private async invalidate(): Promise<void> {

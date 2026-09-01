@@ -2102,6 +2102,26 @@ html[lang="ar"] .mk-title {
   animation: cs-popup-in 520ms ease both;
 }
 
+/* Row "Options" bottom sheet: slides up from the viewport edge. */
+@keyframes cs-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.cs-sheet-in {
+  animation: cs-sheet-in 300ms var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-sheet-in {
+    animation-duration: 1ms;
+  }
+}
+
 .cs-popup-scrim--leaving {
   animation: cs-popup-scrim-out 260ms var(--ease-out) both;
   /* The dialog is resolved the instant it is clicked; nothing behind it should

@@ -5,7 +5,6 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { Select, type SelectOption } from "@/components/ui/Select";
-import { Button } from "@/components/ui/Button";
 import { fieldClass } from "@/components/form/Field";
 import { SALE_TYPE_CHIPS, saleTypeSelection, ToggleChips } from "@/components/form/ToggleChips";
 import { combinations, type VarietyGroupDraft } from "@/lib/product-varieties";
@@ -122,25 +121,21 @@ export function OfferEditor({
       }),
     );
 
-  const addMarket = (countryId: number): void => {
+  const addMarket = (countryId: number, seed: { laneId?: number } = {}): void => {
     if (!countryId) return;
-    const lane = pickLane(lookups.lanes, countryId);
-    const country = lookups.countries.find((c) => c.id === countryId);
-    const baseSku = generateSkuCode(country?.code ?? "", titleEn);
-
-    const draft: ProductOfferForm = {
-      countryId,
-      shipsFromCountryId: lane?.fromCountryId ?? countryId,
-      laneId: lane?.id,
-      baseSku,
-      baseStock: 0,
-      basePrice: "",
-      discountPct: "",
-      active: true,
-      sortOrder: offers.length,
-      skus: [],
+    const base = makeOfferDraft(countryId, lookups, titleEn, offers.length);
+    const laneId = seed.laneId ?? base.laneId;
+    const withSeed: ProductOfferForm = {
+      ...base,
+      laneId,
+      shipsFromCountryId:
+        lookups.lanes.find((l) => l.id === laneId)?.fromCountryId ??
+        base.shipsFromCountryId,
     };
-    onChange([...offers, { ...draft, skus: reconcileSkus(draft, keys, isDropshipping) }]);
+    onChange([
+      ...offers,
+      { ...withSeed, skus: reconcileSkus(withSeed, keys, isDropshipping) },
+    ]);
   };
 
   const changeCountry = (i: number, countryId: number): void => {
@@ -410,6 +405,7 @@ export function OfferEditor({
           available={available}
           disabled={disabled}
           onAdd={addMarket}
+          lookups={lookups}
         />
       </SkuGroupCard>
 
@@ -481,7 +477,7 @@ export function OfferEditor({
                           {!hasVariants ? (
                             <Cell label={`Price (${country?.currencyCode ?? ""})`}>
                               <input
-                                aria-label="Wholesale price"
+                                aria-label="Services price"
                                 className={fieldClass}
                                 type="number"
                                 min={0}
@@ -561,12 +557,9 @@ export function OfferEditor({
 
           {onAddMerchant && (
             <AddWholesaleRow
-              offers={offers}
               lookups={lookups}
               disabled={disabled}
               wholesaleGroups={wholesaleGroups}
-              hasVariants={hasVariants}
-              showStock={showStock}
               onAdd={onAddMerchant}
             />
           )}
@@ -577,52 +570,91 @@ export function OfferEditor({
 }
 
 /**
- * "Attach a merchant's wholesale SKUs to a market" — the entry point for
- * wholesale stock, now living inside the Wholesale card itself instead of
- * nested under whichever country card happened to hold it.
+ * A fresh, empty market container for one country — the client-side
+ * `ProductOfferForm` shape, before any SKU rows are derived.
  *
- * THE SKU CODE IS TYPED HERE, before Add — not after, on a row that only
- * exists once the merchant is already attached. A no-variant product has
- * exactly one SKU per merchant, so there is exactly one code to give it, and
- * asking for it in the same breath as the merchant is the same shape as
- * every other "add" control on this page. Once variant groups exist there is
- * no single code to ask for — that product's merchant gets one row per
- * combination, each edited in the matrix workspace below — so the field is
- * dropped rather than shown for a value nothing will use.
+ * ONE source for it: `addMarket` here, and the `addMerchant` handlers on both
+ * the create wizard and the SKU edit page, all mint an offer the same way so a
+ * country added through Drop-shipping and one added through Services are
+ * byte-for-byte the same row.
  */
+export function makeOfferDraft(
+  countryId: number,
+  lookups: ProductFormData,
+  titleEn: string,
+  sortOrder: number,
+): ProductOfferForm {
+  const lane = pickLane(lookups.lanes, countryId);
+  const country = lookups.countries.find((c) => c.id === countryId);
+  return {
+    countryId,
+    shipsFromCountryId: lane?.fromCountryId ?? countryId,
+    laneId: lane?.id,
+    baseSku: generateSkuCode(country?.code ?? "", titleEn),
+    baseStock: 0,
+    basePrice: "",
+    discountPct: "",
+    active: true,
+    sortOrder,
+    skus: [],
+  };
+}
+
+/** The one full-width dashed "Add a SKU" button, shared by both cards. */
+const ADD_BUTTON_CLASS =
+  "flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] " +
+  "border-2 border-dashed border-[var(--border)] px-4 py-3 text-sm font-semibold " +
+  "text-[var(--color-primary)] transition hover:border-[var(--color-primary)] " +
+  "hover:bg-[var(--color-primary)]/5 disabled:cursor-not-allowed disabled:opacity-40 " +
+  "disabled:hover:border-[var(--border)] disabled:hover:bg-transparent";
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
 /**
- * The Drop-shipping card's own "add a market" control — the sibling of
- * `AddWholesaleRow` below, now that a shared top-of-page select no longer
- * feeds both cards.
+ * Drop-shipping's "Add a SKU".
  *
- * TWO STATES. Resting, it is ONE wide button and nothing else — the country
- * picker was permanent screen furniture for a thing done once per market, and
- * an empty select reading "Choose a market…" beside an idle "Add" button just
- * asked a question no one was answering yet. Pressing the button reveals the
- * picker (country only: a fresh market has no lane/SKU/price/stock to type
- * yet, those are edited on the row `addMarket` produces); Add appends it and
- * collapses back, Cancel collapses without adding.
+ * ONE full-width button. Press it and the row unfolds ONE field at a time,
+ * each gated on the last: Country first, and only once a country is chosen —
+ * and only if that country is reached by more than one lane — does Shipping
+ * profile appear. There is no Add button: choosing the last field that is
+ * actually a choice commits the market (SKU code, price and stock are then
+ * edited on the real row above), and the button comes back for the next one.
  */
 function AddMarketRow({
   available,
   disabled,
   onAdd,
+  lookups,
 }: {
   available: ProductFormData["countries"];
   disabled?: boolean;
-  onAdd: (countryId: number) => void;
+  onAdd: (countryId: number, seed: { laneId?: number }) => void;
+  lookups: ProductFormData;
 }) {
   const [open, setOpen] = React.useState(false);
   const [countryId, setCountryId] = React.useState("");
   const options = available.map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }));
   const noneLeft = options.length === 0;
 
-  const close = (): void => {
+  const lanesFor = (id: string) =>
+    lookups.lanes.filter((l) => l.toCountryId === Number(id));
+  const laneOptions = lanesFor(countryId).map((l) => ({
+    value: String(l.id),
+    label: l.label,
+  }));
+
+  const commit = (id: number, laneId?: number): void => {
+    onAdd(id, { laneId });
     setCountryId("");
     setOpen(false);
   };
 
-  // Resting state — a single, unmissable button spanning the card.
   if (!open) {
     return (
       <div className="border-t border-[var(--border)] p-3">
@@ -630,102 +662,87 @@ function AddMarketRow({
           type="button"
           disabled={disabled || noneLeft}
           onClick={() => setOpen(true)}
-          className="flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border)] px-4 py-3 text-sm font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[var(--border)] disabled:hover:bg-transparent"
+          className={ADD_BUTTON_CLASS}
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          {noneLeft ? "Every country added" : "Add a market"}
+          <PlusIcon />
+          {noneLeft ? "Every country added" : "Add a SKU"}
         </button>
       </div>
     );
   }
 
-  // Opened — same grid columns as the rows above, so the country picker lines
-  // up with theirs.
   return (
     <div className="grid gap-3 border-t border-[var(--border)] p-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr_1fr_auto] lg:items-end">
       <Cell label="Country">
         <Select
-          aria-label="Market"
+          aria-label="Country"
           isDisabled={disabled || noneLeft}
-          placeholder={noneLeft ? "Every country added" : "Choose a market…"}
+          placeholder={noneLeft ? "Every country added" : "Choose a country…"}
           options={options}
           value={options.find((o) => o.value === countryId) ?? null}
-          onChange={(opt: SelectOption | null) => setCountryId(opt?.value ?? "")}
+          onChange={(opt: SelectOption | null) => {
+            const id = opt?.value ?? "";
+            setCountryId(id);
+            // Nothing left to ask — one lane (or none) means Shipping is not a
+            // choice, so the market is created the instant the country is.
+            if (id) {
+              const forCountry = lanesFor(id);
+              if (forCountry.length <= 1) commit(Number(id), forCountry[0]?.id);
+            }
+          }}
         />
       </Cell>
+
+      {countryId && laneOptions.length > 1 ? (
+        <Cell label="Shipping profile">
+          <Select
+            aria-label="Shipping profile"
+            isDisabled={disabled}
+            placeholder="Select a profile…"
+            options={laneOptions}
+            value={null}
+            onChange={(opt: SelectOption | null) => {
+              if (opt) commit(Number(countryId), Number(opt.value));
+            }}
+          />
+        </Cell>
+      ) : (
+        <div aria-hidden className="hidden lg:block" />
+      )}
+
       <div aria-hidden className="hidden lg:block" />
       <div aria-hidden className="hidden lg:block" />
       <div aria-hidden className="hidden lg:block" />
       <div aria-hidden className="hidden lg:block" />
-      <div className="flex items-end justify-end gap-2 lg:justify-self-end">
-        <Button size="sm" variant="ghost" disabled={disabled} onClick={close}>
-          Cancel
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || !countryId}
-          onClick={() => {
-            onAdd(Number(countryId));
-            close();
-          }}
-        >
-          Add
-        </Button>
-      </div>
     </div>
   );
 }
 
+/**
+ * Services' "Add a SKU" — the SAME shape as `AddMarketRow`, one field at a
+ * time: Country first, then Merchant once a country is chosen. Choosing the
+ * merchant commits (the container is created for that country if it does not
+ * exist yet — a Services SKU no longer needs a Drop-shipping market first),
+ * and the button returns. Code, price and stock are edited on the real row.
+ */
 function AddWholesaleRow({
-  offers,
   lookups,
   disabled,
   wholesaleGroups,
-  hasVariants,
-  showStock,
   onAdd,
 }: {
-  offers: ProductOfferForm[];
   lookups: ProductFormData;
   disabled?: boolean;
   wholesaleGroups: Array<{ offer: ProductOfferForm; merchantId: string }>;
-  hasVariants: boolean;
-  showStock: boolean;
-  onAdd: (
-    countryId: number,
-    merchantId: string,
-    code?: string,
-    traderPrice?: string,
-    stock?: number,
-  ) => void;
+  onAdd: (countryId: number, merchantId: string) => void;
 }) {
+  const [open, setOpen] = React.useState(false);
   const [countryId, setCountryId] = React.useState("");
-  const [merchantId, setMerchantId] = React.useState("");
-  const [code, setCode] = React.useState("");
-  const [price, setPrice] = React.useState("");
-  const [stock, setStock] = React.useState("");
 
-  /**
-   * THE CODE IS FILLED IN, NOT LEFT BLANK UNDER A PLACEHOLDER READING "auto".
-   *
-   * "auto" answered a question nobody asked ("will something be generated?")
-   * and left the one that matters ("what will this SKU be called?") blank
-   * until after the save. The market already has a code — that is what a
-   * wholesale row for it is called too, which the unique scope
-   * (code, saleType, merchantKey) permits — so it is shown up front and stays
-   * editable. Seeded on merchant selection rather than derived in the value,
-   * so the field can still be cleared and retyped.
-   */
-  const autoCode = (forCountry: string): string =>
-    offers.find((o) => String(o.countryId) === forCountry)?.baseSku ?? "";
-
-  const countryOptions = offers.map((o) => {
-    const c = lookups.countries.find((x) => x.id === o.countryId);
-    return { value: String(o.countryId), label: c?.name ?? `Country #${o.countryId}` };
-  });
+  const countryOptions = lookups.countries.map((c) => ({
+    value: String(c.id),
+    label: `${c.name} (${c.code})`,
+  }));
 
   const takenForCountry = new Set(
     wholesaleGroups
@@ -736,128 +753,60 @@ function AddWholesaleRow({
     .filter((m) => !takenForCountry.has(m.id))
     .map((m) => ({ value: m.id, label: m.label }));
 
-  if (offers.length === 0) {
+  if (!open) {
     return (
-      <p className="px-3 py-3 text-xs text-[var(--text-body)]">
-        Add a market above first — wholesale stock is a merchant&apos;s share of one.
-      </p>
+      <div className="border-t border-[var(--border)] p-3">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => setOpen(true)}
+          className={ADD_BUTTON_CLASS}
+        >
+          <PlusIcon />
+          Add a SKU
+        </button>
+      </div>
     );
   }
 
-  // THE SAME GRID AS EVERY ROW ABOVE IT, not a wrapping flex line — a
-  // flex-wrap row of two selects, a code input, a label and a button breaks
-  // onto three lines the moment the card narrows even slightly, and that
-  // "add" row is a permanent fixture, not a rare edge case. Country |
-  // Merchant | SKU | Price | Stock, no shipping profile — same five columns
-  // as the saved row below it, so nothing here lines up against an empty gap.
   return (
     <div className="grid gap-3 border-t border-[var(--border)] p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_1fr_auto] lg:items-end">
       <Cell label="Country">
         <Select
-          aria-label="Market"
+          aria-label="Country"
           isDisabled={disabled}
-          placeholder="Choose a market…"
+          placeholder="Choose a country…"
           options={countryOptions}
           value={countryOptions.find((o) => o.value === countryId) ?? null}
-          onChange={(opt: SelectOption | null) => {
-            setCountryId(opt?.value ?? "");
-            setMerchantId("");
-            setCode("");
-          }}
+          onChange={(opt: SelectOption | null) => setCountryId(opt?.value ?? "")}
         />
       </Cell>
 
-      <Cell label="Merchant">
-        <Select
-          aria-label="Merchant"
-          isDisabled={disabled || !countryId}
-          placeholder="Choose a merchant…"
-          options={merchantOptions}
-          value={merchantOptions.find((o) => o.value === merchantId) ?? null}
-          onChange={(opt: SelectOption | null) => {
-            setMerchantId(opt?.value ?? "");
-            // Seeded here, once, so the SKU box is never an empty field the
-            // user has to guess the outcome of.
-            if (opt && !code.trim()) setCode(autoCode(countryId));
-          }}
-        />
-      </Cell>
-
-      {!hasVariants ? (
-        <>
-          <Cell label="SKU">
-            <input
-              aria-label="SKU code"
-              className={`${fieldClass} font-mono`}
-              value={code}
-              disabled={disabled || !merchantId}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </Cell>
-          <Cell label="Price">
-            <input
-              aria-label="Wholesale price"
-              className={fieldClass}
-              type="number"
-              min={0}
-              step="0.01"
-              value={price}
-              disabled={disabled || !merchantId}
-              placeholder="0.00"
-              onChange={(e) => setPrice(e.target.value)}
-            />
-          </Cell>
-          {showStock ? (
-            <Cell label="Stock">
-              <input
-                aria-label="Wholesale stock"
-                className={fieldClass}
-                type="number"
-                min={0}
-                step={1}
-                value={stock}
-                disabled={disabled || !merchantId}
-                placeholder="0"
-                onChange={(e) => setStock(e.target.value)}
-              />
-            </Cell>
-          ) : (
-            <div aria-hidden className="hidden lg:block" />
-          )}
-        </>
+      {countryId ? (
+        <Cell label="Merchant">
+          <Select
+            aria-label="Merchant"
+            isDisabled={disabled || merchantOptions.length === 0}
+            placeholder={
+              merchantOptions.length === 0 ? "All merchants added" : "Choose a merchant…"
+            }
+            options={merchantOptions}
+            value={null}
+            onChange={(opt: SelectOption | null) => {
+              if (!opt) return;
+              onAdd(Number(countryId), opt.value);
+              setCountryId("");
+              setOpen(false);
+            }}
+          />
+        </Cell>
       ) : (
-        <>
-          <div aria-hidden className="hidden lg:block" />
-          <div aria-hidden className="hidden lg:block" />
-          <div aria-hidden className="hidden lg:block" />
-        </>
+        <div aria-hidden className="hidden lg:block" />
       )}
 
-      <div className="flex items-end justify-end lg:justify-self-end">
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={disabled || !countryId || !merchantId}
-          onClick={() => {
-            onAdd(
-              Number(countryId),
-              merchantId,
-              // Cleared by hand still means "the market's code", not "none" —
-              // `addMerchant` fills any gap from the same source anyway, this
-              // just keeps what was on screen and what is sent identical.
-              code.trim() || autoCode(countryId) || undefined,
-              price.trim() || undefined,
-              stock.trim() ? Math.max(0, Math.floor(Number(stock))) : undefined,
-            );
-            setMerchantId("");
-            setCode("");
-            setPrice("");
-            setStock("");
-          }}
-        >
-          Add
-        </Button>
-      </div>
+      <div aria-hidden className="hidden lg:block" />
+      <div aria-hidden className="hidden lg:block" />
+      <div aria-hidden className="hidden lg:block" />
     </div>
   );
 }

@@ -110,6 +110,12 @@ export class AdminProductRowModel {
   @Field() isDropshipping!: boolean;
   @Field() isWholesale!: boolean;
   @Field() availability!: boolean;
+  /**
+   * The approval-workflow status (009). `accepted_admin` is the ONLY value the
+   * public marketplace shows — the list uses it to decide whether the "View"
+   * row action opens the storefront page or sits disabled as "Under review".
+   */
+  @Field() status!: string;
   /** ISO codes of every country this product is offered in. */
   @Field(() => [String]) countryCodes!: string[];
   @Field(() => Int) skuCount!: number;

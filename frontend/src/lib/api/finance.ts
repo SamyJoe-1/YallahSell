@@ -9,7 +9,13 @@ import type { TablePage } from "@/components/table/types";
  * from. One file per API module keeps "where does this query live" answerable.
  */
 
-export type ProfileOperation = "call_center" | "logistic" | "full_operation";
+export type ProfileOperation =
+  | "call_center"
+  | "logistic"
+  | "full_operation"
+  /** 033. The drop-shipping bundle — a pickable price list on a drop-shipping
+   *  Integration. Prices the same groups as `full_operation`. */
+  | "dropshipping";
 
 export interface ProfileFeeLine {
   key: string;
@@ -110,6 +116,35 @@ export async function fetchProfileFees(
       clamped: page !== requested,
     },
   };
+}
+
+/** Just enough of each profile to populate a picker. */
+export interface ProfileFeePick {
+  id: string;
+  name: string;
+  operation: ProfileOperation;
+  /** true = a standard price list ("Default profiles"); false = negotiated. */
+  public: boolean;
+}
+
+/**
+ * Every fee profile for one country, trimmed for a select.
+ *
+ * Used by the Integrations setup wizard. The server already holds the whole
+ * table in one cached document and filters it in memory, so a country-scoped
+ * read here is one Redis hit, not a query.
+ */
+export async function fetchProfileFeePicks(
+  countryId: number,
+): Promise<ProfileFeePick[]> {
+  const res = await gql<{ profileFees: ProfileFeePick[] }>(
+    `query ProfileFeePicks($countryId: Int) {
+       profileFees(countryId: $countryId) { id name operation public }
+     }`,
+    { countryId },
+    { auth: true },
+  );
+  return res.profileFees;
 }
 
 /** One profile, for the edit page. */

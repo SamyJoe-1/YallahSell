@@ -190,6 +190,13 @@ export interface AdminProductRow {
   isDropshipping: boolean;
   isWholesale: boolean;
   availability: boolean;
+  /**
+   * Approval-workflow status (009). `accepted_admin` is the only value the
+   * public marketplace shows; the list's "View" action is live only for that
+   * value AND a drop-shipping product (a wholesale-only product has no
+   * storefront page). Anything else renders the action disabled.
+   */
+  status: string;
   countryCodes: string[];
   skuCount: number;
   availableUnits: number;
@@ -211,7 +218,7 @@ export async function fetchProducts(
                      availability: $availability, inStock: $inStock,
                      saleType: $saleType, merchantId: $merchantId) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
-                countryCodes skuCount availableUnits fromPrice currencyCode createdAt }
+                status countryCodes skuCount availableUnits fromPrice currencyCode createdAt }
          ${PAGE_INFO}
        }
      }`,
