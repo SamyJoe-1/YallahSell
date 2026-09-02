@@ -159,6 +159,11 @@ export class OrdersResolver {
       viewFees: has('orders.finance.viewFees'),
       viewMarketerFinance: has('orders.finance.viewMarketer'),
       viewCompanyFinance: has('orders.finance.viewCompany'),
+
+      // Same grant `scopeFor` keys the whole-queue view off. A merchant only
+      // ever reaches their own orders, so "which merchant" is only ever a
+      // question a staff viewer asks.
+      viewMerchant: has('orders.viewAll'),
     };
   }
 
@@ -206,10 +211,14 @@ export class OrdersResolver {
       this.orders.detail(await this.viewer(me), BigInt(id)),
       this.authz.getEffectivePermissions(me.id),
     ]);
-    return this.mapper.toDetail({
-      ...detail,
-      can: this.capabilities(perms, detail),
-    });
+    const can = this.capabilities(perms, detail);
+    // Resolve the merchant's name ONLY for a caller allowed to see it, and only
+    // then — one 24h-cached `users` lookup (the activity-timeline path), skipped
+    // entirely for merchants viewing their own orders.
+    const merchantLabel = can.viewMerchant
+      ? await this.labels.labelFor(detail.order.merchantId as bigint)
+      : null;
+    return this.mapper.toDetail({ ...detail, can, merchantLabel });
   }
 
   @Query(() => OrderNeighborsModel, {

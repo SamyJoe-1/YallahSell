@@ -95,7 +95,15 @@ COPY --from=build /app/package.json ./package.json
 # from INSIDE the container that already has working DB access, network
 # identical to the app's own, one command, every time.
 COPY --from=build /app/scripts ./scripts
-COPY --from=build /app/prisma/catalog/migrations ./prisma/catalog/migrations
+# The whole prisma/ tree, not just catalog/migrations: the seed helpers
+# (prisma/permissions.mjs, prisma/roles.mjs, prisma/seed.mjs) are plain `node`
+# scripts imported by scripts/sync-permissions.mjs and scripts/sync-roles.mjs,
+# so the role/permission sync can run from INSIDE the container — same argument
+# as catalog-migrate above (the container reaches MySQL from an IP the bare
+# host does not). schema.prisma + migrations/ come along too; harmless, and
+# they make `prisma migrate deploy` possible in-container if prisma is ever
+# promoted out of devDependencies.
+COPY --from=build /app/prisma ./prisma
 
 # Every directory the app writes to at runtime, relative to process.cwd():
 #   /app/uploads/kyc/...        — auth.service.ts (KYC documents)

@@ -76,14 +76,19 @@ const conn = await mariadb.createConnection({
   database: decodeURIComponent(url.pathname.replace(/^\//, '')),
 });
 
+// The "holds every permission" role. Keyed `super-admin` until the role
+// catalogue split (prisma/roles.mjs) renamed it to `developer` and gave
+// `super-admin` a deliberately CAPPED grant set. Target `developer` when it
+// exists so this script never re-inflates the capped role past its cap.
 const [role] = await conn.query(
-  "SELECT id, name FROM roles WHERE `key` = 'super-admin' LIMIT 1",
+  "SELECT id, name FROM roles WHERE `key` IN ('developer', 'super-admin') ORDER BY `key` = 'developer' DESC LIMIT 1",
 );
 if (!role) {
-  console.error("No role with key 'super-admin' — run `npx prisma db seed` first.");
+  console.error("No 'developer' or 'super-admin' role — run `npx prisma db seed` first.");
   await conn.end();
   process.exit(1);
 }
+console.log(`granting every permission to role "${role.name}" (id ${role.id})`);
 
 // ── 1. Make sure every canonical key exists ──────────────────────────────────
 const existing = new Set(

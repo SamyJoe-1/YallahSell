@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { Pill, TONE_CLASS } from "@/components/table/cells";
 import { Icon, type IconName } from "@/components/shell/icons";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
@@ -78,6 +80,13 @@ export default function OrderViewPage() {
   const router = useAppRouter();
   const id = params?.id;
 
+  // THE FULL ORDER PAGE IS STAFF-ONLY. A merchant reaches an order through the
+  // read-only quick-look popup on the list and nothing else — this route is the
+  // editable surface (status, client, lines, calls), so a merchant landing here
+  // by a typed URL or a stale link gets 403, not the page. The backend `order`
+  // query stays open to him (the popup uses it); the block is the route.
+  const isMerchant = useDashboardUser()?.roleKey === "merchant";
+
   const [order, setOrder] = React.useState<OrderDetail | null>(null);
   const [activity, setActivity] = React.useState<OrderActivityRow[]>([]);
   const [nav, setNav] = React.useState<OrderNeighbors | null>(null);
@@ -92,7 +101,7 @@ export default function OrderViewPage() {
    * milliseconds — which reads as a bug every single time.
    */
   const reload = React.useCallback(async (): Promise<void> => {
-    if (!id) return;
+    if (!id || isMerchant) return;
     try {
       const [o, a, n] = await Promise.all([
         fetchOrder(id),
@@ -113,7 +122,7 @@ export default function OrderViewPage() {
       if (order) notify.error(message);
       setFailed(message);
     }
-  }, [id, order]);
+  }, [id, order, isMerchant]);
 
   React.useEffect(() => {
     void reload();
@@ -122,6 +131,12 @@ export default function OrderViewPage() {
     // would refetch on every successful fetch, forever.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Staff-only route — see `isMerchant` above. After every hook, before the
+  // page does anything with `order`.
+  if (isMerchant) {
+    return <ErrorState code={403} showBack homeHref="/orders" />;
+  }
 
   if (!order) {
     return (
@@ -154,6 +169,18 @@ export default function OrderViewPage() {
           <Pill tone="neutral" title={order.reference}>
             {order.reference}
           </Pill>
+        )}
+
+        {/* Which merchant owns the order — staff-only (`can.viewMerchant`, i.e.
+            `orders.viewAll`). Name is hard-capped and truncates; the id never
+            does (it is a handful of digits) and the full "name · #id" sits in
+            the title so nothing is lost when it clips. */}
+        {order.can.viewMerchant && (
+          <MerchantChip
+            id={order.merchantId}
+            name={order.merchantLabel}
+            label={t("orders.merchant")}
+          />
         )}
 
         {/* Two separate widgets: the type carries the type colour, the status
@@ -263,6 +290,43 @@ function CopyIdButton({ id, label }: { id: string; label: string }) {
     >
       <Icon name={done ? "check" : "copy"} size={13} />
     </button>
+  );
+}
+
+/**
+ * "Which merchant owns this order" — id + name, shown only to a caller the
+ * server says may see it (`order.can.viewMerchant`).
+ *
+ * THE NAME IS HARD-CAPPED. A merchant display name is free text and can be a
+ * paragraph; without a ceiling it shoves the pager off the header or wraps the
+ * row three deep. `max-w` + `truncate` clip it, `title` keeps the whole string
+ * one hover away, and the numeric id — always short — is never truncated so the
+ * order stays identifiable even when the name is clipped to nothing.
+ */
+function MerchantChip({
+  id,
+  name,
+  label,
+}: {
+  id: string;
+  name: string | null;
+  label: string;
+}) {
+  const full = name ? `${label}: ${name} · #${id}` : `${label} #${id}`;
+  return (
+    <Pill tone="neutral" title={full}>
+      <Icon name="store" size={11} />
+      {name ? (
+        <>
+          <span className="max-w-[9rem] truncate sm:max-w-[13rem]">{name}</span>
+          <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
+            #{id}
+          </span>
+        </>
+      ) : (
+        <span className="tabular-nums">#{id}</span>
+      )}
+    </Pill>
   );
 }
 

@@ -126,6 +126,15 @@ export const PERMISSIONS = [
   // outage wearing a security control's clothes — see the `users.viewPii` note
   // above; run `node scripts/sync-permissions.mjs` after deploy.
   ['users.setStatus', 'users'],
+  // "Access Link" — mint a 5-minute, single-use URL from the Users list that
+  // logs the holder straight into that account (no password, no 2FA, no
+  // new-device gate). It is impersonation, so it is the NARROWEST grant in the
+  // vocabulary: seeded onto `developer` and `super-admin` ONLY, never `admin`
+  // (see roles.mjs `TOP_TIER_ONLY`). Refuses a disabled/banned/suspended
+  // target, refuses self, refuses a target whose role outranks or equals the
+  // actor's. Every mint and every redemption is written to `access_links` +
+  // AuthActivity, and the target is notified by bell + email on redemption.
+  ['users.accessLink', 'users'],
   ['roles.view', 'roles'], ['roles.manage', 'roles'],
   ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
   ['countries.view', 'countries'], ['countries.manage', 'countries'],
@@ -210,6 +219,16 @@ export const PERMISSIONS = [
   // are per-gate reviewer trusts, this is "skip the pipeline entirely", which is
   // its own, narrower grant.
   ['products.publish', 'products'],
+  // The MERCHANT create/edit path — and nothing else. `products.manage` is the
+  // staff INFORMATION-page grant: it writes a live product row and, paired with
+  // `products.publish`, can skip the pipeline. A merchant never does either. He
+  // holds `products.request`: create and edit go into the 3-gate review queue
+  // (moderator -> call-center -> admin), the row carries his `merchant_id`, and
+  // he cannot submit until every required field is filled. Editing an already
+  // -accepted product drops it back to `moderator_approval` — which, since only
+  // `accepted_admin` is public, is the "incoming orders freeze until re-approval"
+  // the merchant is warned about on Save.
+  ['products.request', 'products'],
   // ── Stores / Integrations (015) ────────────────────────────────────────────
   // THREE grants, not the usual two, because an integration is the MERCHANT'S
   // OWN property — unlike a country or a fee profile, which are the platform's.
@@ -226,6 +245,11 @@ export const PERMISSIONS = [
   ['integrations.view', 'integrations'],
   ['integrations.manage', 'integrations'],
   ['integrations.viewAll', 'integrations'],
+  // Split off `.manage` on purpose: a merchant wires up and edits his own store
+  // connections (`.manage`), but removing one is a staff-only act. Same shape as
+  // the `archive.restore` vs `archive.purge` split — "may change it" and "may
+  // destroy it" are different trusts.
+  ['integrations.delete', 'integrations'],
   ['archive.view', 'archive'],
   ['archive.restore', 'archive'],
   // Force delete. The one irreversible act in the platform, and the reason it
@@ -242,11 +266,26 @@ export const PERMISSIONS = [
 ];
 
 export const SELLER_PERMS = [
-  'dashboard.view', 'orders.view', 'orders.export', 'products.view', 'wallet.view', 'profile.manage',
-  // Both, and neither is an administrative grant: connecting his own Shopify
-  // store is the whole point of the Stores section, and a merchant who could
-  // see his integrations but not create one would be looking at an empty page
-  // with a disabled button. `integrations.viewAll` is pointedly NOT here — that
-  // is the staff grant, and it is the only one that widens scope beyond self.
+  'dashboard.view',
+  // Orders: VIEW ONLY, plus his own profit on them. Server-side scope
+  // (merchant_id = me) does the "only mine" half; the absence of every
+  // `orders.*` ACTION key does the "look, don't touch" — no status acts, no
+  // edit, no create. Any change a merchant wants on an order goes through a
+  // request, never a direct grant.
+  //   orders.finance.viewMarketer  the ONE finance grant he holds: the
+  //     MARKETER's payout lines — HIS money on HIS orders. The operation-cost
+  //     and company-share sections of the finance card stay gated away.
+  //   orders.export  routine self-service; the sheet rides the same `scopeFor`
+  //     predicate as the screen, so it can never carry a row he can't see.
+  'orders.view', 'orders.finance.viewMarketer', 'orders.export',
+  // Products: see his own service products and use the REQUEST path to add /
+  // edit them and their pricing — every change waits on admin approval.
+  // Deliberately NOT `products.manage` (staff, writes a live row), NOT
+  // `products.stock`, NOT `products.pricing` (he submits requests instead).
+  'products.view', 'products.request',
+  'wallet.view', 'profile.manage',
+  // Add + edit his own store connections directly, like staff. NOT
+  // `integrations.delete` (new, staff-only) and NOT `integrations.viewAll`
+  // (the see-everyone staff grant).
   'integrations.view', 'integrations.manage',
 ];

@@ -12,7 +12,7 @@ import {
   TrashIcon,
   TwoLine,
 } from "@/components/table/cells";
-import type { Column, FilterDef } from "@/components/table/types";
+import type { Column, FilterDef, HeaderAction, RowAction } from "@/components/table/types";
 import {
   fetchCountries,
   fetchMerchantOptions,
@@ -121,6 +121,12 @@ export default function ProductsPage() {
   const remove = useRowDialog<AdminProductRow>();
   const pricing = useRowDialog<AdminProductRow>();
   const me = useDashboardUser();
+  // A MERCHANT sees a deliberately reduced Products screen: only his own
+  // products (forced server-side in `adminProducts`), a four-field filter bar,
+  // three inline actions, and an Add that routes into the review pipeline.
+  // Every branch below is `isMerchant ? merchantThing : <exactly what shipped>`
+  // — no staff role's screen changes by a pixel.
+  const isMerchant = me?.roleKey === "merchant";
   // The dialog opens for anyone who may VIEW a product and is read-only without
   // the money grant — the same split the Markets & SKUs page already makes.
   // Gating the whole action on `products.pricing` would hide from a supervisor
@@ -281,16 +287,30 @@ export default function ProductsPage() {
     [t],
   );
 
-  const filters: FilterDef[] = React.useMemo(
-    () => [
-      { key: "search", label: t("table.filters"), kind: "search", placeholder: "Searching..." },
-      {
-        key: "countryCode",
-        label: t("col.country"),
-        kind: "select",
-        searchable: true,
-        options: countries.map((c) => ({ value: c.code, label: c.name })),
-      },
+  const filters: FilterDef[] = React.useMemo(() => {
+    const search: FilterDef = {
+      key: "search",
+      label: t("table.filters"),
+      kind: "search",
+      placeholder: "Searching...",
+    };
+    const country: FilterDef = {
+      key: "countryCode",
+      label: t("col.country"),
+      kind: "select",
+      searchable: true,
+      options: countries.map((c) => ({ value: c.code, label: c.name })),
+    };
+    const stock: FilterDef = { key: "inStock", label: t("col.stock"), kind: "bool" };
+
+    // Merchant: Search + Country + Stock + Date (the date range is the table's
+    // own control, enabled via `showDate` below). Nothing about sale type,
+    // "which merchant", or listed/unlisted — those are staff questions.
+    if (isMerchant) return [search, country, stock];
+
+    return [
+      search,
+      country,
       // A Both product matches EITHER value — the server reads the flag, not an
       // enum, so "wholesale" means `is_wholesale = 1` rather than "wholesale
       // only". Filtering to "wholesale" and not seeing a Both product would be
@@ -314,23 +334,30 @@ export default function ProductsPage() {
         options: merchants.map((m) => ({ value: m.id, label: m.label })),
       },
       { key: "availability", label: t("col.listed"), kind: "bool" },
-      { key: "inStock", label: t("col.stock"), kind: "bool" },
-    ],
-    [t, merchants, countries],
-  );
+      stock,
+    ];
+  }, [t, merchants, countries, isMerchant]);
 
-  return (
-    <>
-    <DataTable<AdminProductRow>
-      title={t("page.products")}
-      exportKind="products"
-      columns={columns}
-      filters={filters}
-      rowKey={(p) => p.id}
-      load={fetchProducts}
-      refreshKey={refreshKey}
-      bulkActions={[bulkArchive.action]}
-      headerActions={[
+  // ── Header actions ───────────────────────────────────────────────────────
+  // Merchant: "Add product" (into the same form staff use, gated on
+  // `products.request`) plus the same Marketplace link staff get.
+  const marketAction: HeaderAction = {
+    key: "market",
+    label: t("act.marketplace"),
+    href: PRODUCTS_URL,
+    variant: "outline",
+  };
+  const headerActions: HeaderAction[] = isMerchant
+    ? [
+        {
+          key: "add",
+          label: t("act.addProduct"),
+          href: "/products/create",
+          permission: "products.request",
+        },
+        marketAction,
+      ]
+    : [
         { key: "add", label: t("act.addProduct"), href: "/products/create", permission: "products.manage" },
         // Editing a product is now THREE pages behind three grants (see
         // ProductNav). The row action lands on the first of them, so it is
@@ -338,9 +365,42 @@ export default function ProductsPage() {
         // two this user does not hold.
         // The public catalog is its own Next app on the products subdomain, so
         // this leaves the dashboard rather than routing within it.
-        { key: "market", label: t("act.marketplace"), href: PRODUCTS_URL, variant: "outline" },
-      ]}
-      rowActions={[
+        { key: "market", label: t("act.marketplace"), href: PRODUCTS_URL, variant: "outline" as const },
+      ];
+
+  // ── Row actions ──────────────────────────────────────────────────────────
+  // Merchant: exactly three, ALL inline (no "Options" overflow), no View / no
+  // Delete / no Status. Edit + Pricing route into the review flow
+  // (`products.request`); Stock opens the stock page, which is read-only for
+  // him (no `products.stock`) — he can see his units, not move them.
+  const rowActions: Array<RowAction<AdminProductRow>> = isMerchant
+    ? [
+        {
+          key: "pricing",
+          label: "Pricing",
+          icon: <TagIcon />,
+          tone: "info" as const,
+          permission: "products.request",
+          onSelect: pricing.show,
+        },
+        {
+          key: "edit",
+          label: t("act.edit"),
+          icon: <EditIcon />,
+          tone: "primary" as const,
+          permission: "products.request",
+          onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/edit`),
+        },
+        {
+          key: "stock",
+          label: t("act.stockManager"),
+          icon: <BoxIcon />,
+          tone: "warning" as const,
+          permission: "products.request",
+          onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/stock`),
+        },
+      ]
+    : [
         {
           // Open the product's public storefront page. No permission gate —
           // anyone who can see the list can look at what's live. It is live
@@ -351,54 +411,54 @@ export default function ProductsPage() {
           key: "view",
           label: t("act.view"),
           icon: <EyeIcon />,
-          tone: "success",
-          disabled: (p) => !(p.status === "accepted_admin" && p.isDropshipping),
-          title: (p) =>
+          tone: "success" as const,
+          disabled: (p: AdminProductRow) => !(p.status === "accepted_admin" && p.isDropshipping),
+          title: (p: AdminProductRow) =>
             p.status === "accepted_admin" && p.isDropshipping
               ? undefined
               : t("act.viewUnderReview"),
-          onSelect: (p) =>
+          onSelect: (p: AdminProductRow) =>
             window.open(`${PRODUCTS_URL}/product/${p.slug}`, "_blank", "noopener"),
         },
         {
           key: "edit",
           label: t("act.edit"),
           icon: <EditIcon />,
-          tone: "primary",
+          tone: "primary" as const,
           // Into the shared "Options" overflow, same as /users. View and Delete
           // stay inline — the two things a row is looked at and retired with;
           // Edit and Pricing sit one click deeper.
           menu: true,
           // A route, not a dialog — the form is six steps and has to survive a
           // reload. See ProductForm for the rule.
-          onSelect: (p) => router.push(`/products/${p.id}/edit`),
+          onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/edit`),
           permission: "products.manage",
         },
         {
           key: "stock",
           label: t("act.stockManager"),
           icon: <BoxIcon />,
-          tone: "warning",
+          tone: "warning" as const,
           menu: true,
           // Same grant the Stock tab of the product itself sits behind (ProductNav).
           permission: "products.stock",
-          onSelect: (p) => router.push(`/products/${p.id}/stock`),
+          onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/stock`),
         },
         {
           key: "status",
           label: t("col.status"),
           icon: <FlagIcon />,
-          tone: "success",
+          tone: "success" as const,
           menu: true,
           // The Status tab is reachable by anyone who may view the product.
           permission: "products.view",
-          onSelect: (p) => router.push(`/products/${p.id}/status`),
+          onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/status`),
         },
         {
           key: "pricing",
           label: "Pricing",
           icon: <TagIcon />,
-          tone: "info",
+          tone: "info" as const,
           menu: true,
           // `products.view`, not `products.pricing`: the dialog is read-only
           // without the money grant and shows nothing the product page does
@@ -410,14 +470,28 @@ export default function ProductsPage() {
           key: "delete",
           label: t("act.delete"),
           icon: <TrashIcon />,
-          tone: "danger",
+          tone: "danger" as const,
           // Archiving a product cascades to its offers and SKUs in one batch —
           // the dialog shows that count before confirming. Its own grant since
           // the split: retiring a product and editing one are different calls.
           onSelect: remove.show,
           permission: "products.delete",
         },
-      ]}
+      ];
+
+  return (
+    <>
+    <DataTable<AdminProductRow>
+      title={t("page.products")}
+      exportKind="products"
+      columns={columns}
+      filters={filters}
+      rowKey={(p) => p.id}
+      load={fetchProducts}
+      refreshKey={refreshKey}
+      bulkActions={isMerchant ? [] : [bulkArchive.action]}
+      headerActions={headerActions}
+      rowActions={rowActions}
       />
 
       <PricingDialog

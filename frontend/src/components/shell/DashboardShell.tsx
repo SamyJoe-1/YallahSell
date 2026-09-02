@@ -111,6 +111,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         <div className="relative z-[61] hidden lg:block">
           <Sidebar
             permissions={permissions}
+            roleKey={user?.roleKey}
             collapsed={collapsed}
             onToggleCollapsed={toggleCollapsed}
             badges={DEMO_BADGES}
@@ -138,6 +139,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <div className="h-full shadow-2xl">
             <Sidebar
               permissions={permissions}
+              roleKey={user?.roleKey}
               collapsed={false}
               onToggleCollapsed={() => undefined}
               badges={DEMO_BADGES}

@@ -163,6 +163,12 @@ export class OrdersMapper {
     canBackToPending: boolean;
     settled: boolean;
     can: OrderCapabilitiesModel;
+    /**
+     * The merchant's display name, or null when the caller may not see it
+     * (`can.viewMerchant` false) or the user row has no name. Resolved by the
+     * resolver, not here — this layer does no I/O.
+     */
+    merchantLabel: string | null;
   }): OrderDetailModel {
     const o = d.order;
     const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
@@ -178,6 +184,7 @@ export class OrdersMapper {
       countryId: o.countryId,
       currencyCode: o.currencyCode,
       merchantId: o.merchantId.toString(),
+      merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,
       feeProfileId: o.feeProfileId,
 

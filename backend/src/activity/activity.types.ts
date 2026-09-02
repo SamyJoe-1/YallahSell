@@ -109,6 +109,11 @@ export type ActivityAction =
   // `integration.enabled` / `integration.disabled` above.
   | 'user.disabled'
   | 'user.enabled'
+  // Access Link (impersonation). Two verbs, because "an operator minted a
+  // login-as link" and "someone actually used one to sign in AS this account"
+  // are separate facts the audit trail is read to reconstruct after the event.
+  | 'user.access_link_minted'
+  | 'user.access_link_used'
   | 'role.permissions_changed'
   | 'country.rate_changed'
   | 'cache.flushed'

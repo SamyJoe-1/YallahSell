@@ -15,8 +15,14 @@ import { OtpService } from '../otp/otp.service';
 import { AuthzService } from '../authz/authz.service';
 import { CacheService } from '../cache/cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ActivityService } from '../activity/activity.service';
 import { TokenService, RequestMeta } from './token.service';
 import { GoogleService } from './google.service';
+import { MailService } from '../mail/mail.service';
+import {
+  accessLinkRedisKey,
+  hashAccessToken,
+} from './access-link';
 import {
   LegacyCredentialMatch,
   LegacyLinkService,
@@ -62,6 +68,8 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly cache: CacheService,
     private readonly legacyLink: LegacyLinkService,
+    private readonly mail: MailService,
+    private readonly activity: ActivityService,
   ) {}
 
   /**
@@ -778,6 +786,150 @@ export class AuthService {
   async logout(refreshToken: string, meta: RequestMeta): Promise<void> {
     await this.tokens.revokeByRawToken(refreshToken);
     await this.log(null, AuthEvent.logout, meta);
+  }
+
+  /**
+   * Redeem an "Access Link" — the one-time URL an operator with
+   * `users.accessLink` minted from the Users list. Signs the caller straight
+   * into the target account, bypassing password, 2FA and the new-device gate.
+   *
+   * It does NOT bypass the kill-switch: a target that has since been disabled,
+   * suspended or banned is refused here too (the mint already checked, but the
+   * five-minute window is long enough for an admin to flip it).
+   *
+   * SINGLE USE is enforced on the durable row, not on Redis:
+   *   UPDATE access_links SET consumed_at = now()
+   *   WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > now()
+   * `count === 0` ⇒ already used, expired, or never existed — one message for
+   * all three, so a probe learns nothing. The Redis key is burned first
+   * (best-effort `GETDEL`) as the fast path; the DB is the authority.
+   */
+  async redeemAccessLink(
+    rawToken: string,
+    meta: RequestMeta,
+  ): Promise<AuthPayload> {
+    // Fast path — remove the advisory key. A miss here is not fatal: Redis may
+    // be down or the key may have been evicted; the DB update below decides.
+    await this.cache.getDel(accessLinkRedisKey(rawToken)).catch(() => null);
+
+    const tokenHash = hashAccessToken(rawToken);
+    const now = new Date();
+    const consumed = await this.prisma.accessLink.updateMany({
+      where: { tokenHash, consumedAt: null, expiresAt: { gt: now } },
+      data: {
+        consumedAt: now,
+        consumedIp: meta.ip ?? null,
+        consumedUa: meta.userAgent?.slice(0, 512) ?? null,
+      },
+    });
+    if (consumed.count === 0) {
+      throw AppException.unauthenticated(
+        'This access link is invalid, already used, or expired.',
+      );
+    }
+
+    const link = await this.prisma.accessLink.findFirst({
+      where: { tokenHash },
+      select: { id: true, targetUserId: true, createdBy: true },
+    });
+    // updateMany just matched exactly one row, so this cannot be null.
+    if (!link) {
+      throw AppException.unauthenticated('This access link is no longer valid.');
+    }
+
+    const user = await this.prisma.user.findFirst({
+      where: { id: link.targetUserId, deletedAt: null },
+      include: { role: true },
+    });
+    if (!user) {
+      throw AppException.notFound('That account no longer exists.');
+    }
+    if (
+      !user.active ||
+      user.status === 'suspended' ||
+      user.status === 'banned'
+    ) {
+      throw new AppException(
+        ErrorCode.ACCOUNT_DISABLED,
+        'That account is disabled. The access link cannot be used.',
+      );
+    }
+
+    const issued = await this.tokens.issueSession(user.id, user.roleId, meta);
+
+    const actor = await this.prisma.user.findUnique({
+      where: { id: link.createdBy },
+      select: { firstName: true, lastName: true, username: true },
+    });
+    const actorName = actor
+      ? `${actor.firstName} ${actor.lastName}`.trim() || `@${actor.username}`
+      : `admin #${link.createdBy}`;
+
+    // Label the session so it is recognisable in the target's Sessions list,
+    // and link it back to the audit row.
+    await this.prisma.userSession.update({
+      where: { id: issued.sessionId },
+      data: { deviceLabel: `Access link · issued by ${actorName}` },
+    });
+    await this.prisma.accessLink.update({
+      where: { id: link.id },
+      data: { sessionId: issued.sessionId },
+    });
+
+    await this.log(user.id, AuthEvent.login, meta, {
+      via: 'access_link',
+      issuedBy: link.createdBy.toString(),
+      linkId: link.id.toString(),
+    });
+
+    // Staff-visible audit row (the Activity section), distinct from the
+    // AuthLog line above: `actorId` is the operator who minted the link, so
+    // "who impersonated this account" is answerable from the trail.
+    this.activity.record({
+      action: 'user.access_link_used',
+      entityType: 'user',
+      entityId: user.id.toString(),
+      entityLabel: user.email,
+      summary: `${actorName} signed in as ${user.email} via an access link`,
+      actorId: link.createdBy,
+    });
+
+    // Tell the account owner — bell + email. `void`: a notification failure
+    // must not fail the sign-in.
+    void this.notifications.emit({
+      type: 'security.access_link',
+      entityType: 'user',
+      entityId: user.id,
+      targets: [user.id],
+      title: 'Support signed in to your account',
+      body: meta.ip
+        ? `A staff member used an access link (from ${meta.ip}). Not expected? Contact support.`
+        : 'A staff member used an access link. Not expected? Contact support.',
+      data: {
+        ip: meta.ip ?? null,
+        issuedBy: link.createdBy.toString(),
+        at: now.toISOString(),
+      },
+    });
+    void this.mail
+      .sendAccessLinkUsed(user.email, actorName, meta.ip)
+      .catch((e) =>
+        this.logger.error(
+          `access-link email to ${user.email} failed: ${
+            e instanceof Error ? e.message : String(e)
+          }`,
+        ),
+      );
+
+    return {
+      user: await this.mapUser(user),
+      tokens: {
+        accessToken: issued.accessToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresIn: issued.accessExpiresIn,
+        refreshExpiresAt: issued.refreshExpiresAt,
+      },
+    };
   }
 
   async logoutAll(userId: bigint, meta: RequestMeta): Promise<void> {

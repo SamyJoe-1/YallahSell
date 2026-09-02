@@ -2,7 +2,8 @@ import 'dotenv/config';
 import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import pkg from '@prisma/client';
 import argon2 from 'argon2';
-import { PERMISSIONS, SELLER_PERMS } from './permissions.mjs';
+import { PERMISSIONS } from './permissions.mjs';
+import { ROLES, ROLE_RENAMES } from './roles.mjs';
 
 const { PrismaClient } = pkg;
 const url = new URL(process.env.DATABASE_URL);
@@ -25,27 +26,7 @@ async function main() {
     });
   }
 
-  // Roles
-  const superAdmin = await prisma.role.upsert({
-    where: { key: 'super-admin' },
-    update: {},
-    create: { key: 'super-admin', name: 'Super Admin', scope: 'admin', isSystem: true, description: 'Full access' },
-  });
-  // "Merchant" is the role every platform signup gets. It used to be keyed
-  // "seller" — rename in place so existing users keep their role link.
-  const legacySeller = await prisma.role.findUnique({ where: { key: 'seller' } });
-  const merchant = legacySeller
-    ? await prisma.role.update({
-        where: { id: legacySeller.id },
-        data: { key: 'merchant', name: 'Merchant', description: 'Standard merchant account' },
-      })
-    : await prisma.role.upsert({
-        where: { key: 'merchant' },
-        update: {},
-        create: { key: 'merchant', name: 'Merchant', scope: 'user', isSystem: true, description: 'Standard merchant account' },
-      });
-
-  // Role -> permission links
+  // Role -> permission links. Additive: seeds a grant, never revokes one.
   const linkRolePerms = async (roleId, keys) => {
     for (const k of keys) {
       const permissionId = permByKey[k].id;
@@ -56,8 +37,43 @@ async function main() {
       });
     }
   };
-  await linkRolePerms(superAdmin.id, PERMISSIONS.map(([k]) => k));
-  await linkRolePerms(merchant.id, SELLER_PERMS);
+
+  // ── Roles ─────────────────────────────────────────────────────────────────
+  // The whole built-in catalogue lives in `roles.mjs` (grants derived from the
+  // permission vocabulary). Legacy key renames run FIRST so a rename keeps the
+  // existing row and every `user_roles` membership on it:
+  //   super-admin -> developer  (the old "holds everything" role)
+  //   seller      -> merchant   (the historical signup key)
+  // A NEW, capped `super-admin` is then created by the upsert loop below.
+  for (const [from, to] of ROLE_RENAMES) {
+    if (from === to) continue;
+    const legacy = await prisma.role.findUnique({ where: { key: from } });
+    if (!legacy) continue;
+    if (await prisma.role.findUnique({ where: { key: to } })) continue;
+    await prisma.role.update({ where: { id: legacy.id }, data: { key: to } });
+    console.log(`Renamed role "${from}" -> "${to}" (id ${legacy.id}, members preserved).`);
+  }
+
+  const roleByKey = {};
+  for (const def of ROLES) {
+    roleByKey[def.key] = await prisma.role.upsert({
+      where: { key: def.key },
+      update: {
+        name: def.name,
+        scope: def.scope,
+        description: def.description,
+        isSystem: true,
+      },
+      create: {
+        key: def.key,
+        name: def.name,
+        scope: def.scope,
+        description: def.description,
+        isSystem: true,
+      },
+    });
+    await linkRolePerms(roleByKey[def.key].id, def.permissions);
+  }
 
   // ── One-time backfill for the products.manage split ────────────────────────
   //
@@ -118,8 +134,8 @@ async function main() {
       },
     });
   };
-  await mkUser('admin@clickshare.store', 'Admin', 'User', superAdmin.id, 'Admin@12345');
-  await mkUser('seller@clickshare.store', 'Demo', 'Seller', merchant.id, 'Seller@12345');
+  await mkUser('admin@clickshare.store', 'Admin', 'User', roleByKey['developer'].id, 'Admin@12345');
+  await mkUser('seller@clickshare.store', 'Demo', 'Seller', roleByKey['merchant'].id, 'Seller@12345');
 
   const counts = {
     permissions: await prisma.permission.count(),
@@ -127,8 +143,8 @@ async function main() {
     users: await prisma.user.count(),
   };
   console.log('Seed complete:', counts);
-  console.log('Login: admin@clickshare.store / Admin@12345  (super-admin, 2FA off)');
-  console.log('Login: seller@clickshare.store / Seller@12345 (seller, 2FA off)');
+  console.log('Login: admin@clickshare.store / Admin@12345  (developer, 2FA off)');
+  console.log('Login: seller@clickshare.store / Seller@12345 (merchant, 2FA off)');
 }
 
 main()

@@ -367,7 +367,54 @@ export class AdminProductService {
 
   // ── Write ──────────────────────────────────────────────────────────────────
 
-  async save(input: ProductInput, actorId: bigint | null): Promise<number> {
+  /**
+   * Re-impose the merchant limitations on the SHARED product write path.
+   *
+   * A merchant edits products through the SAME `save` / `saveContent` /
+   * `saveMarkets` calls staff use — so a field the merchant form does not
+   * render is not a control, and every rule the UI is meant to enforce is
+   * enforced again here, over the raw input, before any validation runs:
+   *
+   *   • the product is Wholesale, never Drop-shipping — his SKUs are his own
+   *     stock; the marketplace side belongs to the platform.
+   *   • every SKU is wholesale and owned by HIM — any other `merchantId`, or a
+   *     drop-shipping row, is rewritten rather than trusted.
+   *   • stock is not his to set — the caller holds no `products.stock`, and the
+   *     markets path already discards the two stock fields when `canStock` is
+   *     false (see `widen`).
+   *
+   * The "an edit falls back to the first review gate" half is applied at the
+   * `data` build in each method, because only there is create vs edit known.
+   */
+  private forceMerchantShape(
+    input: {
+      isDropshipping: boolean;
+      isWholesale: boolean;
+      offers?: { skus: { saleType: string; merchantId?: string }[] }[];
+    },
+    merchantId: bigint,
+  ): void {
+    input.isWholesale = true;
+    input.isDropshipping = false;
+    const mid = merchantId.toString();
+    for (const o of input.offers ?? []) {
+      for (const s of o.skus) {
+        s.saleType = 'wholesale';
+        s.merchantId = mid;
+      }
+    }
+  }
+
+  async save(
+    input: ProductInput,
+    actorId: bigint | null,
+    isMerchant = false,
+  ): Promise<number> {
+    // A merchant's tree is normalised to "wholesale, mine, no stock" before a
+    // single rule runs, so the ordinary validation below sees a shape it can
+    // accept and the merchant never meets an error about a field his form does
+    // not show.
+    if (isMerchant && actorId != null) this.forceMerchantShape(input, actorId);
     const groups = parseVarietyGroups(input.varieties);
     if (input.details !== undefined && input.details !== null) {
       assertJsonArray(input.details, 'details');
@@ -536,9 +583,15 @@ export class AdminProductService {
       isDropshipping: input.isDropshipping,
       isWholesale: input.isWholesale,
       sortOrder: input.sortOrder,
-      // `status` is absent on purpose — see the class docblock. A new product
-      // takes the schema default (`moderator_approval`) and moves only through
-      // the workflow.
+      // `status` is absent on purpose for a STAFF save — see the class docblock:
+      // a new product takes the schema default (`moderator_approval`) and moves
+      // only through the workflow. The ONE exception is a MERCHANT editing an
+      // existing product: that must fall back to the first review gate, because
+      // a merchant may not change an approved product and keep it live. (A
+      // merchant CREATE needs nothing here — the default is already the gate.)
+      ...(isMerchant && input.id
+        ? { status: 'moderator_approval' as const }
+        : {}),
     };
 
     const productId = await this.db.$transaction(

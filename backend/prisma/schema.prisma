@@ -145,6 +145,7 @@ model User {
   sessions        UserSession[]
   otpCodes        OtpCode[]
   authLogs        AuthLog[]
+  accessLinks     AccessLink[]     @relation("AccessLinkTarget")
   notifications   Notification[]
   deletionBatches DeletionBatch[]  @relation("DeletionActor")
 
@@ -455,6 +456,57 @@ model OtpCode {
   @@index([target, purpose])
   @@index([expiresAt])
   @@map("otp_codes")
+}
+
+// ── Access Link — one-time "log in as this user" URL (admin impersonation) ────
+/// Minted from the Users list by an operator holding `users.accessLink`
+/// (seeded onto `developer` + `super-admin` ONLY). Redeeming it signs the
+/// holder straight into `targetUser` — no password, no 2FA, no new-device
+/// gate. It does NOT bypass the kill-switch: redemption refuses a target that
+/// is disabled, banned or suspended (re-enable the account first).
+///
+/// DURABLE, deliberately not Redis-only the way `LegacyLinkService` is: this
+/// row is the AUDIT record — who impersonated whom, from what IP, when — and
+/// has to outlive a cache flush. A parallel `access:link:<token>` Redis key
+/// does the fast single-use check; this table is the tiebreaker and the
+/// history. Single use is atomic:
+///   UPDATE access_links SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL
+/// affected_rows = 0 ⇒ already redeemed. No read-then-write race.
+///
+/// The raw token is 32 random bytes, returned once from the mint call and
+/// never stored — only its sha-256 (`tokenHash`), same rule as
+/// `UserSession.refreshTokenHash` and `OtpCode.codeHash`.
+///
+/// COLD PATH: a handful of mints a day, one redeem each. No cache, no
+/// rollups. Expired / consumed rows are swept by the OtpCode-style cleanup.
+model AccessLink {
+  id           BigInt    @id @default(autoincrement())
+  /// The account this link signs into.
+  targetUserId BigInt    @map("target_user_id")
+  /// The operator who minted it. A plain scalar, not a FK — mirrors
+  /// `User.deletedBy`: a second FK back into `users` adds a self-cycle for no
+  /// gain, and an audit pointer must not vanish if that operator is archived.
+  createdBy    BigInt    @map("created_by")
+  /// sha-256 hex of the raw token. UNIQUE ⇒ redeem is one indexed lookup.
+  tokenHash    String    @unique @map("token_hash") @db.VarChar(64)
+  expiresAt    DateTime  @map("expires_at")
+  consumedAt   DateTime? @map("consumed_at")
+  /// Filled on redemption, for the audit line.
+  consumedIp   String?   @map("consumed_ip") @db.VarChar(64)
+  consumedUa   String?   @map("consumed_ua") @db.VarChar(512)
+  /// The `user_sessions` row minted on redemption, so the impersonation
+  /// session and this record stay linked. NULL until consumed. Plain string,
+  /// not a FK — the session may be revoked/pruned independently.
+  sessionId    String?   @map("session_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  target User @relation("AccessLinkTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  /// "the live link for this user" (mint revokes any prior unconsumed one) and
+  /// "this user's access-link history".
+  @@index([targetUserId, consumedAt])
+  @@index([expiresAt])
+  @@map("access_links")
 }
 
 // ── Auth activity log (security settings page + audit) ───────────────────────

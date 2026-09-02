@@ -9,7 +9,16 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ActivityService } from '../activity/activity.service';
 import { TokenService } from '../auth/token.service';
 import { GeoService } from '../geo/geo.service';
+import { ConfigService } from '@nestjs/config';
 import { AppException } from '../common/errors/app.exception';
+import { assertActorOutranksTarget } from '../authz/rank';
+import {
+  ACCESS_LINK_TTL_SEC,
+  accessLinkRedisKey,
+  buildAccessLinkUrl,
+  hashAccessToken,
+  newAccessToken,
+} from '../auth/access-link';
 import type {
   BannerInput,
   CategoryInput,
@@ -59,6 +68,10 @@ export class AdminCrudService {
     private readonly notifications: NotificationsService,
     private readonly tokens: TokenService,
     private readonly geo: GeoService,
+    // LAST param on purpose — the focused unit spec constructs this service
+    // positionally; anything appended stays undefined there and its paths
+    // (mintAccessLink) are not exercised by that spec.
+    private readonly config: ConfigService,
   ) {}
 
   private async invalidateCatalog(): Promise<void> {
@@ -918,27 +931,110 @@ export class AdminCrudService {
     targetRoles: Array<{ role: { key: string; scope: string } }>,
   ): Promise<void> {
     if (actorId === null) return;
-
     const actorRoles = await this.prisma.userRole.findMany({
       where: { userId: actorId },
       select: { role: { select: { key: true, scope: true } } },
     });
+    // The rule lives in authz/rank.ts — one home, shared with the Access Link
+    // mint. It keys "top tier" on `developer` AND `super-admin` (the rename
+    // made `developer` the holds-everything role).
+    assertActorOutranksTarget(actorId, actorRoles, targetRoles);
+  }
 
-    const isSuper = (rs: Array<{ role: { key: string } }>) =>
-      rs.some((r) => r.role.key === 'super-admin');
-    const isAdminScoped = (rs: Array<{ role: { scope: string } }>) =>
-      rs.some((r) => r.role.scope === 'admin');
-
-    if (isSuper(targetRoles) && !isSuper(actorRoles)) {
+  /**
+   * "Access Link" — mint a 5-minute, single-use URL that logs its holder
+   * straight into `userId`'s account. Guarded resolver-side by
+   * `users.accessLink` (seeded onto `developer` + `super-admin` only).
+   *
+   * Refuses: your own account; a target whose role outranks yours
+   * (`assertOutranks`); a target that is disabled / suspended / banned — the
+   * kill-switch still wins, re-enable the account first. Fails closed when
+   * Redis is down (the redeem needs the fast-path key).
+   *
+   * One live link per target: any prior unconsumed row (and its Redis key) is
+   * dropped first, so a second click invalidates the first URL.
+   *
+   * Returns the full clipboard URL. The raw token is in it and is NEVER stored
+   * — only its sha-256 goes to `access_links.token_hash`.
+   */
+  async mintAccessLink(userId: string, actorId: bigint): Promise<string> {
+    const uid = BigInt(userId);
+    if (uid === actorId) {
       throw AppException.forbidden(
-        'Only a super-admin can change access for another super-admin.',
+        'You cannot mint an access link for your own account.',
       );
     }
-    if (isAdminScoped(targetRoles) && !isAdminScoped(actorRoles)) {
+
+    const target = await this.prisma.user.findFirst({
+      where: { id: uid, deletedAt: null },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        active: true,
+        status: true,
+        roles: { select: { role: { select: { key: true, scope: true } } } },
+      },
+    });
+    if (!target) throw AppException.notFound('That user does not exist.');
+
+    await this.assertOutranks(actorId, target.roles);
+
+    if (
+      !target.active ||
+      target.status === 'suspended' ||
+      target.status === 'banned'
+    ) {
       throw AppException.forbidden(
-        'You cannot change access for an account with a higher role than yours.',
+        'That account is disabled or banned. Re-enable it before issuing an access link.',
       );
     }
+
+    const raw = newAccessToken();
+    const tokenHash = hashAccessToken(raw);
+    const expiresAt = new Date(Date.now() + ACCESS_LINK_TTL_SEC * 1000);
+
+    const stale = await this.prisma.accessLink.findMany({
+      where: { targetUserId: uid, consumedAt: null },
+      select: { id: true, tokenHash: true },
+    });
+    if (stale.length) {
+      await this.prisma.accessLink.deleteMany({
+        where: { id: { in: stale.map((s) => s.id) } },
+      });
+      await this.cache.del(
+        ...stale.map((s) => `access:link:${s.tokenHash}`),
+      );
+    }
+
+    const link = await this.prisma.accessLink.create({
+      data: { targetUserId: uid, createdBy: actorId, tokenHash, expiresAt },
+      select: { id: true },
+    });
+
+    await this.cache.set(
+      accessLinkRedisKey(raw),
+      {
+        linkId: link.id.toString(),
+        targetUserId: uid.toString(),
+        createdBy: actorId.toString(),
+      },
+      ACCESS_LINK_TTL_SEC,
+    );
+
+    this.activity.record({
+      action: 'user.access_link_minted',
+      entityType: 'user',
+      entityId: String(uid),
+      entityLabel: target.email,
+      summary: `Minted a 5-minute access link for ${target.email}`,
+      actorId,
+    });
+
+    const base =
+      this.config.get<string[]>('frontendOrigins')?.[0] ??
+      'http://localhost:3000';
+    return buildAccessLinkUrl(base, raw);
   }
 
   /**

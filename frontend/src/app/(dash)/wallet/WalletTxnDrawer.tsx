@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { cn } from "@/lib/cn";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Pill } from "@/components/table/cells";
@@ -36,28 +37,72 @@ interface Props {
   onChanged: () => void;
 }
 
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
+/**
+ * One label/value pair, stacked. These live inside a `Section` grid, so several
+ * sit side by side on a row instead of each eating a full line — the panel that
+ * used to scroll now fits.
+ *
+ * `span` promotes a cell to the full grid width (running-total lines, dividers);
+ * `accent` tints the value.
+ */
+function Cell({
+  label,
+  value,
+  span,
+  accent,
+}: {
+  label: string;
+  value: React.ReactNode;
+  span?: boolean;
+  accent?: "success";
+}) {
   return (
-    <div className="flex items-baseline justify-between gap-4 py-1 text-[13px]">
-      <span className="text-[var(--text-faint)]">{label}</span>
-      <span className="tabular-nums">{value}</span>
+    <div className={cn("flex min-w-0 flex-col gap-0.5 py-1", span && "col-span-full")}>
+      <span className="text-[11px] uppercase tracking-wide text-[var(--text-faint)]">
+        {label}
+      </span>
+      <span
+        className={cn(
+          "truncate text-[13px] tabular-nums",
+          accent === "success" && "font-semibold text-[var(--color-success)]",
+        )}
+      >
+        {value}
+      </span>
     </div>
   );
+}
+
+/** Full-width rule between running-total blocks inside a `Section`. */
+function Divider() {
+  return <div className="col-span-full my-1 border-t border-[var(--border-subtle)]" />;
 }
 
 function Section({
   title,
   children,
+  cols = 3,
 }: {
   title: string;
   children: React.ReactNode;
+  /** Max columns at the widest breakpoint. */
+  cols?: 2 | 3;
 }) {
   return (
     <section className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3">
-      <h4 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+      <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
         {title}
       </h4>
-      {children}
+      <div
+        className={cn(
+          "grid gap-x-6 gap-y-1",
+          cols === 2
+            ? "sm:grid-cols-2"
+            : "sm:grid-cols-2 md:grid-cols-3",
+        )}
+      >
+        {children}
+      </div>
     </section>
   );
 }
@@ -114,7 +159,7 @@ export function WalletTxnDrawer({
       open={open}
       onClose={onClose}
       loading={loading}
-      size="lg"
+      size="xl"
       title={
         <span className="flex items-center gap-2">
           Transaction
@@ -171,114 +216,119 @@ export function WalletTxnDrawer({
     >
       {detail && (
         <div className="space-y-3">
-          <Section title="Transaction">
-            <Row
-              label="Amount (USD)"
-              value={
-                <strong style={{ color: "var(--color-success)" }}>
-                  {formatUsd(detail.row.grossBase)}
-                </strong>
-              }
-            />
-            {detail.row.grossSrc && (
-              <Row
-                label="Amount (order currency)"
-                value={formatMoney(detail.row.grossSrc, cur)}
-              />
+          <div
+            className={cn(
+              "grid gap-3",
+              isOrder && detail.row.orderId && "md:grid-cols-2",
             )}
-            <Row label="Kind" value={detail.row.kind} />
-            <Row
-              label="Created"
-              value={new Date(detail.row.createdAt).toLocaleString()}
-            />
-            {detail.row.note && <Row label="Note" value={detail.row.note} />}
-          </Section>
-
-          {isOrder && detail.row.orderId && (
-            <Section title="Order">
-              <Row
-                label="Reference"
-                value={
-                  <button
-                    type="button"
-                    className="font-mono text-[var(--color-primary)] hover:underline"
-                    onClick={() => {
-                      onClose();
-                      router.push(`/orders/${detail.row.orderId}`);
-                    }}
-                  >
-                    {detail.row.orderReference}
-                  </button>
-                }
+          >
+            <Section title="Transaction">
+              <Cell
+                label="Amount (USD)"
+                accent="success"
+                value={formatUsd(detail.row.grossBase)}
               />
-              {detail.orderType && (
-                <Row label="Type" value={detail.orderType} />
+              {detail.row.grossSrc && (
+                <Cell
+                  label="Amount (order currency)"
+                  value={formatMoney(detail.row.grossSrc, cur)}
+                />
               )}
-              {detail.orderStatus && (
-                <Row label="Status" value={detail.orderStatus} />
+              <Cell label="Kind" value={detail.row.kind} />
+              <Cell
+                label="Created"
+                value={new Date(detail.row.createdAt).toLocaleString()}
+              />
+              {detail.row.note && (
+                <Cell label="Note" span value={detail.row.note} />
               )}
-              <Row label="Epoch" value={detail.row.epoch} />
             </Section>
-          )}
+
+            {isOrder && detail.row.orderId && (
+              <Section title="Order">
+                <Cell
+                  label="Reference"
+                  value={
+                    <button
+                      type="button"
+                      className="font-mono text-[var(--color-primary)] hover:underline"
+                      onClick={() => {
+                        onClose();
+                        router.push(`/orders/${detail.row.orderId}`);
+                      }}
+                    >
+                      {detail.row.orderReference}
+                    </button>
+                  }
+                />
+                {detail.orderType && (
+                  <Cell label="Type" value={detail.orderType} />
+                )}
+                {detail.orderStatus && (
+                  <Cell label="Status" value={detail.orderStatus} />
+                )}
+                <Cell label="Epoch" value={detail.row.epoch} />
+              </Section>
+            )}
+          </div>
 
           {b && (
             <Section title={`Settlement (${cur})`}>
-              <Row label="Primary total" value={formatMoney(b.primaryTotal, cur)} />
-              <Row
+              <Cell label="Primary total" value={formatMoney(b.primaryTotal, cur)} />
+              <Cell
                 label="Primary cost"
                 value={formatMoney(`-${b.primaryCostTotal}`, cur)}
               />
-              <Row
+              <Cell
                 label="Delivery fee"
                 value={formatMoney(`-${b.deliveryFee}`, cur)}
               />
               {Number(b.rtoFee) > 0 && (
-                <Row label="RTO fee" value={formatMoney(`-${b.rtoFee}`, cur)} />
+                <Cell label="RTO fee" value={formatMoney(`-${b.rtoFee}`, cur)} />
               )}
-              <Row
+              <Cell
                 label="= Primary net"
+                span
                 value={<strong>{formatMoney(b.primaryNet, cur)}</strong>}
               />
-              <hr className="my-1.5 border-[var(--border-subtle)]" />
-              <Row label="Lift total" value={formatMoney(b.liftTotal, cur)} />
-              <Row
+              <Divider />
+              <Cell label="Lift total" value={formatMoney(b.liftTotal, cur)} />
+              <Cell
                 label="Lift cost"
                 value={formatMoney(`-${b.liftCostTotal}`, cur)}
               />
-              <Row label="Lift profit" value={formatMoney(b.liftProfit, cur)} />
+              <Cell label="Lift profit" value={formatMoney(b.liftProfit, cur)} />
               {Number(b.freeGiftCost) > 0 && (
-                <Row
+                <Cell
                   label="Free-gift cost"
                   value={formatMoney(`-${b.freeGiftCost}`, cur)}
                 />
               )}
-              <Row
+              <Cell
                 label="= Marketer lift net"
+                span
                 value={<strong>{formatMoney(b.marketerLiftNet, cur)}</strong>}
               />
-              <hr className="my-1.5 border-[var(--border-subtle)]" />
+              <Divider />
               {Number(b.feesTotal) > 0 && (
-                <Row
+                <Cell
                   label="Fees charged"
                   value={formatMoney(`-${b.feesTotal}`, cur)}
                 />
               )}
-              <Row
+              <Cell
                 label="Payout"
-                value={
-                  <strong style={{ color: "var(--color-success)" }}>
-                    {formatMoney(b.payout, cur)}
-                  </strong>
-                }
+                accent="success"
+                value={<strong>{formatMoney(b.payout, cur)}</strong>}
               />
-              <Row label="FX rate (local per USD)" value={b.exchangeRate} />
+              <Cell label="FX rate (local per USD)" value={b.exchangeRate} />
             </Section>
           )}
 
           {detail.fees.length > 0 && (
             <Section title="Fee lines">
               {detail.fees.map((f) => (
-                <Row
+                <Cell
                   key={f.feeKey}
                   label={f.label}
                   value={formatMoney(f.amount, cur)}
@@ -290,7 +340,7 @@ export function WalletTxnDrawer({
           {detail.costLines.length > 0 && (
             <Section title="Product cost">
               {detail.costLines.map((l, i) => (
-                <Row
+                <Cell
                   key={i}
                   label={`#${l.productId} · ${l.kind} × ${l.qty}`}
                   value={formatMoney(l.lineCost, cur)}
@@ -300,9 +350,9 @@ export function WalletTxnDrawer({
           )}
 
           {detail.ledger.length > 0 && (
-            <Section title="Ledger split">
+            <Section title="Ledger split" cols={2}>
               {detail.ledger.map((l, i) => (
-                <Row
+                <Cell
                   key={i}
                   label={`${l.account} (${l.reason})`}
                   value={

@@ -392,6 +392,7 @@ function Entry({
 
 export function Sidebar({
   permissions,
+  roleKey,
   collapsed,
   onToggleCollapsed,
   badges,
@@ -399,6 +400,8 @@ export function Sidebar({
   inDrawer = false,
 }: {
   permissions: string[];
+  /** The caller's role key — merchant gets a couple of collapsed nav entries. */
+  roleKey?: string | null;
   collapsed: boolean;
   onToggleCollapsed: () => void;
   /** Red unread counters keyed by nav badgeKey. */
@@ -409,7 +412,10 @@ export function Sidebar({
 }) {
   const { t } = useI18n();
   const asideRef = React.useRef<HTMLElement>(null);
-  const sections = React.useMemo(() => visibleSections(permissions), [permissions]);
+  const sections = React.useMemo(
+    () => visibleSections(permissions, roleKey),
+    [permissions, roleKey],
+  );
   const isCollapsed = collapsed && !inDrawer;
 
   // Cursor-following light: writes CSS vars consumed by .cs-sidebar::after.

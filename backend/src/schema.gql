@@ -1244,6 +1244,7 @@ type Mutation {
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
+  adminMintAccessLink(userId: ID!): String!
   adminPublishProduct(productId: Int!): String!
   adminPurge(batchId: String!): ArchiveResultModel!
   adminPurgeMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
@@ -1368,6 +1369,7 @@ type Mutation {
   planOrderImport(input: PlanOrderImportInput!): OrderPlan!
   recordClientError(input: RecordClientErrorInput!): String!
   recordPageView(input: RecordPageViewInput!): Boolean!
+  redeemAccessLink(input: RedeemAccessLinkInput!): AuthPayload!
   refreshToken(input: RefreshInput!): AuthTokens!
   register(input: RegisterInput!): RegisterResult!
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
@@ -1527,6 +1529,7 @@ type OrderCapabilities {
   viewCompanyFinance: Boolean!
   viewFees: Boolean!
   viewMarketerFinance: Boolean!
+  viewMerchant: Boolean!
 }
 
 type OrderContact {
@@ -1648,6 +1651,11 @@ type OrderDetail {
   """
   itemsEditable: Boolean!
   merchantId: ID!
+
+  """
+  The merchant's display name, resolved from `users` (24h identity-tier cache, same path as the activity timeline's actor labels). NULL when the caller lacks `orders.viewAll` — see `can.viewMerchant` — or when the user row genuinely has no name.
+  """
+  merchantLabel: String
   money: OrderMoney!
   nextDispatchStages: [OrderDispatchStage!]!
   nextStatuses: [OrderStatus!]!
@@ -2752,6 +2760,10 @@ input RecordPageViewInput {
   navType: String!
   page: String!
   ttfbMs: Float
+}
+
+input RedeemAccessLinkInput {
+  token: String!
 }
 
 type RedisStatsModel {

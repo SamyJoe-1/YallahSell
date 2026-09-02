@@ -61,6 +61,7 @@ describe('AdminCrudService.setUserActive', () => {
       notifications as never,
       tokens as never,
       { invalidateDialCodes: jest.fn(() => Promise.resolve()) } as never, // geo — unused on this path
+      { get: jest.fn(() => ['http://localhost:3000']) } as never, // config — only mintAccessLink reads it
     );
     return {
       service,

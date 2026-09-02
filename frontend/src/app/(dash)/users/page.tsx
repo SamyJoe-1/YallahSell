@@ -15,7 +15,8 @@ import {
 import { CountryFlag } from "@/lib/flag";
 import type { Column, FilterDef, FilterOption } from "@/components/table/types";
 import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
-import { setUserActive } from "@/lib/api/admin-mutations";
+import { setUserActive, mintAccessLink } from "@/lib/api/admin-mutations";
+import { notify } from "@/lib/notify";
 import { groupFor, USER_GROUPS } from "@/lib/dashboard/user-groups";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -75,6 +76,16 @@ function CheckIcon() {
   );
 }
 
+/** Access link — a chain link. */
+function LinkIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+      <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+    </svg>
+  );
+}
+
 /**
  * The one place the client mirrors the server's privilege guard on
  * `adminSetUserActive` — see AdminCrudService.assertOutranks. It only HIDES a
@@ -84,10 +95,14 @@ function CheckIcon() {
  * the only rank fact we can check here is super-admin. The admin-scoped-vs-not
  * edge is left to the server's 403 (with its explanatory message).
  */
+/** `developer` + `super-admin` — the top tier, mirrors authz/rank.ts on the server. */
+const TOP_TIER_ROLE_KEYS = ["developer", "super-admin"];
+
 function cannotToggle(row: AdminUserRow, meId?: string, meRoleKey?: string | null): boolean {
   if (meId && String(row.id) === String(meId)) return true;
-  const targetIsSuperAdmin = row.roles.some((r) => r.key === "super-admin");
-  if (targetIsSuperAdmin && meRoleKey !== "super-admin") return true;
+  const targetIsTop = row.roles.some((r) => TOP_TIER_ROLE_KEYS.includes(r.key));
+  const meIsTop = !!meRoleKey && TOP_TIER_ROLE_KEYS.includes(meRoleKey);
+  if (targetIsTop && !meIsTop) return true;
   return false;
 }
 
@@ -255,6 +270,26 @@ export default function UsersPage() {
   // about a cascade, not a form.
   const remove = useRowDialog<AdminUserRow>();
   const toggleAccess = useRowDialog<AdminUserRow>();
+
+  // "Access link" row action — mint a 5-minute one-use login URL and put it on
+  // the clipboard. Kept as a plain async helper (not a dialog): it is one
+  // click, one toast.
+  const copyAccessLink = React.useCallback(async (u: AdminUserRow) => {
+    try {
+      const url = await mintAccessLink(u.id);
+      try {
+        await navigator.clipboard.writeText(url);
+        notify.success("Access link copied");
+      } catch {
+        // Clipboard blocked (insecure context / denied) — surface the URL.
+        notify.info(url);
+      }
+    } catch (e) {
+      notify.error(
+        e instanceof Error ? e.message : "Could not create the access link.",
+      );
+    }
+  }, []);
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const bulkArchive = useBulkArchive<AdminUserRow>({
@@ -367,6 +402,21 @@ export default function UsersPage() {
           permission: "wallet.viewAll",
           // Merchant-only, same set as Products above.
           hidden: (u) => !u.roles.some((r) => MERCHANT_ROLE_KEYS.includes(r.key)),
+        },
+        {
+          // "Access Link" — mint a 5-minute, single-use URL and drop it on the
+          // clipboard. Opening it signs you in AS this account (no password /
+          // 2FA). `users.accessLink` is super-admin + developer only, so this
+          // row action is invisible to everyone else.
+          key: "access-link",
+          label: "Access link",
+          icon: <LinkIcon />,
+          tone: "info",
+          menu: true,
+          permission: "users.accessLink",
+          // Server also refuses these; hide rather than 403 on click.
+          hidden: (u) => !u.active || cannotToggle(u, me?.id, me?.roleKey),
+          onSelect: (u) => void copyAccessLink(u),
         },
         {
           key: "delete",

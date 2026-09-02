@@ -58,6 +58,8 @@ export type NotificationType =
   | 'order.delivered'
   // ── Security. Addressed to ONE account owner and nobody else. ─────────────
   | 'security.new_device'
+  // A staff member redeemed an Access Link and is now signed in AS this user.
+  | 'security.access_link'
   // ── System broadcast (the future manual push to all merchants) ────────────
   | 'system.announcement';
 
@@ -182,6 +184,11 @@ export const AUDIENCE: Record<NotificationType, AudienceSpec> = {
   // supervisor grant that should widen it. `permission: null` makes that
   // structural: there is no key anybody could hold that would return this row.
   'security.new_device': { permission: null, addressed: true },
+
+  // Same shape as new_device and for the same reason: a "someone accessed your
+  // account" alert concerns exactly the account owner. No permission arm — no
+  // key anybody could hold widens it.
+  'security.access_link': { permission: null, addressed: true },
 
   // A broadcast to everybody who can open the dashboard at all. `dashboard.view`
   // is the closest thing to "is a user of this platform" that is already a

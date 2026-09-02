@@ -10,6 +10,7 @@ import {
   IdentityInput,
   LoginInput,
   LogoutInput,
+  RedeemAccessLinkInput,
   RefreshInput,
   RegisterInput,
   RequestPasswordResetInput,
@@ -152,6 +153,20 @@ export class AuthResolver {
     @Context() ctx: { req: any },
   ): Promise<AuthTokens> {
     return this.auth.refresh(input.refreshToken, requestMeta(ctx.req));
+  }
+
+  /**
+   * Redeem an Access Link — the one-time URL an operator minted from the Users
+   * list. PUBLIC (no guard): the caller is not yet authenticated, the token IS
+   * the credential. Single-use + 5-minute expiry are enforced in the service;
+   * the account owner is notified by bell + email.
+   */
+  @Mutation(() => AuthPayload)
+  redeemAccessLink(
+    @Args('input') input: RedeemAccessLinkInput,
+    @Context() ctx: { req: any },
+  ): Promise<AuthPayload> {
+    return this.auth.redeemAccessLink(input.token, requestMeta(ctx.req));
   }
 
   @Mutation(() => OkResult)

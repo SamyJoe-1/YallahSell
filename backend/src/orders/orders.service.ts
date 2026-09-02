@@ -339,10 +339,13 @@ export class OrdersService {
    * The free-text box.
    *
    * ── One term ──────────────────────────────────────────────────────────────
-   * Digits (a single token, or anything starting `+`/`00`) are a phone: reduced
-   * to the national part (agents paste "+966 50 123 4567" and the column holds
-   * "501234567") and matched as a PREFIX, the only shape idx_orders_phone can
-   * serve. Any other single term matches the reference or the client name by
+   * A lone run of digits ("90053") is ambiguous — it matches the order `id`
+   * (PK point-read, dropped past 15 digits), the `client_phone` PREFIX (the
+   * only shape idx_orders_phone serves), and a numeric integration `reference`,
+   * OR-ed together. A token that starts `+`/`00` or carries phone punctuation
+   * is unambiguously a phone: reduced to the national part (agents paste
+   * "+966 50 123 4567" and the column holds "501234567") and matched as a
+   * PREFIX. Any other single term matches the reference or the client name by
    * `contains` — and, when it looks like a code (`has a '-' and a digit`), a
    * line whose SKU code contains it too. That last arm is a `contains`, not an
    * `IN`: the EXISTS is anchored to the order's own handful of items, so the
@@ -359,12 +362,33 @@ export class OrdersService {
    * Unmatched tokens simply contribute nothing. No cap: every arm is an
    * indexed `IN`, so a long list is one index range per bucket, not a scan.
    */
+  /**
+   * The OR for a lone run of digits — AMBIGUOUS between an order id and the
+   * start of a phone. `id` is a PK point-read (up to 15 digits; past that it is
+   * a phone, never an id), the phone arm is the prefix idx_orders_phone serves,
+   * and `reference` covers integration orders whose reference is the numeric
+   * store order-number. ONE definition, called from both the raw single-term
+   * path and the collapsed-paste path ("90053 90053" de-dupes to one digit
+   * token and must still resolve by id) so the two cannot drift.
+   */
+  private static digitTermClause(digits: string): Prisma.OrderWhereInput {
+    const or: Prisma.OrderWhereInput[] = [{ reference: { contains: digits } }];
+    if (digits.length <= 15) or.push({ id: BigInt(digits) });
+    const nat = OrdersService.nationalDigits(digits);
+    if (nat) or.push({ clientPhone: { startsWith: nat } });
+    return { OR: or };
+  }
+
   private static searchClause(term?: string | null): Prisma.OrderWhereInput {
     const q = term?.trim();
     if (!q) return {};
 
-    // A phone is pasted as ONE token, or with an international prefix — keep
-    // that on the single-term path even when it carries grouping spaces.
+    // This is why the queue box finds "90053" by order id.
+    if (/^\d+$/.test(q)) return OrdersService.digitTermClause(q);
+
+    // An international / punctuated phone is pasted as ONE token, or with a
+    // '+'/'00' prefix — unambiguously a phone, keep it on the single-term path
+    // even when it carries grouping spaces.
     const isPhone =
       /^[\d +()-]+$/.test(q) && (/^(\+|00)/.test(q) || !/\s/.test(q));
     if (isPhone) {
@@ -381,6 +405,11 @@ export class OrdersService {
       // Match the CLEANED token, never `q` — "X  X" and "X " both collapse to
       // one token, but `q` still carries the whitespace and would miss.
       const one = tokens[0] ?? q;
+      // A paste that de-duped down to a single all-digit token ("90053 90053")
+      // is still the ambiguous-digit case — it must resolve by id / phone /
+      // reference, not fall through to a client-name `contains` that never
+      // matches the order it names.
+      if (/^\d+$/.test(one)) return OrdersService.digitTermClause(one);
       const or: Prisma.OrderWhereInput[] = [
         { reference: { contains: one } },
         { clientName: { contains: one } },

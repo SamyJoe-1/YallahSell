@@ -136,3 +136,10 @@ export class RefreshInput {
 export class LogoutInput {
   @Field() @IsString() @IsNotEmpty() refreshToken!: string;
 }
+
+@InputType()
+export class RedeemAccessLinkInput {
+  // 64 hex chars (32 random bytes). Bounded so a garbage payload is rejected
+  // by validation before it ever reaches a DB lookup.
+  @Field() @IsString() @Length(64, 64) token!: string;
+}

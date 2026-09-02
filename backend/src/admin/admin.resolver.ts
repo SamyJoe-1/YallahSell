@@ -234,8 +234,30 @@ export class AdminResolver {
 
   @Query(() => AdminProductPageModel)
   @Permissions('products.view')
-  adminProducts(@Args() args: AdminProductsArgs): Promise<AdminProductPageModel> {
+  async adminProducts(
+    @Args() args: AdminProductsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<AdminProductPageModel> {
+    // A MERCHANT sees only his own products, exactly the way a merchant sees
+    // only his own orders: the scope is forced server-side, never trusted from
+    // the client. "His product" = has ≥1 live wholesale SKU of his — the same
+    // definition the `merchantId` filter already uses — so this just pins that
+    // filter to the caller and ignores whatever `merchantId` he sent. Staff
+    // callers are unaffected: `merchantId` stays whatever the filter panel set.
+    if (await this.isMerchantCaller(me.id)) {
+      args.merchantId = me.id.toString();
+    }
     return this.catalog.products(args);
+  }
+
+  /**
+   * True for a merchant-tier caller: holds `products.request` (the merchant
+   * add/edit-by-review grant) and NOT `products.manage` (the staff grant that
+   * writes a live product row). One cached permission read.
+   */
+  private async isMerchantCaller(userId: bigint): Promise<boolean> {
+    const perms = await this.authz.getEffectivePermissions(userId);
+    return perms.has('products.request') && !perms.has('products.manage');
   }
 
   @Query(() => AdminCountryPageModel)
@@ -558,6 +580,24 @@ export class AdminResolver {
     return this.crud.setUserActive(userId, active, me.id);
   }
 
+  /**
+   * "Access Link" — mint a 5-minute, single-use URL that logs its holder
+   * straight into `userId`'s account. Returns the full clipboard URL.
+   *
+   * `users.accessLink` is seeded onto `developer` + `super-admin` ONLY — this
+   * is impersonation, the narrowest grant in the vocabulary. The service also
+   * refuses self, a target that outranks the caller, and a disabled/banned
+   * target (re-enable it first).
+   */
+  @Mutation(() => String)
+  @Permissions('users.accessLink')
+  adminMintAccessLink(
+    @Args('userId', { type: () => ID }) userId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.crud.mintAccessLink(userId, me.id);
+  }
+
 
   // ── Product create / edit ──────────────────────────────────────────────────
   //
@@ -585,12 +625,23 @@ export class AdminResolver {
    * product past a gate it has not passed.
    */
   @Mutation(() => Int)
-  @Permissions('products.manage')
-  adminSaveProduct(
+  @Permissions('products.view')
+  async adminSaveProduct(
     @Args('input') input: ProductInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<number> {
-    return this.products.save(input, me.id);
+    // Two doors into ONE mutation. Staff hold `products.manage` — writes a live
+    // row and drives the approval pipeline by hand. A MERCHANT holds
+    // `products.request` instead: he edits the SAME tree, but `save()` forces
+    // it to Wholesale / his own SKUs / no stock, and drops the product back to
+    // the first review gate on every edit. `@Permissions` is AND-only, so the
+    // OR is resolved here rather than by the decorator (`products.view` on the
+    // decorator is the floor — both callers have it).
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    const canManage = perms.has('products.manage');
+    const isMerchant = !canManage && perms.has('products.request');
+    if (!canManage && !isMerchant) throw AppException.forbidden();
+    return this.products.save(input, me.id, isMerchant);
   }
 
   // ── The product's dedicated pages ──────────────────────────────────────────

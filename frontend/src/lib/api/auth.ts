@@ -130,6 +130,21 @@ export async function verifyEmail(registrationToken: string, code: string): Prom
   return verifyEmail;
 }
 
+/**
+ * Redeem an Access Link — the one-time token in `/access/<token>`. On success
+ * the returned tokens are stored exactly like a normal login, so the caller is
+ * now signed in AS the target account. The token is single-use and expires 5
+ * minutes after it was minted; the account owner is emailed + notified.
+ */
+export async function redeemAccessLink(token: string): Promise<AuthPayload> {
+  const { redeemAccessLink } = await gql<{ redeemAccessLink: AuthPayload }>(
+    `mutation RedeemAccessLink($input: RedeemAccessLinkInput!){ redeemAccessLink(input:$input){ ${PAYLOAD_FIELDS} } }`,
+    { input: { token } },
+  );
+  authStore.set(redeemAccessLink.tokens);
+  return redeemAccessLink;
+}
+
 export async function authConfig(): Promise<{ googleClientId: string }> {
   const { authConfig } = await gql<{ authConfig: { googleClientId: string } }>(
     `query AuthConfig { authConfig { googleClientId } }`,

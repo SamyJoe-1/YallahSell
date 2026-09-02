@@ -32,6 +32,8 @@
     "catalog:migrate": "node scripts/catalog-migrate.mjs",
     "catalog:migrate:status": "node scripts/catalog-migrate.mjs --status",
     "perms:grant": "node scripts/grant-super-admin.mjs",
+    "perms:sync": "node scripts/sync-permissions.mjs",
+    "roles:sync": "node scripts/sync-roles.mjs",
     "activity:verify": "ts-node -r tsconfig-paths/register src/cli/activity-kafka-verify.ts",
     "leak:verify": "ts-node -r tsconfig-paths/register src/cli/leak-verify.ts",
     "status:verify": "ts-node -r tsconfig-paths/register src/cli/status-verify.ts",

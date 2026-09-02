@@ -91,7 +91,20 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: "orders.view",
         children: [
           { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
-          { key: "orders-mine", labelKey: "nav.ordersMine", href: "/orders?view=mine" },
+          // Everything below "All Orders" is a WORK queue — it only makes sense
+          // for someone who actually handles orders. A merchant just watches
+          // his own, so for him the section is the one "All Orders" row
+          // (already scoped to his rows server-side) and nothing else.
+          // `orders.status.advance` is the "I work orders" grant (agents,
+          // supervisors, admins hold it; a merchant does not), so gating on it
+          // hides these from the merchant without changing what any staff role
+          // sees. `orders-unassigned` keeps its stricter `orders.viewAll`.
+          {
+            key: "orders-mine",
+            labelKey: "nav.ordersMine",
+            href: "/orders?view=mine",
+            permission: "orders.status.advance",
+          },
           {
             key: "orders-unassigned",
             labelKey: "nav.ordersUnassigned",
@@ -100,10 +113,10 @@ export const NAV_SECTIONS: NavSection[] = [
             // "no operator" would always be empty for them — hide it.
             permission: "orders.viewAll",
           },
-          { key: "orders-pending", labelKey: "nav.ordersPending", href: "/orders?view=pending" },
-          { key: "orders-processing", labelKey: "nav.ordersProcessing", href: "/orders?view=processing" },
-          { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping" },
-          { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned" },
+          { key: "orders-pending", labelKey: "nav.ordersPending", href: "/orders?view=pending", permission: "orders.status.advance" },
+          { key: "orders-processing", labelKey: "nav.ordersProcessing", href: "/orders?view=processing", permission: "orders.status.advance" },
+          { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping", permission: "orders.status.advance" },
+          { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned", permission: "orders.status.advance" },
         ],
       },
       {
@@ -286,12 +299,26 @@ export const NAV_SECTIONS: NavSection[] = [
  * child level too, and a group whose children are all denied disappears — so a
  * toggler never opens onto a 403.
  */
-export function visibleSections(permissions: string[]): NavSection[] {
+export function visibleSections(
+  permissions: string[],
+  roleKey?: string | null,
+): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
+  const isMerchant = roleKey === "merchant";
   return NAV_SECTIONS.map((s) => ({
     ...s,
     entries: s.entries
       .filter((e) => has(e.permission))
+      // Merchant: the "Settings" toggler collapses to a single top-level
+      // "Profile" leaf. Every other child of it (general settings, the two log
+      // viewers, cache flush) is staff-only, so for a merchant it was always a
+      // one-item menu wrapping his own account page — a wrapper with nothing to
+      // wrap.
+      .map((e): NavEntry =>
+        isMerchant && isGroup(e) && e.key === "settings"
+          ? { key: "profile", labelKey: "nav.profile", icon: "user", href: "/account" }
+          : e,
+      )
       .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
       .filter((e) => !isGroup(e) || e.children.length > 0),
   })).filter((s) => s.entries.length > 0);

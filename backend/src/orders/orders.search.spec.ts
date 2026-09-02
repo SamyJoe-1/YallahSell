@@ -22,9 +22,32 @@ describe('OrdersService.searchClause', () => {
   });
 
   describe('single term', () => {
-    it('treats a lone digit run as a national-phone prefix', () => {
+    it('matches a lone digit run against order id AND phone prefix AND reference', () => {
+      expect(searchClause('90053')).toEqual({
+        OR: [
+          { reference: { contains: '90053' } },
+          { id: 90053n },
+          { clientPhone: { startsWith: '90053' } },
+        ],
+      });
+    });
+
+    it('a national phone number still reaches the phone-prefix arm', () => {
       expect(searchClause('0501234567')).toEqual({
-        clientPhone: { startsWith: '501234567' },
+        OR: [
+          { reference: { contains: '0501234567' } },
+          { id: 501234567n },
+          { clientPhone: { startsWith: '501234567' } },
+        ],
+      });
+    });
+
+    it('a digit run longer than 15 chars drops the id arm', () => {
+      expect(searchClause('1234567890123456')).toEqual({
+        OR: [
+          { reference: { contains: '1234567890123456' } },
+          { clientPhone: { startsWith: '1234567890123456' } },
+        ],
       });
     });
 
@@ -132,6 +155,24 @@ describe('OrdersService.searchClause', () => {
           { reference: { contains: 'QT-BC1010-1155' } },
           { clientName: { contains: 'QT-BC1010-1155' } },
           { items: { some: { sku: { code: { contains: 'QT-BC1010-1155' } } } } },
+        ],
+      });
+    });
+
+    it('a repeated DIGIT token still resolves by id, not a name contains', () => {
+      // Regression: "90053 90053" de-dupes to one digit token. It must stay on
+      // the ambiguous-digit path (id / phone / reference), exactly as the lone
+      // "90053" does — not fall through to reference/clientName `contains`,
+      // which silently returned zero rows for a valid order id.
+      const lone = searchClause('90053');
+      expect(searchClause('90053 90053')).toEqual(lone);
+      expect(searchClause('90053, 90053')).toEqual(lone);
+      expect(searchClause('90053   90053  90053')).toEqual(lone);
+      expect(lone).toEqual({
+        OR: [
+          { reference: { contains: '90053' } },
+          { id: 90053n },
+          { clientPhone: { startsWith: '90053' } },
         ],
       });
     });

@@ -79,8 +79,14 @@ const link = async (roleKey, keys) => {
 };
 
 console.log(`permissions: ${PERMISSIONS.length} declared, ${created} newly created`);
+// The "holds every permission" role. It was keyed `super-admin` until the role
+// catalogue split (roles.mjs) renamed it to `developer` and gave `super-admin`
+// a capped grant set. Target whichever exists so this script keeps working
+// before AND after `node scripts/sync-roles.mjs` has run on a given database.
+const everythingRoleKey =
+  (await prisma.role.findUnique({ where: { key: 'developer' } })) ? 'developer' : 'super-admin';
 const granted =
-  (await link('super-admin', PERMISSIONS.map(([k]) => k))) +
+  (await link(everythingRoleKey, PERMISSIONS.map(([k]) => k))) +
   (await link('merchant', SELLER_PERMS));
 
 await prisma.$disconnect();
@@ -90,12 +96,21 @@ await prisma.$disconnect();
 // sidebar ignores until that TTL expires; one INCR orphans the whole
 // generation atomically (the cache registry's `version` strategy).
 if (created > 0 || granted > 0) {
+  // Fail fast and disconnect on the failure path too, or ioredis keeps the
+  // event loop alive retrying a dead Redis and the script never exits.
+  const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {
+    maxRetriesPerRequest: 1,
+    retryStrategy: () => null,
+    lazyConnect: true,
+  });
+  redis.on('error', () => {});
   try {
-    const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379');
+    await redis.connect();
     console.log(`  bumped authz cache version -> ${await redis.incr('ver:authz')}`);
-    await redis.quit();
   } catch (e) {
     console.warn(`  could not bump authz cache (${e.message}); flush it manually.`);
+  } finally {
+    redis.disconnect();
   }
 } else {
   console.log('  nothing changed — cache left alone');

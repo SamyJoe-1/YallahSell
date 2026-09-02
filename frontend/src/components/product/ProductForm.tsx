@@ -246,6 +246,14 @@ export function ProductForm({ productId }: { productId?: number }) {
   const permissions = user?.permissions ?? [];
   const canManage = permissions.includes("products.manage");
   const canPublish = permissions.includes("products.publish");
+  // MERCHANT MODE — a merchant reaches this same form through `products.request`
+  // (not `products.manage`). He can only send to review, never publish; his
+  // product is Wholesale (his own stock), never Drop-shipping; and the server
+  // (`AdminProductService.save`) re-forces wholesale / his merchant id / no
+  // stock / back-to-first-gate regardless of what this form sends. The UI
+  // below just keeps him from meeting controls that would 403 or confuse.
+  const merchantMode = !canManage && permissions.includes("products.request");
+  const canSubmitReview = canManage || merchantMode;
 
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -390,6 +398,16 @@ export function ProductForm({ productId }: { productId?: number }) {
   React.useEffect(() => {
     load();
   }, [load]);
+
+  // A merchant's product is Wholesale and never Drop-shipping — pin both flags
+  // after every load/draft-restore so no stale value can carry a marketplace
+  // side he is not allowed to run. The server enforces the same thing; this is
+  // so the wizard's own validation and payload agree with it.
+  React.useEffect(() => {
+    if (!merchantMode) return;
+    setIsDropshipping(false);
+    setIsWholesale(true);
+  }, [merchantMode, data]);
 
   // ── Local draft, on disk, never on the wire ──
   //
@@ -1187,7 +1205,7 @@ export function ProductForm({ productId }: { productId?: number }) {
               follows: offering an action the server will 403 is the same defect
               as no check at all, only discovered later and more confusingly.
             */}
-            {step === LAST_STEP && canManage && (
+            {step === LAST_STEP && canSubmitReview && (
               <Button
                 size="sm"
                 variant="outline"

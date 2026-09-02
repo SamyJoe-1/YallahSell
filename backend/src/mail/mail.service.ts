@@ -38,4 +38,25 @@ export class MailService {
       text: `Your ${purpose} code is ${code}. It expires in a few minutes. If you didn't request this, ignore this email.`,
     });
   }
+
+  /**
+   * Sent to the account owner when a staff member signs in via an Access Link.
+   * Transparency, not a challenge — the sign-in has already happened and was
+   * authorised by an operator holding `users.accessLink`.
+   */
+  async sendAccessLinkUsed(
+    to: string,
+    actorName: string,
+    ip?: string,
+  ): Promise<void> {
+    const where = ip ? ` from ${ip}` : '';
+    await this.send({
+      to,
+      subject: 'A support agent accessed your YallahSell account',
+      text:
+        `${actorName} signed in to your account using a one-time support ` +
+        `access link${where}. This is a normal support action. If you did ` +
+        `not expect it, contact us immediately and change your password.`,
+    });
+  }
 }

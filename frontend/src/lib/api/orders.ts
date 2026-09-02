@@ -234,6 +234,12 @@ export interface OrderCapabilities {
   viewFees: boolean;
   viewMarketerFinance: boolean;
   viewCompanyFinance: boolean;
+  /**
+   * May the caller see WHICH merchant owns this order (the header id + name
+   * chip). True only with `orders.viewAll` — a merchant viewing their own order
+   * gets `false` and no chip. When `false`, `merchantLabel` is null.
+   */
+  viewMerchant: boolean;
 }
 
 export interface OrderDetail {
@@ -249,6 +255,11 @@ export interface OrderDetail {
   countryId: number;
   currencyCode: string;
   merchantId: string;
+  /**
+   * The merchant's display name. NULL unless `can.viewMerchant` — a merchant
+   * viewing their own order, or any caller without `orders.viewAll`, gets null.
+   */
+  merchantLabel: string | null;
   agentId: string | null;
   feeProfileId: number | null;
   stockManaged: boolean;
@@ -494,7 +505,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
        order(id: $id) {
          id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
          epoch countryId currencyCode
-         merchantId agentId feeProfileId stockManaged financeManaged
+         merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng
          clientNote clientId
@@ -521,7 +532,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
            editItems editClient editPrimaryTotal editFinalTotal
            advanceStatus cancelOrder backToPending resetOrder logContact
            advanceDispatch
-           viewFees viewMarketerFinance viewCompanyFinance
+           viewFees viewMarketerFinance viewCompanyFinance viewMerchant
          }
          createdAt confirmedAt stockAppliedAt financeSettledAt
        }

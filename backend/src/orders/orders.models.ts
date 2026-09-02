@@ -556,6 +556,17 @@ export class OrderCapabilitiesModel {
   @Field() viewMarketerFinance!: boolean;
   /** The company's cut of the lift. */
   @Field() viewCompanyFinance!: boolean;
+
+  /**
+   * May the caller see WHICH merchant owns this order — surfaced as the id +
+   * name chip in the header. True iff `orders.viewAll`: a merchant opening
+   * their own order has no use for their own name, and a non-privileged
+   * operator must not be handed a merchant→name lookup from this surface. When
+   * false the header hides the chip and `merchantLabel` is null on the wire.
+   * (`merchantId` itself stays on the payload as it always has — an opaque id
+   * the queue already ships to every `orders.view` holder.)
+   */
+  @Field() viewMerchant!: boolean;
 }
 
 @ObjectType('OrderDetail')
@@ -574,6 +585,12 @@ export class OrderDetailModel {
   @Field(() => Int) countryId!: number;
   @Field() currencyCode!: string;
   @Field(() => ID) merchantId!: string;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      "The merchant's display name, resolved from `users` (24h identity-tier cache, same path as the activity timeline's actor labels). NULL when the caller lacks `orders.viewAll` — see `can.viewMerchant` — or when the user row genuinely has no name.",
+  })
+  merchantLabel!: string | null;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Int, { nullable: true }) feeProfileId!: number | null;
 

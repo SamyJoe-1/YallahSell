@@ -660,7 +660,6 @@ export default function OrdersPage() {
           { value: "created", label: t("orders.dateField.created") },
           { value: "updated", label: t("orders.dateField.updated") },
           { value: "confirmed", label: t("orders.dateField.confirmed") },
-          { value: "assigned", label: t("orders.dateField.assigned") },
           { value: "delivered", label: t("orders.dateField.delivered") },
           { value: "cancelled", label: t("orders.dateField.cancelled") },
         ],
@@ -810,12 +809,16 @@ export default function OrdersPage() {
       permission: "orders.status.advance",
     },
     {
+      // The order-view page is the "work on this order" surface — status,
+      // client, lines, calls all live there. Gate it on the "I work orders"
+      // grant, NOT `orders.view`: a merchant may only VIEW (the quick-look
+      // popup above), never open the editable page.
       key: "edit",
       label: t("act.edit"),
       icon: <EditIcon />,
       tone: "primary",
       onSelect: (o) => router.push(`/orders/${o.id}`),
-      permission: "orders.view",
+      permission: "orders.status.advance",
     },
     {
       key: "delete",

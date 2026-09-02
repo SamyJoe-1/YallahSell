@@ -337,6 +337,23 @@ export async function setUserActive(
   return res.adminSetUserActive;
 }
 
+/**
+ * "Access Link" — mint a 5-minute, single-use URL that signs its holder
+ * straight into `userId`'s account. Returns the full URL; the caller copies it
+ * to the clipboard. Server-guarded by `users.accessLink` (super-admin +
+ * developer only) — the row action is hidden for everyone else.
+ */
+export async function mintAccessLink(userId: string): Promise<string> {
+  const res = await gql<{ adminMintAccessLink: string }>(
+    `mutation MintAccessLink($userId: ID!) {
+       adminMintAccessLink(userId: $userId)
+     }`,
+    { userId },
+    { auth: true },
+  );
+  return res.adminMintAccessLink;
+}
+
 // ── Archive / restore ────────────────────────────────────────────────────────
 //
 // "Delete" means ARCHIVE everywhere in this application. Nothing is ever
