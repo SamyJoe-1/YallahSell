@@ -150,6 +150,18 @@ export const PERMISSIONS = [
   // fixes without also handing them the debug/telemetry switches.
   ['cache.flush', 'cache'],
   ['exports.create', 'exports'],
+  // ── Reporting (Reports / Insights / Analytics) ─────────────────────────────
+  // ONE key for all three pages, not three. They are three views of the same
+  // aggregate — revenue, funnel, acquisition — and every real answer to "who
+  // may see the numbers" has been "the whole staff or none of it". Three keys
+  // would only create a role that can read revenue but not the conversion rate
+  // that produced it, which nobody has ever asked for.
+  //
+  // Aggregates, not rows: this grant never widens what an individual order or
+  // customer record shows, so it does not need a `viewAll` sibling the way
+  // `orders.view` does. Deliberately absent from SELLER_PERMS — a merchant sees
+  // his own wallet and his own orders, never the platform's totals.
+  ['reports.view', 'reports'],
   // ── Catalog content (dashboard sections) ───────────────────────────────────
   // Split view/manage like every pair above: "can see the category tree" and
   // "can rename a category the whole storefront navigates by" are not the same

@@ -917,7 +917,7 @@ export default function OrdersPage() {
       />
 
       <AssignOrderDialog
-        key={assignFor?.join(",") ?? "none"}
+        key={`assign:${assignFor?.join(",") ?? "none"}`}
         open={assignFor !== null}
         orderIds={assignFor ?? []}
         onClose={() => setAssignFor(null)}
@@ -925,7 +925,7 @@ export default function OrdersPage() {
       />
 
       <BulkStatusDialog
-        key={bulkStatusFor?.join(",") ?? "none"}
+        key={`bulk:${bulkStatusFor?.join(",") ?? "none"}`}
         open={bulkStatusFor !== null}
         orderIds={bulkStatusFor ?? []}
         onClose={() => setBulkStatusFor(null)}

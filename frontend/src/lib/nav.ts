@@ -133,6 +133,27 @@ export const NAV_SECTIONS: NavSection[] = [
     labelKey: "nav.platform",
     entries: [
       {
+        // REPORTING — first entry of the Platform section because it is the
+        // "how are we doing" question, and every section below it is a "change
+        // something" answer. Four pages, ONE grant (`reports.view`): they are
+        // four views of the same aggregate, and a role that may read revenue
+        // but not the conversion rate behind it is a role nobody has asked for.
+        key: "reports",
+        labelKey: "nav.reports",
+        icon: "analytics",
+        permission: "reports.view",
+        children: [
+          { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
+          { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
+          { key: "reports-analytics", labelKey: "nav.analytics", href: "/analytics" },
+          {
+            key: "reports-agents",
+            labelKey: "nav.agentPerformance",
+            href: "/agents-performance",
+          },
+        ],
+      },
+      {
         // Per-department entries are ONE page filtered by `?group=`, from
         // USER_GROUPS. Listed manually rather than generated from the roles
         // table because which departments deserve a sidebar row is a

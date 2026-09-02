@@ -2638,3 +2638,159 @@ html[lang="ar"] .mk-title {
   }
   .cs-progress-sweep { width: 100%; opacity: 0.4; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   REPORT PAGES — print / "Save as PDF"
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/* A dropdown panel that must stay OPAQUE.
+   `.cs-glass` gets its readability from `backdrop-filter`, and a backdrop
+   filter only samples inside the nearest ancestor that has one of its own. The
+   report filter bar is itself `backdrop-blur`, so a glass panel opened from
+   inside it samples an empty backdrop and renders as a see-through sheet with
+   the KPI cards legible straight through the option list. Declared after
+   `.cs-glass` so equal specificity resolves in source order. */
+.cs-pop-solid {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-color: var(--border);
+  box-shadow: var(--shadow-lg);
+}
+
+/* A chart, table or KPI block must never be split across a page boundary. Half
+   a line chart at the bottom of page 2 is what makes people stop trusting a
+   PDF export and go back to screenshots. */
+.cs-report-block,
+.cs-stat-card {
+  break-inside: avoid;
+}
+
+@media print {
+  /* The PDF is the deliverable here, so it gets real page geometry: landscape
+     fits a 30-day axis without the labels thinning down to four ticks. */
+  @page {
+    size: A4 landscape;
+    margin: 12mm 10mm 14mm;
+  }
+
+  /* Print always renders the LIGHT palette, whatever the operator is using on
+     screen. A dark-theme dashboard printed as-is is either a solid black page
+     (if backgrounds print) or unreadable pale-grey text on white (if they do
+     not) — and it burns a cartridge either way. */
+  :root,
+  .dark {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --surface-page: #ffffff;
+    --surface-card: #ffffff;
+    --surface-muted: #f1f4f8;
+    --surface-sunken: #f1f4f8;
+    --border: #d6dde5;
+    --border-subtle: #e6ebf0;
+    --text: #10161c;
+    --text-heading: #10161c;
+    --text-body: #2b3742;
+    --text-muted: #5a6773;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  /* Unwind the app shell: it is a fixed-height flex column wrapping a scroll
+     container, and a scroll container prints only the slice on screen. Without
+     this the PDF is exactly one screenful of a nine-panel report. */
+  .cs-shell-root {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  .cs-shell-main {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+
+  /* Chrome that is navigation, not content. */
+  .cs-sidebar,
+  .cs-navbar,
+  .cs-offcanvas {
+    display: none !important;
+  }
+
+  /* Anything that only exists to be clicked. */
+  .cs-report .print\:hidden,
+  .cs-report button:not(.cs-print-keep),
+  .cs-report [role="radiogroup"],
+  .cs-report [role="switch"] {
+    display: none !important;
+  }
+
+  /* The header becomes the report's title block: the controls are hidden, and
+     what remains is the title plus the period/markets line — the provenance a
+     printed page needs most and a screen needs least. */
+  .cs-report-header {
+    margin: 0 0 6mm !important;
+    padding: 0 0 3mm !important;
+    border-bottom: 1.5px solid #10161c !important;
+  }
+
+  /* The sticky filter row is pure interaction; a pinned strip would otherwise
+     be stamped onto the top of every printed page. */
+  .cs-report-bar {
+    display: none !important;
+  }
+
+  /* Glass is a screen effect. On paper the blur is dropped and the shadow
+     becomes a hairline, so the panels read as a document, not a screenshot. */
+  .cs-report-block {
+    background: #ffffff !important;
+    border: 1px solid #d6dde5 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    margin-bottom: 4mm;
+  }
+
+  /* KPI tiles keep their tint — it is how the reader finds a figure — so the
+     browser is asked to actually print the backgrounds. */
+  .cs-stat-card {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    border: 1px solid #e6ebf0;
+  }
+
+  /* Same for chart fills: an SVG series with its colour stripped is a set of
+     identical grey shapes and a legend that no longer maps to anything. */
+  .cs-report svg,
+  .cs-report [style*="background"] {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Tables that scroll on screen must not clip on paper. */
+  .cs-report .overflow-x-auto,
+  .cs-report .overflow-y-auto {
+    overflow: visible !important;
+  }
+
+  .cs-report table {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  /* A truncated cell is a lie in a document nobody can hover. */
+  .cs-report .truncate {
+    overflow: visible !important;
+    text-overflow: clip !important;
+    white-space: normal !important;
+  }
+}

@@ -361,6 +361,15 @@ const en = {
   "cell.dropshipping": "Drop-shipping",
   "cell.wholesale": "Services",
 
+  // ── Reporting · Reports / Insights / Analytics ─────────────────────────────
+  "nav.reports": "Reports",
+  "nav.reportsOverview": "Reports",
+  "page.reports": "Reports",
+  "page.insights": "Insights & performance",
+  "page.analytics": "Analytics",
+  "nav.agentPerformance": "Agent performance",
+  "page.agentPerformance": "Agent performance",
+
   // ── Finance · Profile Fees ─────────────────────────────────────────────────
   "nav.profileFees": "Profile fees",
   "page.profileFees": "Profile fees",
@@ -1113,6 +1122,15 @@ const ar: Record<MessageKey, string> = {
   "col.merchant": "التاجر",
   "cell.dropshipping": "دروبشيبينغ",
   "cell.wholesale": "الخدمات",
+
+  // ── التقارير · التقارير / الرؤى / التحليلات ────────────────────────────────
+  "nav.reports": "التقارير",
+  "nav.reportsOverview": "التقارير",
+  "page.reports": "التقارير",
+  "page.insights": "الرؤى والأداء",
+  "page.analytics": "التحليلات",
+  "nav.agentPerformance": "أداء الوكلاء",
+  "page.agentPerformance": "أداء الوكلاء",
 
   // ── المالية · ملفات الرسوم ─────────────────────────────────────────────────
   "nav.profileFees": "ملفات الرسوم",

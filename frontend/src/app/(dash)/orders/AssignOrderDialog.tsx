@@ -41,8 +41,22 @@ export function AssignOrderDialog({ open, orderIds, onClose, onDone }: Props) {
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
 
+  /**
+   * GATED ON `open`, not on mount. This dialog is rendered UNCONDITIONALLY by
+   * the orders page (only `open` hides it), so an unkeyed `[]` effect fired
+   * `orderAgents` on every single load of `/orders` — for everybody. That query
+   * needs `orders.viewAll`, so every merchant landing on their own order list
+   * got a 403 and the "You do not have access to this resource" toast, on a
+   * dialog they can never even open (the Assign action is itself behind
+   * `orders.viewAll`).
+   *
+   * Same shape as OrderDeleteDialog, which had it right: fetch when the dialog
+   * is actually opened, not when the page mounts.
+   */
   React.useEffect(() => {
+    if (!open) return;
     let cancelled = false;
+    setLoading(true);
     fetchOrderAgents()
       .then((list) => !cancelled && setAgents(list))
       .catch((e: Error) => !cancelled && notify.error(e.message))
@@ -50,7 +64,7 @@ export function AssignOrderDialog({ open, orderIds, onClose, onDone }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [open]);
 
   const count = orderIds.length;
   const countLabel =

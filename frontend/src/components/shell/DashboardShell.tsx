@@ -105,7 +105,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <DashboardUserContext.Provider value={user}>
-      <div className="flex h-dvh overflow-hidden bg-[var(--surface-page)]">
+      {/* `cs-shell-*` markers exist for ONE reason: the print stylesheet. The
+          shell is a fixed-height flex column wrapping a scroll container, and a
+          scroll container prints only the slice that happens to be visible.
+          Print CSS has to unwind that, and it needs a stable hook to do it. */}
+      <div className="cs-shell-root flex h-dvh overflow-hidden bg-[var(--surface-page)]">
         {/* Desktop sidebar — above the navbar (z-60) so the edge-floating
             collapse toggler overhang is never clipped. */}
         <div className="relative z-[61] hidden lg:block">
@@ -158,7 +162,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             onOpenDrawer={() => setDrawerOpen(true)}
             onLogout={() => void onLogout()}
           />
-          <main className="cs-scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-7 sm:py-6">
+          <main className="cs-shell-main cs-scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-7 sm:py-6">
             {children}
           </main>
         </div>

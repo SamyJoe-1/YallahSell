@@ -182,7 +182,7 @@ export function Navbar({
 
   return (
     <header
-      className="sticky top-0 z-[60] flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-3 sm:gap-3 sm:px-5"
+      className="cs-navbar sticky top-0 z-[60] flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-3 sm:gap-3 sm:px-5"
       style={{
         height: "var(--navbar-h)",
         background: "var(--glass-bg-strong)",

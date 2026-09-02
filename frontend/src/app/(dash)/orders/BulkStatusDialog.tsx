@@ -79,11 +79,15 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
   const [busy, setBusy] = React.useState(false);
   const [result, setResult] = React.useState<BulkTransitionResult | null>(null);
 
+  // Gated on `open` for the same reason as AssignOrderDialog: this dialog is
+  // always mounted, so an unkeyed `[]` effect made every `/orders` load pay for
+  // a reference-list query nobody had asked for yet.
   React.useEffect(() => {
+    if (!open) return;
     fetchCancelReasons()
       .then(setReasons)
       .catch(() => setReasons([]));
-  }, []);
+  }, [open]);
 
   const count = orderIds.length;
   const countLabel =
