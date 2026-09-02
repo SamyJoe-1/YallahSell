@@ -797,6 +797,10 @@ export class AdminProductService {
       descriptionRu: input.descriptionRu ? sanitizeDescription(input.descriptionRu) : null,
       keywords: input.keywords ?? null,
       categoryId: input.categoryId,
+      // Editorial pill. Sent verbatim by the Information page (it loads the
+      // stored value into the picker), so a save that does not touch it
+      // round-trips rather than clearing it; "" / omitted → NULL.
+      badge: input.badge ?? null,
       thumbnail: input.thumbnail ?? null,
       images: input.images.length ? JSON.stringify(input.images) : null,
       video: input.video ?? null,

@@ -2,18 +2,17 @@
 
 import * as React from "react";
 import Link from "next/link";
-import CreatableSelect from "react-select/creatable";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { Button } from "@/components/ui/Button";
 import { Stepper } from "@/components/ui/Stepper";
 import { Modal, Spinner } from "@/components/ui/Modal";
-import { cn } from "@/lib/cn";
 import {
   LocalizedField,
   SearchSelectField,
   TextField,
 } from "@/components/form/Field";
+import { KeywordsSelect } from "@/components/form/KeywordsSelect";
 import {
   custom,
   failuresToErrors,
@@ -60,6 +59,7 @@ import {
   writeDraft,
   type ProductDraft,
 } from "@/lib/product-draft";
+import { PRODUCT_BADGES } from "@/lib/product-badges";
 
 /**
  * Create and edit a product — ONE component for both.
@@ -69,15 +69,21 @@ import {
  * approval panel has a product to talk about, which is a prop, not a file.
  *
  * WHAT EACH STEP HOLDS is a closed list, not a suggestion:
- *   1. title, description, category
+ *   1. title, description, category, badge
  *   2. thumbnail, media gallery
  *   3. per market: country, shipping profile, SKU, price, stock, −15%
  *   4. the option properties and the combination × market SKU grid
  *   5. slug, keywords, preview
- * Anything not on that list is not on the screen. `code`, `badge`,
+ * Anything not on that list is not on the screen. `code`,
  * the sale-type flags, `sortOrder`, `details`, `video`, `availability`, the markup
  * band and the fee overrides were all removed — the server has defaults for
  * every one of them, so the payload simply omits the keys.
+ *
+ * `badge` picks from the fixed `PRODUCT_BADGES` list (a curated VARCHAR, not an
+ * enum) and rides the same `products.manage` save as the rest of Basic Info —
+ * no separate control or permission. It is hydrated and sent back verbatim, so
+ * a save that does not touch it round-trips the stored value rather than
+ * clearing it.
  *
  * WHAT THIS FORM CANNOT DO: set `status` by editing. Visibility moves only
  * through the approval workflow (the panel below) or the "Publish" action on
@@ -256,6 +262,8 @@ export function ProductForm({ productId }: { productId?: number }) {
   const [description, setDescription] = React.useState({ ar: "", en: "", ru: "" });
   const [slug, setSlug] = React.useState("");
   const [categoryId, setCategoryId] = React.useState("");
+  /** `products.badge` — one of `PRODUCT_BADGES` by value, or "" for none. */
+  const [badge, setBadge] = React.useState("");
   /**
    * Sale type (012), as TWO booleans rather than one select.
    *
@@ -292,6 +300,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     setSlug(d.slug);
     setSlugTouched(d.slugTouched);
     setCategoryId(d.categoryId);
+    setBadge(d.badge ?? "");
     setIsDropshipping(d.isDropshipping);
     setIsWholesale(d.isWholesale);
     setThumbnail(d.thumbnail);
@@ -324,6 +333,7 @@ export function ProductForm({ productId }: { productId?: number }) {
             // over it from the title would silently change a live URL.
             setSlugTouched(Boolean(p.slug));
             setCategoryId(p.categoryId ? String(p.categoryId) : "");
+            setBadge(p.badge ?? "");
             setIsDropshipping(p.isDropshipping);
             setIsWholesale(p.isWholesale);
             setThumbnail(p.thumbnail ?? "");
@@ -341,6 +351,7 @@ export function ProductForm({ productId }: { productId?: number }) {
             setSlug("");
             setSlugTouched(false);
             setCategoryId("");
+            setBadge("");
             setIsDropshipping(true);
             setIsWholesale(false);
             setThumbnail("");
@@ -397,6 +408,7 @@ export function ProductForm({ productId }: { productId?: number }) {
         slug,
         slugTouched,
         categoryId,
+        badge,
         isDropshipping,
         isWholesale,
         thumbnail,
@@ -415,6 +427,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     slug,
     slugTouched,
     categoryId,
+    badge,
     isDropshipping,
     isWholesale,
     thumbnail,
@@ -705,6 +718,9 @@ export function ProductForm({ productId }: { productId?: number }) {
     descriptionRu: description.ru.trim() || description.en.trim() || undefined,
     varieties: serializeVarieties(groups),
     categoryId: categoryId ? Number(categoryId) : undefined,
+    // Sent verbatim so an untouched badge round-trips; "" (None) omits the key,
+    // which the server stores as NULL.
+    badge: badge || undefined,
     thumbnail: thumbnail.trim() || undefined,
     images,
     keywords: serializeKeywords(keywords),
@@ -939,10 +955,12 @@ export function ProductForm({ productId }: { productId?: number }) {
               }}
             />
             <RichTextField label="Description" value={description} onChange={setDescription} />
+            {/* Category and Badge share one row — Category is required, Badge is
+                an optional curated pill. Both drop to their own line when the
+                panel is too narrow for two columns. */}
             <SearchSelectField
               label="Category"
               required
-              wide
               name="categoryId"
               value={categoryId}
               onChange={setCategoryId}
@@ -952,6 +970,17 @@ export function ProductForm({ productId }: { productId?: number }) {
                 value: String(c.id),
                 label: c.label,
               }))}
+            />
+            <SearchSelectField
+              label="Badge"
+              name="badge"
+              value={badge}
+              onChange={setBadge}
+              placeholder="No badge"
+              options={[
+                { value: "", label: "No badge" },
+                ...PRODUCT_BADGES.map((b) => ({ value: b.value, label: b.label })),
+              ]}
             />
           </div>
         )}
@@ -1404,75 +1433,6 @@ function Review({
         <DevicePreview {...preview} />
       </div>
     </div>
-  );
-}
-
-/**
- * The keywords field, themed exactly like `components/ui/Select`.
- *
- * react-select ships light-mode colours of its own; left unstyled it renders
- * near-white chips on the dark surface. `unstyled` + the SAME classNames map as
- * the shared Select (plus the multi-value entries that control has no need
- * for) is what makes it legible in both themes, because both then read the same
- * CSS variables.
- */
-function KeywordsSelect({
-  value,
-  onChange,
-}: {
-  value: string[];
-  onChange: (v: string[]) => void;
-}) {
-  const id = React.useId();
-
-  return (
-    <CreatableSelect
-      isMulti
-      instanceId={id}
-      unstyled
-      // No `menuPortalTarget` here, unlike the shared Select: that one has to
-      // escape modals and overflow-hidden table cells. This field sits in the
-      // wizard card, which clips nothing — and portalling would mean a
-      // mounted-flag effect for the SSR pass, i.e. state churn for no gain.
-      menuPosition="absolute"
-      value={value.map((k) => ({ value: k, label: k }))}
-      onChange={(selected) => onChange(selected.map((s) => s.value))}
-      placeholder="Type a keyword and press enter…"
-      classNames={{
-        control: ({ isFocused }) =>
-          cn(
-            "min-h-11 rounded-[var(--radius-md)] border bg-[var(--surface)] px-2 text-sm text-[var(--text)] transition-colors",
-            isFocused
-              ? "border-primary-500 ring-2 ring-[var(--ring)]/30"
-              : "border-[var(--border)]",
-          ),
-        valueContainer: () => "px-1.5 gap-1 py-1",
-        placeholder: () => "text-[var(--text-muted)]",
-        input: () => "text-[var(--text)]",
-        indicatorsContainer: () => "text-[var(--text-muted)]",
-        indicatorSeparator: () => "bg-[var(--border)]",
-        dropdownIndicator: () => "px-1.5",
-        clearIndicator: () => "px-1.5",
-        multiValue: () =>
-          "rounded-[var(--radius-xs)] border border-[var(--border)] bg-[var(--surface-muted)] overflow-hidden",
-        multiValueLabel: () => "px-2 py-0.5 text-xs text-[var(--text)]",
-        multiValueRemove: () =>
-          "px-1.5 text-[var(--text-muted)] hover:bg-danger/15 hover:text-danger",
-        menu: () =>
-          "mt-1.5 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-lg",
-        menuList: () => "p-1 max-h-64",
-        option: ({ isFocused, isSelected }) =>
-          cn(
-            "cursor-pointer rounded-[var(--radius-xs)] px-3 py-2 text-sm",
-            isSelected
-              ? "bg-primary-600 text-white"
-              : isFocused
-                ? "bg-[var(--surface-muted)] text-[var(--text)]"
-                : "text-[var(--text)]",
-          ),
-        noOptionsMessage: () => "px-3 py-2 text-sm text-[var(--text-muted)]",
-      }}
-    />
   );
 }
 

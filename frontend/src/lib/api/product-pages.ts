@@ -84,6 +84,9 @@ export interface SaveProductContentInput {
   descriptionEn?: string;
   descriptionRu?: string;
   categoryId?: number;
+  /** `products.badge` — one of the curated list, or omitted for "no badge".
+   *  Sent verbatim so an untouched value round-trips instead of being cleared. */
+  badge?: string;
   /** Sale type (012). Always sent — an omitted flag defaults to the column
    *  default server-side, which would silently retype the product. */
   isDropshipping: boolean;

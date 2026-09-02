@@ -155,14 +155,33 @@ export function formatGraphqlError(
     );
   }
 
-  // GraphQL's own validation/parse errors are safe to surface (no internals).
+  // GraphQL's own parse/validation/coercion errors (`GRAPHQL_VALIDATION_FAILED`,
+  // `BAD_USER_INPUT`, …). These carry NO stack or secret, but their message is
+  // graphql-js internals — "Field \"badge\" is not defined by type
+  // \"ProductContentInput\"", or a dump of the whole variables object. That is a
+  // developer signal, never something a user can act on, so it goes to the LOG
+  // in full and the client gets the same opaque envelope as any other fault.
+  // (CLAUDE.md §7: friendly to the user, detailed for the developer — and the
+  // developer detail is log-only.) Deliberate, authored validation messages
+  // reach the user through the `AppException`/`HttpException` branches above;
+  // this branch is exclusively framework noise.
   const code = formatted.extensions?.code as string | undefined;
   if (code && GQL_SAFE_CODES.has(code)) {
-    persist(ErrorCode.VALIDATION_ERROR, formatted.message, traceId, error);
+    // `error` (the graphql-js error) carries the real message; `persist` writes
+    // `cause.message` to the log line, so the full "Field \"badge\" is not
+    // defined by type …" text lands on disk with the traceId even though the
+    // client only ever sees the opaque envelope.
+    persist(
+      ErrorCode.INTERNAL,
+      'Something went wrong. Please try again.',
+      traceId,
+      error,
+    );
+    console.error(`[${traceId}] GraphQL validation error:`, formatted.message);
     return withDebug(
       {
-        message: formatted.message,
-        extensions: { code: ErrorCode.VALIDATION_ERROR, traceId },
+        message: 'Something went wrong. Please try again.',
+        extensions: { code: ErrorCode.INTERNAL, traceId },
       },
       debug,
     );

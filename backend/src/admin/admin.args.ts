@@ -876,6 +876,13 @@ export class ProductContentInput {
   @Field({ nullable: true }) @IsOptional() @IsString() descriptionRu?: string;
 
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
+  /**
+   * Editorial pill (`products.badge`) — a curated VARCHAR, not an enum. The
+   * Information page offers a fixed list; anything up to 120 chars is accepted
+   * here. Sent verbatim, so an untouched value round-trips rather than being
+   * cleared; `null`/empty stores NULL (no badge).
+   */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) badge?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) thumbnail?: string;
   /** Ordered — `images[0]` is the gallery's first frame. */
   @Field(() => [String], { defaultValue: [] }) @IsOptional() images: string[] = [];

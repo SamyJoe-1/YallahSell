@@ -60,7 +60,7 @@ export function friendlyMessage(e: unknown): {
 } {
   if (e instanceof NetworkError) {
     return {
-      message: "We can’t reach the server right now.",
+      message: "Try again later.",
       reference: null,
     };
   }

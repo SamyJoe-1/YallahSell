@@ -174,11 +174,12 @@ export async function fetchProductForm(productId?: number): Promise<ProductFormD
 /**
  * EXACTLY what the wizard sends — no more.
  *
- * `code`, `badge`, `sortOrder`, `details` and `video` are deliberately absent:
- * the form has no input for them and the server column defaults cover them, so
- * a key here would only be a way to send a value nobody typed.
+ * `code`, `sortOrder`, `details` and `video` are deliberately absent: the form
+ * has no input for them and the server column defaults cover them, so a key
+ * here would only be a way to send a value nobody typed.
  * `availability`, `isDropshipping` and `isWholesale` stay because the input
  * type requires them, and all three are hardcoded at the one call site.
+ * `badge` is optional — omitted when the Basic Info picker is left on "None".
  */
 export interface SaveProductInput {
   id?: number;
@@ -192,6 +193,7 @@ export interface SaveProductInput {
   descriptionRu?: string;
   varieties?: string;
   categoryId?: number;
+  badge?: string;
   thumbnail?: string;
   images: string[];
   availability: boolean;

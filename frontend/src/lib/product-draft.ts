@@ -37,6 +37,13 @@ export interface ProductDraft {
   slug: string;
   slugTouched: boolean;
   categoryId: string;
+  /**
+   * `products.badge` — one of `PRODUCT_BADGES`, or "" for none. Added after the
+   * v2 bump without a new version: an older draft simply lacks the key, and the
+   * form reads a missing badge as "" (no badge), which is the safe default —
+   * nothing to crash on, nothing lost.
+   */
+  badge: string;
   /** Sale type (012). Added in draft v2 — hence the version bump above. */
   isDropshipping: boolean;
   isWholesale: boolean;

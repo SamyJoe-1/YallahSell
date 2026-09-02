@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import CreatableSelect from "react-select/creatable";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import {
@@ -9,6 +8,8 @@ import {
   SearchSelectField,
   TextField,
 } from "@/components/form/Field";
+import { KeywordsSelect } from "@/components/form/KeywordsSelect";
+import { PRODUCT_BADGES } from "@/lib/product-badges";
 import { RichTextField } from "@/components/form/RichTextField";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import {
@@ -103,6 +104,8 @@ export function InformationPage({ productId }: { productId: number }) {
   const [slug, setSlug] = React.useState("");
   const [slugTouched, setSlugTouched] = React.useState(false);
   const [categoryId, setCategoryId] = React.useState("");
+  /** `products.badge` — one of `PRODUCT_BADGES` by value, or "" for none. */
+  const [badge, setBadge] = React.useState("");
   /**
    * Sale type (012) and the price gate (017) are EDITED on the Markets & SKUs
    * tab now, not here — they belong next to the two sale-type cards and the
@@ -138,6 +141,7 @@ export function InformationPage({ productId }: { productId: number }) {
         // it from the title would silently change a live URL.
         setSlugTouched(Boolean(p.slug));
         setCategoryId(p.categoryId ? String(p.categoryId) : "");
+        setBadge(p.badge ?? "");
         setIsDropshipping(p.isDropshipping);
         setIsWholesale(p.isWholesale);
         setShowPrice(p.showPrice);
@@ -191,6 +195,8 @@ export function InformationPage({ productId }: { productId: number }) {
         descriptionEn: description.en.trim() || undefined,
         descriptionRu: description.ru.trim() || undefined,
         categoryId: categoryId ? Number(categoryId) : undefined,
+        // "" (No badge) omits the key → server stores NULL.
+        badge: badge || undefined,
         isDropshipping,
         isWholesale,
         showPrice,
@@ -268,10 +274,11 @@ export function InformationPage({ productId }: { productId: number }) {
             value={description}
             onChange={setDescription}
           />
+          {/* Category (required) and Badge (optional curated pill) share one
+              row; each drops to its own line when the panel is single-column. */}
           <SearchSelectField
             label="Category"
             required
-            wide
             name="categoryId"
             value={categoryId}
             onChange={setCategoryId}
@@ -283,7 +290,18 @@ export function InformationPage({ productId }: { productId: number }) {
               label: c.label,
             }))}
           />
-
+          <SearchSelectField
+            label="Badge"
+            name="badge"
+            value={badge}
+            onChange={setBadge}
+            disabled={!canEdit}
+            placeholder="No badge"
+            options={[
+              { value: "", label: "No badge" },
+              ...PRODUCT_BADGES.map((b) => ({ value: b.value, label: b.label })),
+            ]}
+          />
         </div>
 
         <Divider>Media</Divider>
@@ -324,16 +342,10 @@ export function InformationPage({ productId }: { productId: number }) {
             <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
               Search keywords
             </span>
-            <CreatableSelect
-              isMulti
-              isDisabled={!canEdit}
-              classNamePrefix="rs"
-              placeholder="Type a keyword and press enter…"
-              value={keywords.map((k) => ({ value: k, label: k }))}
-              options={[]}
-              onChange={(opts) =>
-                setKeywords((opts ?? []).map((o) => (o as { value: string }).value))
-              }
+            <KeywordsSelect
+              value={keywords}
+              onChange={setKeywords}
+              disabled={!canEdit}
             />
             <span className="text-[11px] text-[var(--text-muted)]">
               What buyers type to find this. Not shown on the product page.
