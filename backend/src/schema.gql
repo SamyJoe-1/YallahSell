@@ -122,9 +122,6 @@ type AdminCountryDetail {
   nameEn: String!
   nameRu: String!
   rtoFee: String
-  sellAutoUplift: String
-  sellMerchantProfit: String
-  sellSystemFee: String
   sortOrder: Int!
 }
 
@@ -294,6 +291,12 @@ type AdminProductHeader {
   updatedAt: String!
 }
 
+type AdminProductMarket {
+  code: String!
+  flagSvg: String
+  name: String!
+}
+
 type AdminProductOffer {
   active: Boolean!
   callcenterFeeOverride: String
@@ -328,6 +331,7 @@ type AdminProductRow {
   id: String!
   isDropshipping: Boolean!
   isWholesale: Boolean!
+  markets: [AdminProductMarket!]!
   skuCount: Int!
   slug: String!
   status: String!
@@ -1211,6 +1215,21 @@ input MappingLineInput {
   parameter: String! = ""
 }
 
+type MarginProfile {
+  autoUplift: String
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  currencyCode: String!
+  currencySymbol: String
+  flagSvg: String
+  floor: String
+  id: ID!
+  merchantProfit: String
+  systemFee: String
+  updatedAt: String!
+}
+
 type Money {
   amount: String!
   currencyCode: String!
@@ -1242,6 +1261,7 @@ type Mutation {
   adminSaveRole(input: RoleInput!): ID!
   adminSaveUser(input: UserInput!): ID!
   adminSaveUserProfile(input: SaveProfileInput!): ID!
+  adminSetProductAvailability(available: Boolean!, productId: Int!): Boolean!
   adminSetUserActive(active: Boolean!, userId: ID!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
@@ -1277,6 +1297,7 @@ type Mutation {
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
   """
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
+  deleteMarginProfile(id: ID!): Boolean!
   deleteProfileFee(id: ID!): Boolean!
 
   """
@@ -1364,6 +1385,7 @@ type Mutation {
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
   saveCrossSell(input: SaveCrossSellInput!): Int!
   saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
+  saveMarginProfile(input: SaveMarginProfileInput!): ID!
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
@@ -2260,8 +2282,10 @@ input ProductMarketSkuInput {
   merchantId: String
   saleType: String! = "dropshipping"
   shippingLaneId: Int
+  stock: Int
   traderPrice: String
   varietyKey: String! = ""
+  virtualStock: Int
 }
 
 input ProductMarketsInput {
@@ -2269,6 +2293,7 @@ input ProductMarketsInput {
   isDropshipping: Boolean!
   isWholesale: Boolean!
   offers: [ProductMarketOfferInput!]! = []
+  showPrice: Boolean! = true
   updatedAt: String
   varieties: String
 }
@@ -2502,6 +2527,8 @@ type Query {
   integration(id: ID!): IntegrationDetail!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
+  marginProfile(id: ID!): MarginProfile!
+  marginProfiles(countryId: Int, search: String): [MarginProfile!]!
   me: AuthUser!
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
@@ -2804,6 +2831,14 @@ input SaveIntegrationInput {
   userId: ID
 }
 
+input SaveMarginProfileInput {
+  autoUplift: String
+  countryId: Int!
+  id: ID
+  merchantProfit: String
+  systemFee: String
+}
+
 input SaveProductPricingInput {
   productId: Int!
   rows: [PricingRowInput!]!
@@ -2959,9 +2994,6 @@ input UpdateCountryFeesInput {
   deliveryFee: String
   id: Int!
   rtoFee: String
-  sellAutoUplift: String
-  sellMerchantProfit: String
-  sellSystemFee: String
 }
 
 input UpdateOrderClientInput {

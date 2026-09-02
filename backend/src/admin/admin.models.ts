@@ -94,6 +94,15 @@ export class AdminUserPageModel {
 
 // ── Products ─────────────────────────────────────────────────────────────────
 
+/** One country a product is offered in — the Markets column shows the flag
+ *  alone, with the country name in a hover tooltip. */
+@ObjectType('AdminProductMarket')
+export class AdminProductMarketModel {
+  @Field() code!: string;
+  @Field() name!: string;
+  @Field({ nullable: true }) flagSvg?: string;
+}
+
 @ObjectType('AdminProductRow')
 export class AdminProductRowModel {
   @Field() id!: string;
@@ -116,11 +125,22 @@ export class AdminProductRowModel {
    * row action opens the storefront page or sits disabled as "Under review".
    */
   @Field() status!: string;
-  /** ISO codes of every country this product is offered in. */
+  /** ISO codes of every country this product is offered in. Kept for the CSV
+   *  export; the list UI reads `markets` instead. */
   @Field(() => [String]) countryCodes!: string[];
+  /** Same countries as `countryCodes`, carrying the display name + flag the
+   *  Markets column renders. */
+  @Field(() => [AdminProductMarketModel]) markets!: AdminProductMarketModel[];
   @Field(() => Int) skuCount!: number;
   @Field(() => Int) availableUnits!: number;
-  /** Cheapest trader price across offers, with its currency. Null if unpriced. */
+  /**
+   * The price the list's "Price" column shows:
+   *   • drop-shipping product → cheapest trader price across its offers;
+   *   • otherwise, a wholesale ("Services") product → the merchant's lowest
+   *     configured selling price (`product_sell_prices.sell_price`).
+   * NULL when neither exists — the UI then renders "(-)" for a Services
+   * product with no price set, or "—" when there is nothing to price.
+   */
   @Field({ nullable: true }) fromPrice?: string;
   @Field({ nullable: true }) currencyCode?: string;
   @Field() createdAt!: string;
@@ -183,16 +203,7 @@ export class AdminCountryDetailModel {
   /** Return-to-origin fee, charged on a returned drop-shipping order. */
   @Field({ nullable: true }) rtoFee?: string;
   @Field({ nullable: true }) callcenterFee?: string;
-  /**
-   * The up-sell / cross-sell amounts (035). NULL here means NOT CONFIGURED, not
-   * zero: the form shows an empty field and the order path refuses to
-   * auto-price this country until it is filled. `merchantProfit + systemFee` is
-   * the minimum an operator may set; `autoUplift` is what an empty price
-   * resolves to.
-   */
-  @Field({ nullable: true }) sellMerchantProfit?: string;
-  @Field({ nullable: true }) sellSystemFee?: string;
-  @Field({ nullable: true }) sellAutoUplift?: string;
+  // The up-sell / cross-sell margin amounts moved to `MarginProfile` (037).
 }
 
 @ObjectType('AdminCountryPage')

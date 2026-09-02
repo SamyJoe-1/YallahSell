@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Pill } from "@/components/table/cells";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 import { Card, CardButton, Empty } from "./ui";
 import { ProductPickerDialog } from "./ProductPickerDialog";
 import {
@@ -321,8 +322,7 @@ function UpsellQtyDialog({
       <div className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-2.5">
         <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]">
           {item.thumbnail && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.thumbnail} alt="" className="h-full w-full object-cover" />
+            <ImageZoom src={item.thumbnail} alt={item.skuCode} className="h-full w-full object-cover" />
           )}
         </span>
         <div className="min-w-0">
@@ -388,10 +388,9 @@ function ItemRow({
               picture, not the SKU. */}
           <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-muted)]">
             {item.thumbnail && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
+              <ImageZoom
                 src={item.thumbnail}
-                alt=""
+                alt={title}
                 className="h-full w-full object-cover"
               />
             )}

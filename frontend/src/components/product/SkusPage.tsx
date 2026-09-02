@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
+import { Checkbox } from "@/components/ui/Checkbox";
 import { Spinner } from "@/components/ui/Modal";
 import { ProductNav } from "./ProductNav";
 import { VarietyEditor } from "./VarietyEditor";
@@ -137,6 +138,13 @@ export function SkusPage({ productId }: { productId: number }) {
   const permissions = user?.permissions ?? [];
   const canEdit = permissions.includes("products.skus");
   const canPrice = permissions.includes("products.pricing");
+  /**
+   * The stock field on every SKU row is EDITABLE only with this grant. Without
+   * it the input still renders — disabled, showing the real number (or 0 for a
+   * SKU being created) — and the value is discarded server-side even if forced
+   * onto the wire. Whoever holds `products.stock` sets the real count.
+   */
+  const canStock = permissions.includes("products.stock");
 
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -155,6 +163,12 @@ export function SkusPage({ productId }: { productId: number }) {
    */
   const [isWholesale, setIsWholesale] = React.useState(false);
   const [isDropshipping, setIsDropshipping] = React.useState(true);
+  /**
+   * 017 — the whole-product price gate. Off ⇒ the storefront shows "contact our
+   * Account Managers" instead of a price everywhere this product sells. It moved
+   * here from the Information tab: it belongs with Sale type, next to the money.
+   */
+  const [showPrice, setShowPrice] = React.useState(true);
 
   const load = React.useCallback(() => {
     fetchProductForm(productId)
@@ -166,6 +180,7 @@ export function SkusPage({ productId }: { productId: number }) {
         setTitle(p.titleEn);
         setIsWholesale(p.isWholesale);
         setIsDropshipping(p.isDropshipping);
+        setShowPrice(p.showPrice);
         setGroups(parseVarieties(p.varieties));
         setOffers(p.offers.map((o) => hydrateOffer(o, d)));
         setUpdatedAt(p.updatedAt);
@@ -218,6 +233,38 @@ export function SkusPage({ productId }: { productId: number }) {
                   ? s
                   : { ...s, code },
               ),
+            },
+      ),
+    );
+  };
+
+  /**
+   * Edits one derived DROP-SHIPPING SKU row from the variant matrix — code and,
+   * for a `products.stock` holder, stock. Passed to `SkuWorkspace` only when
+   * `canStock`; without the grant the matrix keeps its read-only stock link.
+   */
+  const patchSku = (
+    countryId: number,
+    varietyKey: string,
+    next: { code?: string; stock?: number },
+  ): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.map((s) => {
+                if (
+                  s.varietyKey !== varietyKey ||
+                  s.ownerSellerId ||
+                  s.saleType === "wholesale"
+                )
+                  return s;
+                const stock = next.stock ?? s.stock;
+                // Display stock IS real stock — never a second input.
+                return { ...s, ...next, stock, virtualStock: stock };
+              }),
             },
       ),
     );
@@ -365,6 +412,7 @@ export function SkusPage({ productId }: { productId: number }) {
         varieties: serializeVarieties(groups),
         isDropshipping,
         isWholesale,
+        showPrice,
         offers: offers.map((o) => ({
           id: o.id,
           countryId: o.countryId,
@@ -394,8 +442,10 @@ export function SkusPage({ productId }: { productId: number }) {
               traderPrice: s.traderPrice ?? o.defaultTraderPrice,
               shippingLaneId: o.laneId,
               active: true,
-              // No `stock`. Not omitted at this call site — the input type has
-              // no such field. See lib/api/product-pages.ts.
+              // Stock rides along ONLY for a `products.stock` holder; the
+              // server discards it otherwise (see saveMarkets). Omitted for
+              // everyone else so an existing row's count is left untouched.
+              ...(canStock ? { stock: s.stock } : {}),
             })),
         })),
       });
@@ -456,6 +506,13 @@ export function SkusPage({ productId }: { productId: number }) {
         }`}
       >
         <SectionTitle>Markets</SectionTitle>
+        <Checkbox
+          className="mb-3"
+          label="Show price on marketplace"
+          checked={showPrice}
+          disabled={!canEdit}
+          onChange={(e) => setShowPrice(e.target.checked)}
+        />
         <OfferEditor
           offers={offers}
           onChange={setOffers}
@@ -464,8 +521,10 @@ export function SkusPage({ productId }: { productId: number }) {
           titleEn={title}
           disabled={!canEdit}
           productId={productId}
-          // The two props that make this the SKU page rather than the wizard.
-          showStock={false}
+          // Stock is editable here only for a `products.stock` holder; for
+          // everyone else the field falls back to the read-only link to the
+          // Stock tab. Prices follow the same shape via `products.pricing`.
+          showStock={canStock}
           pricesReadOnly={!canPrice}
           isDropshipping={isDropshipping}
           isWholesale={isWholesale}
@@ -507,6 +566,9 @@ export function SkusPage({ productId }: { productId: number }) {
             isDropshipping={isDropshipping}
             isWholesale={isWholesale}
             onCodeChange={patchSkuCode}
+            // Editable per-combination stock for a `products.stock` holder;
+            // otherwise `SkuWorkspace` keeps the read-only link to the Stock tab.
+            onPatchSku={canStock ? patchSku : undefined}
           />
         </section>
       )}

@@ -155,6 +155,12 @@ export const PERMISSIONS = [
   // reading the price list is what an operator does to answer a client's
   // question; editing it changes what everybody is billed.
   ['profile-fees.view', 'finance'], ['profile-fees.manage', 'finance'],
+  // The per-country up-sell / cross-sell margin amounts (037): merchant profit
+  // + system fee = the floor, auto uplift = the drop-shipping default. Moved
+  // off `country_fees` into their own managed profiles. Same view/manage split
+  // and the same reason — the floor decides whether an order's add-on lines
+  // pay for the work of shipping them.
+  ['margin-profiles.view', 'finance'], ['margin-profiles.manage', 'finance'],
   // ── Archive ────────────────────────────────────────────────────────────────
   // Deliberately NOT folded into the per-section `.manage` grants. Someone who
   // may archive a country is not automatically someone who may un-archive one:

@@ -203,43 +203,96 @@ export class AdminCatalogService {
             minTraderPrice: true,
             skuCount: true,
             availableUnits: true,
-            country: { select: { code: true, currencyCode: true } },
+            country: {
+              select: {
+                code: true,
+                nameEn: true,
+                flagSvg: true,
+                currencyCode: true,
+              },
+            },
           },
         },
       },
     });
 
-    return {
-      rows: rows.map((p) => {
-        // Cheapest offer across countries. Computed in memory from rows already
-        // loaded — a MIN() subquery per product row is the query this shape
-        // exists to avoid.
-        const priced = p.offers.filter((o) => o.minTraderPrice !== null);
-        const cheapest = priced.reduce<(typeof priced)[number] | undefined>(
-          (best, o) =>
-            !best || o.minTraderPrice!.lessThan(best.minTraderPrice!) ? o : best,
-          undefined,
-        );
-        return {
-          id: String(p.id),
-          slug: p.slug,
-          title: p.titleEn,
-          thumbnail: p.thumbnail ?? undefined,
-          categoryName: p.category?.nameEn ?? undefined,
-          isDropshipping: p.isDropshipping,
-          isWholesale: p.isWholesale,
-          availability: p.availability,
-          status: p.status,
-          countryCodes: p.offers.map((o) => o.country.code.toUpperCase()),
-          skuCount: p.offers.reduce((n, o) => n + o.skuCount, 0),
-          availableUnits: p.offers.reduce((n, o) => n + o.availableUnits, 0),
-          fromPrice: cheapest?.minTraderPrice?.toFixed(2),
-          currencyCode: cheapest?.country.currencyCode,
-          createdAt: p.createdAt.toISOString(),
-        };
-      }),
-      pageInfo: info,
-    };
+    const mapped = rows.map((p) => {
+      // Cheapest offer across countries. Computed in memory from rows already
+      // loaded — a MIN() subquery per product row is the query this shape
+      // exists to avoid.
+      const priced = p.offers.filter((o) => o.minTraderPrice !== null);
+      const cheapest = priced.reduce<(typeof priced)[number] | undefined>(
+        (best, o) =>
+          !best || o.minTraderPrice!.lessThan(best.minTraderPrice!) ? o : best,
+        undefined,
+      );
+      return {
+        id: String(p.id),
+        slug: p.slug,
+        title: p.titleEn,
+        thumbnail: p.thumbnail ?? undefined,
+        categoryName: p.category?.nameEn ?? undefined,
+        isDropshipping: p.isDropshipping,
+        isWholesale: p.isWholesale,
+        availability: p.availability,
+        status: p.status,
+        countryCodes: p.offers.map((o) => o.country.code.toUpperCase()),
+        markets: p.offers.map((o) => ({
+          code: o.country.code.toUpperCase(),
+          name: o.country.nameEn,
+          flagSvg: o.country.flagSvg || undefined,
+        })),
+        skuCount: p.offers.reduce((n, o) => n + o.skuCount, 0),
+        availableUnits: p.offers.reduce((n, o) => n + o.availableUnits, 0),
+        fromPrice: cheapest?.minTraderPrice?.toFixed(2),
+        currencyCode: cheapest?.country.currencyCode,
+        createdAt: p.createdAt.toISOString(),
+      };
+    });
+
+    // Services ("wholesale") fallback for the Price column (035): a product
+    // with no drop-shipping price shows the merchant's lowest configured
+    // selling price instead. Bounded to this page — one indexed `IN` over the
+    // ≤ perPage rows that actually need it, never a per-row lookup. A wholesale
+    // product still missing a price is left NULL; the UI renders "(-)".
+    const needsFallback = mapped.filter((r) => !r.fromPrice && r.isWholesale);
+    if (needsFallback.length) {
+      const sellPrices = await this.db.productSellPrice.findMany({
+        where: {
+          productId: { in: needsFallback.map((r) => Number(r.id)) },
+          sellPrice: { not: null },
+          active: true,
+          deletedAt: null,
+        },
+        select: {
+          productId: true,
+          sellPrice: true,
+          country: { select: { currencyCode: true } },
+        },
+      });
+      const best = new Map<
+        number,
+        { price: Prisma.Decimal; currency: string }
+      >();
+      for (const sp of sellPrices) {
+        const current = best.get(sp.productId);
+        if (!current || sp.sellPrice!.lessThan(current.price)) {
+          best.set(sp.productId, {
+            price: sp.sellPrice!,
+            currency: sp.country.currencyCode,
+          });
+        }
+      }
+      for (const r of needsFallback) {
+        const hit = best.get(Number(r.id));
+        if (hit) {
+          r.fromPrice = hit.price.toFixed(2);
+          r.currencyCode = hit.currency;
+        }
+      }
+    }
+
+    return { rows: mapped, pageInfo: info };
   }
 
   // ── Countries & exchange rates ─────────────────────────────────────────────
@@ -393,9 +446,6 @@ export class AdminCatalogService {
             deliveryFee: true,
             rtoFee: true,
             callcenterFee: true,
-            sellMerchantProfit: true,
-            sellSystemFee: true,
-            sellAutoUplift: true,
           },
         },
       },
@@ -418,12 +468,6 @@ export class AdminCatalogService {
       deliveryFee: row.fees?.deliveryFee.toFixed(2),
       rtoFee: row.fees?.rtoFee.toFixed(2),
       callcenterFee: row.fees?.callcenterFee.toFixed(2),
-      // `?.toFixed()` on a nullable column, with no `?? '0.00'`: an
-      // unconfigured amount must reach the form as an EMPTY field, never as a
-      // zero the admin would read as "already set".
-      sellMerchantProfit: row.fees?.sellMerchantProfit?.toFixed(2),
-      sellSystemFee: row.fees?.sellSystemFee?.toFixed(2),
-      sellAutoUplift: row.fees?.sellAutoUplift?.toFixed(2),
     };
   }
 

@@ -6,7 +6,6 @@ import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { AppException } from '../common/errors/app.exception';
-import { SellRulesService } from '../pricing/sell-rules.service';
 
 /**
  * Admin writes.
@@ -33,7 +32,6 @@ export class AdminMutationsService {
     private readonly cache: CacheService,
     private readonly authz: AuthzService,
     private readonly storefront: StorefrontPublisherService,
-    private readonly sellRules: SellRulesService,
   ) {}
 
   /**
@@ -106,24 +104,13 @@ export class AdminMutationsService {
     deliveryFee?: string;
     rtoFee?: string;
     callcenterFee?: string;
-    /**
-     * The three 035 amounts. Empty string means CLEAR — "this country is not
-     * configured" is a real, storable state and the one every unconfigured
-     * country starts in; `undefined` means the caller did not touch the field.
-     */
-    sellMerchantProfit?: string;
-    sellSystemFee?: string;
-    sellAutoUplift?: string;
     actorId: bigint;
   }): Promise<void> {
     const { id, actorId } = input;
     if (
       input.deliveryFee === undefined &&
       input.rtoFee === undefined &&
-      input.callcenterFee === undefined &&
-      input.sellMerchantProfit === undefined &&
-      input.sellSystemFee === undefined &&
-      input.sellAutoUplift === undefined
+      input.callcenterFee === undefined
     ) {
       return;
     }
@@ -148,61 +135,6 @@ export class AdminMutationsService {
         throw AppException.validation('Fees cannot be negative.');
       }
 
-      // ── The three sell amounts (035) ────────────────────────────────────
-      //
-      // NULLABLE ALL THE WAY THROUGH, and that is the feature. `?? '0.00'` here
-      // — the shape every fee above uses — would turn "nobody has configured
-      // this country" into "the floor is cost and the uplift is nothing", which
-      // prices every up-sell at cost with no error anywhere. See
-      // SellRulesService.
-      const sellAmount = (
-        raw: string | undefined,
-        currentValue: Prisma.Decimal | null | undefined,
-        label: string,
-      ): Prisma.Decimal | null => {
-        if (raw === undefined) return currentValue ?? null;
-        if (raw.trim() === '') return null;
-        let d: Prisma.Decimal;
-        try {
-          d = new Prisma.Decimal(raw.trim());
-        } catch {
-          throw AppException.validation(`${label} is not a number.`);
-        }
-        if (!d.isFinite() || d.isNegative()) {
-          throw AppException.validation(`${label} cannot be negative.`);
-        }
-        return d.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
-      };
-
-      const merchantProfit = sellAmount(
-        input.sellMerchantProfit,
-        current.fees?.sellMerchantProfit,
-        'Merchant profit',
-      );
-      const systemFee = sellAmount(
-        input.sellSystemFee,
-        current.fees?.sellSystemFee,
-        'System fee',
-      );
-      const autoUplift = sellAmount(
-        input.sellAutoUplift,
-        current.fees?.sellAutoUplift,
-        'Auto up-sell amount',
-      );
-
-      // An auto-fill under its own floor would hand every agent a pre-filled
-      // number the save then refuses. Caught here as a sentence rather than
-      // left as a CHECK — the two amounts answer different questions and a
-      // constraint coupling them would block a legitimate mid-edit state.
-      if (merchantProfit !== null && systemFee !== null && autoUplift !== null) {
-        const floor = merchantProfit.add(systemFee);
-        if (autoUplift.lessThan(floor)) {
-          throw AppException.validation(
-            `The auto up-sell amount (${autoUplift.toFixed(2)}) cannot be below the minimum (${floor.toFixed(2)}).`,
-          );
-        }
-      }
-
       const minBp = current.fees?.markupMinBp ?? 22000;
       const maxBp = current.fees?.markupMaxBp ?? 27000;
 
@@ -213,9 +145,6 @@ export class AdminMutationsService {
           deliveryFee: delivery,
           rtoFee: rto,
           callcenterFee: callcenter,
-          sellMerchantProfit: merchantProfit,
-          sellSystemFee: systemFee,
-          sellAutoUplift: autoUplift,
           markupMinBp: minBp,
           markupMaxBp: maxBp,
         },
@@ -223,9 +152,6 @@ export class AdminMutationsService {
           deliveryFee: delivery,
           rtoFee: rto,
           callcenterFee: callcenter,
-          sellMerchantProfit: merchantProfit,
-          sellSystemFee: systemFee,
-          sellAutoUplift: autoUplift,
         },
       });
 
@@ -237,9 +163,6 @@ export class AdminMutationsService {
           deliveryFee: delivery,
           rtoFee: rto,
           callcenterFee: callcenter,
-          sellMerchantProfit: merchantProfit,
-          sellSystemFee: systemFee,
-          sellAutoUplift: autoUplift,
           markupMinBp: minBp,
           markupMaxBp: maxBp,
           changedBy: actorId,
@@ -248,11 +171,6 @@ export class AdminMutationsService {
     });
 
     await this.invalidateCatalog();
-    // ▲ A THIRD CACHE. `invalidateCatalog` moves the storefront's and the
-    // catalog's; these three columns are also the input to every up-sell floor
-    // and auto-fill, held in its own document. Missing this is a country whose
-    // new amounts do not reach the order page for up to thirty days.
-    await this.sellRules.invalidate();
   }
 
   // ── Shipping lanes ─────────────────────────────────────────────────────────

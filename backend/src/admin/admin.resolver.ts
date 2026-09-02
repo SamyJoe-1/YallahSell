@@ -600,7 +600,7 @@ export class AdminResolver {
   // three narrow operations below, one per page, one grant each:
   //
   //   information   products.manage    adminSaveProductContent
-  //   markets/SKUs  products.skus      adminSaveProductMarkets  (+ .pricing)
+  //   markets/SKUs  products.skus      adminSaveProductMarkets  (+ .pricing, .stock)
   //   stock         products.stock     adminAdjustSkuStock
   //
   // Reading is `products.view` throughout: whoever may see a product may see
@@ -646,8 +646,15 @@ export class AdminResolver {
     @Args('input') input: ProductMarketsInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<number> {
-    const canPrice = await this.authz.hasAll(me.id, ['products.pricing']);
-    return this.products.saveMarkets(input, me.id, canPrice);
+    // Two secondary grants resolved to booleans and passed down, for the same
+    // reason `canPrice` already is: the decorator answers "may this call
+    // happen", these answer "may these FIELDS move" — which the service
+    // enforces by discarding the ones the caller may not write.
+    const [canPrice, canStock] = await Promise.all([
+      this.authz.hasAll(me.id, ['products.pricing']),
+      this.authz.hasAll(me.id, ['products.stock']),
+    ]);
+    return this.products.saveMarkets(input, me.id, canPrice, canStock);
   }
 
   /** Page 3's list — every SKU of a product with its real and displayed units. */
@@ -731,6 +738,23 @@ export class AdminResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     return this.status.publishDirect(productId, me.id);
+  }
+
+  /**
+   * Show / hide a product on the storefront listings — the `availability`
+   * switch, which had no dashboard control until now. `products.manage`, not
+   * `products.publish`: taking a product out of the aisles is an edit to how it
+   * is merchandised, not a move past an approval gate (a hidden product is
+   * still `accepted_admin`). Returns the resulting flag.
+   */
+  @Mutation(() => Boolean)
+  @Permissions('products.manage')
+  adminSetProductAvailability(
+    @Args('productId', { type: () => Int }) productId: number,
+    @Args('available', { type: () => Boolean }) available: boolean,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.status.setAvailability(productId, available, me.id);
   }
 
   // ── Archive / restore ──────────────────────────────────────────────────────

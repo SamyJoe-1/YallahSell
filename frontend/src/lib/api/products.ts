@@ -272,6 +272,25 @@ export async function publishProduct(productId: number): Promise<string> {
   return res.adminPublishProduct;
 }
 
+/**
+ * Show / hide the product on the storefront LISTINGS (the `availability`
+ * switch). A hidden product's own URL still resolves — this only takes it out
+ * of browse / search / collections. Returns the resulting flag.
+ */
+export async function setProductAvailability(
+  productId: number,
+  available: boolean,
+): Promise<boolean> {
+  const res = await gql<{ adminSetProductAvailability: boolean }>(
+    `mutation SetProductAvailability($productId: Int!, $available: Boolean!) {
+       adminSetProductAvailability(productId: $productId, available: $available)
+     }`,
+    { productId, available },
+    { auth: true },
+  );
+  return res.adminSetProductAvailability;
+}
+
 export async function transitionProduct(
   productId: number,
   to: string,

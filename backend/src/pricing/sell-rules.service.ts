@@ -13,11 +13,14 @@
  * delivering it costs the same whether the piece is worth 10 or 1000, so a
  * percentage over-charges the expensive item and under-charges the cheap one.
  *
- * The floor arrives as TWO columns because the two halves are two different
+ * The floor arrives as TWO amounts because the two halves are two different
  * things: one is the merchant's margin and one is ours. Internal accounting
- * needs them apart, for exactly the reason `country_fees` already keeps
- * `delivery_fee` and `callcenter_fee` apart. `floor()` returns the SUM and the
- * split never leaves this file — not in a payload, not in a tooltip.
+ * needs them apart. `derive()` returns the SUM and the split never leaves this
+ * file — not in a payload, not in a tooltip.
+ *
+ * SOURCE (037): the one `MarginProfile` row for each country, managed on
+ * Finance → Margin Profiles. Until 037 these three amounts were columns on
+ * `country_fees`, edited on the Shipping-Lanes fee form.
  *
  * ═════════════════════════════════════════════════════════════════════════════
  * ▲ NULL IS "NOT CONFIGURED", AND IT IS REFUSED RATHER THAN DEFAULTED
@@ -32,11 +35,11 @@
  * ═════════════════════════════════════════════════════════════════════════════
  * CACHE POLICY (§5.1)
  * ═════════════════════════════════════════════════════════════════════════════
- * Reference tier: the WHOLE TABLE as one document, `pricing:sellrules:all`, TTL
- * 30d. Six rows, read on every picker page and every price validation, written
- * when an admin edits a country's fees perhaps twice a year. Freshness is
- * `invalidate()` in the same flow as that write — the TTL only reclaims the key
- * if nobody ever comes back.
+ * Reference tier: one document, `pricing:sellrules:all`, TTL 30d — the one
+ * profile per country, read on every picker page and every price validation,
+ * written when an admin edits a Margin Profile. Freshness is `invalidate()` in
+ * the same flow as that write (MarginProfileService calls it); the TTL only
+ * reclaims the key if nobody ever comes back.
  */
 
 import { Injectable } from '@nestjs/common';
@@ -85,28 +88,26 @@ export class SellRulesService {
    */
   async all(): Promise<Record<number, SellRuleRow>> {
     return this.cache.getOrLoad(SELL_RULES_KEY, SellRulesService.TTL, async () => {
-      const rows = await this.db.countryFee.findMany({
-        where: { deletedAt: null },
+      // The margin profile per country (037). One row per country
+      // (`uq_margin_country`); a country with none is simply absent from this
+      // map, and `derive()` returns null bounds for it — the same "not
+      // configured" degradation the `country_fees` columns had before 037.
+      const rows = await this.db.marginProfile.findMany({
         select: {
           countryId: true,
-          sellMerchantProfit: true,
-          sellSystemFee: true,
-          sellAutoUplift: true,
+          merchantProfit: true,
+          systemFee: true,
+          autoUplift: true,
         },
       });
       const out: Record<number, SellRuleRow> = {};
       for (const r of rows) {
         out[r.countryId] = {
-          merchantProfit: r.sellMerchantProfit?.toFixed(2) ?? null,
-          systemFee: r.sellSystemFee?.toFixed(2) ?? null,
-          autoUplift: r.sellAutoUplift?.toFixed(2) ?? null,
+          merchantProfit: r.merchantProfit?.toFixed(2) ?? null,
+          systemFee: r.systemFee?.toFixed(2) ?? null,
+          autoUplift: r.autoUplift?.toFixed(2) ?? null,
         };
       }
-      // `active` is NOT filtered here, unlike in the catalog's fee lookup. A
-      // country switched inactive still has live orders being worked, and the
-      // agent on that call needs the floor his price is checked against. An
-      // inactive country stops taking NEW orders; it does not stop being a
-      // country whose existing ones can be priced.
       return out;
     });
   }
@@ -159,9 +160,8 @@ export class SellRulesService {
   }
 
   /**
-   * ▲ CALL THIS IN THE SAME FLOW AS ANY WRITE TO THE THREE `country_fees`
-   *   COLUMNS. This is the freshness mechanism; the 30d TTL is only the
-   *   reclaim.
+   * ▲ CALL THIS IN THE SAME FLOW AS ANY WRITE TO A MARGIN PROFILE. This is the
+   *   freshness mechanism; the 30d TTL is only the reclaim.
    */
   async invalidate(): Promise<void> {
     await this.cache.del(SELL_RULES_KEY);

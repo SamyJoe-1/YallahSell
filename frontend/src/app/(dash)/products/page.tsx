@@ -6,7 +6,6 @@ import {
   ChipRow,
   DateCell,
   EyeIcon,
-  FlagCell,
   Num,
   EditIcon,
   Pill,
@@ -15,14 +14,17 @@ import {
 } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import {
+  fetchCountries,
   fetchMerchantOptions,
   fetchProducts,
+  type AdminCountryRow,
   type AdminProductRow,
   type MerchantOption,
 } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { PricingDialog } from "./PricingDialog";
@@ -39,6 +41,13 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
  */
 const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
+/** Slug shown in the row: hard cap at 30 chars, ellipsis past that. Full value
+ *  stays in the `title` tooltip and in the copy-URL button. */
+const SLUG_MAX = 30;
+function clipSlug(slug: string): string {
+  return slug.length > SLUG_MAX ? `${slug.slice(0, SLUG_MAX)}…` : slug;
+}
+
 /** Local, like the icons on /users — the shared cells module carries only the ones every table uses. */
 function TagIcon() {
   return (
@@ -46,6 +55,63 @@ function TagIcon() {
       <path d="M20.6 13.4 12 22l-9-9V4h9l8.6 8.6a2 2 0 0 1 0 2.8Z" strokeLinecap="round" strokeLinejoin="round" />
       <circle cx="7.5" cy="7.5" r="1.5" />
     </svg>
+  );
+}
+
+function BoxIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M21 8 12 3 3 8v8l9 5 9-5V8Z" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="m3 8 9 5 9-5M12 13v8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function FlagIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M4 22V4c4-2 8 2 12 0v10c-4 2-8-2-12 0" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Copy the product's public catalog URL to the clipboard.
+ *
+ * The base is `NEXT_PUBLIC_PRODUCTS_URL` (the storefront app on the catalog
+ * subdomain, e.g. https://catalog.yallahsell.com) — the same constant the "View"
+ * row action already opens, so the two can never point at different hosts.
+ */
+function CopyUrlButton({ url }: { url: string }) {
+  const [done, setDone] = React.useState(false);
+  return (
+    <button
+      type="button"
+      title={done ? "Copied" : url}
+      aria-label="Copy product URL"
+      onClick={(e) => {
+        e.stopPropagation();
+        void navigator.clipboard
+          ?.writeText(url)
+          .then(() => {
+            setDone(true);
+            window.setTimeout(() => setDone(false), 1200);
+          })
+          .catch(() => {});
+      }}
+      className="inline-flex shrink-0 items-center text-[var(--text-body)] transition-colors hover:text-[var(--text-strong)]"
+    >
+      {done ? (
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+          <path d="m5 13 4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : (
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+          <rect x="9" y="9" width="12" height="12" rx="2" />
+          <path d="M5 15V5a2 2 0 0 1 2-2h10" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+    </button>
   );
 }
 
@@ -79,6 +145,18 @@ export default function ProductsPage() {
       .catch(() => setMerchants([]));
   }, []);
 
+  // The country filter's options. Same source the Countries page and the
+  // margin-profile form use — a handful of rows, cached server-side. The
+  // products list backend filters on ISO code (`countryCode`), so that is the
+  // option value.
+  const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
+  React.useEffect(() => {
+    const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
+    fetchCountries(q)
+      .then((p) => setCountries(p.rows))
+      .catch(() => setCountries([]));
+  }, []);
+
   const columns: Array<Column<AdminProductRow>> = React.useMemo(
     () => [
       { key: "id",
@@ -90,13 +168,25 @@ export default function ProductsPage() {
         render: (p) => (
           <span className="flex items-center gap-2">
             {p.thumbnail ? (
-              // eslint-disable-next-line @next/next/no-img-element -- 32px list
-              // thumbnail; next/image's wrapper and loader buy nothing here.
-              <img src={p.thumbnail} alt="" width={32} height={32} className="h-8 w-8 rounded object-cover" />
+              <ImageZoom
+                src={p.thumbnail}
+                alt={p.title}
+                width={32}
+                height={32}
+                className="h-8 w-8 rounded object-cover"
+              />
             ) : (
               <span className="h-8 w-8 rounded bg-[var(--surface-muted)]" />
             )}
-            <TwoLine primary={p.title} secondary={p.slug} />
+            <TwoLine
+              primary={p.title}
+              secondary={
+                <span className="inline-flex items-center gap-1">
+                  <span className="truncate" title={p.slug}>{clipSlug(p.slug)}</span>
+                  <CopyUrlButton url={`${PRODUCTS_URL}/product/${p.slug}`} />
+                </span>
+              }
+            />
           </span>
         ),
       },
@@ -105,17 +195,35 @@ export default function ProductsPage() {
         key: "markets",
         sortable: true,
         label: t("col.markets"),
+        // Flag only — the code is noise once the mark is recognisable. The
+        // country name rides in the tooltip. Softly rounded (not a pill) with a
+        // hairline ring so a white flag still has an edge.
         render: (p) => (
           <ChipRow
-            items={p.countryCodes.map((c) => ({
-              key: c,
-              title: c,
-              node: <FlagCell code={c} />,
+            items={p.markets.map((m) => ({
+              key: m.code,
+              title: m.name,
+              node: (
+                <span title={m.name} className="inline-flex">
+                  {m.flagSvg ? (
+                    // 20px static flag SVG; next/image buys nothing at this size.
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={m.flagSvg}
+                      alt={m.name}
+                      width={20}
+                      height={15}
+                      className="h-[15px] w-5 rounded-[3px] object-cover ring-1 ring-black/10 dark:ring-white/15"
+                    />
+                  ) : (
+                    <span className="text-xs font-semibold">{m.code}</span>
+                  )}
+                </span>
+              ),
             }))}
           />
         ),
       },
-      { key: "skus", label: t("col.skus"), align: "end", render: (p) => <Num>{p.skuCount}</Num> },
       {
         key: "stock",
         label: t("col.stock"),
@@ -132,18 +240,34 @@ export default function ProductsPage() {
         label: t("col.price"),
         align: "end",
         secondary: true,
+        // Drop-shipping price, else the Services selling price the server fell
+        // back to. "(-)" is a Services product with no price set yet; "—" is a
+        // product with nothing to price at all. One line, always.
         render: (p) =>
-          p.fromPrice ? <Num>{`${p.fromPrice} ${p.currencyCode ?? ""}`}</Num> : <span>—</span>,
+          p.fromPrice ? (
+            <Num>
+              <span className="whitespace-nowrap">{`${p.fromPrice} ${p.currencyCode ?? ""}`}</span>
+            </Num>
+          ) : p.isWholesale ? (
+            <span className="whitespace-nowrap text-[var(--text-body)]">(-)</span>
+          ) : (
+            <span>—</span>
+          ),
       },
       {
         key: "listed",
         sortable: true,
-        label: t("col.listed"),
+        label: t("col.status"),
+        // Two DB columns collapse to three labels: not yet admin-approved →
+        // "Pending"; approved and listed → "Live"; approved but unlisted →
+        // "Hidden".
         render: (p) =>
-          p.availability ? (
-            <Pill tone="success">{t("common.yes")}</Pill>
+          p.status !== "accepted_admin" ? (
+            <Pill tone="warning">{t("status.pending")}</Pill>
+          ) : p.availability ? (
+            <Pill tone="success">{t("status.live")}</Pill>
           ) : (
-            <Pill tone="neutral">{t("common.no")}</Pill>
+            <Pill tone="neutral">{t("status.hidden")}</Pill>
           ),
       },
       {
@@ -160,7 +284,13 @@ export default function ProductsPage() {
   const filters: FilterDef[] = React.useMemo(
     () => [
       { key: "search", label: t("table.filters"), kind: "search", placeholder: "Searching..." },
-      { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: [] },
+      {
+        key: "countryCode",
+        label: t("col.country"),
+        kind: "select",
+        searchable: true,
+        options: countries.map((c) => ({ value: c.code, label: c.name })),
+      },
       // A Both product matches EITHER value — the server reads the flag, not an
       // enum, so "wholesale" means `is_wholesale = 1` rather than "wholesale
       // only". Filtering to "wholesale" and not seeing a Both product would be
@@ -186,7 +316,7 @@ export default function ProductsPage() {
       { key: "availability", label: t("col.listed"), kind: "bool" },
       { key: "inStock", label: t("col.stock"), kind: "bool" },
     ],
-    [t, merchants],
+    [t, merchants, countries],
   );
 
   return (
@@ -243,6 +373,26 @@ export default function ProductsPage() {
           // reload. See ProductForm for the rule.
           onSelect: (p) => router.push(`/products/${p.id}/edit`),
           permission: "products.manage",
+        },
+        {
+          key: "stock",
+          label: t("act.stockManager"),
+          icon: <BoxIcon />,
+          tone: "warning",
+          menu: true,
+          // Same grant the Stock tab of the product itself sits behind (ProductNav).
+          permission: "products.stock",
+          onSelect: (p) => router.push(`/products/${p.id}/stock`),
+        },
+        {
+          key: "status",
+          label: t("col.status"),
+          icon: <FlagIcon />,
+          tone: "success",
+          menu: true,
+          // The Status tab is reachable by anyone who may view the product.
+          permission: "products.view",
+          onSelect: (p) => router.push(`/products/${p.id}/status`),
         },
         {
           key: "pricing",

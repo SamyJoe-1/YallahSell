@@ -9,7 +9,7 @@ import { ProductNav } from "./ProductNav";
 import { StatusPanel } from "./StatusPanel";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { fetchProductHeader, type ProductHeader } from "@/lib/api/product-pages";
-import { publishProduct } from "@/lib/api/products";
+import { publishProduct, setProductAvailability } from "@/lib/api/products";
 
 /**
  * The storefront app (a separate Next.js property, port 3001 in dev). Same
@@ -35,12 +35,14 @@ const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3
 export function StatusPage({ productId }: { productId: number }) {
   const user = useDashboardUser();
   const canPublish = (user?.permissions ?? []).includes("products.publish");
+  const canManage = (user?.permissions ?? []).includes("products.manage");
 
   const [header, setHeader] = React.useState<ProductHeader | null>(null);
   /** LOAD failure only; the publish action toasts like every other mutation. */
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [confirming, setConfirming] = React.useState(false);
+  const [visBusy, setVisBusy] = React.useState(false);
 
   const load = React.useCallback(() => {
     fetchProductHeader(productId)
@@ -73,6 +75,26 @@ export function StatusPage({ productId }: { productId: number }) {
       });
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Show / hide the product in the storefront listings (`availability`). */
+  const toggleVisibility = async (next: boolean): Promise<void> => {
+    setVisBusy(true);
+    try {
+      await setProductAvailability(productId, next);
+      notify.success(
+        next ? "Product shown on the storefront" : "Product hidden from the storefront",
+      );
+      load();
+    } catch (e) {
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, {
+        title: "Could not change visibility",
+        reference: reference ?? undefined,
+      });
+    } finally {
+      setVisBusy(false);
     }
   };
 
@@ -137,6 +159,37 @@ export function StatusPage({ productId }: { productId: number }) {
               {header ? header.totalStock.toLocaleString() : "…"}
             </span>
           </Fact>
+
+          {canManage && (
+            <Fact label="Listed">
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={header?.availability ?? false}
+                disabled={visBusy || !live || !header}
+                onClick={() => void toggleVisibility(!(header?.availability ?? false))}
+                title={
+                  live
+                    ? "Show / hide this product in the storefront listings"
+                    : "Available once the product is accepted by an admin"
+                }
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+                  header?.availability
+                    ? "bg-success/15 text-success"
+                    : "bg-[var(--surface-sunken)] text-[var(--text-muted)]"
+                }`}
+              >
+                <span
+                  className={`grid h-4 w-4 place-items-center rounded ${
+                    header?.availability ? "bg-success text-white" : "border border-[var(--border)]"
+                  }`}
+                >
+                  {header?.availability ? "✓" : ""}
+                </span>
+                {header?.availability ? "Shown" : "Hidden"}
+              </button>
+            </Fact>
+          )}
 
           {/*
             The door to the storefront. Rendered ONLY when the product is really

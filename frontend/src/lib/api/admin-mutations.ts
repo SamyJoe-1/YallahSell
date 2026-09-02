@@ -40,18 +40,6 @@ export interface UpdateCountryFeesInput {
   deliveryFee?: string;
   rtoFee?: string;
   callcenterFee?: string;
-  /**
-   * The up-sell / cross-sell amounts (035).
-   *
-   * ▲ `""` MEANS CLEAR and `undefined` means "leave it alone" — a distinction
-   *   the three fees above do not have, because those columns are NOT NULL.
-   *   These three are nullable, and NULL is a real state: "this country has no
-   *   configured amounts", which makes the order path refuse to auto-price it
-   *   rather than quietly pricing an up-sell at cost.
-   */
-  sellMerchantProfit?: string;
-  sellSystemFee?: string;
-  sellAutoUplift?: string;
 }
 
 /** The Shipping Lanes screen's own write — delivery + call-centre fee. */

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 import type { VarietyGroupDraft } from "@/lib/product-varieties";
 
 /**
@@ -564,11 +565,11 @@ function StorefrontPage({
             <div className="relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-sm)]">
               <div className="aspect-square w-full">
                 {gallery.length > 0 ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
+                  <ImageZoom
                     src={gallery[0]}
-                    alt=""
+                    alt={title || "Product image"}
                     className="h-full w-full object-cover"
+                    wrapperClassName="h-full w-full"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center bg-[var(--surface-sunken)] text-[13px] text-[var(--text-faint)]">
@@ -604,8 +605,12 @@ function StorefrontPage({
                       i === 0 ? "border-[var(--brand)]" : "border-[var(--border)]",
                     )}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt="" className="h-full w-full object-cover" />
+                    <ImageZoom
+                      src={src}
+                      alt={title || "Product image"}
+                      className="h-full w-full object-cover"
+                      wrapperClassName="h-full w-full"
+                    />
                   </span>
                 ))}
               </div>

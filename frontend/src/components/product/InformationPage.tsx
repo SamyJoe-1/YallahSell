@@ -5,19 +5,12 @@ import CreatableSelect from "react-select/creatable";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import {
-  FieldShell,
   LocalizedField,
   SearchSelectField,
   TextField,
 } from "@/components/form/Field";
 import { RichTextField } from "@/components/form/RichTextField";
-import {
-  SALE_TYPE_CHIPS,
-  saleTypeSelection,
-  ToggleChips,
-} from "@/components/form/ToggleChips";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
-import { Checkbox } from "@/components/ui/Checkbox";
 import {
   custom,
   failuresToErrors,
@@ -39,7 +32,6 @@ interface InformationValues extends Record<string, unknown> {
   titleAr: string;
   titleRu: string;
   categoryId: string;
-  saleType: boolean;
   thumbnail: string;
 }
 
@@ -65,16 +57,6 @@ const INFORMATION_SCHEMA: FormSchema<InformationValues> = {
       ),
     ],
   },
-  saleType: {
-    label: "Sale type",
-    rules: [
-      custom((v, { label }) =>
-        v === true
-          ? null
-          : `${label} needs at least one option — an untyped product belongs nowhere`,
-      ),
-    ],
-  },
   thumbnail: {
     label: "Thumbnail",
     rules: [
@@ -96,9 +78,10 @@ const INFORMATION_SCHEMA: FormSchema<InformationValues> = {
  * for.
  *
  * WHAT IS DELIBERATELY NOT HERE: markets, countries, variants, SKUs, prices,
- * stock, and `status`. Not hidden — ABSENT. The payload this page builds has no
- * key for any of them, so a save from here physically cannot move a price or a
- * unit of stock, however this component is edited later.
+ * stock, `status`, and — since they moved to Markets & SKUs — the sale-type
+ * toggle and the "Show price on marketplace" gate. Not hidden — ABSENT from the
+ * UI. The payload still carries the three flags (the input type requires them)
+ * but only as the unchanged values this page loaded.
  *
  * That guarantee is the whole reason the pages were split. When one form owned
  * all of it, saving a typo fix re-wrote every offer and every SKU the form
@@ -121,14 +104,16 @@ export function InformationPage({ productId }: { productId: number }) {
   const [slugTouched, setSlugTouched] = React.useState(false);
   const [categoryId, setCategoryId] = React.useState("");
   /**
-   * Sale type (012). Editable here and not only in the wizard — a product
-   * typed wrong at creation would otherwise have to be deleted and rebuilt.
-   * The server refuses to untick a type that still holds SKUs.
+   * Sale type (012) and the price gate (017) are EDITED on the Markets & SKUs
+   * tab now, not here — they belong next to the two sale-type cards and the
+   * money they gate. They are still loaded and echoed back unchanged in this
+   * page's payload only because `SaveProductContentInput` requires all three
+   * (an omitted flag would fall to the column default and silently retype the
+   * product); `assertUnchanged(updatedAt)` rejects a stale echo if the other
+   * tab moved them in between.
    */
   const [isDropshipping, setIsDropshipping] = React.useState(true);
   const [isWholesale, setIsWholesale] = React.useState(false);
-  /** 017 — whole-product price gate. Off = storefront shows "contact our
-   *  Account Managers" instead of a price everywhere this product sells. */
   const [showPrice, setShowPrice] = React.useState(true);
   const [thumbnail, setThumbnail] = React.useState("");
   const [images, setImages] = React.useState<string[]>([]);
@@ -187,7 +172,6 @@ export function InformationPage({ productId }: { productId: number }) {
       titleAr: title.ar,
       titleRu: title.ru,
       categoryId,
-      saleType: isDropshipping || isWholesale,
       thumbnail,
     });
     setFieldErrors(failuresToErrors(found));
@@ -300,35 +284,6 @@ export function InformationPage({ productId }: { productId: number }) {
             }))}
           />
 
-          <FieldShell
-            label="Sale type"
-            required
-            wide
-            group
-            name="saleType"
-            error={fieldErrors.saleType}
-          >
-            <ToggleChips
-              ariaLabel="Sale type"
-              options={SALE_TYPE_CHIPS}
-              selected={saleTypeSelection(isDropshipping, isWholesale)}
-              disabled={!canEdit}
-              onChange={(next) => {
-                setIsDropshipping(next.includes("dropshipping"));
-                setIsWholesale(next.includes("wholesale"));
-              }}
-            />
-            {/* 017 — tiny by design: one line, no card of its own. Off hides
-                this product's price everywhere on the storefront and shows a
-                "contact our Account Managers" prompt instead. */}
-            <Checkbox
-              className="mt-2"
-              label="Show price on the storefront (uncheck to show “Contact our Account Managers” instead)"
-              checked={showPrice}
-              disabled={!canEdit}
-              onChange={(e) => setShowPrice(e.target.checked)}
-            />
-          </FieldShell>
         </div>
 
         <Divider>Media</Divider>

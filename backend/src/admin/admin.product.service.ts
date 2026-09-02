@@ -834,16 +834,19 @@ export class AdminProductService {
   /**
    * Page 2 — markets, variants, SKUs and (permission allowing) their prices.
    *
-   * `canPrice` comes from the resolver's permission check rather than from a
-   * second mutation, because the page is one form: a user with `products.skus`
-   * but not `products.pricing` edits the matrix and the money fields simply do
-   * not move. Enforced HERE and not only in the UI — a hidden input is a
-   * suggestion, and this is the line the request actually has to cross.
+   * `canPrice` / `canStock` come from the resolver's permission checks rather
+   * than from separate mutations, because the page is one form: a user with
+   * `products.skus` but not `products.pricing` edits the matrix and the money
+   * fields simply do not move, and one without `products.stock` sees a disabled
+   * `0` stock field whose value is discarded here. Enforced HERE and not only in
+   * the UI — a hidden input is a suggestion, and this is the line the request
+   * actually has to cross.
    */
   async saveMarkets(
     input: ProductMarketsInput,
     actorId: bigint | null,
     canPrice: boolean,
+    canStock: boolean,
   ): Promise<number> {
     const groups = parseVarietyGroups(input.varieties);
 
@@ -865,7 +868,9 @@ export class AdminProductService {
     // this very page would strand the merchant rows it just saved.
     await this.assertSaleTypeChangeSafe(before, input.id, input);
 
-    const offers = input.offers.map((o) => this.prepareOffer(this.widen(o), groups));
+    const offers = input.offers.map((o) =>
+      this.prepareOffer(this.widen(o, canStock), groups),
+    );
 
     const countryIds = new Set<number>();
     for (const o of offers) {
@@ -887,6 +892,13 @@ export class AdminProductService {
       ? offers
       : await this.stripPrices(input.id, offers);
 
+    // Existing SKUs whose real count moved on this save. Collected DURING the
+    // transaction, emitted to the activity log only AFTER it commits — a
+    // rollback must not leave a "40 → 45" entry describing a change that never
+    // landed. Keeps the Stock tab's ledger honest now that this page is a third
+    // writer of `product_skus.stock` alongside the order path and `adjustStock`.
+    const stockLog: SkuStockDelta[] = [];
+
     const productId = await this.db.$transaction(
       async (tx) => {
         await tx.product.update({
@@ -895,6 +907,7 @@ export class AdminProductService {
             varieties: input.varieties ?? null,
             isDropshipping: input.isDropshipping,
             isWholesale: input.isWholesale,
+            showPrice: input.showPrice,
           },
         });
 
@@ -902,7 +915,7 @@ export class AdminProductService {
           // The markets page has no Wholesale tab: it never sends those rows,
           // so it must not be able to retire them. Without this it would
           // deactivate every merchant's stock on its first save.
-          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping']);
+          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping'], stockLog);
         }
 
         if (priced.length > 0) {
@@ -925,6 +938,26 @@ export class AdminProductService {
     );
 
     await this.invalidate();
+
+    // One entry per SKU whose count actually moved — the same `sku.stock_changed`
+    // shape `adjustStock` writes, so the Stock tab's merged timeline and its
+    // walked-back `balance` stay correct. No `expectedStock` compare-and-swap
+    // here (this path is not the oversell-critical one; the order decrement is)
+    // and no stock-band notification — a catalog edit is not a restock alert.
+    for (const m of stockLog) {
+      const delta = m.to - m.from;
+      this.activity.record({
+        action: 'sku.stock_changed',
+        entityType: 'sku',
+        entityId: m.skuId,
+        entityLabel: m.code,
+        summary:
+          `${m.code}: ${m.from} → ${m.to} units ` +
+          `(${delta >= 0 ? '+' : ''}${delta}) — from Markets & SKUs`,
+        actorId,
+        diff: { stock: [m.from, m.to] },
+      });
+    }
 
     this.activity.record({
       action: 'product.updated',
@@ -1343,8 +1376,16 @@ export class AdminProductService {
     }
   }
 
-  /** Markets-page offer → the shape `prepareOffer` validates. */
-  private widen(o: ProductMarketOfferInput): AnyOfferInput {
+  /**
+   * Markets-page offer → the shape `prepareOffer` validates.
+   *
+   * `canStock` is the gate on the two per-SKU stock fields: for a caller without
+   * `products.stock` they are FORCED to `undefined` here regardless of what the
+   * client sent, so `writeOffer` leaves every existing count alone and every new
+   * row starts at zero. The UI already disables the field for them — this is the
+   * line that makes the disable a guarantee.
+   */
+  private widen(o: ProductMarketOfferInput, canStock: boolean): AnyOfferInput {
     return {
       ...o,
       // The markets page now carries BOTH lanes, so the row's own `saleType` is
@@ -1358,6 +1399,9 @@ export class AdminProductService {
       skus: o.skus.map((s) => ({
         ...s,
         saleType: s.saleType as 'dropshipping' | 'wholesale',
+        // Permission gate — not "trust the client because the UI disables it".
+        stock: canStock ? (s.stock ?? undefined) : undefined,
+        virtualStock: canStock ? (s.virtualStock ?? undefined) : undefined,
       })),
     };
   }
@@ -1456,6 +1500,14 @@ export class AdminProductService {
      * must not be allowed to retire it.
      */
     reconcile: readonly string[] = ['dropshipping', 'wholesale'],
+    /**
+     * When present, every EXISTING platform SKU whose real count changes on
+     * this write is appended here — so `saveMarkets` can emit one
+     * `sku.stock_changed` activity entry per move after the transaction commits.
+     * Left undefined by the create-wizard call site, which has no prior counts
+     * to diff against.
+     */
+    stockLog?: SkuStockDelta[],
   ): Promise<void> {
     const offerData = {
       shipsFromCountryId: offer.shipsFromCountryId,
@@ -1485,7 +1537,16 @@ export class AdminProductService {
     // this comparison and therefore can never be deactivated by it.
     const existing = await tx.productSku.findMany({
       where: { productId, countryId: offer.countryId, ownerKey: 0, deletedAt: null },
-      select: { id: true, varietyKey: true, saleType: true, merchantKey: true },
+      select: {
+        id: true,
+        code: true,
+        varietyKey: true,
+        saleType: true,
+        merchantKey: true,
+        // Read only to diff against an incoming count for the activity log —
+        // never used to decide the write itself.
+        stock: true,
+      },
     });
     /**
      * THE MATCHING KEY IS THE LANE, NOT THE COMBINATION (012).
@@ -1500,6 +1561,9 @@ export class AdminProductService {
       `${saleType}|${merchantKey}|${varietyKey}`;
     const byKey = new Map(
       existing.map((s) => [laneOf(s.saleType, s.merchantKey, s.varietyKey), s.id]),
+    );
+    const priorByLane = new Map(
+      existing.map((s) => [laneOf(s.saleType, s.merchantKey, s.varietyKey), s]),
     );
     const wanted = new Set<string>();
 
@@ -1529,6 +1593,20 @@ export class AdminProductService {
         // Keyed on the id we just read INSIDE this transaction, so the row
         // cannot have been repointed underneath us. `code` is never rewritten:
         // it is printed on picking slips and referenced by orders.
+        const prior = priorByLane.get(lane);
+        if (
+          stockLog &&
+          sku.stock !== undefined &&
+          prior &&
+          prior.stock !== sku.stock
+        ) {
+          stockLog.push({
+            skuId: String(id),
+            code: prior.code,
+            from: prior.stock,
+            to: sku.stock,
+          });
+        }
         await tx.productSku.update({ where: { id }, data: skuData });
       } else {
         if (countryCode === undefined) {
@@ -1896,6 +1974,14 @@ type PreparedSku = Omit<ProductSkuInput, 'stock' | 'virtualStock'> & {
   stock?: number;
   virtualStock?: number;
 };
+
+/** One existing SKU's real-count move on a Markets & SKUs save — for the log. */
+interface SkuStockDelta {
+  skuId: string;
+  code: string;
+  from: number;
+  to: number;
+}
 type PreparedOffer = Omit<ProductOfferInput, 'skus'> & { skus: PreparedSku[] };
 
 /**

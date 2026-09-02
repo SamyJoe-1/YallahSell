@@ -10,6 +10,7 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 
 /**
  * Categories — the product taxonomy the whole storefront navigates by.
@@ -46,8 +47,7 @@ export default function CategoriesPage() {
         render: (c) => (
           <span className="flex items-center gap-2">
             {c.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={c.image} alt="" className="h-7 w-7 rounded object-cover" />
+              <ImageZoom src={c.image} alt={c.nameEn} className="h-7 w-7 rounded object-cover" />
             ) : (
               <span className="grid h-7 w-7 place-items-center rounded bg-[var(--surface-2)] text-xs">
                 {c.icon ?? "—"}

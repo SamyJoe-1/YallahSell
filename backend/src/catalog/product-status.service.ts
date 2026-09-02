@@ -262,4 +262,66 @@ export class ProductStatusService {
     );
     return 'accepted_admin';
   }
+
+  /**
+   * Show / hide a product on the storefront LISTINGS.
+   *
+   * `availability` is the second, softer visibility switch (migration 009 split
+   * it from `status`): `status = accepted_admin` is what makes a product
+   * eligible for the marketplace at all, and `availability` is whether it then
+   * appears in the browse / search / collection listings. A hidden product's
+   * own URL still resolves — this is "take it out of the aisles", not "unpublish
+   * it". There was no dashboard control for it before this.
+   *
+   * Same shape as the status writes above: a conditional update so a concurrent
+   * toggle can't make the activity log's before-value a lie, then the two cache
+   * bumps + storefront publish that any marketplace-visibility change needs.
+   */
+  async setAvailability(
+    productId: number,
+    available: boolean,
+    actorId: bigint,
+  ): Promise<boolean> {
+    const row = await this.db.product.findFirst({
+      where: { id: productId, deletedAt: null },
+      select: { id: true, titleEn: true, availability: true },
+    });
+    if (!row) throw AppException.notFound('That product does not exist.');
+    // Idempotent: the box was already in the state it was clicked into. No
+    // write, no cache churn, no log line.
+    if (row.availability === available) return available;
+
+    const affected = await this.db.product.updateMany({
+      where: { id: productId, deletedAt: null, availability: row.availability },
+      data: { availability: available },
+    });
+    if (affected.count === 0) {
+      throw AppException.conflict(
+        'Someone else changed this product’s visibility a moment ago. Reload to see where it is now.',
+      );
+    }
+
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+    ]);
+    // Both cache tiers, always (§5.1): the Redis bump alone leaves the
+    // storefront serving the pre-toggle listing until its own window elapses.
+    this.storefront.publish(['catalog']);
+
+    this.activity.record({
+      action: 'product.availability_changed',
+      entityType: 'product',
+      entityId: productId,
+      entityLabel: row.titleEn,
+      summary: `${row.titleEn}: ${available ? 'shown on' : 'hidden from'} the storefront listings`,
+      actorId,
+      diff: { availability: [row.availability, available] },
+    });
+
+    ProductStatusService.logger.log(
+      `product ${productId}: availability ${row.availability} → ${available} by user ${actorId}`,
+    );
+    return available;
+  }
 }

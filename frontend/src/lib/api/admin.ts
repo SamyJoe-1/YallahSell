@@ -198,8 +198,15 @@ export interface AdminProductRow {
    */
   status: string;
   countryCodes: string[];
+  /** The same countries, carrying the name + flag the Markets column renders. */
+  markets: Array<{ code: string; name: string; flagSvg?: string | null }>;
   skuCount: number;
   availableUnits: number;
+  /**
+   * Drop-shipping price, or — for a wholesale ("Services") product with none —
+   * the merchant's lowest configured selling price. Null when there is nothing
+   * to price; the column then shows "(-)" for a Services product, "—" otherwise.
+   */
   fromPrice?: string | null;
   currencyCode?: string | null;
   createdAt: string;
@@ -218,7 +225,8 @@ export async function fetchProducts(
                      availability: $availability, inStock: $inStock,
                      saleType: $saleType, merchantId: $merchantId) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
-                status countryCodes skuCount availableUnits fromPrice currencyCode createdAt }
+                status countryCodes markets { code name flagSvg }
+                skuCount availableUnits fromPrice currencyCode createdAt }
          ${PAGE_INFO}
        }
      }`,
@@ -323,13 +331,6 @@ export interface AdminCountryDetail {
   deliveryFee?: string | null;
   rtoFee?: string | null;
   callcenterFee?: string | null;
-  /**
-   * The 035 amounts. NULL/absent means NOT CONFIGURED — never zero. The fees
-   * form renders them blank so nobody reads an unset country as "set to 0".
-   */
-  sellMerchantProfit?: string | null;
-  sellSystemFee?: string | null;
-  sellAutoUplift?: string | null;
 }
 
 export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
@@ -338,7 +339,6 @@ export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
        adminCountry(id: $id) {
          id nameAr nameEn nameRu code flagSvg image active sortOrder
          currencyCode currencySymbol exchangeRate deliveryFee rtoFee callcenterFee
-         sellMerchantProfit sellSystemFee sellAutoUplift
        }
      }`,
     { id },

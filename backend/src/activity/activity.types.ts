@@ -28,6 +28,11 @@ export type ActivityAction =
   | `${string}.purged`
   // Specific verbs where "updated" would lose the thing worth auditing.
   | 'product.status_changed'
+  // The `availability` toggle — show / hide on the storefront listings. Its own
+  // verb, not `product.updated`: it is a merchandising decision (in the aisles
+  // or not) that people ask the audit trail about independently of any content
+  // edit, exactly like `.status_changed` next to it.
+  | 'product.availability_changed'
   // The two writes behind the Pricing dialog (035). Not `product.updated`: what
   // an up-sell costs and what a product is offered beside are the two questions
   // asked of this audit trail when an order's money looks wrong, and burying

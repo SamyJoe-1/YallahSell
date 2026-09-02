@@ -202,6 +202,16 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/profile-fees",
             permission: "profile-fees.view",
           },
+          {
+            // The per-country up-sell / cross-sell margin policy (037): the
+            // floor an add-on line may not go under, and the drop-shipping
+            // auto-fill amount. Sits beside Profile Fees because it is the same
+            // shape of thing — a named, per-country price rule.
+            key: "finance-margin-profiles",
+            labelKey: "nav.marginProfiles",
+            href: "/margin-profiles",
+            permission: "margin-profiles.view",
+          },
         ],
       },
       {

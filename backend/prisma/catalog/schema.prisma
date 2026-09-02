@@ -95,6 +95,7 @@ model Country {
   skus            ProductSku[]          @relation("SkuDestination")
   sellPrices      ProductSellPrice[]
   feeProfiles     ProfileFee[]
+  marginProfiles  MarginProfile[]
   serviceRequests ServiceRequest[]
   lanesFrom       ShippingLane[]        @relation("LaneFrom")
   lanesTo         ShippingLane[]        @relation("LaneTo")
@@ -605,29 +606,11 @@ model CountryFee {
   /// exact same way — the two are the two outcomes of one journey.
   rtoFee        Decimal   @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
   callcenterFee Decimal   @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
-  /// THE UP-SELL / CROSS-SELL FLOOR, HALF ONE (035). The merchant's margin on
-  /// one extra piece.
+  /// The up-sell / cross-sell margin amounts LEFT THIS TABLE IN 037 — they were
+  /// a margin policy, not a fulfilment fee, and are now per-country
+  /// `MarginProfile` rows managed on their own Finance page. SellRulesService
+  /// reads the active profile for a SKU's country.
   ///
-  /// Kept apart from `sellSystemFee` for the same reason `deliveryFee` and
-  /// `callcenterFee` are kept apart: internal margin accounting needs the two
-  /// halves separately, and only their SUM ever leaves the backend — as the one
-  /// number an operator is refused for going under.
-  ///
-  /// ▲ NULL = NOT CONFIGURED FOR THIS COUNTRY, and that is deliberately not
-  ///   `0`. A zero floor silently permits an up-sell priced at cost, which is a
-  ///   margin hole no error ever reports; NULL makes SellPriceService refuse to
-  ///   auto-price instead of inventing a number. See 035.
-  sellMerchantProfit Decimal? @map("sell_merchant_profit") @db.Decimal(12, 2)
-  /// THE FLOOR, HALF TWO — our own fee on that same extra piece. In SAR the two
-  /// halves sum to 13.
-  sellSystemFee      Decimal? @map("sell_system_fee") @db.Decimal(12, 2)
-  /// What an unconfigured SKU's up-sell / cross-sell is auto-filled at:
-  /// `trader_price + this`. 23 in SAR. Always >= the floor in practice, though
-  /// nothing structural enforces that — a country priced below its own floor is
-  /// an admin error the form reports, not a constraint, because the two numbers
-  /// answer different questions and a CHECK coupling them would block a
-  /// legitimate mid-edit state.
-  sellAutoUplift     Decimal? @map("sell_auto_uplift") @db.Decimal(12, 2)
   /// Default suggested-selling band, as a MULTIPLIER of landed cost in basis
   /// points (22000 = 220% = "+120%"). Here rather than in a component constant
   /// so the band is an admin edit per country, not a deploy.
@@ -660,13 +643,6 @@ model CountryFeeHistory {
   deliveryFee   Decimal  @map("delivery_fee") @db.Decimal(12, 2)
   rtoFee        Decimal  @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
   callcenterFee Decimal  @map("callcenter_fee") @db.Decimal(12, 2)
-  /// Mirrors the three 035 columns on `country_fees`. An audit table that does
-  /// not record the fields that decide a price stops being able to answer "why
-  /// was this priced at 23 AED last March" the moment those fields become the
-  /// ones that decide it.
-  sellMerchantProfit Decimal? @map("sell_merchant_profit") @db.Decimal(12, 2)
-  sellSystemFee      Decimal? @map("sell_system_fee") @db.Decimal(12, 2)
-  sellAutoUplift     Decimal? @map("sell_auto_uplift") @db.Decimal(12, 2)
   markupMinBp   Int      @map("markup_min_bp") @db.UnsignedSmallInt
   markupMaxBp   Int      @map("markup_max_bp") @db.UnsignedSmallInt
   changedBy     BigInt?  @map("changed_by")
@@ -674,6 +650,43 @@ model CountryFeeHistory {
 
   @@index([countryId, changedAt], map: "idx_cfh_country_time")
   @@map("country_fee_history")
+}
+
+/// The per-country UP-SELL / CROSS-SELL MARGIN POLICY (037). Managed on its own
+/// Finance page — add / edit / delete — the way `ProfileFee` is.
+///
+///   merchantProfit + systemFee  = the FLOOR an add-on line may not go under
+///   autoUplift                  = what a drop-shipping add-on auto-fills at
+///                                 (`trader_price + this`)
+///
+/// EXACTLY ONE ROW PER COUNTRY — `uq_margin_country`. The country IS the
+/// identity: there is no name (it would only ever be the country name) and no
+/// active flag (the one row for a country is always the one pricing reads).
+/// `SellRulesService` loads the whole table, keyed by `countryId`.
+///
+/// The three amounts are NULLABLE and NULL means NOT SET, never zero: a zero
+/// floor sells an up-sell at cost with nothing reporting it, so a profile
+/// missing a half makes `SellRulesService` refuse to auto-price that country
+/// rather than invent a number.
+///
+/// NO soft-delete — same call as `ProfileFee` (013): this table holds
+/// configuration, not business history, so a tombstone would be a row that can
+/// never be meaningfully restored into a world where the policy has since
+/// changed. `remove()` hard-deletes; the activity log is the surviving record.
+///
+/// Cache policy: read WHOLE, once, into `pricing:sellrules:all` (reference
+/// tier), `del`-invalidated on every write here.
+model MarginProfile {
+  id             Int      @id @default(autoincrement()) @db.UnsignedInt
+  countryId      Int      @unique(map: "uq_margin_country") @map("country_id") @db.UnsignedInt
+  merchantProfit Decimal? @map("merchant_profit") @db.Decimal(12, 2)
+  systemFee      Decimal? @map("system_fee") @db.Decimal(12, 2)
+  autoUplift     Decimal? @map("auto_uplift") @db.Decimal(12, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  country        Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_margin_country")
+
+  @@map("margin_profiles")
 }
 
 /// Ships From / Dispatch Time / Delivery Time are properties of the LANE, not

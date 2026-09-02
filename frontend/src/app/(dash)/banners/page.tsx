@@ -10,6 +10,7 @@ import { useRowDialog } from "@/components/table/useRowDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 
 /**
  * Hero banners.
@@ -41,8 +42,11 @@ export default function BannersPage() {
         render: (b) => (
           <span className="flex items-center gap-2">
             {b.imageEn ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={b.imageEn} alt="" className="h-8 w-14 rounded object-cover" />
+              <ImageZoom
+                src={b.imageEn}
+                alt={b.altEn ?? `Banner ${b.id}`}
+                className="h-8 w-14 rounded object-cover"
+              />
             ) : (
               <span className="grid h-8 w-14 place-items-center rounded bg-[var(--surface-2)] text-[10px] text-[var(--text-muted)]">
                 no art

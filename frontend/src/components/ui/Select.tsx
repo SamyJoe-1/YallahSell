@@ -43,7 +43,11 @@ export function Select({ label, error, invalid, id, ...props }: SelectProps) {
         instanceId={selId}
         unstyled
         menuPortalTarget={mounted ? document.body : undefined}
-        styles={{ menuPortal: (base) => ({ ...base, zIndex: 60 }) }}
+        // Above the Modal scrim/card (`z-[90]`). Both this menu and the Modal
+        // portal to <body>, so they are z-index siblings — anything lower than
+        // the Modal renders BEHIND it, which is how an in-dialog country picker
+        // ends up with its list hidden under the dialog.
+        styles={{ menuPortal: (base) => ({ ...base, zIndex: 100 }) }}
         classNames={{
           control: ({ isFocused }) =>
             cn(

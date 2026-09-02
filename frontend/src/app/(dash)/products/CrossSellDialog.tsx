@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchDialCodes } from "@/lib/api/geo";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 import {
   fetchCrossSellBoard,
   saveCrossSell,
@@ -282,10 +283,9 @@ export function CrossSellDialog({
               >
                 <div className="flex w-full items-center gap-2">
                   {c.thumbnail ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- 32px grid thumbnail.
-                    <img
+                    <ImageZoom
                       src={c.thumbnail}
-                      alt=""
+                      alt={c.title}
                       width={32}
                       height={32}
                       className="h-8 w-8 rounded object-cover"

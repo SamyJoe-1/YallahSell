@@ -7,6 +7,7 @@ import { Select } from "@/components/ui/Select";
 import { Pill } from "@/components/table/cells";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 import {
   addOrderItem,
   fetchOrderPicker,
@@ -258,14 +259,12 @@ export function ProductPickerDialog({
                   >
                     <span className="h-10 w-10 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-muted)]">
                       {o.thumbnail && (
-                        // Plain <img>, matching ProductScopePicker: these are
-                        // remote catalogue URLs, and next/image would need every
-                        // storefront host allow-listed in next.config to render
-                        // a 40px square.
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
+                        // `trigger="inline"` — this sits inside the row's
+                        // <button>, so a nested <button> would be invalid HTML.
+                        <ImageZoom
+                          trigger="inline"
                           src={o.thumbnail}
-                          alt=""
+                          alt={title(o)}
                           className="h-full w-full object-cover"
                         />
                       )}

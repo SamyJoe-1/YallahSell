@@ -7,6 +7,8 @@ import { PricingResolver } from './pricing.resolver';
 import { PricingService } from './pricing.service';
 import { SellPriceService } from './sell-price.service';
 import { SellRulesService } from './sell-rules.service';
+import { MarginProfileService } from './margin-profile.service';
+import { MarginProfileResolver } from './margin-profile.resolver';
 
 /**
  * Sell pricing (035) — what an up-sell or a cross-sell costs.
@@ -39,7 +41,14 @@ import { SellRulesService } from './sell-rules.service';
  */
 @Module({
   imports: [CacheModule, AuthModule, AuthzModule, ActivityModule],
-  providers: [PricingResolver, PricingService, SellPriceService, SellRulesService],
+  providers: [
+    PricingResolver,
+    PricingService,
+    SellPriceService,
+    SellRulesService,
+    MarginProfileService,
+    MarginProfileResolver,
+  ],
   exports: [SellPriceService, SellRulesService],
 })
 export class PricingModule {}

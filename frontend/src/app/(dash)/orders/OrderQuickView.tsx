@@ -10,6 +10,7 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { ClientCard } from "@/components/orders/ClientCard";
 import { MiniTotals, MiniFinance } from "@/components/orders/OrderMiniFacts";
 import { OrderStatusMini } from "@/components/orders/OrderStatusMini";
+import { ImageZoom } from "@/components/ui/ImageZoom";
 import {
   fetchOrder,
   STATUS_TONE,
@@ -164,10 +165,9 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
                           <span className="flex items-center gap-2">
                             <span className="h-8 w-8 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface-muted)]">
                               {it.thumbnail && (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
+                                <ImageZoom
                                   src={it.thumbnail}
-                                  alt=""
+                                  alt={it.skuCode}
                                   className="h-full w-full object-cover"
                                 />
                               )}

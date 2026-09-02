@@ -356,37 +356,8 @@ export class UpdateCountryFeesInput {
   @IsString()
   @Matches(/^\d+(\.\d{1,2})?$/, { message: 'callcenterFee must be a positive amount' })
   callcenterFee?: string;
-
-  // ── The up-sell / cross-sell amounts (035) ─────────────────────────────────
-  //
-  // ▲ THE EMPTY STRING IS ALLOWED HERE AND NOWHERE ABOVE, and that difference
-  //   is deliberate: these three are NULLABLE columns where NULL means "this
-  //   country is not configured". Clearing one has to be expressible, so the
-  //   pattern admits `''` alongside an amount. The fees above are NOT NULL and
-  //   have no such state.
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @Matches(/^(\d+(\.\d{1,2})?)?$/, {
-    message: 'sellMerchantProfit must be a positive amount or empty',
-  })
-  sellMerchantProfit?: string;
-
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @Matches(/^(\d+(\.\d{1,2})?)?$/, {
-    message: 'sellSystemFee must be a positive amount or empty',
-  })
-  sellSystemFee?: string;
-
-  @Field({ nullable: true })
-  @IsOptional()
-  @IsString()
-  @Matches(/^(\d+(\.\d{1,2})?)?$/, {
-    message: 'sellAutoUplift must be a positive amount or empty',
-  })
-  sellAutoUplift?: string;
+  // The up-sell / cross-sell margin amounts moved to `MarginProfile` (037) —
+  // Finance → Margin Profiles, not this fee form.
 }
 
 @InputType()
@@ -933,13 +904,14 @@ export class ProductContentInput {
 }
 
 /**
- * One SKU as the MARKETS page knows it — which is to say, without its stock.
+ * One SKU as the MARKETS page knows it.
  *
- * `stock`/`virtualStock` are absent on purpose, and their absence is the whole
- * contract: the markets page renders stock as a read-only number linking to the
- * stock page, so it must not be able to write one back. A SKU created here
- * starts at zero units and stays there until somebody with `products.stock`
- * says otherwise.
+ * `stock`/`virtualStock` are OPTIONAL and permission-gated. The page sends them
+ * only for a caller holding `products.stock` (the field is a disabled `0` for
+ * everyone else), and `saveMarkets` discards them server-side for anyone without
+ * that grant — so a `products.skus`-only user still cannot move a unit from
+ * here, and a SKU they create starts at zero until somebody with the stock
+ * grant says otherwise.
  */
 @InputType()
 export class ProductMarketSkuInput {
@@ -972,6 +944,15 @@ export class ProductMarketSkuInput {
   traderPrice?: string;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() shippingLaneId?: number;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+  /**
+   * Real units, and what the storefront shows (defaults to equal). OPTIONAL and
+   * PERMISSION-GATED: the Markets & SKUs page sends these only for a caller who
+   * holds `products.stock`, and `saveMarkets` discards them for anyone else —
+   * see `AdminProductService.widen`. Absent means "leave the warehouse alone":
+   * an existing row keeps its count, a brand-new row starts at zero.
+   */
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) stock?: number;
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) virtualStock?: number;
 }
 
 @InputType()
@@ -1025,6 +1006,13 @@ export class ProductMarketsInput {
    */
   @Field() @IsBoolean() isDropshipping!: boolean;
   @Field() @IsBoolean() isWholesale!: boolean;
+  /**
+   * The "Show price on marketplace" gate (017) — moved here from the Information
+   * page to sit with Sale type and the money it governs. Defaults to `true`
+   * (matches the column default) so an older client that omits it cannot
+   * silently hide a product's price.
+   */
+  @Field({ defaultValue: true }) @IsBoolean() showPrice: boolean = true;
   @Field(() => [ProductMarketOfferInput], { defaultValue: [] })
   @IsOptional()
   offers: ProductMarketOfferInput[] = [];

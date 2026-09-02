@@ -111,12 +111,13 @@ export async function saveProductContent(input: SaveProductContentInput): Promis
 // ── Page 2: markets, variants, SKUs ──────────────────────────────────────────
 
 /**
- * A SKU as the markets page sends it — WITHOUT stock.
+ * A SKU as the markets page sends it.
  *
- * The omission is the contract. That page renders stock as a read-only number
- * linking to the stock page, so it must not be able to write one back; a SKU
- * created here starts at zero units until somebody holding `products.stock`
- * says otherwise.
+ * `stock` is sent ONLY when the signed-in user holds `products.stock` — the
+ * field is a disabled `0` for everyone else, and the server (`saveMarkets`)
+ * discards it for anyone without that grant regardless of what arrives. Omitted
+ * means "leave the warehouse alone": an existing row keeps its count, a new row
+ * starts at zero.
  */
 export interface MarketSkuInput {
   id?: string;
@@ -129,6 +130,8 @@ export interface MarketSkuInput {
   saleType: "dropshipping" | "wholesale";
   /** Required on a wholesale row, absent on a drop-shipping one. */
   merchantId?: string;
+  /** Real units. Present only for a `products.stock` holder — see above. */
+  stock?: number;
 }
 
 export interface MarketOfferInput {
@@ -159,6 +162,12 @@ export interface SaveProductMarketsInput {
    */
   isDropshipping: boolean;
   isWholesale: boolean;
+  /**
+   * "Show price on marketplace" (017) — moved here from the information page so
+   * it sits with Sale type. Always sent; an omitted flag would fall to the
+   * column default and silently un-hide a product's price.
+   */
+  showPrice: boolean;
   offers: MarketOfferInput[];
 }
 
