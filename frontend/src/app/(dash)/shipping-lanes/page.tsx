@@ -152,11 +152,13 @@ function LaneDetail({
 
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px]" onClick={onClose} />
+      <div className="fixed inset-0 z-[90] bg-black/30 backdrop-blur-[2px]" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
-        className="fixed inset-x-3 top-24 z-50 mx-auto w-auto max-w-lg overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+        // Stay beside the desktop sidebar (--cs-shell-inset), never under it.
+        style={{ insetInlineStart: "max(0.75rem, var(--cs-shell-inset, 0px))" }}
+        className="fixed inset-x-3 top-24 z-[91] mx-auto w-auto max-w-lg overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
       >
         <header className="flex items-center gap-2 border-b border-[var(--border)] px-5 py-3">
           <FlagCell code={row.countryCode} src={row.flagSvg} name={row.countryName} />

@@ -57,6 +57,29 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       .catch(() => router.replace("/login"));
   }, [router]);
 
+  // Keep --cs-shell-inset in sync with the real width the desktop sidebar
+  // occupies right now: 0 below lg (sidebar is an off-canvas drawer), otherwise
+  // the collapsed or expanded rail width. Portalled overlays (Modal) read this
+  // so they center in the space beside the sidebar instead of under it.
+  React.useEffect(() => {
+    const root = document.documentElement;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const apply = (): void => {
+      root.style.setProperty(
+        "--cs-shell-inset",
+        mq.matches
+          ? `var(${collapsed ? "--sidebar-w-collapsed" : "--sidebar-w"})`
+          : "0px",
+      );
+    };
+    apply();
+    mq.addEventListener("change", apply);
+    return () => {
+      mq.removeEventListener("change", apply);
+      root.style.removeProperty("--cs-shell-inset");
+    };
+  }, [collapsed]);
+
   const toggleCollapsed = () => {
     setCollapsed((c) => {
       try {

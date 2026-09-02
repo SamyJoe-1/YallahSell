@@ -304,7 +304,7 @@ export class OrdersResolver {
       await this.picker.search({
         orderId: BigInt(args.orderId),
         kind: args.kind,
-        sourceProductId: args.sourceProductId ?? null,
+        sourceSkuId: args.sourceSkuId ? BigInt(args.sourceSkuId) : null,
         search: args.search ?? null,
         categoryId: args.categoryId ?? null,
         limit: args.limit ?? undefined,

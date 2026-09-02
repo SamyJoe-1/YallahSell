@@ -356,6 +356,37 @@ export class UpdateCountryFeesInput {
   @IsString()
   @Matches(/^\d+(\.\d{1,2})?$/, { message: 'callcenterFee must be a positive amount' })
   callcenterFee?: string;
+
+  // ── The up-sell / cross-sell amounts (035) ─────────────────────────────────
+  //
+  // ▲ THE EMPTY STRING IS ALLOWED HERE AND NOWHERE ABOVE, and that difference
+  //   is deliberate: these three are NULLABLE columns where NULL means "this
+  //   country is not configured". Clearing one has to be expressible, so the
+  //   pattern admits `''` alongside an amount. The fees above are NOT NULL and
+  //   have no such state.
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\d+(\.\d{1,2})?)?$/, {
+    message: 'sellMerchantProfit must be a positive amount or empty',
+  })
+  sellMerchantProfit?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\d+(\.\d{1,2})?)?$/, {
+    message: 'sellSystemFee must be a positive amount or empty',
+  })
+  sellSystemFee?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^(\d+(\.\d{1,2})?)?$/, {
+    message: 'sellAutoUplift must be a positive amount or empty',
+  })
+  sellAutoUplift?: string;
 }
 
 @InputType()

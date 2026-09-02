@@ -133,6 +133,15 @@ export interface OrderItemRow {
    */
   canUpsell: boolean;
   canCrossSell: boolean;
+  /**
+   * May an operator type a price over this line? (035)
+   *
+   * TRUE only on a priced line of a DROP-SHIPPING order — our stock, our margin
+   * to give away, and never below the country floor the server enforces. FALSE
+   * on every Services line: the merchant owns the stock and therefore owns the
+   * number. Server-decided, never inferred here.
+   */
+  priceEditable: boolean;
 }
 
 export interface OrderContactRow {
@@ -496,7 +505,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          callAttempts noAnswerStreak cancelReason
          items {
            id skuId productId skuCode titleEn titleAr variety thumbnail
-           kind qty unitCost unitPrice rateBp lineTotal canUpsell canCrossSell
+           kind qty unitCost unitPrice rateBp lineTotal canUpsell canCrossSell priceEditable
          }
          contacts { id channel result note agentId agentLabel occurredAt createdAt }
          fees { feeKey label amount }
@@ -1047,16 +1056,16 @@ export interface PickerResult {
 export function fetchOrderPicker(args: {
   orderId: string;
   kind: OrderItemKind;
-  /** Cross-sell only: scopes the list to this ONE primary line's own links. */
-  sourceProductId?: number | null;
+  /** Cross-sell only (036): the primary line's SKU — cross-sell is SKU→SKU. */
+  sourceSkuId?: string | null;
   search?: string;
   categoryId?: number | null;
   limit?: number;
 }): Promise<PickerResult> {
   return gql<{ orderProductPicker: PickerResult }>(
-    `query OrderPicker($orderId: ID!, $kind: OrderItemKind!, $sourceProductId: Int,
+    `query OrderPicker($orderId: ID!, $kind: OrderItemKind!, $sourceSkuId: ID,
                        $search: String, $categoryId: Int, $limit: Int) {
-       orderProductPicker(orderId: $orderId, kind: $kind, sourceProductId: $sourceProductId,
+       orderProductPicker(orderId: $orderId, kind: $kind, sourceSkuId: $sourceSkuId,
                           search: $search, categoryId: $categoryId, limit: $limit) {
          items {
            skuId productId code titleEn titleAr variety thumbnail
@@ -1069,7 +1078,7 @@ export function fetchOrderPicker(args: {
     {
       orderId: args.orderId,
       kind: args.kind,
-      sourceProductId: args.sourceProductId ?? null,
+      sourceSkuId: args.sourceSkuId ?? null,
       search: args.search || null,
       categoryId: args.categoryId ?? null,
       limit: args.limit ?? null,

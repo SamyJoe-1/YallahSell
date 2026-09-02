@@ -56,7 +56,7 @@ export function ProductPickerDialog({
   onClose,
   orderId,
   kind,
-  sourceProductId,
+  sourceSkuId,
   sourceLabel,
   currency,
   onAdded,
@@ -65,8 +65,8 @@ export function ProductPickerDialog({
   onClose: () => void;
   orderId: string;
   kind: OrderItemKind;
-  /** Cross-sell only: scopes the list to this ONE primary line's own links. */
-  sourceProductId?: number;
+  /** Cross-sell only (036): the primary line's SKU — cross-sell is SKU→SKU. */
+  sourceSkuId?: string;
   /** Cross-sell only: the row's own name, shown so the scope is legible. */
   sourceLabel?: string;
   currency: string;
@@ -103,7 +103,7 @@ export function ProductPickerDialog({
     if (!open) return;
     let cancelled = false;
     setLoading(true);
-    fetchOrderPicker({ orderId, kind, sourceProductId, search: debounced, categoryId })
+    fetchOrderPicker({ orderId, kind, sourceSkuId, search: debounced, categoryId })
       .then((r) => {
         // The guard matters: a slow response for "pho" must not overwrite the
         // fast one for "phone case" typed after it.
@@ -121,7 +121,7 @@ export function ProductPickerDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, orderId, kind, sourceProductId, debounced, categoryId]);
+  }, [open, orderId, kind, sourceSkuId, debounced, categoryId]);
 
   const title = (o: PickerOption): string =>
     locale === "ar" ? o.titleAr || o.titleEn : o.titleEn || o.titleAr;

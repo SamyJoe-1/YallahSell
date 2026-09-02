@@ -98,7 +98,13 @@ export function Modal({
   if (!mounted || !open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto p-4 sm:p-6">
+    <div
+      className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto p-4 sm:p-6"
+      // Center the panel in the space BESIDE the desktop sidebar, never under
+      // it. --cs-shell-inset is the live sidebar width (0 off the dashboard or
+      // below lg); the scrim below still covers the whole viewport.
+      style={{ paddingInlineStart: "max(1rem, var(--cs-shell-inset, 0px))" }}
+    >
       <div
         className="fixed inset-0 bg-black/40 backdrop-blur-[2px] cs-tbl-scrim"
         onClick={busy ? undefined : onClose}

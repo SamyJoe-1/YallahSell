@@ -32,12 +32,16 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * PRICE COMES FROM ONE PLACE, AND IT IS NOT THIS FILE
  * ─────────────────────────────────────────────────────────────────────────────
- * `SellPriceService` owns the whole rule — trader_price + 40% on drop-shipping,
- * the merchant's own manual number on wholesale, and NOT OFFERED when a
- * wholesale merchant has set none. That last case is REFUSED here rather than
- * filled in from our margin rules: inventing a price for goods that are not
- * ours is the worst outcome available, and it is why the picker hides those
- * options rather than listing them for this method to reject.
+ * `SellPriceService` owns the whole rule (035): the configured price for this
+ * (owner, SKU), else — on drop-shipping only — `trader_price + the country's
+ * auto-uplift`, and NOT OFFERED when neither exists. That last case is REFUSED
+ * here rather than filled in from our margin rules: inventing a price for goods
+ * that are not ours is the worst outcome available, and it is why the picker
+ * hides those options rather than listing them for this method to reject.
+ *
+ * The one rule this file DOES own is `vetOverride` — who may type a price over
+ * that answer, and how low. See it for why a Services line is not repriceable
+ * from the order page at all.
  *
  * Every one of those checks is BELT. The braces are the composite foreign keys
  * on `order_items`: a line physically cannot reference a SKU outside the
@@ -54,7 +58,8 @@ import { ActorLabelService } from './actor-label.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { orderCacheKey } from './orders.cache';
 import { rollUp, type LineInput } from './order-money';
-import { SellPriceService } from './sell-price.service';
+import { SellPriceService } from '../pricing/sell-price.service';
+import { SellRulesService } from '../pricing/sell-rules.service';
 import type { OrderStatus } from './order-status';
 
 type Tx = Prisma.TransactionClient;
@@ -78,6 +83,7 @@ export class OrderItemsService {
     private readonly cache: CacheService,
     private readonly actorLabels: ActorLabelService,
     private readonly sellPrices: SellPriceService,
+    private readonly sellRules: SellRulesService,
   ) {}
 
   /**
@@ -180,14 +186,64 @@ export class OrderItemsService {
     return sku;
   }
 
-  /** Products already on the order as PRIMARY lines — the cross-sell roots. */
-  private async primaryProductIds(tx: Tx, orderId: bigint): Promise<number[]> {
-    const rows = await tx.orderItem.findMany({
-      where: { orderId, kind: 'primary' },
-      select: { productId: true },
-      distinct: ['productId'],
-    });
-    return rows.map((r) => r.productId);
+  /**
+   * MAY THIS OPERATOR TYPE A PRICE, AND IS THAT PRICE LEGAL? (035)
+   *
+   * ═════════════════════════════════════════════════════════════════════════
+   * ▲ SERVICES ORDERS ARE NOT REPRICEABLE FROM THE ORDER PAGE
+   * ═════════════════════════════════════════════════════════════════════════
+   * On wholesale the merchant owns the stock, so he owns the number. He set it
+   * per SKU in his own pricing, and an agent typing over it is the platform
+   * discounting goods it does not own — with the merchant's wallet absorbing
+   * the difference and nothing on the order saying who decided it. Refused, not
+   * clamped: a silently corrected price is worse than an error, because the
+   * agent goes on believing the figure he read to the customer is the one that
+   * was stored.
+   *
+   * On drop-shipping the stock is ours and the margin is ours to give away, so
+   * an override is allowed — but never below `trader_price + merchant profit +
+   * system fee`. That floor is the whole reason those amounts exist: below it
+   * the line does not pay for the work of shipping the extra piece, and an
+   * order that loses money on its own up-sell is a bug the agent cannot see.
+   *
+   * An unconfigured country has no floor, and "no floor" is not "any price" —
+   * it is refused, and names what to fix.
+   */
+  private async vetOverride(
+    raw: string,
+    merchantKey: bigint,
+    countryId: number,
+    traderPrice: Prisma.Decimal,
+  ): Promise<Prisma.Decimal> {
+    if (merchantKey !== 0n) {
+      throw AppException.validation(
+        'A Services line is priced by the merchant and cannot be repriced here',
+      );
+    }
+
+    let value: Prisma.Decimal;
+    try {
+      value = new Prisma.Decimal(raw);
+    } catch {
+      throw AppException.validation('Price is not a number');
+    }
+    if (!value.isFinite() || value.isNegative()) {
+      throw AppException.validation('Price cannot be negative');
+    }
+    value = value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+    const { floor } = await this.sellRules.bounds(countryId, traderPrice);
+    if (floor === null) {
+      throw AppException.validation(
+        'This country has no pricing amounts configured, so a price cannot be checked',
+      );
+    }
+    if (value.lessThan(floor)) {
+      throw AppException.validation(
+        `Price cannot be below ${floor.toFixed(2)}`,
+      );
+    }
+    return value;
   }
 
   async addItem(input: AddItemInput, actorId: bigint) {
@@ -219,28 +275,37 @@ export class OrderItemsService {
         }
       }
 
+      // Cross-sell is a SKU→SKU edge (036): this add is legal iff SOME primary
+      // line's SKU on the order cross-sells `sku.id`, in the order's pool. The
+      // edge that proves it also carries the price — kept here so the price
+      // block below reads it instead of asking again.
+      let crossSellPrice: Prisma.Decimal | null = null;
       if (input.kind === 'cross_sell') {
-        const roots = await this.primaryProductIds(tx, order.id);
-        const link = await tx.productLink.findFirst({
-          where: {
-            type: 'cross_sell',
-            active: true,
-            deletedAt: null,
-            // THE MERCHANT'S OWN LIST, not the platform's (024). On wholesale
-            // he owns the stock and therefore decides what is offered beside
-            // it; on drop-shipping this is 0 and reads exactly the list that
-            // existed before the column did.
-            merchantKey: order.merchantKey,
-            sourceProductId: { in: roots },
-            targetProductId: sku.productId,
-          },
-          select: { id: true },
-        });
-        if (!link) {
+        const primarySkuIds = (
+          await tx.orderItem.findMany({
+            where: { orderId: order.id, kind: 'primary' },
+            select: { skuId: true },
+            distinct: ['skuId'],
+          })
+        ).map((r) => r.skuId);
+        const edge = primarySkuIds.length
+          ? await tx.skuCrossSell.findFirst({
+              where: {
+                merchantKey: order.merchantKey,
+                targetSkuId: sku.id,
+                sourceSkuId: { in: primarySkuIds },
+                active: true,
+                deletedAt: null,
+              },
+              select: { unitPrice: true },
+            })
+          : null;
+        if (!edge) {
           throw AppException.validation(
-            'That product is not offered as a cross-sell for anything on this order',
+            'That variant is not offered as a cross-sell for anything on this order',
           );
         }
+        crossSellPrice = edge.unitPrice;
       }
 
       if (input.kind === 'free_gift') {
@@ -263,41 +328,57 @@ export class OrderItemsService {
 
       // ── Price ────────────────────────────────────────────────────────────
       //
-      // Drop-shipping: trader_price + 40%, always available.
+      // Drop-shipping: the configured platform price, else `trader_price + the
+      //                country's auto-uplift`. An operator MAY override it,
+      //                down to the floor and no lower.
       // Wholesale:     the merchant's own manual price, or NOT OFFERED — and
-      //                "not offered" is refused here rather than filled in
-      //                from our margin rules, which would invent a price for
-      //                goods that are not ours. See SellPriceService.
+      //                "not offered" is refused here rather than filled in from
+      //                our margin rules, which would invent a price for goods
+      //                that are not ours. An operator may NOT override it: on
+      //                Services the merchant owns the stock and therefore owns
+      //                the number, and an agent talking it down is the platform
+      //                discounting somebody else's goods.
       let unitPrice: Prisma.Decimal | null;
-      let rateBp = 0;
+      // `rate_bp` snapshots "derived by a percentage rule". Nothing derives a
+      // price by percentage any more (035 replaced the 40% with flat amounts),
+      // so every line written from here on records 0 — set outright. Stamping a
+      // rate would claim we computed one, and we did not.
+      const rateBp = 0;
+      const override =
+        input.unitPrice != null && input.unitPrice !== '' ? input.unitPrice : null;
+
       if (input.kind === 'primary') {
         // NULL by contract — ck_items_price refuses anything else.
         unitPrice = null;
       } else if (input.kind === 'free_gift') {
         unitPrice = new Prisma.Decimal(0);
-      } else if (input.unitPrice != null && input.unitPrice !== '') {
-        // Operator override. `rateBp` stays 0: the number was set outright, and
-        // stamping 4000 on it would claim we derived it when we did not.
-        unitPrice = new Prisma.Decimal(input.unitPrice);
-        if (unitPrice.isNegative()) {
-          throw AppException.validation('Price cannot be negative');
-        }
+      } else if (override !== null) {
+        unitPrice = await this.vetOverride(
+          override,
+          order.merchantKey,
+          sku.countryId,
+          traderPrice,
+        );
+      } else if (input.kind === 'cross_sell') {
+        // The price is on the edge found during eligibility above.
+        unitPrice = crossSellPrice;
       } else {
+        // up_sell
         const priced = await this.sellPrices.resolve(
           order.merchantKey,
           sku.id,
-          input.kind,
+          'up_sell',
           traderPrice,
+          sku.countryId,
         );
         if (!priced.offered) {
           throw AppException.validation(
-            input.kind === 'up_sell'
-              ? 'This account has no up-sell price set for that variant'
-              : 'This account has no cross-sell price set for that variant',
+            priced.reason === 'no_country_rule'
+              ? 'This country has no pricing amounts configured, so that line cannot be priced'
+              : 'This account has no up-sell price set for that variant',
           );
         }
         unitPrice = priced.unitPrice;
-        rateBp = priced.rateBp;
       }
 
       const lineTotal = unitPrice
@@ -362,7 +443,20 @@ export class OrderItemsService {
     await this.db.$transaction(async (tx) => {
       const item = await tx.orderItem.findUnique({
         where: { id: itemId },
-        select: { id: true, orderId: true, kind: true, qty: true, unitPrice: true },
+        select: {
+          id: true,
+          orderId: true,
+          kind: true,
+          qty: true,
+          unitPrice: true,
+          // The cost basis and country the floor is checked against. Read from
+          // the LINE's own snapshot, not from the SKU as it stands today: the
+          // price the operator is editing was quoted against this cost, and
+          // re-deriving the floor from a since-changed trader price would
+          // refuse a number that was legal when it was agreed.
+          unitCost: true,
+          sku: { select: { countryId: true } },
+        },
       });
       if (!item) throw AppException.notFound('Order line not found');
       orderId = item.orderId;
@@ -381,10 +475,16 @@ export class OrderItemsService {
         if (item.kind === 'free_gift') {
           throw AppException.validation('A free gift is free');
         }
-        unitPrice = new Prisma.Decimal(patch.unitPrice);
-        if (unitPrice.isNegative()) {
-          throw AppException.validation('Price cannot be negative');
-        }
+        // Same gate as `addItem` — a Services line stays the merchant's number,
+        // and a drop-shipping one may not go under the floor. Editing an
+        // existing line is the same act as creating one at that price, and two
+        // different answers here is exactly how the rule gets walked around.
+        unitPrice = await this.vetOverride(
+          patch.unitPrice,
+          order.merchantKey,
+          item.sku.countryId,
+          item.unitCost,
+        );
       }
 
       await tx.orderItem.update({
@@ -575,23 +675,50 @@ export class OrderItemsService {
     await this.cache.del(orderCacheKey(orderId));
   }
 
-  /** Cross-sell picker: what may be added, given what is already on the order. */
+  /**
+   * Cross-sell picker (legacy shape): the target PRODUCTS reachable from the
+   * primary line SKUs already on the order, via `sku_cross_sells` (036). The
+   * main picker is `OrderPickerService.search`; this stays for the thin
+   * `orderCrossSellOptions` query.
+   */
   async crossSellOptions(orderId: bigint) {
-    const roots = await this.primaryProductIds(this.db, orderId);
-    if (roots.length === 0) return [];
-    return this.db.productLink.findMany({
+    const order = await this.db.order.findFirst({
+      where: { id: orderId, deletedAt: null },
+      select: { merchantKey: true },
+    });
+    if (!order) return [];
+    const primarySkuIds = (
+      await this.db.orderItem.findMany({
+        where: { orderId, kind: 'primary' },
+        select: { skuId: true },
+        distinct: ['skuId'],
+      })
+    ).map((r) => r.skuId);
+    if (primarySkuIds.length === 0) return [];
+
+    const edges = await this.db.skuCrossSell.findMany({
       where: {
-        type: 'cross_sell',
+        merchantKey: order.merchantKey,
+        sourceSkuId: { in: primarySkuIds },
         active: true,
         deletedAt: null,
-        sourceProductId: { in: roots },
       },
-      orderBy: { sortOrder: 'asc' },
-      select: {
-        targetProductId: true,
-        target: { select: { id: true, titleEn: true, slug: true } },
-      },
+      select: { targetSkuId: true },
     });
+    if (edges.length === 0) return [];
+
+    const targets = await this.db.productSku.findMany({
+      where: { id: { in: edges.map((e) => e.targetSkuId) } },
+      select: {
+        productId: true,
+        products: { select: { id: true, titleEn: true, slug: true } },
+      },
+      distinct: ['productId'],
+    });
+    return targets.map((s) => ({
+      targetProductId: s.productId,
+      target: s.products,
+    }));
   }
 
   /** Free-gift picker: the global pool. */

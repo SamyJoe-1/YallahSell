@@ -189,7 +189,17 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
                   label-value widgets so the pop-up stays one screen. */}
               <MiniTotals order={order} />
               <MiniFinance order={order} />
-              <OrderStatusMini order={order} onChanged={reload} />
+              {/* The status switch is an ACTION surface, not a read. It shows
+                  only when this user may actually move THIS order — advance or
+                  cancel. Without either grant the whole card is gone (not just
+                  disabled): a permanently dead "Status" panel in the pop-up
+                  reads as a bug, and it is the same "you can't tell 'no rows'
+                  from 'no rights'" trap the full page has. `order.can` is the
+                  server's permission × state-machine answer — never re-derived
+                  here. */}
+              {(order.can.advanceStatus || order.can.cancelOrder) && (
+                <OrderStatusMini order={order} onChanged={reload} />
+              )}
             </div>
 
             {/* Client — the SAME editable card as the full page */}

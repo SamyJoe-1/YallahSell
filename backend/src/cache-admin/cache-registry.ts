@@ -311,6 +311,38 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
 
+  // ── Sell pricing ──────────────────────────────────────────────────────────
+  {
+    id: 'pricing.sell',
+    label: 'Up-sell & cross-sell pricing',
+    description:
+      "What an up-sell or a cross-sell costs (035): the per-country floor and auto amounts as ONE document, plus one entry per (owner, SKU) configured price. Both are invalidated on every save from the Pricing dialog and the country fees form, so this button is for after editing country_fees or product_sell_prices directly in SQL. Bumping the version also orphans every order picker page, which is deliberate — the picker's key carries none of this configuration, and without the bump a newly-priced product would not appear in it for up to six hours.",
+    strategy: {
+      kind: 'pattern',
+      // The literal rules document plus the per-SKU entries. The PICKER's own
+      // 6h results are not here — they carry none of this configuration in
+      // their key and are orphaned by a version bump instead of a scan, which
+      // is what `pricing.sellPicker` below is for. Press both after a manual
+      // SQL edit; the dialog's own save already does both in one flow.
+      patterns: async () => ['pricing:sellrules:all', 'sell:price:*'],
+    },
+    inspect: async () => ['pricing:sellrules:all', 'sell:price:*'],
+    impact: 'low',
+  },
+  {
+    id: 'pricing.sellPicker',
+    label: 'Order product picker',
+    description:
+      "Every cached page of the order picker (Add primary / Up-sell / Cross-sell). Its key is the filter signature and carries none of the pricing configuration, so a newly-priced or newly-linked product would otherwise stay invisible in it for up to six hours. One atomic version bump — instant regardless of key count.",
+    strategy: {
+      kind: 'version',
+      ns: 'sellcfg',
+      orphanPrefixes: ['ord:picker'],
+    },
+    inspect: async (ctx) => [`ord:picker:v${await ctx.version('sellcfg')}:*`],
+    impact: 'low',
+  },
+
   // ── Geography ─────────────────────────────────────────────────────────────
   {
     id: 'geo',

@@ -20,6 +20,7 @@ import { AdminMutationsService } from './admin.mutations.service';
 import { ExportModule } from '../export/export.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { GeoModule } from '../geo/geo.module';
+import { PricingModule } from '../pricing/pricing.module';
 
 /**
  * Admin read surface: every list screen in the dashboard, plus their exports.
@@ -46,6 +47,9 @@ import { GeoModule } from '../geo/geo.module';
     // list the phone pickers read (its own flat `geo:dialcodes` key, outside
     // the catalog/admin version namespaces this service already bumps).
     GeoModule,
+    // The country-fee write owns three of the amounts SellRulesService caches;
+    // it invalidates that document in the same flow (§5.1).
+    PricingModule,
     // The export job engine + its download route. AdminResolver still owns the
     // per-kind column sets and fetchers for the admin lists.
     ExportModule,

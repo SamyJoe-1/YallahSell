@@ -388,7 +388,16 @@ export class AdminCatalogService {
         currencyCode: true,
         currencySymbol: true,
         exchangeRate: true,
-        fees: { select: { deliveryFee: true, rtoFee: true, callcenterFee: true } },
+        fees: {
+          select: {
+            deliveryFee: true,
+            rtoFee: true,
+            callcenterFee: true,
+            sellMerchantProfit: true,
+            sellSystemFee: true,
+            sellAutoUplift: true,
+          },
+        },
       },
     });
     if (!row) throw AppException.notFound('That country does not exist.');
@@ -409,6 +418,12 @@ export class AdminCatalogService {
       deliveryFee: row.fees?.deliveryFee.toFixed(2),
       rtoFee: row.fees?.rtoFee.toFixed(2),
       callcenterFee: row.fees?.callcenterFee.toFixed(2),
+      // `?.toFixed()` on a nullable column, with no `?? '0.00'`: an
+      // unconfigured amount must reach the form as an EMPTY field, never as a
+      // zero the admin would read as "already set".
+      sellMerchantProfit: row.fees?.sellMerchantProfit?.toFixed(2),
+      sellSystemFee: row.fees?.sellSystemFee?.toFixed(2),
+      sellAutoUplift: row.fees?.sellAutoUplift?.toFixed(2),
     };
   }
 

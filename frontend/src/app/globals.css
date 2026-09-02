@@ -147,6 +147,14 @@
   --sidebar-w-collapsed: 68px;
   --navbar-h: 64px;
 
+  /* Live inline-start offset of the fixed content region — the width the desktop
+     sidebar currently occupies (0 when there is no shell, e.g. auth pages, or
+     below the lg breakpoint where the sidebar is an off-canvas drawer). The
+     dashboard shell keeps this in sync with the collapse state; portalled
+     overlays (Modal) read it so they center in the space NEXT TO the sidebar
+     instead of sliding under it. */
+  --cs-shell-inset: 0px;
+
   /* Reading width for dashboard content pages. Not a breakpoint — a line-length
      cap. Past roughly this width a paragraph stops being scannable and the eye
      loses the line return, which is why content is contained and only artwork

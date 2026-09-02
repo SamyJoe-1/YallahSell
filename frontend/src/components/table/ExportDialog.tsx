@@ -189,7 +189,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t, b
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
+        className="fixed inset-0 z-[90] bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
         onClick={running ? undefined : onClose}
         aria-hidden="true"
       />
@@ -197,8 +197,10 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t, b
         role="dialog"
         aria-modal="true"
         aria-label={t("table.export")}
+        // Stay beside the desktop sidebar (--cs-shell-inset), never under it.
+        style={{ insetInlineStart: "max(0.75rem, var(--cs-shell-inset, 0px))" }}
         className={cn(
-          "fixed inset-x-3 top-24 z-50 mx-auto w-auto max-w-md overflow-hidden",
+          "fixed inset-x-3 top-24 z-[91] mx-auto w-auto max-w-md overflow-hidden",
           "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl",
           "cs-tbl-panel",
         )}

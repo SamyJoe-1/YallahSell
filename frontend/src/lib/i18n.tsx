@@ -613,6 +613,8 @@ const en = {
   "orders.removePrimaryBody": "Removing a primary product also removes any up-sell of the same product, because an up-sell is extra units of something on the order.",
   "orders.primaryNoPrice": "Primary products are not priced per piece - the order total is one number the marketer declared.",
   "orders.giftNoPrice": "A free gift is free.",
+  "orders.servicesPriceLocked":
+    "This price is set by the merchant on his own product pricing and cannot be changed here.",
 
   "orders.add.primary": "Add a primary product",
   "orders.add.up_sell": "Add an up-sell",
@@ -1346,6 +1348,8 @@ const ar: Record<MessageKey, string> = {
   "orders.removePrimaryBody": "حذف منتج أساسي يحذف معه أي زيادة كمية (Up-sell) للمنتج نفسه، لأن الزيادة هي قطع إضافية من منتج موجود في الطلب.",
   "orders.primaryNoPrice": "المنتجات الأساسية لا تُسعَّر بالقطعة — إجمالي الطلب رقم واحد يحدده المسوّق.",
   "orders.giftNoPrice": "الهدية مجانية.",
+  "orders.servicesPriceLocked":
+    "هذا السعر يحدده التاجر في تسعير منتجاته ولا يمكن تغييره من هنا.",
 
   "orders.add.primary": "إضافة منتج أساسي",
   "orders.add.up_sell": "إضافة زيادة كمية",

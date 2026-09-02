@@ -54,10 +54,11 @@ import {
  * The first two are CONDITIONAL. Up-sell renders only where a price for it
  * exists, and Cross-sell only where the product actually has cross-sell
  * products in this order's stock pool — the server answers both on the row
- * (`canUpsell` / `canCrossSell`). On a drop-shipping order the up-sell price is
- * always derivable (trader price +40%), so that button is always there; on a
- * wholesale order the merchant sets both prices by hand and an unset one means
- * he does not offer it.
+ * (`canUpsell` / `canCrossSell`). Since 035 BOTH sides can answer no: a
+ * Services merchant who has set no up-sell price does not offer one, and a
+ * drop-shipping country with no configured amounts has nothing to auto-price
+ * with. The price itself is only EDITABLE here on drop-shipping — see
+ * `priceEditable` on the row and EditLineDialog below.
  *
  * The last primary line CANNOT be deleted: an order with no primary line is not
  * an order, it is a basket of add-ons with nothing to add them to — and the
@@ -193,8 +194,8 @@ export function ProductsCard({
           open
           kind={picker.kind}
           orderId={order.id}
-          sourceProductId={
-            picker.kind === "cross_sell" ? picker.source.productId : undefined
+          sourceSkuId={
+            picker.kind === "cross_sell" ? picker.source.skuId : undefined
           }
           sourceLabel={
             picker.kind === "cross_sell"
@@ -507,6 +508,12 @@ function EditLineDialog({
 }) {
   const { t } = useI18n();
   const priced = item.kind === "up_sell" || item.kind === "cross_sell";
+  // A priced line is not automatically an EDITABLE one (035). On a Services
+  // order the merchant set the number and the mutation refuses an override, so
+  // the field is shown read-only with the reason rather than hidden — an agent
+  // who cannot find the price box assumes the page is broken; one who can see
+  // it greyed out with "set by the merchant" has an answer.
+  const editablePrice = priced && item.priceEditable;
 
   const [qty, setQty] = React.useState(item.qty);
   const [price, setPrice] = React.useState(item.unitPrice ?? "");
@@ -517,7 +524,10 @@ function EditLineDialog({
     try {
       await updateOrderItem(item.id, {
         qty,
-        unitPrice: priced ? price : undefined,
+        // Not sent at all when it may not move. Sending the unchanged value
+        // would trip the server's own refusal on a Services line and turn a
+        // quantity edit into an error.
+        unitPrice: editablePrice ? price : undefined,
       });
       notify.success(t("orders.lineUpdated"));
       await onSaved();
@@ -545,7 +555,7 @@ function EditLineDialog({
           <Button
             onClick={() => void save()}
             loading={busy}
-            disabled={qty < 1 || (priced && price.trim() === "")}
+            disabled={qty < 1 || (editablePrice && price.trim() === "")}
           >
             {t("common.save")}
           </Button>
@@ -570,12 +580,18 @@ function EditLineDialog({
             <input
               inputMode="decimal"
               value={price}
+              disabled={!editablePrice}
               onChange={(e) => setPrice(e.target.value)}
-              className="mt-1 block h-10 w-36 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)]"
+              className="mt-1 block h-10 w-36 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)] disabled:opacity-60"
             />
           </label>
         )}
       </div>
+      {priced && !editablePrice && (
+        <p className="mt-3 text-[11px] text-[var(--text-muted)]">
+          {t("orders.servicesPriceLocked")}
+        </p>
+      )}
       {!priced && (
         <p className="mt-3 text-[11px] text-[var(--text-muted)]">
           {item.kind === "primary"

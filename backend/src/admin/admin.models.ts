@@ -183,6 +183,16 @@ export class AdminCountryDetailModel {
   /** Return-to-origin fee, charged on a returned drop-shipping order. */
   @Field({ nullable: true }) rtoFee?: string;
   @Field({ nullable: true }) callcenterFee?: string;
+  /**
+   * The up-sell / cross-sell amounts (035). NULL here means NOT CONFIGURED, not
+   * zero: the form shows an empty field and the order path refuses to
+   * auto-price this country until it is filled. `merchantProfit + systemFee` is
+   * the minimum an operator may set; `autoUplift` is what an empty price
+   * resolves to.
+   */
+  @Field({ nullable: true }) sellMerchantProfit?: string;
+  @Field({ nullable: true }) sellSystemFee?: string;
+  @Field({ nullable: true }) sellAutoUplift?: string;
 }
 
 @ObjectType('AdminCountryPage')

@@ -323,6 +323,13 @@ export interface AdminCountryDetail {
   deliveryFee?: string | null;
   rtoFee?: string | null;
   callcenterFee?: string | null;
+  /**
+   * The 035 amounts. NULL/absent means NOT CONFIGURED — never zero. The fees
+   * form renders them blank so nobody reads an unset country as "set to 0".
+   */
+  sellMerchantProfit?: string | null;
+  sellSystemFee?: string | null;
+  sellAutoUplift?: string | null;
 }
 
 export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
@@ -331,6 +338,7 @@ export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
        adminCountry(id: $id) {
          id nameAr nameEn nameRu code flagSvg image active sortOrder
          currencyCode currencySymbol exchangeRate deliveryFee rtoFee callcenterFee
+         sellMerchantProfit sellSystemFee sellAutoUplift
        }
      }`,
     { id },

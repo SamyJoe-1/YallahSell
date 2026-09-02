@@ -28,6 +28,13 @@ export type ActivityAction =
   | `${string}.purged`
   // Specific verbs where "updated" would lose the thing worth auditing.
   | 'product.status_changed'
+  // The two writes behind the Pricing dialog (035). Not `product.updated`: what
+  // an up-sell costs and what a product is offered beside are the two questions
+  // asked of this audit trail when an order's money looks wrong, and burying
+  // them under the same verb as a description tweak means scrolling past fifty
+  // content edits to find the one price change that explains it.
+  | 'product.pricing_changed'
+  | 'product.cross_sell_changed'
   // Filed under `sku.` and not `product.` on purpose: stock is the one thing on
   // a product that moves without anybody editing the product, and folding it
   // into `product.updated` would bury every warehouse movement in a feed of

@@ -8,13 +8,12 @@
 
 import { Prisma } from '../prisma/catalog/generated';
 import {
-  DROPSHIP_MARKUP_BP,
-  markedUpUnitPrice,
   rollUp,
   settle,
   unitsBySku,
   type LineInput,
 } from './order-money';
+import { SellRulesService } from '../pricing/sell-rules.service';
 
 const D = (v: string | number) => new Prisma.Decimal(v);
 
@@ -193,27 +192,40 @@ describe('settle — the RTO fee (returned drop-shipping)', () => {
   });
 });
 
-describe('markedUpUnitPrice', () => {
-  it('marks an up-sell UP by 40% — not down', () => {
+describe('SellRulesService.derive — the flat amounts that replaced the 40%', () => {
+  const rules = { merchantProfit: '8.00', systemFee: '5.00', autoUplift: '23.00' };
+
+  it('floors at cost + merchant profit + system fee, whatever the cost is', () => {
+    // The point of 035: the SAME 13 on a cheap item and an expensive one,
+    // because the work being paid for is the same. Under the old 40% these
+    // two would have differed by a factor of a hundred.
+    expect(SellRulesService.derive(rules, D(100)).floor!.toFixed(2)).toBe('113.00');
+    expect(SellRulesService.derive(rules, D(10000)).floor!.toFixed(2)).toBe('10013.00');
+  });
+
+  it('auto-fills at cost + the uplift', () => {
+    expect(SellRulesService.derive(rules, D(100)).autoFill!.toFixed(2)).toBe('123.00');
+  });
+
+  it('refuses a floor when only HALF the split is configured', () => {
+    // Treating the missing half as zero would produce a floor that is quietly
+    // too low — the exact silent under-pricing the nullable columns exist to
+    // prevent.
+    const half = { merchantProfit: '8.00', systemFee: null, autoUplift: '23.00' };
+    expect(SellRulesService.derive(half, D(100)).floor).toBeNull();
+    expect(SellRulesService.derive(half, D(100)).autoFill!.toFixed(2)).toBe('123.00');
+  });
+
+  it('returns nulls, never zeros, for an unconfigured country', () => {
+    const b = SellRulesService.derive(undefined, D(100));
+    expect(b.floor).toBeNull();
+    expect(b.autoFill).toBeNull();
+  });
+
+  it('does not drift on a cost with no exact binary representation', () => {
     expect(
-      markedUpUnitPrice(D(100), DROPSHIP_MARKUP_BP.up_sell).toFixed(2),
-    ).toBe('140.00');
-  });
-
-  it('applies the identical rate to a cross-sell', () => {
-    expect(
-      markedUpUnitPrice(D(100), DROPSHIP_MARKUP_BP.cross_sell).toFixed(2),
-    ).toBe('140.00');
-  });
-
-  it('leaves the price alone at rate 0 — the wholesale / override case', () => {
-    expect(markedUpUnitPrice(D('12.10'), 0).toFixed(2)).toBe('12.10');
-  });
-
-  it('does not drift on a price that has no exact binary representation', () => {
-    // 12.10 is the classic double-precision casualty: 12.10 × 1.4 = 16.94,
-    // which a float renders as 16.939999999999998.
-    expect(markedUpUnitPrice(D('12.10'), 4000).toFixed(2)).toBe('16.94');
+      SellRulesService.derive({ ...rules, autoUplift: '0.10' }, D('12.20')).autoFill!.toFixed(2),
+    ).toBe('12.30');
   });
 });
 

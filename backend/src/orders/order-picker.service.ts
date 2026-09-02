@@ -41,8 +41,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { CacheService } from '../cache/cache.service';
-import { SellPriceService } from './sell-price.service';
-import { SELL_CFG_NS } from './orders.cache';
+import { SellPriceService, SELL_CFG_NS } from '../pricing/sell-price.service';
 
 export type PickerKind = 'primary' | 'up_sell' | 'cross_sell' | 'free_gift';
 
@@ -50,16 +49,12 @@ export interface PickerQuery {
   orderId: bigint;
   kind: PickerKind;
   /**
-   * The ROW the picker was opened from, for cross_sell only.
-   *
-   * Cross-sell is offered per primary line, not per order: clicking
-   * "Cross-sell" on a specific product must show that product's OWN
-   * cross-sell list (product_links.sourceProductId = this), not the union of
-   * every primary line's list. Ignored for every other kind — up-sell and
-   * free-gift are not scoped by a source product, and primary has no scope at
-   * all.
+   * The primary line's SKU the picker was opened from, for cross_sell only
+   * (036). Cross-sell is a SKU→SKU edge: the list shown is exactly the targets
+   * of `sku_cross_sells` rows whose `source_sku_id` is this. Ignored for every
+   * other kind.
    */
-  sourceProductId?: number | null;
+  sourceSkuId?: bigint | null;
   search?: string | null;
   categoryId?: number | null;
   limit?: number;
@@ -76,11 +71,12 @@ export interface PickerOption {
   thumbnail: string | null;
   categoryId: number | null;
   /**
-   * WHAT THIS LINE WILL COST THE CUSTOMER, already resolved (024).
+   * WHAT THIS LINE WILL COST THE CUSTOMER, already resolved (024, 035).
    *
-   * `trader_price + 40%` on a drop-shipping order; the merchant's own manual
-   * number on a wholesale one. NULL for `primary` and `free_gift`, which have
-   * no per-piece price at all — the same NULL the order table renders as a dash.
+   * The stored price for this (owner, SKU) if one is configured; on
+   * drop-shipping only, `trader_price + the country's auto-uplift` when none
+   * is. NULL for `primary` and `free_gift`, which have no per-piece price at
+   * all — the same NULL the order table renders as a dash.
    *
    * ▲ THE COST BASIS IS DELIBERATELY NOT IN THIS PAYLOAD. `trader_price` is
    *   what WE pay, and this dialog is open in front of a call-centre agent who
@@ -147,7 +143,7 @@ export class OrderPickerService {
     orderId: bigint,
     merchantKey: bigint,
     kind: PickerKind,
-    sourceProductId?: number | null,
+    sourceSkuId?: bigint | null,
   ): Promise<number[] | null> {
     if (kind === 'primary') return null;
 
@@ -169,61 +165,32 @@ export class OrderPickerService {
     }
 
     if (kind === 'cross_sell') {
-      // Scoped to ONE primary line when the caller names it — which is every
-      // real caller: the button lives on a row, and "cross-sell of THIS
-      // product" is a different, narrower list than "cross-sell of anything on
-      // the order". The unscoped fallback below exists only for a caller that
-      // has not chosen a row yet (there is none today, but the endpoint should
-      // not 500 rather than degrade).
-      let roots: number[];
-      if (sourceProductId != null) {
-        const onOrder = await this.db.orderItem.findFirst({
-          where: { orderId, kind: 'primary', productId: sourceProductId },
-          select: { productId: true },
-        });
-        if (!onOrder) {
-          throw AppException.validation(
-            'That product is not a primary line on this order',
-          );
-        }
-        roots = [sourceProductId];
-      } else {
-        const rows = await this.db.orderItem.findMany({
-          where: { orderId, kind: 'primary' },
-          select: { productId: true },
-          distinct: ['productId'],
-        });
-        roots = rows.map((r) => r.productId);
-      }
-      if (roots.length === 0) return [];
-      const links = await this.db.productLink.findMany({
-        where: {
-          type: 'cross_sell',
-          active: true,
-          deletedAt: null,
-          // ▲ WHOSE LIST (024). On wholesale the merchant owns the stock and
-          // therefore owns the cross-sell list; two merchants holding the same
-          // product hold two different lists. On drop-shipping this is 0, which
-          // is the platform list — every row that existed before the column did.
-          merchantKey,
-          sourceProductId: { in: roots },
-        },
-        select: { targetProductId: true },
-        distinct: ['targetProductId'],
+      // SKU→SKU (036). The picker is opened from ONE primary line; its SKU is
+      // the source, and the eligible set is exactly the TARGETS of that
+      // source's `sku_cross_sells` edges. No source SKU = nothing to offer.
+      if (sourceSkuId == null) return [];
+      const onOrder = await this.db.orderItem.findFirst({
+        where: { orderId, kind: 'primary', skuId: sourceSkuId },
+        select: { id: true },
       });
-      const targets = links.map((l) => l.targetProductId);
-      if (targets.length === 0) return [];
-
-      // A wholesale target the merchant has never priced is a menu entry that
-      // cannot be ordered: `addItem` would refuse it, and a picker that offers
-      // something the mutation then refuses is the worst kind of UI. Dropped
-      // here instead. No-op on drop-shipping, where everything is priced.
-      const priced = await this.sellPrices.pricedProductIds(
-        merchantKey,
-        targets,
-        'cross_sell',
-      );
-      return targets.filter((id) => priced.has(id));
+      if (!onOrder) {
+        throw AppException.validation(
+          'That variant is not a primary line on this order',
+        );
+      }
+      const edges = await this.db.skuCrossSell.findMany({
+        where: { merchantKey, sourceSkuId, active: true, deletedAt: null },
+        select: { targetSkuId: true },
+      });
+      if (edges.length === 0) return [];
+      // The target SKUs' products — `run` filters SKUs by product id, then the
+      // per-SKU price map below drops the non-target variants of those products.
+      const targetSkus = await this.db.productSku.findMany({
+        where: { id: { in: edges.map((e) => e.targetSkuId) } },
+        select: { productId: true },
+        distinct: ['productId'],
+      });
+      return targetSkus.map((s) => s.productId);
     }
 
     // free_gift — the GLOBAL pool (product_links rows with a NULL source), and
@@ -277,7 +244,7 @@ export class OrderPickerService {
       order.merchantKey.toString(),
       q.orderId.toString(),
       q.kind,
-      q.sourceProductId ?? 0,
+      (q.sourceSkuId ?? 0n).toString(),
       q.categoryId ?? 0,
       limit,
       search.toLowerCase(),
@@ -290,7 +257,7 @@ export class OrderPickerService {
         search,
         q.categoryId ?? null,
         limit,
-        q.sourceProductId ?? null,
+        q.sourceSkuId ?? null,
       ),
     );
   }
@@ -301,13 +268,13 @@ export class OrderPickerService {
     search: string,
     categoryId: number | null,
     limit: number,
-    sourceProductId: number | null,
+    sourceSkuId: bigint | null,
   ): Promise<PickerResult> {
     const productIds = await this.eligibleProductIds(
       order.id,
       order.merchantKey,
       kind,
-      sourceProductId,
+      sourceSkuId,
     );
     if (productIds !== null && productIds.length === 0) {
       return { items: [], categories: [], hasMore: false };
@@ -373,41 +340,42 @@ export class OrderPickerService {
     // `primary` and `free_gift` have no per-piece price, so they are priced
     // NULL and skip the lookup entirely. For the two that do:
     //
-    //   drop-shipping — arithmetic on a column already in hand, no query.
-    //   wholesale     — ONE bulk read for the whole page, never one per row.
-    //                   Fifty sequential resolves would be fifty round-trips to
-    //                   render one dialog.
+    // ONE bulk read for the whole page, never one per row — fifty sequential
+    // resolves would be fifty round-trips to render one dialog. Since 035 that
+    // applies to BOTH sides: the drop-shipping price is configuration too now
+    // (a stored platform row, else the country's uplift), not arithmetic on a
+    // column already in hand.
     //
-    // A wholesale SKU with no price for this kind is REMOVED, not shown greyed
-    // out: it is not an option the agent may pick, and the mutation would
-    // refuse it. `eligibleProductIds` already dropped whole products with no
-    // priced variant; this is the per-variant cut inside a product that has
-    // some.
+    // A SKU with no price for this kind is REMOVED, not shown greyed out.
+    // `eligibleProductIds` already dropped whole products with no priced
+    // variant; this is the per-variant cut inside a product that has some.
     const isPriced = kind === 'up_sell' || kind === 'cross_sell';
-    const wholesale = order.merchantKey !== 0n;
 
-    const priceMap =
-      isPriced && wholesale
-        ? await this.sellPrices.wholesalePriceMap(
+    // up_sell → the per-(owner, SKU) up-sell config (stored, or the country
+    // auto-fill on drop-shipping). cross_sell → the edge price from THIS
+    // source SKU (036); a target not on an edge is simply absent.
+    const priceMap = !isPriced
+      ? null
+      : kind === 'cross_sell'
+        ? await this.sellPrices.crossSellMap(order.merchantKey, sourceSkuId!)
+        : await this.sellPrices.upSellMap(
             order.merchantKey,
-            page.map((s) => s.id),
-            kind,
-          )
-        : null;
+            page.map((s) => ({
+              id: s.id,
+              traderPrice: s.traderPrice!,
+              countryId: order.countryId,
+            })),
+          );
 
     const items: PickerOption[] = [];
     for (const s of page) {
       let offerPrice: string | null = null;
       if (isPriced) {
-        if (priceMap) {
-          const manual = priceMap.get(s.id);
-          if (manual === undefined) continue; // not offered by this merchant
-          offerPrice = manual;
-        } else {
-          offerPrice = this.sellPrices
-            .dropshipPrice(kind, s.traderPrice!)
-            .toFixed(2);
-        }
+        const resolved = priceMap!.get(s.id);
+        // NOT OFFERED — dropped, not greyed out. A picker that offers what the
+        // mutation then refuses is the worst kind of UI.
+        if (resolved === undefined) continue;
+        offerPrice = resolved;
       }
       items.push({
         skuId: s.id.toString(),

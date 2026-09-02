@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CacheModule } from '../cache/cache.module';
+import { PricingModule } from '../pricing/pricing.module';
 import { GeoModule } from '../geo/geo.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
@@ -14,7 +15,6 @@ import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
 import { OrderClientService } from './order-client.service';
 import { OrderPickerService } from './order-picker.service';
-import { SellPriceService } from './sell-price.service';
 import { ActorLabelService } from './actor-label.service';
 import { OrderIntakeResolver } from './order-intake.resolver';
 import { OrderCreateService } from './order-create.service';
@@ -40,12 +40,11 @@ import { OrderImportController } from './order-import.controller';
  *                         and the CUSTOMER's latest-known one in one
  *                         transaction, and owns phone normalisation — the only
  *                         thing that may produce `clients.phone_e164`.
- *   SellPriceService      the ONE owner of what an up-sell or a cross-sell
- *                         costs, and of whether it is offered at all:
- *                         trader_price+40% on drop-shipping, the merchant's own
- *                         manual number on wholesale, NOT OFFERED when he has
- *                         set none. Both the picker and the mutation ask it, so
- *                         they cannot drift apart.
+ *   (What a line COSTS moved out in 035 — see PricingModule. The picker and
+ *    the mutation still both ask SellPriceService, so they cannot drift apart;
+ *    it simply no longer lives here, because the admin screen that configures
+ *    those prices needed the same rule and importing OrdersModule to price a
+ *    product is backwards.)
  *
  *   OrderPickerService    the product picker. Its scope filters MIRROR
  *                         OrderItemsService.resolveSku, so it can never offer a
@@ -88,6 +87,12 @@ import { OrderImportController } from './order-import.controller';
     // The Redis-backed export job engine, shared with AdminModule. Drives
     // `ordersStartExport` — the queue, as the caller sees it, to xlsx.
     ExportModule,
+    // Sell pricing (035). The picker, `addItem` and the order document all ask
+    // SellPriceService what a line costs and whether it is offered; the admin
+    // dialog that CONFIGURES those answers lives in the same module, which is
+    // why it is not a provider here any more. One copy of the rule, and the
+    // dependency points one way only — see PricingModule.
+    PricingModule,
   ],
   controllers: [OrderImportController],
   providers: [
@@ -103,7 +108,6 @@ import { OrderImportController } from './order-import.controller';
     OrderItemsService,
     OrderClientService,
     OrderPickerService,
-    SellPriceService,
     ActorLabelService,
   ],
   exports: [OrdersService, OrderApplyService],

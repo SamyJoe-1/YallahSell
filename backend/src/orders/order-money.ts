@@ -62,30 +62,23 @@ function money(v: Dec): Dec {
 }
 
 /**
- * THE DROP-SHIPPING RATE. Basis points of MARKUP over the SKU's trader price —
- * an uplift, not a discount (renamed with the column in migration 024).
+ * ▲ THE 40% IS GONE (035). `DROPSHIP_MARKUP_BP` and `markedUpUnitPrice` used to
+ *   live here and priced every drop-shipping up-sell and cross-sell at
+ *   `trader_price × 1.40`.
  *
- * On drop-shipping we own the stock, so we own the numbers: an up-sell and a
- * cross-sell are both `trader_price + 40%`, every product, every country, and
- * there is nothing to configure. That is what makes the price ALWAYS available
- * on that side, which is in turn why the Up-sell button is never hidden on a
- * drop-shipping order.
+ * A percentage of cost charges 4 units of margin on a 10-unit item and 400 on a
+ * 1000-unit one, for identical work: one call, one extra piece in the same box,
+ * one delivery. The business prices that work as a FLAT AMOUNT per country —
+ * `country_fees.sell_merchant_profit + sell_system_fee` as the floor and
+ * `sell_auto_uplift` as the default — and the whole rule now lives in
+ * `pricing/`, where the admin dialog that CONFIGURES it and the order path that
+ * READS it can only ever see one copy of it.
  *
- * ▲ THIS TABLE DOES NOT APPLY TO WHOLESALE. There the merchant owns the stock
- *   and sets both prices by hand per account (`product_sell_prices`); nothing
- *   is derived and nothing falls back to these numbers. A missing wholesale
- *   price means "not offered", never "use 40%".
+ * Nothing derives a price by percentage any longer, which is why `rate_bp` is
+ * written as 0 on every new line: the number was set outright. Historical rows
+ * keep whatever they were stamped with — a snapshot is history, not a value to
+ * be corrected.
  */
-export const DROPSHIP_MARKUP_BP = {
-  /** Up-sell: +40% on trader price. */
-  up_sell: 4000,
-  /** Cross-sell: +40% too — same rule, deliberately one number. */
-  cross_sell: 4000,
-  /** A free gift is free; it has no rate at all. */
-  free_gift: 0,
-  /** Primary lines are not priced per piece; their revenue is order-level. */
-  primary: 0,
-} as const;
 
 export interface LineInput {
   kind: 'primary' | 'up_sell' | 'cross_sell' | 'free_gift';
@@ -220,22 +213,6 @@ export function settle(i: SettlementInput): Settlement {
     payout: money(primaryNet.add(marketerLiftNet)),
     giftOverflow: money(giftOverflow),
   };
-}
-
-/**
- * The drop-shipping per-piece price: trader price PLUS the rate's basis points.
- *
- * `markedUpUnitPrice(100, 4000) = 140.00`.
- *
- * The result is written onto the line at creation, not enforced afterwards —
- * the operator may override it, which is why `rateBp` is snapshotted per row
- * rather than read from this constant at settlement time. Re-deriving the price
- * later from a since-edited rate is how a historical order silently reprices
- * itself.
- */
-export function markedUpUnitPrice(traderPrice: Dec, markupBp: number): Dec {
-  const multiplier = BP_SCALE.add(new D(markupBp));
-  return money(traderPrice.mul(multiplier).div(BP_SCALE));
 }
 
 /**

@@ -107,6 +107,7 @@ export class OrdersMapper {
     rateBp: number;
     canUpsell?: boolean;
     canCrossSell?: boolean;
+    priceEditable?: boolean;
     lineTotal: { toFixed(n: number): string };
     sku?: {
       code: string;
@@ -140,6 +141,11 @@ export class OrdersMapper {
       // an empty dialog.
       canUpsell: i.canUpsell ?? false,
       canCrossSell: i.canCrossSell ?? false,
+      // Defaults to FALSE, like the two above. A field that defaults to "yes,
+      // you may edit the price" is the wrong way round for a permission — a
+      // mapper called from a path that forgot to compute it would silently open
+      // a Services line to repricing.
+      priceEditable: i.priceEditable ?? false,
     };
   }
 

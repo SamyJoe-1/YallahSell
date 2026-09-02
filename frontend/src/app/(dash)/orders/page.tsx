@@ -410,7 +410,9 @@ export default function OrdersPage() {
         // `<span>`, not `<div>`: the mobile card renders the primary column
         // inside a `<p>`, and a block-level child there is a hydration error.
         render: (o) => (
-          <span className="flex flex-col items-start gap-0.5">
+          // Left in the desktop table, end-aligned on the mobile card (the
+          // primary value sits top-end there) — same 727px cutover as Status.
+          <span className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
             <span className="font-semibold">{o.id}</span>
             {o.reference && (
               <Pill tone="neutral" title={o.reference}>
@@ -484,7 +486,11 @@ export default function OrdersPage() {
         sortable: true,
         label: t("col.status"),
         render: (o) => (
-          <div className="flex flex-col items-start gap-0.5">
+          // `items-start` for the desktop table (left-aligned column); flips to
+          // `items-end` on the mobile card, where every value hugs the row's
+          // end beside its label. 727px is the table→card cutover
+          // (`useIsMobile`), so the two never disagree at a boundary width.
+          <div className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
             <OrderStatusBadge status={o.status} label={t(STATUS_KEY[o.status])} />
             {/* Dispatch sub-stage — logistic orders in wfd only. */}
             {o.dispatchStageLabelKey && (

@@ -50,7 +50,7 @@ export function SearchSheet({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/40 cs-tbl-scrim"
+        className="fixed inset-0 z-[90] bg-black/40 cs-tbl-scrim"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -58,7 +58,9 @@ export function SearchSheet({
         role="dialog"
         aria-modal="true"
         aria-label={t("table.search")}
-        className="fixed inset-x-0 top-0 z-50 border-b border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl cs-tbl-sheet"
+        // Start beside the desktop sidebar (--cs-shell-inset), never under it.
+        style={{ insetInlineStart: "var(--cs-shell-inset, 0px)" }}
+        className="fixed inset-x-0 top-0 z-[91] border-b border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl cs-tbl-sheet"
       >
         <div className="flex items-center gap-2">
           <input

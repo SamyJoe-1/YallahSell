@@ -99,7 +99,7 @@ export function FilterPanel({
   return (
     <>
       <div
-        className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
+        className="fixed inset-0 z-[90] bg-black/30 backdrop-blur-[2px] cs-tbl-scrim"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -107,8 +107,11 @@ export function FilterPanel({
         role="dialog"
         aria-modal="true"
         aria-label={t("table.filters")}
+        // Stay in the space beside the desktop sidebar (--cs-shell-inset), never
+        // under it.
+        style={{ insetInlineStart: "max(0.75rem, var(--cs-shell-inset, 0px))" }}
         className={cn(
-          "fixed inset-x-3 top-16 z-50 mx-auto flex max-h-[80vh] w-auto max-w-2xl flex-col overflow-hidden",
+          "fixed inset-x-3 top-16 z-[91] mx-auto flex max-h-[80vh] w-auto max-w-2xl flex-col overflow-hidden",
           "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] shadow-2xl",
           "cs-tbl-panel",
         )}

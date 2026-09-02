@@ -66,7 +66,7 @@ import {
   type OrderType,
 } from './order-status';
 import { rollUp, settle, type LineInput } from './order-money';
-import { SellPriceService } from './sell-price.service';
+import { SellPriceService } from '../pricing/sell-price.service';
 
 /**
  * Whitelisted sort keys → Prisma orderBy. A raw column name never reaches
@@ -1045,10 +1045,17 @@ export class OrdersService {
    * mutation use — never guessed in the UI, which would drift the moment
    * either changes.
    *
-   *   canUpsell     drop-shipping → ALWAYS true. The price is trader+40%,
-   *                 derived, and cannot be missing.
-   *                 wholesale → only when this merchant has set an up-sell
-   *                 price for THIS SKU.
+   *   canUpsell     BOTH SIDES → only when a price actually resolves for THIS
+   *                 SKU. Wholesale means the merchant has set one;
+   *                 drop-shipping means either a stored platform price or the
+   *                 SKU's country having an auto-uplift configured.
+   *
+   *                 ▲ THIS USED TO BE "ALWAYS TRUE" ON DROP-SHIPPING, and it
+   *                   was right while the price was `trader+40%` — derived,
+   *                   incapable of being missing. 035 made it configuration,
+   *                   and configuration can be absent. A button that is always
+   *                   lit over a price that can now be missing is exactly the
+   *                   empty dialog this method exists to prevent.
    *
    *   canCrossSell  both sides → the product must have at least one active
    *                 cross-sell link in THIS ORDER'S merchant scope. On
@@ -1056,9 +1063,9 @@ export class OrdersService {
    *                 cross-sell price from this merchant, or the dialog would
    *                 list products the mutation refuses.
    *
-   * Cost: ONE query on drop-shipping, three on wholesale, all inside the
-   * cached document. Non-primary lines never carry either button, so they are
-   * not consulted at all.
+   * Cost: three queries on drop-shipping, four on wholesale, all inside the
+   * cached document and all bounded by the order's own line count. Non-primary
+   * lines never carry either button, so they are not consulted at all.
    */
   private async itemOfferability(
     merchantKey: bigint,
@@ -1071,50 +1078,32 @@ export class OrdersService {
     }
     if (primaries.length === 0) return out;
 
-    const wholesale = merchantKey !== 0n;
-    const productIds = [...new Set(primaries.map((i) => i.productId))];
-
-    const links = await this.db.productLink.findMany({
-      where: {
-        type: 'cross_sell',
-        active: true,
-        deletedAt: null,
-        merchantKey,
-        sourceProductId: { in: productIds },
-      },
-      select: { sourceProductId: true, targetProductId: true },
-    });
-
-    // On wholesale, a link whose target this merchant has never priced is not
-    // an offer — the picker drops it and addItem refuses it, so it must not
-    // light the button either.
-    let usable = links;
-    if (wholesale && links.length > 0) {
-      const priced = await this.sellPrices.pricedProductIds(
-        merchantKey,
-        [...new Set(links.map((l) => l.targetProductId))],
-        'cross_sell',
-      );
-      usable = links.filter((l) => priced.has(l.targetProductId));
-    }
-    const hasCrossSell = new Set(
-      usable
-        .map((l) => l.sourceProductId)
-        .filter((id): id is number => id != null),
+    // Cross-sell is a SKU→SKU edge (036): a primary line's Cross-sell button
+    // lights iff THAT line's SKU is the source of at least one active edge in
+    // this order's pool. One grouped read; the same-country/pool guards are
+    // structural on `sku_cross_sells` so nothing is re-checked here.
+    const crossSellSources = await this.sellPrices.crossSellSources(
+      merchantKey,
+      primaries.map((i) => i.skuId),
     );
 
-    const upsellPrices = wholesale
-      ? await this.sellPrices.wholesalePriceMap(
-          merchantKey,
-          primaries.map((i) => i.skuId),
-          'up_sell',
-        )
-      : null;
+    // The cost basis and country of each primary SKU — up-sell's drop-shipping
+    // fallback is `trader_price + the country's uplift`, so "is there a price"
+    // cannot be answered without them. One query for every primary line.
+    const skuRows = await this.db.productSku.findMany({
+      where: { id: { in: primaries.map((i) => i.skuId) } },
+      select: { id: true, traderPrice: true, countryId: true },
+    });
+    const priceable = skuRows
+      .filter((s) => s.traderPrice !== null)
+      .map((s) => ({ id: s.id, traderPrice: s.traderPrice!, countryId: s.countryId }));
+
+    const upsellPrices = await this.sellPrices.upSellMap(merchantKey, priceable);
 
     for (const i of primaries) {
       out.set(i.id, {
-        canUpsell: upsellPrices === null ? true : upsellPrices.has(i.skuId),
-        canCrossSell: hasCrossSell.has(i.productId),
+        canUpsell: upsellPrices.has(i.skuId),
+        canCrossSell: crossSellSources.has(i.skuId),
       });
     }
     return out;
@@ -1230,6 +1219,19 @@ export class OrdersService {
               canUpsell: false,
               canCrossSell: false,
             }),
+            // WHO OWNS THE NUMBER (035). Drop-shipping is our stock and our
+            // margin, so an operator may talk a priced line down — to the
+            // country floor and no further, which `vetOverride` enforces.
+            // Services is the merchant's stock and the merchant's price, and an
+            // agent typing over it discounts goods the platform does not own.
+            //
+            // Decided here, on the server, for the same reason `canUpsell` is:
+            // a dashboard that worked the rule out for itself would drift from
+            // the mutation the first time either moved, and the symptom is an
+            // input that accepts a number the save then refuses.
+            priceEditable:
+              order.merchantKey === 0n &&
+              (i.kind === 'up_sell' || i.kind === 'cross_sell'),
           })),
           agentLabels: Object.fromEntries(
             agents.map((u) => [

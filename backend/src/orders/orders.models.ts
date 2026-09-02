@@ -344,13 +344,18 @@ export class OrderItemModel {
   unitPrice!: string | null;
   @Field(() => Int, {
     description:
-      'Basis points of MARKUP over unitCost that produced unitPrice — 4000 = trader price +40%, the drop-shipping rule. 0 means the price was set outright: every wholesale line, and every operator override.',
+      'Basis points of MARKUP over unitCost that produced unitPrice. HISTORICAL ONLY since 035: nothing derives a price by percentage any more (the drop-shipping +40% became flat per-country amounts), so every line written since is 0 — set outright. A non-zero value on an old line means it was priced by the retired rule.',
   })
   rateBp!: number;
+  @Field({
+    description:
+      'May an operator type a price over this line? TRUE only on a priced line of a DROP-SHIPPING order, where the stock is ours and the margin is ours to give away — and even then never below the country floor, which the server enforces. FALSE on every Services line: the merchant owns the stock and therefore owns the number, so repricing it here would be the platform discounting goods it does not own.',
+  })
+  priceEditable!: boolean;
   @Field() lineTotal!: string;
   @Field({
     description:
-      'May this PRIMARY line still offer an up-sell? Drop-shipping: always true, the price is derived and cannot be missing. Wholesale: only when this merchant has set an up-sell price for this SKU. Always false on non-primary lines.',
+      'May this PRIMARY line still offer an up-sell? True only when a price actually resolves for this SKU — a stored one, or (drop-shipping only) the country auto-uplift. Since 035 this can be FALSE on drop-shipping too, where the price stopped being derived and became configuration that can be absent. Always false on non-primary lines.',
   })
   canUpsell!: boolean;
   @Field({
@@ -1227,15 +1232,14 @@ export class OrderPickerArgs {
   @IsEnum(OrderItemKindGql)
   kind!: OrderItemKindGql;
 
-  @Field(() => Int, {
+  @Field(() => ID, {
     nullable: true,
     description:
-      "Cross-sell only: the primary line the picker was opened from. Scopes the list to THAT product's own cross-sell links, not every primary line's combined.",
+      "Cross-sell only (036): the primary line's SKU the picker was opened from. Cross-sell is a SKU→SKU edge, so the list is exactly the targets of THIS variant's `sku_cross_sells` rows.",
   })
   @IsOptional()
-  @IsInt()
-  @IsPositive()
-  sourceProductId?: number;
+  @IsString()
+  sourceSkuId?: string;
 
   @Field({ nullable: true })
   @IsOptional()

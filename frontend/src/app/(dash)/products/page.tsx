@@ -25,6 +25,8 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
+import { PricingDialog } from "./PricingDialog";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
  * Products list.
@@ -37,10 +39,27 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
  */
 const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
+/** Local, like the icons on /users — the shared cells module carries only the ones every table uses. */
+function TagIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M20.6 13.4 12 22l-9-9V4h9l8.6 8.6a2 2 0 0 1 0 2.8Z" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="7.5" cy="7.5" r="1.5" />
+    </svg>
+  );
+}
+
 export default function ProductsPage() {
   const { t } = useI18n();
   const router = useAppRouter();
   const remove = useRowDialog<AdminProductRow>();
+  const pricing = useRowDialog<AdminProductRow>();
+  const me = useDashboardUser();
+  // The dialog opens for anyone who may VIEW a product and is read-only without
+  // the money grant — the same split the Markets & SKUs page already makes.
+  // Gating the whole action on `products.pricing` would hide from a supervisor
+  // the very numbers he is asked about on the phone.
+  const canPrice = (me?.permissions ?? []).includes("products.pricing");
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const bulkArchive = useBulkArchive<AdminProductRow>({
@@ -216,10 +235,26 @@ export default function ProductsPage() {
           label: t("act.edit"),
           icon: <EditIcon />,
           tone: "primary",
+          // Into the shared "Options" overflow, same as /users. View and Delete
+          // stay inline — the two things a row is looked at and retired with;
+          // Edit and Pricing sit one click deeper.
+          menu: true,
           // A route, not a dialog — the form is six steps and has to survive a
           // reload. See ProductForm for the rule.
           onSelect: (p) => router.push(`/products/${p.id}/edit`),
           permission: "products.manage",
+        },
+        {
+          key: "pricing",
+          label: "Pricing",
+          icon: <TagIcon />,
+          tone: "info",
+          menu: true,
+          // `products.view`, not `products.pricing`: the dialog is read-only
+          // without the money grant and shows nothing the product page does
+          // not already. `saveProductPricing` is where the write is gated.
+          permission: "products.view",
+          onSelect: pricing.show,
         },
         {
           key: "delete",
@@ -233,6 +268,14 @@ export default function ProductsPage() {
           permission: "products.delete",
         },
       ]}
+      />
+
+      <PricingDialog
+        open={pricing.open}
+        onClose={pricing.close}
+        productId={pricing.row ? Number(pricing.row.id) : null}
+        productTitle={pricing.row?.title}
+        canEdit={canPrice}
       />
 
       <ArchiveDialog
