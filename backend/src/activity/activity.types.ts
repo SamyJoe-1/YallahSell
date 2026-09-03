@@ -101,6 +101,10 @@ export type ActivityAction =
   // answer "who withheld this payout, and when?" — and because it moves a
   // balance card without any order changing.
   | 'wallet.txn_status_changed'
+  // Hard-delete of one transaction off the admin Transactions feed (or the
+  // 30-day sweep). Its own verb because it removes a row WITHOUT moving a
+  // balance — "who deleted this, and when?" with no matching rollup change.
+  | 'wallet.txn_deleted'
   | 'user.roles_changed'
   // The account kill-switch (`users.active`). Its own verb, not `user.updated`:
   // "who locked this person out, and when?" is the question the audit trail is

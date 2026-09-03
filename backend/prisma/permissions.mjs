@@ -109,6 +109,9 @@ export const PERMISSIONS = [
   //            widens scope past self — same shape as orders.viewAll.
   //   review   approve / hold / reject a settled transaction. Reading a
   //            balance and withholding a payout are different trust levels.
+  //            Also gates the admin Transactions feed's bulk approve/reject/
+  //            pending. DELETE on that feed rides `wallet.viewAll` — anyone
+  //            who can see every wallet can prune a row (it moves no balance).
   ['wallet.viewAll', 'wallet'],
   ['wallet.review', 'wallet'],
   ['users.view', 'users'], ['users.manage', 'users'],

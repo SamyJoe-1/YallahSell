@@ -1310,6 +1310,11 @@ type Mutation {
   deleteProfileFee(id: ID!): Boolean!
 
   """
+  Hard-delete one transaction off the admin Transactions feed. Prunes the row; does NOT move any balance (wallet_rollup is the durable ledger). Same semantics as the 30-day sweep. Gated by `wallet.viewAll` — it moves no money, so seeing every wallet is enough.
+  """
+  deleteWalletTxn(id: ID!): Boolean!
+
+  """
   Clear the ENTIRE feed for the caller. Writes ONE watermark row; events created afterwards are unaffected. Never deletes an event — other people still see it.
   """
   dismissAllNotifications: Boolean!
@@ -2535,6 +2540,11 @@ type Query {
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
   adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+
+  """
+  Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
+  """
+  adminWalletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
@@ -3334,6 +3344,7 @@ type WalletTxnRow {
   orderReference: String
   status: WalletTxnStatus!
   userId: ID!
+  userLabel: String
 }
 
 """

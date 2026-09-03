@@ -150,6 +150,92 @@ export class WalletService {
     );
   }
 
+  // ── Admin feed: every user's transactions ──────────────────────────────────
+
+  /**
+   * The `/transactions` page (admin only, `wallet.viewAll`). Same grid shape as
+   * {@link list}, but NOT scoped to one wallet — `args.userId`, when given, is a
+   * plain filter, not the security boundary it is on the self-service path.
+   *
+   * `userLabel` is resolved once per page with a single `IN` query on `users`
+   * (25 ids), not a per-row lookup and not a DataLoader — the page is already
+   * bounded, so the batch is one round trip.
+   *
+   * Cache: `wallet:list:admin|{sig}` — 30s, same tier as the self grid. A
+   * delete or a status change is visible within the TTL; the feed is a staff
+   * console, not a balance.
+   */
+  async adminList(args: WalletTxnListArgs) {
+    const filterUserId = args.userId ? BigInt(args.userId) : null;
+    const where = this.buildWhere(filterUserId, args);
+
+    const dir: 'asc' | 'desc' = args.dir === SortDir.asc ? 'asc' : 'desc';
+    const orderBy = (SORT_MAP[args.sort ?? ''] ?? SORT_MAP.date)(dir);
+
+    const sig = [
+      'admin',
+      filterUserId ?? 'all',
+      args.page,
+      args.perPage,
+      args.sort ?? 'date',
+      dir,
+      args.status ?? '',
+      args.kind ?? '',
+      args.docType ?? '',
+      args.orderRef ?? '',
+      args.currencyCode ?? '',
+      args.minAmount ?? '',
+      args.maxAmount ?? '',
+      args.search ?? '',
+      args.datePreset ?? 'all',
+      args.dateFrom ?? '',
+      args.dateTo ?? '',
+    ].join('|');
+
+    return this.cache.getOrLoad(
+      walletListKey(sig),
+      WALLET_LIST_TTL,
+      async () => {
+        const total = await this.db.walletTxn.count({ where });
+        const { skip, take, info } = paginate(args, total);
+
+        const rows = await this.db.walletTxn.findMany({
+          where,
+          orderBy,
+          skip,
+          take,
+          include: { order: { select: { reference: true } } },
+        });
+
+        const ids = [...new Set(rows.map((r) => r.userId))];
+        const users = ids.length
+          ? await this.db.users.findMany({
+              where: { id: { in: ids } },
+              select: {
+                id: true,
+                first_name: true,
+                last_name: true,
+                username: true,
+              },
+            })
+          : [];
+        const label = new Map(
+          users.map((u) => [
+            u.id.toString(),
+            `${u.first_name} ${u.last_name}`.trim() || u.username,
+          ]),
+        );
+
+        return {
+          rows: rows.map((r) =>
+            this.toRow(r, label.get(r.userId.toString()) ?? null),
+          ),
+          pageInfo: info,
+        };
+      },
+    );
+  }
+
   // ── Detail drawer ───────────────────────────────────────────────────────────
 
   async detail(viewer: WalletViewer, txnId: string) {
@@ -305,6 +391,7 @@ export class WalletService {
     r: Prisma.WalletTxnGetPayload<{
       include: { order: { select: { reference: true } } };
     }>,
+    userLabel: string | null = null,
   ) {
     // The sign IS the document type — see WalletDocTypeGql. A settlement that
     // netted to zero cannot exist (`ck_wtxn_gross`), so there is no third case.
@@ -319,10 +406,11 @@ export class WalletService {
       label: WalletService.labelFor(
         r.kind,
         docType,
-        r.order?.reference ?? null,
+        r.orderId?.toString() ?? null,
       ),
       status: r.status as unknown as WalletTxnStatusGql,
       userId: r.userId.toString(),
+      userLabel,
       orderId: r.orderId?.toString() ?? null,
       orderReference: r.order?.reference ?? null,
       epoch: r.epoch ?? null,
@@ -344,13 +432,13 @@ export class WalletService {
   private static labelFor(
     kind: string,
     docType: WalletDocTypeGql,
-    reference: string | null,
+    orderId: string | null,
   ): string {
     if (kind !== 'order') {
       return kind.charAt(0).toUpperCase() + kind.slice(1);
     }
     const verb = docType === WalletDocTypeGql.invoice ? 'Invoice' : 'Payout';
-    return `${verb} of order #${reference ?? '—'}`;
+    return `${verb} of order #${orderId ?? '—'}`;
   }
 
   /**
@@ -370,17 +458,26 @@ export class WalletService {
   }
 
   private buildWhere(
-    userId: bigint,
+    userId: bigint | null,
     args: WalletTxnListArgs,
   ): Prisma.WalletTxnWhereInput {
-    const w: Prisma.WalletTxnWhereInput = { userId };
+    // `null` = the admin feed, every user's rows. A concrete id = one wallet
+    // (self-service, or staff viewing one merchant via `?userId=`).
+    const w: Prisma.WalletTxnWhereInput = userId === null ? {} : { userId };
 
     if (args.status) w.status = args.status;
     if (args.kind) w.kind = args.kind;
     if (args.currencyCode) w.currencyCode = args.currencyCode.toUpperCase();
 
+    // The grids show the ORDER ID, so an all-digits search term is matched
+    // against `order_id` directly. A non-numeric term still falls back to the
+    // marketer's `reference` substring (that value is only surfaced now on the
+    // orders list and the bulk-import sheet, but staff still paste it here).
     const ref = (args.orderRef ?? args.search)?.trim();
-    if (ref) w.order = { reference: { contains: ref } };
+    if (ref) {
+      if (/^\d+$/.test(ref)) w.orderId = BigInt(ref);
+      else w.order = { reference: { contains: ref } };
+    }
 
     // One predicate on `gross_base` carries both the amount range and the
     // document type, because payout/invoice IS the sign of that column. Prisma

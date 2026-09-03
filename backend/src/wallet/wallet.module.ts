@@ -5,6 +5,7 @@ import { AuthzModule } from '../authz/authz.module';
 import { WalletResolver } from './wallet.resolver';
 import { WalletService } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
+import { WalletPurgeService } from './wallet-purge.service';
 
 /**
  * Wallet (031).
@@ -29,7 +30,12 @@ import { WalletWriteService } from './wallet-write.service';
  */
 @Module({
   imports: [CacheModule, AuthModule, AuthzModule],
-  providers: [WalletResolver, WalletService, WalletWriteService],
+  providers: [
+    WalletResolver,
+    WalletService,
+    WalletWriteService,
+    WalletPurgeService,
+  ],
   // WalletWriteService → OrderApplyService (settlement hooks).
   // WalletService     → AdminResolver (the wallet-txn export fetcher).
   exports: [WalletWriteService, WalletService],

@@ -51,6 +51,7 @@ const ALLOWED_TAGS = new Set([
   "catalog:facets",
   "catalog:search",
   "catalog:product",
+  "landing:page",
 ]);
 
 function tokenMatches(provided: string, expected: string): boolean {

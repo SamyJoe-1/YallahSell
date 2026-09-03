@@ -14,7 +14,6 @@ import {
   WalletTxnDetailModel,
   WalletTxnListArgs,
   WalletTxnPageModel,
-  WalletTxnStatusGql,
 } from './wallet.models';
 
 /**
@@ -79,6 +78,18 @@ export class WalletResolver {
     return this.wallet.list(await this.viewer(me), args);
   }
 
+  @Query(() => WalletTxnPageModel, {
+    name: 'adminWalletTransactions',
+    description:
+      "Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.",
+  })
+  @Permissions('wallet.viewAll')
+  async adminWalletTransactions(
+    @Args() args: WalletTxnListArgs,
+  ): Promise<WalletTxnPageModel> {
+    return this.wallet.adminList(args);
+  }
+
   @Query(() => WalletTxnDetailModel, {
     description:
       'One transaction expanded — order, fee lines, product cost, the ledger split, the settlement math.',
@@ -108,6 +119,19 @@ export class WalletResolver {
       me.id,
       input.note ?? null,
     );
+    return true;
+  }
+
+  @Mutation(() => Boolean, {
+    description:
+      'Hard-delete one transaction off the admin Transactions feed. Prunes the row; does NOT move any balance (wallet_rollup is the durable ledger). Same semantics as the 30-day sweep. Gated by `wallet.viewAll` — it moves no money, so seeing every wallet is enough.',
+  })
+  @Permissions('wallet.viewAll')
+  async deleteWalletTxn(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.write.deleteTxn(BigInt(id), me.id);
     return true;
   }
 }

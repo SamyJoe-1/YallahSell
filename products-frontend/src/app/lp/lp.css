@@ -1,0 +1,1075 @@
+/*
+  COD landing page — `lp-*` recipes.
+  ═══════════════════════════════════════════════════════════════════════════
+
+  Same pattern as the marketing app's `mk-*` classes: a bespoke public surface
+  gets plain CSS rather than a wall of Tailwind arbitrary values, because the
+  page is one composition rather than a set of reusable components.
+
+  Imported by `app/lp/layout.tsx`, NOT by globals.css. A stylesheet the
+  storefront never uses should not ship in the storefront's bundle — this page
+  is the one visitors reach from a paid ad on a slow connection, and it pays
+  for every byte the rest of the app would have lent it.
+
+  THEME. `--lp-brand` / `--lp-cta` are written per-merchant as an inline style
+  block by `LandingTheme` (see components/landing/theme.ts). The values below
+  are the fallbacks that render if that block ever fails to arrive, so the page
+  is never colourless. Neutrals are biased toward teal and are NOT merchant
+  controlled — a merchant may pick their accent, not the legibility of their
+  own body text.
+*/
+
+.lp {
+  /* neutrals */
+  --lp-bg: #eef3f5;
+  --lp-card: #fff;
+  --lp-sunk: #f4f8f9;
+  --lp-line: #dbe5e9;
+  --lp-line-soft: #e8eff1;
+  --lp-ink: #0c1b20;
+  --lp-ink-2: #3a5058;
+  --lp-ink-3: #6b8189;
+
+  /* merchant accents (overwritten inline per page) */
+  --lp-brand: #00697f;
+  --lp-brand-deep: #004e5f;
+  --lp-brand-tint: #e2f0f4;
+  --lp-cta: #e05e00;
+  --lp-cta-hi: #f57209;
+
+  /* semantic — deliberately independent of the merchant accent */
+  --lp-good: #0e7a4f;
+  --lp-good-tint: #e3f4ec;
+  --lp-warn: #a8620a;
+  --lp-warn-tint: #fdf1de;
+  --lp-star: #e0a010;
+
+  --lp-shadow-card: 0 1px 2px rgba(12, 27, 32, 0.05),
+    0 8px 24px -12px rgba(12, 27, 32, 0.18);
+  --lp-shadow-bar: 0 -1px 0 var(--lp-line), 0 -12px 32px -18px rgba(12, 27, 32, 0.35);
+  --lp-shadow-cta: 0 2px 10px -2px rgba(0, 0, 0, 0.28);
+
+  --lp-r-s: 10px;
+  --lp-r-m: 14px;
+  --lp-r-l: 20px;
+  --lp-bar-h: 74px;
+
+  background: var(--lp-bg);
+  color: var(--lp-ink);
+  /*
+    Tajawal everywhere on this page — Arabic and English merchants alike, not
+    just `[lang="ar"]`. Two reasons it is not the rest-of-app pattern (which
+    keys off `html[lang="ar"]`): this page deliberately sets `lang`/`dir` on
+    ITS OWN root div rather than <html> (see app/lp/[slug]/page.tsx — the
+    visitor's stored locale must never be allowed to flip a merchant's
+    Arabic offer), so that selector cannot see it here; and Tajawal covers
+    Latin glyphs too, so one face reads as one brand across both languages
+    instead of switching typefaces at the language boundary.
+    `--font-tajawal` is loaded once, by the root layout, and reaches every
+    route through the CSS variable — no separate font request from here.
+  */
+  font-family: var(--font-tajawal), var(--font-poppins), var(--font-currency),
+    ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+  min-height: 100dvh;
+  padding-bottom: calc(var(--lp-bar-h) + env(safe-area-inset-bottom, 0px));
+}
+
+/*
+  Dark. Keyed on `.dark` alone, exactly like the rest of the app: `themeInit`
+  in the root layout already folds the stored choice and the OS preference into
+  that one class before paint, so a `prefers-color-scheme` query here would
+  apply the OS preference twice and beat a visitor who chose light.
+*/
+.dark .lp {
+  --lp-bg: #081013;
+  --lp-card: #101f24;
+  --lp-sunk: #0b191d;
+  --lp-line: #1e343c;
+  --lp-line-soft: #16282f;
+  --lp-ink: #e6f0f2;
+  --lp-ink-2: #a9c0c7;
+  --lp-ink-3: #7e979f;
+  --lp-good: #4cc78c;
+  --lp-good-tint: #0d2a1f;
+  --lp-warn: #e0a34a;
+  --lp-warn-tint: #2b2110;
+  --lp-star: #f0b93a;
+  --lp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  --lp-shadow-bar: 0 -1px 0 var(--lp-line), 0 -12px 32px -18px rgba(0, 0, 0, 0.8);
+}
+
+.lp :where(h1, h2, h3, p, ul, ol, dl) {
+  margin: 0;
+  /* Undoes the storefront's `@layer base h1,h2,h3,h4 { font-family:
+     var(--font-display) }`, which targets the tag directly and otherwise
+     wins over `.lp`'s inherited Tajawal for every heading on this page. */
+  font-family: inherit;
+}
+.lp :where(ul, ol) {
+  padding: 0;
+  list-style: none;
+}
+.lp :focus-visible {
+  outline: 2.5px solid var(--lp-brand);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp *,
+  .lp {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.lp-wrap {
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 0 12px;
+}
+.lp-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+.lp-stack {
+  display: grid;
+  gap: 12px;
+}
+
+/* ── top bar ─────────────────────────────────────────────────────────────── */
+.lp-top {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 48px;
+}
+.lp-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-end: auto;
+  min-width: 0;
+}
+.lp-mark {
+  width: 27px;
+  height: 27px;
+  flex: none;
+  border-radius: 8px;
+  background: linear-gradient(140deg, var(--lp-brand), var(--lp-brand-deep));
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1;
+}
+.lp-brand-name {
+  font-weight: 600;
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── offer card ──────────────────────────────────────────────────────────── */
+.lp-card {
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line-soft);
+  border-radius: var(--lp-r-l);
+  box-shadow: var(--lp-shadow-card);
+  overflow: hidden;
+  scroll-margin-top: 12px;
+}
+
+.lp-gal {
+  position: relative;
+  background: var(--lp-sunk);
+}
+.lp-gal-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.lp-gal-track::-webkit-scrollbar {
+  display: none;
+}
+/*
+  Each slide is a real <button>: tapping the photo opens the form, which is the
+  page's single destination. A horizontal drag still pans the strip — the tap
+  is discriminated from the swipe in JS, not here.
+*/
+.lp-slide {
+  flex: 0 0 100%;
+  scroll-snap-align: center;
+  aspect-ratio: 1 / 1;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.lp-slide img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.lp-gal-nav {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--lp-line);
+  background: color-mix(in srgb, var(--lp-card) 88%, transparent);
+  backdrop-filter: blur(6px);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--lp-ink-2);
+}
+.lp-gal-nav:hover {
+  background: var(--lp-card);
+  color: var(--lp-brand);
+}
+.lp-gal-nav[data-dir="prev"] {
+  inset-inline-end: 8px;
+}
+.lp-gal-nav[data-dir="next"] {
+  inset-inline-start: 8px;
+}
+/* On a phone you swipe. Arrows are desktop furniture and 95% of this page's
+   traffic never sees a mouse. */
+@media (pointer: coarse) {
+  .lp-gal-nav {
+    display: none;
+  }
+}
+
+.lp-flag {
+  position: absolute;
+  inset-block-start: 10px;
+  inset-inline-start: 10px;
+  pointer-events: none;
+  background: var(--lp-cta);
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  box-shadow: var(--lp-shadow-cta);
+}
+.lp-tap-hint {
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline-start: 10px;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: color-mix(in srgb, var(--lp-ink) 78%, transparent);
+  color: #fff;
+  backdrop-filter: blur(4px);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 99px;
+}
+.lp-dots {
+  position: absolute;
+  inset-block-end: 10px;
+  inset-inline: 0;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  pointer-events: none;
+}
+.lp-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--lp-ink-3);
+  opacity: 0.35;
+  transition: 0.2s;
+}
+.lp-dots i[data-on="1"] {
+  opacity: 1;
+  width: 16px;
+  border-radius: 99px;
+  background: var(--lp-brand);
+}
+
+/*
+  The rail is the photo strip AND the variety picker — one control, two jobs.
+  A product with varieties does not get a strip of photos plus a separate row
+  of chips below it; the thumbnail IS the variety, so the picker costs ~74px
+  whether the product has one variety or twelve.
+*/
+.lp-rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 10px 12px;
+  scrollbar-width: none;
+  border-block-start: 1px solid var(--lp-line-soft);
+}
+.lp-rail::-webkit-scrollbar {
+  display: none;
+}
+.lp-thumb {
+  flex: none;
+  width: 52px;
+  padding: 0;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  text-align: center;
+}
+/* display:block matters — this is a <span>, and without it the width and
+   height below are ignored and the strip collapses. */
+.lp-thumb-img {
+  display: block;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--lp-r-s);
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: var(--lp-sunk);
+  box-shadow: inset 0 0 0 1px var(--lp-line-soft);
+  transition: border-color 0.15s;
+}
+.lp-thumb-img img,
+.lp-thumb-img span {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.lp-thumb-name {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--lp-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-thumb[aria-pressed="true"] .lp-thumb-img {
+  border-color: var(--lp-brand);
+}
+.lp-thumb[aria-pressed="true"] .lp-thumb-name {
+  color: var(--lp-brand);
+  font-weight: 600;
+}
+/* Unreachable = dimmed and struck, NEVER hidden. Hiding makes the range look
+   smaller than it is and makes the picker jump under a moving thumb. */
+.lp-thumb[data-out="1"] .lp-thumb-img {
+  opacity: 0.4;
+}
+.lp-thumb[data-out="1"] .lp-thumb-name {
+  text-decoration: line-through;
+}
+
+.lp-head {
+  padding: 12px 14px 14px;
+  display: grid;
+  gap: 9px;
+}
+.lp-title {
+  font-weight: 800;
+  font-size: 19px;
+  line-height: 1.35;
+  text-wrap: balance;
+  letter-spacing: -0.005em;
+}
+
+/* A second variety axis shares ONE line with its label, so it costs ~40px
+   instead of a new stacked block. */
+.lp-axis {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.lp-axis-lbl {
+  flex: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lp-ink-2);
+}
+.lp-chip {
+  height: 32px;
+  padding: 0 13px;
+  border: 1.5px solid var(--lp-line);
+  border-radius: 99px;
+  background: var(--lp-card);
+  color: var(--lp-ink);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: 0.15s;
+}
+.lp-chip:hover {
+  border-color: var(--lp-brand);
+}
+.lp-chip[aria-pressed="true"] {
+  border-color: var(--lp-brand);
+  background: var(--lp-brand-tint);
+  color: var(--lp-brand);
+  font-weight: 600;
+}
+.lp-chip[data-out="1"] {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+.lp-chosen {
+  font-size: 13px;
+  color: var(--lp-ink-2);
+}
+.lp-chosen b {
+  color: var(--lp-ink);
+  font-weight: 600;
+}
+
+.lp-price {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.lp-price-now {
+  font-weight: 800;
+  font-size: 29px;
+  line-height: 1;
+  color: var(--lp-brand);
+  letter-spacing: -0.02em;
+}
+.lp-price-was {
+  font-size: 14px;
+  color: var(--lp-ink-3);
+  text-decoration: line-through;
+}
+.lp-price-save {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--lp-good);
+  background: var(--lp-good-tint);
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+
+/* Three facts on one 34px line — not three cards. */
+.lp-trust {
+  display: flex;
+  border-block-start: 1px solid var(--lp-line-soft);
+  background: var(--lp-sunk);
+}
+.lp-trust li {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 9px 4px;
+  font-size: 10.5px;
+  color: var(--lp-ink-2);
+  text-align: center;
+  line-height: 1.25;
+}
+.lp-trust li + li {
+  border-inline-start: 1px solid var(--lp-line-soft);
+}
+.lp-trust svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: var(--lp-brand);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lp-trust b {
+  font-weight: 600;
+  color: var(--lp-ink);
+}
+
+/* ── form ────────────────────────────────────────────────────────────────── */
+.lp-card-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 14px;
+  border-block-end: 1px solid var(--lp-line-soft);
+}
+.lp-card-head h2 {
+  font-weight: 800;
+  font-size: 16px;
+  margin-inline-end: auto;
+}
+.lp-pill {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--lp-brand);
+  background: var(--lp-brand-tint);
+  padding: 3px 9px;
+  border-radius: 99px;
+}
+
+/* One slim line. The legacy page ran two three-box countdown grids, which
+   costs ~240px and reads as a scam. */
+.lp-urgency {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  background: var(--lp-warn-tint);
+  color: var(--lp-warn);
+  font-size: 12px;
+  font-weight: 500;
+  border-block-end: 1px solid var(--lp-line-soft);
+}
+.lp-urgency svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.lp-urgency time {
+  font-weight: 600;
+  margin-inline-start: auto;
+  direction: ltr;
+}
+
+.lp-fields {
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+}
+.lp-f {
+  display: grid;
+  gap: 5px;
+}
+.lp-f > label,
+.lp-legend {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--lp-ink-2);
+}
+.lp-req {
+  color: var(--lp-cta);
+  margin-inline-start: 2px;
+}
+.lp-ctrl {
+  width: 100%;
+  height: 48px;
+  padding: 0 13px;
+  border: 1.5px solid var(--lp-line);
+  border-radius: var(--lp-r-m);
+  background: var(--lp-card);
+  color: var(--lp-ink);
+  font: inherit;
+  font-size: 15.5px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  appearance: none;
+}
+.lp-ctrl::placeholder {
+  color: var(--lp-ink-3);
+}
+.lp-ctrl:focus {
+  outline: none;
+  border-color: var(--lp-brand);
+  box-shadow: 0 0 0 3px var(--lp-brand-tint);
+}
+.lp-ctrl[aria-invalid="true"] {
+  border-color: #d1442f;
+}
+.lp-err {
+  font-size: 11.5px;
+  color: #d1442f;
+  font-weight: 500;
+}
+select.lp-ctrl {
+  background-image: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%236b8189" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>');
+  background-repeat: no-repeat;
+  background-size: 12px 12px;
+  background-position: left 12px center;
+  padding-inline-start: 34px;
+}
+[dir="ltr"] select.lp-ctrl {
+  background-position: right 12px center;
+  padding-inline-start: 13px;
+  padding-inline-end: 34px;
+}
+
+/* Grouped phone control: flag-free country code welded to a digits-only
+   field, per the project's form conventions. */
+.lp-phone {
+  display: flex;
+  border: 1.5px solid var(--lp-line);
+  border-radius: var(--lp-r-m);
+  overflow: hidden;
+  background: var(--lp-card);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.lp-phone:focus-within {
+  border-color: var(--lp-brand);
+  box-shadow: 0 0 0 3px var(--lp-brand-tint);
+}
+.lp-phone .lp-ctrl {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.lp-phone-code {
+  flex: none;
+  width: 104px;
+  background: var(--lp-sunk);
+  font-weight: 500;
+  border-inline-end: 1.5px solid var(--lp-line) !important;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  text-align: center;
+  background-image: none !important;
+  padding-inline: 8px !important;
+}
+.lp-phone-num {
+  flex: 1;
+  direction: ltr;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.lp-row2 {
+  display: grid;
+  grid-template-columns: 1fr 92px;
+  gap: 10px;
+}
+
+.lp-pay {
+  display: grid;
+  gap: 8px;
+}
+.lp-pay-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1.5px solid var(--lp-line);
+  border-radius: var(--lp-r-m);
+  cursor: pointer;
+  background: var(--lp-card);
+  transition: border-color 0.15s, background 0.15s;
+}
+.lp-pay-opt:hover {
+  border-color: var(--lp-brand);
+}
+.lp-pay-opt input {
+  appearance: none;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--lp-line);
+  background: var(--lp-card);
+  transition: 0.15s;
+}
+.lp-pay-opt input:checked {
+  border-color: var(--lp-brand);
+  border-width: 6px;
+}
+.lp-pay-opt:has(input:checked) {
+  border-color: var(--lp-brand);
+  background: var(--lp-brand-tint);
+}
+.lp-pay-opt:has(input:focus-visible) {
+  outline: 2.5px solid var(--lp-brand);
+  outline-offset: 2px;
+}
+.lp-pay-txt {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.lp-pay-txt b {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lp-pay-txt span {
+  font-size: 11.5px;
+  color: var(--lp-ink-3);
+}
+.lp-pay-tag {
+  margin-inline-start: auto;
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--lp-good);
+  background: var(--lp-good-tint);
+  padding: 2px 7px;
+  border-radius: 99px;
+}
+
+.lp-sum {
+  margin-top: 2px;
+  padding: 11px 13px;
+  background: var(--lp-sunk);
+  border-radius: var(--lp-r-m);
+  display: grid;
+  gap: 7px;
+  font-size: 13.5px;
+}
+.lp-sum div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--lp-ink-2);
+}
+.lp-sum .lp-free {
+  color: var(--lp-good);
+  font-weight: 600;
+}
+.lp-sum .lp-total {
+  border-block-start: 1px dashed var(--lp-line);
+  padding-top: 8px;
+  font-weight: 800;
+  font-size: 17px;
+  color: var(--lp-ink);
+}
+.lp-sum .lp-total span:last-child {
+  color: var(--lp-brand);
+}
+
+.lp-submit {
+  width: 100%;
+  height: 56px;
+  border: 0;
+  border-radius: var(--lp-r-m);
+  background: var(--lp-cta);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: var(--lp-shadow-cta);
+  transition: background 0.15s, translate 0.1s;
+}
+.lp-submit:hover:not(:disabled) {
+  background: var(--lp-cta-hi);
+}
+.lp-submit:active:not(:disabled) {
+  translate: 0 1px;
+}
+.lp-submit:disabled {
+  opacity: 0.72;
+  cursor: progress;
+}
+.lp-submit[data-done="1"] {
+  background: var(--lp-good);
+}
+.lp-safe {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--lp-ink-3);
+}
+.lp-safe svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+/* ── reviews ─────────────────────────────────────────────────────────────── */
+.lp-rev {
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+.lp-rev-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lp-rev-score {
+  font-weight: 800;
+  font-size: 22px;
+  line-height: 1;
+}
+.lp-stars {
+  display: flex;
+  gap: 1px;
+}
+.lp-stars svg {
+  width: 14px;
+  height: 14px;
+  fill: var(--lp-star);
+  stroke: none;
+}
+.lp-rev-count {
+  font-size: 11.5px;
+  color: var(--lp-ink-3);
+  margin-inline-start: auto;
+}
+.lp-rev-item {
+  border-block-start: 1px solid var(--lp-line-soft);
+  padding-top: 9px;
+  font-size: 13px;
+  color: var(--lp-ink-2);
+  line-height: 1.6;
+}
+.lp-rev-item b {
+  display: block;
+  color: var(--lp-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+/*
+  ── collapsed detail ──────────────────────────────────────────────────────
+  Closed <details>, ~48px each. This is where the legacy page's 1,900px of
+  description / how-it-works / why-us / FAQ goes. It costs nothing in SEO:
+  <details> content is real markup in the DOM, crawled and indexed whether
+  the disclosure is open or shut, and it needs no JavaScript at all.
+*/
+.lp-more details + details {
+  border-block-start: 1px solid var(--lp-line-soft);
+}
+.lp-more summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+  font-size: 14px;
+}
+.lp-more summary::-webkit-details-marker {
+  display: none;
+}
+.lp-more summary svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: var(--lp-brand);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Physical borders, not logical: a logical pair flips with `dir` and points
+   the caret sideways in RTL instead of down. */
+.lp-more summary::after {
+  content: "";
+  margin-inline-start: auto;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--lp-ink-3);
+  border-bottom: 2px solid var(--lp-ink-3);
+  rotate: 45deg;
+  translate: 0 -2px;
+  transition: rotate 0.2s;
+}
+.lp-more details[open] summary::after {
+  rotate: 225deg;
+  translate: 0 2px;
+}
+.lp-more .lp-body {
+  padding: 0 14px 14px;
+  font-size: 13.5px;
+  color: var(--lp-ink-2);
+  display: grid;
+  gap: 9px;
+}
+.lp-more .lp-body p {
+  line-height: 1.7;
+}
+.lp-steps {
+  display: grid;
+  gap: 8px;
+  counter-reset: lpstep;
+}
+.lp-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  counter-increment: lpstep;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.lp-steps li::before {
+  content: counter(lpstep);
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--lp-brand-tint);
+  color: var(--lp-brand);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 11.5px;
+}
+.lp-specs div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  font-size: 13px;
+}
+.lp-specs div + div {
+  border-block-start: 1px solid var(--lp-line-soft);
+}
+.lp-specs dt {
+  color: var(--lp-ink-3);
+}
+.lp-specs dd {
+  margin: 0;
+  font-weight: 600;
+  color: var(--lp-ink);
+}
+
+.lp-footer {
+  padding: 18px 4px 24px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--lp-ink-3);
+  line-height: 1.7;
+}
+
+/*
+  ── sticky bar ────────────────────────────────────────────────────────────
+  The page's ONE persistent CTA. Because it is always under the thumb, no
+  section needs a buy button of its own — which is where most of the legacy
+  page's vertical fat lived (four duplicated CTAs, three trust blocks).
+*/
+.lp-bar {
+  position: fixed;
+  inset-block-end: 0;
+  inset-inline: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--lp-card) 92%, transparent);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--lp-shadow-bar);
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+}
+.lp-bar-in {
+  max-width: 416px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+.lp-bar-price {
+  display: grid;
+  line-height: 1.2;
+  /* `flex: none`, NOT `min-width: 0`. The price is the one thing in this bar
+     that must never be truncated — a clipped total on the buy button is a
+     dispute at the door. The CTA beside it absorbs the flex instead. */
+  flex: none;
+}
+.lp-bar-price b {
+  font-weight: 800;
+  font-size: 19px;
+  color: var(--lp-brand);
+}
+.lp-bar-price span {
+  font-size: 10.5px;
+  color: var(--lp-ink-3);
+  white-space: nowrap;
+}
+.lp-bar-cta {
+  flex: 1;
+  height: 52px;
+  border: 0;
+  border-radius: var(--lp-r-m);
+  background: var(--lp-cta);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  font-size: 16.5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  box-shadow: var(--lp-shadow-cta);
+  transition: background 0.15s, translate 0.1s;
+}
+.lp-bar-cta:hover {
+  background: var(--lp-cta-hi);
+}
+.lp-bar-cta:active {
+  translate: 0 1px;
+}
+.lp-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── ≥820px: desktop is the fallback, not the design target ──────────────── */
+@media (min-width: 820px) {
+  .lp {
+    padding-bottom: 0;
+  }
+  .lp-wrap {
+    max-width: 1080px;
+    padding: 0 24px;
+  }
+  .lp-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .lp-col-a {
+    position: sticky;
+    top: 20px;
+  }
+  .lp-col-b {
+    display: grid;
+    gap: 16px;
+  }
+  .lp-title {
+    font-size: 23px;
+  }
+  .lp-price-now {
+    font-size: 33px;
+  }
+  .lp-bar {
+    display: none;
+  }
+  .lp-top {
+    height: 62px;
+  }
+  .lp-brand-name {
+    font-size: 15.5px;
+  }
+}

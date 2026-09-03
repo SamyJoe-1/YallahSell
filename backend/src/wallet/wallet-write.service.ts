@@ -206,6 +206,62 @@ export class WalletWriteService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
+  // Admin feed: hard delete + the 30-day sweep
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Hard-delete ONE transaction off the admin Transactions feed.
+   *
+   * DOES NOT TOUCH `wallet_rollup`. This is a deliberate design decision by the
+   * owner, not an oversight: cards 1 & 2 (`wallet_rollup`) are the durable
+   * lifetime ledger; `wallet_txn` rows are a rolling ~30-day window of line
+   * items (see {@link purgeExpired}). Removing a row prunes the log, it does
+   * not reverse money — the same semantics the sweep runs on.
+   *
+   * Known, accepted edge cases (both rare, both bounded to one row):
+   *  - A `Reset` on the order AFTER its row is gone can't flip it to 'rejected',
+   *    so `onReversed` won't back its delta out. The order's `order_ledger`
+   *    reversal still runs; only the payable projection is missing.
+   *  - A re-settlement of the same (order, epoch) after a delete writes a fresh
+   *    row and re-applies its rollup delta — `uq_wtxn_event` no longer blocks
+   *    it. That double-counts in the rollup. Deleting a still-live order's row
+   *    is out of normal use; the reconcile job is the backstop.
+   */
+  async deleteTxn(txnId: bigint, actorId: bigint): Promise<{ userId: bigint }> {
+    const row = await this.db.walletTxn.findUnique({ where: { id: txnId } });
+    if (!row) throw AppException.notFound('That transaction no longer exists.');
+
+    await this.db.walletTxn.delete({ where: { id: txnId } });
+
+    this.activity.record({
+      action: 'wallet.txn_deleted',
+      entityType: 'wallet-txn',
+      entityId: txnId,
+      summary: `Wallet transaction #${txnId} deleted (balances untouched)`,
+      diff: { status: [row.status, null] },
+      actorId,
+    });
+    return { userId: row.userId };
+  }
+
+  /**
+   * The nightly sweep: hard-delete every settled/rejected row older than
+   * `days` (default 30). `pending` rows are KEPT — an accountant has parked
+   * them and they still need a decision.
+   *
+   * Cold path (once a day, off the request path): one `DELETE … WHERE
+   * created_at <= ? AND status <> 'pending'`, `idx_wtxn_feed` drives the range.
+   * No rollup delta — same reasoning as {@link deleteTxn}.
+   */
+  async purgeExpired(days = 30): Promise<number> {
+    const cutoff = new Date(Date.now() - days * 86_400_000);
+    const { count } = await this.db.walletTxn.deleteMany({
+      where: { createdAt: { lte: cutoff }, status: { not: 'pending' } },
+    });
+    return count;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
   // Rollup primitive
   // ───────────────────────────────────────────────────────────────────────────
 

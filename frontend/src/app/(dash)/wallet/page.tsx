@@ -115,7 +115,7 @@ export default function WalletPage() {
         key: "search",
         label: "Filters",
         kind: "search",
-        placeholder: "order reference…",
+        placeholder: "order id…",
       },
       {
         key: "status",

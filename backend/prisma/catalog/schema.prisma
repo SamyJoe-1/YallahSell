@@ -1742,6 +1742,10 @@ model WalletTxn {
   @@index([userId, createdAt, id], map: "idx_wtxn_list")
   @@index([userId, status, createdAt], map: "idx_wtxn_status")
   @@index([orderId, epoch], map: "idx_wtxn_order")
+  /// The admin Transactions feed (all users, newest first) and the 30-day
+  /// sweep's range scan. Every other index here leads with user_id and cannot
+  /// serve an all-users ORDER BY created_at. See migration 040.
+  @@index([createdAt, id], map: "idx_wtxn_feed")
   @@map("wallet_txn")
 }
 

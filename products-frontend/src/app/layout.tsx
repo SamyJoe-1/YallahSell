@@ -9,6 +9,7 @@ import { Navbar } from "@/components/shell/Navbar";
 import { Footer } from "@/components/shell/Footer";
 import { ThemeSwitcherDock } from "@/components/shell/ThemeSwitcherDock";
 import { WhatsAppDock } from "@/components/shell/WhatsAppDock";
+import { ShellGate } from "@/components/shell/ShellGate";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -132,15 +133,22 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <I18nProvider>
-          <NewsTicker />
-          <Navbar />
+          {/* The COD landing pages (/lp/*) own the whole screen — no navbar,
+              no footer, no docks. A conversion page must have exactly one
+              exit, and it is the order form. See ShellGate. */}
+          <ShellGate>
+            <NewsTicker />
+            <Navbar />
+          </ShellGate>
           <main className="flex-1">{children}</main>
-          <Footer />
-          {/* Floating theme capsule — same widget and same `cs-theme` key as
-              project 1, so the choice follows the visitor across properties. */}
-          <ThemeSwitcherDock />
-          {/* Bottom-end corner; the theme capsule owns bottom-start. */}
-          <WhatsAppDock />
+          <ShellGate>
+            <Footer />
+            {/* Floating theme capsule — same widget and same `cs-theme` key as
+                project 1, so the choice follows the visitor across properties. */}
+            <ThemeSwitcherDock />
+            {/* Bottom-end corner; the theme capsule owns bottom-start. */}
+            <WhatsAppDock />
+          </ShellGate>
         </I18nProvider>
       </body>
     </html>

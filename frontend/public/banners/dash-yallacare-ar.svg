@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" width="1600" height="420" role="img" aria-label="عملاؤك في رعاية دائمة باسم علامتك.">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2f7f7a"/>
+      <stop offset="0.55" stop-color="#245f5c"/>
+      <stop offset="1" stop-color="#173d3b"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.15" cy="0.3" r="0.6">
+      <stop offset="0" stop-color="#ffce6b" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffce6b" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1600" height="420" fill="url(#bg)"/>
+  <rect width="1600" height="420" fill="url(#glow)"/>
+
+  <!-- Depth: two soft arcs, low contrast, never crossing the text column. -->
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="2">
+    <circle cx="260" cy="210" r="200"/>
+    <circle cx="260" cy="210" r="290"/>
+  </g>
+
+  <g transform="translate(180, 174)" color="#ffce6b" opacity="0.5">
+    <path d="M12 44v-6a28 28 0 0 1 56 0v6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><rect x="4" y="40" width="16" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="4"/><rect x="60" y="40" width="16" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="4"/><path d="M68 64v6a10 10 0 0 1-10 10h-9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+  </g>
+
+  <g text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+    <text x="1504" y="112" font-size="22" font-weight="700" fill="#ffce6b" letter-spacing="2.4">YALLAHCARE</text>
+    <text x="1504" y="176" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">عملاؤك في رعاية</text>
+    <text x="1504" y="234" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">دائمة باسم علامتك.</text>
+    <text x="1504" y="280" font-size="23" font-weight="500" fill="#ffffff" fill-opacity="0.82">تأكيد الطلبات ودعم على مدار الساعة وفريق مبيعات شركات.</text>
+  </g>
+
+  <!-- CTA is drawn, not a real button: the whole banner is the click target. -->
+  <g transform="translate(1254, 314)">
+    <rect width="250" height="54" rx="27" fill="#ffce6b"/>
+    <text x="125" y="35" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="21" font-weight="800" fill="#173d3b">اكتشف YallahCare</text>
+  </g>
+</svg>

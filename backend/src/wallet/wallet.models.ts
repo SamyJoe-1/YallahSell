@@ -114,6 +114,12 @@ export class WalletTxnRowModel {
   @Field() label!: string;
   @Field(() => WalletTxnStatusGql) status!: WalletTxnStatusGql;
   @Field(() => ID) userId!: string;
+  /**
+   * "First Last" (falls back to username) of the wallet owner, batch-resolved
+   * per page from `users`. Only populated by the admin Transactions feed —
+   * null on the self-service wallet grid, where the owner is the caller.
+   */
+  @Field(() => String, { nullable: true }) userLabel!: string | null;
   /** Set for kind 'order'. */
   @Field(() => ID, { nullable: true }) orderId!: string | null;
   @Field(() => String, { nullable: true }) orderReference!: string | null;

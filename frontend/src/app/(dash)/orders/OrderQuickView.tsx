@@ -90,7 +90,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
       onClose={onClose}
       loading={loading}
       size="xl"
-      title={order ? order.reference : t("common.loading")}
+      title={order ? `#${order.id}` : t("common.loading")}
       description={order ? TYPE_LABEL[order.type] : undefined}
       footer={
         <>

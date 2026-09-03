@@ -33,6 +33,13 @@ export interface NavGroup {
   icon: IconName;
   permission?: string;
   badgeKey?: SignalSection;
+  /**
+   * Kept in the tree for breadcrumbs and active-route detection, but never
+   * rendered as a sidebar row. `visibleSections` drops it; `breadcrumbFor` and
+   * `activeGroupKey` still walk `NAV_SECTIONS` raw, so the children's pages keep
+   * their crumb and their accordion behaviour.
+   */
+  hidden?: boolean;
   /** Hitting the group header opens children[0] AND expands the group. */
   children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission">>;
 }
@@ -70,12 +77,14 @@ export const NAV_SECTIONS: NavSection[] = [
       { key: "get-started", labelKey: "nav.getStarted", icon: "rocket", href: "/dashboard/get-started" },
       {
         // The Dashboard toggler holds the three service brand pages the Get
-        // Started cards link to. They are reachable from the sidebar as well
-        // as from the cards, so a seller who has already picked a direction
-        // doesn't have to walk back through Get Started to reopen one.
+        // Started cards link to. HIDDEN from the sidebar by request — the
+        // pages are still reachable from the Get Started cards, and this entry
+        // stays in the tree only so those routes keep a breadcrumb and the
+        // accordion still resolves. "Reports" now occupies this first slot.
         key: "dashboard",
         labelKey: "nav.dashboard",
         icon: "home",
+        hidden: true,
         children: [
           { key: "svc-dropshipping", labelKey: "nav.svcDropshipping", href: "/dashboard/drop-shipping" },
           { key: "svc-yallaship", labelKey: "nav.svcYallaship", href: "/dashboard/yallaship" },
@@ -83,9 +92,56 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
-        // Above Products on purpose: for a call-centre agent this IS the app,
-        // and it is the screen they return to after every other one.
-        //
+        // REPORTING — the sidebar's first visible row: the "how are we doing"
+        // question, and every section below it is a "change something" answer.
+        // Four pages, ONE grant (`reports.view`): they are four views of the
+        // same aggregate, and a role that may read revenue but not the
+        // conversion rate behind it is a role nobody has asked for.
+        key: "reports",
+        labelKey: "nav.reports",
+        icon: "analytics",
+        permission: "reports.view",
+        children: [
+          { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
+          { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
+          { key: "reports-analytics", labelKey: "nav.analytics", href: "/analytics" },
+          {
+            key: "reports-agents",
+            labelKey: "nav.agentPerformance",
+            href: "/agents-performance",
+          },
+        ],
+      },
+      {
+        // Per-department entries are ONE page filtered by `?group=`, from
+        // USER_GROUPS. Listed manually rather than generated from the roles
+        // table because which departments deserve a sidebar row is a
+        // navigation decision, not data.
+        key: "users",
+        labelKey: "nav.users",
+        icon: "users",
+        permission: "users.view",
+        // Self-service sign-ups only — an admin creating a user is not news.
+        badgeKey: "user",
+        children: [
+          { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
+          { key: "users-merchants", labelKey: "nav.merchants", href: "/users?group=merchants" },
+          { key: "users-ops", labelKey: "nav.operations", href: "/users?group=operations" },
+          { key: "users-finance", labelKey: "nav.finance", href: "/users?group=finance" },
+        ],
+      },
+      {
+        key: "products",
+        labelKey: "nav.products",
+        icon: "products",
+        href: "/products",
+        permission: "products.view",
+        // Merchant-submitted products only. The counter is scoped server-side
+        // by `products.manage`, so a merchant — who holds `products.view` and
+        // therefore sees this entry — never gets a number on it.
+        badgeKey: "product",
+      },
+      {
         // A toggler, not a leaf: the children are ONE page (`/orders`) sliced
         // by `?view=`, exactly like Users' `?group=`. "My Orders" is the
         // caller's assigned queue (agent_id = me); the status views are the
@@ -133,17 +189,6 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned", permission: "orders.status.advance" },
         ],
       },
-      {
-        key: "products",
-        labelKey: "nav.products",
-        icon: "products",
-        href: "/products",
-        permission: "products.view",
-        // Merchant-submitted products only. The counter is scoped server-side
-        // by `products.manage`, so a merchant — who holds `products.view` and
-        // therefore sees this entry — never gets a number on it.
-        badgeKey: "product",
-      },
     ],
   },
   {
@@ -151,104 +196,25 @@ export const NAV_SECTIONS: NavSection[] = [
     labelKey: "nav.platform",
     entries: [
       {
-        // REPORTING — first entry of the Platform section because it is the
-        // "how are we doing" question, and every section below it is a "change
-        // something" answer. Four pages, ONE grant (`reports.view`): they are
-        // four views of the same aggregate, and a role that may read revenue
-        // but not the conversion rate behind it is a role nobody has asked for.
-        key: "reports",
-        labelKey: "nav.reports",
-        icon: "analytics",
-        permission: "reports.view",
-        children: [
-          { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
-          { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
-          { key: "reports-analytics", labelKey: "nav.analytics", href: "/analytics" },
-          {
-            key: "reports-agents",
-            labelKey: "nav.agentPerformance",
-            href: "/agents-performance",
-          },
-        ],
-      },
-      {
-        // Per-department entries are ONE page filtered by `?group=`, from
-        // USER_GROUPS. Listed manually rather than generated from the roles
-        // table because which departments deserve a sidebar row is a
-        // navigation decision, not data.
-        key: "users",
-        labelKey: "nav.users",
-        icon: "users",
-        permission: "users.view",
-        // Self-service sign-ups only — an admin creating a user is not news.
-        badgeKey: "user",
-        children: [
-          { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
-          { key: "users-merchants", labelKey: "nav.merchants", href: "/users?group=merchants" },
-          { key: "users-ops", labelKey: "nav.operations", href: "/users?group=operations" },
-          { key: "users-finance", labelKey: "nav.finance", href: "/users?group=finance" },
-        ],
-      },
-      {
-        // Catalog CONTENT, distinct from the Products list above it: these are
-        // the groupings and artwork the storefront navigates by, not the goods.
-        key: "content",
-        labelKey: "nav.content",
-        icon: "globe",
-        children: [
-          { key: "content-categories", labelKey: "nav.categories", href: "/categories", permission: "categories.view" },
-          { key: "content-collections", labelKey: "nav.collections", href: "/collections", permission: "collections.view" },
-          { key: "content-banners", labelKey: "nav.banners", href: "/banners", permission: "banners.view" },
-        ],
-      },
-      {
-        // STORES — where a merchant's own selling channels live, as opposed to
-        // Content above it (what the platform publishes) and Countries below
-        // (where it operates). A toggler with one child today because Domains
-        // and Storefronts land under this same header; making Integrations a
-        // top-level leaf would mean moving its URL later, and a dashboard URL
-        // people have bookmarked is not free to move — the same reasoning that
-        // put Profile Fees under Finance.
-        key: "stores",
-        labelKey: "nav.stores",
-        icon: "marketers",
-        children: [
-          {
-            key: "stores-integrations",
-            labelKey: "nav.integrations",
-            href: "/integrations",
-            permission: "integrations.view",
-          },
-        ],
-      },
-      {
-        key: "countries",
-        labelKey: "nav.countries",
-        icon: "delivery",
-        permission: "countries.view",
-        children: [
-          { key: "countries-all", labelKey: "nav.allCountries", href: "/countries" },
-          { key: "countries-rates", labelKey: "nav.exchangeRates", href: "/exchange-rates" },
-          { key: "countries-lanes", labelKey: "nav.shippingLanes", href: "/shipping-lanes" },
-        ],
-      },
-      {
         // Finance holds what the platform CHARGES, as opposed to Countries,
-        // which holds what it costs us. A toggler with one child today because
-        // Wallet, Payouts and Invoices land under this same header — putting
-        // Profile Fees at the top level would mean moving its URL later, and a
-        // dashboard URL people have bookmarked is not free to move.
+        // which holds what it costs us. A toggler because Payouts and Invoices
+        // land under this same header — putting a child at the top level would
+        // mean moving its URL later, and a bookmarked dashboard URL is not free
+        // to move.
         key: "finance",
         labelKey: "nav.finance",
         icon: "wallet",
         children: [
           {
-            // One wallet per user — the caller's own by default. Staff reach a
-            // merchant's from the Users table's Wallet row action (?userId=).
-            key: "finance-wallet",
-            labelKey: "nav.wallet",
-            href: "/wallet",
-            permission: "wallet.view",
+            // The all-users transaction feed. Replaced the staff "Wallet" row,
+            // which only ever showed the admin's OWN (empty) wallet — a wallet
+            // is per user and staff don't have order flow. A merchant's wallet
+            // is still reached from the Users table's Wallet row action
+            // (`/wallet?userId=`); that route is untouched.
+            key: "finance-transactions",
+            labelKey: "nav.transactions",
+            href: "/transactions",
+            permission: "wallet.viewAll",
           },
           {
             key: "finance-profile-fees",
@@ -266,6 +232,49 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/margin-profiles",
             permission: "margin-profiles.view",
           },
+        ],
+      },
+      {
+        key: "countries",
+        labelKey: "nav.countries",
+        icon: "delivery",
+        permission: "countries.view",
+        children: [
+          { key: "countries-all", labelKey: "nav.allCountries", href: "/countries" },
+          { key: "countries-rates", labelKey: "nav.exchangeRates", href: "/exchange-rates" },
+          { key: "countries-lanes", labelKey: "nav.shippingLanes", href: "/shipping-lanes" },
+        ],
+      },
+      {
+        // STORES — where a merchant's own selling channels live, as opposed to
+        // Content (what the platform publishes) and Countries (where it
+        // operates). A toggler with one child today because Domains and
+        // Storefronts land under this same header; making Integrations a
+        // top-level leaf would mean moving its URL later, and a dashboard URL
+        // people have bookmarked is not free to move — the same reasoning that
+        // put Profile Fees under Finance.
+        key: "stores",
+        labelKey: "nav.stores",
+        icon: "marketers",
+        children: [
+          {
+            key: "stores-integrations",
+            labelKey: "nav.integrations",
+            href: "/integrations",
+            permission: "integrations.view",
+          },
+        ],
+      },
+      {
+        // Catalog CONTENT, distinct from the Products list: these are the
+        // groupings and artwork the storefront navigates by, not the goods.
+        key: "content",
+        labelKey: "nav.content",
+        icon: "globe",
+        children: [
+          { key: "content-categories", labelKey: "nav.categories", href: "/categories", permission: "categories.view" },
+          { key: "content-collections", labelKey: "nav.collections", href: "/collections", permission: "collections.view" },
+          { key: "content-banners", labelKey: "nav.banners", href: "/banners", permission: "banners.view" },
         ],
       },
       {
@@ -397,22 +406,14 @@ export function visibleSections(
   roleKey?: string | null,
 ): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
-  const isMerchant = roleKey === "merchant";
-  if (isMerchant) return MERCHANT_SECTIONS;
+  if (roleKey === "merchant") return MERCHANT_SECTIONS;
   return NAV_SECTIONS.map((s) => ({
     ...s,
     entries: s.entries
+      // `hidden` groups (the "Dashboard" service-pages toggler) stay in the
+      // tree for breadcrumbs / active-route detection but never render a row.
+      .filter((e) => !(isGroup(e) && e.hidden))
       .filter((e) => has(e.permission))
-      // Merchant: the "Settings" toggler collapses to a single top-level
-      // "Profile" leaf. Every other child of it (general settings, the two log
-      // viewers, cache flush) is staff-only, so for a merchant it was always a
-      // one-item menu wrapping his own account page — a wrapper with nothing to
-      // wrap.
-      .map((e): NavEntry =>
-        isMerchant && isGroup(e) && e.key === "settings"
-          ? { key: "profile", labelKey: "nav.profile", icon: "user", href: "/account" }
-          : e,
-      )
       .map((e) => (isGroup(e) ? { ...e, children: e.children.filter((c) => has(c.permission)) } : e))
       .filter((e) => !isGroup(e) || e.children.length > 0),
   })).filter((s) => s.entries.length > 0);

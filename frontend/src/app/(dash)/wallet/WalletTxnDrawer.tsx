@@ -163,9 +163,9 @@ export function WalletTxnDrawer({
       title={
         <span className="flex items-center gap-2">
           Transaction
-          {txn?.orderReference && (
+          {txn?.orderId && (
             <span className="font-mono text-[13px] text-[var(--text-faint)]">
-              {txn.orderReference}
+              #{txn.orderId}
             </span>
           )}
           {status && (
@@ -247,7 +247,7 @@ export function WalletTxnDrawer({
             {isOrder && detail.row.orderId && (
               <Section title="Order">
                 <Cell
-                  label="Reference"
+                  label="Order ID"
                   value={
                     <button
                       type="button"
@@ -257,7 +257,7 @@ export function WalletTxnDrawer({
                         router.push(`/orders/${detail.row.orderId}`);
                       }}
                     >
-                      {detail.row.orderReference}
+                      #{detail.row.orderId}
                     </button>
                   }
                 />

@@ -49,6 +49,8 @@ export interface WalletTxnRow {
   label: string;
   status: WalletTxnStatus;
   userId: string;
+  /** "First Last" of the wallet owner. Only set by the admin feed (`/transactions`). */
+  userLabel: string | null;
   orderId: string | null;
   orderReference: string | null;
   epoch: number | null;
@@ -108,7 +110,7 @@ export interface WalletTxnDetail {
 }
 
 const ROW_FIELDS = `
-  id kind docType label status userId orderId orderReference epoch
+  id kind docType label status userId userLabel orderId orderReference epoch
   grossBase grossSrc currencyCode note createdAt decidedAt
 `;
 
@@ -175,6 +177,35 @@ export function fetchWalletTransactions(
     listVars(q),
     { auth: true },
   ).then((r) => r.walletTransactions);
+}
+
+/**
+ * The admin Transactions feed — every user's rows, newest first. Same query
+ * params as `fetchWalletTransactions`; `wallet.viewAll` on the server. `userId`
+ * in the URL is a filter here, not a scope boundary.
+ */
+export function fetchAdminTransactions(
+  q: URLSearchParams,
+): Promise<TablePage<WalletTxnRow>> {
+  return gql<{ adminWalletTransactions: { rows: WalletTxnRow[]; pageInfo: PageInfo } }>(
+    `query AdminWalletTransactions(${LIST_VARS}) {
+       adminWalletTransactions(${LIST_ARGS}) {
+         rows { ${ROW_FIELDS} }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    listVars(q),
+    { auth: true },
+  ).then((r) => r.adminWalletTransactions);
+}
+
+/** Hard-delete one transaction. Does NOT move any balance. `wallet.txn.delete`. */
+export function deleteWalletTxn(id: string): Promise<boolean> {
+  return gql<{ deleteWalletTxn: boolean }>(
+    `mutation DeleteWalletTxn($id: ID!) { deleteWalletTxn(id: $id) }`,
+    { id },
+    { auth: true },
+  ).then((r) => r.deleteWalletTxn);
 }
 
 export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {

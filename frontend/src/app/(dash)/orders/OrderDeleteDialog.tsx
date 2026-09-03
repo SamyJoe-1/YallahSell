@@ -155,7 +155,7 @@ export function OrderDeleteDialog({ open, orderIds, onClose, onDone }: Props) {
               <ul className="rounded-[var(--radius-md)] bg-warning/10 px-3 py-2 text-xs text-warning">
                 {preview.blockers.map((b) => (
                   <li key={b.id}>
-                    <strong>{b.reference}</strong> — {b.reason}
+                    <strong>#{b.id}</strong> — {b.reason}
                   </li>
                 ))}
               </ul>

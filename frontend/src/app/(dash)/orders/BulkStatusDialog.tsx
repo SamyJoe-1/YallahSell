@@ -173,7 +173,7 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
                   className="flex items-start justify-between gap-3 px-3 py-2"
                 >
                   <span className="font-mono text-[12.5px] text-[var(--text-muted)]">
-                    {o.reference ?? `#${o.orderId}`}
+                    #{o.orderId}
                   </span>
                   <span className="min-w-0 flex-1 text-end text-[12.5px]">
                     <span

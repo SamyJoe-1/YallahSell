@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" width="1600" height="420" role="img" aria-label="أفضل المنتجات، من أي مكان في العالم.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" width="1600" height="420" role="img" aria-label="من أرض المصنع إلى باب عميلك.">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#22485f"/>
@@ -21,19 +21,19 @@
   </g>
 
   <g transform="translate(180, 174)" color="#ffb642" opacity="0.5">
-    <circle cx="40" cy="36" r="28" fill="none" stroke="currentColor" stroke-width="4"/><path d="M12 36h56M40 8c9 8 9 48 0 56M40 8c-9 8-9 48 0 56" fill="none" stroke="currentColor" stroke-width="4"/>
+    <path d="M8 30 40 10l32 20v34H8z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 64V42h28v22M26 52h28" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>
   </g>
 
   <g text-anchor="end" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
-    <text x="1504" y="112" font-size="22" font-weight="700" fill="#ffb642" letter-spacing="2.4">التوريد</text>
-    <text x="1504" y="176" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">أفضل المنتجات،</text>
-    <text x="1504" y="234" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">من أي مكان في العالم.</text>
-    <text x="1504" y="280" font-size="23" font-weight="500" fill="#ffffff" fill-opacity="0.82">نتفاوض ونتحقق من الجودة ونخلّص الجمارك نيابةً عنك.</text>
+    <text x="1504" y="112" font-size="22" font-weight="700" fill="#ffb642" letter-spacing="2.4">YALLAHSHIP</text>
+    <text x="1504" y="176" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">من أرض المصنع</text>
+    <text x="1504" y="234" font-size="46" font-weight="800" fill="#ffffff" letter-spacing="-0.8">إلى باب عميلك.</text>
+    <text x="1504" y="280" font-size="23" font-weight="500" fill="#ffffff" fill-opacity="0.82">توريد وتخزين وتجهيز وشحن — بإدارة داخلية كاملة.</text>
   </g>
 
   <!-- CTA is drawn, not a real button: the whole banner is the click target. -->
   <g transform="translate(1254, 314)">
     <rect width="250" height="54" rx="27" fill="#ffb642"/>
-    <text x="125" y="35" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="21" font-weight="800" fill="#101f2b">اطلب توريد منتج</text>
+    <text x="125" y="35" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="21" font-weight="800" fill="#101f2b">اكتشف YallahShip</text>
   </g>
 </svg>

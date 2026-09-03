@@ -1,0 +1,31 @@
+-- 040_wallet_txn_admin_feed.sql — the all-users Transactions page + the 30-day sweep.
+--
+-- ═════════════════════════════════════════════════════════════════════════════
+-- WHY A NEW INDEX
+-- ═════════════════════════════════════════════════════════════════════════════
+-- 031 gave `wallet_txn` three indexes and every one of them LEADS WITH
+-- `user_id`, because every read in 031 is "one wallet" — a merchant's own, or
+-- one merchant's opened by staff via `?userId=`. The admin Transactions feed
+-- (039-era sidebar rework) asks the opposite question: "every user's rows,
+-- newest first". None of the existing indexes can serve that ORDER BY — MySQL
+-- would filesort the whole table.
+--
+--   idx_wtxn_feed (created_at, id)
+--
+-- serves the feed's `ORDER BY created_at DESC, id DESC` directly, and its
+-- `created_at` prefix also drives the nightly sweep's range scan
+-- (`created_at <= now() - INTERVAL 30 DAY`). The residual `status <> 'pending'`
+-- on the sweep is left as a filter: it runs once a day, off the request path,
+-- and `status` has three values so an index on it buys nothing.
+--
+-- ═════════════════════════════════════════════════════════════════════════════
+-- NO SCHEMA CHANGE. NO ROLLUP CHANGE.
+-- ═════════════════════════════════════════════════════════════════════════════
+-- The admin feed reads the same columns 031 already defined. The delete action
+-- and the 30-day sweep both hard-DELETE rows and DO NOT touch `wallet_rollup`:
+-- the owner's decision is that the rollup (cards 1 & 2) is the durable lifetime
+-- ledger and `wallet_txn` is a rolling ~30-day window of line items. A future
+-- reconcile job MUST NOT re-sum `wallet_txn` into the rollup — it would zero
+-- every balance older than the window.
+
+CREATE INDEX `idx_wtxn_feed` ON `wallet_txn` (`created_at`, `id`);

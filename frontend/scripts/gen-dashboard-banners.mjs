@@ -49,42 +49,42 @@ const SLIDES = [
     },
   },
   {
-    id: "dash-sourcing",
+    id: "dash-yallaship",
     palette: DEEP,
     accent: "#ffb642",
-    glyph: "globe",
+    glyph: "warehouse",
     copy: {
       en: {
-        kicker: "Sourcing",
-        title: "The best products,\nfrom anywhere in the world.",
-        sub: "We negotiate, verify quality, and clear customs for you.",
-        cta: "Source a product",
+        kicker: "YallahShip",
+        title: "From the factory floor\nto your customer's door.",
+        sub: "Sourcing, warehousing, fulfillment and logistics — handled end-to-end.",
+        cta: "Explore YallahShip",
       },
       ar: {
-        kicker: "التوريد",
-        title: "أفضل المنتجات،\nمن أي مكان في العالم.",
-        sub: "نتفاوض ونتحقق من الجودة ونخلّص الجمارك نيابةً عنك.",
-        cta: "اطلب توريد منتج",
+        kicker: "YallahShip",
+        title: "من أرض المصنع\nإلى باب عميلك.",
+        sub: "توريد وتخزين وتجهيز وشحن — بإدارة داخلية كاملة.",
+        cta: "اكتشف YallahShip",
       },
     },
   },
   {
-    id: "dash-fulfilment",
+    id: "dash-yallacare",
     palette: TEAL,
     accent: "#ffce6b",
-    glyph: "warehouse",
+    glyph: "headset",
     copy: {
       en: {
-        kicker: "Warehousing & Fulfillment",
-        title: "13 warehouses.\nOne team behind every order.",
-        sub: "Receiving, packing and delivery across the Gulf.",
-        cta: "Store with us",
+        kicker: "YallahCare",
+        title: "Your customers, cared for\n24/7 — in your name.",
+        sub: "Order confirmations, support and a B2B sales team under your brand.",
+        cta: "Explore YallahCare",
       },
       ar: {
-        kicker: "التخزين والتجهيز",
-        title: "١٣ مستودعاً.\nفريق واحد خلف كل طلب.",
-        sub: "استلام وتغليف وتوصيل في أنحاء الخليج.",
-        cta: "خزّن معنا",
+        kicker: "YallahCare",
+        title: "عملاؤك في رعاية\nدائمة باسم علامتك.",
+        sub: "تأكيد الطلبات ودعم على مدار الساعة وفريق مبيعات شركات.",
+        cta: "اكتشف YallahCare",
       },
     },
   },
@@ -96,6 +96,8 @@ const GLYPHS = {
     '<circle cx="40" cy="36" r="28" fill="none" stroke="currentColor" stroke-width="4"/><path d="M12 36h56M40 8c9 8 9 48 0 56M40 8c-9 8-9 48 0 56" fill="none" stroke="currentColor" stroke-width="4"/>',
   warehouse:
     '<path d="M8 30 40 10l32 20v34H8z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/><path d="M26 64V42h28v22M26 52h28" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/>',
+  headset:
+    '<path d="M12 44v-6a28 28 0 0 1 56 0v6" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><rect x="4" y="40" width="16" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="4"/><rect x="60" y="40" width="16" height="24" rx="6" fill="none" stroke="currentColor" stroke-width="4"/><path d="M68 64v6a10 10 0 0 1-10 10h-9" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>',
 };
 
 const W = 1600;
