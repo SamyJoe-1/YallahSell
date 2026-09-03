@@ -174,7 +174,17 @@ export function MobileActionBar({
   searchActive,
   t,
 }: MobileActionBarProps) {
-  const [primary, ...allSecondary] = actions;
+  // The raised centre button is the action marked `variant: "primary"` — NOT
+  // just `actions[0]`. On the Orders page the array is [Import, Create]: Import
+  // is listed first for the desktop header, but Create ("+") is the everyday
+  // action and belongs in the FAB. Falling back to index 0 keeps every table
+  // that lists its primary first working unchanged.
+  const primaryIdx = Math.max(
+    0,
+    actions.findIndex((a) => a.variant === "primary"),
+  );
+  const primary = actions[primaryIdx];
+  const allSecondary = actions.filter((_, i) => i !== primaryIdx);
 
   // Under 360px the secondaries move out of the centre cluster and join the
   // start group as plain bar buttons. The primary then sits alone in the
@@ -366,7 +376,7 @@ function BarButton({
       aria-label={label}
       className={cn(
         // 44px touch target — the platform floor — inside a 54px bar.
-        "relative inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors",
+        "relative inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors " + ICON_BAR,
         active
           ? "text-primary-600 dark:text-primary-300"
           : "text-[var(--text-body)] active:bg-[var(--surface-muted)]",
@@ -383,6 +393,19 @@ function BarButton({
 }
 
 /**
+ * Force EVERY nested `<svg>` to a real bar size, no matter how it was authored.
+ *
+ * Header-action icons are drawn for the DESKTOP header — ~14px glyphs beside a
+ * text label — and they are passed in as COMPONENTS (`<PlusIcon/>`), so cloning
+ * them with a width prop does nothing: the component renders its own hard-coded
+ * `<svg width="14">`. A CSS descendant rule wins over the SVG's width/height
+ * presentation attributes, so this is what actually resizes them. `!` guards
+ * against an icon that also carries a Tailwind size class.
+ */
+const ICON_FAB = "[&_svg]:!h-[28px] [&_svg]:!w-[28px]";
+const ICON_BAR = "[&_svg]:!h-[24px] [&_svg]:!w-[24px]";
+
+/**
  * The raised centre button.
  *
  * `-translate-y-1/3` lifts it out of the bar — the same LIFT the bump geometry
@@ -393,6 +416,7 @@ function BarButton({
 function PrimaryAction({ action }: { action: HeaderAction }) {
   const cls = cn(
     "inline-flex -translate-y-1/3 items-center justify-center rounded-full",
+    ICON_FAB,
     "bg-primary-600 text-white shadow-lg",
     "transition-transform active:scale-95",
   );
@@ -417,7 +441,7 @@ function PrimaryAction({ action }: { action: HeaderAction }) {
  */
 function InlineAction({ action }: { action: HeaderAction }) {
   const cls =
-    "inline-flex h-11 w-11 items-center justify-center rounded-full text-accent-400 active:bg-[var(--surface-muted)]";
+    "inline-flex h-11 w-11 items-center justify-center rounded-full text-accent-400 active:bg-[var(--surface-muted)] " + ICON_BAR;
   const icon = action.icon ?? <StoreIcon />;
   return action.href ? (
     <Link href={action.href} className={cls} aria-label={action.label} title={action.label}>
@@ -434,6 +458,7 @@ function InlineAction({ action }: { action: HeaderAction }) {
 function MiniAction({ action }: { action: HeaderAction }) {
   const cls = cn(
     "inline-flex h-9 w-9 items-center justify-center rounded-[12px] min-[360px]:h-10 min-[360px]:w-10 min-[360px]:rounded-[14px]",
+    ICON_BAR,
     "bg-accent-400 text-primary-950 transition-transform active:scale-95",
   );
   const icon = action.icon ?? <StoreIcon />;
@@ -456,12 +481,12 @@ function MiniAction({ action }: { action: HeaderAction }) {
    look assembled from three sources. */
 
 const stroke = {
-  width: 22,
-  height: 22,
+  width: 25,
+  height: 25,
   viewBox: "0 0 24 24",
   fill: "none",
   stroke: "currentColor",
-  strokeWidth: 1.8,
+  strokeWidth: 2,
   strokeLinecap: "round" as const,
   strokeLinejoin: "round" as const,
   "aria-hidden": true as const,
@@ -495,7 +520,7 @@ function ExportIcon() {
 
 function PlusIcon() {
   return (
-    <svg {...stroke} width={26} height={26} strokeWidth={2.2}>
+    <svg {...stroke} width={30} height={30} strokeWidth={2.4}>
       <path d="M12 5v14M5 12h14" />
     </svg>
   );

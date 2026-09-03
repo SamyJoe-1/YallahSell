@@ -97,7 +97,14 @@ export function MobileCardList<Row>({
                   <dt className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
                     {c.label}
                   </dt>
-                  <dd className="min-w-0 flex-1 truncate text-end text-sm">
+                  {/* `flex justify-end`, not just `text-end`: a cell whose
+                      render returns a block-level flex node (the Product cell's
+                      thumbnail + title row) ignores `text-align`, so it used to
+                      sit hard-left while every inline value hugged the right —
+                      the row read as pointing the wrong way. Justifying the dd
+                      itself pushes ANY child, inline or flex, to the end.
+                      `[&>*]:min-w-0` lets the child's own `truncate` bite. */}
+                  <dd className="flex min-w-0 flex-1 items-center justify-end gap-2 overflow-hidden text-end text-sm [&>*]:min-w-0">
                     {c.render(row)}
                   </dd>
                 </div>
