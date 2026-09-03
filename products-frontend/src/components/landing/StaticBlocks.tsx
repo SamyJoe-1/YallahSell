@@ -86,7 +86,7 @@ export function Details({ page }: { page: LandingPage }) {
           </summary>
           <div
             className="lp-body"
-            dangerouslySetInnerHTML={{ __html: sanitize(d.html) }}
+            dangerouslySetInnerHTML={{ __html: sanitizeLandingHtml(d.html) }}
           />
         </details>
       ))}
@@ -98,7 +98,7 @@ export function LandingFooter({ page }: { page: LandingPage }) {
   return (
     <footer
       className="lp-footer"
-      dangerouslySetInnerHTML={{ __html: sanitize(page.footerHtml) }}
+      dangerouslySetInnerHTML={{ __html: sanitizeLandingHtml(page.footerHtml) }}
     />
   );
 }
@@ -113,7 +113,7 @@ export function LandingFooter({ page }: { page: LandingPage }) {
  * hook below: a merchant link that can reach back into `window.opener` on a
  * page taking phone numbers is not a risk worth leaving open.
  */
-function sanitize(html: string): string {
+export function sanitizeLandingHtml(html: string): string {
   return DOMPurify.sanitize(html, {
     ALLOWED_TAGS: [
       "p", "br", "b", "strong", "i", "em", "u", "small",

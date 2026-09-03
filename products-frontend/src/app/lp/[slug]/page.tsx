@@ -5,6 +5,7 @@ import { fetchLandingPage, type LandingPage } from "@/lib/landing";
 import { landingCopy, landingDir } from "@/lib/landing.copy";
 import { LandingRuntime } from "@/components/landing/LandingRuntime";
 import { FlyerLanding } from "@/components/landing/FlyerLanding";
+import { EditorialLanding } from "@/components/landing/EditorialLanding";
 import { ThemeStyle } from "@/components/landing/ThemeStyle";
 import {
   Details,
@@ -119,8 +120,15 @@ export default async function LandingRoute({
         merchant's Arabic offer into an English layout. Scoping the direction
         to this subtree is what keeps the two independent.
       */}
-      <div id={domId} className="lp" dir={dir} lang={page.locale}>
-        {page.template === "flyer" ? (
+      <div
+        id={domId}
+        className={`lp${page.template === "editorial" ? " lp-ed" : ""}`}
+        dir={dir}
+        lang={page.locale}
+      >
+        {page.template === "editorial" ? (
+          <EditorialLanding page={page} copy={copy} />
+        ) : page.template === "flyer" ? (
           // No top brand bar here — the flyer images themselves ARE the
           // identity (headline, palette, logo baked in by the merchant), and
           // "just images, then the form" was the exact brief. The card
