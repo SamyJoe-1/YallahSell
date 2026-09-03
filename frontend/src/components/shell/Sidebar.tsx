@@ -257,8 +257,16 @@ function GroupEntry({
         className={leafClasses(childActive, true)}
         style={childActive ? activeStyle : undefined}
       >
-        <span className="flex w-[18px] shrink-0 justify-center">
+        {/* `relative`, and the dot — a collapsed GROUP used to be the one nav
+            row that could not show it was carrying news. There is no room for a
+            number on a 48px rail, so the leaf rows below already degrade to a
+            dot; a group doing nothing instead meant "12 new orders" was
+            invisible to anybody working with the sidebar collapsed. */}
+        <span className="relative flex w-[18px] shrink-0 justify-center">
           <Icon name={entry.icon} />
+          {badge !== undefined && badge > 0 && (
+            <span className="absolute -end-1.5 -top-1 h-2 w-2 rounded-full bg-danger shadow-[0_0_6px_rgba(224,68,68,.8)]" />
+          )}
         </span>
       </Link>
     );

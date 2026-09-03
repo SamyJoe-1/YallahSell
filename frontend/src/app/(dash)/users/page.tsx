@@ -315,6 +315,11 @@ export default function UsersPage() {
     <DataTable<AdminUserRow>
       title={t(group ? group.titleKey : "page.users")}
       exportKind="users"
+      // The red "N new" pill beside the heading: self-service sign-ups in the
+      // last 48h that this viewer has not acknowledged. Shown on every `?group=`
+      // view of this page, because the counter is about the SECTION, not about
+      // whichever department slice happens to be open.
+      signalSection="user"
       columns={columns}
       filters={group ? filters.filter((f) => f.key !== "roleKeys") : filters}
       rowKey={(u) => u.id}

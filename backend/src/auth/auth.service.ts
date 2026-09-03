@@ -15,6 +15,7 @@ import { OtpService } from '../otp/otp.service';
 import { AuthzService } from '../authz/authz.service';
 import { CacheService } from '../cache/cache.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SignalsService } from '../signals/signals.service';
 import { ActivityService } from '../activity/activity.service';
 import { TokenService, RequestMeta } from './token.service';
 import { GoogleService } from './google.service';
@@ -64,6 +65,7 @@ export class AuthService {
     private readonly otp: OtpService,
     private readonly authz: AuthzService,
     private readonly notifications: NotificationsService,
+    private readonly signals: SignalsService,
     private readonly google: GoogleService,
     private readonly config: ConfigService,
     private readonly cache: CacheService,
@@ -456,6 +458,21 @@ export class AuthService {
         role: user.role?.key ?? null,
       },
       // No actor: nobody on the team did this, the person outside did.
+    });
+
+    // …and light the Users counter in the sidebar.
+    //
+    // `record`, not `recordIfExternal`: this method is only ever reached from
+    // the three self-service doors (the register form, Google, a V1 account's
+    // first login on the new stack). There is no actor to interrogate — the
+    // person who did this is not signed in to our dashboard, which is the
+    // definition of external. An admin creating a user from the Users page
+    // goes through AdminCrudService and never reaches here, which is why that
+    // path needs no suppression check: it was never a candidate.
+    void this.signals.record('user', {
+      entityId: user.id,
+      label: `${user.firstName} ${user.lastName}`.trim() || user.username,
+      origin: via,
     });
   }
 

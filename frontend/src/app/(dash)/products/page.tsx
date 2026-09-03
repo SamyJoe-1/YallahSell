@@ -484,6 +484,9 @@ export default function ProductsPage() {
     <DataTable<AdminProductRow>
       title={t("page.products")}
       exportKind="products"
+      // Merchant-submitted products in the last 48h. A merchant looking at this
+      // same page gets nothing: the counter is scoped by `products.manage`.
+      signalSection="product"
       columns={columns}
       filters={filters}
       rowKey={(p) => p.id}

@@ -9,6 +9,7 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { Sidebar } from "./Sidebar";
 import { Navbar } from "./Navbar";
 import { NotificationsPanel, useNotifications } from "./NotificationsPanel";
+import { SectionBadgesProvider, useSectionBadges } from "./SectionBadges";
 import { DashboardSkeleton } from "./DashboardSkeleton";
 import { Icon } from "./icons";
 
@@ -22,8 +23,28 @@ export function useDashboardUser(): AuthUser | null {
 
 const SIDEBAR_KEY = "cs-sidebar-collapsed";
 
-/** TODO(realtime): wire to live unread counters (orders/products/customers). */
-const DEMO_BADGES: Record<string, number> = { orders: 12, products: 3, customers: 5 };
+/**
+ * Sidebar counters, from the live section-signal API.
+ *
+ * Replaces a hardcoded `{ orders: 12, products: 3, customers: 5 }` that had
+ * been sitting here since the shell was built. The numbers are per-section
+ * "arrived from outside the staff in the last 48h, and you have not
+ * acknowledged it" — see components/shell/SectionBadges.tsx.
+ *
+ * `counts` is keyed by SECTION and the sidebar asks by `badgeKey`, which is the
+ * same vocabulary; a section this viewer has no audience grant for is ABSENT
+ * (not zero), so the entry simply renders without a number.
+ */
+function useSidebarBadges(): Record<string, number> {
+  const { counts } = useSectionBadges();
+  return React.useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [section, badge] of Object.entries(counts)) {
+      if (badge && badge.count > 0) out[section] = badge.count;
+    }
+    return out;
+  }, [counts]);
+}
 
 function ShellInner({ children }: { children: React.ReactNode }) {
   const router = useAppRouter();
@@ -42,6 +63,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [notifOpen, setNotifOpen] = React.useState(false);
   const notifications = useNotifications();
+  const badges = useSidebarBadges();
 
   // Auth guard — single me() for every dashboard page.
   React.useEffect(() => {
@@ -118,7 +140,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             roleKey={user?.roleKey}
             collapsed={collapsed}
             onToggleCollapsed={toggleCollapsed}
-            badges={DEMO_BADGES}
+            badges={badges}
           />
         </div>
 
@@ -146,7 +168,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               roleKey={user?.roleKey}
               collapsed={false}
               onToggleCollapsed={() => undefined}
-              badges={DEMO_BADGES}
+              badges={badges}
               onNavigate={() => setDrawerOpen(false)}
               inDrawer
             />
@@ -180,7 +202,13 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <LocaleProvider>
-      <ShellInner>{children}</ShellInner>
+      {/* OUTSIDE ShellInner, not inside it: the same counters are drawn by the
+          sidebar AND by each list page's heading, and both must read one shared
+          value so a dismiss in either place clears both in the same frame. A
+          provider nested deeper than the page tree could not do that. */}
+      <SectionBadgesProvider>
+        <ShellInner>{children}</ShellInner>
+      </SectionBadgesProvider>
     </LocaleProvider>
   );
 }

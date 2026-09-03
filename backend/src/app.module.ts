@@ -15,6 +15,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { CacheModule } from './cache/cache.module';
 import { MailModule } from './mail/mail.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { SignalsModule } from './signals/signals.module';
 import { AuthzModule } from './authz/authz.module';
 import { OtpModule } from './otp/otp.module';
 import { AuthModule } from './auth/auth.module';
@@ -65,6 +66,7 @@ import { HealthModule } from './health/health.module';
     CacheModule,
     MailModule,
     NotificationsModule,
+    SignalsModule,
     AuthzModule,
     OtpModule,
     AuthModule,

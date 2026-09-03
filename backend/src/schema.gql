@@ -1307,6 +1307,11 @@ type Mutation {
   dismissNotification(id: ID!): Boolean!
 
   """
+  Acknowledge one section ("I saw it"). Writes ONE watermark row, not one per item. Returns false when the viewer may not see that counter.
+  """
+  dismissSectionBadge(section: SignalSection!): Boolean!
+
+  """
   Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
   """
   flushCache(input: FlushCacheInput!): FlushResultModel!
@@ -2726,6 +2731,11 @@ type Query {
 
   """Live Redis connection, key count and memory usage."""
   redisStats: RedisStatsModel!
+
+  """
+  Per-section "new arrivals" counters for the signed-in viewer. Only sections they may see are returned.
+  """
+  sectionBadges: [SectionBadge!]!
   socialPlatforms: [SocialPlatformOption!]!
   userProfile(userId: ID!): UserProfile!
 
@@ -2891,6 +2901,22 @@ type SearchSuggestion {
   title: String!
 }
 
+"""
+One section counter. Absent from the list entirely when the viewer lacks the audience permission — absent means "not yours", zero means "nothing new".
+"""
+type SectionBadge {
+  """
+  True at the ceiling, so the client renders "99+" without needing to know the cap.
+  """
+  capped: Boolean!
+
+  """
+  Arrivals from outside the staff in the last 48h that this viewer has not acknowledged. Capped — see `capped`.
+  """
+  count: Int!
+  section: SignalSection!
+}
+
 input ServiceRequestInput {
   countryCode: String
   email: String
@@ -2945,6 +2971,15 @@ input SetWalletTxnStatusInput {
   note: String
   status: WalletTxnStatus!
   txnId: ID!
+}
+
+"""
+A dashboard section that carries a "new arrivals" counter. Closed vocabulary.
+"""
+enum SignalSection {
+  order
+  product
+  user
 }
 
 type SitemapEntry {

@@ -2531,3 +2531,53 @@ model NotificationPref {
 
   @@map("notification_prefs")
 }
+
+/// ONE ARRIVAL FROM OUTSIDE THE STAFF (038).
+///
+/// The substrate of the red counter beside a sidebar toggler and beside a list
+/// page's heading. A row exists here only when the thing was NOT created by a
+/// staff member from the dashboard — a self-service sign-up, a merchant's
+/// product, an order off an integration. See 038_section_signals.sql for why
+/// this is a table of its own and not a `notification_events` type.
+///
+/// Every row qualifies by construction, which is what makes the badge's capped
+/// `LIMIT 100` count O(1) instead of a scan that skips staff rows.
+model SectionSignal {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  /// 'user' | 'product' | 'order'. Closed in TypeScript (SignalSection), a
+  /// VARCHAR here so adding a section is not a migration.
+  section   String   @db.VarChar(20)
+  entityId  String?  @map("entity_id") @db.VarChar(64)
+  /// Denormalised for incident reading. The badge never selects it.
+  label     String?  @db.VarChar(191)
+  /// 'signup' | 'google' | 'legacy' | 'merchant' | 'integration'.
+  origin    String   @db.VarChar(24)
+  /// The non-staff actor, or NULL when nobody signed in did this.
+  actorId   BigInt?  @map("actor_id")
+  ownerId   BigInt?  @map("owner_id")
+  /// >1 when one row stands in for a batch.
+  itemCount Int      @default(1) @map("item_count") @db.UnsignedInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  @@unique([section, entityId], map: "uq_signal_entity")
+  @@index([section, createdAt, id], map: "idx_signal_window")
+  @@map("section_signal")
+}
+
+/// "I saw it" — one row per user per section, updated in place.
+///
+/// `seenId`, not a timestamp: an auto-increment id is monotonic and has no
+/// resolution, so `id > seen_id` has exactly one meaning. A timestamp watermark
+/// has to agree with whichever clock wrote `created_at` (that bug has already
+/// happened here once — see NotificationsService.markAllRead) and cannot break
+/// a same-second tie.
+model SectionSignalSeen {
+  userId  BigInt   @map("user_id")
+  section String   @db.VarChar(20)
+  seenId  BigInt   @default(0) @map("seen_id") @db.UnsignedBigInt
+  /// Display / audit only. NEVER compared against anything.
+  seenAt  DateTime @default(now()) @map("seen_at") @db.Timestamp(0)
+
+  @@id([userId, section])
+  @@map("section_signal_seen")
+}

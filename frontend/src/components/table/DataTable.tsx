@@ -17,6 +17,8 @@ import { RowActionGroup } from "./RowActionGroup";
 import { SearchSheet } from "./SearchSheet";
 import { EmptyState } from "./EmptyState";
 import { XIcon, CaretUpIcon, CaretDownIcon } from "./icons";
+import { NewArrivalsBadge } from "@/components/shell/NewArrivalsBadge";
+import type { SignalSection } from "@/lib/api/signals";
 import type {
   BulkAction,
   Column,
@@ -74,6 +76,19 @@ export interface DataTableProps<Row> {
    * above the table (the Wallet page's card strip is its heading).
    */
   hideHeader?: boolean;
+  /**
+   * Show the dismissible "N new" pill beside the heading, for this section.
+   *
+   * A prop and not something the table derives from the route: `/users` and
+   * `/users?group=finance` are the same page and the same counter, `/archive`
+   * has no counter at all, and guessing from the URL would make adding a
+   * counter to a new page a matter of remembering to update a lookup table
+   * somewhere else. Three pages opt in explicitly.
+   *
+   * Renders nothing when the viewer has no counter for the section, or when
+   * there is nothing new — see NewArrivalsBadge.
+   */
+  signalSection?: SignalSection;
   emptyHint?: string;
   /**
    * Bump to refetch — how a page tells the table "a mutation succeeded".
@@ -99,6 +114,7 @@ export function DataTable<Row>({
   load,
   showDate = true,
   hideHeader = false,
+  signalSection,
   emptyHint,
   refreshKey = 0,
 }: DataTableProps<Row>) {
@@ -227,11 +243,19 @@ export function DataTable<Row>({
       {/* ── Header row ── */}
       {!hideHeader && (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-baseline gap-2">
+        {/* `items-center`, not `items-baseline`: the arrivals pill is a button
+            with its own padding and border, and aligning a bordered control to
+            a text baseline sits it visibly low next to the count chip. The
+            heading and the chip are still optically aligned because they are
+            the same line-height. `min-w-0` + `flex-wrap` so a long title plus
+            two chips wraps instead of pushing the header buttons off a narrow
+            screen. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h1 className="text-xl font-bold tracking-tight">{title}</h1>
           <span className="rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-xs font-semibold text-[var(--text-body)]">
             {loading && !page ? "…" : (page?.pageInfo.total ?? 0)}
           </span>
+          {signalSection && <NewArrivalsBadge section={signalSection} />}
         </div>
         {/* Header buttons exist on desktop only — on mobile they become the
             raised centre action(s) of the bottom bar. */}

@@ -884,6 +884,10 @@ export default function OrdersPage() {
         refreshKey={refreshKey}
         showDate
         exportKind="orders"
+        // Orders that arrived from outside the staff in the last 48h. Shown on
+        // every `?view=` of this page for the same reason as Users above — the
+        // counter is about the section, not the open slice.
+        signalSection="order"
         exportArgs={exportArgs}
         rowActions={rowActions}
         bulkActions={bulkActions}

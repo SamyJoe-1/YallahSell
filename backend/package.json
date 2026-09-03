@@ -38,7 +38,8 @@
     "leak:verify": "ts-node -r tsconfig-paths/register src/cli/leak-verify.ts",
     "status:verify": "ts-node -r tsconfig-paths/register src/cli/status-verify.ts",
     "catalog:backfill-price": "ts-node -r tsconfig-paths/register src/cli/backfill-product-price.ts",
-    "smoke:notifications": "node scripts/notifications-smoke.mjs"
+    "smoke:notifications": "node scripts/notifications-smoke.mjs",
+    "smoke:signals": "node scripts/signals-smoke.mjs"
   },
   "dependencies": {
     "@apollo/server": "^5.5.1",

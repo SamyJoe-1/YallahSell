@@ -2794,3 +2794,70 @@ html[lang="ar"] .mk-title {
     white-space: normal !important;
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Section "new arrivals" badge (038)
+   ───────────────────────────────────────────────────────────────────────────
+   The dismissible pill beside a list page's heading, and the pulse on the
+   sidebar's counter. Three rules, and every one of them is off under
+   prefers-reduced-motion at the bottom — a pulsing red dot is exactly the kind
+   of motion that makes a dashboard unusable for somebody with a vestibular
+   disorder, and it is decoration, so it has nothing to fall back to.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* The heartbeat behind the dot. `scale` + `opacity` only: both are composited
+   on the GPU, so this never triggers layout — it sits in a fixed-size flex
+   slot and cannot push the heading around no matter how large it scales. */
+@keyframes cs-arrivals-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  70%,
+  100% {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+.cs-arrivals-ping {
+  animation: cs-arrivals-ping 2s var(--ease-out) infinite;
+}
+
+/* Entrance. The pill is NEWS — it should be noticed when it appears, and a
+   plain opacity fade in a busy header is not noticed. */
+@keyframes cs-arrivals-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.cs-arrivals {
+  animation: cs-arrivals-in var(--duration-base, 220ms) var(--ease-out) both;
+}
+
+/* Exit. Runs on click, BEFORE the element unmounts, so "I saw it" gets an
+   acknowledgement instead of the pill blinking out of existence. */
+.cs-arrivals--leaving {
+  opacity: 0;
+  transform: scale(0.85);
+  pointer-events: none;
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-arrivals-ping {
+    animation: none;
+  }
+  .cs-arrivals {
+    animation: none;
+  }
+  .cs-arrivals--leaving {
+    transition: none;
+  }
+}

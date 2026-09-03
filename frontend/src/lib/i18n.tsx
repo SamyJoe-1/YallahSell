@@ -102,6 +102,12 @@ const en = {
   "shell.language": "Language",
   "shell.contactUs": "Contact us",
   "shell.contactWhatsapp": "WhatsApp",
+  // Section "new arrivals" badge (038) — the red pill beside a list heading.
+  // "new" is a word, not a sentence, because it renders inside a ~100px pill
+  // that also holds a dot, a number and a close glyph.
+  "signals.new": "new",
+  "signals.dismissAria": "Mark these as seen",
+  "signals.dismissTitle": "Got it — mark as seen",
   "notif.all": "All",
   "notif.orders": "Orders",
   "notif.products": "Products",
@@ -877,6 +883,9 @@ const ar: Record<MessageKey, string> = {
   "shell.language": "اللغة",
   "shell.contactUs": "تواصل معنا",
   "shell.contactWhatsapp": "واتساب",
+  "signals.new": "جديد",
+  "signals.dismissAria": "تعليم كمقروء",
+  "signals.dismissTitle": "تمام — تعليم كمقروء",
   "notif.all": "الكل",
   "notif.orders": "الطلبات",
   "notif.products": "المنتجات",

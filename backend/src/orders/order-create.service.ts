@@ -42,6 +42,7 @@ import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
 import { GeoService } from '../geo/geo.service';
 import { ActorLabelService } from './actor-label.service';
+import { SignalsService } from '../signals/signals.service';
 import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
 import {
   IntakeError,
@@ -93,6 +94,7 @@ export class OrderCreateService {
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
     private readonly actorLabels: ActorLabelService,
+    private readonly signals: SignalsService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -528,6 +530,34 @@ export class OrderCreateService {
       summary: `Created a ${input.type.replace('_', ' ')} order for ${name}`,
       actorId,
       actorLabel,
+    });
+
+    /* ══════════════════════════════════════════════════════════════════════
+     * THE ORDERS COUNTER (038) — and why it does nothing today
+     * ══════════════════════════════════════════════════════════════════════
+     * The badge counts orders that arrived FROM OUTSIDE THE STAFF. Every order
+     * reaching this method today came from a staff member: `orders.create` and
+     * `orders.import` are staff-only grants (SELLER_PERMS has neither, by
+     * design — "any change a merchant wants on an order goes through a request,
+     * never a direct grant"). So `recordIfExternal` correctly records NOTHING
+     * on every call this line currently sees.
+     *
+     * It is wired anyway, and deliberately so. The door it is waiting for is
+     * IntegrationIngestService, which today stops at `pending()` because the
+     * order write did not exist when it was built. When that lands it will call
+     * this same method with `actorId` for a merchant account — or with no actor
+     * at all, for a webhook — and the counter starts working with no change
+     * here and no second copy of the rule somewhere else.
+     *
+     * The alternative was to leave it out and "add it when integrations land",
+     * which is how the rule ends up re-derived, differently, in the ingest
+     * service. One rule, one place, stated in SECTION_SPEC.
+     * ══════════════════════════════════════════════════════════════════════ */
+    void this.signals.recordIfExternal('order', actorId, {
+      entityId: created.id,
+      label: created.reference,
+      origin: 'integration',
+      ownerId: ctx.merchantId,
     });
 
     return { id: created.id.toString(), reference: created.reference };

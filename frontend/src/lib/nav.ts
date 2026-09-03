@@ -1,5 +1,6 @@
 import type { IconName } from "@/components/shell/icons";
 import type { MessageKey } from "@/lib/i18n";
+import type { SignalSection } from "@/lib/api/signals";
 
 /**
  * Sidebar navigation config — one template for admin & merchant; visibility
@@ -15,8 +16,15 @@ export interface NavLeaf {
   href: string;
   /** Required permission — omit for always-visible. */
   permission?: string;
-  /** Key into the shell badges map (red counter). */
-  badgeKey?: string;
+  /**
+   * Which section counter this entry shows, from the API's `SignalSection`
+   * vocabulary ("user" | "product" | "order"). Absent = no counter.
+   *
+   * The shell resolves it against the live map; an entry whose section the
+   * viewer has no audience grant for simply gets nothing, which is why a
+   * merchant sees the Products row with no number on it.
+   */
+  badgeKey?: SignalSection;
 }
 
 export interface NavGroup {
@@ -24,7 +32,7 @@ export interface NavGroup {
   labelKey: MessageKey;
   icon: IconName;
   permission?: string;
-  badgeKey?: string;
+  badgeKey?: SignalSection;
   /** Hitting the group header opens children[0] AND expands the group. */
   children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission">>;
 }
@@ -89,6 +97,12 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.orders",
         icon: "orders",
         permission: "orders.view",
+        // The red counter: orders that arrived from OUTSIDE the staff in the
+        // last 48h and this viewer has not acknowledged. Keyed to the backend's
+        // SignalSection vocabulary, not to this entry's `key` — the two happen
+        // to match today and are different things (one is a nav slot, the other
+        // is a domain), so the mapping is stated rather than assumed.
+        badgeKey: "order",
         children: [
           { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
           // Everything below "All Orders" is a WORK queue — it only makes sense
@@ -125,6 +139,10 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: "products",
         href: "/products",
         permission: "products.view",
+        // Merchant-submitted products only. The counter is scoped server-side
+        // by `products.manage`, so a merchant — who holds `products.view` and
+        // therefore sees this entry — never gets a number on it.
+        badgeKey: "product",
       },
     ],
   },
@@ -162,6 +180,8 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.users",
         icon: "users",
         permission: "users.view",
+        // Self-service sign-ups only — an admin creating a user is not news.
+        badgeKey: "user",
         children: [
           { key: "users-all", labelKey: "nav.allUsers", href: "/users" },
           { key: "users-merchants", labelKey: "nav.merchants", href: "/users?group=merchants" },

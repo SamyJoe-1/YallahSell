@@ -7,6 +7,7 @@ import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { SignalsService } from '../signals/signals.service';
 import { StockBandService } from '../notifications/stock-band.service';
 import { AppException } from '../common/errors/app.exception';
 import { LABELS, type ProductStatus } from '../catalog/product-status';
@@ -146,6 +147,7 @@ export class AdminProductService {
     private readonly prisma: PrismaService,
     private readonly storefront: StorefrontPublisherService,
     private readonly notifications: NotificationsService,
+    private readonly signals: SignalsService,
     private readonly stockBands: StockBandService,
   ) {}
 
@@ -668,6 +670,32 @@ export class AdminProductService {
         data: { productId, markets: offers.length },
         actorId,
       });
+
+      // …and the Products counter, but ONLY for a merchant's product.
+      //
+      // `isMerchant` is the SAME boolean that decided which half of this
+      // mutation ran (AdminResolver.adminSaveProduct resolves it from
+      // `products.manage` vs `products.request`), so the badge cannot disagree
+      // with what the save actually did. A staff member creating a platform
+      // product records nothing: they are the audience for this counter, and a
+      // badge that counts your own clicks is a badge people learn to ignore.
+      //
+      // `record`, not `recordIfExternal`: re-asking the permission service here
+      // would be a second, later answer to a question already answered twenty
+      // lines up, and the two could disagree if the actor's role changed
+      // mid-request.
+      if (isMerchant) {
+        void this.signals.record('product', {
+          entityId: productId,
+          label: data.titleEn,
+          origin: 'merchant',
+          actorId,
+          // Forced to the actor by `forceMerchantShape` — a merchant's product
+          // is always his own. Carried so an incident can answer "whose?"
+          // without joining back to a row that may since have been archived.
+          ownerId: actorId,
+        });
+      }
     }
     return productId;
   }
