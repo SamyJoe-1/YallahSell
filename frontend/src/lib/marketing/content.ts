@@ -34,11 +34,11 @@ export const SITE = {
 export const SOCIAL_LINKS = [
   { id: "facebook", label: "Facebook", href: "https://www.facebook.com/YallahSellOfficial" },
   { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@YallahSell" },
-  { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/102389305" },
+  // { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/102389305" },
   { id: "x", label: "X", href: "https://x.com/YallahSellhq" },
-  { id: "snapchat", label: "Snapchat", href: "https://snapchat.com/t/qMtX8yZ5" },
+  // { id: "snapchat", label: "Snapchat", href: "https://snapchat.com/t/qMtX8yZ5" },
   { id: "instagram", label: "Instagram", href: "https://www.instagram.com/YallahSellofficial" },
-  { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/YallahSellhq" },
+  // { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/YallahSellhq" },
   { id: "youtube", label: "YouTube", href: SITE.youtubeChannel },
   { id: "whatsapp", label: "WhatsApp", href: SITE.whatsapp },
 ] as const;

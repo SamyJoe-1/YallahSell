@@ -5,7 +5,8 @@
   "description": "JSON in, xlsx out. Knows nothing about Clickshare's database.",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node test/image-export.test.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

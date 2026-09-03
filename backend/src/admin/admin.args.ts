@@ -149,6 +149,24 @@ export class AdminListArgs {
   @MaxLength(16)
   @Matches(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/)
   dateTo?: string;
+
+  /**
+   * Explicit row selection. When the user has ticked rows on the table and hits
+   * Export, the checked ids come through here and the list is narrowed to
+   * exactly them — filters, sort and pagination still apply on top, so a
+   * selection that spans pages exports whole. Empty / omitted ⇒ export the
+   * whole filtered set, as before.
+   *
+   * Capped so a hand-built request cannot turn one export into a 100k-item
+   * `IN (...)`. The UI can only ever tick what a page shows.
+   */
+  @Field(() => [ID], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsString({ each: true })
+  @MaxLength(20, { each: true })
+  ids?: string[];
 }
 
 /**

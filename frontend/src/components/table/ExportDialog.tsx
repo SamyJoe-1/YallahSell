@@ -53,6 +53,12 @@ interface Props {
    * that exists only to answer a question the first one already answered.
    */
   total?: number;
+  /**
+   * Row ids the user has ticked on the table. Non-empty ⇒ the export is exactly
+   * those rows; empty ⇒ the whole filtered view. Cleared by the table on any
+   * filter / page change, same as the checkboxes themselves.
+   */
+  selectedIds?: string[];
   t: Translate;
 }
 
@@ -64,7 +70,7 @@ const POLL_MS = 1200;
 /** Give up after 15 minutes rather than polling a dead job forever. */
 const MAX_POLLS = (15 * 60 * 1000) / POLL_MS;
 
-export function ExportDialog({ open, onClose, kind, state, showDate, total, t, buildArgs }: Props) {
+export function ExportDialog({ open, onClose, kind, state, showDate, total, selectedIds, t, buildArgs }: Props) {
   const [preset, setPreset] = React.useState<DatePreset>(state.datePreset);
   const [from, setFrom] = React.useState(state.dateFrom ?? "");
   const [to, setTo] = React.useState(state.dateTo ?? "");
@@ -116,13 +122,15 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t, b
         dateFrom: preset === "custom" ? from || undefined : undefined,
         dateTo: preset === "custom" ? to || undefined : undefined,
       };
+      const ids = selectedIds && selectedIds.length ? selectedIds : undefined;
       const started = buildArgs
         ? await startOrdersExport({
             perPage: state.perPage,
             ...buildArgs(state),
             ...dateArgs,
+            ids,
           })
-        : await startExport(kind, { ...state, ...dateArgs });
+        : await startExport(kind, { ...state, ...dateArgs }, ids);
       setJob(started);
 
       let polls = 0;
@@ -264,10 +272,17 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, t, b
                   current one — the count came from that load, not a fresh
                   query, so it stops being true the moment the date range in
                   this dialog is changed. */}
-              {total !== undefined && preset === state.datePreset && (
-                <p className="text-xs text-[var(--text-body)]">
-                  {t("export.matchingCount", { n: total })}
+              {selectedIds && selectedIds.length > 0 ? (
+                <p className="text-xs font-medium text-[var(--text-body)]">
+                  {t("export.selectedCount", { n: selectedIds.length })}
                 </p>
+              ) : (
+                total !== undefined &&
+                preset === state.datePreset && (
+                  <p className="text-xs text-[var(--text-body)]">
+                    {t("export.matchingCount", { n: total })}
+                  </p>
+                )
               )}
             </>
           )}

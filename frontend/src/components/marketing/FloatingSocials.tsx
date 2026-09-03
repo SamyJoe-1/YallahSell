@@ -28,10 +28,10 @@ const BRAND_COLORS: Record<string, string> = {
   instagram: "#E4405F",
   facebook: "#1877F2",
   tiktok: "#111111",
-  linkedin: "#0077B5",
+  // linkedin: "#0077B5",
   x: "#111111",
-  snapchat: "#F7C700",
-  pinterest: "#E60023",
+  // snapchat: "#F7C700",
+  // pinterest: "#E60023",
 };
 
 /**

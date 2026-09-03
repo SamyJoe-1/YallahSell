@@ -230,7 +230,6 @@ export function LoginForm() {
           type="button"
           variant="outline"
           fullWidth
-          loading={loading}
           onClick={onGoogleButtonClick}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>

@@ -31,8 +31,15 @@ export type ExportFetcher = (
 export interface ExportColumn {
   key: string;
   label: string;
-  /** text | number | date | bool — drives the cell format in the sheet. */
-  type?: 'text' | 'number' | 'date' | 'bool';
+  /**
+   * text | number | date | bool — drives the cell format in the sheet.
+   * `int` — a plain integer (id / count): no thousands separator, no decimals.
+   * `image` — the row value is an http(s) URL; the exporter writes it into the
+   * cell as `=IMAGE("<url>", 1)`, which the spreadsheet app renders as a live
+   * thumbnail. No download here, so it costs the same as a text column at any
+   * row count.
+   */
+  type?: 'text' | 'int' | 'number' | 'date' | 'bool' | 'image';
   width?: number;
 }
 

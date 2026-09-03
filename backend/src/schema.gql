@@ -140,16 +140,22 @@ type AdminCountryPage {
 
 type AdminCountryRow {
   active: Boolean!
+  callcenterFee: String
   code: String!
   currencyCode: String!
   currencySymbol: String
+  deliveryFee: String
   exchangeRate: String!
   flagSvg: String
   fulfillmentFee: String
   id: String!
+  image: String
   inboundLanes: Int!
   name: String!
+  nameAr: String
   productsCount: Int!
+  rtoFee: String
+  sortOrder: Int!
   usdPerUnit: String!
 }
 
@@ -337,6 +343,8 @@ type AdminProductRow {
   status: String!
   thumbnail: String
   title: String!
+  titleAr: String
+  updatedAt: String!
 }
 
 type AdminProductSku {
@@ -1266,7 +1274,7 @@ type Mutation {
   adminSetUserActive(active: Boolean!, userId: ID!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
+  adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
@@ -1353,6 +1361,7 @@ type Mutation {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    ids: [ID!]
     merchantId: ID
     page: Int! = 1
     perPage: Int! = 25
@@ -2469,35 +2478,35 @@ type PurgePreviewModel {
 }
 
 type Query {
-  adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
-  adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
+  adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
+  adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
   adminBanner(id: ID!): AdminBannerRowModel!
-  adminBanners(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminBannerPageModel!
-  adminCategories(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCategoryPageModel!
+  adminBanners(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminBannerPageModel!
+  adminCategories(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCategoryPageModel!
   adminCategory(id: ID!): AdminCategoryRowModel!
   adminCollection(id: ID!): AdminCollectionRowModel!
-  adminCollections(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCollectionPageModel!
-  adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!
+  adminCollections(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCollectionPageModel!
+  adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!
   adminCountry(id: Int!): AdminCountryDetail!
   adminExportJob(id: ID!): ExportJob!
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
   adminPermissionGroups: [String!]!
-  adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
+  adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
   adminProductForm(productId: Int): AdminProductFormData!
   adminProductHeader(productId: Int!): AdminProductHeader!
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
-  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String): AdminProductPage!
+  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRole(id: ID!): AdminRoleRow!
   adminRoleOptions: [AdminRoleOption!]!
-  adminRoles(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
-  adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
+  adminRoles(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
+  adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
   adminSkuStock(limit: Int, productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
-  adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+  adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
@@ -2674,6 +2683,7 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    ids: [ID!]
     merchantId: ID
     page: Int! = 1
     perPage: Int! = 25
@@ -2704,6 +2714,7 @@ type Query {
     datePreset: DatePreset! = all
     dateTo: String
     dir: SortDir! = desc
+    ids: [ID!]
     merchantId: ID
     page: Int! = 1
     perPage: Int! = 25
@@ -2748,7 +2759,7 @@ type Query {
   walletTransaction(id: ID!): WalletTxnDetail!
 
   """The wallet transaction grid. Page-paginated; never unbounded."""
-  walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 }
 
 input RecordClientErrorInput {

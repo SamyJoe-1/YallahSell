@@ -108,6 +108,8 @@ export class AdminProductRowModel {
   @Field() id!: string;
   @Field() slug!: string;
   @Field() title!: string;
+  /** Arabic title. Carried for the export; the list UI shows `title` only. */
+  @Field({ nullable: true }) titleAr?: string;
   @Field({ nullable: true }) thumbnail?: string;
   @Field({ nullable: true }) categoryName?: string;
   /**
@@ -144,6 +146,8 @@ export class AdminProductRowModel {
   @Field({ nullable: true }) fromPrice?: string;
   @Field({ nullable: true }) currencyCode?: string;
   @Field() createdAt!: string;
+  /** Last edit to the product row. Carried for the export ("Modified"). */
+  @Field() updatedAt!: string;
 }
 
 @ObjectType('AdminProductPage')
@@ -159,7 +163,12 @@ export class AdminCountryRowModel {
   @Field() id!: string;
   @Field() code!: string;
   @Field() name!: string;
+  /** Arabic name. Carried for the export; the list UI shows `name` only. */
+  @Field({ nullable: true }) nameAr?: string;
   @Field({ nullable: true }) flagSvg?: string;
+  /** Uploaded country image (root-relative path). Export renders it embedded. */
+  @Field({ nullable: true }) image?: string;
+  @Field(() => Int) sortOrder!: number;
   @Field() currencyCode!: string;
   @Field({ nullable: true }) currencySymbol?: string;
   /** Units of local currency per 1 USD. */
@@ -172,6 +181,10 @@ export class AdminCountryRowModel {
   @Field(() => Int) inboundLanes!: number;
   /** Delivery + call-centre fee, summed. Null when country_fees is unconfigured. */
   @Field({ nullable: true }) fulfillmentFee?: string;
+  /** The three fees split apart — carried for the export. Null = no fee row. */
+  @Field({ nullable: true }) deliveryFee?: string;
+  @Field({ nullable: true }) rtoFee?: string;
+  @Field({ nullable: true }) callcenterFee?: string;
 }
 
 /**

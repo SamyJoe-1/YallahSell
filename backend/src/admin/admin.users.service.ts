@@ -7,7 +7,7 @@ import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { AdminUsersArgs } from './admin.args';
 import { AdminUserPageModel, AdminUserRowModel } from './admin.models';
-import { orderBy, paginate, resolveDateWindow } from './admin.util';
+import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 
 /**
  * The Users list.
@@ -288,6 +288,11 @@ export class AdminUsersService {
       // operator can trip by accident.
       deletedAt: null,
     };
+
+    // Checked-rows selection → export exactly these users; other filters still
+    // apply on top.
+    const picked = numericIds(args.ids);
+    if (picked) where.id = { in: picked.map((n) => BigInt(n)) };
 
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };

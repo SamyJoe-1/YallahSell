@@ -176,8 +176,55 @@ export class SignalsService {
    * it destroyed the exact property (a capped, bounded read) the LIMIT is here
    * to provide. And it bought nothing: the rows are COUNTED, never returned, so
    * WHICH 100 come back cannot be observed. Measured on 300k rows / 96k inside
-   * the window; see scripts/signals-smoke.mjs step 11, which asserts the plan
-   * so this cannot silently regress.
+   * the window; see scripts/signals-smoke.mjs, which asserts the plan so this
+   * cannot silently regress.
+   *
+   * ── Why `FORCE INDEX`, which is normally a smell ──────────────────────────
+   * Because the optimizer demonstrably picks a catastrophic alternative, and it
+   * picks it based on how fresh the table statistics happen to be.
+   *
+   * `uq_signal_entity (section, entity_id)` — the IDEMPOTENCY key — also starts
+   * with `section`, so it is a legal `ref` access path for `section = ?`. It is
+   * ordered by `entity_id`, which has no relationship to time, so the LIMIT
+   * cannot exit early: it scans the section. On the worst realistic shape
+   * (300,000 rows in a section, only 3 of them inside the 48h window — i.e. a
+   * quiet week after a busy one) the two plans measured:
+   *
+   *     idx_signal_window   ~0ms   (indistinguishable from `SELECT 1`)
+   *     uq_signal_entity  2,106ms
+   *
+   * A ~2000× regression, silent, triggered by nothing more than an ANALYZE. It
+   * was not hypothetical either — the optimizer chose the unique index during a
+   * smoke run, right after a bulk insert had left the statistics stale, which
+   * is exactly the state a production table is in after an import.
+   *
+   * ── Why the hint names TWO indexes, and why that is not hedging ──────────
+   * Because this query has two legitimate shapes, decided by the watermark, and
+   * measured on the same 300k-row table (net of client overhead):
+   *
+   *                                nothing new    everything new
+   *     FORCE (idx_signal_window)      93ms            0ms
+   *     FORCE (PRIMARY, idx)            0ms            0ms
+   *     no hint                         0ms            5ms   ← and 2,106ms
+   *                                                            when the stats
+   *                                                            go stale
+   *
+   * When the viewer has acknowledged everything — WHICH IS THE COMMON CASE, on
+   * most page loads there is nothing new — `id > seen_id` is a tight range at
+   * the very end of the PRIMARY KEY and answers in one dive. Forcing the window
+   * index instead makes that case walk the whole 48h range to find nothing, and
+   * the first version of this hint did exactly that: it fixed the rare disaster
+   * and pessimised the ordinary path by 93ms.
+   *
+   * So the hint is a WHITELIST of the two correct plans, not a single choice.
+   * The optimizer still picks between them per query, which is the one decision
+   * it makes well here; it simply may no longer reach for the idempotency key.
+   * `IGNORE INDEX (uq_signal_entity)` measures the same today and was rejected
+   * for being a blacklist — it would silently admit the next index somebody
+   * adds to this table.
+   *
+   * And if either index is ever dropped, the query fails loudly instead of
+   * quietly taking two seconds on every dashboard page load.
    */
   async badges(userId: bigint): Promise<SectionBadge[]> {
     const perms = await this.authz.getEffectivePermissions(userId);
@@ -191,7 +238,7 @@ export class SignalsService {
     const arms = visible.map(
       () => `
       (SELECT ? AS section, COUNT(*) AS n FROM (
-         SELECT 1 FROM section_signal s
+         SELECT 1 FROM section_signal s FORCE INDEX (PRIMARY, idx_signal_window)
           WHERE s.section = ?
             AND s.created_at > (NOW() - INTERVAL ? HOUR)
             AND s.id > COALESCE(
@@ -308,8 +355,29 @@ export class SignalsService {
       total += n;
       if (n < chunk) break;
     }
-    if (total > 0) {
-      SignalsService.logger.log(`section signal sweep removed ${total} row(s)`);
+
+    // WATERMARKS BELONGING TO ACCOUNTS THAT NO LONGER EXIST.
+    //
+    // `section_signal_seen` has no FK to `users` — deliberately, so a badge can
+    // never take a lock on the users table (see the migration) — which means a
+    // deleted account leaves its row behind. Each is 24 bytes and nothing ever
+    // reads it, but "nothing ever reads it" is how a table grows forever, and
+    // the migration's own comment already promised the sweep would take care of
+    // it. Making that true rather than leaving a comment that lies.
+    //
+    // A NOT EXISTS against the primary key, driven off this table's own PK
+    // scan. It is a cold path — nightly, at the low-traffic hour, on a table
+    // holding one row per user per section (hundreds, not millions).
+    const orphans = await this.db.$executeRaw`
+      DELETE s FROM section_signal_seen s
+       WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = s.user_id)
+    `;
+
+    if (total > 0 || orphans > 0) {
+      SignalsService.logger.log(
+        `section signal sweep removed ${total} signal row(s) and ` +
+          `${orphans} orphaned watermark(s)`,
+      );
     }
     return total;
   }

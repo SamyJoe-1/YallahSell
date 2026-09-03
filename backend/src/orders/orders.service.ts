@@ -38,7 +38,8 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
-import { paginate, resolveDateWindow } from '../admin/admin.util';
+import { absoluteMediaUrl } from '../common/public-urls';
+import { numericIds, paginate, resolveDateWindow } from '../admin/admin.util';
 import { DatePreset, SortDir } from '../admin/admin.args';
 import {
   ORDER_AGENTS_KEY,
@@ -216,6 +217,12 @@ export interface OrderListFilter {
   callCount?: string | null;
   /** Free-text: reference / client name / (digits ⇒ national-phone prefix). */
   search?: string | null;
+  /**
+   * Checked-rows selection (from the queue table → Export). Narrows to exactly
+   * these order ids; every other filter + the viewer scope still apply on top.
+   * Empty/absent ⇒ export the whole filtered queue.
+   */
+  ids?: string[] | null;
 
   // ── Shared admin-list controls (see AdminListArgs) ──
   page?: number | null;
@@ -262,9 +269,11 @@ export class OrdersService {
     viewer: Viewer,
     f: OrderListFilter,
   ): Prisma.OrderWhereInput {
+    const picked = numericIds(f.ids ?? undefined);
     return {
       deletedAt: null,
       ...this.scopeFor(viewer),
+      ...(picked ? { id: { in: picked.map((n) => BigInt(n)) } } : {}),
       // `statuses` is the coarse view (Processing = processing + no_answer,
       // Shipping = wfd + dip) and wins over the single `status` when both
       // arrive. `status IN (…)` still rides idx_orders_queue: one range per
@@ -716,14 +725,29 @@ export class OrdersService {
           distinct: ['orderId'],
           select: {
             orderId: true,
-            sku: { select: { products: { select: { titleEn: true, titleAr: true } } } },
+            sku: {
+              select: {
+                products: {
+                  select: {
+                    id: true,
+                    titleEn: true,
+                    titleAr: true,
+                    thumbnail: true,
+                  },
+                },
+              },
+            },
           },
         })
       : [];
     const firstByOrder = new Map(
       firstItems.map((i) => [
         i.orderId.toString(),
-        i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? null,
+        {
+          title: i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? '',
+          productId: i.sku?.products.id?.toString() ?? '',
+          thumbnail: absoluteMediaUrl(i.sku?.products.thumbnail),
+        },
       ]),
     );
 
@@ -745,7 +769,9 @@ export class OrdersService {
         clientEmail: o.clientEmail ?? '',
         clientCity: o.clientCity ?? '',
         clientAddress: o.clientAddress ?? '',
-        product: firstByOrder.get(o.id.toString()) ?? '',
+        product: firstByOrder.get(o.id.toString())?.title ?? '',
+        productId: firstByOrder.get(o.id.toString())?.productId ?? '',
+        productThumb: firstByOrder.get(o.id.toString())?.thumbnail,
         itemCount: o._count.items,
         primaryTotal: o.primaryTotal.toFixed(2),
         liftTotal: o.liftTotal.toFixed(2),

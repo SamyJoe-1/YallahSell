@@ -63,6 +63,26 @@ export function NewArrivalsBadge({
     if (count > 0) setLeaving(false);
   }
 
+  /**
+   * Take the element OUT of the tree once the exit animation has played.
+   *
+   * Without this the pill stayed mounted forever after a dismiss: invisible
+   * (`opacity: 0`) and unclickable (`pointer-events: none`), but still a
+   * `<button>` in the accessibility tree with the label "Mark these as seen".
+   * Tab focus landed on it, screen readers announced it, and pressing it did
+   * nothing. A control nobody can see is not gone — it is worse than gone,
+   * because only some users meet it.
+   *
+   * The timer matches the 180ms transition in `.cs-arrivals--leaving` plus a
+   * frame. It is cleaned up on unmount and re-armed if a new arrival cancels
+   * the exit mid-flight.
+   */
+  React.useEffect(() => {
+    if (!leaving) return;
+    const t = window.setTimeout(() => setLeaving(false), 220);
+    return () => window.clearTimeout(t);
+  }, [leaving]);
+
   if (!show && !leaving) return null;
 
   const label = badge?.capped ? "99+" : String(count);
@@ -81,11 +101,15 @@ export function NewArrivalsBadge({
       title={t("signals.dismissTitle")}
       className={cn(
         "cs-arrivals group inline-flex max-w-full items-center gap-1.5 rounded-full",
-        "border border-danger/25 bg-danger/10 ps-2 pe-1.5 py-[3px]",
-        "text-[11.5px] font-bold leading-[16px] text-danger",
+        // Colours come from the `--arrivals-*` token pair, NOT from `danger`.
+        // `text-danger` (#ef4444) on the light page surface measures 2.85:1 and
+        // fails WCAG AA for 11.5px bold text; the tokens keep the hue and move
+        // the lightness per theme. See globals.css.
+        "border border-[var(--arrivals-border)] bg-[var(--arrivals-bg)] ps-2 pe-1.5 py-[3px]",
+        "text-[11.5px] font-bold leading-[16px] text-[var(--arrivals-fg)]",
         "outline-none transition-all duration-200 ease-[var(--ease-out)]",
-        "hover:border-danger/45 hover:bg-danger/15 hover:shadow-[0_2px_10px_rgba(224,68,68,.25)]",
-        "focus-visible:ring-2 focus-visible:ring-danger/50",
+        "hover:border-[var(--arrivals-border-hover)] hover:bg-[var(--arrivals-bg-hover)] hover:shadow-[0_2px_10px_rgba(224,68,68,.25)]",
+        "focus-visible:ring-2 focus-visible:ring-[var(--arrivals-border-hover)]",
         "active:scale-95",
         leaving && "cs-arrivals--leaving",
         className,
@@ -95,6 +119,10 @@ export function NewArrivalsBadge({
           number is unreadable, a pulsing 6px dot is a heartbeat. */}
       <span className="relative flex h-[6px] w-[6px] shrink-0">
         <span className="cs-arrivals-ping absolute inline-flex h-full w-full rounded-full bg-danger opacity-60" />
+        {/* The DOT stays full `danger`, not the text token: it is a 6px shape,
+            not text, so the contrast rule that governs the label does not apply
+            to it — and the saturated red is what makes the pill read as an
+            alert at a glance. */}
         <span className="relative inline-flex h-[6px] w-[6px] rounded-full bg-danger" />
       </span>
 
@@ -111,7 +139,7 @@ export function NewArrivalsBadge({
           dangling half-element and doing nothing. */}
       <span
         aria-hidden
-        className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-danger/60 transition-colors group-hover:bg-danger/20 group-hover:text-danger"
+        className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-[var(--arrivals-fg)] opacity-60 transition-all group-hover:bg-[var(--arrivals-bg-hover)] group-hover:opacity-100"
       >
         <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round">
           <path d="M6 6l12 12M18 6L6 18" />

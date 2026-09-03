@@ -13,6 +13,23 @@ export interface DateWindow {
 }
 
 /**
+ * Parse `AdminListArgs.ids` (checked-rows selection) into distinct positive
+ * integers for an `id IN (...)` filter. Returns `undefined` when there is no
+ * usable selection, so a caller can do `if (picked) where.id = { in: picked }`
+ * and otherwise export the whole filtered set. Non-numeric or ≤ 0 entries are
+ * dropped rather than throwing — a stray value must not fail the export.
+ */
+export function numericIds(ids?: readonly string[]): number[] | undefined {
+  if (!ids?.length) return undefined;
+  const out = new Set<number>();
+  for (const raw of ids) {
+    const n = Number(raw);
+    if (Number.isInteger(n) && n > 0) out.add(n);
+  }
+  return out.size ? [...out] : undefined;
+}
+
+/**
  * Resolve a preset to a half-open [gte, lt) window.
  *
  * HALF-OPEN ON PURPOSE. `<= endOfDay` requires inventing the last representable

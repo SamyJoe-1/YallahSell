@@ -258,13 +258,13 @@ function TiktokIcon({ className }: IconProps) {
   );
 }
 
-function LinkedinIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden fill="currentColor">
-      <path d="M20.4 3H3.6A.7.7 0 0 0 3 3.7v16.7c0 .3.3.6.6.6h16.8a.7.7 0 0 0 .6-.6V3.7a.7.7 0 0 0-.6-.7ZM8.3 18.3H5.7V9.7h2.6v8.6ZM7 8.6a1.6 1.6 0 1 1 0-3.1 1.6 1.6 0 0 1 0 3.1Zm11.3 9.7h-2.6v-4.2c0-1 0-2.3-1.4-2.3s-1.6 1.1-1.6 2.2v4.3h-2.6V9.7h2.5v1.2c.3-.7 1.2-1.4 2.5-1.4 2.7 0 3.2 1.8 3.2 4v4.8Z" />
-    </svg>
-  );
-}
+// function LinkedinIcon({ className }: IconProps) {
+//   return (
+//     <svg viewBox="0 0 24 24" className={className} aria-hidden fill="currentColor">
+//       <path d="M20.4 3H3.6A.7.7 0 0 0 3 3.7v16.7c0 .3.3.6.6.6h16.8a.7.7 0 0 0 .6-.6V3.7a.7.7 0 0 0-.6-.7ZM8.3 18.3H5.7V9.7h2.6v8.6ZM7 8.6a1.6 1.6 0 1 1 0-3.1 1.6 1.6 0 0 1 0 3.1Zm11.3 9.7h-2.6v-4.2c0-1 0-2.3-1.4-2.3s-1.6 1.1-1.6 2.2v4.3h-2.6V9.7h2.5v1.2c.3-.7 1.2-1.4 2.5-1.4 2.7 0 3.2 1.8 3.2 4v4.8Z" />
+//     </svg>
+//   );
+// }
 
 function XIcon({ className }: IconProps) {
   return (
@@ -274,13 +274,13 @@ function XIcon({ className }: IconProps) {
   );
 }
 
-function SnapchatIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden fill="currentColor">
-      <path d="M12 2.5c3 0 5.4 2.3 5.4 5.5v2c.5.2 1-.2 1.5-.2.6 0 1.1.4 1.1.9 0 .7-.8 1-1.5 1.3-.4.2-.8.3-1 .6-.1.2 0 .5.2.9.7 1.4 2 2.7 3.6 3 .4.1.6.3.6.6 0 .7-1.2 1.2-2.6 1.4-.1.3-.2.9-.4 1.1-.2.2-.6.1-1.2.1-.7-.1-1.5-.2-2.4.1-.9.3-1.5 1.7-3.3 1.7s-2.4-1.4-3.3-1.7c-.9-.3-1.7-.2-2.4-.1-.6 0-1 .1-1.2-.1-.2-.2-.3-.8-.4-1.1-1.4-.2-2.6-.7-2.6-1.4 0-.3.2-.5.6-.6 1.6-.3 2.9-1.6 3.6-3 .2-.4.3-.7.2-.9-.2-.3-.6-.4-1-.6-.7-.3-1.5-.6-1.5-1.3 0-.5.5-.9 1.1-.9.5 0 1 .4 1.5.2v-2c0-3.2 2.4-5.5 5.4-5.5Z" />
-    </svg>
-  );
-}
+// function SnapchatIcon({ className }: IconProps) {
+//   return (
+//     <svg viewBox="0 0 24 24" className={className} aria-hidden fill="currentColor">
+//       <path d="M12 2.5c3 0 5.4 2.3 5.4 5.5v2c.5.2 1-.2 1.5-.2.6 0 1.1.4 1.1.9 0 .7-.8 1-1.5 1.3-.4.2-.8.3-1 .6-.1.2 0 .5.2.9.7 1.4 2 2.7 3.6 3 .4.1.6.3.6.6 0 .7-1.2 1.2-2.6 1.4-.1.3-.2.9-.4 1.1-.2.2-.6.1-1.2.1-.7-.1-1.5-.2-2.4.1-.9.3-1.5 1.7-3.3 1.7s-2.4-1.4-3.3-1.7c-.9-.3-1.7-.2-2.4-.1-.6 0-1 .1-1.2-.1-.2-.2-.3-.8-.4-1.1-1.4-.2-2.6-.7-2.6-1.4 0-.3.2-.5.6-.6 1.6-.3 2.9-1.6 3.6-3 .2-.4.3-.7.2-.9-.2-.3-.6-.4-1-.6-.7-.3-1.5-.6-1.5-1.3 0-.5.5-.9 1.1-.9.5 0 1 .4 1.5.2v-2c0-3.2 2.4-5.5 5.4-5.5Z" />
+//     </svg>
+//   );
+// }
 
 function InstagramIcon({ className }: IconProps) {
   return (
@@ -290,13 +290,13 @@ function InstagramIcon({ className }: IconProps) {
   );
 }
 
-function PinterestIcon({ className }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} aria-hidden fill="currentColor">
-      <path d="M12 2a10 10 0 0 0-3.7 19.3c-.1-.8-.2-2 0-2.9l1.2-5s-.3-.6-.3-1.5c0-1.4.8-2.4 1.8-2.4.9 0 1.3.6 1.3 1.4 0 .9-.5 2.1-.8 3.3-.2 1 .5 1.8 1.5 1.8 1.7 0 3.1-1.9 3.1-4.5 0-2.4-1.7-4-4.1-4a4.3 4.3 0 0 0-4.5 4.3c0 .9.3 1.8.7 2.3l.1.4-.3 1.1c0 .2-.1.2-.3.1-1.2-.6-2-2.4-2-3.9 0-3.2 2.3-6.1 6.6-6.1 3.5 0 6.2 2.5 6.2 5.8 0 3.5-2.2 6.3-5.2 6.3-1 0-2-.6-2.3-1.2l-.6 2.4c-.2.9-.8 1.9-1.2 2.6A10 10 0 1 0 12 2Z" />
-    </svg>
-  );
-}
+// function PinterestIcon({ className }: IconProps) {
+//   return (
+//     <svg viewBox="0 0 24 24" className={className} aria-hidden fill="currentColor">
+//       <path d="M12 2a10 10 0 0 0-3.7 19.3c-.1-.8-.2-2 0-2.9l1.2-5s-.3-.6-.3-1.5c0-1.4.8-2.4 1.8-2.4.9 0 1.3.6 1.3 1.4 0 .9-.5 2.1-.8 3.3-.2 1 .5 1.8 1.5 1.8 1.7 0 3.1-1.9 3.1-4.5 0-2.4-1.7-4-4.1-4a4.3 4.3 0 0 0-4.5 4.3c0 .9.3 1.8.7 2.3l.1.4-.3 1.1c0 .2-.1.2-.3.1-1.2-.6-2-2.4-2-3.9 0-3.2 2.3-6.1 6.6-6.1 3.5 0 6.2 2.5 6.2 5.8 0 3.5-2.2 6.3-5.2 6.3-1 0-2-.6-2.3-1.2l-.6 2.4c-.2.9-.8 1.9-1.2 2.6A10 10 0 1 0 12 2Z" />
+//     </svg>
+//   );
+// }
 
 function YoutubeIcon({ className }: IconProps) {
   return (
@@ -309,11 +309,11 @@ function YoutubeIcon({ className }: IconProps) {
 export const SOCIAL_ICONS: Record<SocialId, (props: IconProps) => React.ReactNode> = {
   facebook: FacebookIcon,
   tiktok: TiktokIcon,
-  linkedin: LinkedinIcon,
+  // linkedin: LinkedinIcon,
   x: XIcon,
-  snapchat: SnapchatIcon,
+  // snapchat: SnapchatIcon,
   instagram: InstagramIcon,
-  pinterest: PinterestIcon,
+  // pinterest: PinterestIcon,
   youtube: YoutubeIcon,
   whatsapp: WhatsappIcon,
 };

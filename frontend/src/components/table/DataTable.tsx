@@ -666,6 +666,8 @@ export function DataTable<Row>({
         state={state}
         showDate={showDate}
         total={page?.pageInfo.total}
+        // Ticked rows → export exactly those; none ticked → whole filtered set.
+        selectedIds={[...selected]}
         t={t}
         buildArgs={exportArgs}
       />

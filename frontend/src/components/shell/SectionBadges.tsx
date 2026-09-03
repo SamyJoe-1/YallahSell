@@ -132,12 +132,9 @@ export function SectionBadgesProvider({
     // sidebar both read it), so it also mounts on the frame where the shell is
     // about to redirect a signed-out visitor. Asking for counters with no token
     // is one guaranteed 401 per bounce off the dashboard.
-    //
-    // One request at a time either way. Without that, a focus event landing on
-    // top of an interval tick fires two identical queries and the later
-    // response — which is not necessarily the newer one — wins.
     if (!authStore.isAuthenticated) return;
-    // One request at a time. Without that, a focus event landing on top of an
+
+    // ONE request at a time. Without that, a focus event landing on top of an
     // interval tick fires two identical queries and the later response — which
     // is not necessarily the newer one — wins.
     //
@@ -152,37 +149,41 @@ export function SectionBadgesProvider({
       return;
     }
     inFlight.current = true;
-    const asked = generation.current;
     try {
-      const list = await fetchSectionBadges();
-      // A dismiss happened while this was in flight — see the `generation`
-      // docblock. This answer predates the click; dropping it is what keeps the
-      // cleared badge cleared.
-      if (generation.current === asked) {
-        const next: Partial<Record<SignalSection, SectionBadge>> = {};
-        for (const b of list) next[b.section] = b;
-        setCounts(next);
-      }
-    } catch {
-      // A failed counter must never surface as an error. There is nothing the
-      // user can do about it, nothing worth interrupting them for, and the
-      // badge simply keeps its last value until the next tick — the same
-      // posture the notification bell takes for its own count.
+      // A LOOP, not recursion. Draining the queued flag here keeps the whole
+      // in-flight protocol inside one function and one `finally`; calling
+      // `refresh` from its own tail would need a ref, which React may not have
+      // written during render.
+      do {
+        queued.current = false;
+        const asked = generation.current;
+        try {
+          const list = await fetchSectionBadges();
+          // A dismiss happened while this was in flight — see the `generation`
+          // docblock. This answer predates the click; dropping it is what keeps
+          // the cleared badge cleared.
+          if (generation.current === asked) {
+            const next: Partial<Record<SignalSection, SectionBadge>> = {};
+            for (const b of list) next[b.section] = b;
+            setCounts(next);
+          }
+        } catch {
+          // A failed counter must never surface as an error. There is nothing
+          // the user can do about it, nothing worth interrupting them for, and
+          // the badge simply keeps its last value until the next tick — the
+          // same posture the notification bell takes for its own count.
+          //
+          // `break`, not `continue`: retrying immediately inside this loop
+          // against an API that just failed is a hot loop, not resilience.
+          break;
+        }
+      } while (queued.current);
     } finally {
       inFlight.current = false;
+      queued.current = false;
       setLoading(false);
-      if (queued.current) {
-        queued.current = false;
-        void refreshRef.current();
-      }
     }
   }, []);
-
-  // `refresh` re-entering itself through a ref, because a `useCallback` cannot
-  // name itself in its own body without either a circular dependency or a
-  // dependency array that lies.
-  const refreshRef = React.useRef(refresh);
-  refreshRef.current = refresh;
 
   React.useEffect(() => {
     // The first read is wrapped in an inner async function rather than called

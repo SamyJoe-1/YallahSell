@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
-import { useI18n, type MessageKey } from "@/lib/i18n";
+import { useI18n, type MessageKey, type Translate } from "@/lib/i18n";
 import { InlineError } from "@/components/feedback/Fallbacks";
 import { Icon, type IconName } from "./icons";
 import {
@@ -85,14 +85,24 @@ function toneOf(type: string): "danger" | "warn" | "normal" {
   return "normal";
 }
 
-/** "2m", "3h", "5d". Relative time is computed client-side on purpose: the API
- *  returns an absolute timestamp so the value cannot be stale in a cache. */
-function ago(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (s < 60) return `${Math.floor(s)}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m`;
-  if (s < 86400) return `${Math.floor(s / 3600)}h`;
-  return `${Math.floor(s / 86400)}d`;
+/**
+ * Relative age — ONE unit, localised. Computed client-side on purpose: the API
+ * returns an absolute timestamp so the value cannot be stale in a cache.
+ *
+ * The first band is "now", not "0s", and it is 20 seconds wide. A row that just
+ * arrived is genuinely zero seconds old, and a client clock a few seconds ahead
+ * of the server makes `Date.now() - createdAt` negative — both used to render a
+ * literal "0s" that then sat frozen (see the heartbeat in the panel). "now"
+ * absorbs both. Everything past 20s counts in a single unit: s → m → h → d → mo.
+ */
+function relAge(iso: string, t: Translate): string {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 20) return t("notif.time.now");
+  if (s < 60) return t("notif.time.seconds", { n: Math.floor(s) });
+  if (s < 3600) return t("notif.time.minutes", { n: Math.floor(s / 60) });
+  if (s < 86400) return t("notif.time.hours", { n: Math.floor(s / 3600) });
+  if (s < 2_592_000) return t("notif.time.days", { n: Math.floor(s / 86400) });
+  return t("notif.time.months", { n: Math.floor(s / 2_592_000) });
 }
 
 export function useNotifications() {
@@ -267,6 +277,18 @@ export function NotificationsPanel({
     if (open && !loadedOnce) void load();
   }, [open, loadedOnce, load]);
 
+  // Heartbeat. `relAge` is computed at render, so without a periodic re-render
+  // an open panel freezes every row at the age it had on open — the "it always
+  // says the same thing" bug. Runs ONLY while open (a closed panel's timestamps
+  // are not on screen) and at 15s, which is fine-grained enough to move a row
+  // off "now" shortly after it crosses 20s and cheap for a list this small.
+  const [, tick] = React.useReducer((n: number) => n + 1, 0);
+  React.useEffect(() => {
+    if (!open) return;
+    const id = setInterval(tick, 15_000);
+    return () => clearInterval(id);
+  }, [open]);
+
   React.useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -440,7 +462,7 @@ export function NotificationsPanel({
                           {n.title}
                         </span>
                         <span className="shrink-0 font-mono text-[10px] text-[var(--text-faint)]">
-                          {ago(n.createdAt)}
+                          {relAge(n.createdAt, t)}
                         </span>
                       </p>
                       <p className="mt-0.5 truncate text-[12px] font-medium text-[var(--text-muted)]">
@@ -474,7 +496,7 @@ export function NotificationsPanel({
                       </div>
                     </div>
                     {!n.read && (
-                      <span className="absolute end-3 top-3 h-2 w-2 rounded-full bg-danger shadow-[0_0_6px_rgba(224,68,68,.7)]" />
+                      <span className="absolute end-3 top-2 h-2 w-2 rounded-full bg-danger shadow-[0_0_6px_rgba(224,68,68,.7)]" />
                     )}
                   </article>
                 );

@@ -29,6 +29,39 @@ const ExcelJS = require('exceljs');
 const app = express();
 const PORT = Number(process.env.PORT || 4010);
 
+/* ─── Thumbnails: an inline =IMAGE() formula ──────────────────────────────────
+ *
+ * A column of `type: 'image'` carries a URL per row. The cell is written as
+ * `=IMAGE("<url>", 1)` — a live formula, NOT downloaded bytes.
+ *
+ * WHY NOT EMBED THE BYTES
+ * Embedding means the exporter fetches and decodes every thumbnail before the
+ * file exists. At 1k rows that is minutes; at the 30k+ of production it is a
+ * non-starter — a quarter-gig workbook that takes an hour to build. The formula
+ * approach generates in the same time as a text column, for any row count,
+ * because the spreadsheet app fetches each image lazily when the sheet opens.
+ *
+ * TRADE-OFF, STATED PLAINLY
+ *   • Renders in Google Sheets and Excel for the web / Microsoft 365. Older
+ *     desktop Excel and LibreOffice show the formula text, not the picture.
+ *   • The URL must be reachable by the VIEWER'S browser — i.e. a public URL.
+ *     In production media is served from the public domain, so this holds. On a
+ *     localhost dev box the images will not resolve in Sheets; that is a dev
+ *     cosmetic, the formula itself is correct.
+ *   • Mode `1` = fit inside the cell, keep aspect ratio (Google Sheets). Excel
+ *     reads the 2nd arg as alt-text and still renders the image.
+ */
+const IMG_ROW_HEIGHT = 74;
+const IMG_COL_WIDTH = 14;
+
+/** `=IMAGE("...")` cell for a URL, or null for anything that is not one. */
+function imageFormula(url) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return null;
+  // A double-quote would break out of the string arg. URLs should never contain
+  // one; encode it defensively rather than produce a broken formula.
+  return { formula: `IMAGE("${url.replace(/"/g, '%22')}", 1)` };
+}
+
 /**
  * 200MB ceiling. The API caps an export at 100k rows (~40MB of JSON); this is
  * generous headroom above that and still a bound. An unbounded body parser on a
@@ -43,6 +76,7 @@ const ZEBRA_BG = 'FFF2F6FB';
 function coerce(value, type) {
   if (value === null || value === undefined || value === '') return null;
   switch (type) {
+    case 'int':
     case 'number': {
       const n = typeof value === 'number' ? value : Number(value);
       // A non-numeric value in a number column is data, not a crash. Keep the
@@ -62,15 +96,90 @@ function coerce(value, type) {
 
 function numFmt(type) {
   if (type === 'number') return '#,##0.##';
+  // `int` — an identifier / raw count, shown plain: no thousands separator, no
+  // decimals. `1246`, never `1,246` (which reads as money).
+  if (type === 'int') return '0';
   if (type === 'date') return 'yyyy-mm-dd hh:mm';
   return undefined;
+}
+
+/** Column spec for the streaming writer. */
+function columnSpec(columns) {
+  return columns.map((c) => ({
+    header: String(c.label ?? c.key),
+    key: String(c.key),
+    width: c.type === 'image' ? IMG_COL_WIDTH : Number(c.width) || 20,
+    style: { numFmt: c.type === 'image' ? undefined : numFmt(c.type) },
+  }));
+}
+
+/** Style row 1 as the frozen header. */
+function styleHeader(headerRow) {
+  headerRow.height = 26;
+  headerRow.eachCell((cell) => {
+    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_BG } };
+    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+  });
+}
+
+/**
+ * One streaming path for every export. Rows are flushed as they are committed,
+ * so peak memory is one row regardless of row count — an `image` column is just
+ * a formula cell, it costs nothing extra.
+ */
+async function writeStreaming(res, sheetName, columns, rows) {
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: res,
+    useSharedStrings: false,
+    useStyles: true,
+  });
+  const sheet = wb.addWorksheet(String(sheetName || 'Export').slice(0, 31), {
+    views: [{ state: 'frozen', ySplit: 1 }],
+  });
+  sheet.columns = columnSpec(columns);
+  const hasImages = columns.some((c) => c.type === 'image');
+
+  const header = sheet.getRow(1);
+  styleHeader(header);
+  header.commit();
+  sheet.autoFilter = {
+    from: { row: 1, column: 1 },
+    to: { row: 1, column: columns.length },
+  };
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const src = rows[i] || {};
+    const out = {};
+    for (const c of columns) {
+      out[c.key] =
+        c.type === 'image'
+          ? imageFormula(src[c.key])
+          : coerce(src[c.key], c.type);
+    }
+    const row = sheet.addRow(out);
+    // A tall row so the fetched image has somewhere to render.
+    if (hasImages) row.height = IMG_ROW_HEIGHT;
+    if (i % 2 === 1) {
+      row.eachCell((cell) => {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA_BG } };
+      });
+    }
+    row.commit();
+  }
+  await sheet.commit();
+  await wb.commit();
 }
 
 /**
  * POST /export
  *   { filename?: string, sheetName?: string,
- *     columns: [{ key, label, type?, width? }], rows: [ {...} ] }
+ *     columns: [{ key, label, type?: text|number|date|bool|image, width? }],
+ *     rows: [ {...} ] }
  *   → 200 application/vnd.openxmlformats-...sheet (binary)
+ *
+ * `type: 'image'` — the row value is an http(s) URL, written into the cell as
+ * `=IMAGE("<url>", 1)`. See the block at the top of this file.
  */
 app.post('/export', async (req, res) => {
   const { filename, sheetName, columns, rows } = req.body || {};
@@ -96,65 +205,12 @@ app.post('/export', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
 
   try {
-    // Streaming writer: rows are committed and flushed as they are added, so
-    // peak memory is one row, not the whole sheet.
-    const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
-      stream: res,
-      useSharedStrings: false,
-      useStyles: true,
-    });
-    const sheet = wb.addWorksheet(String(sheetName || 'Export').slice(0, 31), {
-      views: [{ state: 'frozen', ySplit: 1 }],
-    });
-
-    sheet.columns = columns.map((c) => ({
-      header: String(c.label ?? c.key),
-      key: String(c.key),
-      width: Number(c.width) || 20,
-      style: { numFmt: numFmt(c.type) },
-    }));
-
-    const header = sheet.getRow(1);
-    header.height = 26;
-    header.eachCell((cell) => {
-      cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_BG } };
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
-    });
-    header.commit();
-
-    // AutoFilter over the header so a 10k-row sheet is usable on arrival
-    // instead of being something the recipient has to set up themselves.
-    sheet.autoFilter = {
-      from: { row: 1, column: 1 },
-      to: { row: 1, column: columns.length },
-    };
-
-    for (let i = 0; i < rows.length; i += 1) {
-      const src = rows[i] || {};
-      const out = {};
-      for (const c of columns) out[c.key] = coerce(src[c.key], c.type);
-
-      const row = sheet.addRow(out);
-      if (i % 2 === 1) {
-        row.eachCell((cell) => {
-          cell.fill = {
-            type: 'pattern',
-            pattern: 'solid',
-            fgColor: { argb: ZEBRA_BG },
-          };
-        });
-      }
-      row.commit();
-    }
-
-    await sheet.commit();
-    await wb.commit();
+    await writeStreaming(res, sheetName, columns, rows);
   } catch (err) {
     console.error('[exporter] failed:', err);
-    // Headers are already sent once streaming begins, so a mid-stream failure
-    // can only be signalled by destroying the connection. The caller sees a
-    // truncated response and fails the job — which is correct, and far better
+    // Once streaming has begun the headers are already sent, so a mid-stream
+    // failure can only be signalled by destroying the connection. The caller
+    // sees a truncated response and fails the job — correct, and far better
     // than delivering a silently incomplete workbook.
     if (res.headersSent) res.destroy();
     else res.status(500).json({ error: 'Failed to generate the workbook.' });

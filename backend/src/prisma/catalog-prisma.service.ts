@@ -70,6 +70,20 @@ export class CatalogPrismaService
         password: decodeURIComponent(url.password),
         database: decodeURIComponent(url.pathname.replace(/^\//, '')),
         connectionLimit: 20,
+        // Pin the connection session to UTC. Without this the mariadb driver
+        // defaults to `timezone: 'local'`: it reads a `TIMESTAMP` column's
+        // civil value in the SERVER's session zone (here SYSTEM = +03:00) and
+        // hands it to Prisma tagged `Z` WITHOUT converting — so every
+        // `createdAt` came back three hours in the future. `Date.now() - that`
+        // was then negative for every row, and the notification panel rendered
+        // "now" (previously "0s") for everything ever created.
+        //
+        // Safe with no data migration because every datetime column in the
+        // catalog schema is `TIMESTAMP` (stored internally as UTC); only the
+        // wire representation changes. `Etc/UTC`, not `UTC`, so the driver
+        // issues `SET time_zone='+00:00'` rather than depending on the server
+        // having the named-zone tables loaded.
+        timezone: 'Etc/UTC',
       }),
       log: [{ emit: 'event', level: 'query' }],
     });

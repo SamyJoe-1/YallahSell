@@ -13,7 +13,7 @@ import {
   AdminLaneRowModel,
   AdminProductPageModel,
 } from './admin.models';
-import { orderBy, paginate, resolveDateWindow } from './admin.util';
+import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
@@ -92,6 +92,11 @@ export class AdminCatalogService {
     // here. A list that mixed them in would make "why is this country still
     // showing" the first support question after any delete.
     const where: Prisma.ProductWhereInput = { deletedAt: null };
+
+    // Explicit row selection (checked rows → Export). Narrows to exactly these
+    // ids; every other filter still applies on top.
+    const picked = numericIds(args.ids);
+    if (picked) where.id = { in: picked };
 
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
@@ -189,12 +194,14 @@ export class AdminCatalogService {
         id: true,
         slug: true,
         titleEn: true,
+        titleAr: true,
         thumbnail: true,
         isDropshipping: true,
         isWholesale: true,
         availability: true,
         status: true,
         createdAt: true,
+        updatedAt: true,
         category: { select: { nameEn: true } },
         offers: {
           where: { active: true },
@@ -230,6 +237,7 @@ export class AdminCatalogService {
         id: String(p.id),
         slug: p.slug,
         title: p.titleEn,
+        titleAr: p.titleAr ?? undefined,
         thumbnail: p.thumbnail ?? undefined,
         categoryName: p.category?.nameEn ?? undefined,
         isDropshipping: p.isDropshipping,
@@ -247,6 +255,7 @@ export class AdminCatalogService {
         fromPrice: cheapest?.minTraderPrice?.toFixed(2),
         currencyCode: cheapest?.country.currencyCode,
         createdAt: p.createdAt.toISOString(),
+        updatedAt: p.updatedAt.toISOString(),
       };
     });
 
@@ -293,6 +302,33 @@ export class AdminCatalogService {
     }
 
     return { rows: mapped, pageInfo: info };
+  }
+
+  /**
+   * SKU CODES for a page of products, grouped by product id — for the Products
+   * export, which lists the codes themselves rather than a count.
+   *
+   * A bounded follow-up on the ≤ perPage ids just fetched (one indexed `IN` on
+   * `product_skus.productId`), never a per-row query and never joined onto the
+   * hot list query — the on-screen table only needs the count. Live SKUs only,
+   * ordered so the cell reads the same every time.
+   */
+  async skuCodesForProducts(
+    productIds: number[],
+  ): Promise<Map<number, string[]>> {
+    const out = new Map<number, string[]>();
+    if (productIds.length === 0) return out;
+    const rows = await this.db.productSku.findMany({
+      where: { productId: { in: productIds }, active: true, deletedAt: null },
+      orderBy: { code: 'asc' },
+      select: { productId: true, code: true },
+    });
+    for (const r of rows) {
+      const list = out.get(r.productId) ?? [];
+      list.push(r.code);
+      out.set(r.productId, list);
+    }
+    return out;
   }
 
   // ── Countries & exchange rates ─────────────────────────────────────────────
@@ -342,6 +378,8 @@ export class AdminCatalogService {
     // here. A list that mixed them in would make "why is this country still
     // showing" the first support question after any delete.
     const where: Prisma.CountryWhereInput = { deletedAt: null };
+    const picked = numericIds(args.ids);
+    if (picked) where.id = { in: picked };
     if (args.search?.trim()) {
       const q = args.search.trim();
       where.OR = [
@@ -372,7 +410,10 @@ export class AdminCatalogService {
         id: true,
         code: true,
         nameEn: true,
+        nameAr: true,
         flagSvg: true,
+        image: true,
+        sortOrder: true,
         currencyCode: true,
         currencySymbol: true,
         exchangeRate: true,
@@ -388,7 +429,10 @@ export class AdminCatalogService {
         id: String(c.id),
         code: c.code.toUpperCase(),
         name: c.nameEn,
+        nameAr: c.nameAr || undefined,
         flagSvg: c.flagSvg || undefined,
+        image: c.image || undefined,
+        sortOrder: c.sortOrder,
         currencyCode: c.currencyCode,
         currencySymbol: c.currencySymbol ?? undefined,
         exchangeRate: c.exchangeRate.toFixed(6),
@@ -404,6 +448,9 @@ export class AdminCatalogService {
         fulfillmentFee: c.fees
           ? c.fees.deliveryFee.plus(c.fees.callcenterFee).toFixed(2)
           : undefined,
+        deliveryFee: c.fees ? c.fees.deliveryFee.toFixed(2) : undefined,
+        rtoFee: c.fees ? c.fees.rtoFee.toFixed(2) : undefined,
+        callcenterFee: c.fees ? c.fees.callcenterFee.toFixed(2) : undefined,
       })),
       pageInfo: info,
     };

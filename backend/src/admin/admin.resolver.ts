@@ -103,6 +103,7 @@ import {
   type ExportColumn,
   type ExportFetcher,
 } from './admin.export.service';
+import { absoluteMediaUrl, productPublicUrl } from '../common/public-urls';
 
 /**
  * Every admin list and its export, behind one guard pair.
@@ -953,50 +954,72 @@ export class AdminResolver {
   /**
    * Column sets live server-side, keyed by list.
    *
-   * The alternative — the client posting the columns it wants — makes the
-   * export a client-defined projection of the database, which is both a data
-   * exposure surface (ask for `email` without `users.viewPii`) and a guarantee
-   * that the sheet and the screen drift apart.
+   * WHY THE SHEET IS WIDER THAN THE SCREEN
+   * A list screen shows the ~8 columns that fit and matter at a glance. An
+   * export is the other job: the row's full useful record, pulled into a tool
+   * built for slicing it. So these sets deliberately carry fields the table
+   * omits — both locales of a title, split fees, timestamps, the public link —
+   * and an embedded thumbnail (`type: 'image'`), which the exporter downloads
+   * and draws into the cell so the file opens with pictures, not URLs.
+   *
+   * The client still cannot choose columns. The set is keyed by `kind`, the
+   * `kind` is bound to a permission, and PII stays redacted by the list service
+   * (`users.viewPii`) before a row ever reaches the fetcher — the export is not
+   * a wider door than the screen, only a fuller page through it.
    */
   private static readonly COLUMNS: Record<string, ExportColumn[]> = {
     users: [
-      { key: 'id', label: 'ID', type: 'number', width: 10 },
-      { key: 'username', label: 'Username', width: 24 },
-      { key: 'firstName', label: 'First name', width: 18 },
-      { key: 'lastName', label: 'Last name', width: 18 },
+      { key: 'id', label: 'ID', type: 'number', width: 9 },
+      { key: 'username', label: 'Username', width: 22 },
+      { key: 'firstName', label: 'First name', width: 16 },
+      { key: 'lastName', label: 'Last name', width: 16 },
       { key: 'email', label: 'Email', width: 30 },
       { key: 'phone', label: 'Phone', width: 18 },
+      { key: 'avatar', label: 'Avatar', type: 'image' },
       { key: 'roleNames', label: 'Roles', width: 28 },
       { key: 'status', label: 'Status', width: 12 },
-      { key: 'countryCode', label: 'Country', width: 10 },
-      { key: 'emailVerified', label: 'Email verified', type: 'bool', width: 14 },
-      { key: 'overrideCount', label: 'Overrides', type: 'number', width: 11 },
+      { key: 'active', label: 'Active', type: 'bool', width: 9 },
+      { key: 'emailVerified', label: 'Email verified', type: 'bool', width: 13 },
+      { key: 'phoneVerified', label: 'Phone verified', type: 'bool', width: 13 },
+      { key: 'twoFactorEmail', label: '2FA email', type: 'bool', width: 10 },
+      { key: 'overrideCount', label: 'Overrides', type: 'number', width: 10 },
+      { key: 'countryCode', label: 'Country', width: 9 },
+      { key: 'storeName', label: 'Store', width: 24 },
       { key: 'createdAt', label: 'Registered', type: 'date', width: 20 },
     ],
     products: [
-      { key: 'id', label: 'ID', type: 'number', width: 10 },
-      { key: 'title', label: 'Product', width: 40 },
-      { key: 'slug', label: 'Slug', width: 30 },
-      { key: 'categoryName', label: 'Category', width: 20 },
-      { key: 'supplyModel', label: 'Supply model', width: 16 },
-      { key: 'countryCodes', label: 'Countries', width: 20 },
-      { key: 'skuCount', label: 'SKUs', type: 'number', width: 8 },
-      { key: 'availableUnits', label: 'Units', type: 'number', width: 10 },
-      { key: 'fromPrice', label: 'From price', type: 'number', width: 12 },
+      { key: 'id', label: 'ID', type: 'int', width: 9 },
+      { key: 'titleEn', label: 'Title EN', width: 40 },
+      { key: 'titleAr', label: 'Title AR', width: 40 },
+      { key: 'productUrl', label: 'Product Link', width: 48 },
+      { key: 'categoryName', label: 'Category', width: 22 },
+      { key: 'markets', label: 'Markets', width: 34 },
+      { key: 'skus', label: 'SKUs', width: 40 },
+      { key: 'availableUnits', label: 'Stock', type: 'number', width: 10 },
+      { key: 'fromPrice', label: 'Price', type: 'number', width: 12 },
       { key: 'currencyCode', label: 'Currency', width: 10 },
-      { key: 'availability', label: 'Listed', type: 'bool', width: 10 },
+      { key: 'supplyModel', label: 'Supply model', width: 16 },
+      { key: 'status', label: 'Status', width: 14 },
       { key: 'createdAt', label: 'Created', type: 'date', width: 20 },
+      { key: 'updatedAt', label: 'Modified', type: 'date', width: 20 },
     ],
     countries: [
       { key: 'code', label: 'Code', width: 8 },
-      { key: 'name', label: 'Country', width: 24 },
+      { key: 'name', label: 'Name EN', width: 24 },
+      { key: 'nameAr', label: 'Name AR', width: 24 },
+      { key: 'image', label: 'Image', type: 'image' },
       { key: 'currencyCode', label: 'Currency', width: 10 },
-      { key: 'exchangeRate', label: 'Rate per USD', type: 'number', width: 16 },
-      { key: 'usdPerUnit', label: 'USD per unit', type: 'number', width: 16 },
-      { key: 'fulfillmentFee', label: 'Fulfillment fee', type: 'number', width: 16 },
+      { key: 'currencySymbol', label: 'Symbol', width: 8 },
+      { key: 'exchangeRate', label: 'Rate per USD', type: 'number', width: 15 },
+      { key: 'usdPerUnit', label: 'USD per unit', type: 'number', width: 15 },
+      { key: 'deliveryFee', label: 'Delivery fee', type: 'number', width: 13 },
+      { key: 'rtoFee', label: 'RTO fee', type: 'number', width: 12 },
+      { key: 'callcenterFee', label: 'Call-centre fee', type: 'number', width: 15 },
+      { key: 'fulfillmentFee', label: 'Fulfillment fee', type: 'number', width: 15 },
       { key: 'productsCount', label: 'Products', type: 'number', width: 11 },
       { key: 'inboundLanes', label: 'Inbound lanes', type: 'number', width: 14 },
-      { key: 'active', label: 'Active', type: 'bool', width: 10 },
+      { key: 'sortOrder', label: 'Sort', type: 'number', width: 7 },
+      { key: 'active', label: 'Active', type: 'bool', width: 9 },
     ],
     lanes: [
       { key: 'countryCode', label: 'Destination', width: 14 },
@@ -1011,6 +1034,7 @@ export class AdminResolver {
       { key: 'name', label: 'Role', width: 24 },
       { key: 'key', label: 'Key', width: 24 },
       { key: 'scope', label: 'Scope', width: 12 },
+      { key: 'description', label: 'Description', width: 40 },
       { key: 'userCount', label: 'Users', type: 'number', width: 10 },
       { key: 'permissionCount', label: 'Permissions', type: 'number', width: 13 },
       { key: 'permissionGroups', label: 'Sections', width: 34 },
@@ -1027,9 +1051,13 @@ export class AdminResolver {
       { key: 'orphaned', label: 'Unused', type: 'bool', width: 10 },
     ],
     'wallet-txn': [
+      { key: 'id', label: 'ID', type: 'number', width: 10 },
       { key: 'createdAt', label: 'Date', type: 'date', width: 20 },
+      { key: 'docType', label: 'Document', width: 14 },
+      { key: 'kind', label: 'Kind', width: 14 },
+      { key: 'label', label: 'Label', width: 26 },
       { key: 'orderReference', label: 'Source', width: 18 },
-      { key: 'kind', label: 'Kind', width: 12 },
+      { key: 'epoch', label: 'Epoch', type: 'number', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'grossBase', label: 'Amount (USD)', type: 'number', width: 14 },
       { key: 'grossSrc', label: 'Order amount', type: 'number', width: 14 },
@@ -1094,11 +1122,15 @@ export class AdminResolver {
             withPage(base as AdminUsersArgs, page, perPage),
             me.id,
           );
+          // `email`/`phone` arrive already redacted from `users.list` when the
+          // caller lacks `users.viewPii` — nothing to gate here. `avatar` is a
+          // stored root-relative path; the exporter needs it absolute to fetch.
           return {
             total: r.pageInfo.total,
             rows: r.rows.map((u) => ({
               ...u,
               roleNames: u.roles.map((x) => x.name).join(', '),
+              avatar: absoluteMediaUrl(u.avatar),
             })),
           };
         };
@@ -1107,11 +1139,38 @@ export class AdminResolver {
           const r = await this.catalog.products(
             withPage(base as AdminProductsArgs, page, perPage),
           );
+          // SKU codes for this page — a bounded follow-up, so the sheet lists
+          // the codes themselves, not a count.
+          const skus = await this.catalog.skuCodesForProducts(
+            r.rows.map((p) => Number(p.id)),
+          );
           return {
             total: r.pageInfo.total,
             rows: r.rows.map((p) => ({
               ...p,
-              countryCodes: p.countryCodes.join(', '),
+              titleEn: p.title,
+              // Country NAMES, not ISO codes — the same list the Markets column
+              // shows on screen, spelled out.
+              markets: p.markets.map((m) => m.name).join(', '),
+              skus: (skus.get(Number(p.id)) ?? []).join(', '),
+              productUrl: productPublicUrl(p.slug),
+              supplyModel:
+                p.isDropshipping && p.isWholesale
+                  ? 'Both'
+                  : p.isDropshipping
+                    ? 'Drop-shipping'
+                    : p.isWholesale
+                      ? 'Wholesale'
+                      : '—',
+              // The EXACT three-way label the table's Status column derives from
+              // the same two fields: not admin-approved → Pending; approved and
+              // listed → Live; approved but unlisted → Hidden.
+              status:
+                p.status !== 'accepted_admin'
+                  ? 'Pending'
+                  : p.availability
+                    ? 'Live'
+                    : 'Hidden',
             })),
           };
         };
@@ -1120,7 +1179,13 @@ export class AdminResolver {
           const r = await this.catalog.countries(
             withPage(base as AdminCountriesArgs, page, perPage),
           );
-          return { total: r.pageInfo.total, rows: r.rows };
+          return {
+            total: r.pageInfo.total,
+            rows: r.rows.map((c) => ({
+              ...c,
+              image: absoluteMediaUrl(c.image),
+            })),
+          };
         };
       case 'lanes':
         return async (page, perPage) => {

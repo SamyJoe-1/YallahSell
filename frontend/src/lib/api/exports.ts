@@ -26,14 +26,19 @@ const FIELDS = `id status percent rowsDone rowsTotal filename downloadUrl error 
 export async function startExport(
   kind: string,
   state: TableState,
+  /**
+   * Rows the user ticked on the table. When non-empty the sheet is exactly
+   * these; empty/undefined exports the whole filtered view.
+   */
+  ids?: string[],
 ): Promise<ExportJob> {
   const res = await gql<{ adminStartExport: ExportJob }>(
     `mutation StartExport($kind: String!, $page: Int, $perPage: Int, $search: String,
                           $sort: String, $dir: SortDir, $datePreset: DatePreset,
-                          $dateFrom: String, $dateTo: String) {
+                          $dateFrom: String, $dateTo: String, $ids: [ID!]) {
        adminStartExport(kind: $kind, page: $page, perPage: $perPage, search: $search,
                         sort: $sort, dir: $dir, datePreset: $datePreset,
-                        dateFrom: $dateFrom, dateTo: $dateTo) { ${FIELDS} }
+                        dateFrom: $dateFrom, dateTo: $dateTo, ids: $ids) { ${FIELDS} }
      }`,
     {
       kind,
@@ -48,6 +53,7 @@ export async function startExport(
       datePreset: state.datePreset,
       dateFrom: state.dateFrom,
       dateTo: state.dateTo,
+      ids: ids && ids.length ? ids : undefined,
     },
     { auth: true },
   );
@@ -80,14 +86,14 @@ const ORDER_EXPORT_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $dateField: OrderDateField";
+  "$callCount: String, $dateField: OrderDateField, $ids: [ID!]";
 const ORDER_EXPORT_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, dateField: $dateField";
+  "callCount: $callCount, dateField: $dateField, ids: $ids";
 
 export async function startOrdersExport(
   args: Record<string, unknown>,

@@ -169,9 +169,30 @@
     #e7f0f6 100%
   );
   --sidebar-item-shadow: 0 1px 2px rgba(21, 42, 56, 0.18);
+
+  /* Section "new arrivals" pill (038) — its own token pair, NOT `--color-danger`.
+     `#ef4444` on the light page surface measures 2.85:1, which fails WCAG AA
+     for 11.5px bold text (it needs 4.5:1 — 11.5px is not "large text" at any
+     weight). The pill has to stay unmistakably red, so the HUE is kept and the
+     LIGHTNESS is moved: red-700 on light, red-300 on dark. Same alarm, readable
+     by everybody. */
+  --arrivals-fg: #b32020;
+  --arrivals-bg: rgba(224, 68, 68, 0.1);
+  --arrivals-border: rgba(224, 68, 68, 0.28);
+  --arrivals-bg-hover: rgba(224, 68, 68, 0.17);
+  --arrivals-border-hover: rgba(224, 68, 68, 0.5);
 }
 
 .dark {
+  /* See the light values for why this is not `--color-danger`. On the dark
+     page surface the same #ef4444 is legible but thin; red-300 lifts it clear
+     of the 4.5:1 line without turning the pill pink. */
+  --arrivals-fg: #fda4a4;
+  --arrivals-bg: rgba(239, 68, 68, 0.14);
+  --arrivals-border: rgba(239, 68, 68, 0.32);
+  --arrivals-bg-hover: rgba(239, 68, 68, 0.22);
+  --arrivals-border-hover: rgba(239, 68, 68, 0.55);
+
   --surface-page: #0b0f14;
   --surface-card: #0d1b2a;
   --surface-raised: #142639;
@@ -2824,19 +2845,50 @@ html[lang="ar"] .mk-title {
 }
 
 /* Entrance. The pill is NEWS — it should be noticed when it appears, and a
-   plain opacity fade in a busy header is not noticed. */
+   plain opacity fade in a busy header is not noticed.
+
+   IT ANIMATES `transform` ONLY — NO OPACITY, AND NO FILL MODE. Both halves of
+   that are a bug fix.
+
+   The first version faded in from `opacity: 0` with `animation-fill-mode: both`,
+   and in a tab that is not currently being rendered the animation does not
+   advance: the computed opacity stayed 0. The pill was then in the DOM, laid
+   out, focusable and announced by screen readers — and invisible. That is the
+   worst state a control can be in, because only some people meet it.
+
+   Dropping the fill mode fixes the "not started yet" half. Dropping opacity
+   from the keyframes fixes the rest: a frozen, disabled or unsupported
+   animation now degrades to "the badge is simply there, maybe 4px high",
+   instead of "the badge does not exist". A pop-in reads as news just as well as
+   a fade, and it cannot fail invisible. */
 @keyframes cs-arrivals-in {
   from {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.9);
+    transform: translateY(-5px) scale(0.85);
   }
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
 .cs-arrivals {
-  animation: cs-arrivals-in var(--duration-base, 220ms) var(--ease-out) both;
+  animation: cs-arrivals-in var(--duration-base, 220ms) var(--ease-out);
+}
+
+/* TOUCH TARGET, without touching the layout.
+   The pill measures 70×24 on a 375px screen — a fine SIZE for a chip sitting
+   beside an <h1>, and 20px short of the 44px minimum touch target. Growing the
+   pill itself would make it compete with the heading it annotates, so the
+   TARGET grows instead: a transparent overlay on coarse pointers only, which
+   is out of flow and therefore cannot push the header around or wrap it.
+   `inset: -10px -6px` takes 24px to 44px vertically. */
+@media (pointer: coarse) {
+  .cs-arrivals {
+    position: relative;
+  }
+  .cs-arrivals::after {
+    content: "";
+    position: absolute;
+    inset: -10px -6px;
+  }
 }
 
 /* Exit. Runs on click, BEFORE the element unmounts, so "I saw it" gets an
