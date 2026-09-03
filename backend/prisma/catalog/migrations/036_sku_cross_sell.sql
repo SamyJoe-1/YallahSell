@@ -113,11 +113,34 @@ UPDATE `product_links`
 -- ═════════════════════════════════════════════════════════════════════════════
 -- The price now lives on `sku_cross_sells.unit_price`.
 
--- The two CHECKs that name the column, gone first. `IF EXISTS` so a re-run
--- after a partial apply does not trip over an already-dropped constraint
--- (MariaDB 10.2.22+ / MySQL 8.0.19+).
-ALTER TABLE `product_sell_prices` DROP CONSTRAINT IF EXISTS `ck_sellprice_any`;
-ALTER TABLE `product_sell_prices` DROP CONSTRAINT IF EXISTS `ck_sellprice_positive`;
+-- The two CHECKs that name the column, gone first. Guarded through
+-- information_schema + PREPARE because `DROP CONSTRAINT / CHECK IF EXISTS` is
+-- MariaDB-only — plain MySQL 8 rejects the `IF EXISTS` and throws 1064. A
+-- re-run after a partial apply must not trip over an already-dropped
+-- constraint, so we look it up first.
+SET @has_ck_any := (
+  SELECT COUNT(*) FROM information_schema.table_constraints
+   WHERE table_schema = DATABASE()
+     AND table_name = 'product_sell_prices'
+     AND constraint_name = 'ck_sellprice_any'
+     AND constraint_type = 'CHECK'
+);
+SET @ddl := IF(@has_ck_any = 1,
+  'ALTER TABLE `product_sell_prices` DROP CHECK `ck_sellprice_any`',
+  'DO 0');
+PREPARE s FROM @ddl; EXECUTE s; DEALLOCATE PREPARE s;
+
+SET @has_ck_pos := (
+  SELECT COUNT(*) FROM information_schema.table_constraints
+   WHERE table_schema = DATABASE()
+     AND table_name = 'product_sell_prices'
+     AND constraint_name = 'ck_sellprice_positive'
+     AND constraint_type = 'CHECK'
+);
+SET @ddl := IF(@has_ck_pos = 1,
+  'ALTER TABLE `product_sell_prices` DROP CHECK `ck_sellprice_positive`',
+  'DO 0');
+PREPARE s FROM @ddl; EXECUTE s; DEALLOCATE PREPARE s;
 
 -- ▲ A row whose ONLY price was the cross-sell one now asserts nothing — its
 --   content has moved to `sku_cross_sells` (or, on a fresh run, is being
@@ -142,7 +165,7 @@ SET @ddl := IF(@has_col = 1,
   'DO 0');
 PREPARE s FROM @ddl; EXECUTE s; DEALLOCATE PREPARE s;
 
--- Re-add the two CHECKs without the dropped column. The `DROP ... IF EXISTS`
+-- Re-add the two CHECKs without the dropped column. The guarded `DROP CHECK`
 -- above guarantees they are absent here on every run, so a plain ADD is safe.
 ALTER TABLE `product_sell_prices`
   ADD CONSTRAINT `ck_sellprice_any` CHECK (
