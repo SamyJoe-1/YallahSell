@@ -336,9 +336,61 @@ export const NAV_SECTIONS: NavSection[] = [
 ];
 
 /**
+ * The merchant sidebar is a FIXED, curated list — not a permission-filtered
+ * slice of the staff template. A merchant's navigation is a product decision
+ * (these seven destinations, in this order), so it is spelled out here rather
+ * than derived: no RBAC key can add or remove a row, and nothing done to the
+ * staff tree above can shift what a seller sees.
+ *
+ *   Get Started · Dashboard (3 service pages) · Profile · Wallet ·
+ *   Orders (All / Pending / Processing / Shipping / Returned) · Products ·
+ *   Stores → opens the Integrations page directly (a leaf, not a toggler)
+ *
+ * One section, no header. Every href here already resolves to a real page.
+ */
+const MERCHANT_SECTIONS: NavSection[] = [
+  {
+    key: "merchant",
+    labelKey: "nav.store",
+    entries: [
+      { key: "get-started", labelKey: "nav.getStarted", icon: "rocket", href: "/dashboard/get-started" },
+      {
+        key: "dashboard",
+        labelKey: "nav.dashboard",
+        icon: "home",
+        children: [
+          { key: "svc-dropshipping", labelKey: "nav.svcDropshipping", href: "/dashboard/drop-shipping" },
+          { key: "svc-yallaship", labelKey: "nav.svcYallaship", href: "/dashboard/yallaship" },
+          { key: "svc-yallacare", labelKey: "nav.svcYallacare", href: "/dashboard/yallacare" },
+        ],
+      },
+      { key: "profile", labelKey: "nav.profile", icon: "user", href: "/account" },
+      { key: "wallet", labelKey: "nav.wallet", icon: "wallet", href: "/wallet" },
+      {
+        key: "orders",
+        labelKey: "nav.orders",
+        icon: "orders",
+        badgeKey: "order",
+        children: [
+          { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
+          { key: "orders-pending", labelKey: "nav.ordersPending", href: "/orders?view=pending" },
+          { key: "orders-processing", labelKey: "nav.ordersProcessing", href: "/orders?view=processing" },
+          { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping" },
+          { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned" },
+        ],
+      },
+      { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
+      { key: "stores", labelKey: "nav.stores", icon: "marketers", href: "/integrations" },
+    ],
+  },
+];
+
+/**
  * Filter nav by the user's effective permission set. Groups are filtered at the
  * child level too, and a group whose children are all denied disappears — so a
  * toggler never opens onto a 403.
+ *
+ * A merchant bypasses all of that: they get {@link MERCHANT_SECTIONS} verbatim.
  */
 export function visibleSections(
   permissions: string[],
@@ -346,6 +398,7 @@ export function visibleSections(
 ): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
   const isMerchant = roleKey === "merchant";
+  if (isMerchant) return MERCHANT_SECTIONS;
   return NAV_SECTIONS.map((s) => ({
     ...s,
     entries: s.entries
