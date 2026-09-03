@@ -4,6 +4,7 @@ import { SITE } from "@/lib/site";
 import { fetchLandingPage, type LandingPage } from "@/lib/landing";
 import { landingCopy, landingDir } from "@/lib/landing.copy";
 import { LandingRuntime } from "@/components/landing/LandingRuntime";
+import { FlyerLanding } from "@/components/landing/FlyerLanding";
 import { ThemeStyle } from "@/components/landing/ThemeStyle";
 import {
   Details,
@@ -119,27 +120,36 @@ export default async function LandingRoute({
         to this subtree is what keeps the two independent.
       */}
       <div id={domId} className="lp" dir={dir} lang={page.locale}>
-        <div className="lp-wrap">
-          <header className="lp-top">
-            <span className="lp-brand">
-              <span className="lp-mark" aria-hidden="true">
-                {page.merchantMark}
+        {page.template === "flyer" ? (
+          // No top brand bar here — the flyer images themselves ARE the
+          // identity (headline, palette, logo baked in by the merchant), and
+          // "just images, then the form" was the exact brief. The card
+          // template keeps the bar because its gallery is plain product
+          // photography with no branding of its own.
+          <FlyerLanding page={page} copy={copy} />
+        ) : (
+          <div className="lp-wrap">
+            <header className="lp-top">
+              <span className="lp-brand">
+                <span className="lp-mark" aria-hidden="true">
+                  {page.merchantMark}
+                </span>
+                <span className="lp-brand-name">{page.merchantName}</span>
               </span>
-              <span className="lp-brand-name">{page.merchantName}</span>
-            </span>
-          </header>
+            </header>
 
-          <LandingRuntime
-            page={page}
-            copy={copy}
-            // Static, server-rendered, zero client JS — the page's SEO payload.
-            trust={<TrustStrip page={page} />}
-            reviews={<Reviews page={page} copy={copy} />}
-            details={<Details page={page} />}
-          />
+            <LandingRuntime
+              page={page}
+              copy={copy}
+              // Static, server-rendered, zero client JS — the page's SEO payload.
+              trust={<TrustStrip page={page} />}
+              reviews={<Reviews page={page} copy={copy} />}
+              details={<Details page={page} />}
+            />
 
-          <LandingFooter page={page} />
-        </div>
+            <LandingFooter page={page} />
+          </div>
+        )}
       </div>
 
       <script

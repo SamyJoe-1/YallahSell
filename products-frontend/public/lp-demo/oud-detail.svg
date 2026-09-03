@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350"><defs>
+<radialGradient id="glow"><stop offset="0" stop-color="#c9a227" stop-opacity=".22"/><stop offset="1" stop-color="#c9a227" stop-opacity="0"/></radialGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#e8dcc8" stop-opacity=".22"/><stop offset=".45" stop-color="#e8dcc8" stop-opacity=".07"/><stop offset="1" stop-color="#e8dcc8" stop-opacity=".16"/></linearGradient>
+<linearGradient id="liquid" x1="0" y1="0" x2="0" y2="1">
+  <stop offset="0" stop-color="#8a5a1c"/><stop offset=".5" stop-color="#6b3f12"/><stop offset="1" stop-color="#4a2a0c"/></linearGradient>
+<linearGradient id="brass" x1="0" y1="0" x2="1" y2="0">
+  <stop offset="0" stop-color="#8a6c18"/><stop offset=".35" stop-color="#c9a227"/><stop offset=".6" stop-color="#e6c65e"/><stop offset="1" stop-color="#9a7a1e"/></linearGradient>
+</defs><rect width="1080" height="1350" fill="#a6553f"/><rect width="1080" height="1350" fill="#a6553f"/><rect width="1080" height="1350" fill="#101f1a" opacity=".35"/><g transform="translate(540.0,640) scale(2.6)"><rect x="-74" y="-130" width="148" height="130" rx="6" fill="url(#brass)"/><rect x="-74" y="-130" width="34" height="130" fill="#fff" opacity=".14"/><rect x="40" y="-130" width="34" height="130" fill="#000" opacity=".16"/><rect x="-78" y="-14" width="156" height="16" rx="4" fill="url(#brass)"/><rect x="-78" y="-14" width="156" height="5" fill="#fff" opacity=".18"/><rect x="-46" y="2" width="92" height="80" fill="url(#glass)" stroke="#e8dcc8" stroke-opacity=".3" stroke-width="3"/></g><rect x="470.0" y="1120" width="140" height="2" fill="#c9a227" opacity=".8"/></svg>

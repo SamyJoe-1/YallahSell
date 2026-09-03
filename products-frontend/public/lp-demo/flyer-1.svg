@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350"><rect width="1080" height="1350" fill="#fff7ec"/>
+<rect width="1080" height="420" fill="#7a1f2b"/>
+<rect y="420" width="1080" height="6" fill="#e0a83a"/>
+<text x="540.0" y="150" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="72" font-weight="700" fill="#ffe9c7">عرض اليوم فقط</text>
+<text x="540.0" y="240" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="44" fill="#f4d9a8">طقم مقالي تفلون ٣ قطع</text>
+<g transform="translate(0,60)">
+  <rect x="370.0" y="260" width="340" height="90" rx="45" fill="#e0a83a"/>
+  <text x="540.0" y="320" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="40" font-weight="700" fill="#5c1420">شحن مجاني</text>
+</g>
+<g transform="translate(280.0,520)">
+  <ellipse cx="260" cy="430" rx="230" ry="34" fill="#3a1015" opacity=".18"/>
+  <ellipse cx="260" cy="330" rx="230" ry="70" fill="#2b2b33"/>
+  <ellipse cx="260" cy="322" rx="230" ry="70" fill="#43434d"/>
+  <ellipse cx="260" cy="322" rx="188" ry="52" fill="#6b6b76"/>
+  <rect x="470" y="290" width="130" height="24" rx="12" fill="#2b2b33"/>
+  <ellipse cx="260" cy="230" rx="205" ry="62" fill="#39424a"/>
+  <ellipse cx="260" cy="222" rx="205" ry="62" fill="#4c5861"/>
+  <ellipse cx="260" cy="222" rx="166" ry="46" fill="#7c8a94"/>
+  <rect x="440" y="192" width="120" height="22" rx="11" fill="#39424a"/>
+  <ellipse cx="260" cy="140" rx="178" ry="54" fill="#7a1f2b"/>
+  <ellipse cx="260" cy="132" rx="178" ry="54" fill="#9a2c3a"/>
+  <ellipse cx="260" cy="132" rx="142" ry="40" fill="#c4495a"/>
+  <rect x="415" y="106" width="110" height="20" rx="10" fill="#7a1f2b"/>
+</g>
+<!-- price badge: stacked vertically so the struck old price and the big new
+     price can never overlap regardless of how wide the digit string renders -->
+<g transform="translate(0,1010)">
+  <rect x="280.0" y="0" width="520" height="240" rx="24" fill="#5c1420"/>
+  <text x="540.0" y="55" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="28" fill="#f4d9a8">بدلاً من</text>
+  <text x="540.0" y="100" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="38" fill="#c98a94" text-decoration="line-through">١٩٩ ر.س</text>
+  <text x="540.0" y="185" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="70" font-weight="700" fill="#ffe9c7">٩٩ ر.س</text>
+</g>
+<text x="540.0" y="1310" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="30" fill="#7a1f2b">اضغطي على الصورة لطلبه الآن ↓</text>
+</svg>

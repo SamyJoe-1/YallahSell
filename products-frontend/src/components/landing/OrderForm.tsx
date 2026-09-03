@@ -6,7 +6,10 @@ import type { Money } from "@/lib/catalog";
 import type { LandingPage, LandingSku } from "@/lib/landing";
 import { submitLandingOrder } from "@/lib/landing";
 import type { LandingCopy } from "@/lib/landing.copy";
-import { CheckIcon, ClockIcon, LockIcon } from "./icons";
+import { localeDigits } from "@/lib/text";
+import { CheckIcon, LockIcon } from "./icons";
+import { Countdown } from "./Countdown";
+import { readUtm, useIdempotencyKey } from "./order-client";
 
 /**
  * The order form — the page's only destination.
@@ -39,25 +42,7 @@ export function OrderForm({
   const [state, setState] = React.useState<"idle" | "sending" | "done">("idle");
   const [failure, setFailure] = React.useState<string | null>(null);
 
-  /*
-    Idempotency key, minted ONCE and reused by every retry of this form.
-    The customer is on a phone, on a connection that may drop between the
-    request leaving and the response arriving. Without a stable key, one buyer
-    tapping twice becomes three orders and three confirmation calls. Generated
-    lazily on first submit rather than at render, so it never differs between
-    the server's HTML and the client's.
-  */
-  const idemKey = React.useRef<string | null>(null);
-  const keyFor = () => {
-    if (!idemKey.current) {
-      idemKey.current =
-        typeof crypto !== "undefined" && "randomUUID" in crypto
-          ? crypto.randomUUID()
-          : `lp-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    }
-    return idemKey.current;
-  };
-
+  const keyFor = useIdempotencyKey();
   const money = (m: Money) => formatMoney(m, page.locale);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -311,81 +296,6 @@ function Field({
   );
 }
 
-/**
- * One slim countdown line.
- *
- * Rendered empty on the server and filled after mount: the remaining time is
- * derived from the visitor's clock, so any value baked into the HTML would
- * both mismatch on hydration and be wrong for a cached page served hours
- * later. `suppressHydrationWarning` covers the intended difference.
- */
-function Countdown({
-  endsAt,
-  label,
-  locale,
-}: {
-  endsAt: string;
-  label: string;
-  locale: "ar" | "en";
-}) {
-  const [text, setText] = React.useState("");
-
-  React.useEffect(() => {
-    const end = new Date(endsAt).getTime();
-    if (Number.isNaN(end)) return;
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const tick = () => {
-      const s = Math.max(0, Math.round((end - Date.now()) / 1000));
-      setText(
-        localeDigits(
-          `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`,
-          locale,
-        ),
-      );
-      return s;
-    };
-    if (tick() === 0) return;
-    const id = window.setInterval(() => {
-      if (tick() === 0) window.clearInterval(id);
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [endsAt, locale]);
-
-  return (
-    <p className="lp-urgency">
-      <ClockIcon />
-      <span>{label}</span>
-      <time className="lp-num" dateTime={endsAt} suppressHydrationWarning>
-        {text}
-      </time>
-    </p>
-  );
-}
-
-const ARABIC_INDIC = "٠١٢٣٤٥٦٧٨٩";
-
-/** Arabic readers expect ٤٣٣, not 433 — including inside a countdown. */
-function localeDigits(v: string | number, locale: "ar" | "en"): string {
-  const s = String(v);
-  return locale === "ar" ? s.replace(/[0-9]/g, (d) => ARABIC_INDIC[Number(d)]) : s;
-}
-
-/**
- * Ad attribution, read from the URL the ad dropped the customer on.
- *
- * Read-only and allow-listed: these values are forwarded to the order record so
- * a merchant can tell which ad set paid for the sale. Anything not on the list
- * is dropped rather than passed through — a public endpoint should not accept
- * arbitrary key/values off a query string.
- */
-function readUtm(): Record<string, string> | null {
-  if (typeof window === "undefined") return null;
-  const allowed = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term", "fbclid", "gclid"];
-  const params = new URLSearchParams(window.location.search);
-  const out: Record<string, string> = {};
-  for (const k of allowed) {
-    const v = params.get(k);
-    if (v) out[k] = v.slice(0, 200);
-  }
-  return Object.keys(out).length ? out : null;
-}
+/* `Countdown`, `localeDigits` and `readUtm` moved to shared modules — see
+   ./Countdown, lib/text, and ./order-client — so the flyer template's much
+   smaller form reuses them instead of forking a second copy. */

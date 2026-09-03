@@ -9,3 +9,16 @@ export function stripHtml(html: string): string {
     .replace(/\s+/g, " ")
     .trim();
 }
+
+const ARABIC_INDIC_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+
+/**
+ * Arabic readers expect ٤٣٣, not 433 — quantities, countdowns, anything that
+ * prints a number on an Arabic landing page. Pure and locale-only (not tied to
+ * `lib/i18n`'s three-locale storefront set) so both landing-page templates
+ * share one conversion instead of each keeping its own copy.
+ */
+export function localeDigits(v: string | number, locale: "ar" | "en"): string {
+  const s = String(v);
+  return locale === "ar" ? s.replace(/[0-9]/g, (d) => ARABIC_INDIC_DIGITS[Number(d)]) : s;
+}

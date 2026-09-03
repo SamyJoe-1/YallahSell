@@ -8,8 +8,8 @@ import { cn } from "@/lib/cn";
 /**
  * Floating social widget — flush bottom-left corner, sharing the edge with
  * the theme capsule (separated by z-index, not offset, per the owner's
- * spec). Channels sit on two concentric arcs around the trigger — 3 close
- * in, 6 further out — sweeping from due-east to due-north so the whole
+ * spec). Channels sit on two concentric arcs around the trigger — 2 close
+ * in, 4 further out — sweeping from due-east to due-north so the whole
  * shape opens up into the visible page instead of off past the corner.
  *
  * Open/close is a vortex: every icon starts collapsed exactly on the
@@ -35,28 +35,22 @@ const BRAND_COLORS: Record<string, string> = {
 };
 
 /**
- * Ring geometry — every gap here is ~4-6px, deliberately.
+ * Ring geometry — every gap here is ~6px, deliberately.
  *
- * At radius R, N icons spread across an arc of span S sit
- * `2R·sin(S/2(N-1))` apart center-to-center. The trap: if BOTH rings span the
- * same 90°, fitting six icons on the outer arc forces R2 ≈ 2·R1, which tears
- * a ~30px empty band between the two rings even while neighbours within each
- * ring are nearly touching. The fix is to sweep the outer ring much wider
- * (135° vs 110°) so it needs far less radius, letting it tuck in right behind
- * ring 1. Angles run past 0°/90° at both ends, which is why the dock is
- * inset 2.5rem — that keeps the extreme icons on-screen.
- *
- * Resulting spacing: trigger→ring1 ≈ 6px, within each ring ≈ 4px,
- * ring1→ring2 ≈ 6px. Whole cluster fits in a ~114px radius.
+ * At radius R, N icons across an arc of span S sit `2R·sin(S/2(N-1))` apart
+ * centre-to-centre. The radii and angle tables below are solved for a ~6px
+ * gap everywhere the eye checks it: trigger→ring1, neighbours within each
+ * ring, and ring1→ring2. Ring 1 carries 2 icons, ring 2 the other 4, with
+ * ring 2 staggered into ring 1's angular gaps (never aligned into spokes).
+ * Whole cluster fits in a ~114px radius — same footprint as the old 3+6.
  */
-const RING1_RADIUS = "3rem"; // 48px — 3 icons over 110°
-const RING1_ANGLES = [-10, 45, 100]; // degrees, 0 = east, 90 = north
+const RING1_RADIUS = "3rem"; // 48px — 2 icons over 56°
+const RING1_ANGLES = [24, 80]; // degrees, 0 = east, 90 = north
 
-/** Ring 2: the remaining six, sweeping wider so they sit just behind ring 1
- *  and stay staggered against it (offset half a step) rather than aligning
- *  into spokes. */
-const RING2_RADIUS = "5.9rem"; // 94px — 6 icons over 135°
-const RING2_ANGLES = [-22.7, 4.4, 31.5, 58.6, 85.7, 112.8];
+/** Ring 2: the other four, one radius out, offset half a step so they tuck
+ *  into the gaps of ring 1 rather than sitting directly behind it. */
+const RING2_RADIUS = "5.9rem"; // 94px — 4 icons over 90°
+const RING2_ANGLES = [10, 40, 70, 100];
 
 function ringFor(index: number): { angle: number; radius: string; ring: 1 | 2 } {
   if (index < RING1_ANGLES.length) {

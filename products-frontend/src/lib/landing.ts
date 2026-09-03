@@ -99,6 +99,29 @@ export interface LandingDetail {
   html: string;
 }
 
+/**
+ * Extra structure the `editorial` template renders; ignored by the others.
+ *
+ * `tiers` is deliberately generic rather than "fragrance notes": a premium
+ * product almost always has ONE ordered breakdown that is the real reason
+ * someone pays the price — a perfume's top/heart/base, a watch's
+ * complications, a rug's knot count and dye source. Rendering that structure
+ * honestly is what separates a premium page from a cheap one with a bigger
+ * font, so it is typed as content rather than left to free HTML.
+ *
+ * It is optional on purpose: a merchant who has nothing structured to say
+ * gets the rest of the template, not an empty scaffold with headings over
+ * blank rows.
+ */
+export interface LandingEditorial {
+  /** Small letterspaced line above the title — house name, collection, year. */
+  eyebrow: string;
+  tiers: { label: string; values: string[] }[];
+  /** One paragraph. Not rich text — the editorial measure is the design. */
+  story: string;
+  facts: { label: string; value: string }[];
+}
+
 export type LandingIcon =
   | "truck"
   | "return"
@@ -131,9 +154,36 @@ export interface LandingFlags {
   formFirst: boolean;
 }
 
+/**
+ * Which React tree renders this page. Not a CSS skin of one layout — the two
+ * are structurally different:
+ *
+ * - `card`   the deal-sheet gallery: swipeable photos, a variety picker,
+ *            trust strip, reviews, collapsed FAQ, a sticky buy bar. Right for
+ *            a product with real choices to explain.
+ * - `flyer`  a stack of full-bleed marketing images — the merchant's own ad
+ *            creative, one under the other — with every image linking straight
+ *            to a short order form below. No gallery, no variety engine, no
+ *            sticky bar: the images already made the pitch. Right for a single
+ *            fixed offer sold off a pre-made poster.
+ * - `editorial`
+ *            a type-led lookbook: alternating full-bleed colour FIELDS instead
+ *            of cards, a classical-naskh display face, an oversized editorial
+ *            price, and structural room for what a premium product actually
+ *            has to say (a fragrance's note pyramid, a watch's movement).
+ *            Right for high-ticket COD — oud, jewellery, premium skincare —
+ *            where a discount-poster treatment actively destroys the price.
+ *
+ * A merchant picks one per page, not per product — the same product could have
+ * a `card` page for cold traffic and a `flyer` page for a Reels ad that already
+ * shows the thing in use.
+ */
+export type LandingTemplate = "card" | "flyer" | "editorial";
+
 export interface LandingPage {
   id: string;
   slug: string;
+  template: LandingTemplate;
   locale: LandingLocale;
   merchantName: string;
   /** One or two characters for the mark; never an uploaded logo on the LCP path. */
@@ -156,6 +206,8 @@ export interface LandingPage {
 
   reviews?: LandingReviews | null;
   details: LandingDetail[];
+  /** Only read when `template === "editorial"`. */
+  editorial?: LandingEditorial | null;
   footerHtml: string;
 
   /** ISO instant. Null = no countdown, whatever `flags.urgency` says. */
@@ -202,7 +254,7 @@ const WINDOW_LONG = 21_600;
 const LANDING_QUERY = `
   query LandingPage($slug: String!) {
     landingPage(slug: $slug) {
-      id slug locale merchantName merchantMark
+      id slug template locale merchantName merchantMark
       theme {
         brand brandDeep brandTint cta ctaHover
         brandDark brandDeepDark brandTintDark ctaDark ctaHoverDark
@@ -222,6 +274,11 @@ const LANDING_QUERY = `
       cities phoneCodes defaultPhoneCode
       reviews { score count items { name text } }
       details { icon title html }
+      editorial {
+        eyebrow story
+        tiers { label values }
+        facts { label value }
+      }
       footerHtml offerEndsAt freeShipping
       flags {
         rail trust urgency reviews details stickyBar tapToForm formFirst

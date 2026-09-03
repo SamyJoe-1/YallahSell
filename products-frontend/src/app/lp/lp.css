@@ -1034,6 +1034,356 @@ select.lp-ctrl {
   stroke-linejoin: round;
 }
 
+/* ── flyer template: full-bleed poster stack ─────────────────────────────
+   A wholly different visual language from `.lp-card`'s rounded, shadowed
+   gallery: no radius, no shadow, no gap between images — each one is a
+   merchant-designed ad creative meant to read as one continuous handout,
+   not a framed product photo. `sr-only` labels the page's real h1 for a
+   crawler; the images themselves carry no machine-readable text. ───────── */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.lp-flyer-stack {
+  /* Edge-to-edge on a real phone (~360–430px), and capped to roughly the
+     same width on desktop so a portrait flyer never stretches into an
+     ugly, blurry banner on a wide screen — desktop stays the fallback. */
+  max-width: 480px;
+  margin: 0 auto;
+}
+.lp-flyer-shot {
+  display: block;
+  line-height: 0; /* kills the few px of inline-image whitespace between shots */
+}
+.lp-flyer-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.lp-flyer-shot:focus-visible {
+  outline: 3px solid var(--lp-brand);
+  outline-offset: -3px;
+}
+
+/*
+  Pure-CSS "tap image → jump to form": the anchors are plain `<a href="#lp-order">`
+  (see FlyerLanding), so the only JavaScript this page needs is the form's own
+  submit handling. Scoped with `:has()` rather than a global `html { }` rule so
+  it never touches scrolling on any other route in this app.
+*/
+html:has(.lp-flyer-stack),
+html:has(.lp-ed) {
+  scroll-behavior: smooth;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.lp-flyer-stack),
+  html:has(.lp-ed) {
+    scroll-behavior: auto;
+  }
+}
+
+/* ── editorial template: colour fields, not cards ────────────────────────
+   The third visual language, and deliberately the opposite of the other two:
+   no cards, no shadows, no rounded corners, no discount flag. Sections are
+   full-bleed COLOUR FIELDS that alternate like spreads in a printed
+   lookbook, and the page is led by type rather than by photography.
+
+   SINGLE-THEME BY DESIGN. `.lp-ed` overrides the shared neutral tokens
+   outright instead of following light/dark: the ink ground IS the product's
+   presentation, the way a perfume counter is dark on purpose. Doctrine
+   allows a deliberate one-world design provided every colour is painted
+   explicitly rather than inherited — which is what the block below does.
+   The merchant still owns the ACCENT (`--lp-brand` / `--lp-cta`); the
+   template owns the grounds. ────────────────────────────────────────────── */
+
+.lp-ed {
+  --ed-ink: #101f1a;
+  --ed-ink-2: #16302a;
+  --ed-sand: #e8dcc8;
+  --ed-sand-2: #d6c6ab;
+  --ed-clay: #a6553f;
+  --ed-brass: var(--lp-brand);
+  --ed-rule: rgba(232, 220, 200, 0.16);
+
+  /* Repoint the shared form tokens at this template's world, so the ONE
+     order-form component renders in ink here and on white elsewhere without
+     a second copy of it existing. */
+  --lp-card: var(--ed-ink-2);
+  --lp-sunk: #0d1a16;
+  --lp-line: rgba(232, 220, 200, 0.22);
+  --lp-line-soft: rgba(232, 220, 200, 0.12);
+  --lp-ink: var(--ed-sand);
+  --lp-ink-2: var(--ed-sand-2);
+  --lp-ink-3: rgba(232, 220, 200, 0.55);
+  --lp-r-s: 0px;
+  --lp-r-m: 0px;
+  --lp-r-l: 0px;
+
+  background: var(--ed-ink);
+  color: var(--ed-sand);
+  font-family: var(--font-amiri), var(--font-tajawal), Georgia, serif;
+}
+
+/* Sharp, flat, hairline — the card recipe's radius and shadow undone. */
+.lp-ed .lp-card {
+  background: var(--ed-ink-2);
+  border: 1px solid var(--ed-rule);
+  border-radius: 0;
+  box-shadow: none;
+}
+.lp-ed .lp-ctrl,
+.lp-ed .lp-phone,
+.lp-ed .lp-submit,
+.lp-ed .lp-sum,
+.lp-ed .lp-pay-opt {
+  border-radius: 0;
+}
+.lp-ed .lp-submit {
+  background: var(--ed-brass);
+  color: #16150c;
+  box-shadow: none;
+  letter-spacing: 0.02em;
+}
+.lp-ed .lp-submit:hover:not(:disabled) {
+  background: var(--lp-cta-hi);
+}
+.lp-ed .lp-card-head h2,
+.lp-ed .lp-fields,
+.lp-ed .lp-sum,
+.lp-ed .lp-pay-txt {
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+}
+.lp-ed .lp-pill {
+  background: transparent;
+  border: 1px solid var(--ed-brass);
+  color: var(--ed-brass);
+  border-radius: 0;
+  letter-spacing: 0.08em;
+}
+
+/* ── colour fields ── */
+.lp-ed-field {
+  padding: 34px 22px;
+}
+.lp-ed-field[data-ground="ink"] {
+  background: var(--ed-ink);
+}
+.lp-ed-field[data-ground="ink2"] {
+  background: var(--ed-ink-2);
+}
+.lp-ed-field[data-ground="sand"] {
+  background: var(--ed-sand);
+  color: #1d2a22;
+}
+.lp-ed-field[data-ground="clay"] {
+  background: var(--ed-clay);
+  color: #fff4ec;
+}
+
+/* ── type ── */
+.lp-ed-eyebrow {
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  color: var(--ed-brass);
+  margin-bottom: 14px;
+}
+.lp-ed-title {
+  font-family: var(--font-amiri), Georgia, serif;
+  font-size: 38px;
+  line-height: 1.24;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  margin: 0;
+}
+.lp-ed-rule {
+  width: 56px;
+  height: 1px;
+  background: var(--ed-brass);
+  margin: 20px 0;
+}
+.lp-ed-lede {
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.9;
+  color: rgba(232, 220, 200, 0.72);
+  max-width: 34em;
+}
+.lp-ed-field[data-ground="sand"] .lp-ed-lede {
+  color: rgba(29, 42, 34, 0.78);
+}
+
+/* Oversized editorial price: the numeral is the object, the currency is a
+   raised annotation on it — never the same size, which is what makes a
+   price read as considered rather than as a shelf tag. */
+.lp-ed-price {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-family: var(--font-amiri), Georgia, serif;
+  font-size: 62px;
+  line-height: 0.95;
+  font-weight: 700;
+  color: var(--ed-sand);
+  font-variant-numeric: tabular-nums;
+}
+.lp-ed-price small {
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ed-brass);
+  padding-top: 10px;
+}
+
+/* ── size picker: underlined, not pills ── */
+.lp-ed-axis {
+  display: flex;
+  gap: 26px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.lp-ed-opt {
+  background: none;
+  border: 0;
+  padding: 0 0 8px;
+  cursor: pointer;
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 15px;
+  color: rgba(232, 220, 200, 0.6);
+  border-bottom: 1px solid transparent;
+  transition: color 0.15s, border-color 0.15s;
+}
+.lp-ed-opt:hover {
+  color: var(--ed-sand);
+}
+.lp-ed-opt[aria-pressed="true"] {
+  color: var(--ed-brass);
+  border-bottom-color: var(--ed-brass);
+  font-weight: 600;
+}
+.lp-ed-opt[data-out="1"] {
+  opacity: 0.4;
+  text-decoration: line-through;
+}
+
+/* ── note pyramid ── */
+.lp-ed-tier {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 14px;
+  padding: 16px 0;
+  align-items: baseline;
+}
+.lp-ed-tier + .lp-ed-tier {
+  border-top: 1px solid rgba(29, 42, 34, 0.16);
+}
+.lp-ed-tier dt {
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 10.5px;
+  letter-spacing: 0.18em;
+  color: #8a6c18;
+  font-weight: 600;
+}
+.lp-ed-tier dd {
+  margin: 0;
+  font-family: var(--font-amiri), Georgia, serif;
+  font-size: 21px;
+  line-height: 1.5;
+  color: #1d2a22;
+}
+
+/* ── fact rows ── */
+.lp-ed-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 0;
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 13.5px;
+}
+.lp-ed-fact + .lp-ed-fact {
+  border-top: 1px solid var(--ed-rule);
+}
+.lp-ed-fact dt {
+  color: rgba(232, 220, 200, 0.55);
+}
+.lp-ed-fact dd {
+  margin: 0;
+  color: var(--ed-sand);
+  font-weight: 600;
+}
+
+/* ── full-bleed image, no frame ── */
+.lp-ed-shot {
+  display: block;
+  line-height: 0;
+}
+.lp-ed-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.lp-ed-shot:focus-visible {
+  outline: 2px solid var(--ed-brass);
+  outline-offset: -2px;
+}
+
+/* ── sticky bar, restyled flat ── */
+.lp-ed .lp-bar {
+  background: rgba(16, 31, 26, 0.94);
+  border-top: 1px solid var(--ed-rule);
+  box-shadow: none;
+}
+.lp-ed .lp-bar-cta {
+  background: var(--ed-brass);
+  color: #16150c;
+  border-radius: 0;
+  box-shadow: none;
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+}
+.lp-ed .lp-bar-price b {
+  color: var(--ed-sand);
+  font-family: var(--font-amiri), Georgia, serif;
+  font-size: 21px;
+}
+.lp-ed .lp-bar-price span {
+  color: rgba(232, 220, 200, 0.5);
+}
+
+.lp-ed-footer {
+  padding: 26px 22px 30px;
+  text-align: center;
+  font-family: var(--font-tajawal), system-ui, sans-serif;
+  font-size: 11px;
+  line-height: 1.9;
+  color: rgba(232, 220, 200, 0.42);
+}
+
+@media (min-width: 820px) {
+  .lp-ed-inner {
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .lp-ed-title {
+    font-size: 46px;
+  }
+  .lp-ed-price {
+    font-size: 74px;
+  }
+}
+
 /* ── ≥820px: desktop is the fallback, not the design target ──────────────── */
 @media (min-width: 820px) {
   .lp {
@@ -1071,5 +1421,9 @@ select.lp-ctrl {
   }
   .lp-brand-name {
     font-size: 15.5px;
+  }
+  .lp-flyer-stack {
+    border-inline: 1px solid var(--lp-line-soft);
+    box-shadow: var(--lp-shadow-card);
   }
 }

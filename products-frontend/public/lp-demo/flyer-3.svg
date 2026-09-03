@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1350" width="1080" height="1350"><rect width="1080" height="1350" fill="#fff7ec"/>
+<rect width="1080" height="1350" fill="#fbe9cf"/>
+<rect width="1080" height="200" fill="#7a1f2b"/>
+<text x="540.0" y="120" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="54" font-weight="700" fill="#ffe9c7">اطلبي الآن وادفعي لاحقاً</text>
+<g><rect x="160" y="130" width="90" height="70" rx="6" fill="#5c1420"/><rect x="250" y="150" width="50" height="50" fill="#5c1420"/><path d="M300 165 l24 20 v15 h-24z" fill="#5c1420"/><circle cx="190" cy="215" r="16" fill="#3a1015"/><circle cx="285" cy="215" r="16" fill="#3a1015"/><circle cx="540" cy="170" r="55" fill="none" stroke="#5c1420" stroke-width="14"/><path d="M485 170 v-35 h35" stroke="#5c1420" stroke-width="14" fill="none" stroke-linecap="round" stroke-linejoin="round"/><rect x="790" y="140" width="120" height="70" rx="8" fill="#5c1420"/><circle cx="850" cy="175" r="20" fill="#fbe9cf"/></g>
+<text x="230" y="270" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="26" font-weight="600" fill="#5c1420">شحن سريع ٢-٤ أيام</text>
+<text x="540" y="270" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="26" font-weight="600" fill="#5c1420">إرجاع خلال ١٤ يوم</text>
+<text x="850" y="270" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="26" font-weight="600" fill="#5c1420">الدفع عند الاستلام</text>
+<rect x="220.0" y="340" width="640" height="4" fill="#e0a83a"/>
+<text x="540.0" y="450" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="40" font-weight="700" fill="#5c1420">لا تدفعين أي شيء الآن</text>
+<text x="540.0" y="510" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="30" fill="#7a1f2b">تدفعين نقداً للمندوب عند استلام الطلب</text>
+<text x="540.0" y="555" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="30" fill="#7a1f2b">وبعد ما تتأكدي منه بنفسك</text>
+<g transform="translate(540.0,760)">
+  <circle r="90" fill="#7a1f2b"/>
+  <path d="M-30 -20 v50 M-30 30 l-24 -24 M-30 30 l24 -24 M10 -30 v55" stroke="#ffe9c7" stroke-width="14" fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(20,0)"/>
+</g>
+<text x="540.0" y="920" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="36" font-weight="700" fill="#5c1420">اضغطي هنا للطلب</text>
+<text x="540.0" y="965" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="26" fill="#7a1f2b">النموذج تحت مباشرة — دقيقة وحدة</text>
+<g transform="translate(260.0,1060)">
+  <rect width="560" height="220" rx="26" fill="#5c1420"/>
+  <text x="280" y="70" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="30" fill="#f4d9a8">السعر شامل التوصيل</text>
+  <text x="280" y="150" text-anchor="middle" font-family="Tahoma, Arial, sans-serif" font-size="60" font-weight="700" fill="#ffe9c7">٩٩ ر.س فقط</text>
+</g>
+</svg>
