@@ -90,10 +90,18 @@ PREPARE s FROM @ddl; EXECUTE s; DEALLOCATE PREPARE s;
 -- ═════════════════════════════════════════════════════════════════════════════
 -- 3. Drop the 035 columns from country_fees (+ history)
 -- ═════════════════════════════════════════════════════════════════════════════
--- `ck_cfees_sell_positive` names them, so it goes first. `IF EXISTS` +
--- information_schema-guarded column drops keep this runnable on MySQL 8 (no
--- `DROP COLUMN IF EXISTS`) and idempotent after a partial apply.
-ALTER TABLE `country_fees` DROP CONSTRAINT IF EXISTS `ck_cfees_sell_positive`;
+-- `ck_cfees_sell_positive` names them, so it goes first. `DROP CONSTRAINT ...
+-- IF EXISTS` is MariaDB-only — MySQL 8 throws 1064 on the `IF EXISTS` — so it
+-- is guarded through information_schema + PREPARE like the column drops below,
+-- keeping this idempotent after a partial apply.
+SET @c := (SELECT COUNT(*) FROM information_schema.table_constraints
+            WHERE table_schema = DATABASE() AND table_name = 'country_fees'
+              AND constraint_name = 'ck_cfees_sell_positive'
+              AND constraint_type = 'CHECK');
+SET @ddl := IF(@c = 1,
+  'ALTER TABLE `country_fees` DROP CHECK `ck_cfees_sell_positive`',
+  'DO 0');
+PREPARE s FROM @ddl; EXECUTE s; DEALLOCATE PREPARE s;
 
 SET @c := (SELECT COUNT(*) FROM information_schema.columns
             WHERE table_schema = DATABASE() AND table_name = 'country_fees'
