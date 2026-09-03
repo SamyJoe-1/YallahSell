@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  type OnModuleDestroy,
+  type OnModuleInit,
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
@@ -86,7 +91,7 @@ export interface FeedRow {
  *                the invalidation would be.
  */
 @Injectable()
-export class NotificationsService {
+export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   private static readonly logger = new Logger(NotificationsService.name);
 
   /**
@@ -99,6 +104,11 @@ export class NotificationsService {
   private static readonly PREFS_TTL_SEC = 86_400;
   /** Hard ceiling on a single feed page — a client cannot ask for the table. */
   private static readonly MAX_PAGE = 50;
+  /**
+   * `page()` scans at most this many most-recent visible ids before it
+   * paginates and counts within them — see the SCALE note there.
+   */
+  private static readonly ADMIN_SCAN_CAP = 5_000;
 
   constructor(
     private readonly db: CatalogPrismaService,
@@ -303,16 +313,22 @@ export class NotificationsService {
   }
 
   /** Per-user gear settings. Cached — see the class docblock. */
-  async prefs(
-    userId: bigint,
-  ): Promise<{ muted: NotificationType[]; readCursorAt: string | null }> {
+  async prefs(userId: bigint): Promise<{
+    muted: NotificationType[];
+    readCursorAt: string | null;
+    dismissedCursorAt: string | null;
+  }> {
     return this.cache.getOrLoad(
       `notif:prefs:u${userId}`,
       NotificationsService.PREFS_TTL_SEC,
       async () => {
         const row = await this.db.notificationPref.findUnique({
           where: { userId },
-          select: { mutedTypes: true, readCursorAt: true },
+          select: {
+            mutedTypes: true,
+            readCursorAt: true,
+            dismissedCursorAt: true,
+          },
         });
         const muted = Array.isArray(row?.mutedTypes)
           ? (row.mutedTypes as unknown[]).filter(
@@ -323,6 +339,7 @@ export class NotificationsService {
         return {
           muted,
           readCursorAt: row?.readCursorAt?.toISOString() ?? null,
+          dismissedCursorAt: row?.dismissedCursorAt?.toISOString() ?? null,
         };
       },
     );
@@ -347,22 +364,28 @@ export class NotificationsService {
    */
   async feed(
     userId: bigint,
-    opts: { limit?: number; cursor?: string | null; section?: string | null },
+    opts: {
+      limit?: number;
+      cursor?: string | null;
+      /** Section prefixes for the active tab. Empty / omitted = the "All" tab. */
+      sections?: string[] | null;
+    },
   ): Promise<{ items: FeedRow[]; nextCursor: string | null }> {
     const limit = Math.min(
       Math.max(1, opts.limit ?? 20),
       NotificationsService.MAX_PAGE,
     );
     const keys = await this.audienceKeys(userId);
-    const { muted, readCursorAt } = await this.prefs(userId);
+    const { muted, readCursorAt, dismissedCursorAt } = await this.prefs(userId);
 
     // Fetch one extra to learn whether another page exists without a COUNT.
     const take = limit + 1;
     const ids = await this.candidateIds(userId, keys, {
       take,
       cursor: opts.cursor ?? null,
-      section: opts.section ?? null,
+      sections: opts.sections ?? null,
       muted,
+      dismissedCursorAt: dismissedCursorAt ? new Date(dismissedCursorAt) : null,
     });
     if (ids.length === 0) return { items: [], nextCursor: null };
 
@@ -416,6 +439,163 @@ export class NotificationsService {
   }
 
   /**
+   * The full-page feed — `/notifications`, the standard admin list template
+   * (offset pagination + total, date window, search, section, read-state,
+   * sort). The bell's offcanvas is the same data with less room.
+   *
+   * ── SCALE ─────────────────────────────────────────────────────────────────
+   * A COLD path: a human opened a page and is clicking through it. It reuses
+   * the feed's two-arm visibility scan (ONE copy of "what can this user see"),
+   * capped at `ADMIN_SCAN_CAP` most-recent visible ids; `COUNT` and the page
+   * `findMany` then run against that bounded `id IN (...)` set exactly as
+   * `unreadCount` already does. Past the cap the list pages over the most
+   * recent 5 000 — a depth no reader reaches, and the retention sweep keeps the
+   * visible set far below it in practice.
+   *
+   * ── CACHE ─────────────────────────────────────────────────────────────────
+   * None, by the same reasoning as `feed()`: read-state is per-viewer and is
+   * mutated FROM THIS SCREEN (mark-read / clear / mark-all), so any TTL would
+   * show a just-cleared row for its whole window. The query is bounded above
+   * and `perPage` is capped at 50 — there is nothing here worth a stale read.
+   */
+  async page(
+    userId: bigint,
+    a: {
+      page: number;
+      perPage: number;
+      sort?: string | null;
+      dir: 'asc' | 'desc';
+      section?: string | null;
+      search?: string | null;
+      read: 'all' | 'unread' | 'read';
+      gte?: Date | null;
+      lt?: Date | null;
+    },
+  ): Promise<{ rows: FeedRow[]; total: number; scanCapped: boolean }> {
+    const keys = await this.audienceKeys(userId);
+    const { muted, readCursorAt, dismissedCursorAt } = await this.prefs(userId);
+
+    const ids = await this.candidateIds(userId, keys, {
+      take: NotificationsService.ADMIN_SCAN_CAP + 1,
+      cursor: null,
+      sections: a.section?.trim() ? [a.section.trim()] : null,
+      muted,
+      dismissedCursorAt: dismissedCursorAt ? new Date(dismissedCursorAt) : null,
+      search: a.search?.trim() || null,
+      gte: a.gte ?? null,
+      lt: a.lt ?? null,
+    });
+    const scanCapped = ids.length > NotificationsService.ADMIN_SCAN_CAP;
+    const scope = scanCapped
+      ? ids.slice(0, NotificationsService.ADMIN_SCAN_CAP)
+      : ids;
+    if (scope.length === 0) return { rows: [], total: 0, scanCapped };
+
+    const cursorDate = readCursorAt ? new Date(readCursorAt) : null;
+
+    // Read-state predicate — the SAME rule the feed maps per row: a row is READ
+    // if the user has a read row for it OR it predates their "mark all"
+    // watermark. `unread` is the negation of both.
+    const readWhere =
+      a.read === 'unread'
+        ? {
+            reads: { none: { userId, readAt: { not: null } } },
+            ...(cursorDate ? { createdAt: { gt: cursorDate } } : {}),
+          }
+        : a.read === 'read'
+          ? {
+              OR: [
+                { reads: { some: { userId, readAt: { not: null } } } },
+                ...(cursorDate ? [{ createdAt: { lte: cursorDate } }] : []),
+              ],
+            }
+          : {};
+
+    const where = { id: { in: scope }, ...readWhere };
+
+    // `createdAt` sorts via `id` — monotonic with it and the PK, so no filesort.
+    const orderBy =
+      a.sort === 'type'
+        ? [{ type: a.dir }, { id: 'desc' as const }]
+        : [{ id: a.dir }];
+
+    const total = await this.db.notificationEvent.count({ where });
+    const totalPages = Math.max(1, Math.ceil(total / a.perPage));
+    const page = a.page > totalPages ? 1 : a.page;
+    const skip = (page - 1) * a.perPage;
+
+    const rows =
+      total === 0
+        ? []
+        : await this.db.notificationEvent.findMany({
+            where,
+            orderBy,
+            skip,
+            take: a.perPage,
+            select: {
+              id: true,
+              type: true,
+              title: true,
+              body: true,
+              dataJson: true,
+              entityType: true,
+              entityId: true,
+              itemCount: true,
+              actorLabel: true,
+              createdAt: true,
+              reads: { where: { userId }, select: { readAt: true } },
+            },
+          });
+
+    return {
+      total,
+      scanCapped,
+      rows: rows.map((r) => ({
+        id: r.id.toString(),
+        type: r.type as NotificationType,
+        title: r.title,
+        body: r.body,
+        data: (r.dataJson as Record<string, unknown> | null) ?? null,
+        entityType: r.entityType,
+        entityId: r.entityId,
+        itemCount: r.itemCount,
+        actorLabel: r.actorLabel,
+        createdAt: r.createdAt,
+        read:
+          r.reads.some((x) => x.readAt !== null) ||
+          (cursorDate !== null && r.createdAt <= cursorDate),
+      })),
+    };
+  }
+
+  /**
+   * Bulk "mark read" — the table's row-selection action. ONE multi-row upsert,
+   * the set-based sibling of `markRead`. `ids` is capped by the resolver.
+   */
+  async markManyRead(userId: bigint, eventIds: bigint[]): Promise<void> {
+    if (eventIds.length === 0) return;
+    const values = eventIds.map(() => '(?, ?, NOW())').join(', ');
+    await this.db.$executeRawUnsafe(
+      `INSERT INTO notification_reads (user_id, event_id, read_at)
+       VALUES ${values}
+       ON DUPLICATE KEY UPDATE read_at = NOW()`,
+      ...eventIds.flatMap((id) => [userId, id]),
+    );
+  }
+
+  /** Bulk "clear" — set-based sibling of `dismiss`. Never deletes an event. */
+  async dismissMany(userId: bigint, eventIds: bigint[]): Promise<void> {
+    if (eventIds.length === 0) return;
+    const values = eventIds.map(() => '(?, ?, NOW(), NOW())').join(', ');
+    await this.db.$executeRawUnsafe(
+      `INSERT INTO notification_reads (user_id, event_id, read_at, dismissed_at)
+       VALUES ${values}
+       ON DUPLICATE KEY UPDATE dismissed_at = NOW()`,
+      ...eventIds.flatMap((id) => [userId, id]),
+    );
+  }
+
+  /**
    * Both arms, with each arm's parameters assembled next to its own SQL.
    *
    * Verbose on purpose. A bind-order bug in a query built from two variable
@@ -428,8 +608,31 @@ export class NotificationsService {
     o: {
       take: number;
       cursor: string | null;
-      section: string | null;
+      /**
+       * Section PREFIXES to keep — `['order']`, `['product','sku']`, the whole
+       * "system" tab's five. Filtered in SQL, NOT after the fetch: the panel's
+       * tab badge is a server count, so its tab CONTENT has to be the server's
+       * answer too, or a tab reads "26" over an empty list until the user hunts
+       * for the rows with "Load more".
+       */
+      sections: string[] | null;
       muted: NotificationType[];
+      /**
+       * "Clear all" watermark (039). Every event at or before it is hidden
+       * outright — passed by ALL callers (feed, bell, page), because a cleared
+       * feed must read as cleared everywhere, not just in the list.
+       */
+      dismissedCursorAt?: Date | null;
+      /**
+       * The full-page screen's extra narrows. The feed and the bell pass none
+       * of these, so their query is byte-for-byte what it was — this is ONE
+       * visibility query with optional predicates, never a second copy of the
+       * two-arm audience rule (see the note on `unreadCount`).
+       */
+      search?: string | null;
+      /** Half-open [gte, lt) on `created_at`, on TOP of the retention floor. */
+      gte?: Date | null;
+      lt?: Date | null;
     },
   ): Promise<bigint[]> {
     const filters = (alias: string): { sql: string; params: unknown[] } => {
@@ -441,9 +644,32 @@ export class NotificationsService {
         parts.push(`${alias}.id < ?`);
         p.push(BigInt(o.cursor));
       }
-      if (o.section) {
-        parts.push(`${alias}.type LIKE ?`);
-        p.push(`${o.section}.%`);
+      if (o.sections && o.sections.length > 0) {
+        parts.push(
+          `(${o.sections.map(() => `${alias}.type LIKE ?`).join(' OR ')})`,
+        );
+        p.push(...o.sections.map((s) => `${s}.%`));
+      }
+      if (o.dismissedCursorAt) {
+        parts.push(`${alias}.created_at > ?`);
+        p.push(o.dismissedCursorAt);
+      }
+      if (o.search) {
+        // Spans the two rendered-at-write-time text columns. `title` is
+        // VARCHAR(191) and `body` VARCHAR(500); a leading-wildcard LIKE cannot
+        // use an index, but this runs only against the id set the two-arm scan
+        // already bounded, never the whole table.
+        parts.push(`(${alias}.title LIKE ? OR ${alias}.body LIKE ?)`);
+        const like = `%${o.search}%`;
+        p.push(like, like);
+      }
+      if (o.gte) {
+        parts.push(`${alias}.created_at >= ?`);
+        p.push(o.gte);
+      }
+      if (o.lt) {
+        parts.push(`${alias}.created_at < ?`);
+        p.push(o.lt);
       }
       if (o.muted.length > 0) {
         parts.push(
@@ -515,12 +741,13 @@ export class NotificationsService {
    */
   async unreadCount(userId: bigint): Promise<number> {
     const keys = await this.audienceKeys(userId);
-    const { muted, readCursorAt } = await this.prefs(userId);
+    const { muted, readCursorAt, dismissedCursorAt } = await this.prefs(userId);
     const ids = await this.candidateIds(userId, keys, {
       take: NotificationsService.UNREAD_CAP + 1,
       cursor: null,
-      section: null,
+      sections: null,
       muted,
+      dismissedCursorAt: dismissedCursorAt ? new Date(dismissedCursorAt) : null,
     });
     if (ids.length === 0) return 0;
 
@@ -533,6 +760,64 @@ export class NotificationsService {
       },
     });
     return Math.min(unread, NotificationsService.UNREAD_CAP + 1);
+  }
+
+  /**
+   * Unread count PER TAB, for the offcanvas's four pills.
+   *
+   * These are the whole viewer's unread totals, NOT a count of what the feed
+   * page happens to have loaded — "Load more" must never move these numbers.
+   * Each bucket is clamped at UNREAD_CAP+1 so the client can render "+99".
+   *
+   * Buckets mirror the panel's TABS: `product` folds in `sku.*`, `system` folds
+   * in everything else (security, banner, collection, user). One id scan, then
+   * a `type`-only fetch bucketed in memory — the same shape and cost as
+   * `unreadCount`, widened to fill four buckets past their cap.
+   */
+  async unreadCounts(userId: bigint): Promise<{
+    all: number;
+    order: number;
+    product: number;
+    system: number;
+  }> {
+    const cap = NotificationsService.UNREAD_CAP + 1;
+    const empty = { all: 0, order: 0, product: 0, system: 0 };
+
+    const keys = await this.audienceKeys(userId);
+    const { muted, readCursorAt, dismissedCursorAt } = await this.prefs(userId);
+    const ids = await this.candidateIds(userId, keys, {
+      take: cap * 5,
+      cursor: null,
+      sections: null,
+      muted,
+      dismissedCursorAt: dismissedCursorAt ? new Date(dismissedCursorAt) : null,
+    });
+    if (ids.length === 0) return empty;
+
+    const cursorDate = readCursorAt ? new Date(readCursorAt) : null;
+    const rows = await this.db.notificationEvent.findMany({
+      where: {
+        id: { in: ids },
+        ...(cursorDate ? { createdAt: { gt: cursorDate } } : {}),
+        reads: { none: { userId, readAt: { not: null } } },
+      },
+      select: { type: true },
+    });
+
+    const b = { ...empty };
+    for (const r of rows) {
+      b.all += 1;
+      const prefix = r.type.split('.')[0];
+      if (prefix === 'order') b.order += 1;
+      else if (prefix === 'product' || prefix === 'sku') b.product += 1;
+      else b.system += 1;
+    }
+    return {
+      all: Math.min(b.all, cap),
+      order: Math.min(b.order, cap),
+      product: Math.min(b.product, cap),
+      system: Math.min(b.system, cap),
+    };
   }
 
   // ── Per-user state ─────────────────────────────────────────────────────────
@@ -599,6 +884,22 @@ export class NotificationsService {
   }
 
   /**
+   * Clear EVERYTHING from this user's feed — the watermark sibling of
+   * `markAllRead`. One row, not one per event; the candidate scan then drops
+   * every event with `created_at <= dismissed_cursor_at`. Newer arrivals are
+   * unaffected. `NOW()` for the same reason as `markAllRead` — it is compared
+   * against a database-generated `created_at`.
+   */
+  async dismissAll(userId: bigint): Promise<void> {
+    await this.db.$executeRaw`
+      INSERT INTO notification_prefs (user_id, dismissed_cursor_at)
+      VALUES (${userId}, NOW())
+      ON DUPLICATE KEY UPDATE dismissed_cursor_at = NOW()
+    `;
+    await this.cache.del(`notif:prefs:u${userId}`);
+  }
+
+  /**
    * Save the gear.
    *
    * Only types the user is ELIGIBLE for are storable. Not for security — the
@@ -641,10 +942,10 @@ export class NotificationsService {
   }
 
   /**
-   * Retention sweep. Cold path — a nightly cron, never a request.
+   * Retention sweep. Cold path — the retention timer, never a request.
    *
    * Deletes in bounded chunks rather than one statement: a single
-   * `DELETE … WHERE created_at < ?` over 90 days of rows takes a lock long
+   * `DELETE … WHERE created_at < ?` over two weeks of rows takes a lock long
    * enough to stall every bell open on the box, and the cascade to
    * `notification_reads`/`_targets` multiplies it. Chunking keeps each
    * transaction short and lets other work interleave (doctrine §5 — cold paths
@@ -667,5 +968,56 @@ export class NotificationsService {
       );
     }
     return total;
+  }
+
+  // ── Retention timer ────────────────────────────────────────────────────────
+  //
+  // No `@nestjs/schedule` in this project — the pattern here is a plain
+  // interval in the lifecycle hooks, the same as ActivityService and
+  // CatalogCountsService. Every API instance runs it, so a Redis `setNx` lock
+  // makes exactly one instance per interval do the DELETE; the rest no-op.
+
+  private sweepInterval: ReturnType<typeof setInterval> | null = null;
+  private sweepKickoff: ReturnType<typeof setTimeout> | null = null;
+  private sweeping = false;
+
+  /** Every 6h, offset ~4min past boot so a deploy storm doesn't all sweep at once. */
+  private static readonly SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
+  private static readonly SWEEP_FIRST_MS = 4 * 60 * 1000;
+
+  onModuleInit(): void {
+    this.sweepKickoff = setTimeout(
+      () => void this.runSweep(),
+      NotificationsService.SWEEP_FIRST_MS,
+    );
+    this.sweepInterval = setInterval(
+      () => void this.runSweep(),
+      NotificationsService.SWEEP_EVERY_MS,
+    );
+  }
+
+  onModuleDestroy(): void {
+    if (this.sweepKickoff) clearTimeout(this.sweepKickoff);
+    if (this.sweepInterval) clearInterval(this.sweepInterval);
+  }
+
+  private async runSweep(): Promise<void> {
+    if (this.sweeping) return;
+    this.sweeping = true;
+    try {
+      // One winner per hour across the fleet. TTL < interval so a crash between
+      // acquiring and finishing doesn't wedge the sweep until the next restart.
+      const mine = await this.cache
+        .setNx('notif:sweep:lock', String(Date.now()), 3_600)
+        .catch(() => true); // Redis down ⇒ fail open: better a double DELETE than none.
+      if (!mine) return;
+      await this.sweep();
+    } catch (e) {
+      NotificationsService.logger.error(
+        `notification sweep failed: ${(e as Error).message}`,
+      );
+    } finally {
+      this.sweeping = false;
+    }
   }
 }

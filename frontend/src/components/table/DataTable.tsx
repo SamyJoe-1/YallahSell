@@ -273,7 +273,9 @@ export function DataTable<Row>({
                       ? "hover:bg-[var(--surface-muted)]"
                       : a.variant === "accent"
                         ? "bg-accent-400 text-primary-950 hover:bg-accent-300"
-                        : "bg-primary-600 text-white hover:bg-primary-500",
+                        : a.variant === "danger"
+                          ? "bg-danger text-white hover:brightness-110"
+                          : "bg-primary-600 text-white hover:bg-primary-500",
                 )}
               >
                 {a.icon}

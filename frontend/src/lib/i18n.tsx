@@ -122,6 +122,8 @@ const en = {
   "notif.live": "Live",
   "notif.offline": "Reconnecting…",
   "notif.loadMore": "Load more",
+  "notif.seeAll": "See all notifications",
+  "notif.clearAll": "Clear all",
   // Relative age — ONE unit each. `now` covers 0–20s and any clock skew.
   "notif.time.now": "now",
   "notif.time.seconds": "{n}s",
@@ -905,6 +907,8 @@ const ar: Record<MessageKey, string> = {
   "notif.live": "مباشر",
   "notif.offline": "جارٍ إعادة الاتصال…",
   "notif.loadMore": "تحميل المزيد",
+  "notif.seeAll": "عرض كل الإشعارات",
+  "notif.clearAll": "مسح الكل",
   "notif.time.now": "الآن",
   "notif.time.seconds": "{n} ث",
   "notif.time.minutes": "{n} د",

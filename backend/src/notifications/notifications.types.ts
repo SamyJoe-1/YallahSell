@@ -267,9 +267,10 @@ export const NOTIFICATIONS_TOPIC = 'notifications.v1';
 /**
  * How long a notification stays in the feed.
  *
- * 90 days. The feed is a "what happened lately" surface, not the audit trail —
- * `activity_log` is the permanent record and is partitioned for it. Keeping
- * notifications forever would grow a table that is read with an OR across two
- * arms on every bell open, to hold rows nobody will ever scroll to.
+ * 14 days (owner's call). The feed is a "what happened lately" surface, not the
+ * audit trail — `activity_log` is the permanent record and is partitioned for
+ * it. Anything older than two weeks is scrollback nobody reads, and keeping it
+ * only grows a table the two-arm feed query hits on every bell open. Enforced
+ * by `NotificationsService.sweep()`, run on the retention timer.
  */
-export const RETENTION_DAYS = 90;
+export const RETENTION_DAYS = 14;

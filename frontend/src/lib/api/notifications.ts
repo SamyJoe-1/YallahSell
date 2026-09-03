@@ -86,16 +86,24 @@ const ITEM_FIELDS = `
 export async function fetchNotifications(vars: {
   limit?: number;
   cursor?: string | null;
-  section?: string | null;
+  /**
+   * Section prefixes for the active tab — `["order"]`, `["product","sku"]`, …
+   * Filtered server-side so the tab's list matches its (server-counted) pill.
+   */
+  sections?: string[] | null;
 }): Promise<NotificationPage> {
   const res = await gql<{ notifications: NotificationPage }>(
-    `query Notifications($limit: Int, $cursor: String, $section: String) {
-       notifications(limit: $limit, cursor: $cursor, section: $section) {
+    `query Notifications($limit: Int, $cursor: String, $sections: [String!]) {
+       notifications(limit: $limit, cursor: $cursor, sections: $sections) {
          items { ${ITEM_FIELDS} }
          nextCursor
        }
      }`,
-    vars,
+    {
+      limit: vars.limit,
+      cursor: vars.cursor ?? undefined,
+      sections: vars.sections && vars.sections.length ? vars.sections : undefined,
+    },
     { auth: true },
   );
   return res.notifications;
@@ -108,6 +116,25 @@ export async function fetchUnreadCount(): Promise<number> {
     { auth: true },
   );
   return res.notificationUnreadCount;
+}
+
+/** Per-tab unread totals for the offcanvas pills. Whole-viewer, each capped at 100. */
+export interface NotificationUnreadCounts {
+  all: number;
+  order: number;
+  product: number;
+  system: number;
+}
+
+export async function fetchUnreadCounts(): Promise<NotificationUnreadCounts> {
+  const res = await gql<{ notificationUnreadCounts: NotificationUnreadCounts }>(
+    `query NotificationUnreadCounts {
+       notificationUnreadCounts { all order product system }
+     }`,
+    {},
+    { auth: true },
+  );
+  return res.notificationUnreadCounts;
 }
 
 export async function fetchNotificationSettings(): Promise<NotificationSettings> {
@@ -140,9 +167,38 @@ export async function markNotificationRead(id: string): Promise<void> {
   );
 }
 
+/** Bulk mark-read — the full-page table's row selection. */
+export async function markManyNotificationsRead(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await gql(
+    `mutation MarkNotificationsRead($ids: [ID!]!) { markNotificationsRead(ids: $ids) }`,
+    { ids },
+    { auth: true },
+  );
+}
+
+/** Bulk clear — the full-page table's row selection. Never deletes events. */
+export async function dismissManyNotifications(ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await gql(
+    `mutation DismissNotifications($ids: [ID!]!) { dismissNotifications(ids: $ids) }`,
+    { ids },
+    { auth: true },
+  );
+}
+
 export async function markAllNotificationsRead(): Promise<void> {
   await gql(
     `mutation MarkAllNotificationsRead { markAllNotificationsRead }`,
+    {},
+    { auth: true },
+  );
+}
+
+/** Clear the whole feed for the caller — one watermark, never deletes events. */
+export async function clearAllNotifications(): Promise<void> {
+  await gql(
+    `mutation DismissAllNotifications { dismissAllNotifications }`,
     {},
     { auth: true },
   );

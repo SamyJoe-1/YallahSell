@@ -2527,6 +2527,8 @@ model NotificationPref {
   mutedTypes   Json?     @map("muted_types")
   /// "Mark all read" watermark — one timestamp instead of N rows.
   readCursorAt DateTime? @map("read_cursor_at") @db.Timestamp(0)
+  /// "Clear all" watermark — the feed hides every event at or before it (039).
+  dismissedCursorAt DateTime? @map("dismissed_cursor_at") @db.Timestamp(0)
   updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
 
   @@map("notification_prefs")

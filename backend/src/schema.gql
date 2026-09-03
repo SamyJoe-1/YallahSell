@@ -1310,9 +1310,19 @@ type Mutation {
   deleteProfileFee(id: ID!): Boolean!
 
   """
+  Clear the ENTIRE feed for the caller. Writes ONE watermark row; events created afterwards are unaffected. Never deletes an event — other people still see it.
+  """
+  dismissAllNotifications: Boolean!
+
+  """
   Clear one row from YOUR feed. Never deletes the event — other people can still see it.
   """
   dismissNotification(id: ID!): Boolean!
+
+  """
+  Bulk clear — the full-page table’s row-selection action. Never deletes the events; at most 200 ids.
+  """
+  dismissNotifications(ids: [ID!]!): Boolean!
 
   """
   Acknowledge one section ("I saw it"). Writes ONE watermark row, not one per item. Returns false when the viewer may not see that counter.
@@ -1343,6 +1353,11 @@ type Mutation {
   """
   markAllNotificationsRead: Boolean!
   markNotificationRead(id: ID!): Boolean!
+
+  """
+  Bulk mark-read — the full-page table’s row-selection action. At most 200 ids; non-numeric ids are ignored.
+  """
+  markNotificationsRead(ids: [ID!]!): Boolean!
 
   """
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
@@ -1489,6 +1504,19 @@ input NotificationPrefsInput {
 type NotificationSettings {
   available: [String!]!
   muted: [String!]!
+}
+
+type NotificationTablePage {
+  pageInfo: AdminPageInfo!
+  rows: [Notification!]!
+  scanCapped: Boolean!
+}
+
+type NotificationUnreadCounts {
+  all: Int!
+  order: Int!
+  product: Int!
+  system: Int!
 }
 
 type OfferLogistics {
@@ -2567,15 +2595,35 @@ type Query {
   notificationUnreadCount: Int!
 
   """
+  Unread totals per offcanvas tab (all / order / product / system), each capped at 100. Whole-viewer counts — independent of how many feed rows are loaded.
+  """
+  notificationUnreadCounts: NotificationUnreadCounts!
+
+  """
   Your notification feed, newest first. Cursor-paginated; never returns an unbounded list.
   """
-  notifications(
-    cursor: String
-    limit: Int = 20
+  notifications(cursor: String, limit: Int = 20, sections: [String!]): NotificationPage!
 
-    """Filter to one section — the panel tabs pass `order`, `product`, …"""
+  """
+  The full-page feed (`/notifications`). The same list contract as every admin table — page / search / date window / sort — scoped to you exactly like the bell. Not permission-gated for the same reason the feed is not.
+  """
+  notificationsPage(
+    dateFrom: String
+    datePreset: DatePreset! = all
+    dateTo: String
+    dir: SortDir! = desc
+    ids: [ID!]
+    page: Int! = 1
+    perPage: Int! = 25
+
+    """Read-state filter."""
+    read: String! = "all"
+    search: String
+
+    """Section prefix — `order`, `product`, …"""
     section: String
-  ): NotificationPage!
+    sort: String
+  ): NotificationTablePage!
   order(id: ID!): OrderDetail!
 
   """

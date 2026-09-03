@@ -102,7 +102,7 @@ export interface HeaderAction {
   label: string;
   href?: string;
   onSelect?: () => void;
-  variant?: "primary" | "accent" | "outline" | "ghost";
+  variant?: "primary" | "accent" | "outline" | "ghost" | "danger";
   icon?: React.ReactNode;
   permission?: string;
 }

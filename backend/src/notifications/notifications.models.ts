@@ -15,9 +15,24 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
 } from 'class-validator';
+import { AdminListArgs } from '../admin/admin.args';
+import { PageInfoModel } from '../admin/admin.models';
 import { ALL_TYPES } from './notifications.types';
+
+/** The section prefixes the panel tabs and the full page filter on. */
+const SECTIONS = [
+  'order',
+  'product',
+  'sku',
+  'user',
+  'banner',
+  'collection',
+  'security',
+  'system',
+] as const;
 
 /**
  * Notifications, API surface.
@@ -113,23 +128,72 @@ export class NotificationFeedArgs {
   @IsNumberString()
   cursor?: string;
 
+  /**
+   * Section prefixes for the ACTIVE TAB — `['order']`, `['product','sku']`, or
+   * the "system" tab's five. Omitted / empty is the "All" tab. The feed is
+   * filtered server-side so the list a tab shows matches the count on its pill
+   * (which is a server count); client-side narrowing let a tab read "26" over
+   * an empty list.
+   */
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SECTIONS.length)
+  @IsIn([...SECTIONS], { each: true })
+  sections?: string[];
+}
+
+/**
+ * `/notifications` — the full-page feed. Same shared list contract as every
+ * other admin table (page / perPage / search / sort / dir / date window), plus
+ * this screen's own two narrows: `section` and `read`.
+ */
+@ArgsType()
+export class NotificationPageArgs extends AdminListArgs {
   @Field(() => String, {
     nullable: true,
-    description:
-      'Filter to one section — the panel tabs pass `order`, `product`, …',
+    description: 'Section prefix — `order`, `product`, …',
   })
   @IsOptional()
-  @IsIn([
-    'order',
-    'product',
-    'sku',
-    'user',
-    'banner',
-    'collection',
-    'security',
-    'system',
-  ])
+  @IsIn([...SECTIONS])
+  @MaxLength(20)
   section?: string;
+
+  @Field(() => String, {
+    defaultValue: 'all',
+    description: 'Read-state filter.',
+  })
+  @IsIn(['all', 'unread', 'read'])
+  read: 'all' | 'unread' | 'read' = 'all';
+
+  // `sort` is inherited from AdminListArgs. The service whitelists it to
+  // `createdAt` (default) | `type`; anything else falls back to newest-first,
+  // the same fail-safe every other list uses via `orderBy()`.
+}
+
+/**
+ * Per-tab unread totals for the offcanvas's four pills. Whole-viewer counts,
+ * not a tally of the loaded feed page; each clamped at 100 so the client can
+ * render "+99".
+ */
+@ObjectType('NotificationUnreadCounts')
+export class NotificationUnreadCountsModel {
+  @Field(() => Int) all!: number;
+  @Field(() => Int) order!: number;
+  @Field(() => Int) product!: number;
+  @Field(() => Int) system!: number;
+}
+
+@ObjectType('NotificationTablePage')
+export class NotificationTablePageModel {
+  @Field(() => [NotificationModel]) rows!: NotificationModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+  /**
+   * True when the viewer has more than the 5 000-row scan cap of visible
+   * notifications and the list is paging over the most recent slice. The client
+   * shows a one-line "showing the latest 5,000" hint; it is not an error.
+   */
+  @Field(() => Boolean) scanCapped!: boolean;
 }
 
 @InputType()

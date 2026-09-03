@@ -669,6 +669,51 @@ export async function fetchBanner(id: string): Promise<AdminBannerRow> {
   return res.adminBanner;
 }
 
+// ── Notifications (full page) ────────────────────────────────────────────────
+
+export interface NotificationRow {
+  id: string;
+  type: string;
+  title: string;
+  body?: string | null;
+  /** Deep-link params as a JSON string — same scalar as the bell feed. */
+  data?: string | null;
+  entityType: string;
+  entityId?: string | null;
+  itemCount: number;
+  actorLabel?: string | null;
+  createdAt: string;
+  read: boolean;
+}
+
+/**
+ * `/notifications` — the bell's feed with room to breathe. Same
+ * `URLSearchParams` contract as every other list; `section` and `read` are this
+ * screen's own narrows on top of the shared search + date window.
+ */
+export async function fetchNotificationsPage(
+  q: URLSearchParams,
+): Promise<TablePage<NotificationRow>> {
+  const res = await gql<{
+    notificationsPage: { rows: NotificationRow[]; pageInfo: PageInfo };
+  }>(
+    `query NotificationsPage(${LIST_VARS}, $section: String, $read: String) {
+       notificationsPage(${LIST_ARGS}, section: $section, read: $read) {
+         rows { id type title body data entityType entityId itemCount
+                actorLabel createdAt read }
+         ${PAGE_INFO}
+       }
+     }`,
+    {
+      ...baseVars(q),
+      section: q.get("section") || undefined,
+      read: q.get("read") || "all",
+    },
+    { auth: true },
+  );
+  return res.notificationsPage;
+}
+
 // ── Activity log ─────────────────────────────────────────────────────────────
 
 export interface ActivityLogRow {

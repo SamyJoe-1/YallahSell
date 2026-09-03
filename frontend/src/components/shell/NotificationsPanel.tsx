@@ -6,10 +6,12 @@ import { useI18n, type MessageKey, type Translate } from "@/lib/i18n";
 import { InlineError } from "@/components/feedback/Fallbacks";
 import { Icon, type IconName } from "./icons";
 import {
+  clearAllNotifications,
   dismissNotification,
   fetchNotificationSettings,
   fetchNotifications,
   fetchUnreadCount,
+  fetchUnreadCounts,
   markAllNotificationsRead,
   markNotificationRead,
   saveNotificationPrefs,
@@ -17,7 +19,9 @@ import {
   type NotificationItem,
   type NotificationSettings,
   type NotificationType,
+  type NotificationUnreadCounts,
 } from "@/lib/api/notifications";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 
 /**
  * The notification panel.
@@ -123,33 +127,84 @@ export function useNotifications() {
   const [loadedOnce, setLoadedOnce] = React.useState(false);
   const loadedOnceRef = React.useRef(false);
 
-  const load = React.useCallback(
-    async (opts?: { append?: boolean }) => {
-      setLoading(true);
+  /**
+   * The active tab's section prefixes (`[]` = "All"), the paging cursor, and a
+   * monotonic request id — all refs, because the live subscription and
+   * `loadMore` read them from closures created once, and a stale response from
+   * a superseded tab must be dropped rather than replace the new tab's list.
+   */
+  const sectionsRef = React.useRef<string[]>([]);
+  const cursorRef = React.useRef<string | null>(null);
+  const seqRef = React.useRef(0);
+
+  const load = React.useCallback(async (opts?: { append?: boolean }) => {
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await fetchNotifications({
+        limit: 20,
+        cursor: opts?.append ? cursorRef.current : null,
+        sections: sectionsRef.current,
+      });
+      // A newer load (tab switch) started while this was in flight — its result
+      // is the one that matters now.
+      if (seq !== seqRef.current) return;
+      setItems((prev) => (opts?.append ? [...prev, ...page.items] : page.items));
+      cursorRef.current = page.nextCursor;
+      setCursor(page.nextCursor);
+      loadedOnceRef.current = true;
+      setLoadedOnce(true);
+    } catch (e) {
+      if (seq === seqRef.current) setError(e as Error);
+    } finally {
+      if (seq === seqRef.current) setLoading(false);
+    }
+  }, []);
+
+  /**
+   * Point the feed at a tab. Clears the current list and cursor and refetches —
+   * the panel calls this on open and on every tab change, so `items` is always
+   * exactly the active tab's server-filtered page, matching its pill count.
+   */
+  const setSections = React.useCallback(
+    (sections: string[]) => {
+      sectionsRef.current = sections;
+      cursorRef.current = null;
+      setCursor(null);
+      setItems([]);
       setError(null);
-      try {
-        const page = await fetchNotifications({
-          limit: 20,
-          cursor: opts?.append ? cursor : null,
-        });
-        setItems((prev) =>
-          opts?.append ? [...prev, ...page.items] : page.items,
-        );
-        setCursor(page.nextCursor);
-        loadedOnceRef.current = true;
-        setLoadedOnce(true);
-      } catch (e) {
-        setError(e as Error);
-      } finally {
-        setLoading(false);
-      }
+      void load();
     },
-    [cursor],
+    [load],
   );
+
+  /** Does a live arrival belong on the tab currently shown? */
+  const matchesActiveTab = React.useCallback((type: string): boolean => {
+    const s = sectionsRef.current;
+    return s.length === 0 || s.includes(type.split(".")[0]);
+  }, []);
+
+  /**
+   * Per-tab unread totals. THE WHOLE VIEWER'S counts, straight from the server —
+   * not a tally of `items`, which is only the feed page(s) loaded so far.
+   * "Load more" pulls more rows into `items` and must never touch these pills.
+   */
+  const [tabCounts, setTabCounts] = React.useState<NotificationUnreadCounts>({
+    all: 0,
+    order: 0,
+    product: 0,
+    system: 0,
+  });
 
   const refreshCount = React.useCallback(async () => {
     try {
-      setUnread(await fetchUnreadCount());
+      const [n, counts] = await Promise.all([
+        fetchUnreadCount(),
+        fetchUnreadCounts(),
+      ]);
+      setUnread(n);
+      setTabCounts(counts);
     } catch {
       // A failed count must not surface as an error state — the bell simply
       // keeps its last value. There is nothing the user can do about it and
@@ -167,8 +222,14 @@ export function useNotifications() {
     let cancelled = false;
     const run = async () => {
       try {
-        const n = await fetchUnreadCount();
-        if (!cancelled) setUnread(n);
+        const [n, counts] = await Promise.all([
+          fetchUnreadCount(),
+          fetchUnreadCounts(),
+        ]);
+        if (!cancelled) {
+          setUnread(n);
+          setTabCounts(counts);
+        }
       } catch {
         // See refreshCount.
       }
@@ -184,10 +245,14 @@ export function useNotifications() {
     return subscribeToNotifications(
       (n) => {
         setUnread((u) => u + 1);
-        // Prepend only if the feed is already on screen. Building a list the
-        // user has never opened would grow unboundedly in memory over a long
-        // session for a panel that may never be looked at.
-        if (!loadedOnceRef.current) return;
+        // The tab pills are server truth, not derived from `items` — a live
+        // arrival has to re-ask for them. (`refreshCount` is stable.)
+        void refreshCount();
+        // Prepend only if the feed is already on screen AND the arrival belongs
+        // to the tab being shown — otherwise it would appear under a tab it is
+        // not part of, and vanish on the next refetch. (The pill still moves;
+        // `refreshCount` above handles that.)
+        if (!loadedOnceRef.current || !matchesActiveTab(n.type)) return;
         setItems((prev) =>
           prev.some((p) => p.id === n.id)
             ? prev
@@ -211,17 +276,21 @@ export function useNotifications() {
       },
       setLive,
     );
-  }, []);
+    // Both are stable useCallbacks — listed to satisfy the linter, they never
+    // cause a re-subscribe.
+  }, [refreshCount, matchesActiveTab]);
 
   return {
     items,
     unread,
+    tabCounts,
     loading,
     error,
     live,
     hasMore: cursor !== null,
     loadedOnce,
     load,
+    setSections,
     loadMore: () => void load({ append: true }),
     reload: () => void load(),
     markRead: (id: string) => {
@@ -230,17 +299,35 @@ export function useNotifications() {
       // authoritative on the next open either way.
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
       setUnread((u) => Math.max(0, u - 1));
-      void markNotificationRead(id).catch(() => undefined);
+      void markNotificationRead(id)
+        .then(() => refreshCount())
+        .catch(() => undefined);
     },
     readAll: () => {
       setItems((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnread(0);
-      void markAllNotificationsRead().catch(() => undefined);
+      setTabCounts({ all: 0, order: 0, product: 0, system: 0 });
+      void markAllNotificationsRead()
+        .then(() => refreshCount())
+        .catch(() => undefined);
     },
     clear: (id: string) => {
       setItems((prev) => prev.filter((n) => n.id !== id));
-      void dismissNotification(id).catch(() => undefined);
-      void refreshCount();
+      void dismissNotification(id)
+        .then(() => refreshCount())
+        .catch(() => undefined);
+    },
+    clearAll: () => {
+      // Watermark on the server — mirror it locally: empty the list, drop the
+      // cursor, zero every count. New arrivals after this moment still come in.
+      setItems([]);
+      cursorRef.current = null;
+      setCursor(null);
+      setUnread(0);
+      setTabCounts({ all: 0, order: 0, product: 0, system: 0 });
+      void clearAllNotifications()
+        .then(() => refreshCount())
+        .catch(() => undefined);
     },
   };
 }
@@ -255,27 +342,43 @@ export function NotificationsPanel({
   notifications: ReturnType<typeof useNotifications>;
 }) {
   const { t } = useI18n();
+  const router = useAppRouter();
   const [tab, setTab] = React.useState<Tab>("all");
   const [showSettings, setShowSettings] = React.useState(false);
   const {
     items,
+    tabCounts,
     markRead,
     readAll,
     clear,
+    clearAll,
     error,
     loading,
     live,
     hasMore,
-    load,
+    setSections,
     loadMore,
     reload,
     loadedOnce,
   } = notifications;
 
-  // Fetch on first open — see the file docblock.
+  const openFullPage = React.useCallback(() => {
+    onClose();
+    router.push("/notifications");
+  }, [onClose, router]);
+
+  const activeSections = React.useMemo(
+    () => TABS.find((x) => x.key === tab)?.sections ?? [],
+    [tab],
+  );
+
+  // Point the feed at the active tab — on open, and on every tab switch. The
+  // list is then the server's answer for that tab, so it matches the pill's
+  // (also server-side) count instead of being a client filter over a global
+  // page that a tab's rows might be 200 entries deep in.
   React.useEffect(() => {
-    if (open && !loadedOnce) void load();
-  }, [open, loadedOnce, load]);
+    if (open) setSections(activeSections);
+  }, [open, activeSections, setSections]);
 
   // Heartbeat. `relAge` is computed at render, so without a periodic re-render
   // an open panel freezes every row at the age it had on open — the "it always
@@ -302,11 +405,9 @@ export function NotificationsPanel({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose, showSettings]);
 
-  const sections = TABS.find((x) => x.key === tab)?.sections ?? [];
-  const visible =
-    sections.length === 0
-      ? items
-      : items.filter((n) => sections.includes(n.type.split(".")[0]));
+  // The feed is already scoped to the active tab server-side (see the effect
+  // above), so what came back IS what this tab shows.
+  const visible = items;
 
   return (
     <>
@@ -350,9 +451,16 @@ export function NotificationsPanel({
               <button
                 type="button"
                 onClick={readAll}
-                className="rounded-full px-2.5 py-1 text-[11.5px] font-bold text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+                className="rounded-full px-2 py-1 text-[11.5px] font-bold text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
               >
                 {t("shell.readAll")}
+              </button>
+              <button
+                type="button"
+                onClick={clearAll}
+                className="rounded-full px-2 py-1 text-[11.5px] font-bold text-danger transition-colors hover:bg-danger/10"
+              >
+                {t("notif.clearAll")}
               </button>
               <button
                 type="button"
@@ -377,13 +485,9 @@ export function NotificationsPanel({
             <div className="mx-5 mb-3 flex gap-1 rounded-full bg-[var(--surface-sunken)]/80 p-1">
               {TABS.map((tb) => {
                 const sel = tb.key === tab;
-                const count =
-                  tb.sections.length === 0
-                    ? items.filter((n) => !n.read).length
-                    : items.filter(
-                        (n) =>
-                          !n.read && tb.sections.includes(n.type.split(".")[0]),
-                      ).length;
+                // Whole-viewer unread for this tab, from the server — NOT a
+                // count of the loaded feed. "Load more" never moves it.
+                const count = tabCounts[tb.key];
                 return (
                   <button
                     key={tb.key}
@@ -399,7 +503,8 @@ export function NotificationsPanel({
                     {t(tb.labelKey)}
                     {count > 0 && (
                       <span className="min-w-[16px] rounded-full bg-danger px-1 font-mono text-[9.5px] leading-[15px] text-white">
-                        {count}
+                        {/* Server caps each tab at 100 — past that it is "+99". */}
+                        {count > 99 ? "+99" : count}
                       </span>
                     )}
                   </button>
@@ -513,6 +618,17 @@ export function NotificationsPanel({
                 </button>
               )}
             </div>
+
+            {/* Always-visible footer — the way to the full page. Separate from
+                "Load more": that stays inline paging, this leaves the panel. */}
+            <button
+              type="button"
+              onClick={openFullPage}
+              className="flex shrink-0 items-center justify-center gap-1.5 border-t border-[var(--border-subtle)] px-5 py-3 text-[12px] font-bold text-[var(--brand)] transition-colors hover:bg-[var(--brand-soft)]"
+            >
+              {t("notif.seeAll")}
+              <Icon name="arrowLeft" size={13} strokeWidth={2.5} className="rotate-180 rtl:rotate-0" />
+            </button>
           </>
         )}
       </section>
