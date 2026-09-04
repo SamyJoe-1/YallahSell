@@ -633,6 +633,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       /** Half-open [gte, lt) on `created_at`, on TOP of the retention floor. */
       gte?: Date | null;
       lt?: Date | null;
+      /**
+       * Bell / tab-pill path only. Pushes the UNREAD test INTO the SQL so a
+       * `LIMIT 100` returns 100 genuinely-unread rows — not "100 newest, then
+       * filter", which under-counts the moment any of the newest 100 are read
+       * while hundreds more sit unread below them. `readCursorAt` is the
+       * "mark all read" watermark; anything at or before it counts as read.
+       */
+      unreadOnly?: boolean;
+      readCursorAt?: Date | null;
     },
   ): Promise<bigint[]> {
     const filters = (alias: string): { sql: string; params: unknown[] } => {
@@ -653,6 +662,18 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
       if (o.dismissedCursorAt) {
         parts.push(`${alias}.created_at > ?`);
         p.push(o.dismissedCursorAt);
+      }
+      if (o.unreadOnly) {
+        if (o.readCursorAt) {
+          parts.push(`${alias}.created_at > ?`);
+          p.push(o.readCursorAt);
+        }
+        parts.push(
+          `NOT EXISTS (SELECT 1 FROM notification_reads nru
+                        WHERE nru.event_id = ${alias}.id AND nru.user_id = ?
+                          AND nru.read_at IS NOT NULL)`,
+        );
+        p.push(userId);
       }
       if (o.search) {
         // Spans the two rendered-at-write-time text columns. `title` is
@@ -734,45 +755,28 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
   /**
    * Unread count for the bell. Capped — see UNREAD_CAP.
    *
-   * Reuses the feed's own id query rather than a parallel COUNT with its own
-   * copy of the visibility rules. Two implementations of "what can this user
-   * see" is how one of them ends up wrong, and the one that is wrong here shows
-   * a badge for notifications the user cannot open.
+   * Exactly the `all` bucket of `unreadCounts()` — ONE implementation, so the
+   * navbar bell and the panel's "All" pill can never disagree (they used to:
+   * the bell scanned 100 rows, the pills 500, and the bell under-counted).
    */
   async unreadCount(userId: bigint): Promise<number> {
-    const keys = await this.audienceKeys(userId);
-    const { muted, readCursorAt, dismissedCursorAt } = await this.prefs(userId);
-    const ids = await this.candidateIds(userId, keys, {
-      take: NotificationsService.UNREAD_CAP + 1,
-      cursor: null,
-      sections: null,
-      muted,
-      dismissedCursorAt: dismissedCursorAt ? new Date(dismissedCursorAt) : null,
-    });
-    if (ids.length === 0) return 0;
-
-    const cursorDate = readCursorAt ? new Date(readCursorAt) : null;
-    const unread = await this.db.notificationEvent.count({
-      where: {
-        id: { in: ids },
-        ...(cursorDate ? { createdAt: { gt: cursorDate } } : {}),
-        reads: { none: { userId, readAt: { not: null } } },
-      },
-    });
-    return Math.min(unread, NotificationsService.UNREAD_CAP + 1);
+    return (await this.unreadCounts(userId)).all;
   }
 
   /**
-   * Unread count PER TAB, for the offcanvas's four pills.
+   * Unread count, total and PER TAB, for the navbar bell and the offcanvas's
+   * four pills. Whole-viewer totals — NOT a count of the loaded feed page, so
+   * "Load more" never moves them.
    *
-   * These are the whole viewer's unread totals, NOT a count of what the feed
-   * page happens to have loaded — "Load more" must never move these numbers.
-   * Each bucket is clamped at UNREAD_CAP+1 so the client can render "+99".
+   * ONE scan of at most UNREAD_CAP+1 (= 100) rows that are ALREADY unread in
+   * SQL (`unreadOnly` pushes the read test into the query). `all` is just how
+   * many came back; hit the ceiling → the client renders "+99", otherwise it
+   * shows the real number. Past 100 total unread the per-tab splits are of the
+   * newest 100 only — deliberately: counting further is work nobody reads, and
+   * `all` still correctly pins to the cap.
    *
    * Buckets mirror the panel's TABS: `product` folds in `sku.*`, `system` folds
-   * in everything else (security, banner, collection, user). One id scan, then
-   * a `type`-only fetch bucketed in memory — the same shape and cost as
-   * `unreadCount`, widened to fill four buckets past their cap.
+   * in everything else (security, banner, collection, user).
    */
   async unreadCounts(userId: bigint): Promise<{
     all: number;
@@ -786,21 +790,20 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     const keys = await this.audienceKeys(userId);
     const { muted, readCursorAt, dismissedCursorAt } = await this.prefs(userId);
     const ids = await this.candidateIds(userId, keys, {
-      take: cap * 5,
+      take: cap,
       cursor: null,
       sections: null,
       muted,
       dismissedCursorAt: dismissedCursorAt ? new Date(dismissedCursorAt) : null,
+      unreadOnly: true,
+      readCursorAt: readCursorAt ? new Date(readCursorAt) : null,
     });
     if (ids.length === 0) return empty;
 
-    const cursorDate = readCursorAt ? new Date(readCursorAt) : null;
+    // The rows are already unread (filtered in SQL) — this fetch is only to
+    // split them by section for the tab pills.
     const rows = await this.db.notificationEvent.findMany({
-      where: {
-        id: { in: ids },
-        ...(cursorDate ? { createdAt: { gt: cursorDate } } : {}),
-        reads: { none: { userId, readAt: { not: null } } },
-      },
+      where: { id: { in: ids } },
       select: { type: true },
     });
 
