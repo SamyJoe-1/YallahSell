@@ -40,9 +40,9 @@ export interface OrderCardGroup {
 export const ORDER_CARD_GROUPS: OrderCardGroup[] = [
   { key: "all", labelKey: "orders.tab.all", statuses: [], tone: "neutral" },
   {
-    key: "pending_proc",
-    labelKey: "orders.card.pendingProc",
-    statuses: ["pending", "processing"],
+    key: "pending",
+    labelKey: "status.pending",
+    statuses: ["pending"],
     tone: "info",
   },
   { key: "no_answer", labelKey: "status.no_answer", statuses: ["no_answer"], tone: "warning" },
@@ -102,7 +102,7 @@ const CARD_ICON: Record<string, React.ReactNode> = {
       <path d="M4 5h16M4 12h16M4 19h16" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
     </svg>
   ),
-  pending_proc: (
+  pending: (
     <svg {...ICON_ATTRS}>
       <circle cx="12" cy="12" r="8.5" stroke="currentColor" strokeWidth="1.7" />
       <path d="M12 7.5V12l3 2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />

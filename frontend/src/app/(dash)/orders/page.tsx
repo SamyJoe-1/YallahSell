@@ -54,8 +54,8 @@ import { OrderDeleteDialog } from "./OrderDeleteDialog";
  *   mine        My Orders   — orders assigned to me (agent_id = my id)
  *   unassigned  Unassigned  — orders with no operator (agent_id IS NULL)
  *   pending     status = pending
- *   processing  status ∈ {processing, no_answer}
  *   shipping    status ∈ {wfd, dip}
+ *   delivered   status = delivered
  *   returned    status = returned
  *
  * The view is injected into the loader exactly the way `/users` injects
@@ -72,8 +72,8 @@ type ViewKey =
   | "mine"
   | "unassigned"
   | "pending"
-  | "processing"
   | "shipping"
+  | "delivered"
   | "returned";
 
 /**
@@ -86,8 +86,8 @@ const ORDERS_DATE_PRESET = "this_month" as const;
 
 const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
   pending: ["pending"],
-  processing: ["processing", "no_answer"],
   shipping: ["wfd", "dip"],
+  delivered: ["delivered"],
   returned: ["returned"],
 };
 
@@ -96,8 +96,8 @@ const VIEW_TITLE: Record<ViewKey, MessageKey> = {
   mine: "nav.ordersMine",
   unassigned: "nav.ordersUnassigned",
   pending: "nav.ordersPending",
-  processing: "nav.ordersProcessing",
   shipping: "nav.ordersShipping",
+  delivered: "nav.ordersDelivered",
   returned: "nav.ordersReturned",
 };
 
