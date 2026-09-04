@@ -294,7 +294,10 @@ export class AdminUsersService {
     const picked = numericIds(args.ids);
     if (picked) where.id = { in: picked.map((n) => BigInt(n)) };
 
-    if (w.gte || w.lt) {
+    // A checked-rows export means "exactly these users". Applying the date
+    // window on top would silently drop any picked user created outside it,
+    // which is why the client also hides the date control once rows are ticked.
+    if (!picked && (w.gte || w.lt)) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
     }
 

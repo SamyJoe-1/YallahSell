@@ -299,12 +299,17 @@ export class OrdersService {
       ...OrdersService.callCountClause(f.callCount),
       ...OrdersService.itemsClause(f.productIds, f.skuIds),
       ...OrdersService.searchClause(f.search),
-      ...OrdersService.dateClause(
-        f.datePreset,
-        f.dateFrom,
-        f.dateTo,
-        f.dateField,
-      ),
+      // A checked-rows export means "exactly these orders". Applying the date
+      // window on top would silently drop any picked order outside it, which is
+      // why the client also hides the date control once rows are ticked.
+      ...(picked
+        ? {}
+        : OrdersService.dateClause(
+            f.datePreset,
+            f.dateFrom,
+            f.dateTo,
+            f.dateField,
+          )),
     };
   }
 

@@ -70,8 +70,24 @@ const POLL_MS = 1200;
 /** Give up after 15 minutes rather than polling a dead job forever. */
 const MAX_POLLS = (15 * 60 * 1000) / POLL_MS;
 
+/**
+ * The export window opens at THIS MONTH, never at the list's "all time" default:
+ * an unbounded export of a hot table is the request most likely to time out, to
+ * hit the 100k row cap, or to hand someone a sheet far larger than they meant to
+ * ask for. If the operator has already narrowed the list's own date filter, that
+ * (narrower) choice is respected instead. A selected-rows export ignores the
+ * window entirely — see `run` — so the control is hidden in that case.
+ */
+function seedPreset(state: TableState): DatePreset {
+  return state.datePreset === "all" ? "this_month" : state.datePreset;
+}
+
 export function ExportDialog({ open, onClose, kind, state, showDate, total, selectedIds, t, buildArgs }: Props) {
-  const [preset, setPreset] = React.useState<DatePreset>(state.datePreset);
+  // Non-empty ⇒ the sheet is exactly the ticked rows; the date window does not
+  // apply and its control is not shown.
+  const hasSelection = Boolean(selectedIds && selectedIds.length);
+
+  const [preset, setPreset] = React.useState<DatePreset>(() => seedPreset(state));
   const [from, setFrom] = React.useState(state.dateFrom ?? "");
   const [to, setTo] = React.useState(state.dateTo ?? "");
   const [job, setJob] = React.useState<ExportJob | null>(null);
@@ -102,7 +118,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
 
   React.useEffect(() => {
     if (open) {
-      setPreset(state.datePreset);
+      setPreset(seedPreset(state));
       setFrom(state.dateFrom ?? "");
       setTo(state.dateTo ?? "");
       setJob(null);
@@ -117,11 +133,17 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
   const run = async (): Promise<void> => {
     setBusy(true);
     try {
-      const dateArgs = {
-        datePreset: preset,
-        dateFrom: preset === "custom" ? from || undefined : undefined,
-        dateTo: preset === "custom" ? to || undefined : undefined,
-      };
+      // A selected-rows export is "exactly these rows". Sending any window with
+      // it would let the server drop a ticked row that falls outside the range —
+      // so the request goes up explicitly unbounded (the backend also ignores
+      // the window when `ids` is present; this keeps the job's label honest).
+      const dateArgs = hasSelection
+        ? { datePreset: "all" as DatePreset, dateFrom: undefined, dateTo: undefined }
+        : {
+            datePreset: preset,
+            dateFrom: preset === "custom" ? from || undefined : undefined,
+            dateTo: preset === "custom" ? to || undefined : undefined,
+          };
       const ids = selectedIds && selectedIds.length ? selectedIds : undefined;
       const started = buildArgs
         ? await startOrdersExport({
@@ -220,7 +242,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
         <div className="space-y-4 p-5">
           {!job && (
             <>
-              {showDate && (
+              {showDate && !hasSelection && (
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
                     {t("table.dateRange")}
@@ -272,9 +294,9 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
                   current one — the count came from that load, not a fresh
                   query, so it stops being true the moment the date range in
                   this dialog is changed. */}
-              {selectedIds && selectedIds.length > 0 ? (
+              {hasSelection ? (
                 <p className="text-xs font-medium text-[var(--text-body)]">
-                  {t("export.selectedCount", { n: selectedIds.length })}
+                  {t("export.selectedCount", { n: selectedIds!.length })}
                 </p>
               ) : (
                 total !== undefined &&
