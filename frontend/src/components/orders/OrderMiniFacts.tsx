@@ -31,7 +31,7 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  * settled). If the rule changes there, change it here too.
  */
 
-type Tone = "danger" | "success" | "strong" | "muted";
+type Tone = "danger" | "success" | "strong" | "muted" | "white";
 
 function toneClass(tone: Tone | undefined): string {
   switch (tone) {
@@ -43,6 +43,8 @@ function toneClass(tone: Tone | undefined): string {
       return "font-bold text-[var(--text-strong)]";
     case "muted":
       return "text-[var(--text-muted)]";
+    case "white":
+      return "font-semibold text-[var(--text-strong)]";
     default:
       return "text-[var(--text-body)]";
   }
@@ -194,7 +196,13 @@ export function MiniTotals({
 
 /* ── Finance ────────────────────────────────────────────────────────────────── */
 
-type Line = { label: string; value: string; tone?: Tone };
+type Line = {
+  label: string;
+  value: string;
+  tone?: Tone;
+  /** The section's bottom line — rendered bigger, with a divider above it. */
+  big?: boolean;
+};
 
 type Group = {
   key: string;
@@ -219,6 +227,17 @@ export function MiniFinance({
   const neg = (v: string): string =>
     Number(v) === 0 ? money(v) : `−${money(v)}`;
   const profitTone = (v: string): Tone => (Number(v) < 0 ? "danger" : "success");
+  /**
+   * Explicit sign — "+254.00" green, "−254.00" red. Used on Final Price and
+   * Primary Profit. The bottom-line profit (Total Profit / collapsed "Profit")
+   * stays plain — it is the headline figure, weighted not prefixed.
+   */
+  const signed = (v: string): string =>
+    Number(v) === 0
+      ? money(v)
+      : Number(v) < 0
+        ? `−${money(v.replace(/^-/, ""))}`
+        : `+${money(v)}`;
 
   const isDrop = order.type === "drop_shipping";
   const isTerminal = order.status === "delivered" || order.status === "returned";
@@ -246,25 +265,42 @@ export function MiniFinance({
           tone: "danger" as const,
         }));
 
+  // Primary Profit == Total Profit (no up/cross-sell uplift) ⇒ one "Profit" line.
+  const profitCollapsed = Number(m.primaryProfit) === Number(m.totalProfit);
   const merchantLines: Line[] = isDrop
     ? [
+        { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
         { label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" },
-        {
-          label: t("orders.primaryProfit"),
-          value: money(m.primaryProfit),
-          tone: profitTone(m.primaryProfit),
-        },
-        {
-          label: t("orders.totalProfit"),
-          value: money(m.totalProfit),
-          tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
-        },
+        ...(profitCollapsed
+          ? [
+              {
+                label: t("orders.merchantProfit"),
+                value: money(m.totalProfit),
+                tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+                big: true,
+              } as Line,
+            ]
+          : [
+              {
+                label: t("orders.primaryProfit"),
+                value: signed(m.primaryProfit),
+                tone: profitTone(m.primaryProfit),
+              } as Line,
+              {
+                label: t("orders.totalProfit"),
+                value: money(m.totalProfit),
+                tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+                big: true,
+              } as Line,
+            ]),
       ]
     : [
+        { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
         {
           label: t("orders.merchantProfit"),
           value: money(m.merchantNet),
           tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
+          big: true,
         },
       ];
 
@@ -320,10 +356,8 @@ export function MiniFinance({
         <div
           className={cn(
             // auto-fit: three side by side when they fit, one per row when they
-            // do not. `flex-1` + `auto-rows-fr` make the cards divide whatever
-            // height the panel is given so the block ends flush with the client
-            // form beside it.
-            "grid flex-1 auto-rows-fr gap-2",
+            // do not. Height is natural — no forced match to the client form.
+            "grid gap-2",
             "[grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]",
           )}
         >
@@ -343,13 +377,14 @@ export function MiniFinance({
               >
                 {g.title}
               </p>
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-1 flex-col gap-0.5">
                 {g.lines.map((l, i) => (
                   <Fact
                     key={`${l.label}:${i}`}
                     label={l.label}
                     value={l.value}
                     tone={l.tone}
+                    big={l.big}
                   />
                 ))}
               </div>
@@ -365,17 +400,33 @@ function Fact({
   label,
   value,
   tone,
+  big,
 }: {
   label: string;
   value: string;
   tone?: Tone;
+  big?: boolean;
 }) {
   return (
-    <div className="flex items-baseline justify-between gap-2 text-xs">
+    <div
+      className={cn(
+        "flex items-baseline justify-between gap-2 text-xs",
+        // The section's headline figure: pushed to the bottom, ruled off, and
+        // scaled up so it is the first thing the eye lands on in the card.
+        big &&
+          "mt-auto border-t border-[var(--border)] pt-1.5 text-[13px] font-medium",
+      )}
+    >
       <span className="truncate text-[var(--text-muted)]" title={label}>
         {label}
       </span>
-      <span className={cn("shrink-0 tabular-nums", toneClass(tone))}>
+      <span
+        className={cn(
+          "shrink-0 tabular-nums",
+          toneClass(tone),
+          big && "text-lg font-extrabold leading-none",
+        )}
+      >
         {value}
       </span>
     </div>

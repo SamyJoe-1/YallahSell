@@ -60,7 +60,7 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  * header says which of the two you are reading.
  */
 
-type Tone = "danger" | "success" | "strong" | "muted";
+type Tone = "danger" | "success" | "strong" | "muted" | "white";
 
 type Line = {
   /** Pre-resolved label — some come from i18n, some (fee accruals) from the API. */
@@ -84,6 +84,18 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
   /** A profit line is green — unless it is actually a loss, which is not. */
   const profitTone = (v: string): Tone =>
     Number(v) < 0 ? "danger" : "success";
+  /**
+   * Explicit sign — "+254.00" green, "−254.00" red — so direction reads at a
+   * glance. Used on Final Price and Primary Profit. The bottom-line profit
+   * (Total Profit / the collapsed "Profit" line) is deliberately LEFT PLAIN:
+   * it is the headline figure and takes its emphasis from weight, not a prefix.
+   */
+  const signed = (v: string): string =>
+    Number(v) === 0
+      ? money(v)
+      : Number(v) < 0
+        ? `−${money(v.replace(/^-/, ""))}`
+        : `+${money(v)}`;
 
   const isDrop = order.type === "drop_shipping";
   const isTerminal =
@@ -121,21 +133,38 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
   }, [isDrop, isTerminal, order.status, order.fees, m.operationFee]);
 
   // ── Merchant ──────────────────────────────────────────────────────────────
+  // When up/cross-sells added nothing, Primary Profit and Total Profit are the
+  // same number — showing both is just a repeated row. Collapse to one "Profit"
+  // line in that case.
+  const profitCollapsed =
+    Number(m.primaryProfit) === Number(m.totalProfit);
   const merchantLines: Line[] = isDrop
     ? [
+        { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
         { label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" },
-        {
-          label: t("orders.primaryProfit"),
-          value: money(m.primaryProfit),
-          tone: profitTone(m.primaryProfit),
-        },
-        {
-          label: t("orders.totalProfit"),
-          value: money(m.totalProfit),
-          tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
-        },
+        ...(profitCollapsed
+          ? [
+              {
+                label: t("orders.merchantProfit"),
+                value: money(m.totalProfit),
+                tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+              } as Line,
+            ]
+          : [
+              {
+                label: t("orders.primaryProfit"),
+                value: signed(m.primaryProfit),
+                tone: profitTone(m.primaryProfit),
+              } as Line,
+              {
+                label: t("orders.totalProfit"),
+                value: money(m.totalProfit),
+                tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+              } as Line,
+            ]),
       ]
     : [
+        { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
         {
           label: t("orders.merchantProfit"),
           value: money(m.merchantNet),
@@ -211,6 +240,7 @@ function LineRow({ line }: { line: Line }) {
           line.tone === "success" && "font-semibold text-success",
           line.tone === "strong" && "text-base font-bold text-success",
           line.tone === "muted" && "text-[var(--text-muted)]",
+          line.tone === "white" && "font-semibold text-[var(--text-strong)]",
         )}
       >
         {line.value}

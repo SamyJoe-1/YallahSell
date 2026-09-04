@@ -322,7 +322,12 @@ function UpsellQtyDialog({
       <div className="flex items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-2.5">
         <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border)] bg-[var(--surface)]">
           {item.thumbnail && (
-            <ImageZoom src={item.thumbnail} alt={item.skuCode} className="h-full w-full object-cover" />
+            <ImageZoom
+              src={item.thumbnail}
+              alt={item.skuCode}
+              wrapperClassName="h-full w-full"
+              className="h-full w-full object-cover"
+            />
           )}
         </span>
         <div className="min-w-0">
@@ -391,6 +396,7 @@ function ItemRow({
               <ImageZoom
                 src={item.thumbnail}
                 alt={title}
+                wrapperClassName="h-full w-full"
                 className="h-full w-full object-cover"
               />
             )}

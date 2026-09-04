@@ -136,6 +136,15 @@ export class OrdersResolver {
       canBackToPending: boolean;
       nextStatuses: readonly string[];
       nextDispatchStages: readonly string[];
+      /**
+       * The caller IS this order's merchant. It unlocks the OPERATION section
+       * unconditionally — those fees (delivery / RTO for drop-shipping, the
+       * accrued profile fees for a service order) are money billed to HIM, and
+       * a merchant has to be able to account for every dollar he pays. It does
+       * NOT unlock the Merchant or Platform sections — margin split and our cut
+       * stay behind their own grants.
+       */
+      isOrderMerchant: boolean;
     },
   ): OrderCapabilitiesModel {
     const has = (k: string) => perms.has(k);
@@ -156,7 +165,7 @@ export class OrdersResolver {
       advanceDispatch:
         has('orders.dispatch.advance') && d.nextDispatchStages.length > 0,
 
-      viewFees: has('orders.finance.viewFees'),
+      viewFees: has('orders.finance.viewFees') || d.isOrderMerchant,
       viewMarketerFinance: has('orders.finance.viewMarketer'),
       viewCompanyFinance: has('orders.finance.viewCompany'),
 
@@ -211,7 +220,10 @@ export class OrdersResolver {
       this.orders.detail(await this.viewer(me), BigInt(id)),
       this.authz.getEffectivePermissions(me.id),
     ]);
-    const can = this.capabilities(perms, detail);
+    const can = this.capabilities(perms, {
+      ...detail,
+      isOrderMerchant: (detail.order.merchantId as bigint) === me.id,
+    });
     // Resolve the merchant's name ONLY for a caller allowed to see it, and only
     // then — one 24h-cached `users` lookup (the activity-timeline path), skipped
     // entirely for merchants viewing their own orders.
