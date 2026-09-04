@@ -62,12 +62,42 @@ const aix = indexOf(ar.skus);
 check("zero-axis product resolves its only SKU", initialSelection(aix), {});
 check("...and that key finds it", aix.byKey.get(canonicalKey({}))?.code, "ARG-100");
 
+// ── editorial fixture: one size sold out, chip axis ──
+const oud = LANDING_FIXTURES["oud-royal"];
+const oix = indexOf(oud.skus);
+let osel = initialSelection(oix);
+check("editorial opens on the first in-stock size", osel, { size: "30" });
+check("100ml is struck (sold out)", isAvailable(oix, osel, "size", "100"), false);
+check("60ml is buyable", isAvailable(oix, osel, "size", "60"), true);
+
+osel = applyChoiceAvailable(oix, osel, "size", "60");
+check("choosing 60ml resolves its own SKU", oix.byKey.get(canonicalKey(osel))?.code, "OUD-60");
+
+// Clicking the sold-out size is still honoured — there is no other axis to
+// repair, so the page must show it as unavailable rather than silently
+// switching the customer to a size they did not pick.
+osel = applyChoiceAvailable(oix, osel, "size", "100");
+check("clicking the sold-out size is honoured, not redirected", osel.size, "100");
+check("...and that SKU reports out of stock", oix.byKey.get(canonicalKey(osel))?.inStock, false);
+
 // ── money: the reason amounts are strings ──
 const toMinor = (a: string) => { const [i, f = ""] = a.split("."); return +i * 100 + +((f + "00").slice(0, 2)); };
 const fromMinor = (n: number) => (n / 100).toFixed(2);
 check("299.00 x 3 is exact", fromMinor(toMinor("299.00") * 3), "897.00");
 check("433.50 x 3 is exact (float gives 1300.4999999999998)", fromMinor(toMinor("433.50") * 3), "1300.50");
 check("float would have been wrong", (433.50 * 3).toFixed(2) === "1300.50", true);
+
+// ── the editorial price numeral (regression: "٥٤٠ ." from regex-scraping) ──
+const numeral = (amount: string, locale: "ar" | "en") => {
+  const n = Number(amount);
+  return new Intl.NumberFormat(locale === "ar" ? "ar-SA" : "en-US", {
+    minimumFractionDigits: n % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(n);
+};
+check("whole price carries no stray separator", numeral("540.00", "ar"), "٥٤٠");
+check("...and no trailing period from the ر.س symbol", /[.]/.test(numeral("540.00", "ar")), false);
+check("fractional price keeps both decimals", numeral("433.50", "en"), "433.50");
 
 console.log(fails ? `\n${fails} FAILED` : "\nall passed");
 process.exit(fails ? 1 : 0);

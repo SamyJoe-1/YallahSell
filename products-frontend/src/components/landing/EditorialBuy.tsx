@@ -88,7 +88,7 @@ export function EditorialBuy({
           <p className="lp-ed-price" style={{ marginTop: axis ? 26 : 0 }}>
             {price ? (
               <>
-                <span>{stripCurrency(money(price))}</span>
+                <span>{priceNumeral(price, page.locale)}</span>
                 <small>{price.currencySymbol ?? price.currencyCode}</small>
               </>
             ) : null}
@@ -142,10 +142,21 @@ export function EditorialBuy({
 }
 
 /**
- * `formatMoney` returns "890 ر.س"; the editorial price sets the numeral and
- * the currency at different sizes, so the symbol is split back off rather
- * than re-implementing the locale-aware number formatting that produced it.
+ * The numeral alone, for the split price treatment.
+ *
+ * NOT scraped out of `formatMoney`'s output. The obvious-looking
+ * `.replace(/[^\d٠-٩.,٫\s]/g, "")` is a trap: the Saudi symbol is "ر.س", so
+ * stripping its letters leaves the period behind and the page renders
+ * "٥٤٠ ." — which is what it did until this was fixed. Formatting the number
+ * directly is both correct and cheaper.
+ *
+ * The options mirror `formatMoney` exactly so the big numeral and the sticky
+ * bar can never disagree about how many decimals a price has.
  */
-function stripCurrency(formatted: string): string {
-  return formatted.replace(/[^\d٠-٩.,٫\s]/g, "").trim();
+function priceNumeral(m: LandingSku["price"], locale: "ar" | "en"): string {
+  const n = Number(m.amount);
+  return new Intl.NumberFormat(locale === "ar" ? "ar-SA" : "en-US", {
+    minimumFractionDigits: n % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(n);
 }
