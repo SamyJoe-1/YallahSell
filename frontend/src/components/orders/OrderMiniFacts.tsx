@@ -14,9 +14,17 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  * ═════════════════════════════════════════════════════════════════════════════
  * `/orders/[id]` renders <TotalsCard> (six tinted tiles with 3xl figures) and
  * <FinanceCard> (a full table). Neither fits a pop-up that also has to show the
- * basket, the client form and a status switch without scrolling. These two
- * widgets carry the EXACT same data — derived the same way — as flat label /
- * value rows at ~12px, so the pop-up stays one screen.
+ * basket, the client form and a status switch without scrolling.
+ *
+ * These two widgets carry the EXACT same data — derived the same way — as the
+ * full page, drawn as COMPACT STAT CARDS:
+ *   • Totals  → a grid of small tinted stat tiles (label + figure), one per
+ *               concept, same palette as <TotalsCard>.
+ *   • Finance → one stat card per permission-gated section (Operation /
+ *               Merchant / Platform), laid out side by side and collapsing to
+ *               one-per-row when they will not fit. The block STRETCHES to the
+ *               height of the client form beside it (see `className` /
+ *               `flex-1` from OrderQuickView).
  *
  * The Finance derivation here MIRRORS <FinanceCard> line for line (drop-shipping
  * vs profile pricing, the three permission-gated sections, projected vs
@@ -44,15 +52,22 @@ function toneClass(tone: Tone | undefined): string {
 function MiniPanel({
   title,
   trailing,
+  className,
   children,
 }: {
   title: string;
   trailing?: React.ReactNode;
+  className?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
-      <div className="mb-1 flex items-center justify-between gap-2">
+    <div
+      className={cn(
+        "flex flex-col rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5",
+        className,
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
           {title}
         </span>
@@ -63,32 +78,30 @@ function MiniPanel({
   );
 }
 
-function Fact({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: Tone;
-}) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 py-[1px] text-xs">
-      <span className="truncate text-[var(--text-muted)]">{label}</span>
-      <span className={cn("shrink-0 tabular-nums", toneClass(tone))}>
-        {value}
-      </span>
-    </div>
-  );
-}
-
 /* ── Totals ─────────────────────────────────────────────────────────────────── */
 
-export function MiniTotals({ order }: { order: OrderDetail }) {
+type Tile = {
+  label: string;
+  /** Number only — the unit is rendered separately, small, beside it. */
+  value: string;
+  /** Rendered instead of the currency code (free-gift count). */
+  unit?: string;
+  skin: string;
+  text: string;
+};
+
+export function MiniTotals({
+  order,
+  className,
+}: {
+  order: OrderDetail;
+  className?: string;
+}) {
   const { t } = useI18n();
   const m = order.money;
   const cur = order.currencyCode;
-  const money = (v: string): string => formatMoney(v, cur);
+  /** Bare grouped number — the currency chip is drawn separately per tile. */
+  const num = (v: string): string => formatMoney(v, "");
 
   const count = (kind: string): number =>
     order.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
@@ -97,27 +110,82 @@ export function MiniTotals({ order }: { order: OrderDetail }) {
       .filter((i) => i.kind === kind)
       .reduce((s, i) => s + Number(i.lineTotal), 0);
 
-  const facts: Array<{ label: string; value: string; tone?: Tone }> = [
-    { label: t("orders.tile.primary"), value: money(m.primaryTotal) },
-    { label: t("orders.tile.upSell"), value: money(sumLines("up_sell").toFixed(2)) },
-    { label: t("orders.tile.crossSell"), value: money(sumLines("cross_sell").toFixed(2)) },
+  // Same palette as <TotalsCard> — colour carries the concept so the figure is
+  // found before it is read.
+  const tiles: Tile[] = [
+    {
+      label: t("orders.tile.primary"),
+      value: num(m.primaryTotal),
+      skin: "bg-[var(--surface-muted)]",
+      text: "text-[var(--text-strong)]",
+    },
+    {
+      label: t("orders.tile.upSell"),
+      value: num(sumLines("up_sell").toFixed(2)),
+      skin: "bg-sky-50 dark:bg-sky-500/10",
+      text: "text-sky-600 dark:text-sky-300",
+    },
+    {
+      label: t("orders.tile.crossSell"),
+      value: num(sumLines("cross_sell").toFixed(2)),
+      skin: "bg-emerald-50 dark:bg-emerald-500/10",
+      text: "text-emerald-700 dark:text-emerald-300",
+    },
     {
       label: t("orders.tile.gifts"),
-      value: t("orders.tile.items", { n: count("free_gift") }),
-      tone: "muted",
+      value: String(count("free_gift")),
+      unit: t("orders.tile.item"),
+      skin: "bg-rose-50 dark:bg-rose-500/10",
+      text: "text-rose-700 dark:text-rose-300",
     },
     {
       label: `${t("orders.tile.lift")} · ${m.liftPercent}%`,
-      value: money(m.liftTotal),
+      value: num(m.liftTotal),
+      skin: "bg-violet-50 dark:bg-violet-500/10",
+      text: "text-violet-700 dark:text-violet-300",
     },
-    { label: t("orders.tile.final"), value: money(m.payableTotal), tone: "strong" },
+    {
+      label: t("orders.tile.final"),
+      value: num(m.payableTotal),
+      skin: "bg-amber-50 dark:bg-amber-500/10",
+      text: "text-amber-700 dark:text-amber-300",
+    },
   ];
 
   return (
-    <MiniPanel title={t("orders.totals")}>
-      <div className="grid gap-x-4 sm:grid-cols-2">
-        {facts.map((f) => (
-          <Fact key={f.label} label={f.label} value={f.value} tone={f.tone} />
+    <MiniPanel title={t("orders.totals")} className={className}>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {tiles.map((tile) => (
+          <div
+            key={tile.label}
+            className={cn(
+              "flex flex-col gap-1 rounded-[var(--radius-md)] px-2.5 py-2",
+              tile.skin,
+            )}
+          >
+            <span
+              className={cn(
+                "truncate text-[10px] font-semibold uppercase tracking-wide",
+                tile.text,
+              )}
+              title={tile.label}
+            >
+              {tile.label}
+            </span>
+            <span className="flex items-baseline gap-1">
+              <span
+                className={cn(
+                  "text-base font-extrabold leading-none tabular-nums",
+                  tile.text,
+                )}
+              >
+                {tile.value}
+              </span>
+              <span className={cn("text-[10px] font-bold", tile.text)}>
+                {tile.unit ?? cur}
+              </span>
+            </span>
+          </div>
         ))}
       </div>
     </MiniPanel>
@@ -128,7 +196,22 @@ export function MiniTotals({ order }: { order: OrderDetail }) {
 
 type Line = { label: string; value: string; tone?: Tone };
 
-export function MiniFinance({ order }: { order: OrderDetail }) {
+type Group = {
+  key: string;
+  title: string;
+  lines: Line[];
+  /** Section tint — matches the meaning: cost, merchant margin, our cut. */
+  skin: string;
+  head: string;
+};
+
+export function MiniFinance({
+  order,
+  className,
+}: {
+  order: OrderDetail;
+  className?: string;
+}) {
   const { t } = useI18n();
   const m = order.money;
   const can = order.can;
@@ -190,9 +273,39 @@ export function MiniFinance({ order }: { order: OrderDetail }) {
     ? [{ label: t("orders.platformShare"), value: money(m.platformShare), tone: "success" }]
     : [];
 
+  const groups: Group[] = [];
+  if (can.viewFees) {
+    groups.push({
+      key: "operation",
+      title: t("orders.financeOperation"),
+      lines: operationLines,
+      skin: "bg-rose-50/60 border-rose-500/25 dark:bg-rose-500/10",
+      head: "text-rose-700 dark:text-rose-300",
+    });
+  }
+  if (can.viewMarketerFinance) {
+    groups.push({
+      key: "merchant",
+      title: t("orders.financeMerchant"),
+      lines: merchantLines,
+      skin: "bg-emerald-50/60 border-emerald-500/25 dark:bg-emerald-500/10",
+      head: "text-emerald-700 dark:text-emerald-300",
+    });
+  }
+  if (can.viewCompanyFinance && showPlatform) {
+    groups.push({
+      key: "platform",
+      title: t("orders.financePlatform"),
+      lines: platformLines,
+      skin: "bg-sky-50/60 border-sky-500/25 dark:bg-sky-500/10",
+      head: "text-sky-700 dark:text-sky-300",
+    });
+  }
+
   return (
     <MiniPanel
       title={t("orders.finance")}
+      className={className}
       trailing={
         <Pill tone={m.isSettled ? "success" : "neutral"}>
           {m.isSettled ? t("orders.settled") : t("orders.projected")}
@@ -204,31 +317,67 @@ export function MiniFinance({ order }: { order: OrderDetail }) {
           {t("orders.financeHidden")}
         </p>
       ) : (
-        <div className="flex flex-col gap-1.5">
-          {can.viewFees && (
-            <Group title={t("orders.financeOperation")} lines={operationLines} />
+        <div
+          className={cn(
+            // auto-fit: three side by side when they fit, one per row when they
+            // do not. `flex-1` + `auto-rows-fr` make the cards divide whatever
+            // height the panel is given so the block ends flush with the client
+            // form beside it.
+            "grid flex-1 auto-rows-fr gap-2",
+            "[grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]",
           )}
-          {can.viewMarketerFinance && (
-            <Group title={t("orders.financeMerchant")} lines={merchantLines} />
-          )}
-          {can.viewCompanyFinance && showPlatform && (
-            <Group title={t("orders.financePlatform")} lines={platformLines} />
-          )}
+        >
+          {groups.map((g) => (
+            <div
+              key={g.key}
+              className={cn(
+                "flex flex-col rounded-[var(--radius-md)] border p-2.5",
+                g.skin,
+              )}
+            >
+              <p
+                className={cn(
+                  "mb-1.5 text-[10px] font-semibold uppercase tracking-wide",
+                  g.head,
+                )}
+              >
+                {g.title}
+              </p>
+              <div className="flex flex-col gap-0.5">
+                {g.lines.map((l, i) => (
+                  <Fact
+                    key={`${l.label}:${i}`}
+                    label={l.label}
+                    value={l.value}
+                    tone={l.tone}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </MiniPanel>
   );
 }
 
-function Group({ title, lines }: { title: string; lines: Line[] }) {
+function Fact({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: string;
+  tone?: Tone;
+}) {
   return (
-    <div>
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-[var(--text-faint)]">
-        {title}
-      </p>
-      {lines.map((l, i) => (
-        <Fact key={`${l.label}:${i}`} label={l.label} value={l.value} tone={l.tone} />
-      ))}
+    <div className="flex items-baseline justify-between gap-2 text-xs">
+      <span className="truncate text-[var(--text-muted)]" title={label}>
+        {label}
+      </span>
+      <span className={cn("shrink-0 tabular-nums", toneClass(tone))}>
+        {value}
+      </span>
     </div>
   );
 }

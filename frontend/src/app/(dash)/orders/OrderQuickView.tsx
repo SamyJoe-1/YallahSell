@@ -7,6 +7,7 @@ import { Pill } from "@/components/table/cells";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { ClientCard } from "@/components/orders/ClientCard";
 import { MiniTotals, MiniFinance } from "@/components/orders/OrderMiniFacts";
 import { OrderStatusMini } from "@/components/orders/OrderStatusMini";
@@ -53,6 +54,10 @@ const KIND_KEY: Record<string, MessageKey> = {
 export function OrderQuickView({ open, orderId, onClose }: Props) {
   const { t } = useI18n();
   const router = useAppRouter();
+  // "Full details" links to `/orders/[id]`, the operator/admin surface. A
+  // merchant's world ends at this pop-up — hide the button for them, keep it
+  // for every other role (admin included).
+  const isMerchant = useDashboardUser()?.roleKey === "merchant";
   // The parent keys this component by the order id, so every open is a fresh
   // mount — initial state IS the reset state and the effect only fetches.
   const [order, setOrder] = React.useState<OrderDetail | null>(null);
@@ -97,7 +102,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
           <Button size="sm" variant="outline" onClick={onClose}>
             {t("common.close")}
           </Button>
-          {order && (
+          {order && !isMerchant && (
             <Button
               size="sm"
               onClick={() => {
@@ -143,8 +148,8 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
           {/* Two columns at width so the whole thing fits without scrolling.
               LEFT: the basket, then the page's own Totals / Finance / status
               cards. RIGHT: the same editable client form as the full page. */}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="flex flex-col gap-4">
+          <div className="grid items-stretch gap-4 lg:grid-cols-2">
+            <div className="flex h-full flex-col gap-4">
               {/* Products — SKU (with thumbnail) · Qty · Type only */}
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[320px] text-sm">
@@ -188,7 +193,9 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
               {/* The full page's Totals / Finance numbers, in dense
                   label-value widgets so the pop-up stays one screen. */}
               <MiniTotals order={order} />
-              <MiniFinance order={order} />
+              {/* `flex-1` — Finance eats the slack so the left column ends
+                  flush with the client form on the right. */}
+              <MiniFinance order={order} className="flex-1" />
               {/* The status switch is an ACTION surface, not a read. It shows
                   only when this user may actually move THIS order — advance or
                   cancel. Without either grant the whole card is gone (not just
