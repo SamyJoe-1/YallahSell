@@ -24,6 +24,11 @@ const DEFAULT_PER_PAGE = 25;
  * to explain it. The three defaults (here, api/admin.ts, AdminListArgs) must
  * agree — a mismatch means the date chip shows one window while the server
  * applies another.
+ *
+ * A single page may override this for ITS table via `useTableState`'s second
+ * argument (Orders wants "this month" as its landing window). The override is
+ * per-instance and never touches this module-wide default, so every other list
+ * keeps `all`.
  */
 const DEFAULT_PRESET: DatePreset = "all";
 
@@ -59,6 +64,7 @@ export interface UseTableStateResult {
 function parse(
   params: URLSearchParams,
   filters: FilterDef[],
+  defaultPreset: DatePreset,
 ): TableState {
   const values: Record<string, string | string[] | undefined> = {};
   for (const f of filters) {
@@ -72,21 +78,31 @@ function parse(
     perPage: Number(params.get("perPage") ?? DEFAULT_PER_PAGE) || DEFAULT_PER_PAGE,
     sort: params.get("sort") ?? undefined,
     dir: dirRaw === "asc" ? "asc" : "desc",
-    datePreset: (params.get("date") as DatePreset) || DEFAULT_PRESET,
+    datePreset: (params.get("date") as DatePreset) || defaultPreset,
     dateFrom: params.get("from") ?? undefined,
     dateTo: params.get("to") ?? undefined,
     values,
   };
 }
 
-export function useTableState(filters: FilterDef[]): UseTableStateResult {
+export function useTableState(
+  filters: FilterDef[],
+  /**
+   * The date window this table lands on before the user touches anything.
+   * Defaults to the module-wide `all`; a page passes `"this_month"` etc. to
+   * scope its own list. It is also the value "Clear all" and an untouched URL
+   * resolve to, so the chip row correctly shows no active date filter while it
+   * is in effect.
+   */
+  defaultPreset: DatePreset = DEFAULT_PRESET,
+): UseTableStateResult {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
   const state = React.useMemo(
-    () => parse(new URLSearchParams(params.toString()), filters),
-    [params, filters],
+    () => parse(new URLSearchParams(params.toString()), filters, defaultPreset),
+    [params, filters, defaultPreset],
   );
 
   const commit = React.useCallback(
@@ -122,7 +138,7 @@ export function useTableState(filters: FilterDef[]): UseTableStateResult {
     from?: string,
     to?: string,
   ): void => {
-    if (preset === DEFAULT_PRESET) p.delete("date");
+    if (preset === defaultPreset) p.delete("date");
     else p.set("date", preset);
     p.delete("from");
     p.delete("to");
@@ -191,6 +207,6 @@ export function useTableState(filters: FilterDef[]): UseTableStateResult {
     activeCount:
       Object.values(state.values).filter(
         (v) => v !== undefined && (!Array.isArray(v) || v.length > 0),
-      ).length + (state.datePreset === DEFAULT_PRESET ? 0 : 1),
+      ).length + (state.datePreset === defaultPreset ? 0 : 1),
   };
 }

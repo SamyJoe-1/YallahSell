@@ -22,6 +22,7 @@ import type { SignalSection } from "@/lib/api/signals";
 import type {
   BulkAction,
   Column,
+  DatePreset,
   FilterDef,
   HeaderAction,
   RowAction,
@@ -72,6 +73,17 @@ export interface DataTableProps<Row> {
   /** Hide the date control for entities with no timestamp (countries, lanes). */
   showDate?: boolean;
   /**
+   * The date window this table lands on before the user picks one. Omitted →
+   * the shared default (`all`). Orders passes `"this_month"` so the queue opens
+   * on the current month. It is treated as the table's baseline: an untouched
+   * URL and "Clear all" both resolve to it, and it shows no active date chip.
+   *
+   * ▲ A non-`all` default means the list is EMPTY on the 1st of a month until
+   *   the user widens the range — acceptable here because the date control is
+   *   always visible and the preset is labelled, not hidden.
+   */
+  defaultDatePreset?: DatePreset;
+  /**
    * Suppress the `<h1>` + count row. For pages that carry their own heading
    * above the table (the Wallet page's card strip is its heading).
    */
@@ -113,6 +125,7 @@ export function DataTable<Row>({
   rowKey,
   load,
   showDate = true,
+  defaultDatePreset,
   hideHeader = false,
   signalSection,
   emptyHint,
@@ -121,7 +134,7 @@ export function DataTable<Row>({
   const { t } = useI18n();
   const user = useDashboardUser();
   const permissions = React.useMemo(() => user?.permissions ?? [], [user]);
-  const table = useTableState(filters);
+  const table = useTableState(filters, defaultDatePreset);
   const { state } = table;
 
   const [page, setPage] = React.useState<TablePage<Row> | null>(null);

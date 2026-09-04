@@ -473,28 +473,62 @@ export function fetchOrders(
   ).then((r) => r.orders);
 }
 
-export interface OrderCountFilter {
-  type?: OrderType | null;
-  agentId?: string | null;
-  search?: string | null;
-  countryId?: number | null;
-}
+/**
+ * Everything the count query takes — the SAME window and filters as `orders`
+ * MINUS the status axis. The strip's cards ARE the status filter, and each card
+ * must keep showing its own group's count no matter which one is active, so
+ * `status` / `statuses` are deliberately not forwarded. Every other filter the
+ * table is showing (date window, type, country, city, merchant, product, call
+ * count, date field…) IS, so the cards always sum the exact rows the table
+ * lists.
+ */
+const COUNT_VARS =
+  "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
+  "$type: OrderType, $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
+  "$merchantId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
+  "$callCount: String, $dateField: OrderDateField";
+const COUNT_ARGS =
+  "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
+  "type: $type, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
+  "merchantId: $merchantId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
+  "callCount: $callCount, dateField: $dateField";
 
+/**
+ * Per-status counts for the strip above the queue.
+ *
+ * Takes the live table query string so the numbers track the table 1:1 — the
+ * `?date=` window included. `overrides` carries the "My Orders" agent pin, which
+ * the sidebar view injects and never puts in the URL.
+ */
 export function fetchOrderStatusCounts(
-  filter: OrderCountFilter,
+  q: URLSearchParams,
+  overrides?: { agentId?: string | null; unassigned?: boolean },
 ): Promise<Array<{ status: OrderStatus; count: number }>> {
+  const v = listVars(q);
+  const vars: Record<string, unknown> = {
+    search: v.search,
+    datePreset: v.datePreset,
+    dateFrom: v.dateFrom,
+    dateTo: v.dateTo,
+    type: v.type,
+    countryId: v.countryId,
+    cityId: v.cityId,
+    agentId: overrides?.agentId ?? v.agentId,
+    unassigned: overrides?.unassigned ?? v.unassigned,
+    merchantId: v.merchantId,
+    cancelReasonId: v.cancelReasonId,
+    productIds: v.productIds,
+    skuIds: v.skuIds,
+    callCount: v.callCount,
+    dateField: v.dateField,
+  };
   return gql<{ orderStatusCounts: Array<{ status: OrderStatus; count: number }> }>(
-    `query OrderStatusCounts($type: OrderType, $countryId: Int, $agentId: ID, $search: String) {
-       orderStatusCounts(type: $type, countryId: $countryId, agentId: $agentId, search: $search) {
+    `query OrderStatusCounts(${COUNT_VARS}) {
+       orderStatusCounts(${COUNT_ARGS}) {
          status count
        }
      }`,
-    {
-      type: filter.type ?? null,
-      countryId: filter.countryId ?? null,
-      agentId: filter.agentId ?? null,
-      search: filter.search || null,
-    },
+    vars,
     { auth: true },
   ).then((r) => r.orderStatusCounts);
 }

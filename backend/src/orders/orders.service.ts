@@ -805,10 +805,13 @@ export class OrdersService {
    * and costs one pass.
    */
   async counts(viewer: Viewer, f: OrderListFilter) {
-    // The counts are the WHOLE scoped set broken down by status — every bucket,
-    // regardless of which view or page is open. Everything that only shapes the
-    // LIST (the status filter itself, pagination, sort, the date window) is
-    // stripped from both the key and the query so they cannot disagree.
+    // The counts break the CURRENTLY-SHOWN set down by status: every bucket, so
+    // each card keeps its own number no matter which one is active — hence the
+    // status axis (`status` / `statuses`) and the list-only mechanics
+    // (pagination, sort) are stripped. But the DATE WINDOW stays: the cards sit
+    // above the table and must sum the exact rows it lists, so a "this month"
+    // table gets "this month" cards. `signature()` already folds the window into
+    // the cache key, so distinct windows get distinct entries.
     const listOnly: OrderListFilter = {
       ...f,
       status: null,
@@ -817,9 +820,6 @@ export class OrdersService {
       perPage: null,
       sort: null,
       dir: null,
-      datePreset: null,
-      dateFrom: null,
-      dateTo: null,
     };
     const sig = this.signature(viewer, listOnly);
     return this.cache.getOrLoad(orderCountsKey(sig), ORDER_COUNTS_TTL, async () => {

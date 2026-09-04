@@ -76,6 +76,14 @@ type ViewKey =
   | "shipping"
   | "returned";
 
+/**
+ * Orders lands on the current month, not all-time. The value is shared by the
+ * table (its date baseline) and the status strip (which must count the SAME
+ * window) — an untouched URL carries no `date` param, so the strip cannot read
+ * this back and has to be told.
+ */
+const ORDERS_DATE_PRESET = "this_month" as const;
+
 const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
   pending: ["pending"],
   processing: ["processing", "no_answer"],
@@ -871,6 +879,7 @@ export default function OrdersPage() {
       {showStats && (
         <OrderStatusStrip
           agentId={view === "mine" ? meId : null}
+          defaultDatePreset={ORDERS_DATE_PRESET}
           refreshKey={refreshKey}
         />
       )}
@@ -883,6 +892,9 @@ export default function OrdersPage() {
         load={load}
         refreshKey={refreshKey}
         showDate
+        // The queue lands on the current month — the working window for almost
+        // every order task. Widen via the date control for history.
+        defaultDatePreset={ORDERS_DATE_PRESET}
         exportKind="orders"
         // Orders that arrived from outside the staff in the last 48h. Shown on
         // every `?view=` of this page for the same reason as Users above — the

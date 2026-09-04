@@ -5,11 +5,11 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { cn } from "@/lib/cn";
 import { useI18n, type MessageKey } from "@/lib/i18n";
+import type { DatePreset } from "@/components/table/types";
 import {
   fetchOrderStatusCounts,
   type OrderStatus,
   type OrderTone,
-  type OrderType,
 } from "@/lib/api/orders";
 
 /**
@@ -22,8 +22,10 @@ import {
  * the active card (or "All") clears it.
  *
  * Counts come from `orderStatusCounts` (cached apart from the list at 5m — the
- * expensive half) and are summed per group, scoped to the same type / search /
- * agent the table is showing.
+ * expensive half) and are summed per group, scoped to the EXACT same filters
+ * the table is showing — date window, type, country, city, merchant, search,
+ * agent — minus the status axis itself (each card owns its group's count no
+ * matter which is active).
  */
 
 export interface OrderCardGroup {
@@ -148,6 +150,13 @@ const CARD_ICON: Record<string, React.ReactNode> = {
 interface Props {
   /** Pins the counts to one operator — set for the "My Orders" view. */
   agentId?: string | null;
+  /**
+   * The table's date baseline. An untouched URL has no `date` param, so without
+   * this the strip would count all-time while the table shows the current month
+   * — the exact mismatch this prop exists to close. Must be the SAME value the
+   * page hands `<DataTable defaultDatePreset>`.
+   */
+  defaultDatePreset?: DatePreset;
   /** Bump after an assign so the cards don't lag the table. */
   refreshKey?: number;
 }
@@ -214,21 +223,32 @@ function Card({
   );
 }
 
-export function OrderStatusStrip({ agentId = null, refreshKey = 0 }: Props) {
+export function OrderStatusStrip({
+  agentId = null,
+  defaultDatePreset,
+  refreshKey = 0,
+}: Props) {
   const { t } = useI18n();
   const router = useAppRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
   const active = params.get("cards");
-  const search = params.get("search");
-  const type = params.get("type") as OrderType | null;
+  // The whole table query string — the cards re-fetch whenever ANY of it moves
+  // (date window, type, country, search…), so the numbers never drift from the
+  // rows below them. When the URL carries no explicit window, fold in the
+  // table's baseline preset so the strip counts the SAME rows the table lists.
+  const qs = React.useMemo(() => {
+    const p = new URLSearchParams(params.toString());
+    if (!p.get("date") && defaultDatePreset) p.set("date", defaultDatePreset);
+    return p.toString();
+  }, [params, defaultDatePreset]);
 
   const [counts, setCounts] = React.useState<Record<string, number> | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
-    fetchOrderStatusCounts({ agentId, type, search })
+    fetchOrderStatusCounts(new URLSearchParams(qs), { agentId })
       .then((list) => {
         if (cancelled) return;
         setCounts(Object.fromEntries(list.map((c) => [c.status, c.count])));
@@ -237,7 +257,7 @@ export function OrderStatusStrip({ agentId = null, refreshKey = 0 }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [agentId, type, search, refreshKey]);
+  }, [qs, agentId, refreshKey]);
 
   const sum = (statuses: OrderStatus[]): number | null => {
     if (!counts) return null;
