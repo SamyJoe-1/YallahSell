@@ -252,10 +252,18 @@ CREATE TABLE IF NOT EXISTS `landing_pages` (
   ),
   -- A drop-shipping order is billed by us and cannot carry a fee profile
   -- (`ck_orders_dropship`). A page that pinned one would build an order the
-  -- intake layer then refuses — caught here, at build time, instead.
-  CONSTRAINT `ck_lp_profile` CHECK (
-    `market` <> 'dropshipping' OR `fee_profile_id` IS NULL
-  ),
+  -- intake layer then refuses.
+  --
+  -- NOT a CHECK constraint: MySQL (errno 3823) refuses to let a column that
+  -- participates in a CHECK also be the target of a FK referential action
+  -- (`fk_lp_profile` is ON DELETE SET NULL / ON UPDATE CASCADE) — a purely
+  -- syntactic rule, enforced even though SET NULL can only ever fire here on a
+  -- `wholesale` row (a `dropshipping` row never has `fee_profile_id` set in
+  -- the first place) and so could never actually violate this rule. MariaDB
+  -- does not enforce it, which is why this passed on localhost and broke on
+  -- production's real MySQL. Enforced instead in `LandingService` — see
+  -- `resolveFeeProfile()` in `backend/src/landing/landing.service.ts`.
+  --
   -- The slug is a URL segment, and this column is concatenated into a public
   -- URL — so the characters that would break routing are refused by the
   -- database, not only by the DTO.

@@ -1104,9 +1104,12 @@ model LandingPage {
   /// is one country — a page that re-prices itself per visitor cannot state the
   /// one thing on it that must be a fact.
   countryId       Int                 @map("country_id") @db.UnsignedInt
-  /// Required on `wholesale`, refused on `dropshipping` — `ck_lp_profile`, the
-  /// same rule `orderShape()` applies when the order is created. Pinned at
-  /// build time so a profile edit tomorrow cannot re-price a live campaign.
+  /// Required on `wholesale`, refused on `dropshipping` — the same rule
+  /// `orderShape()` applies when the order is created. Pinned at build time so
+  /// a profile edit tomorrow cannot re-price a live campaign. Enforced in
+  /// `LandingService.resolveFeeProfile()`, not a DB `CHECK`: this column also
+  /// carries `fk_lp_profile` (`onDelete: SetNull`), and MySQL (errno 3823)
+  /// refuses a CHECK on a column that a FK referential action can modify.
   feeProfileId    Int?                @map("fee_profile_id") @db.UnsignedInt
   /// The whole public URL: `/lp/<slug>`. Globally unique among LIVE rows via
   /// `uq_lp_slug` + `deletedKey`.

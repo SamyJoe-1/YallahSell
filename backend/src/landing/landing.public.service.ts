@@ -431,7 +431,7 @@ export class LandingPublicService {
   ): Promise<OrderType> {
     if (market === 'dropshipping') return 'drop_shipping';
     if (!feeProfileId) {
-      // Unreachable through the editor (`ck_lp_profile` + `resolveFeeProfile`),
+      // Unreachable through the editor (`LandingService.resolveFeeProfile`),
       // and refused loudly here rather than defaulted — a guessed order type
       // decides whether we hold this merchant's stock and his money.
       throw AppException.validation('This offer is not configured for orders.');
