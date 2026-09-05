@@ -44,6 +44,7 @@ import { DatePreset, SortDir } from '../admin/admin.args';
 import {
   ORDER_AGENTS_KEY,
   ORDER_AGENTS_TTL,
+  ORDER_COUNTS_NS,
   ORDER_COUNTS_TTL,
   ORDER_FILTER_OPT_TTL,
   ORDER_LIST_TTL,
@@ -822,7 +823,12 @@ export class OrdersService {
       dir: null,
     };
     const sig = this.signature(viewer, listOnly);
-    return this.cache.getOrLoad(orderCountsKey(sig), ORDER_COUNTS_TTL, async () => {
+    // Version-namespaced (see orders.cache.ts): a bucket-moving write bumps
+    // ORDER_COUNTS_NS and every prior key here orphans at once. `version()` is
+    // memoised 5s in-process, so the cards catch up within ~5s of a transition
+    // across the fleet rather than after the 5m TTL.
+    const v = await this.cache.version(ORDER_COUNTS_NS);
+    return this.cache.getOrLoad(orderCountsKey(v, sig), ORDER_COUNTS_TTL, async () => {
       const grouped = await this.db.order.groupBy({
         by: ['status'],
         where: this.whereFor(viewer, listOnly),

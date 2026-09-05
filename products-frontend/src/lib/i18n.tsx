@@ -4,12 +4,14 @@
  * In-house i18n — same dependency-free pattern as project 1 (doctrine §2.4),
  * extended to the catalog's three locales (ar/en/ru — the DB's column
  * triples). English is the SSR/SEO baseline; the client switch re-renders and
- * refetches locale-resolved data. Locale persists in localStorage under the
- * SAME key as project 1, so a visitor crossing between the two properties
- * keeps their language.
+ * refetches locale-resolved data. Locale persists in a cross-property cookie
+ * under the SAME key as project 1 (localStorage mirror for back-compat — see
+ * lib/client-prefs.ts), so a visitor crossing between the two properties keeps
+ * their language.
  */
 import * as React from "react";
 import { usePathname } from "next/navigation";
+import { readClientPref, writeClientPref } from "./client-prefs";
 
 export type Locale = "en" | "ar" | "ru";
 export const LOCALE_KEY = "cs-locale"; // shared with project 1 on purpose
@@ -674,12 +676,8 @@ const I18nContext = React.createContext<I18nContextValue | null>(null);
 // set <html lang dir>).
 let currentLocale: Locale = "en";
 if (typeof window !== "undefined") {
-  try {
-    const stored = localStorage.getItem(LOCALE_KEY);
-    if (isLocale(stored)) currentLocale = stored;
-  } catch {
-    /* storage unavailable — stay on en */
-  }
+  const stored = readClientPref(LOCALE_KEY);
+  if (isLocale(stored)) currentLocale = stored;
 }
 const localeListeners = new Set<() => void>();
 const subscribeLocale = (cb: () => void) => {
@@ -706,8 +704,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
    *
    * On the bare English paths the stored preference still wins, exactly as
    * before. That is what keeps RUSSIAN working: `ru` has a complete dictionary
-   * but no URLs yet (see `routes.ts`), so localStorage is its only signal, and
-   * forcing `en` here would delete the Russian storefront.
+   * but no URLs yet (see `routes.ts`), so the stored preference (cookie, with a
+   * localStorage mirror) is its only signal, and forcing `en` here would delete
+   * the Russian storefront.
    */
   const pathname = usePathname();
   const urlLocale: Locale | null =
@@ -716,11 +715,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   const setLocale = React.useCallback((l: Locale) => {
     currentLocale = l;
-    try {
-      localStorage.setItem(LOCALE_KEY, l);
-    } catch {
-      /* best-effort */
-    }
+    writeClientPref(LOCALE_KEY, l);
     document.documentElement.lang = l;
     document.documentElement.dir = l === "ar" ? "rtl" : "ltr";
     localeListeners.forEach((cb) => cb());

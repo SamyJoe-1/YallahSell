@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n, type Locale } from "@/lib/i18n";
+import { writeClientPref } from "@/lib/client-prefs";
 import { breadcrumbFor } from "@/lib/nav";
 import type { AuthUser } from "@/lib/api/auth";
 import { Icon } from "./icons";
@@ -54,11 +55,7 @@ function useTheme() {
   const set = React.useCallback((next: boolean) => {
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem("cs-theme", next ? "dark" : "light");
-    } catch {
-      /* ignore */
-    }
+    writeClientPref("cs-theme", next ? "dark" : "light");
   }, []);
   return { dark, set };
 }

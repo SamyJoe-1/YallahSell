@@ -46,6 +46,15 @@ const LOCALE_META: Record<Locale, { label: string; short: string; flag: FlagCode
   ru: { label: "Русский", short: "RU", flag: "ru" },
 };
 
+/**
+ * Locales offered in the switcher UI. `ru` stays a first-class locale
+ * everywhere else — full dictionary in `i18n.tsx`, honoured by the pre-paint
+ * script, rendered for anyone whose `cs-locale` is already `ru` or who deep
+ * links into it — it is only hidden from this menu so new visitors are not
+ * offered it. Re-add `"ru"` here to bring the option back.
+ */
+const SWITCHABLE_LOCALES = LOCALES.filter((l) => l !== "ru");
+
 export function Navbar() {
   const { t, locale, setLocale } = useI18n();
   const router = useRouter();
@@ -208,7 +217,7 @@ export function Navbar() {
                    hangs past the viewport on a narrow desktop. */
                 className="absolute end-0 top-11 z-50 w-40 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-[var(--shadow-lg)]"
               >
-                {LOCALES.map((l) => (
+                {SWITCHABLE_LOCALES.map((l) => (
                   <li key={l}>
                     <button
                       type="button"
@@ -266,7 +275,7 @@ export function Navbar() {
                 {t("nav.language")}
               </p>
               <div className="flex flex-wrap gap-2">
-                {LOCALES.map((l) => (
+                {SWITCHABLE_LOCALES.map((l) => (
                   <button
                     key={l}
                     type="button"

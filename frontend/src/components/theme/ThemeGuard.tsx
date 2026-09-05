@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
+import { readClientPref } from "@/lib/client-prefs";
 
 /**
  * Re-asserts the theme class on <html> after hydration.
@@ -13,9 +14,11 @@ import { usePathname } from "next/navigation";
  * light a moment later while every toggle component still reports "dark" —
  * because their state was read from the class before React clobbered it.
  *
- * localStorage is the source of truth here, exactly as in the pre-paint script,
- * so the two can never disagree. Re-running on pathname change covers client
- * navigations that re-render the root as well as the initial hydration.
+ * The stored preference (cross-property cookie, then the localStorage mirror —
+ * see lib/client-prefs.ts) is the source of truth here, read the same way as in
+ * the pre-paint script, so the two can never disagree. Re-running on pathname
+ * change covers client navigations that re-render the root as well as the
+ * initial hydration.
  *
  * Renders nothing; it exists purely for the effect.
  */
@@ -24,7 +27,7 @@ export function ThemeGuard() {
 
   React.useEffect(() => {
     try {
-      const stored = localStorage.getItem("cs-theme");
+      const stored = readClientPref("cs-theme");
       const dark = stored
         ? stored === "dark"
         : window.matchMedia("(prefers-color-scheme: dark)").matches;

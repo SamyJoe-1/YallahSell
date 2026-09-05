@@ -27,13 +27,25 @@
  * comes from invalidation, TTL only bounds the damage).
  *
  * ─────────────────────────────────────────────────────────────────────────────
- * WHY NO VERSIONED NAMESPACE
+ * WHY THE LIST HAS NO VERSIONED NAMESPACE (BUT THE COUNTS DO)
  * ─────────────────────────────────────────────────────────────────────────────
  * `bumpVersion` earns its keep when invalidation is broad and rare (a role edit
- * touching every user). Orders are the opposite: writes are constant and each
- * one touches exactly one order. Bumping a namespace on every status change
- * would throw away every other agent's list on every click — a stampede
- * generator, not a cache.
+ * touching every user). The order LIST is the opposite: writes are constant and
+ * each one touches exactly one order. Bumping a namespace on every status
+ * change would throw away every other agent's list on every click — a stampede
+ * generator, not a cache. The list's 30s TTL refreshes it fast enough on its
+ * own; the single-order doc is `del`-invalidated by id.
+ *
+ * The COUNTS cannot be point-invalidated: the key is a filter signature, not an
+ * order id, so "order 42 just moved" tells you nothing about which of the
+ * unbounded count keys it was summed into. And a stale count is WRONG, not just
+ * old — "table empty, card says 1 pending" is this exact failure. So the counts
+ * key alone is version-namespaced (`ORDER_COUNTS_NS`): every write that moves an
+ * order between status buckets (transition, reset, back-to-pending, create,
+ * import, archive/restore) ends in `cache.bumpVersion(ORDER_COUNTS_NS)` — one
+ * INCR, orphaned keys expire on their TTL, no wildcard scan. It is one key per
+ * signature re-derived by one grouped index scan, single-flighted, so a bump is
+ * cheap even fleet-wide.
  */
 
 /** Reference tier. Tens of rows, read on every order view. */
@@ -53,9 +65,15 @@ export const orderListKey = (signature: string): string =>
   `ord:list:${signature}`;
 export const ORDER_LIST_TTL = 30;
 
-/** Per-status counts for the tab bar. The expensive half, and lag-tolerant. */
-export const orderCountsKey = (signature: string): string =>
-  `ord:counts:${signature}`;
+/**
+ * Per-status counts for the tab bar. The expensive half, and lag-tolerant —
+ * hence the 5m TTL, which now only backstops a missed bump. Freshness comes
+ * from `bumpVersion(ORDER_COUNTS_NS)` on every bucket-moving write; see the
+ * header note.
+ */
+export const ORDER_COUNTS_NS = 'ordcounts';
+export const orderCountsKey = (version: number, signature: string): string =>
+  `ord:counts:v${version}:${signature}`;
 export const ORDER_COUNTS_TTL = 5 * 60;
 
 /**

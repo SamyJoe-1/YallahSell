@@ -10,7 +10,7 @@ import { ErrorState } from "@/components/feedback/ErrorState";
  * dependency-free: no i18n, no data, no context. Restores the saved theme
  * before paint so a dark-mode user never gets a white flash.
  */
-const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
+const themeInit = `(function(){try{var m=document.cookie.match(/(?:^|; )cs-theme=([^;]*)/);var t=m?decodeURIComponent(m[1]):localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
 
 export default function GlobalError({
   error,

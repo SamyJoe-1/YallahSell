@@ -55,7 +55,10 @@ export const metadata: Metadata = {
 };
 
 // Set the theme class before paint to avoid a flash of the wrong theme.
-const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
+// Reads the cross-property cookie first (see lib/client-prefs.ts), then the
+// legacy localStorage mirror, so a visitor arriving from the catalog keeps
+// their theme.
+const themeInit = `(function(){try{var m=document.cookie.match(/(?:^|; )cs-theme=([^;]*)/);var t=m?decodeURIComponent(m[1]):localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
 
 /**
  * Set lang/dir before paint (ar ⇒ rtl) to avoid a layout flip flash.
@@ -70,7 +73,7 @@ const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=
  * The stored preference still decides everywhere there is no locale in the URL:
  * the dashboard, which is auth-gated and has no SEO reason to carry one.
  */
-const localeInit = `(function(){try{var p=location.pathname;var ar=p==='/ar'||p.indexOf('/ar/')===0;var l=ar?'ar':localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}}catch(e){}})();`;
+const localeInit = `(function(){try{var p=location.pathname;var ar=p==='/ar'||p.indexOf('/ar/')===0;var m=document.cookie.match(/(?:^|; )cs-locale=([^;]*)/);var s=m?decodeURIComponent(m[1]):localStorage.getItem('cs-locale');var l=ar?'ar':s;if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}}catch(e){}})();`;
 
 // Failsafe hide of the boot splash (normally NavigationLoaderProvider hides
 // it at hydration — this only fires if hydration never happens). The splash

@@ -51,7 +51,11 @@ import {
   orderShape,
   type OrderShape,
 } from './order-intake';
-import { ORDER_FEE_PROFILE_TTL, orderFeeProfileKey } from './orders.cache';
+import {
+  ORDER_COUNTS_NS,
+  ORDER_FEE_PROFILE_TTL,
+  orderFeeProfileKey,
+} from './orders.cache';
 import type { OrderType } from './order-status';
 
 type Tx = Prisma.TransactionClient;
@@ -531,6 +535,11 @@ export class OrderCreateService {
       actorId,
       actorLabel,
     });
+
+    // A new order lands in `pending` — bump the status-strip namespace so it
+    // shows in the cards on the next read, not after their 5m TTL. The queue
+    // LIST rides its own 30s window. One INCR; see orders.cache.ts.
+    void this.cache.bumpVersion(ORDER_COUNTS_NS);
 
     /* ══════════════════════════════════════════════════════════════════════
      * THE ORDERS COUNTER (038) — and why it does nothing today

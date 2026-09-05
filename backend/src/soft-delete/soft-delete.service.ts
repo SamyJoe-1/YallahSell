@@ -20,6 +20,7 @@ import {
   purgeOrder,
   type ForeignKey,
 } from './fk-graph';
+import { ORDER_COUNTS_NS } from '../orders/orders.cache';
 
 export interface StepCount {
   table: string;
@@ -397,7 +398,7 @@ export class SoftDeleteService {
         where: { id: batchId },
         data: { summaryJson: JSON.stringify(counts), totalRows: total },
       });
-      await this.invalidate();
+      await this.invalidate(entity);
 
       this.activity.record({
         action: `${entity}.archived` as `${string}.archived`,
@@ -524,7 +525,7 @@ export class SoftDeleteService {
       where: { id: batchId },
       data: { restoredAt: new Date(), restoredBy: actorId ?? null },
     });
-    await this.invalidate();
+    await this.invalidate(batch.rootType);
 
     const total = counts.reduce((a, c) => a + c.count, 0);
 
@@ -872,7 +873,7 @@ export class SoftDeleteService {
       where: { id: batchId },
       data: { purgedAt: new Date(), purgedBy: actorId ?? null, purgedRows: total },
     });
-    await this.invalidate();
+    await this.invalidate(batch.rootType);
 
     this.activity.record({
       action: `${batch.rootType}.purged` as `${string}.purged`,
@@ -1093,7 +1094,7 @@ export class SoftDeleteService {
    * namespace in one write — no wildcard key scan, which at this cardinality
    * would be a production incident of its own.
    */
-  private async invalidate(): Promise<void> {
+  private async invalidate(rootType?: EntityKey | string): Promise<void> {
     // These strings MUST match the `NS` constants on the services that own the
     // caches — 'catalog' (CatalogService + CatalogProductService), 'admincount'
     // (AdminCountService), 'export' (AdminExportService), 'authz'
@@ -1114,6 +1115,14 @@ export class SoftDeleteService {
       // storefront" failure this comment already warns about, just for
       // landing pages instead of catalog rows.
       this.cache.bumpVersion('lp'),
+      // Archiving/restoring an order changes the status-strip counts, which are
+      // version-namespaced precisely because they cannot be point-invalidated
+      // by filter signature (see orders.cache.ts). Without this a deleted order
+      // stays counted in the cards for up to their 5m TTL while the table below
+      // is already empty. Scoped to `order` — no other entity feeds that strip.
+      rootType === 'order'
+        ? this.cache.bumpVersion(ORDER_COUNTS_NS)
+        : Promise.resolve(),
     ]);
     // Over-tagging is cheap (see StorefrontPublisherService) — every
     // archive/restore/purge nudges the storefront's landing-page cache too,

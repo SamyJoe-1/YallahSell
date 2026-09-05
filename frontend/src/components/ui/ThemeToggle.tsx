@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { writeClientPref } from "@/lib/client-prefs";
 
 export function ThemeToggle({ className }: { className?: string }) {
   const [dark, setDark] = React.useState(false);
@@ -14,11 +15,7 @@ export function ThemeToggle({ className }: { className?: string }) {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-    try {
-      localStorage.setItem("cs-theme", next ? "dark" : "light");
-    } catch {
-      /* ignore */
-    }
+    writeClientPref("cs-theme", next ? "dark" : "light");
   };
 
   return (

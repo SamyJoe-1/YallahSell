@@ -98,9 +98,11 @@ export const metadata: Metadata = {
   },
 };
 
-// Same pre-paint scripts as project 1 (shared localStorage keys, so a visitor
-// crossing properties keeps their theme and language).
-const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
+// Same pre-paint scripts as project 1. The theme/locale choice is carried in a
+// cross-property cookie (see lib/client-prefs.ts) with a localStorage mirror
+// for backward compatibility, so a visitor crossing between the dashboard and
+// this catalog keeps their theme and language.
+const themeInit = `(function(){try{var m=document.cookie.match(/(?:^|; )cs-theme=([^;]*)/);var t=m?decodeURIComponent(m[1]):localStorage.getItem('cs-theme');var d=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;if(d)document.documentElement.classList.add('dark');}catch(e){}})();`;
 /**
  * Pre-paint lang/dir. THE URL WINS OVER THE STORED PREFERENCE.
  *
@@ -113,7 +115,7 @@ const themeInit = `(function(){try{var t=localStorage.getItem('cs-theme');var d=
  * Russian still comes from localStorage: it has a complete dictionary but no
  * URLs yet (see `lib/routes.ts`).
  */
-const localeInit = `(function(){try{var p=location.pathname;var l=(p==='/ar'||p.indexOf('/ar/')===0)?'ar':localStorage.getItem('cs-locale');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}else if(l==='ru'){document.documentElement.lang='ru';}}catch(e){}})();`;
+const localeInit = `(function(){try{var p=location.pathname;var m=document.cookie.match(/(?:^|; )cs-locale=([^;]*)/);var s=m?decodeURIComponent(m[1]):localStorage.getItem('cs-locale');var l=(p==='/ar'||p.indexOf('/ar/')===0)?'ar':s;if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl';}else if(l==='ru'){document.documentElement.lang='ru';}}catch(e){}})();`;
 
 export default function RootLayout({
   children,

@@ -87,7 +87,9 @@ import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { GeoService } from '../geo/geo.service';
+import { CacheService } from '../cache/cache.service';
 import { ActorLabelService } from './actor-label.service';
+import { ORDER_COUNTS_NS } from './orders.cache';
 import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
 import {
   OrderCreateService,
@@ -249,6 +251,7 @@ export class OrderImportService {
     private readonly creates: OrderCreateService,
     private readonly activity: ActivityService,
     private readonly actorLabels: ActorLabelService,
+    private readonly cache: CacheService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -698,6 +701,11 @@ export class OrderImportService {
     /* ── Pass D: write ─────────────────────────────────────────────────── */
 
     const written = await this.writeStaged(staged, ctx, scope);
+
+    // Every imported order lands in `pending`. One bump per chunk (not per row)
+    // orphans the status-strip counts so the cards pick up the arrivals within
+    // ~5s instead of after their 5m TTL; see orders.cache.ts.
+    if (staged.length > 0) void this.cache.bumpVersion(ORDER_COUNTS_NS);
 
     for (const s of staged) {
       const hit = written.get(s.key)!;

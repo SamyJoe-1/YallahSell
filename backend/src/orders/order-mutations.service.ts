@@ -44,7 +44,7 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
-import { orderCacheKey } from './orders.cache';
+import { ORDER_COUNTS_NS, orderCacheKey } from './orders.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -153,11 +153,21 @@ export class OrderMutationsService {
     }
   }
 
-  /** One order document, invalidated on every write (60s TTL otherwise). */
-  private async invalidate(id: bigint): Promise<void> {
+  /**
+   * Post-write cache invalidation for ONE order.
+   *
+   * Always `del`s the single-order doc (60s TTL otherwise). The queue LIST is
+   * left to its own 30s window — a version bump there would cost more than it
+   * saves (see the cache policy note on the Order model).
+   *
+   * `countsMoved` — pass `true` when the write changed the order's `status`, so
+   * the status-strip namespace is bumped and the cards rebuild on the next read
+   * instead of after their 5m TTL. Dispatch-stage and operator changes leave it
+   * `false`: they do not move the order between status buckets.
+   */
+  private async invalidate(id: bigint, countsMoved = false): Promise<void> {
     await this.cache.del(orderCacheKey(id));
-    // The queue's own 30s window is short enough that a version bump would cost
-    // more than it saves; see the cache policy note on the Order model.
+    if (countsMoved) await this.cache.bumpVersion(ORDER_COUNTS_NS);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -326,7 +336,7 @@ export class OrderMutationsService {
     // After commit. Both halves — the status notification and any stock-band
     // alert its decrement triggered — go out together.
     this.notifications.publish(staged);
-    await this.invalidate(id);
+    await this.invalidate(id, true); // status moved
     return warnings;
   }
 
@@ -512,7 +522,7 @@ export class OrderMutationsService {
       });
     });
 
-    await this.invalidate(id);
+    await this.invalidate(id, true); // status moved
   }
 
   /**
@@ -612,7 +622,7 @@ export class OrderMutationsService {
       });
     });
 
-    await this.invalidate(id);
+    await this.invalidate(id, true); // status moved
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -707,6 +717,9 @@ export class OrderMutationsService {
   async logContact(input: ContactInput, actorId: bigint): Promise<void> {
     const actorLabel = await this.actorLabels.labelFor(actorId);
     let contactStaged: StagedNotification[] = [];
+    // Set inside the tx when the logged call auto-advances the order out of
+    // `pending`; drives the status-strip bump below.
+    let statusMoved = false;
 
     await this.db.$transaction(async (tx) => {
       const order = await this.load(tx, input.orderId);
@@ -778,6 +791,7 @@ export class OrderMutationsService {
       await this.apply.accrueFee(tx, ctx, `contact.${input.channel}`);
 
       if (next && canTransition(type, from, next)) {
+        statusMoved = true;
         await this.moveStatus(tx, order, next, {
           ...(cancelReasonId
             ? { cancelReasonId, cancelledAt: new Date(), closedAt: new Date() }
@@ -812,7 +826,7 @@ export class OrderMutationsService {
     });
 
     this.notifications.publish(contactStaged);
-    await this.invalidate(input.orderId);
+    await this.invalidate(input.orderId, statusMoved);
   }
 
   // ───────────────────────────────────────────────────────────────────────────

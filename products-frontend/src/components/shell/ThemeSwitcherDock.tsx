@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
+import { writeClientPref } from "@/lib/client-prefs";
 
 type Theme = "dark" | "light";
 
@@ -42,11 +43,7 @@ export function ThemeSwitcherDock() {
   const toggle = useCallback(() => {
     setTheme((prev) => {
       const next: Theme = prev === "dark" ? "light" : "dark";
-      try {
-        localStorage.setItem("cs-theme", next);
-      } catch {
-        /* ignore */
-      }
+      writeClientPref("cs-theme", next);
       document.documentElement.classList.toggle("dark", next === "dark");
       return next;
     });

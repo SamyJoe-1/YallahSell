@@ -14,6 +14,7 @@
  * See `lib/marketing/routes.ts` for the URL scheme and the hreflang contract.
  */
 import * as React from "react";
+import { readClientPref, writeClientPref } from "./client-prefs";
 
 export type Locale = "en" | "ar";
 
@@ -1891,12 +1892,9 @@ export function isRtl(locale: Locale): boolean {
 
 function readStoredLocale(): Locale {
   if (typeof window === "undefined") return "en";
-  try {
-    const v = localStorage.getItem(LOCALE_KEY);
-    return v === "ar" ? "ar" : "en";
-  } catch {
-    return "en";
-  }
+  // Cross-property cookie first (shared with the catalog), localStorage mirror
+  // as fallback — see lib/client-prefs.ts.
+  return readClientPref(LOCALE_KEY) === "ar" ? "ar" : "en";
 }
 
 interface I18nContextValue {
@@ -1961,11 +1959,7 @@ export function LocaleProvider({
     const dir = isRtl(next) ? "rtl" : "ltr";
     document.documentElement.lang = next;
     document.documentElement.dir = dir;
-    try {
-      localStorage.setItem(LOCALE_KEY, next);
-    } catch {
-      /* ignore */
-    }
+    writeClientPref(LOCALE_KEY, next);
   }, []);
 
   const value = React.useMemo<I18nContextValue>(
