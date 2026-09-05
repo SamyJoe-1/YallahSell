@@ -41,6 +41,10 @@ services:
     build:
       args:
         NEXT_PUBLIC_PRODUCTS_URL: http://localhost:3001
+        # Force host-only: both dev apps are on localhost (cookie already shared
+        # across ports), and a ".yallahsell.com" left in the root .env would
+        # otherwise bake a cookie the browser rejects on localhost.
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ""
     environment:
       NODE_ENV: production # standalone output is always a production build
     ports:
@@ -51,6 +55,7 @@ services:
       args:
         NEXT_PUBLIC_SITE_URL: http://localhost:3001
         NEXT_PUBLIC_MAIN_URL: http://localhost:3000
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ""
     ports:
       - "3001:3001"
 

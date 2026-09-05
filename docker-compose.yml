@@ -173,6 +173,10 @@ services:
         # NOT localhost, which is nothing inside this container. Without it the
         # admin export download 404s: "The file could not be downloaded."
         INTERNAL_GRAPHQL_URL: http://backend:4000/graphql
+        # Shared theme/locale cookie domain — must be the parent of both
+        # ${APP_DOMAIN} and ${PRODUCTS_DOMAIN} (e.g. ".yallahsell.com"). Set it
+        # in the root .env. Empty ⇒ host-only cookie ⇒ no cross-subdomain share.
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
     image: clickshare/frontend:${TAG:-latest}
     restart: unless-stopped
     init: true
@@ -206,6 +210,9 @@ services:
       args:
         NEXT_PUBLIC_SITE_URL: https://${PRODUCTS_DOMAIN}
         NEXT_PUBLIC_MAIN_URL: https://${APP_DOMAIN}
+        # Parent domain of both apps (e.g. ".yallahsell.com"); root .env. Must
+        # match the dashboard's arg or the shared cookie is not shared.
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
     image: clickshare/products-frontend:${TAG:-latest}
     restart: unless-stopped
     init: true

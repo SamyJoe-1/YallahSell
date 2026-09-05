@@ -59,6 +59,15 @@ ENV NEXT_PUBLIC_API_ORIGIN=${NEXT_PUBLIC_API_ORIGIN}
 ARG INTERNAL_GRAPHQL_URL=http://localhost:4000/graphql
 ENV INTERNAL_GRAPHQL_URL=${INTERNAL_GRAPHQL_URL}
 
+# Cross-property preference cookie (theme + UI locale), shared with the
+# storefront — see src/lib/client-prefs.ts. Same build-time-only nature as the
+# links above: the value is inlined by `next build` and cannot be changed with
+# `docker run -e`. EMPTY = host-only cookie, which is correct for localhost dev
+# (already shared across ports). In production set it to the parent domain both
+# apps sit under (".yallahsell.com") so the two subdomains read one cookie.
+ARG NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=
+ENV NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN}
+
 # Build in production mode so Next tree-shakes and minifies as it will at run.
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production

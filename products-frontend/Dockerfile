@@ -33,6 +33,13 @@ ARG NEXT_PUBLIC_MAIN_URL=http://localhost:3000
 ENV NEXT_PUBLIC_SITE_URL=${NEXT_PUBLIC_SITE_URL} \
     NEXT_PUBLIC_MAIN_URL=${NEXT_PUBLIC_MAIN_URL}
 
+# Cross-property preference cookie (theme + UI locale), shared with the
+# dashboard — see src/lib/client-prefs.ts. Build-time only, inlined by
+# `next build`. EMPTY = host-only cookie (correct for localhost dev). In
+# production set it to the parent domain both apps share (".yallahsell.com").
+ARG NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=
+ENV NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN}
+
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production
 
