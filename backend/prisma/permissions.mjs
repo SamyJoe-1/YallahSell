@@ -265,6 +265,33 @@ export const PERMISSIONS = [
   // the `archive.restore` vs `archive.purge` split — "may change it" and "may
   // destroy it" are different trusts.
   ['integrations.delete', 'integrations'],
+  // ── Landing Pages (041) ────────────────────────────────────────────────────
+  // Same three-grant scope model as integrations above, because a landing page
+  // is likewise a MERCHANT'S OWN property and not platform configuration:
+  //
+  //   .view    → my own pages. Merchant-held.
+  //   .manage  → build and edit my own. Merchant-held: this IS the ordinary
+  //              use of the screen, and every save lands in `pending`.
+  //   .viewAll → everybody's. Staff only, and the only widening key.
+  //
+  // Then TWO more, and neither one folds into `.manage`:
+  //
+  //   .review  → approve / reject somebody's page, and send an approved one
+  //              back. It is the act of putting a URL on the public web under
+  //              our name, or taking it off while it is spending ad money —
+  //              a different trust from editing one.
+  //   .publish → skip the queue: save straight to `approved`. Held by staff who
+  //              build a page on a merchant's behalf. Deliberately separate from
+  //              `.review` so "may approve what others wrote" and "may publish
+  //              without anyone reading it" can be granted apart.
+  ['landing-pages.view', 'landing-pages'],
+  ['landing-pages.manage', 'landing-pages'],
+  ['landing-pages.viewAll', 'landing-pages'],
+  ['landing-pages.review', 'landing-pages'],
+  ['landing-pages.publish', 'landing-pages'],
+  // Archiving a page takes a live URL off the web. Staff only, same split as
+  // `integrations.delete`.
+  ['landing-pages.delete', 'landing-pages'],
   ['archive.view', 'archive'],
   ['archive.restore', 'archive'],
   // Force delete. The one irreversible act in the platform, and the reason it
@@ -303,4 +330,7 @@ export const SELLER_PERMS = [
   // `integrations.delete` (new, staff-only) and NOT `integrations.viewAll`
   // (the see-everyone staff grant).
   'integrations.view', 'integrations.manage',
+  // Build his own landing pages and edit them. NOT `.review` / `.publish` — a
+  // merchant's page always goes to the queue — and NOT `.viewAll` / `.delete`.
+  'landing-pages.view', 'landing-pages.manage',
 ];

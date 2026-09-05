@@ -167,6 +167,10 @@ export class AdminResolver {
     // in IntegrationsService is what keeps it to HIS rows. Staff reach other
     // merchants' rows through `integrations.viewAll`, not through this key.
     integration: 'integrations.manage',
+    // Archiving a landing page takes a LIVE URL off the public web while ads
+    // may still be pointing at it — a staff act, so its own grant rather than
+    // `landing-pages.manage` (which every merchant holds for his own pages).
+    landingPage: 'landing-pages.delete',
     role: 'roles.manage',
     permission: 'permissions.manage',
     user: 'users.manage',

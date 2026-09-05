@@ -263,6 +263,15 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/integrations",
             permission: "integrations.view",
           },
+          {
+            // 041. The seller's own public selling pages — the second thing
+            // that lives under Stores, and the reason the header above was
+            // built as a toggler with one child rather than a top-level leaf.
+            key: "stores-landing",
+            labelKey: "nav.landingPages",
+            href: "/landing-pages",
+            permission: "landing-pages.view",
+          },
         ],
       },
       {
@@ -286,10 +295,10 @@ export const NAV_SECTIONS: NavSection[] = [
         labelKey: "nav.accessControl",
         icon: "lock",
         children: [
-          { key: "access-roles", labelKey: "nav.roles", href: "/roles", permission: "roles.view" },
-          { key: "access-permissions", labelKey: "nav.permissions", href: "/permissions", permission: "permissions.view" },
           // The audit trail for every section, read-only, behind its own grant.
           { key: "access-activity", labelKey: "nav.activityLogs", href: "/activity-logs", permission: "activity.view" },
+          { key: "access-roles", labelKey: "nav.roles", href: "/roles", permission: "roles.view" },
+          { key: "access-permissions", labelKey: "nav.permissions", href: "/permissions", permission: "permissions.view" },
         ],
       },
       {
@@ -353,7 +362,7 @@ export const NAV_SECTIONS: NavSection[] = [
  *
  *   Get Started · Dashboard (3 service pages) · Profile · Wallet ·
  *   Orders (All / Pending / Processing / Shipping / Returned) · Products ·
- *   Stores → opens the Integrations page directly (a leaf, not a toggler)
+ *   Stores (Integrations / Landing Pages)
  *
  * One section, no header. Every href here already resolves to a real page.
  */
@@ -389,7 +398,19 @@ const MERCHANT_SECTIONS: NavSection[] = [
         ],
       },
       { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
-      { key: "stores", labelKey: "nav.stores", icon: "marketers", href: "/integrations" },
+      {
+        // Stores is a TOGGLER for a merchant too now (041). It was a leaf
+        // straight to Integrations while that was the only thing under it;
+        // Landing Pages is the second, and a header that opens onto one of two
+        // pages while hiding the other is worse than one extra click.
+        key: "stores",
+        labelKey: "nav.stores",
+        icon: "marketers",
+        children: [
+          { key: "stores-integrations", labelKey: "nav.integrations", href: "/integrations" },
+          { key: "stores-landing", labelKey: "nav.landingPages", href: "/landing-pages" },
+        ],
+      },
     ],
   },
 ];

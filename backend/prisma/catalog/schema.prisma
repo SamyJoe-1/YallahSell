@@ -89,6 +89,7 @@ model Country {
   clients         Client[]
   fees            CountryFee?
   integrations    Integration[]
+  landingPages    LandingPage[]
   orders          Order[]
   offers          ProductCountryOffer[] @relation("OfferDestination")
   offersShipped   ProductCountryOffer[] @relation("OfferSource")
@@ -239,6 +240,9 @@ model Product {
   category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
   users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
   serviceRequests ServiceRequest[]
+  /// 041. Sellers' own public pages for this product. CASCADE — a deleted
+  /// product cannot leave live landing pages pointing at nothing.
+  landingPages    LandingPage[]
 
   @@index([deletedAt], map: "idx_products_deleted")
   @@index([deletedBatch], map: "idx_products_batch")
@@ -826,6 +830,9 @@ model ProfileFee {
   /// deleted profile unpins itself from every connection rather than blocking
   /// the delete (contrast `orders`, RESTRICT: settled history vs live config).
   integrations Integration[]
+  /// 041. Landing pages that pinned this price list. SET NULL for the same
+  /// reason as `integrations`: losing the profile must not delete the page.
+  landingPages LandingPage[]
   country   Country          @relation(fields: [countryId], references: [id], map: "fk_pfees_country")
 
   @@unique([countryId, publicKey], map: "uq_pfees_public")
@@ -1044,6 +1051,259 @@ model IntegrationProduct {
   @@id([integrationId, skuId])
   @@index([skuId], map: "idx_intprod_sku")
   @@map("integration_products")
+}
+
+/// A seller's own public selling page for one catalogue product (041).
+///
+/// Rendered by `products-frontend/src/app/lp/[slug]` — three structurally
+/// different React trees, not one skin (see `LandingTemplate` there). Everything
+/// on it is the SELLER's: his slug, his copy, his price, his ad pixels. Two
+/// sellers building a page for the same product share nothing but the product.
+///
+/// ═══════════════════════════════════════════════════════════════════════════
+/// PUBLIC ⇔ `status = approved AND deletedAt = null`. ONE PREDICATE.
+/// ═══════════════════════════════════════════════════════════════════════════
+/// There is no second way to be live, and no `draft` state: the wizard gates
+/// each step on the previous one, so a row exists only once there is a whole
+/// page to look at.
+///
+/// Cache policy (§5.1):
+///   PUBLIC   `cat:lp:v{N}:slug:{slug}` — the whole composed payload, TTL 6h,
+///            `bumpVersion('lp')` on every write. TTL bounds a missed
+///            invalidation on a page that is the target of PAID traffic; the
+///            freshness mechanism is the bump plus a storefront publish of the
+///            `landing:page` tag (both tiers, always — §5.1).
+///   SELLER   `cat:lp:v{N}:user:{merchantId}` — his whole list, TTL 24h,
+///            identity tier, filtered and paged in memory. The staff list spans
+///            every merchant and pages in SQL, uncached, exactly like
+///            `IntegrationsService`.
+model LandingPage {
+  /// Seven digits, minted like `Integration.id` — random, retried on collision.
+  /// Not sequential: this is carried in a public payload, and a sequential id
+  /// there publishes how many pages the platform has and invites walking the
+  /// neighbours.
+  id              String              @id @db.Char(7)
+  /// WHOSE page this is. Soft reference to users(id), resolved by the resolver's
+  /// DataLoader — never a Prisma relation, same reasoning as
+  /// `ProductSku.ownerSellerId`. On an admin-built page this is still the
+  /// MERCHANT, never the admin (see `createdBy`).
+  merchantId      BigInt              @map("merchant_id") @db.UnsignedBigInt
+  /// The stock pool this page's orders may draw from — 0 = platform,
+  /// otherwise the merchant's own wholesale rows. DERIVED from `market`, never
+  /// accepted from a caller, and `ck_lp_merchant_key` re-derives it in MySQL so
+  /// a service bug is a rejected INSERT and not a page selling somebody else's
+  /// goods. Mirrors `Order.merchantKey`.
+  merchantKey     BigInt              @map("merchant_key")
+  createdBy       BigInt              @map("created_by") @db.UnsignedBigInt
+  /// Reuses `SaleType` for the same reason `Integration.market` does: this
+  /// field's only job is to select which `ProductSku.saleType` rows may be
+  /// listed, so the two are the same vocabulary by construction.
+  market          SaleType            @default(dropshipping)
+  productId       Int                 @map("product_id") @db.UnsignedInt
+  /// Decides currency, city list, dial code and the delivery promise. One page
+  /// is one country — a page that re-prices itself per visitor cannot state the
+  /// one thing on it that must be a fact.
+  countryId       Int                 @map("country_id") @db.UnsignedInt
+  /// Required on `wholesale`, refused on `dropshipping` — `ck_lp_profile`, the
+  /// same rule `orderShape()` applies when the order is created. Pinned at
+  /// build time so a profile edit tomorrow cannot re-price a live campaign.
+  feeProfileId    Int?                @map("fee_profile_id") @db.UnsignedInt
+  /// The whole public URL: `/lp/<slug>`. Globally unique among LIVE rows via
+  /// `uq_lp_slug` + `deletedKey`.
+  slug            String              @db.VarChar(160)
+  template        LandingTemplate     @default(card)
+  /// The language of the OFFER, not of the visitor. There is no `/ar/lp/...`
+  /// mirror; selling into two languages is two pages with two ad sets, which is
+  /// how the seller already thinks about it.
+  locale          LandingLocale       @default(ar)
+  status          LandingStatus       @default(pending)
+  title           String              @db.VarChar(200)
+  badge           String?             @db.VarChar(60)
+  /// The BRAND he sells under — page content he edits, not a mirror of
+  /// `users.name`.
+  merchantName    String              @map("merchant_name") @db.VarChar(120)
+  /// One or two characters. Never an uploaded logo: this paints in the LCP
+  /// region and a second image request there costs more than it earns.
+  merchantMark    String              @map("merchant_mark") @db.VarChar(4)
+  /// Ten resolved colours (five roles × light/dark). Both schemes stored, not
+  /// derived: the page renders in the VISITOR's scheme and a brand hue picked
+  /// against white is routinely unreadable on a dark ground.
+  theme           Json
+  /// Ordered; index 0 is the LCP image. Each entry carries intrinsic width and
+  /// height, so the gallery never reflows on load.
+  images          Json
+  trust           Json
+  payments        Json
+  details         Json
+  reviews         Json?
+  /// Read only when `template = editorial`.
+  editorial       Json?
+  /// Which OPTIONAL blocks render. There is no flag for the form, the price or
+  /// the payment method — a block a seller can switch off is a block that gets
+  /// switched off by accident on a page we are serving traffic to.
+  flags           Json
+  /// Sparse overrides for otherwise-translated chrome. NULL is the normal case.
+  copyOverrides   Json?               @map("copy_overrides")
+  footerHtml      String              @default("") @map("footer_html") @db.VarChar(2000)
+  /// NULL = no countdown, whatever `flags.urgency` says.
+  offerEndsAt     DateTime?           @map("offer_ends_at") @db.Timestamp(0)
+  freeShipping    Boolean             @default(true) @map("free_shipping")
+  /// The seller's ad-platform ids: `[{ platform, id, label? }]`. A JSON column
+  /// and not a table by the owner's call, and it holds: the array is read WHOLE
+  /// with the page on every public render and is never queried BY its contents.
+  /// Validated in `landing.pixels.ts` before it is ever written.
+  pixels          Json
+  submittedAt     DateTime            @default(now()) @map("submitted_at") @db.Timestamp(0)
+  reviewedBy      BigInt?             @map("reviewed_by") @db.UnsignedBigInt
+  reviewedAt      DateTime?           @map("reviewed_at") @db.Timestamp(0)
+  /// `ck_lp_rejected` makes a reasonless rejection unstorable — the seller has
+  /// to be told what to fix or the rejection is just a support ticket.
+  rejectionReason String?             @map("rejection_reason") @db.VarChar(500)
+  /// FIRST time it went live, kept across a send-back: it is what says whether
+  /// the slug has already been indexed and already spent ad money.
+  publishedAt     DateTime?           @map("published_at") @db.Timestamp(0)
+  /// An edit to an ALREADY-LIVE page lands here instead of on the columns
+  /// above, so the public page keeps serving what is actually live while the
+  /// edit awaits review. NULL = no pending edit. Same shape `save()` would
+  /// otherwise write to the row; applied atomically on approval — see
+  /// `LandingService.save` / `.review`. Added by 042, after 041 was already
+  /// live — see that migration for the ALTER.
+  draftJson       Json?               @map("draft_json")
+  /// The priced SKU rows the draft would replace `landing_page_skus` with.
+  draftSkusJson   Json?               @map("draft_skus_json")
+  draftSubmittedAt DateTime?          @map("draft_submitted_at") @db.Timestamp(0)
+  /// The draft's own rejection reason — independent of `rejectionReason`,
+  /// which belongs to the LIVE page's review history and must not be
+  /// overwritten by a reviewer rejecting a small edit to an otherwise-fine
+  /// page.
+  draftRejectionReason String?        @map("draft_rejection_reason") @db.VarChar(500)
+  /// Denormalized. "Has this page ever sold anything?" must not become a COUNT
+  /// over `orders`. Moved with `increment`, never read-then-write.
+  ordersCount     Int                 @default(0) @map("orders_count") @db.UnsignedInt
+  lastOrderAt     DateTime?           @map("last_order_at") @db.Timestamp(0)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt       DateTime?           @map("deleted_at") @db.Timestamp(0)
+  deletedBy       BigInt?             @map("deleted_by")
+  deletedBatch    String?             @map("deleted_batch") @db.Char(36)
+  /// GENERATED ALWAYS in MySQL — '' while live, the row's own id once deleted.
+  /// NEVER WRITTEN BY THE APPLICATION; it carries a default here only so Prisma
+  /// omits it from INSERTs. It is what lets an archived page release its slug,
+  /// and what makes a colliding restore fail loudly instead of duplicating.
+  deletedKey      String?             @map("deleted_key") @db.VarChar(7)
+  product         Product             @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lp_product")
+  country         Country             @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_lp_country")
+  feeProfile      ProfileFee?         @relation(fields: [feeProfileId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_lp_profile")
+  skus            LandingPageSku[]
+  orderKeys       LandingOrderKey[]
+  orders          Order[]
+
+  @@unique([slug, deletedKey], map: "uq_lp_slug")
+  @@index([merchantId, deletedAt, createdAt], map: "idx_lp_owner")
+  @@index([status, deletedAt, createdAt], map: "idx_lp_status")
+  @@index([productId, deletedAt], map: "idx_lp_product")
+  @@index([countryId, deletedAt], map: "idx_lp_country")
+  @@index([feeProfileId], map: "idx_lp_profile")
+  @@index([deletedAt], map: "idx_lp_deleted")
+  @@index([deletedBatch], map: "idx_lp_batch")
+  @@map("landing_pages")
+}
+
+/// What a landing page sells, and for how much (041).
+///
+/// THE PRICE IS ON THIS ROW, not in `product_sell_prices`. The same merchant
+/// routinely runs two pages on one SKU at two prices — a cold-traffic page at
+/// 249 and a retargeting page at 199 — and that is the normal case. Sharing one
+/// price row would make editing either page silently re-price the other,
+/// mid-campaign.
+///
+/// `merchantKey` and `countryId` are denormalized from the SKU so that TWO
+/// composite FKs in MySQL can make two rules structural rather than validated:
+/// `fk_lpsku_pool` (on `uq_sku_id_merchant`) means a drop-shipping page
+/// physically cannot list a merchant's private wholesale SKU, and
+/// `fk_lpsku_country` (on `uq_sku_id_country`) means the price the visitor sees
+/// can never be quoted in another country's currency. Both source columns are
+/// immutable on the SKU, so neither copy has an update path to drift through.
+///
+/// No Prisma relation to `ProductSku`, for exactly the reason `SkuCrossSell`
+/// has none: `skuId` sits in both composite FKs and a scalar may belong to only
+/// one Prisma `@relation`. The SKU is a soft reference resolved in the service
+/// layer, in the same call that loads it anyway.
+model LandingPageSku {
+  landingPageId  String      @map("landing_page_id") @db.Char(7)
+  skuId          BigInt      @map("sku_id") @db.UnsignedBigInt
+  merchantKey    BigInt      @map("merchant_key")
+  countryId      Int         @map("country_id") @db.UnsignedInt
+  /// WHAT THE CUSTOMER PAYS, in the country's currency. NOT NULL — a landing
+  /// page SKU with no price is not a cheaper offer, it is the absence of a row.
+  price          Decimal     @db.Decimal(12, 2)
+  /// The struck-through "was". Above `price` or absent (`ck_lpsku_compare`): a
+  /// compare-at below the price renders a discount in the wrong direction, and
+  /// is the most common way a landing page publishes a lie.
+  compareAtPrice Decimal?    @map("compare_at_price") @db.Decimal(12, 2)
+  /// Index into `LandingPage.images`, so a variety switch moves the gallery.
+  /// An index and not a URL: the seller reorders the images, and a URL copy
+  /// here would go stale the first time he did.
+  imageIndex     Int?        @map("image_index") @db.UnsignedSmallInt
+  sortOrder      Int         @default(0) @map("sort_order") @db.SmallInt
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+  page           LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lpsku_page")
+
+  @@id([landingPageId, skuId])
+  @@index([skuId], map: "idx_lpsku_sku")
+  @@index([skuId, merchantKey], map: "idx_lpsku_pool")
+  @@index([skuId, countryId], map: "idx_lpsku_country")
+  @@map("landing_page_skus")
+}
+
+/// Idempotency for the PUBLIC order form (041).
+///
+/// A TABLE, not a Redis key, and that is doctrine §5.1's hard limit rather than
+/// a preference: "have I already created this order?" is a MUTATION decision,
+/// and answering it from a key an eviction or a restart may have dropped
+/// creates the exact duplicate the mechanism exists to prevent.
+///
+/// The key is CLAIMED first with `orderId` NULL; a duplicate submit hits the
+/// primary key and that 1062 IS the answer. Either the claim already carries an
+/// order (return it, marked duplicate) or the first request is still in flight
+/// (retry briefly, then refuse rather than double-book). A claim whose order
+/// never committed is swept — it means "that submission failed", so a genuine
+/// retry should be allowed through.
+model LandingOrderKey {
+  /// Client-generated, minted once per FORM INSTANCE — never per submit.
+  idempotencyKey String      @id @map("idempotency_key") @db.Char(36)
+  landingPageId  String      @map("landing_page_id") @db.Char(7)
+  orderId        BigInt?     @map("order_id") @db.UnsignedBigInt
+  orderReference String?     @map("order_reference") @db.VarChar(20)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamp(0)
+  page           LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lpkey_page")
+
+  @@index([createdAt], map: "idx_lpkey_created")
+  @@index([landingPageId, createdAt], map: "idx_lpkey_page")
+  @@map("landing_order_keys")
+}
+
+enum LandingTemplate {
+  card
+  flyer
+  editorial
+
+  @@map("landing_template")
+}
+
+enum LandingLocale {
+  ar
+  en
+
+  @@map("landing_locale")
+}
+
+enum LandingStatus {
+  pending
+  approved
+  rejected
+
+  @@map("landing_status")
 }
 
 /// Why an order died. Ported from the old app WITH ITS IDS INTACT; `type`
@@ -1371,6 +1631,15 @@ model Order {
   feeProfileId          Int?                @map("fee_profile_id") @db.UnsignedInt
   /// Which external storefront delivered the lead. NULL = created in-house.
   integrationId         String?             @map("integration_id") @db.Char(7)
+  /// Which LANDING PAGE sold this order (041). NULL = it did not come from one.
+  ///
+  /// Its own column and not a reuse of `integrationId`: a landing page is a
+  /// FOURTH door into this system (form, importer, webhook, landing page), and
+  /// overloading one column with two kinds of source breaks every join that
+  /// reads it. SET NULL on delete — an archived page must not take the orders
+  /// it sold with it, and "what did this page sell" is what the seller's
+  /// reporting is built on.
+  landingPageId         String?             @map("landing_page_id") @db.Char(7)
   /// Whatever the source sent that has no column here — a JSON object of
   /// string→string, rendered behind a collapsed toggle. Deliberately never
   /// queried BY its contents: a key that needs filtering has earned a column.
@@ -1498,6 +1767,7 @@ model Order {
   city                  City?               @relation(fields: [clientCityId], references: [id], onUpdate: Restrict, map: "fk_orders_city")
   country               Country             @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
   integration           Integration?        @relation(fields: [integrationId], references: [id], onUpdate: Restrict, map: "fk_orders_integration")
+  landingPage           LandingPage?        @relation(fields: [landingPageId], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_orders_landing")
   feeProfile            ProfileFee?         @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_profile")
   cancelReason          Reason?             @relation(fields: [cancelReasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_reason")
 
@@ -1514,6 +1784,7 @@ model Order {
   @@index([deletedBatch], map: "idx_orders_batch")
   @@index([feeProfileId], map: "idx_orders_profile")
   @@index([integrationId], map: "idx_orders_integration")
+  @@index([landingPageId, createdAt], map: "idx_orders_landing")
   @@index([cancelReasonId], map: "idx_orders_reason")
   @@index([clientAreaId], map: "fk_orders_area")
   @@index([clientCityId], map: "idx_orders_city")

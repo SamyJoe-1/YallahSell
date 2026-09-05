@@ -8,7 +8,7 @@ import type { LandingCopy } from "@/lib/landing.copy";
 import { localeDigits } from "@/lib/text";
 import { CheckIcon, LockIcon } from "./icons";
 import { Countdown } from "./Countdown";
-import { readUtm, useIdempotencyKey } from "./order-client";
+import { readUtm, reportPurchase, useIdempotencyKey } from "./order-client";
 
 /**
  * The flyer template's order form — deliberately smaller than `OrderForm`.
@@ -72,7 +72,7 @@ export function FlyerForm({
     setState("sending");
     setFailure(null);
     try {
-      await submitLandingOrder({
+      const result = await submitLandingOrder({
         landingPageId: page.id,
         skuCode: sku?.code ?? "",
         quantity: qty,
@@ -85,6 +85,7 @@ export function FlyerForm({
         idempotencyKey: keyFor(),
         utm: readUtm(),
       });
+      reportPurchase(result, sku, qty);
       setState("done");
     } catch (err) {
       setState("idle");

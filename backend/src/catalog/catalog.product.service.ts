@@ -533,7 +533,7 @@ const COLOR_KEYS = new Set([
   'цвет',
 ]);
 
-function parseVarieties(
+export function parseVarieties(
   raw: string | null,
   locale: Locale,
   logger: Logger,
@@ -599,7 +599,7 @@ function parseVarieties(
 }
 
 /** `color:black|size:m` → [{key:'color',value:'black'}, …]. */
-function parseVarietyKey(varietyKey: string): SkuSelectionModel[] {
+export function parseVarietyKey(varietyKey: string): SkuSelectionModel[] {
   if (!varietyKey) return [];
   const out: SkuSelectionModel[] = [];
   for (const part of varietyKey.split('|')) {
@@ -615,7 +615,7 @@ function parseVarietyKey(varietyKey: string): SkuSelectionModel[] {
  * panel. It has no role in SKU selection; that is `varieties`, which is why 005
  * added a separate column instead of overloading this one.
  */
-function parseSpecs(
+export function parseSpecs(
   raw: string | null,
   locale: Locale,
   logger: Logger,
@@ -647,7 +647,7 @@ function parseSpecs(
  * client can render `images[0]` as the opening frame without its own fallback
  * chain.
  */
-function parseImages(raw: string | null, thumbnail: string | null): string[] {
+export function parseImages(raw: string | null, thumbnail: string | null): string[] {
   const parsed = safeParse(raw);
   const list: string[] = [];
   if (thumbnail) list.push(thumbnail);

@@ -323,6 +323,34 @@ const INTEGRATION: CascadePlan = {
  * System roles are blocked outright — archiving super-admin locks everyone out
  * of the dashboard that would be used to un-archive it.
  */
+/**
+ * LANDING PAGE (041) — no cascade, for the same reason as INTEGRATION.
+ *
+ * DOWNWARD: `landing_page_skus` is not a step. Those rows ARE the page's offer
+ * — a price and an image index that mean nothing apart from it — and their FK
+ * is ON DELETE CASCADE, which fires on a purge and never on an archive. So an
+ * archived page keeps its prices and a restore comes back sellable.
+ * `landing_order_keys` is likewise not a step: it is a submission ledger, not
+ * content.
+ *
+ * SIDEWAYS: the ORDERS this page sold are emphatically not a step. They are
+ * settled commerce that outlives the page it came through, exactly like an
+ * order outliving the integration that delivered it; `fk_orders_landing` is ON
+ * DELETE SET NULL so even a purge only forgets the attribution.
+ *
+ * RESTORE can legitimately fail, like INTEGRATION: archiving frees the slug
+ * (`uq_lp_slug` is scoped to live rows via `deleted_key`), so if someone has
+ * since published a page on that URL the restore hits a duplicate key. That is
+ * the correct answer — two live pages cannot share one public address.
+ */
+const LANDING_PAGE: CascadePlan = {
+  table: 'landing_pages',
+  db: 'catalog',
+  label: 'Landing page',
+  labelColumn: 'title',
+  steps: [],
+};
+
 const ROLE: CascadePlan = {
   table: 'roles',
   db: 'auth',
@@ -419,6 +447,7 @@ export const CASCADE_PLANS = {
   banner: BANNER,
   serviceRequest: SERVICE_REQUEST,
   integration: INTEGRATION,
+  landingPage: LANDING_PAGE,
   role: ROLE,
   permission: PERMISSION,
   user: USER,

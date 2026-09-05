@@ -1142,6 +1142,419 @@ enum IntegrationType {
   shopify
 }
 
+type LandingCopy {
+  barCta: String
+  orderPill: String
+  orderTitle: String
+  submit: String
+  tapHint: String
+  urgencyLabel: String
+}
+
+input LandingCopyInput {
+  barCta: String
+  orderPill: String
+  orderTitle: String
+  submit: String
+  tapHint: String
+  urgencyLabel: String
+}
+
+type LandingCountryOption {
+  code: String!
+  currencyCode: String!
+  flagSvg: String
+  id: Int!
+  name: String!
+}
+
+type LandingDetail {
+  html: String!
+  icon: String!
+  title: String!
+}
+
+input LandingDetailBlockInput {
+  html: String!
+  icon: String!
+  title: String!
+}
+
+type LandingEditorial {
+  eyebrow: String!
+  facts: [LandingEditorialFact!]!
+  story: String!
+  tiers: [LandingEditorialTier!]!
+}
+
+type LandingEditorialFact {
+  label: String!
+  value: String!
+}
+
+input LandingEditorialFactInput {
+  label: String!
+  value: String!
+}
+
+input LandingEditorialInput {
+  eyebrow: String!
+  facts: [LandingEditorialFactInput!]!
+  story: String!
+  tiers: [LandingEditorialTierInput!]!
+}
+
+type LandingEditorialTier {
+  label: String!
+  values: [String!]!
+}
+
+input LandingEditorialTierInput {
+  label: String!
+  values: [String!]!
+}
+
+type LandingFlags {
+  details: Boolean!
+  formFirst: Boolean!
+  rail: Boolean!
+  reviews: Boolean!
+  stickyBar: Boolean!
+  tapToForm: Boolean!
+  trust: Boolean!
+  urgency: Boolean!
+}
+
+input LandingFlagsInput {
+  details: Boolean!
+  formFirst: Boolean!
+  rail: Boolean!
+  reviews: Boolean!
+  stickyBar: Boolean!
+  tapToForm: Boolean!
+  trust: Boolean!
+  urgency: Boolean!
+}
+
+type LandingImage {
+  alt: String!
+  blurDataURL: String
+  height: Int!
+  url: String!
+  width: Int!
+}
+
+input LandingImageInput {
+  alt: String!
+  url: String!
+}
+
+"""
+The language of the OFFER — the ad was written in it and the confirmation call happens in it.
+"""
+enum LandingLocale {
+  ar
+  en
+}
+
+"""
+dropshipping = platform stock (shown to sellers as “Marketplace”). wholesale = the merchant’s own (“My Products” / “Services”).
+"""
+enum LandingMarket {
+  dropshipping
+  wholesale
+}
+
+input LandingOrderInput {
+  address: String!
+  city: String!
+  fullName: String!
+  idempotencyKey: String!
+  landingPageId: String!
+  paymentMethod: String!
+  phone: String!
+  phoneCode: String!
+  quantity: Int!
+  skuCode: String!
+  utm: [LandingUtmInput!]
+}
+
+type LandingOrderResult {
+  duplicate: Boolean!
+  id: String!
+  reference: String!
+}
+
+type LandingPage {
+  badge: String
+  cities: [String!]!
+  copy: LandingCopy
+  defaultPhoneCode: String!
+  details: [LandingDetail!]!
+  editorial: LandingEditorial
+  flags: LandingFlags!
+  footerHtml: String!
+  freeShipping: Boolean!
+  id: String!
+  images: [LandingImage!]!
+  locale: LandingLocale!
+  merchantMark: String!
+  merchantName: String!
+  offerEndsAt: String
+  payments: [LandingPayment!]!
+  phoneCodes: [String!]!
+  pixels: [LandingPixel!]!
+  reviews: LandingReviews
+  skus: [LandingSku!]!
+  slug: String!
+  template: LandingTemplate!
+  theme: LandingTheme!
+  title: String!
+  trust: [LandingTrustItem!]!
+  varieties: [VarietyGroup!]!
+}
+
+type LandingPageDetail {
+  badge: String
+  copy: LandingCopy
+  currencyCode: String!
+  currencySymbol: String
+  details: [LandingDetail!]!
+  draftSlug: String
+  editorial: LandingEditorial
+  feeProfileId: Int
+  flags: LandingFlags!
+  footerHtml: String!
+  freeShipping: Boolean!
+  images: [LandingImage!]!
+  merchantMark: String!
+  merchantName: String!
+  offerEndsAt: String
+  payments: [LandingPayment!]!
+  pixels: [LandingPixel!]!
+  reviews: LandingReviews
+  row: LandingRow!
+  skus: [LandingPageSku!]!
+  theme: LandingTheme!
+  trust: [LandingTrustItem!]!
+  varieties: [VarietyGroup!]!
+}
+
+type LandingPageList {
+  pageInfo: AdminPageInfo!
+  rows: [LandingRow!]!
+}
+
+type LandingPageSku {
+  code: String!
+  compareAtPrice: String
+  floor: String
+  imageIndex: Int
+  inStock: Boolean!
+  price: String!
+  skuId: String!
+  stock: Int!
+  suggestedMax: String
+  suggestedMin: String
+  varietyKey: String!
+  varietyLabel: String!
+}
+
+type LandingPayment {
+  sub: String!
+  tag: String
+  title: String!
+  value: String!
+}
+
+input LandingPaymentInput {
+  sub: String!
+  tag: String
+  title: String!
+  value: String!
+}
+
+type LandingPixel {
+  id: String!
+  label: String
+  platform: PixelPlatform!
+}
+
+input LandingPixelInput {
+  id: String!
+  label: String
+  platform: PixelPlatform!
+}
+
+type LandingProductCard {
+  badge: String
+  commission: Money
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  flagSvg: String
+  id: Int!
+  inStock: Boolean!
+  priceOnRequest: Boolean!
+  skuCount: Int!
+  slug: String!
+  suggestedPrice: Money
+  thumbnail: String
+  title: String!
+  traderPrice: Money
+}
+
+type LandingReviewItem {
+  name: String!
+  text: String!
+}
+
+input LandingReviewItemInput {
+  name: String!
+  text: String!
+}
+
+type LandingReviews {
+  count: String!
+  items: [LandingReviewItem!]!
+  score: String!
+}
+
+input LandingReviewsInput {
+  count: String!
+  items: [LandingReviewItemInput!]!
+  score: String!
+}
+
+type LandingRow {
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  createdAt: String!
+  draftRejectionReason: String
+  flagSvg: String
+  hasDraftPending: Boolean!
+  id: ID!
+  lastOrderAt: String
+  locale: LandingLocale!
+  market: LandingMarket!
+  merchantId: String
+  merchantName: String
+  ordersCount: Int!
+  priceFrom: Money
+  productId: Int!
+  productThumbnail: String
+  productTitle: String!
+  publicUrl: String
+  publishedAt: String
+  rejectionReason: String
+  slug: String!
+  status: LandingStatus!
+  template: LandingTemplate!
+  title: String!
+  updatedAt: String!
+}
+
+type LandingSeed {
+  badge: String
+  countries: [LandingCountryOption!]!
+  currencyCode: String!
+  currencySymbol: String
+  details: [LandingDetail!]!
+  editorial: LandingEditorial
+  feeProfileId: Int
+  flags: LandingFlags!
+  footerHtml: String!
+  freeShipping: Boolean!
+  images: [LandingImage!]!
+  merchantMark: String!
+  merchantName: String!
+  payments: [LandingPayment!]!
+  skus: [LandingPageSku!]!
+  slug: String!
+  theme: LandingTheme!
+  title: String!
+  trust: [LandingTrustItem!]!
+  varieties: [VarietyGroup!]!
+}
+
+type LandingSku {
+  code: String!
+  compareAtPrice: Money
+  id: String!
+  imageIndex: Int
+  inStock: Boolean!
+  price: Money!
+  selection: [SkuSelection!]!
+  varietyKey: String!
+}
+
+input LandingSkuPriceInput {
+  compareAtPrice: String
+  imageIndex: Int
+  price: String!
+  skuId: String!
+}
+
+"""The review gate. Only `approved` is reachable from the public web."""
+enum LandingStatus {
+  approved
+  pending
+  rejected
+}
+
+"""
+Which React tree renders the page. Structurally different layouts, not skins of one.
+"""
+enum LandingTemplate {
+  card
+  editorial
+  flyer
+}
+
+type LandingTheme {
+  brand: String!
+  brandDark: String!
+  brandDeep: String!
+  brandDeepDark: String!
+  brandTint: String!
+  brandTintDark: String!
+  cta: String!
+  ctaDark: String!
+  ctaHover: String!
+  ctaHoverDark: String!
+}
+
+input LandingThemeInput {
+  brand: String!
+  brandDark: String!
+  brandDeep: String!
+  brandDeepDark: String!
+  brandTint: String!
+  brandTintDark: String!
+  cta: String!
+  ctaDark: String!
+  ctaHover: String!
+  ctaHoverDark: String!
+}
+
+type LandingTrustItem {
+  icon: String!
+  sub: String!
+  title: String!
+}
+
+input LandingTrustItemInput {
+  icon: String!
+  sub: String!
+  title: String!
+}
+
+input LandingUtmInput {
+  key: String!
+  value: String!
+}
+
 input LaneInput {
   active: Boolean! = true
   deliveryMaxDays: Int!
@@ -1409,6 +1822,7 @@ type Mutation {
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
   registerIdentity(input: IdentityInput!): OkResult!
   removeOrderItem(itemId: ID!): Boolean!
+  reopenLandingPage(id: ID!): LandingRow!
   requestPasswordReset(input: RequestPasswordResetInput!): OkResult!
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
 
@@ -1417,10 +1831,12 @@ type Mutation {
   """
   resetOrder(orderId: ID!): Boolean!
   resetPassword(input: ResetPasswordInput!): OkResult!
+  reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
   saveCrossSell(input: SaveCrossSellInput!): Int!
   saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
+  saveLandingPage(input: SaveLandingPageInput!): LandingRow!
   saveMarginProfile(input: SaveMarginProfileInput!): ID!
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
@@ -1440,6 +1856,7 @@ type Mutation {
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
   """
   setWalletTxnStatus(input: SetWalletTxnStatusInput!): Boolean!
+  submitLandingOrder(input: LandingOrderInput!): LandingOrderResult!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
@@ -2194,6 +2611,16 @@ input PermissionInput {
   key: String!
 }
 
+enum PixelPlatform {
+  ga4
+  google_ads
+  linkedin
+  meta
+  pinterest
+  snapchat
+  tiktok
+}
+
 input PlanOrderImportInput {
   rows: [OrderPlanRowInput!]!
   scope: OrderImportScopeInput!
@@ -2588,6 +3015,11 @@ type Query {
   integration(id: ID!): IntegrationDetail!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
+  landingPage(slug: String!): LandingPage
+  landingPageDetail(id: ID!): LandingPageDetail!
+  landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
+  landingPages(countryId: Int, market: LandingMarket, page: Int! = 1, perPage: Int! = 25, search: String, status: LandingStatus, template: LandingTemplate, userId: String): LandingPageList!
+  landingProductPicker(countryId: Int, market: LandingMarket!, merchantId: String, search: String): [LandingProductCard!]!
   marginProfile(id: ID!): MarginProfile!
   marginProfiles(countryId: Int, search: String): [MarginProfile!]!
   me: AuthUser!
@@ -2892,6 +3324,12 @@ input ResetPasswordInput {
   resetToken: String!
 }
 
+input ReviewLandingPageInput {
+  id: ID!
+  reason: String
+  status: LandingStatus!
+}
+
 input RoleInput {
   description: String
   id: ID
@@ -2921,6 +3359,37 @@ input SaveIntegrationInput {
   storefrontUrl: String
   type: IntegrationType!
   userId: ID
+}
+
+input SaveLandingPageInput {
+  badge: String
+  copy: LandingCopyInput
+  countryId: Int!
+  details: [LandingDetailBlockInput!]!
+  editorial: LandingEditorialInput
+  feeProfileId: Int
+  flags: LandingFlagsInput!
+  footerHtml: String
+  freeShipping: Boolean!
+  id: ID
+  images: [LandingImageInput!]!
+  locale: LandingLocale!
+  market: LandingMarket!
+  merchantId: String
+  merchantMark: String!
+  merchantName: String!
+  offerEndsAt: String
+  payments: [LandingPaymentInput!]!
+  pixels: [LandingPixelInput!]!
+  productId: Int!
+  publish: Boolean! = false
+  reviews: LandingReviewsInput
+  skus: [LandingSkuPriceInput!]!
+  slug: String!
+  template: LandingTemplate!
+  theme: LandingThemeInput!
+  title: String!
+  trust: [LandingTrustItemInput!]!
 }
 
 input SaveMarginProfileInput {

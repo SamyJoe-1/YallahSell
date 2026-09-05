@@ -373,6 +373,40 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Fixed-window counter: INCR the key, set its TTL on the FIRST hit, return
+   * the new count.
+   *
+   * The primitive behind every rate limit. `INCR` + a conditional `EXPIRE` in
+   * ONE pipeline and not a read-then-write, for the reason that governs every
+   * counter in this codebase: two requests landing in the same millisecond must
+   * produce 2, and a GET followed by a SET produces 1 — which is precisely the
+   * moment a limiter is supposed to be working.
+   *
+   * ▲ FAILS OPEN. Returns 0 when Redis is away, and 0 is below every threshold,
+   *   so callers let the request through. That is the deliberate choice for a
+   *   limiter in front of a SELLING page: a cache outage must not stop
+   *   customers ordering. Anything where failing open is unacceptable
+   *   (authentication, money) must not be built on this.
+   */
+  async incrWindow(key: string, ttlSec: number): Promise<number> {
+    if (!this.up || !this.redis) return 0;
+    try {
+      const res = await this.redis
+        .pipeline()
+        .incr(key)
+        // NX: only when the key has no TTL yet, so a burst does not keep
+        // pushing the window's end forward and turn a 1-minute limit into a
+        // rolling one that never resets.
+        .expire(key, ttlSec, 'NX')
+        .exec();
+      const n = res?.[0]?.[1];
+      return typeof n === 'number' ? n : 0;
+    } catch {
+      return 0;
+    }
+  }
+
   /** Read a whole hash. Returns null when Redis is unavailable (≠ "empty"). */
   async hgetall(key: string): Promise<Record<string, string> | null> {
     if (!this.up || !this.redis) return null;

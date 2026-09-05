@@ -9,7 +9,7 @@ import type { LandingCopy } from "@/lib/landing.copy";
 import { localeDigits } from "@/lib/text";
 import { CheckIcon, LockIcon } from "./icons";
 import { Countdown } from "./Countdown";
-import { readUtm, useIdempotencyKey } from "./order-client";
+import { readUtm, reportPurchase, useIdempotencyKey } from "./order-client";
 
 /**
  * The order form — the page's only destination.
@@ -79,7 +79,7 @@ export function OrderForm({
     setState("sending");
     setFailure(null);
     try {
-      await submitLandingOrder({
+      const result = await submitLandingOrder({
         landingPageId: page.id,
         // The SKU, not a price. The server re-derives what this costs.
         skuCode: sku?.code ?? "",
@@ -93,6 +93,8 @@ export function OrderForm({
         idempotencyKey: keyFor(),
         utm: readUtm(),
       });
+      // Only now, and only if it was not a retry of an order we already have.
+      reportPurchase(result, sku, qty);
       setState("done");
     } catch (err) {
       setState("idle");

@@ -202,6 +202,9 @@ const makeupBag = (): LandingPage => ({
   freeShipping: true,
   flags: ALL_ON,
   copy: null,
+  // Empty on purpose: a demo page must not carry a real ad-platform id, and
+  // an invented one would fire events at an account nobody owns.
+  pixels: [],
 });
 
 // ── 2 · English LTR · two axes, one dead combination ─────────────────────────
@@ -327,6 +330,9 @@ const voltPods = (): LandingPage => ({
   freeShipping: true,
   flags: { ...ALL_ON, urgency: false },
   copy: null,
+  // Empty on purpose: a demo page must not carry a real ad-platform id, and
+  // an invented one would fire events at an account nobody owns.
+  pixels: [],
 });
 
 // ── 3 · Arabic RTL · no varieties at all ─────────────────────────────────────
@@ -409,6 +415,9 @@ const arganOil = (): LandingPage => ({
   // rail off (nothing to pick), reviews on — a different block set entirely.
   flags: { ...ALL_ON, rail: false },
   copy: null,
+  // Empty on purpose: a demo page must not carry a real ad-platform id, and
+  // an invented one would fire events at an account nobody owns.
+  pixels: [],
 });
 
 // ── 4 · Arabic RTL · FLYER template — poster stack, no varieties ────────────
@@ -489,6 +498,9 @@ const flyerDeal = (): LandingPage => ({
     formFirst: false,
   },
   copy: null,
+  // Empty on purpose: a demo page must not carry a real ad-platform id, and
+  // an invented one would fire events at an account nobody owns.
+  pixels: [],
 });
 
 // ── 5 · Arabic RTL · EDITORIAL template — high-ticket, type-led ─────────────
@@ -622,6 +634,9 @@ const oudRoyal = (): LandingPage => ({
     barCta: "اطلب الآن",
     tapHint: "اطلب الآن",
   },
+  // Empty on purpose: a demo page must not carry a real ad-platform id, and
+  // an invented one would fire events at an account nobody owns.
+  pixels: [],
 });
 
 /** Lazily built so `offerEndsAt` is relative to the request, not the build. */

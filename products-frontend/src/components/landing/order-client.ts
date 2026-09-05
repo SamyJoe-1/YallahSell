@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import { fireLandingPurchase } from "./Pixels";
+import type { LandingSku } from "@/lib/landing";
 
 /**
  * Shared, correctness-critical bits of order submission.
@@ -61,4 +63,42 @@ export function readUtm(): Record<string, string> | null {
     if (v) out[k] = v.slice(0, 200);
   }
   return Object.keys(out).length ? out : null;
+}
+
+/**
+ * Report an accepted order to the seller's ad pixels.
+ *
+ * HERE, beside the idempotency key, and for the same reason: it is the third
+ * thing that must never be reimplemented slightly differently between
+ * templates. A conversion counted twice, or counted on a submission the API
+ * rejected, is a number the seller sets his ad budget by.
+ *
+ * ▲ THE TWO GUARDS ARE THE WHOLE POINT:
+ *   • it runs only AFTER the API returned an order, never on submit;
+ *   • it does nothing when `duplicate` is true — that response means this exact
+ *     idempotency key had already produced the order, i.e. the customer's
+ *     connection dropped and the form retried. One sale, one conversion.
+ *
+ * The VALUE is re-read from the SKU the page was served with, never from
+ * anything the form holds: it is the same number the server priced the order
+ * from, so the platform's reported revenue matches what will actually be
+ * collected at the door.
+ */
+export function reportPurchase(
+  result: { id: string; reference: string; duplicate: boolean },
+  sku: LandingSku | undefined,
+  quantity: number,
+): void {
+  if (result.duplicate || !sku) return;
+  const unit = Number(sku.price.amount);
+  if (!Number.isFinite(unit)) return;
+  fireLandingPurchase({
+    value: unit * quantity,
+    currency: sku.price.currencyCode,
+    // The human reference, not the row id: it is what the seller reads in his
+    // Orders list when he reconciles a platform's report against a real sale.
+    orderId: result.reference,
+    contentId: sku.code,
+    quantity,
+  });
 }

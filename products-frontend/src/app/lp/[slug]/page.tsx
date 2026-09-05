@@ -7,6 +7,7 @@ import { LandingRuntime } from "@/components/landing/LandingRuntime";
 import { FlyerLanding } from "@/components/landing/FlyerLanding";
 import { EditorialLanding } from "@/components/landing/EditorialLanding";
 import { ThemeStyle } from "@/components/landing/ThemeStyle";
+import { Pixels } from "@/components/landing/Pixels";
 import {
   Details,
   LandingFooter,
@@ -113,6 +114,15 @@ export default async function LandingRoute({
   return (
     <>
       <ThemeStyle id={domId} theme={page.theme} />
+
+      {/*
+        The seller's ad pixels (041). A client component that renders nothing:
+        the loaders touch `document`, and a tracker that ran on the server would
+        fire for every crawler that has ever fetched this URL. Page view now;
+        the purchase is fired by the order forms, and only on an order our API
+        actually accepted.
+      */}
+      <Pixels pixels={page.pixels} />
       {/*
         `dir` and `lang` are set HERE, on the page's own root, not on <html>.
         The root layout is shared with the storefront and its pre-paint script

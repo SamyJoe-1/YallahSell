@@ -110,6 +110,16 @@ import { OrderImportController } from './order-import.controller';
     OrderPickerService,
     ActorLabelService,
   ],
-  exports: [OrdersService, OrderApplyService],
+  // OrderCreateService + OrderItemsService are exported for the LANDING PAGE
+  // order door (041): a guest submitting the COD form on `/lp/<slug>` creates
+  // an order through exactly these two, so that the public path cannot drift
+  // from the form and the importer. A second implementation of intake on the
+  // one door nobody is signed in to would be the worst place to have one.
+  exports: [
+    OrdersService,
+    OrderApplyService,
+    OrderCreateService,
+    OrderItemsService,
+  ],
 })
 export class OrdersModule {}

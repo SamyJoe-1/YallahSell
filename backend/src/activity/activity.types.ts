@@ -105,6 +105,24 @@ export type ActivityAction =
   // 30-day sweep). Its own verb because it removes a row WITHOUT moving a
   // balance — "who deleted this, and when?" with no matching rollup change.
   | 'wallet.txn_deleted'
+  // Landing pages (041). The review gate's three edges, each its own verb
+  // because each answers a different question the trail is read for: "who put
+  // this URL on the public web?", "why was mine turned down?", "who pulled a
+  // live page while it was running ads?". `.updated` answers none of them, and
+  // the last one costs the seller money the moment it happens.
+  | 'landing_page.created'
+  | 'landing_page.updated'
+  | 'landing_page.approved'
+  | 'landing_page.rejected'
+  | 'landing_page.reopened'
+  // A pending edit to an already-LIVE page (see `LandingService.save`). Its
+  // own verbs, not `.updated`/`.approved`/`.rejected`: none of those distinguish
+  // "the page changed" from "an edit is waiting while the page keeps running
+  // exactly as it was" — and that distinction is the whole point of the trail
+  // entry.
+  | 'landing_page.draft_submitted'
+  | 'landing_page.draft_approved'
+  | 'landing_page.draft_rejected'
   | 'user.roles_changed'
   // The account kill-switch (`users.active`). Its own verb, not `user.updated`:
   // "who locked this person out, and when?" is the question the audit trail is

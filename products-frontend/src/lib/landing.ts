@@ -216,6 +216,8 @@ export interface LandingPage {
   flags: LandingFlags;
   /** Merchant overrides for otherwise-translated chrome. Sparse by design. */
   copy?: Partial<Record<LandingCopyKey, string>> | null;
+  /** The seller's ad pixels. Empty is the common case and renders nothing. */
+  pixels: LandingPixel[];
 }
 
 export type LandingCopyKey =
@@ -225,6 +227,27 @@ export type LandingCopyKey =
   | "submit"
   | "tapHint"
   | "barCta";
+
+/**
+ * One of the seller's ad-platform ids (041).
+ *
+ * PUBLIC by necessity: a browser pixel is a client-side beacon and its id is
+ * visible to anyone who opens the network tab. Nothing here is a credential —
+ * see `components/landing/Pixels.tsx` for what is and is not done with them.
+ */
+export interface LandingPixel {
+  platform:
+    | "tiktok"
+    | "meta"
+    | "google_ads"
+    | "ga4"
+    | "snapchat"
+    | "pinterest"
+    | "linkedin";
+  id: string;
+  /** Google Ads only — the conversion label. Null on every other platform. */
+  label?: string | null;
+}
 
 export interface LandingImage {
   url: string;
@@ -284,6 +307,7 @@ const LANDING_QUERY = `
         rail trust urgency reviews details stickyBar tapToForm formFirst
       }
       copy { orderTitle orderPill urgencyLabel submit tapHint barCta }
+      pixels { platform id label }
     }
   }
 `;
@@ -356,6 +380,13 @@ export interface LandingOrderPayload {
   paymentMethod: string;
   /** Client-generated, stable across retries — see below. */
   idempotencyKey: string;
+  /**
+   * Read from the URL the ad dropped the customer on. A MAP here because that
+   * is what `readUtm` produces and what a caller thinks in; it is converted to
+   * the API's `[{key, value}]` list inside `submitLandingOrder`, because
+   * GraphQL has no arbitrary-map scalar and inventing one would mean an input
+   * nothing validates.
+   */
   utm?: Record<string, string> | null;
 }
 
@@ -391,7 +422,17 @@ export async function submitLandingOrder(
       "idempotency-key": payload.idempotencyKey,
     },
     cache: "no-store",
-    body: JSON.stringify({ query: ORDER_MUTATION, variables: { input: payload } }),
+    body: JSON.stringify({
+      query: ORDER_MUTATION,
+      variables: {
+        input: {
+          ...payload,
+          utm: payload.utm
+            ? Object.entries(payload.utm).map(([key, value]) => ({ key, value }))
+            : null,
+        },
+      },
+    }),
   });
   const json = (await res.json()) as {
     data?: { submitLandingOrder: { id: string; reference: string; duplicate: boolean } };
