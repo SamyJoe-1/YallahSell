@@ -108,6 +108,7 @@ export class OrdersMapper {
     canUpsell?: boolean;
     canCrossSell?: boolean;
     priceEditable?: boolean;
+    upsellPrice?: string | null;
     lineTotal: { toFixed(n: number): string };
     sku?: {
       code: string;
@@ -146,6 +147,10 @@ export class OrdersMapper {
       // mapper called from a path that forgot to compute it would silently open
       // a Services line to repricing.
       priceEditable: i.priceEditable ?? false,
+      // The configured up-sell price for this SKU (stored, or the drop-shipping
+      // country auto-uplift), for the add dialog to pre-fill. Null when nothing
+      // resolves — the Up-sell button is hidden in that case anyway.
+      upsellPrice: i.upsellPrice ?? null,
     };
   }
 

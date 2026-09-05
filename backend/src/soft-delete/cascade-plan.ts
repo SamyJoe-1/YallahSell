@@ -237,6 +237,26 @@ const OFFER: CascadePlan = {
 };
 
 /**
+ * SKU — the same shape as OFFER, one level deeper.
+ *
+ * A SKU archived on its own (from the Services/wholesale tab, not as part of a
+ * country/category/product/offer cascade) has no children to stamp: `sellPrices`
+ * and `integrations` are ON DELETE CASCADE in Prisma but carry no independent
+ * meaning of their own — same reasoning as INTEGRATION's `integration_products` —
+ * so they are left unstamped at archive time and only swept up by `fk-graph.ts`'s
+ * live FK introspection at purge time. `orderItems` and `stockMoves` are ON
+ * DELETE RESTRICT, so a purge attempt against a SKU that ever sold correctly
+ * blocks via that same live introspection — no plan changes needed for that.
+ */
+const SKU: CascadePlan = {
+  table: 'product_skus',
+  db: 'catalog',
+  label: 'SKU',
+  labelColumn: 'code',
+  steps: [],
+};
+
+/**
  * SHIPPING LANE — deliberately childless.
  *
  * `product_skus.shipping_lane_id` is nullable and means "inherit the offer's
@@ -442,6 +462,7 @@ export const CASCADE_PLANS = {
   category: CATEGORY,
   product: PRODUCT,
   offer: OFFER,
+  sku: SKU,
   lane: LANE,
   collection: COLLECTION,
   banner: BANNER,

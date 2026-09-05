@@ -161,6 +161,10 @@ export class AdminResolver {
     // a different decision from editing one, hence a different grant.
     product: 'products.delete',
     offer: 'products.delete',
+    // Same grant as OFFER: retiring one SKU on its own from the Services/
+    // wholesale tab is the same tier of decision as retiring the offer it
+    // belongs to, not the routine `products.skus` edit grant.
+    sku: 'products.delete',
     serviceRequest: 'service-requests.manage',
     // `.manage` and not a dedicated archive grant: a merchant archiving his own
     // connection is the ordinary way to retire a store, and the ownership check

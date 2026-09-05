@@ -1130,11 +1130,19 @@ export class OrdersService {
   private async itemOfferability(
     merchantKey: bigint,
     items: readonly { id: bigint; kind: string; skuId: bigint; productId: number }[],
-  ): Promise<Map<bigint, { canUpsell: boolean; canCrossSell: boolean }>> {
-    const out = new Map<bigint, { canUpsell: boolean; canCrossSell: boolean }>();
+  ): Promise<
+    Map<
+      bigint,
+      { canUpsell: boolean; canCrossSell: boolean; upsellPrice: string | null }
+    >
+  > {
+    const out = new Map<
+      bigint,
+      { canUpsell: boolean; canCrossSell: boolean; upsellPrice: string | null }
+    >();
     const primaries = items.filter((i) => i.kind === 'primary');
     for (const i of items) {
-      out.set(i.id, { canUpsell: false, canCrossSell: false });
+      out.set(i.id, { canUpsell: false, canCrossSell: false, upsellPrice: null });
     }
     if (primaries.length === 0) return out;
 
@@ -1164,6 +1172,11 @@ export class OrdersService {
       out.set(i.id, {
         canUpsell: upsellPrices.has(i.skuId),
         canCrossSell: crossSellSources.has(i.skuId),
+        // The price the server would use for an up-sell of this SKU — the
+        // stored platform price, else the country auto-uplift. The add dialog
+        // pre-fills its editable Unit price box with this so the default action
+        // is "sell at the configured price", not "type a number from scratch".
+        upsellPrice: upsellPrices.get(i.skuId) ?? null,
       });
     }
     return out;
@@ -1278,6 +1291,7 @@ export class OrdersService {
             ...(offerability.get(i.id) ?? {
               canUpsell: false,
               canCrossSell: false,
+              upsellPrice: null,
             }),
             // WHO OWNS THE NUMBER (035). Drop-shipping is our stock and our
             // margin, so an operator may talk a priced line down — to the

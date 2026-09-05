@@ -12,6 +12,7 @@ import { generateSkuCode } from "@/lib/sku-generator";
 import type { ProductFormData, ProductOfferForm, ProductSkuForm } from "@/lib/api/products";
 import { DeleteRowButton, PLATFORM_OWNER, SkuGroupCard } from "./SaleTypeSections";
 import { useSkuDelete } from "./useSkuDelete";
+import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 
 /**
  * Markets, and the ONE buyable unit each of them starts with — now laid out
@@ -104,6 +105,19 @@ export function OfferEditor({
   const used = new Set(offers.map((o) => o.countryId));
   const available = lookups.countries.filter((c) => !used.has(c.id));
   const { requestDelete, dialog } = useSkuDelete();
+
+  // A saved Services/wholesale row is a real DB record — deleting it goes
+  // through the generic archive system (blast-radius preview + confirm), not
+  // a local-state splice. Only ever set when there is exactly ONE saved SKU
+  // id to hand the dialog (see the button below); with more than one (a
+  // variant matrix already saved for this merchant) the row stays disabled
+  // because there is no single id to scope the preview to — those combos are
+  // removed individually from the matrix workspace instead.
+  const [archiveTarget, setArchiveTarget] = React.useState<{
+    id: string;
+    countryId: number;
+    merchantId: string;
+  } | null>(null);
 
   // Only one market's discount popover is ever open. It renders through a
   // PORTAL, not inline: every price cell now lives inside `SkuGroupCard`'s
@@ -205,6 +219,21 @@ export function OfferEditor({
   return (
     <div className="flex flex-col gap-3">
       {dialog}
+
+      <ArchiveDialog
+        open={archiveTarget !== null}
+        onClose={() => setArchiveTarget(null)}
+        entity="sku"
+        id={archiveTarget?.id ?? null}
+        onDone={() => {
+          // The archived SKU is gone server-side — drop it (and any sibling
+          // rows for the same merchant+country) from local state the same way
+          // an unsaved row is removed, so the row disappears immediately
+          // instead of waiting on a full page refetch.
+          if (archiveTarget) onRemoveMerchant?.(archiveTarget.countryId, archiveTarget.merchantId);
+          setArchiveTarget(null);
+        }}
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <ToggleChips
@@ -532,19 +561,34 @@ export function OfferEditor({
                           )}
 
                           <div className="flex items-end justify-end lg:justify-self-end">
-                            {/* Removable only while nothing here is saved — a
-                                merchant holding real stock comes off by the
-                                server's own rules, not this form dropping him
-                                from a list. */}
+                            {/*
+                              Unsaved rows delete instantly (nothing for the
+                              server to unwind). A saved single row goes
+                              through the real archive-preview-and-confirm
+                              flow. A saved MATRIX of combos (more than one id
+                              here) has no single id to scope that preview to —
+                              those are removed one combination at a time from
+                              the variants workspace below instead.
+                            */}
                             <DeleteRowButton
-                              disabled={disabled || savedIds.length > 0}
+                              disabled={disabled || savedIds.length > 1}
                               iconOnly
                               title={
-                                savedIds.length > 0
-                                  ? "Remove from the merchant's own record instead"
+                                savedIds.length > 1
+                                  ? "Remove individual combinations below instead"
                                   : "Remove merchant"
                               }
-                              onClick={() => onRemoveMerchant?.(offer.countryId, merchantId)}
+                              onClick={() => {
+                                if (savedIds.length === 1) {
+                                  setArchiveTarget({
+                                    id: savedIds[0].id as string,
+                                    countryId: offer.countryId,
+                                    merchantId,
+                                  });
+                                  return;
+                                }
+                                onRemoveMerchant?.(offer.countryId, merchantId);
+                              }}
                             />
                           </div>
                         </div>

@@ -363,6 +363,12 @@ export class OrderItemModel {
       'May this PRIMARY line still offer a cross-sell? True when the product has at least one active cross-sell link in THIS order’s merchant scope — and, on wholesale, at least one of those targets is priced by this merchant. Always false on non-primary lines.',
   })
   canCrossSell!: boolean;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      "The price the server would use for an up-sell of this PRIMARY line's SKU — the stored platform price, else the drop-shipping country auto-uplift. The add-up-sell dialog pre-fills its editable Unit price box with this. NULL when nothing resolves (the Up-sell button is hidden then) and on non-primary lines.",
+  })
+  upsellPrice!: string | null;
 }
 
 @ObjectType('OrderContact')

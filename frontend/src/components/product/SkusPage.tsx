@@ -358,11 +358,16 @@ export function SkusPage({ productId }: { productId: number }) {
   };
 
   /**
-   * Drop a merchant's rows from one market.
+   * Drop a merchant's rows from one market, LOCALLY.
    *
-   * Only ever used on rows that have NOT been saved yet — a merchant holding
-   * real stock is removed by the server's own rules, not by a form dropping him
-   * from a list. `OfferEditor` hides the control once any of his rows has an id.
+   * Two callers: an unsaved row's own delete button (nothing to unwind, so it
+   * splices immediately), and `OfferEditor`'s `ArchiveDialog.onDone` for a
+   * saved single row — the server has already archived it by then, so this
+   * only mirrors that into local state instead of waiting on a refetch. A
+   * saved MATRIX of combos (more than one id for the same merchant+market)
+   * does not reach this path — `OfferEditor` keeps that row's delete disabled
+   * because there is no single id to archive, and those combos come off one
+   * at a time from the variants workspace instead.
    */
   const removeMerchant = (countryId: number, merchantId: string): void => {
     setOffers((prev) =>

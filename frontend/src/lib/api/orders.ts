@@ -142,6 +142,13 @@ export interface OrderItemRow {
    * number. Server-decided, never inferred here.
    */
   priceEditable: boolean;
+  /**
+   * The price the server would use for an up-sell of this PRIMARY line's SKU —
+   * stored platform price, else the drop-shipping country auto-uplift. The
+   * add-up-sell dialog pre-fills its editable Unit price box with this. NULL
+   * when nothing resolves, and on non-primary lines.
+   */
+  upsellPrice: string | null;
 }
 
 export interface OrderContactRow {
@@ -550,7 +557,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          callAttempts noAnswerStreak cancelReason
          items {
            id skuId productId skuCode titleEn titleAr variety thumbnail
-           kind qty unitCost unitPrice rateBp lineTotal canUpsell canCrossSell priceEditable
+           kind qty unitCost unitPrice rateBp lineTotal canUpsell canCrossSell priceEditable upsellPrice
          }
          contacts { id channel result note agentId agentLabel occurredAt createdAt }
          fees { feeKey label amount }

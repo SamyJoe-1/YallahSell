@@ -213,6 +213,11 @@ export function ProductsCard({
         <UpsellQtyDialog
           orderId={order.id}
           item={upselling}
+          currency={order.currencyCode}
+          // Price-per-piece is editable at add time on drop-shipping only —
+          // there the stock and the margin are ours. On Services the merchant
+          // owns the number and the server refuses an override anyway.
+          priceEditable={order.type === "drop_shipping"}
           onClose={() => setUpselling(null)}
           onAdded={onChanged}
         />
@@ -259,10 +264,11 @@ export function ProductsCard({
  * `OrderItemsService.addItem` requires the SKU to already be a primary line
  * before it will accept an up-sell for it. So the dialog shows the row's own
  * identity (read-only — it is not a choice) and asks for exactly one number.
- * Confirming calls `addOrderItem` with THAT skuId; the server prices it
- * automatically from the SKU's tier (see order-items.service.ts), same as any
- * other auto-filled price, and it stays editable afterwards from the row's own
- * Edit button.
+ * Confirming calls `addOrderItem` with THAT skuId. Left blank, the server prices
+ * it automatically from the SKU's tier (see order-items.service.ts). On
+ * drop-shipping the operator MAY type a price per piece instead — validated by
+ * the server on submit against `trader price + merchant profit + system fee` and
+ * refused below it.
  *
  * A second "Up-sell" click on the same row is not a second line: the mutation
  * upserts on (orderId, skuId, kind) and increments the existing one, so three
@@ -271,16 +277,24 @@ export function ProductsCard({
 function UpsellQtyDialog({
   orderId,
   item,
+  currency,
+  priceEditable,
   onClose,
   onAdded,
 }: {
   orderId: string;
   item: OrderItemRow;
+  currency: string;
+  priceEditable: boolean;
   onClose: () => void;
   onAdded: () => Promise<void> | void;
 }) {
   const { t, locale } = useI18n();
   const [qty, setQty] = React.useState(1);
+  // Pre-filled with the price the server would use (stored platform price, else
+  // the country auto-uplift). The operator edits it or leaves it; blank falls
+  // back to the same auto-price server-side.
+  const [price, setPrice] = React.useState(item.upsellPrice ?? "");
   const [busy, setBusy] = React.useState(false);
 
   const title =
@@ -290,7 +304,15 @@ function UpsellQtyDialog({
   const submit = async (): Promise<void> => {
     setBusy(true);
     try {
-      await addOrderItem({ orderId, skuId: item.skuId, kind: "up_sell", qty });
+      await addOrderItem({
+        orderId,
+        skuId: item.skuId,
+        kind: "up_sell",
+        qty,
+        // Blank = let the server auto-price. A typed value is validated
+        // server-side and rejected below the floor.
+        unitPrice: priceEditable && price.trim() !== "" ? price : undefined,
+      });
       notify.success(t("orders.lineAdded"));
       await onAdded();
       onClose();
@@ -339,19 +361,35 @@ function UpsellQtyDialog({
         </div>
       </div>
 
-      <label className="mt-3 block">
-        <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-          {t("orders.upsellQtyLabel")}
-        </span>
-        <input
-          data-autofocus
-          type="number"
-          min={1}
-          value={qty}
-          onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
-          className="h-11 w-32 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)]"
-        />
-      </label>
+      <div className={`mt-3 grid gap-3 ${priceEditable ? "grid-cols-2" : "grid-cols-1"}`}>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+            {t("orders.upsellQtyLabel")}
+          </span>
+          <input
+            data-autofocus
+            type="number"
+            min={1}
+            value={qty}
+            onChange={(e) => setQty(Math.max(1, Number(e.target.value) || 1))}
+            className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)]"
+          />
+        </label>
+
+        {priceEditable && (
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              {t("orders.unitPrice")} ({currency})
+            </span>
+            <input
+              inputMode="decimal"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+              className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-lg font-semibold tabular-nums text-[var(--text)]"
+            />
+          </label>
+        )}
+      </div>
     </Modal>
   );
 }

@@ -2282,6 +2282,11 @@ type OrderItem {
   NULL on primary lines — their revenue is the order-level primaryTotal, not a per-line price.
   """
   unitPrice: String
+
+  """
+  The price the server would use for an up-sell of this PRIMARY line's SKU — the stored platform price, else the drop-shipping country auto-uplift. The add-up-sell dialog pre-fills its editable Unit price box with this. NULL when nothing resolves (the Up-sell button is hidden then) and on non-primary lines.
+  """
+  upsellPrice: String
   variety: String
 }
 
