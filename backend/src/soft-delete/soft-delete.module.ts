@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { CacheModule } from '../cache/cache.module';
 import { AdminReadCacheModule } from '../admin/admin.read-cache.module';
+import { StorefrontModule } from '../cache-admin/storefront.module';
 import { SoftDeleteService } from './soft-delete.service';
 
 /**
@@ -13,7 +14,7 @@ import { SoftDeleteService } from './soft-delete.service';
  * The Archive SCREEN's queries live in the admin resolver for the same reason.
  */
 @Module({
-  imports: [PrismaModule, CacheModule, AdminReadCacheModule],
+  imports: [PrismaModule, CacheModule, AdminReadCacheModule, StorefrontModule],
   providers: [SoftDeleteService],
   exports: [SoftDeleteService],
 })

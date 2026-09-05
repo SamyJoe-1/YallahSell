@@ -86,20 +86,14 @@ const authzPrefix = async (ctx: KeyContext): Promise<string> =>
 const authPrefix = async (ctx: KeyContext): Promise<string> =>
   `auth:v${await ctx.version('authz')}`;
 
-export const CACHE_GROUPS: readonly CacheGroup[] = [
-  // ── Everything ────────────────────────────────────────────────────────────
-  {
-    id: 'all',
-    label: 'Everything',
-    description:
-      'Every cache the system owns: catalog, dashboard lists, permissions and profile snapshots. Three version bumps — atomic and instant regardless of key count. Expect a brief window where reads rebuild from MySQL; the homepage is re-warmed before this returns, so the public storefront is not part of that window.',
-    strategy: { kind: 'noop' },
-    cascades: ['catalog', 'admin', 'authz', 'geo'],
-    rewarm: true,
-    nextTags: ['catalog'],
-    impact: 'high',
-  },
-
+/**
+ * Every REAL cache group — everything except `all` itself. `all`'s cascade
+ * list is derived from this array below, not hand-typed, so "Everything"
+ * cannot go stale the way it did once already: a new group added here is
+ * covered by "Clear Everything" the moment it's added, with no second edit
+ * to remember.
+ */
+const REGISTERED_GROUPS: readonly CacheGroup[] = [
   // ── Catalog ───────────────────────────────────────────────────────────────
   {
     id: 'catalog',
@@ -362,6 +356,23 @@ export const CACHE_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
 ] as const;
+
+const ALL_GROUP: CacheGroup = {
+  id: 'all',
+  label: 'Everything',
+  description:
+    'Every cache the system owns: catalog, dashboard lists, permissions, profile snapshots, fee profiles and sell pricing — every group below, unconditionally. Version bumps where possible — atomic and instant regardless of key count. Expect a brief window where reads rebuild from MySQL; the homepage is re-warmed before this returns, so the public storefront is not part of that window.',
+  strategy: { kind: 'noop' },
+  // Derived, not hand-typed: every top-level id in REGISTERED_GROUPS. A group
+  // reachable only as someone else's cascade (e.g. catalog.home under
+  // catalog) is still covered — its parent is in this list.
+  cascades: REGISTERED_GROUPS.map((g) => g.id),
+  rewarm: true,
+  nextTags: ['catalog'],
+  impact: 'high',
+};
+
+export const CACHE_GROUPS: readonly CacheGroup[] = [ALL_GROUP, ...REGISTERED_GROUPS];
 
 export const GROUP_IDS: readonly string[] = CACHE_GROUPS.map((g) => g.id);
 

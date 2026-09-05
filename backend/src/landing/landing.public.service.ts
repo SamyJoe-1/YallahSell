@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { GeoService } from '../geo/geo.service';
 import { AppException } from '../common/errors/app.exception';
 import { OrderCreateService } from '../orders/order-create.service';
@@ -88,6 +89,7 @@ export class LandingPublicService {
     private readonly geo: GeoService,
     private readonly orders: OrderCreateService,
     private readonly items: OrderItemsService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -283,6 +285,14 @@ export class LandingPublicService {
     // Same message for "no such page" and "not published": the endpoint must
     // not become a way to test whether a draft slug exists.
     if (!page) {
+      // The only way a customer reaches this branch is by loading a page that
+      // `page()` served out of cache — a real visitor never has a dead page's
+      // id otherwise. That is itself the signal the TTL can't give us: bump
+      // `lp` and nudge the storefront NOW rather than leaving this slug to
+      // serve the same stale "available" payload to the next visitor for the
+      // rest of the cache window.
+      await this.cache.bumpVersion(LandingPublicService.NS);
+      this.storefront.publish(['landing:page']);
       throw AppException.validation('This offer is no longer available.');
     }
 

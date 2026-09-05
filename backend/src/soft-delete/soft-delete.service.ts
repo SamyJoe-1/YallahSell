@@ -5,6 +5,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AdminReadCacheService } from '../admin/admin.read-cache.service';
 import { ActivityService } from '../activity/activity.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import {
   CASCADE_PLANS,
   type CascadePlan,
@@ -183,6 +184,7 @@ export class SoftDeleteService {
     // be slowed down or failed by the trail that describes it.
     private readonly activity: ActivityService,
     private readonly reads: AdminReadCacheService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
 
   // ── SQL binding ────────────────────────────────────────────────────────────
@@ -1105,6 +1107,18 @@ export class SoftDeleteService {
       this.cache.bumpVersion('admincount'),
       this.cache.bumpVersion('export'),
       this.cache.bumpVersion('authz'),
+      // 'lp' — LandingPublicService's public page cache (§5.1). Archiving or
+      // restoring a landing page changes what `/lp/:slug` may serve, and
+      // without this bump a soft-deleted page kept resolving off its cached
+      // payload for up to the TTL: the same "deleted row still on the
+      // storefront" failure this comment already warns about, just for
+      // landing pages instead of catalog rows.
+      this.cache.bumpVersion('lp'),
     ]);
+    // Over-tagging is cheap (see StorefrontPublisherService) — every
+    // archive/restore/purge nudges the storefront's landing-page cache too,
+    // so a deleted page's URL goes dark immediately instead of after its
+    // Next.js revalidate window.
+    this.storefront.publish(['landing:page']);
   }
 }
