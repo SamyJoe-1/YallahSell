@@ -251,10 +251,23 @@ export class CatalogProductService {
               },
             },
             skus: {
-              // PLATFORM rows only. A seller's private share (owner_key != 0)
-              // is his stock, not public availability — it must never appear on
-              // the public product page.
-              where: { active: true, ownerKey: 0n, deletedAt: null },
+              // PLATFORM DROP-SHIPPING rows only. Two exclusions, both hard:
+              //
+              //  • ownerKey != 0 — a seller's private share of our stock. His
+              //    stock, not public availability.
+              //  • saleType != 'dropshipping' — a `wholesale` row (labelled
+              //    "Services" in the admin). The marketplace is 100%
+              //    drop-shipping; a Services SKU must NEVER surface here, even
+              //    when it is the only SKU the product has. Without this filter
+              //    a product whose sole SKU is `wholesale` printed that SKU's
+              //    code, cost and floor price on the public Drop-shipping tab
+              //    (schema: "wholesale rows never reach the storefront").
+              where: {
+                active: true,
+                ownerKey: 0n,
+                saleType: 'dropshipping',
+                deletedAt: null,
+              },
               orderBy: { id: 'asc' },
               select: {
                 id: true,
@@ -423,6 +436,16 @@ export class CatalogProductService {
         availableUnits: o.availableUnits,
         skus,
       });
+    }
+
+    // "Drop-shipping SKU or no page." If not one offer carries a platform
+    // drop-shipping SKU, the product is not sellable on the marketplace — 404
+    // it exactly like an unapproved or wholesale-only product, rather than
+    // rendering an empty Drop-shipping tab. There is deliberately NO fallback
+    // to a `wholesale`/"Services" SKU: those are filtered out above and must
+    // never stand in as the product's public offer.
+    if (!offers.some((o) => o.skus.length > 0)) {
+      return null;
     }
 
     return {
