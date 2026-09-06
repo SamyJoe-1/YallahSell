@@ -1,0 +1,233 @@
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { Permissions } from '../authz/permissions.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AuthzService } from '../authz/authz.service';
+import { AppException } from '../common/errors/app.exception';
+import { InvoicesService } from './invoices.service';
+import { InvoicesWriteService } from './invoices-write.service';
+import {
+  BankAccountInput,
+  BankAccountListArgs,
+  BankAccountOptionModel,
+  BankAccountPageModel,
+  DecideInvoicePaymentInput,
+  InvoiceListArgs,
+  InvoicePaymentListArgs,
+  InvoicePaymentModel,
+  InvoicePaymentPageModel,
+  MerchantInvoicePageModel,
+  MyInvoiceModel,
+  RecordInvoicePaymentInput,
+  RequestInvoicePaymentInput,
+} from './invoices.models';
+
+/**
+ * Finance → Invoices & Bank Accounts (046).
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * GRANTS
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   wallet.view              a merchant's own invoice + payment history +
+ *                            own bank accounts. Every seller holds it (031).
+ *   wallet.invoices.view     the admin Invoices table (every merchant with a
+ *                            negative balance) + all payment history.
+ *   wallet.invoices.settle   record a payment / approve / reject a request.
+ *   wallet.bankAccounts.manage   CRUD on ANY merchant's bank accounts.
+ *
+ * A merchant's own bank-account CRUD rides `wallet.view` + an ownership check;
+ * he can never name another user's id.
+ */
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+export class InvoicesResolver {
+  constructor(
+    private readonly invoices: InvoicesService,
+    private readonly write: InvoicesWriteService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  private async canViewAll(me: AuthContextUser): Promise<boolean> {
+    return this.authz.hasAll(me.id, ['wallet.invoices.view']);
+  }
+  private async canManageBanks(me: AuthContextUser): Promise<boolean> {
+    return this.authz.hasAll(me.id, ['wallet.bankAccounts.manage']);
+  }
+
+  // ── Reads ──────────────────────────────────────────────────────────────────
+
+  @Query(() => MerchantInvoicePageModel, {
+    description:
+      'Merchants whose Withdrawn Balance is below zero — they owe the platform. Admin only.',
+  })
+  @Permissions('wallet.invoices.view')
+  merchantInvoices(
+    @Args() args: InvoiceListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<MerchantInvoicePageModel> {
+    return this.invoices.merchantInvoices(args, me.id);
+  }
+
+  @Query(() => MyInvoiceModel, {
+    nullable: true,
+    description:
+      "The caller's own outstanding invoice, or null when nothing is owed.",
+  })
+  @Permissions('wallet.view')
+  myInvoice(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<MyInvoiceModel | null> {
+    return this.invoices.myInvoice(me.id);
+  }
+
+  @Query(() => InvoicePaymentPageModel, {
+    description:
+      'Invoice payment history. Staff see everyone; a merchant sees only his own.',
+  })
+  @Permissions('wallet.view')
+  async invoicePayments(
+    @Args() args: InvoicePaymentListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InvoicePaymentPageModel> {
+    return this.invoices.paymentHistory(args, {
+      id: me.id,
+      canViewAll: await this.canViewAll(me),
+    });
+  }
+
+  @Query(() => BankAccountPageModel, {
+    description:
+      'Bank accounts. Staff with `wallet.bankAccounts.manage` see all; a merchant sees only his own.',
+  })
+  @Permissions('wallet.view')
+  async merchantBankAccounts(
+    @Args() args: BankAccountListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BankAccountPageModel> {
+    return this.invoices.bankAccounts(args, {
+      id: me.id,
+      canManageAll: await this.canManageBanks(me),
+    });
+  }
+
+  @Query(() => [BankAccountOptionModel], {
+    description:
+      'Compact bank-account list for the payment dialog picker. `userId` is honoured only for staff.',
+  })
+  @Permissions('wallet.view')
+  async bankAccountOptions(
+    @Args('userId', { type: () => ID, nullable: true }) userId: string | null,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BankAccountOptionModel[]> {
+    const target =
+      userId && (await this.canManageBanks(me)) ? BigInt(userId) : me.id;
+    return this.invoices.bankAccountOptions(target);
+  }
+
+  // ── Writes ─────────────────────────────────────────────────────────────────
+
+  @Mutation(() => InvoicePaymentModel, {
+    description:
+      "Admin records a payment against a merchant's invoice. Moves the balance immediately.",
+  })
+  @Permissions('wallet.invoices.settle')
+  async recordInvoicePayment(
+    @Args('input') input: RecordInvoicePaymentInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InvoicePaymentModel> {
+    const id = await this.write.recordPayment(input, me.id);
+    return this.invoices.paymentById(id, { id: me.id, canViewAll: true });
+  }
+
+  @Mutation(() => InvoicePaymentModel, {
+    description:
+      'Merchant submits a payment for review. Nothing moves until an admin approves it.',
+  })
+  @Permissions('wallet.view')
+  async requestInvoicePayment(
+    @Args('input') input: RequestInvoicePaymentInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InvoicePaymentModel> {
+    const id = await this.write.requestPayment(input, me.id);
+    return this.invoices.paymentById(id, { id: me.id, canViewAll: false });
+  }
+
+  @Mutation(() => InvoicePaymentModel, {
+    description:
+      'Admin approves (moves the balance) or rejects (moves nothing) a merchant request.',
+  })
+  @Permissions('wallet.invoices.settle')
+  async decideInvoicePayment(
+    @Args('input') input: DecideInvoicePaymentInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InvoicePaymentModel> {
+    const id = await this.write.decide(input, me.id);
+    return this.invoices.paymentById(id, { id: me.id, canViewAll: true });
+  }
+
+  @Mutation(() => ID, {
+    description:
+      'Create or edit a bank account. Staff for anyone; a merchant for himself.',
+  })
+  @Permissions('wallet.view')
+  async saveMerchantBankAccount(
+    @Args('input') input: BankAccountInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    const manageAll = await this.canManageBanks(me);
+    const effectiveUserId = this.resolveOwner(input.userId, me.id, manageAll);
+    const id = await this.write.saveBankAccount(input, effectiveUserId, me.id);
+    return id.toString();
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('wallet.view')
+  async deleteMerchantBankAccount(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    const manageAll = await this.canManageBanks(me);
+    return this.write.deleteBankAccount(
+      BigInt(id),
+      manageAll ? null : me.id,
+      me.id,
+    );
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('wallet.view')
+  async setPrimaryBankAccount(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    const manageAll = await this.canManageBanks(me);
+    return this.write.setPrimary(BigInt(id), manageAll ? null : me.id, me.id);
+  }
+
+  /**
+   * Who a bank-account write is FOR. Staff may name any merchant; a merchant
+   * gets himself no matter what he sent, and is refused outright if he tried to
+   * name someone else (rather than silently rewriting it).
+   */
+  private resolveOwner(
+    inputUserId: string | undefined,
+    meId: bigint,
+    manageAll: boolean,
+  ): bigint {
+    if (!manageAll) {
+      if (inputUserId && BigInt(inputUserId) !== meId) {
+        throw AppException.forbidden();
+      }
+      return meId;
+    }
+    if (!inputUserId) {
+      throw AppException.validation(
+        'Pick the merchant this account belongs to.',
+      );
+    }
+    return BigInt(inputUserId);
+  }
+}

@@ -14,14 +14,16 @@
  * THE SETTLEMENT FORMULA
  * ─────────────────────────────────────────────────────────────────────────────
  *
- *   primaryNet      = primaryTotal − primaryCostTotal − deliveryFee − rtoFee
+ *   primaryNet      = primaryTotal − primaryCostTotal − deliveryFee − callcenterFee − rtoFee
  *   liftProfit      = liftTotal − liftCostTotal
  *
  * `deliveryFee` and `rtoFee` are the two outcomes of one journey and are
  * mutually exclusive on any single order: a delivered order carries a
  * `deliveryFee` and `rtoFee = 0`; a returned drop-shipping order carries an
  * `rtoFee` and `deliveryFee = 0`. Subtracting both is safe precisely because
- * one is always zero.
+ * one is always zero. `callcenterFee` is the call-centre leg that rides
+ * ALONGSIDE `deliveryFee` on a DELIVERED drop-shipping order (0 on a returned
+ * one, 0 for every non-drop type), so it is subtracted next to it, not instead.
  *   marketerLift    = liftProfit × liftSplitBp / 10000
  *   companyLift     = liftProfit − marketerLift
  *   marketerLiftNet = max(0, marketerLift − freeGiftCost)
@@ -152,6 +154,14 @@ export interface SettlementInput {
    * `deliveryFee`.
    */
   rtoFee: Dec;
+  /**
+   * Drop-shipping call-centre operation fee. Non-zero only on a DELIVERED
+   * drop-shipping order (0 on a returned one, 0 for every non-drop type, whose
+   * call-centre work is priced through the fee profile instead). Rides
+   * ALONGSIDE `deliveryFee` — both apply to a delivered order — so it is
+   * subtracted from `primaryNet` next to it, not as an alternative to it.
+   */
+  callcenterFee: Dec;
   liftTotal: Dec;
   liftCostTotal: Dec;
   freeGiftCost: Dec;
@@ -180,6 +190,7 @@ export function settle(i: SettlementInput): Settlement {
   const primaryNet = i.primaryTotal
     .sub(i.primaryCostTotal)
     .sub(i.deliveryFee)
+    .sub(i.callcenterFee)
     .sub(i.rtoFee);
 
   // ROUNDING ORDER IS LOAD-BEARING, and getting it wrong invents money.

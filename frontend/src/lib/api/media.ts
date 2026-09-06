@@ -194,8 +194,46 @@ export async function uploadBanner(file: File): Promise<string> {
   return toAbsolute(res.uploadBanner.url);
 }
 
+/**
+ * Proof of an invoice payment (046) — a bank receipt, photo or PDF.
+ *
+ * Its own mutation for the same reason as the avatar: a merchant attaching a
+ * receipt to his own "Pay" request holds `wallet.view`, not `products.manage`.
+ * 8MB and the one door that also accepts `application/pdf` (a bank statement is
+ * as often a PDF as a photo).
+ */
+const INVOICE_PROOF_MAX_BYTES = 8 * 1024 * 1024;
+const INVOICE_PROOF_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "application/pdf",
+];
+
+export async function uploadInvoiceProof(file: File): Promise<string> {
+  if (!INVOICE_PROOF_TYPES.includes(file.type)) {
+    throw new Error("Use a JPG, PNG, WebP or PDF file.");
+  }
+  if (file.size > INVOICE_PROOF_MAX_BYTES) {
+    throw new Error(
+      `${file.name} is ${Math.round(file.size / 1024 / 1024)}MB — the limit is 8MB.`,
+    );
+  }
+  const data = await toBase64(file);
+  const res = await gql<{ uploadInvoiceProof: { url: string; bytes: number } }>(
+    `mutation UploadInvoiceProof($input: UploadInvoiceProofInput!) {
+       uploadInvoiceProof(input: $input) { url bytes }
+     }`,
+    { input: { filename: file.name, contentType: file.type, data } },
+    { auth: true },
+  );
+  // The stored `/uploads/...` path — kept relative, the payment mutation stores
+  // it verbatim and the row renderer makes it absolute for display.
+  return res.uploadInvoiceProof.url;
+}
+
 /** Relative path from the API → absolute URL for the browser (same rule as `uploadMedia`). */
-function toAbsolute(url: string): string {
+export function toAbsolute(url: string): string {
   const base = process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://localhost:4000";
   return url.startsWith("http") ? url : `${base}${url}`;
 }

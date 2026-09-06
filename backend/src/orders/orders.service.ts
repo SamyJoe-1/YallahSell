@@ -127,6 +127,7 @@ function hydrateOrderDoc<
     primaryTotal: unknown;
     deliveryFee: unknown;
     rtoFee: unknown;
+    callcenterFee: unknown;
     feesTotal: unknown;
     createdAt: unknown;
     confirmedAt: unknown;
@@ -154,6 +155,7 @@ function hydrateOrderDoc<
     primaryTotal: dec(doc.primaryTotal),
     deliveryFee: dec(doc.deliveryFee),
     rtoFee: dec(doc.rtoFee),
+    callcenterFee: dec(doc.callcenterFee),
     feesTotal: dec(doc.feesTotal),
     finalTotal: dec(doc.finalTotal),
     // Coordinates stay Decimal all the way to the wire, where they become
@@ -1381,12 +1383,14 @@ export class OrdersService {
     const projected = settle({
       primaryTotal: doc.primaryTotal,
       primaryCostTotal: totals.primaryCostTotal,
-      // Both pass straight through: settlement guarantees they are mutually
-      // exclusive (a delivered order snapshots `deliveryFee` and leaves
-      // `rtoFee` at 0; a returned drop-shipping order does the reverse), and
-      // both are still 0 before the billing point.
+      // All three pass straight through: settlement guarantees `deliveryFee` /
+      // `rtoFee` are mutually exclusive (a delivered order snapshots
+      // `deliveryFee` + `callcenterFee` and leaves `rtoFee` at 0; a returned
+      // drop-shipping order does the reverse and leaves `callcenterFee` at 0),
+      // and all are still 0 before the billing point.
       deliveryFee: doc.deliveryFee,
       rtoFee: doc.rtoFee ?? new Prisma.Decimal(0),
+      callcenterFee: doc.callcenterFee ?? new Prisma.Decimal(0),
       liftTotal: totals.liftTotal,
       liftCostTotal: totals.liftCostTotal,
       freeGiftCost: totals.freeGiftCost,

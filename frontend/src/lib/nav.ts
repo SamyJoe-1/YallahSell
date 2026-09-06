@@ -217,6 +217,21 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "wallet.viewAll",
           },
           {
+            // 046 — merchants whose wallet Withdrawn Balance is negative (they
+            // owe the platform). "Paid" records a payment; a merchant's "Pay"
+            // request lands here as Review.
+            key: "finance-invoices",
+            labelKey: "nav.invoices",
+            href: "/invoices",
+            permission: "wallet.invoices.view",
+          },
+          {
+            key: "finance-bank-accounts",
+            labelKey: "nav.bankAccounts",
+            href: "/bank-accounts",
+            permission: "wallet.bankAccounts.manage",
+          },
+          {
             key: "finance-profile-fees",
             labelKey: "nav.profileFees",
             href: "/profile-fees",
@@ -362,7 +377,8 @@ export const NAV_SECTIONS: NavSection[] = [
  *
  *   Get Started · Dashboard (3 service pages) · Profile · Wallet ·
  *   Orders (All / Pending / Processing / Shipping / Returned) · Products ·
- *   Stores (Integrations / Landing Pages)
+ *   Stores (Integrations / Landing Pages) ·
+ *   Invoices (My Invoices / Bank Accounts) — pinned last
  *
  * One section, no header. Every href here already resolves to a real page.
  */
@@ -409,6 +425,19 @@ const MERCHANT_SECTIONS: NavSection[] = [
         children: [
           { key: "stores-integrations", labelKey: "nav.integrations", href: "/integrations" },
           { key: "stores-landing", labelKey: "nav.landingPages", href: "/landing-pages" },
+        ],
+      },
+      {
+        // 046 — the merchant's own invoice (his negative wallet balance) and
+        // the bank accounts payments run through. He can only REQUEST a
+        // payment; an admin approves it. Merchant column dropped on both pages.
+        // Pinned to the BOTTOM of the merchant sidebar by request.
+        key: "invoices",
+        labelKey: "nav.invoices",
+        icon: "wallet",
+        children: [
+          { key: "my-invoices", labelKey: "nav.allInvoices", href: "/my-invoices" },
+          { key: "my-bank-accounts", labelKey: "nav.bankAccounts", href: "/my-bank-accounts" },
         ],
       },
     ],

@@ -61,6 +61,7 @@ describe('settle — the owner’s worked example', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(25),
       rtoFee: D(0),
+      callcenterFee: D(0),
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -77,6 +78,7 @@ describe('settle — the owner’s worked example', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(25),
       rtoFee: D(0),
+      callcenterFee: D(0),
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(0),
@@ -95,6 +97,7 @@ describe('settle — the owner’s worked example', () => {
       primaryCostTotal: D(0),
       deliveryFee: D(0),
       rtoFee: D(0),
+      callcenterFee: D(0),
       liftTotal: D('0.01'),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -114,6 +117,7 @@ describe('settle — the free gift rules', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(25),
       rtoFee: D(0),
+      callcenterFee: D(0),
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(10),
@@ -130,6 +134,7 @@ describe('settle — the free gift rules', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(25),
       rtoFee: D(0),
+      callcenterFee: D(0),
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(500),
@@ -150,6 +155,7 @@ describe('settle — losses are reported, not clamped', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(25),
       rtoFee: D(0),
+      callcenterFee: D(0),
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -168,6 +174,7 @@ describe('settle — the RTO fee (returned drop-shipping)', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(0),
       rtoFee: D(25),
+      callcenterFee: D(0),
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
@@ -183,12 +190,50 @@ describe('settle — the RTO fee (returned drop-shipping)', () => {
       primaryCostTotal: D(800),
       deliveryFee: D(25),
       rtoFee: D(15),
+      callcenterFee: D(0),
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
       liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('160.00'); // 200 − 25 − 15
+  });
+});
+
+describe('settle — the call-centre fee (delivered drop-shipping)', () => {
+  it('subtracts the call-centre fee from primaryNet ALONGSIDE the delivery fee', () => {
+    // Owner: a delivered drop-shipping order pays the delivery leg AND the
+    // call-centre leg that confirmed it. 200 gross − 25 delivery − 8 callcentre.
+    const s = settle({
+      primaryTotal: D(1000),
+      primaryCostTotal: D(800),
+      deliveryFee: D(25),
+      rtoFee: D(0),
+      callcenterFee: D(8),
+      liftTotal: D(0),
+      liftCostTotal: D(0),
+      freeGiftCost: D(0),
+      liftSplitBp: 5000,
+    });
+    expect(s.marketerPrimaryNet.toFixed(2)).toBe('167.00');
+    expect(s.payout.toFixed(2)).toBe('167.00');
+  });
+
+  it('is independent of the lift split — it bites primaryNet, not the lift', () => {
+    const s = settle({
+      primaryTotal: D(1000),
+      primaryCostTotal: D(800),
+      deliveryFee: D(25),
+      rtoFee: D(0),
+      callcenterFee: D(8),
+      liftTotal: D(200),
+      liftCostTotal: D(140),
+      freeGiftCost: D(0),
+      liftSplitBp: 5000,
+    });
+    expect(s.marketerPrimaryNet.toFixed(2)).toBe('167.00');
+    expect(s.marketerLiftNet.toFixed(2)).toBe('30.00');
+    expect(s.payout.toFixed(2)).toBe('197.00'); // 167 + 30
   });
 });
 

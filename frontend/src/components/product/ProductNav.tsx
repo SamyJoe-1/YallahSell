@@ -62,7 +62,16 @@ export function ProductNav({ productId }: { productId: number }) {
   const user = useDashboardUser();
   const permissions = user?.permissions ?? [];
 
-  const visible = PARTS.filter((p) => permissions.includes(p.permission));
+  // A merchant never sees the approval workflow — not the tab, not the page
+  // (the route guards itself too). They read their product's standing from the
+  // status badge on the products list and the product header, nowhere else.
+  const isMerchant = user?.roleKey === "merchant";
+
+  const visible = PARTS.filter(
+    (p) =>
+      permissions.includes(p.permission) &&
+      !(isMerchant && p.key === "status"),
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-2">

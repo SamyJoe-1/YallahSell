@@ -144,6 +144,50 @@ export class WalletWriteService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
+  // Invoice settlement hook (called by InvoicesWriteService, inside its txn)
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /**
+   * A merchant paid down his negative Withdrawn Balance (046). Write the
+   * offsetting `wallet_txn` (`kind='payout'` — the value 031 reserved for a
+   * cash movement not tied to an order) and fold `+amountBase` into
+   * `wallet_rollup.withdrawn_base`, IN THE CALLER'S TRANSACTION.
+   *
+   * `order_ledger` is not touched: no order's economics changed. `uq_wtxn_event`
+   * does not bind here — `order_id`/`epoch` are NULL and MySQL treats NULLs as
+   * distinct, so each payment is its own row. Returns the new txn id, which the
+   * caller stores on `wallet_invoice_payment.wallet_txn_id`.
+   */
+  async applyInvoicePayout(
+    tx: Tx,
+    p: {
+      userId: bigint;
+      amountBase: Prisma.Decimal;
+      amountSrc: Prisma.Decimal;
+      currencyCode: string;
+      note: string;
+    },
+  ): Promise<bigint> {
+    if (p.amountBase.lte(0)) {
+      throw AppException.validation('An invoice payment must be positive.');
+    }
+    const row = await tx.walletTxn.create({
+      data: {
+        userId: p.userId,
+        kind: 'payout',
+        grossBase: p.amountBase,
+        grossSrc: p.amountSrc,
+        currencyCode: p.currencyCode,
+        status: 'approved',
+        note: p.note,
+        decidedAt: new Date(),
+      },
+    });
+    await this.applyRollupDelta(tx, p.userId, { withdrawn: p.amountBase });
+    return row.id;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
   // Accountant workflow (its own transaction)
   // ───────────────────────────────────────────────────────────────────────────
 
@@ -256,7 +300,15 @@ export class WalletWriteService {
   async purgeExpired(days = 30): Promise<number> {
     const cutoff = new Date(Date.now() - days * 86_400_000);
     const { count } = await this.db.walletTxn.deleteMany({
-      where: { createdAt: { lte: cutoff }, status: { not: 'pending' } },
+      where: {
+        createdAt: { lte: cutoff },
+        status: { not: 'pending' },
+        // 046: a `kind='payout'` row is an invoice PAYMENT — it carries the
+        // proof-of-transfer link (`wallet_invoice_payment.wallet_txn_id`) and
+        // is a permanent financial record, not a rolling line item. Only
+        // settlement rows (`kind='order'`) are windowed.
+        kind: 'order',
+      },
     });
     return count;
   }

@@ -252,7 +252,7 @@ export function MiniFinance({
             label:
               order.status === "returned"
                 ? t("orders.rtoFee")
-                : t("orders.deliveryFee"),
+                : t("orders.operationFee"),
             value: neg(m.operationFee),
             tone: "danger",
           },

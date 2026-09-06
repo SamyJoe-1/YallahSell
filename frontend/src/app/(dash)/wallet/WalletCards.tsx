@@ -4,6 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import {
   fetchWalletOverview,
+  formatMoney,
   formatUsd,
   type WalletOverview,
 } from "@/lib/api/wallet";
@@ -83,42 +84,66 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
   }, [userId, refreshKey]);
 
   const unit = data?.baseCurrency ?? "USD";
+  const invoiced = Boolean(data?.isInvoice);
 
   return (
     <div className="grid auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-3">
-      {TILES.map((tile) => (
-        <div
-          key={tile.key}
-          className={cn(
-            "relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-lg)] p-3.5",
-            tile.skin,
-          )}
-        >
-          <div className="flex items-start justify-between gap-2">
-            <p className={cn("min-w-0 text-xs font-semibold", tile.text)}>
-              {tile.label}
-              <span className="font-normal text-[var(--text-muted)]">
-                {" "}
-                • {tile.sub}
+      {TILES.map((tile) => {
+        // 046 — a negative Withdrawn Balance is an INVOICE the merchant owes.
+        // The tile turns red, is renamed, and shows the debt as a positive
+        // figure in the invoice currency.
+        const asInvoice = invoiced && tile.key === "withdrawnBase";
+        const label = asInvoice ? "Invoice" : tile.label;
+        const sub = asInvoice ? "amount due" : tile.sub;
+        const skin = asInvoice
+          ? "bg-red-50 dark:bg-red-500/10"
+          : tile.skin;
+        const text = asInvoice
+          ? "text-red-700 dark:text-red-300"
+          : tile.text;
+        const value =
+          failed || !data
+            ? failed
+              ? "—"
+              : "…"
+            : asInvoice
+              ? formatMoney(data.invoiceAmount, null)
+              : formatUsd(data[tile.key]);
+        const valUnit = asInvoice ? (data?.invoiceCurrency ?? "USD") : unit;
+        return (
+          <div
+            key={tile.key}
+            className={cn(
+              "relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-lg)] p-3.5",
+              skin,
+            )}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <p className={cn("min-w-0 text-xs font-semibold", text)}>
+                {label}
+                <span className="font-normal text-[var(--text-muted)]">
+                  {" "}
+                  • {sub}
+                </span>
+              </p>
+              <span className={cn("shrink-0 opacity-20", text)}>
+                {tile.icon}
               </span>
+            </div>
+            <p className="mt-1 flex items-baseline gap-1.5">
+              <span
+                className={cn(
+                  "text-3xl font-extrabold leading-none tabular-nums",
+                  text,
+                )}
+              >
+                {value}
+              </span>
+              <span className={cn("text-sm font-bold", text)}>{valUnit}</span>
             </p>
-            <span className={cn("shrink-0 opacity-20", tile.text)}>
-              {tile.icon}
-            </span>
           </div>
-          <p className="mt-1 flex items-baseline gap-1.5">
-            <span
-              className={cn(
-                "text-3xl font-extrabold leading-none tabular-nums",
-                tile.text,
-              )}
-            >
-              {failed ? "—" : data ? formatUsd(data[tile.key]) : "…"}
-            </span>
-            <span className={cn("text-sm font-bold", tile.text)}>{unit}</span>
-          </p>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

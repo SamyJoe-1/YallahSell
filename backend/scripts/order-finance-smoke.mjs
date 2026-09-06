@@ -83,7 +83,7 @@ let otherId = argv[1] ?? null;
 const MONEY = `
   money {
     primaryCostTotal liftCostTotal freeGiftCost grandTotal
-    deliveryFee rtoFee operationFee feesTotal payableTotal
+    deliveryFee rtoFee callcenterFee operationFee feesTotal payableTotal
     marketerPrimaryNet payout companyLiftNet
     productCost primaryProfit totalProfit platformShare merchantNet
   }`;
@@ -145,7 +145,11 @@ async function inspect(kind, id) {
   if (!terminal) {
     check('operationFee is 0.00 before delivered/returned', m.operationFee === '0.00');
   } else if (o.type === 'drop_shipping') {
-    const expect = o.status === 'returned' ? m.rtoFee : m.deliveryFee;
+    // Delivered = delivery leg + call-centre leg; returned = RTO leg only.
+    const expect =
+      o.status === 'returned'
+        ? m.rtoFee
+        : (money(m.deliveryFee) + money(m.callcenterFee)).toFixed(2);
     check('operationFee tracks the terminal outcome', m.operationFee === expect, m.operationFee);
   }
   if (!(o.type === 'drop_shipping' && o.status === 'returned')) {

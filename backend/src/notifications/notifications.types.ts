@@ -26,6 +26,7 @@ export type NotificationSection =
   | 'banner'
   | 'collection'
   | 'security'
+  | 'invoice'
   | 'system';
 
 /**
@@ -60,6 +61,13 @@ export type NotificationType =
   | 'security.new_device'
   // A staff member redeemed an Access Link and is now signed in AS this user.
   | 'security.access_link'
+  // ── Invoices (046). A services merchant owes the platform; these track the
+  //    payment of that debt. `request_submitted` is staff-facing (who settles
+  //    invoices); the other three are addressed to the one merchant. ─────────
+  | 'invoice.request_submitted'
+  | 'invoice.request_approved'
+  | 'invoice.request_rejected'
+  | 'invoice.payment_recorded'
   // ── System broadcast (the future manual push to all merchants) ────────────
   | 'system.announcement';
 
@@ -189,6 +197,15 @@ export const AUDIENCE: Record<NotificationType, AudienceSpec> = {
   // account" alert concerns exactly the account owner. No permission arm — no
   // key anybody could hold widens it.
   'security.access_link': { permission: null, addressed: true },
+
+  // Invoices (046). The staff arm is whoever settles invoices; the other three
+  // are purely addressed to the merchant whose debt it is — no permission arm,
+  // like `security.new_device`, because no supervisor grant should widen "your
+  // payment was approved".
+  'invoice.request_submitted': { permission: 'wallet.invoices.settle' },
+  'invoice.request_approved': { permission: null, addressed: true },
+  'invoice.request_rejected': { permission: null, addressed: true },
+  'invoice.payment_recorded': { permission: null, addressed: true },
 
   // A broadcast to everybody who can open the dashboard at all. `dashboard.view`
   // is the closest thing to "is a user of this platform" that is already a

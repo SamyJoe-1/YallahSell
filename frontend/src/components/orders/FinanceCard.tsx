@@ -20,7 +20,8 @@ import { formatMoney, type OrderDetail } from "@/lib/api/orders";
  *
  *   OPERATION   — what the fulfilment costs.
  *     drop-shipping   ONE line, and only once the journey has ended:
- *                     "Delivery Fees" when the order was delivered,
+ *                     "Operation Fees" when the order was delivered (the
+ *                     delivery leg + the call-centre leg that confirmed it),
  *                     "RTO Fees" when it came back. Nothing before then —
  *                     the outcome that decides which fee applies has not
  *                     happened yet.
@@ -115,7 +116,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
           label:
             order.status === "returned"
               ? t("orders.rtoFee")
-              : t("orders.deliveryFee"),
+              : t("orders.operationFee"),
           value: neg(m.operationFee),
           tone: "danger",
         },

@@ -426,7 +426,12 @@ export class OrderMoneyModel {
   rtoFee!: string;
   @Field({
     description:
-      'The drop-shipping Operation line in force given status: deliveryFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.',
+      'Call-centre operation fee. Non-zero only on a DELIVERED drop-shipping order; 0.00 otherwise (a returned order charges RTO instead, a non-drop order itemises profile fees). Rides alongside deliveryFee — both apply to a delivered order.',
+  })
+  callcenterFee!: string;
+  @Field({
+    description:
+      'The drop-shipping Operation line in force given status: deliveryFee + callcenterFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.',
   })
   operationFee!: string;
   @Field(() => Int) liftSplitBp!: number;

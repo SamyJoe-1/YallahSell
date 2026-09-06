@@ -100,6 +100,17 @@ export class WalletOverviewModel {
    * user→country link is wired; the client falls back to `baseCurrency`.
    */
   @Field(() => String, { nullable: true }) displayCurrencyCode!: string | null;
+
+  /**
+   * 046 — `withdrawnBase < 0`: the merchant OWES the platform (a services-only
+   * account never earns). The card then renders as a danger-toned "Invoice"
+   * instead of "Withdrawn Balance". Additive — an older client ignores it.
+   */
+  @Field() isInvoice!: boolean;
+  /** The debt as a POSITIVE figure in `invoiceCurrency`. '0.00' when not owed. */
+  @Field() invoiceAmount!: string;
+  /** Single local currency of the debt, or 'USD' when it spans currencies. */
+  @Field() invoiceCurrency!: string;
 }
 
 // ── Transaction grid ────────────────────────────────────────────────────────

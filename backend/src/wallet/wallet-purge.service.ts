@@ -21,11 +21,13 @@ import { WalletWriteService } from './wallet-write.service';
  * ─────────────────────────────────────────────────────────────────────────────
  * WHAT IT DELETES, AND WHAT IT LEAVES
  * ─────────────────────────────────────────────────────────────────────────────
- * Hard-deletes every `wallet_txn` row whose `created_at` is ≥ 30 days old AND
- * whose status is not `pending`. `pending` rows are an accountant's parked
- * decision and are kept until decided. Balances (`wallet_rollup`) are NOT
- * touched — the rollup is the durable lifetime ledger, `wallet_txn` is a
- * rolling window. See WalletWriteService.deleteTxn for the full reasoning.
+ * Hard-deletes every `kind='order'` `wallet_txn` row whose `created_at` is ≥ 30
+ * days old AND whose status is not `pending`. `pending` rows are an accountant's
+ * parked decision and are kept until decided. `kind='payout'` rows (046 invoice
+ * payments) are KEPT forever — each carries a payment's proof-of-transfer link.
+ * Balances (`wallet_rollup`) are NOT touched — the rollup is the durable
+ * lifetime ledger, `wallet_txn` is a rolling window. See
+ * WalletWriteService.deleteTxn / .purgeExpired for the full reasoning.
  */
 @Injectable()
 export class WalletPurgeService implements OnModuleInit, OnModuleDestroy {

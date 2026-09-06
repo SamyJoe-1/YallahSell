@@ -1734,11 +1734,17 @@ model Order {
   /// door. Mutually exclusive with deliveryFee: an order is delivered OR
   /// returned, never both. 0.00 on every non-returned / non-drop-shipping order.
   rtoFee                Decimal             @default(0.00) @map("rto_fee") @db.Decimal(12, 2)
+  /// Snapshot of CountryFee.callcenterFee, charged ONCE on a drop-shipping order
+  /// that is DELIVERED — the call-centre leg that rides alongside deliveryFee.
+  /// No per-product override (the call-centre rate always rides the country
+  /// rate). 0.00 on a returned drop-shipping order and on every non-drop order
+  /// (those itemise profile fees in `order_fees`). See 045.
+  callcenterFee         Decimal             @default(0.00) @map("callcenter_fee") @db.Decimal(12, 2)
   /// Basis points of the lift going to the marketer. 5000 = the 50/50 default.
   /// A column, not a constant: renegotiating the split must not be a deploy.
   liftSplitBp           Int                 @default(5000) @map("lift_split_bp") @db.UnsignedSmallInt
   /// Settlement result, NULL until the billing point.
-  /// primaryNet      = primaryTotal - primaryCostTotal - deliveryFee
+  /// primaryNet      = primaryTotal - primaryCostTotal - deliveryFee - callcenterFee - rtoFee
   /// liftProfit      = liftTotal - liftCostTotal
   /// marketerLift    = liftProfit * liftSplitBp / 10000
   /// companyLift     = liftProfit - marketerLift        (never touched)
@@ -2031,6 +2037,9 @@ model WalletTxn {
   decidedAt    DateTime?       @map("decided_at") @db.Timestamp(0)
   createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamp(0)
   order        Order?          @relation(fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_wtxn_order")
+  /// 045 — set when this is the payout row an invoice payment produced on
+  /// approval. NULL for every settlement row (the common case).
+  invoicePayment WalletInvoicePayment?
 
   @@unique([userId, kind, orderId, epoch], map: "uq_wtxn_event")
   @@index([userId, createdAt, id], map: "idx_wtxn_list")
@@ -2076,6 +2085,106 @@ enum WalletTxnStatus {
   rejected
 
   @@map("wallet_txn_status")
+}
+
+/// 045 — a merchant's bank account. `userId` is a soft reference to users(id)
+/// (resolver-layer DataLoader, like every other user id here). One live
+/// `isPrimary` row per merchant, enforced by `uq_mba_primary` on the generated
+/// `primaryKey` column. Soft-deleted (008). `accountNumber` is staff-facing and
+/// stored in the clear — a bank account number, not a credential.
+model MerchantBankAccount {
+  id            BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  userId        BigInt    @map("user_id")
+  bankName      String    @map("bank_name") @db.VarChar(160)
+  accountNumber String    @map("account_number") @db.VarChar(64)
+  holderName    String?   @map("holder_name") @db.VarChar(160)
+  countryId     Int?      @map("country_id") @db.UnsignedInt
+  isPrimary     Boolean   @default(false) @map("is_primary")
+
+  createdBy     BigInt?   @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedBy     BigInt?   @map("deleted_by")
+  deletedBatch  String?   @map("deleted_batch") @db.Char(36)
+
+  /// ▲ GENERATED, VIRTUAL, READ-ONLY — the database computes it and rejects any
+  ///   write that names it. `userId` while primary + alive, else NULL; it exists
+  ///   only to carry the `uq_mba_primary` "one primary per merchant" unique.
+  primaryKey    BigInt?   @map("primary_key")
+
+  payments      WalletInvoicePayment[]
+
+  @@unique([primaryKey], map: "uq_mba_primary")
+  @@index([userId, deletedAt, isPrimary], map: "idx_mba_user")
+  @@index([deletedAt, id], map: "idx_mba_live")
+  @@index([deletedBatch], map: "idx_mba_batch")
+  @@map("merchant_bank_account")
+}
+
+/// 045 — one payment against a merchant's negative Withdrawn Balance (an
+/// "invoice" he owes the platform). `source='admin'` rows are recorded straight
+/// to `approved`; `source='merchant'` rows are `pending` until an admin decides.
+/// ONLY on `approved` is a `WalletTxn(kind='payout')` written and
+/// `WalletRollup.withdrawnBase` moved — in one transaction under a row lock.
+/// `order_ledger` is never touched. Bank + txn links are `SET NULL` so the
+/// record and its proof outlive both. See 045.
+model WalletInvoicePayment {
+  id                BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  userId            BigInt               @map("user_id")
+
+  bankAccountId     BigInt?              @map("bank_account_id") @db.UnsignedBigInt
+  bankNameSnap      String?              @map("bank_name_snap") @db.VarChar(160)
+  accountNumberSnap String?              @map("account_number_snap") @db.VarChar(64)
+
+  /// What was entered / what the proof shows, in `currencyCode`.
+  amountSrc         Decimal              @map("amount_src") @db.Decimal(14, 2)
+  currencyCode      String               @map("currency_code") @db.Char(3)
+  /// The same money in USD — the only figure that moves `WalletRollup`.
+  amountBase        Decimal              @map("amount_base") @db.Decimal(14, 2)
+  /// src per 1 USD, frozen. 1.0 when the invoice currency already is USD.
+  blendedRate       Decimal              @default(1.00000000) @map("blended_rate") @db.Decimal(18, 8)
+
+  proofPath         String?              @map("proof_path") @db.VarChar(255)
+
+  status            WalletInvoiceStatus  @default(pending)
+  source            WalletInvoiceSource
+
+  walletTxnId       BigInt?              @unique(map: "uq_invpay_txn_link") @map("wallet_txn_id") @db.UnsignedBigInt
+
+  note              String?              @db.VarChar(500)
+  createdBy         BigInt               @map("created_by")
+  decidedBy         BigInt?              @map("decided_by")
+  decidedAt         DateTime?            @map("decided_at") @db.Timestamp(0)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+
+  /// ▲ GENERATED, VIRTUAL, READ-ONLY. `userId` while `pending`, else NULL —
+  ///   carries the `uq_invpay_open` "one open request per merchant" unique.
+  openKey           BigInt?              @map("open_key")
+
+  bankAccount       MerchantBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_invpay_bank")
+  walletTxn         WalletTxn?           @relation(fields: [walletTxnId], references: [id], onDelete: SetNull, onUpdate: NoAction, map: "fk_invpay_txn")
+
+  @@unique([openKey], map: "uq_invpay_open")
+  @@index([userId, createdAt, id], map: "idx_invpay_user")
+  @@index([status, createdAt], map: "idx_invpay_status")
+  @@map("wallet_invoice_payment")
+}
+
+enum WalletInvoiceStatus {
+  pending
+  approved
+  rejected
+
+  @@map("wallet_invoice_status")
+}
+
+enum WalletInvoiceSource {
+  admin
+  merchant
+
+  @@map("wallet_invoice_source")
 }
 
 model catalog_migrations {

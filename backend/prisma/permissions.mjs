@@ -114,6 +114,25 @@ export const PERMISSIONS = [
   //            who can see every wallet can prune a row (it moves no balance).
   ['wallet.viewAll', 'wallet'],
   ['wallet.review', 'wallet'],
+  // Invoices & Bank Accounts (046). A services-only merchant runs a NEGATIVE
+  // Withdrawn Balance — money he owes the platform. These three gate the admin
+  // side of collecting it; the merchant side (his own invoice, his own request,
+  // his own bank accounts) rides `wallet.view` + an ownership check.
+  //   invoices.view     the Finance → Invoices table (every merchant in debt)
+  //                     and all payment history. Read-only.
+  //   invoices.settle   record a payment, or approve / reject a merchant's
+  //                     request — the acts that move `wallet_rollup`. Split
+  //                     from `.view` for the same reason `wallet.review` is
+  //                     split from `wallet.viewAll`: reading a debt and paying
+  //                     it down are different trust.
+  //   bankAccounts.manage   CRUD on ANY merchant's bank accounts (add from the
+  //                     Bank Accounts page's "Add account", edit, delete, set
+  //                     primary). Enforced but not seeded = an outage wearing a
+  //                     security control's clothes; run
+  //                     `node scripts/sync-permissions.mjs` after deploy.
+  ['wallet.invoices.view', 'wallet'],
+  ['wallet.invoices.settle', 'wallet'],
+  ['wallet.bankAccounts.manage', 'wallet'],
   ['users.view', 'users'], ['users.manage', 'users'],
   // Reading other people's email address and phone number. Checked in six
   // places (AdminUsersService, ProfileService) and, until now, NEVER SEEDED —

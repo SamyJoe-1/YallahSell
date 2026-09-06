@@ -1039,7 +1039,12 @@ export function ProductForm({ productId }: { productId?: number }) {
         </Link>
       </div>
 
-      {productId && <StatusPanel productId={productId} onMoved={() => load(true)} />}
+      {/* The approval panel is a reviewer surface — a merchant never sees it.
+          His product's standing reads from the status label above and the
+          badge on the products list, nowhere else. */}
+      {productId && !merchantMode && (
+        <StatusPanel productId={productId} onMoved={() => load(true)} />
+      )}
 
       {draftRestored && (
         <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs">

@@ -80,6 +80,7 @@ const CONTEXT_SELECT = {
   exchangeRate: true,
   deliveryFee: true,
   rtoFee: true,
+  callcenterFee: true,
   liftSplitBp: true,
 } satisfies Prisma.OrderSelect;
 

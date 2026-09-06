@@ -39,6 +39,12 @@ export interface WalletOverview {
   estimatedBase: string;
   baseCurrency: string;
   displayCurrencyCode: string | null;
+  /** 046 — `withdrawnBase < 0`: the merchant owes the platform. */
+  isInvoice: boolean;
+  /** The debt as a POSITIVE figure in `invoiceCurrency`. '0.00' when not owed. */
+  invoiceAmount: string;
+  /** Single local currency of the debt, or 'USD' when it spans currencies. */
+  invoiceCurrency: string;
 }
 
 export interface WalletTxnRow {
@@ -122,6 +128,7 @@ export function fetchWalletOverview(
     `query WalletOverview($userId: ID) {
        walletOverview(userId: $userId) {
          pendingBase withdrawnBase estimatedBase baseCurrency displayCurrencyCode
+         isInvoice invoiceAmount invoiceCurrency
        }
      }`,
     { userId: userId ?? null },

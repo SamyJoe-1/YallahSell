@@ -292,11 +292,15 @@ export class OrdersMapper {
         freeGiftCost: d.totals.freeGiftCost.toFixed(2),
         deliveryFee: o.deliveryFee.toFixed(2),
         rtoFee: o.rtoFee ? o.rtoFee.toFixed(2) : '0.00',
+        callcenterFee: o.callcenterFee ? o.callcenterFee.toFixed(2) : '0.00',
         // The Operation line for a drop-shipping order, chosen by the terminal
         // status it has reached. Nothing before then — the card shows "0.00".
+        // DELIVERED = the delivery leg + the call-centre leg that confirmed it
+        // (owner: "delivery fees ... + the call center fees"); RETURNED = the
+        // RTO leg only.
         operationFee:
           o.status === 'delivered'
-            ? o.deliveryFee.toFixed(2)
+            ? o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
             : o.status === 'returned'
               ? (o.rtoFee ? o.rtoFee.toFixed(2) : '0.00')
               : '0.00',

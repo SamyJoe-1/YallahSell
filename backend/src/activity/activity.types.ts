@@ -105,6 +105,15 @@ export type ActivityAction =
   // 30-day sweep). Its own verb because it removes a row WITHOUT moving a
   // balance — "who deleted this, and when?" with no matching rollup change.
   | 'wallet.txn_deleted'
+  // Invoices (046). A merchant owes the platform; these four are the payment
+  // trail. `.requested` and `.recorded` are distinct doors (merchant asks vs
+  // admin books it directly); `.approved` / `.rejected` are the admin's
+  // decision on a request. `.updated` would answer none of "who paid this?",
+  // "who approved it?", "why was mine turned down?".
+  | 'invoice_payment.requested'
+  | 'invoice_payment.recorded'
+  | 'invoice_payment.approved'
+  | 'invoice_payment.rejected'
   // Landing pages (041). The review gate's three edges, each its own verb
   // because each answers a different question the trail is read for: "who put
   // this URL on the public web?", "why was mine turned down?", "who pulled a

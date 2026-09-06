@@ -81,8 +81,14 @@ import { ProductStatusService } from '../catalog/product-status.service';
 import { SoftDeleteService } from '../soft-delete/soft-delete.service';
 import { AuthzService } from '../authz/authz.service';
 import { WalletService } from '../wallet/wallet.service';
+import { InvoicesService } from '../invoices/invoices.service';
+import type { BankAccountListArgs } from '../invoices/invoices.models';
 import type { WalletTxnListArgs } from '../wallet/wallet.models';
-import { CASCADE_PLANS, isEntityKey, type EntityKey } from '../soft-delete/cascade-plan';
+import {
+  CASCADE_PLANS,
+  isEntityKey,
+  type EntityKey,
+} from '../soft-delete/cascade-plan';
 import { AppException } from '../common/errors/app.exception';
 
 /**
@@ -131,6 +137,7 @@ export class AdminResolver {
     private readonly activity: AdminActivityService,
     private readonly authz: AuthzService,
     private readonly wallet: WalletService,
+    private readonly invoices: InvoicesService,
   ) {}
 
   /** Reject an unknown entity before it reaches a cascade plan lookup. */
@@ -181,7 +188,10 @@ export class AdminResolver {
     user: 'users.manage',
   };
 
-  private async requireManage(me: AuthContextUser, entity: EntityKey): Promise<void> {
+  private async requireManage(
+    me: AuthContextUser,
+    entity: EntityKey,
+  ): Promise<void> {
     const needed = AdminResolver.MANAGE_GRANT[entity];
     if (!(await this.authz.hasAll(me.id, [needed]))) {
       throw AppException.forbidden(
@@ -294,7 +304,9 @@ export class AdminResolver {
 
   @Query(() => AdminLanePageModel)
   @Permissions('countries.view')
-  adminShippingLanes(@Args() args: AdminLanesArgs): Promise<AdminLanePageModel> {
+  adminShippingLanes(
+    @Args() args: AdminLanesArgs,
+  ): Promise<AdminLanePageModel> {
     return this.catalog.lanes(args);
   }
 
@@ -320,7 +332,9 @@ export class AdminResolver {
   /** ONE role, for the Permissions page — see `AdminAccessService.role`. */
   @Query(() => AdminRoleRowModel)
   @Permissions('roles.view')
-  adminRole(@Args('id', { type: () => ID }) id: string): Promise<AdminRoleRowModel> {
+  adminRole(
+    @Args('id', { type: () => ID }) id: string,
+  ): Promise<AdminRoleRowModel> {
     if (!/^\d+$/.test(id)) {
       throw AppException.notFound('That role does not exist.');
     }
@@ -335,18 +349,21 @@ export class AdminResolver {
     return this.access.permissions(args);
   }
 
-
   // ── Content sections ───────────────────────────────────────────────────────
 
   @Query(() => AdminCategoryPageModel)
   @Permissions('categories.view')
-  adminCategories(@Args() args: AdminContentArgs): Promise<AdminCategoryPageModel> {
+  adminCategories(
+    @Args() args: AdminContentArgs,
+  ): Promise<AdminCategoryPageModel> {
     return this.content.categories(args);
   }
 
   @Query(() => AdminCollectionPageModel)
   @Permissions('collections.view')
-  adminCollections(@Args() args: AdminContentArgs): Promise<AdminCollectionPageModel> {
+  adminCollections(
+    @Args() args: AdminContentArgs,
+  ): Promise<AdminCollectionPageModel> {
     return this.content.collections(args);
   }
 
@@ -475,12 +492,13 @@ export class AdminResolver {
     await this.writes.setUserRoles({
       userId: BigInt(input.userId),
       roleIds: input.roleIds.map((r) => BigInt(r)),
-      primaryRoleId: input.primaryRoleId ? BigInt(input.primaryRoleId) : undefined,
+      primaryRoleId: input.primaryRoleId
+        ? BigInt(input.primaryRoleId)
+        : undefined,
       actorId: me.id,
     });
     return true;
   }
-
 
   // ── Create / edit, one mutation per section ────────────────────────────────
   //
@@ -607,7 +625,6 @@ export class AdminResolver {
   ): Promise<string> {
     return this.crud.mintAccessLink(userId, me.id);
   }
-
 
   // ── Product create / edit ──────────────────────────────────────────────────
   //
@@ -910,7 +927,9 @@ export class AdminResolver {
 
   @Query(() => PurgePreviewModel)
   @Permissions('archive.purge')
-  adminPurgePreview(@Args('batchId') batchId: string): Promise<PurgePreviewModel> {
+  adminPurgePreview(
+    @Args('batchId') batchId: string,
+  ): Promise<PurgePreviewModel> {
     return this.archive.purgePreview(batchId);
   }
 
@@ -1010,8 +1029,18 @@ export class AdminResolver {
       { key: 'roleNames', label: 'Roles', width: 28 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'active', label: 'Active', type: 'bool', width: 9 },
-      { key: 'emailVerified', label: 'Email verified', type: 'bool', width: 13 },
-      { key: 'phoneVerified', label: 'Phone verified', type: 'bool', width: 13 },
+      {
+        key: 'emailVerified',
+        label: 'Email verified',
+        type: 'bool',
+        width: 13,
+      },
+      {
+        key: 'phoneVerified',
+        label: 'Phone verified',
+        type: 'bool',
+        width: 13,
+      },
       { key: 'twoFactorEmail', label: '2FA email', type: 'bool', width: 10 },
       { key: 'overrideCount', label: 'Overrides', type: 'number', width: 10 },
       { key: 'countryCode', label: 'Country', width: 9 },
@@ -1045,10 +1074,25 @@ export class AdminResolver {
       { key: 'usdPerUnit', label: 'USD per unit', type: 'number', width: 15 },
       { key: 'deliveryFee', label: 'Delivery fee', type: 'number', width: 13 },
       { key: 'rtoFee', label: 'RTO fee', type: 'number', width: 12 },
-      { key: 'callcenterFee', label: 'Call-centre fee', type: 'number', width: 15 },
-      { key: 'fulfillmentFee', label: 'Fulfillment fee', type: 'number', width: 15 },
+      {
+        key: 'callcenterFee',
+        label: 'Call-centre fee',
+        type: 'number',
+        width: 15,
+      },
+      {
+        key: 'fulfillmentFee',
+        label: 'Fulfillment fee',
+        type: 'number',
+        width: 15,
+      },
       { key: 'productsCount', label: 'Products', type: 'number', width: 11 },
-      { key: 'inboundLanes', label: 'Inbound lanes', type: 'number', width: 14 },
+      {
+        key: 'inboundLanes',
+        label: 'Inbound lanes',
+        type: 'number',
+        width: 14,
+      },
       { key: 'sortOrder', label: 'Sort', type: 'number', width: 7 },
       { key: 'active', label: 'Active', type: 'bool', width: 9 },
     ],
@@ -1058,7 +1102,12 @@ export class AdminResolver {
       { key: 'originCodes', label: 'Ships from', width: 30 },
       { key: 'originCount', label: 'Origins', type: 'number', width: 10 },
       { key: 'unreachable', label: 'Unreachable', type: 'bool', width: 13 },
-      { key: 'domesticMissing', label: 'No domestic lane', type: 'bool', width: 18 },
+      {
+        key: 'domesticMissing',
+        label: 'No domestic lane',
+        type: 'bool',
+        width: 18,
+      },
     ],
     roles: [
       { key: 'id', label: 'ID', type: 'number', width: 8 },
@@ -1067,7 +1116,12 @@ export class AdminResolver {
       { key: 'scope', label: 'Scope', width: 12 },
       { key: 'description', label: 'Description', width: 40 },
       { key: 'userCount', label: 'Users', type: 'number', width: 10 },
-      { key: 'permissionCount', label: 'Permissions', type: 'number', width: 13 },
+      {
+        key: 'permissionCount',
+        label: 'Permissions',
+        type: 'number',
+        width: 13,
+      },
       { key: 'permissionGroups', label: 'Sections', width: 34 },
       { key: 'isSystem', label: 'System', type: 'bool', width: 10 },
       { key: 'createdAt', label: 'Created', type: 'date', width: 20 },
@@ -1095,6 +1149,38 @@ export class AdminResolver {
       { key: 'currencyCode', label: 'Currency', width: 10 },
       { key: 'note', label: 'Note', width: 30 },
       { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
+    ],
+    // 046 — Finance → Invoices: one row per merchant in debt.
+    invoices: [
+      { key: 'userId', label: 'Merchant ID', type: 'number', width: 12 },
+      { key: 'userLabel', label: 'Merchant', width: 26 },
+      { key: 'bankLabel', label: 'Bank account', width: 30 },
+      { key: 'amountSrc', label: 'Outstanding', type: 'number', width: 16 },
+      { key: 'currencyCode', label: 'Currency', width: 10 },
+      {
+        key: 'amountBase',
+        label: 'Outstanding (USD)',
+        type: 'number',
+        width: 18,
+      },
+      {
+        key: 'hasOpenRequest',
+        label: 'Pending request',
+        type: 'bool',
+        width: 16,
+      },
+    ],
+    // 046 — Finance → Bank Accounts.
+    'bank-accounts': [
+      { key: 'id', label: 'ID', type: 'number', width: 10 },
+      { key: 'userId', label: 'Merchant ID', type: 'number', width: 12 },
+      { key: 'userLabel', label: 'Merchant', width: 26 },
+      { key: 'bankName', label: 'Bank', width: 24 },
+      { key: 'accountNumber', label: 'Account number', width: 26 },
+      { key: 'holderName', label: 'Holder', width: 22 },
+      { key: 'countryName', label: 'Country', width: 18 },
+      { key: 'isPrimary', label: 'Primary', type: 'bool', width: 10 },
+      { key: 'createdAt', label: 'Added', type: 'date', width: 20 },
     ],
   };
 
@@ -1260,11 +1346,39 @@ export class AdminResolver {
           const canViewAll = await this.authz.hasAll(me.id, ['wallet.viewAll']);
           const r = await this.wallet.list(
             { id: me.id, canViewAll },
-            withPage(
-              base as unknown as WalletTxnListArgs,
-              page,
-              perPage,
-            ) as WalletTxnListArgs,
+            withPage(base as unknown as WalletTxnListArgs, page, perPage),
+          );
+          return { total: r.pageInfo.total, rows: r.rows };
+        };
+      case 'invoices':
+        return async (page, perPage) => {
+          // `exports.create` guards the mutation; this is the per-kind gate the
+          // `wallet-txn` fetcher applies too — the sheet is never a wider door.
+          if (!(await this.authz.hasAll(me.id, ['wallet.invoices.view']))) {
+            throw AppException.forbidden();
+          }
+          const r = await this.invoices.merchantInvoices(
+            withPage(base, page, perPage),
+            me.id,
+          );
+          return {
+            total: r.pageInfo.total,
+            rows: r.rows.map((row) => ({
+              ...row,
+              hasOpenRequest: row.openRequest != null,
+            })),
+          };
+        };
+      case 'bank-accounts':
+        return async (page, perPage) => {
+          if (
+            !(await this.authz.hasAll(me.id, ['wallet.bankAccounts.manage']))
+          ) {
+            throw AppException.forbidden();
+          }
+          const r = await this.invoices.bankAccounts(
+            withPage(base as BankAccountListArgs, page, perPage),
+            { id: me.id, canManageAll: true },
           );
           return { total: r.pageInfo.total, rows: r.rows };
         };

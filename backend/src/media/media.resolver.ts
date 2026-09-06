@@ -1,4 +1,11 @@
-import { Args, Field, InputType, Mutation, ObjectType, Resolver } from '@nestjs/graphql';
+import {
+  Args,
+  Field,
+  InputType,
+  Mutation,
+  ObjectType,
+  Resolver,
+} from '@nestjs/graphql';
 import { Injectable, Logger, UseGuards } from '@nestjs/common';
 import { IsIn, IsString, MaxLength } from 'class-validator';
 import { createHash, randomUUID } from 'node:crypto';
@@ -46,6 +53,8 @@ const MIME_EXT: Record<string, string> = {
   'image/svg+xml': 'svg',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
+  // 046 — proof-of-payment receipts are commonly a bank PDF.
+  'application/pdf': 'pdf',
 };
 
 /** First bytes each accepted format must actually start with. */
@@ -61,13 +70,22 @@ const MAGIC: Record<string, (b: Buffer) => boolean> = {
   'image/svg+xml': () => true,
   'video/mp4': (b) => b.subarray(4, 8).toString('ascii') === 'ftyp',
   'video/webm': (b) => b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf,
+  // "%PDF-" — every PDF starts with it.
+  'application/pdf': (b) => b.subarray(0, 5).toString('ascii') === '%PDF-',
 };
 
 /** 8MB decoded. Base64 arrives ~33% larger; the guard is on the DECODED size. */
 const MAX_BYTES = 8 * 1024 * 1024;
 
 /** Folders the dashboard may write to. Not a free-text path. */
-const FOLDERS = ['products', 'categories', 'collections', 'banners', 'countries', 'misc'];
+const FOLDERS = [
+  'products',
+  'categories',
+  'collections',
+  'banners',
+  'countries',
+  'misc',
+];
 
 /**
  * Avatars are the ONE upload every signed-in user may perform, so they get
@@ -108,11 +126,32 @@ const BANNER_MAX_BYTES = 4 * 1024 * 1024;
 /** Same three raster formats, same no-SVG rule, same reason. */
 const BANNER_TYPES = AVATAR_TYPES;
 
+/**
+ * Invoice payment proof (046). Its own door — a merchant uploading a bank
+ * receipt holds `wallet.view`, not `products.*`, and staff recording a payment
+ * hold `wallet.invoices.settle`. Neither should widen `uploadMedia`.
+ *
+ * A receipt is genuinely a PDF as often as a photo, so this is the one door
+ * that also accepts `application/pdf`. 8MB — a scanned multi-page statement.
+ * SVG is not offered (it never was for a raster receipt, and it is the XSS
+ * vector the whole allow-list exists to close).
+ */
+const INVOICE_PROOF_FOLDER = 'invoice-proofs';
+const INVOICE_PROOF_MAX_BYTES = 8 * 1024 * 1024;
+const INVOICE_PROOF_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/pdf',
+];
+
 @InputType()
 export class UploadMediaInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
 
-  @Field() @IsString() @IsIn(Object.keys(MIME_EXT))
+  @Field()
+  @IsString()
+  @IsIn(Object.keys(MIME_EXT))
   contentType!: string;
 
   /** Base64, no data-URI prefix. */
@@ -133,7 +172,9 @@ export class UploadMediaInput {
 export class UploadAvatarInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
 
-  @Field() @IsString() @IsIn(AVATAR_TYPES)
+  @Field()
+  @IsString()
+  @IsIn(AVATAR_TYPES)
   contentType!: string;
 
   @Field() @IsString() data!: string;
@@ -152,7 +193,21 @@ export class UploadAvatarInput {
 export class UploadBannerInput {
   @Field() @IsString() @MaxLength(255) filename!: string;
 
-  @Field() @IsString() @IsIn(BANNER_TYPES)
+  @Field()
+  @IsString()
+  @IsIn(BANNER_TYPES)
+  contentType!: string;
+
+  @Field() @IsString() data!: string;
+}
+
+@InputType()
+export class UploadInvoiceProofInput {
+  @Field() @IsString() @MaxLength(255) filename!: string;
+
+  @Field()
+  @IsString()
+  @IsIn(INVOICE_PROOF_TYPES)
   contentType!: string;
 
   @Field() @IsString() data!: string;
@@ -244,6 +299,29 @@ export class MediaResolver {
   }
 
   /**
+   * Proof of an invoice payment (046). Guarded — a merchant attaching a receipt
+   * to his own "Pay" request holds `wallet.view`; staff recording a payment
+   * hold `wallet.invoices.settle`. Same `store()` checks as every other door;
+   * only the folder, the size and the +pdf allow-list differ.
+   *
+   * Like the avatar path, it returns a URL and touches no row — the payment
+   * mutation owns `wallet_invoice_payment.proof_path`. An abandoned upload is
+   * an orphan file, not a dangling record.
+   */
+  @Mutation(() => UploadedMediaModel)
+  async uploadInvoiceProof(
+    @Args('input') input: UploadInvoiceProofInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<UploadedMediaModel> {
+    const ok = await this.authz.hasAny(me.id, [
+      'wallet.invoices.settle',
+      'wallet.view',
+    ]);
+    if (!ok) throw AppException.forbidden();
+    return this.store(input, INVOICE_PROOF_FOLDER, INVOICE_PROOF_MAX_BYTES, me);
+  }
+
+  /**
    * Validate and write one file. Every security check lives HERE, once, so a
    * second entry point cannot be added with one of them missing — which is the
    * only reason `uploadAvatar` above is safe to expose without a permission.
@@ -260,13 +338,17 @@ export class MediaResolver {
     // Checking after decode means a 100MB payload is already in memory by the
     // time it is refused — which is the denial-of-service, not the disk write.
     if (input.data.length > maxBytes * 1.4) {
-      throw AppException.validation(`File is too large (${limitMb}MB maximum).`);
+      throw AppException.validation(
+        `File is too large (${limitMb}MB maximum).`,
+      );
     }
 
     const buf = Buffer.from(input.data, 'base64');
     if (buf.length === 0) throw AppException.validation('File is empty.');
     if (buf.length > maxBytes) {
-      throw AppException.validation(`File is too large (${limitMb}MB maximum).`);
+      throw AppException.validation(
+        `File is too large (${limitMb}MB maximum).`,
+      );
     }
 
     const check = MAGIC[input.contentType];
@@ -283,7 +365,9 @@ export class MediaResolver {
       // sanitiser is worse than a clear refusal.
       const text = buf.toString('utf8').toLowerCase();
       if (/<script|on\w+\s*=|javascript:|<foreignobject/.test(text)) {
-        throw AppException.validation('SVG files containing scripts are rejected.');
+        throw AppException.validation(
+          'SVG files containing scripts are rejected.',
+        );
       }
     }
 
@@ -308,7 +392,9 @@ export class MediaResolver {
       diff: { sha256: [null, createHash('sha256').update(buf).digest('hex')] },
     });
 
-    MediaResolver.logger.log(`uploaded ${url} (${buf.length} bytes) by user ${me.id}`);
+    MediaResolver.logger.log(
+      `uploaded ${url} (${buf.length} bytes) by user ${me.id}`,
+    );
     return { url, bytes: buf.length };
   }
 }

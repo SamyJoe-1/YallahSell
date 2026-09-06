@@ -90,14 +90,28 @@ export class WalletService {
           }),
         ]);
 
+        const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
+        const isInvoice = withdrawnBase.isNegative();
+        // Currency of the debt — resolved ONLY when there is one, so the
+        // common positive-balance load pays nothing. Duplicates
+        // InvoicesService.resolveCurrencies deliberately: importing that here
+        // would make WalletModule depend on InvoicesModule, which depends back
+        // on WalletModule for the payout hook.
+        const inv = isInvoice
+          ? await this.resolveInvoiceView(userId, withdrawnBase)
+          : { amount: '0.00', currency: 'USD' };
+
         return {
           pendingBase: (rollup?.pendingBase ?? ZERO).toFixed(2),
-          withdrawnBase: (rollup?.withdrawnBase ?? ZERO).toFixed(2),
+          withdrawnBase: withdrawnBase.toFixed(2),
           estimatedBase: (est._sum.projectedPayoutBase ?? ZERO).toFixed(2),
           baseCurrency: 'USD',
           // The user→country link lives in the auth DB; wiring the display
           // currency is a follow-up. Null ⇒ the client shows USD.
           displayCurrencyCode: null as string | null,
+          isInvoice,
+          invoiceAmount: inv.amount,
+          invoiceCurrency: inv.currency,
         };
       },
     );
@@ -374,6 +388,35 @@ export class WalletService {
     }
 
     return base;
+  }
+
+  /**
+   * The "Invoice" card's positive amount + currency, for a wallet already known
+   * to be in debt (`withdrawnBase < 0`). Owner's rule: one local currency
+   * across the settled rows ⇒ that currency; otherwise USD.
+   */
+  private async resolveInvoiceView(
+    userId: bigint,
+    withdrawnBase: Prisma.Decimal,
+  ): Promise<{ amount: string; currency: string }> {
+    const outstandingBase = withdrawnBase.negated();
+    const groups = await this.db.walletTxn.groupBy({
+      by: ['currencyCode'],
+      where: { userId, status: 'approved', currencyCode: { not: null } },
+      _sum: { grossBase: true, grossSrc: true },
+    });
+    const only = groups[0];
+    const currency = only?.currencyCode;
+    if (groups.length !== 1 || !currency) {
+      return { amount: outstandingBase.toFixed(2), currency: 'USD' };
+    }
+    const base = only._sum.grossBase ?? ZERO;
+    const src = only._sum.grossSrc ?? ZERO;
+    const rate = base.isZero() || src.isZero() ? new D(1) : src.div(base).abs();
+    return {
+      amount: outstandingBase.mul(rate).toFixed(2),
+      currency,
+    };
   }
 
   // ── Cache invalidation (called by the write service after commit) ───────────

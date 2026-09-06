@@ -193,9 +193,14 @@ export interface OrderMoney {
   /** Return-to-origin fee. Non-zero only on a returned drop-shipping order. */
   rtoFee: string;
   /**
-   * The drop-shipping Operation line in force given status: deliveryFee once
-   * delivered, rtoFee once returned, "0.00" before either. Non-drop orders
-   * itemise `fees` instead.
+   * Call-centre operation fee. Non-zero only on a DELIVERED drop-shipping
+   * order; rides alongside deliveryFee (both apply to a delivered order).
+   */
+  callcenterFee: string;
+  /**
+   * The drop-shipping Operation line in force given status: deliveryFee +
+   * callcenterFee once delivered, rtoFee once returned, "0.00" before either.
+   * Non-drop orders itemise `fees` instead.
    */
   operationFee: string;
   liftSplitBp: number;
@@ -580,7 +585,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          fees { feeKey label amount }
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
-           freeGiftCost deliveryFee rtoFee operationFee liftSplitBp marketerPrimaryNet
+           freeGiftCost deliveryFee rtoFee callcenterFee operationFee liftSplitBp marketerPrimaryNet
            marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
            finalTotal payableTotal liftPercent
            productCost primaryProfit totalProfit platformShare merchantNet

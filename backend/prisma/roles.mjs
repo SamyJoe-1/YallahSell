@@ -86,6 +86,10 @@ const MODERATION_LOCKED_KEYS = [
   'wallet.manage',
   'wallet.review',
   'wallet.viewAll',
+  // Invoices (046) — Moderation may READ the invoice table (`wallet.invoices.
+  // view` stays) but not move money or rewire a merchant's banking detail.
+  'wallet.invoices.settle',
+  'wallet.bankAccounts.manage',
   'profile-fees.manage',
   'margin-profiles.manage',
   // Archive — may look, may not restore (purge already gone with DELETE_GRANTS)

@@ -600,6 +600,41 @@ type BadgeFacet {
   title: String!
 }
 
+input BankAccountInput {
+  accountNumber: String!
+  bankName: String!
+  countryId: Int
+  holderName: String
+  id: ID
+  isPrimary: Boolean! = false
+  userId: ID
+}
+
+type BankAccountModel {
+  accountNumber: String!
+  bankName: String!
+  countryCode: String
+  countryId: Int
+  countryName: String
+  createdAt: DateTime!
+  holderName: String
+  id: ID!
+  isPrimary: Boolean!
+  userId: ID!
+  userLabel: String
+}
+
+type BankAccountOptionModel {
+  id: ID!
+  isPrimary: Boolean!
+  label: String!
+}
+
+type BankAccountPageModel {
+  pageInfo: AdminPageInfo!
+  rows: [BankAccountModel!]!
+}
+
 type Banner {
   alt: String
   href: String
@@ -924,6 +959,12 @@ A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date
 """
 scalar DateTime
 
+input DecideInvoicePaymentInput {
+  decision: InvoiceDecision!
+  id: ID!
+  note: String
+}
+
 type DeletePreviewModel {
   blocked: String
   entity: String!
@@ -1146,6 +1187,45 @@ enum IntegrationType {
   easy_order
   google_sheet
   shopify
+}
+
+enum InvoiceDecision {
+  approve
+  reject
+}
+
+type InvoicePaymentModel {
+  amountBase: String!
+  amountSrc: String!
+  bankAccountId: ID
+  bankLabel: String
+  createdAt: DateTime!
+  currencyCode: String!
+  decidedAt: DateTime
+  decidedByLabel: String
+  id: ID!
+  note: String
+  proofUrl: String
+  source: InvoicePaymentSource!
+  status: InvoicePaymentStatus!
+  userId: ID!
+  userLabel: String
+}
+
+type InvoicePaymentPageModel {
+  pageInfo: AdminPageInfo!
+  rows: [InvoicePaymentModel!]!
+}
+
+enum InvoicePaymentSource {
+  admin
+  merchant
+}
+
+enum InvoicePaymentStatus {
+  approved
+  pending
+  rejected
 }
 
 type LandingCopy {
@@ -1667,6 +1747,22 @@ type MarginProfile {
   updatedAt: String!
 }
 
+type MerchantInvoiceModel {
+  amountBase: String!
+  amountSrc: String!
+  bankAccountId: ID
+  bankLabel: String
+  currencyCode: String!
+  openRequest: InvoicePaymentModel
+  userId: ID!
+  userLabel: String
+}
+
+type MerchantInvoicePageModel {
+  pageInfo: AdminPageInfo!
+  rows: [MerchantInvoiceModel!]!
+}
+
 type Money {
   amount: String!
   currencyCode: String!
@@ -1735,7 +1831,13 @@ type Mutation {
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
   """
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
+
+  """
+  Admin approves (moves the balance) or rejects (moves nothing) a merchant request.
+  """
+  decideInvoicePayment(input: DecideInvoicePaymentInput!): InvoicePaymentModel!
   deleteMarginProfile(id: ID!): Boolean!
+  deleteMerchantBankAccount(id: ID!): Boolean!
   deleteProfileFee(id: ID!): Boolean!
 
   """
@@ -1831,6 +1933,11 @@ type Mutation {
   """
   planOrderImport(input: PlanOrderImportInput!): OrderPlan!
   recordClientError(input: RecordClientErrorInput!): String!
+
+  """
+  Admin records a payment against a merchant's invoice. Moves the balance immediately.
+  """
+  recordInvoicePayment(input: RecordInvoicePaymentInput!): InvoicePaymentModel!
   recordPageView(input: RecordPageViewInput!): Boolean!
   redeemAccessLink(input: RedeemAccessLinkInput!): AuthPayload!
   refreshToken(input: RefreshInput!): AuthTokens!
@@ -1839,6 +1946,11 @@ type Mutation {
   registerIdentity(input: IdentityInput!): OkResult!
   removeOrderItem(itemId: ID!): Boolean!
   reopenLandingPage(id: ID!): LandingRow!
+
+  """
+  Merchant submits a payment for review. Nothing moves until an admin approves it.
+  """
+  requestInvoicePayment(input: RequestInvoicePaymentInput!): InvoicePaymentModel!
   requestPasswordReset(input: RequestPasswordResetInput!): OkResult!
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
 
@@ -1854,6 +1966,11 @@ type Mutation {
   saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
   saveLandingPage(input: SaveLandingPageInput!): LandingRow!
   saveMarginProfile(input: SaveMarginProfileInput!): ID!
+
+  """
+  Create or edit a bank account. Staff for anyone; a merchant for himself.
+  """
+  saveMerchantBankAccount(input: BankAccountInput!): ID!
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
@@ -1867,6 +1984,7 @@ type Mutation {
   The marketer’s declared total for the whole order. Its own permission: it moves his profit without touching a line.
   """
   setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
+  setPrimaryBankAccount(id: ID!): Boolean!
 
   """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
@@ -1891,10 +2009,18 @@ type Mutation {
   updateOrderItem(input: UpdateOrderItemInput!): Boolean!
   uploadAvatar(input: UploadAvatarInput!): UploadedMediaModel!
   uploadBanner(input: UploadBannerInput!): UploadedMediaModel!
+  uploadInvoiceProof(input: UploadInvoiceProofInput!): UploadedMediaModel!
   uploadMedia(input: UploadMediaInput!): UploadedMediaModel!
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
+}
+
+type MyInvoiceModel {
+  amountBase: String!
+  amountSrc: String!
+  currencyCode: String!
+  openRequest: InvoicePaymentModel
 }
 
 type Notification {
@@ -2373,6 +2499,10 @@ type OrderMarketerOption {
 }
 
 type OrderMoney {
+  """
+  Call-centre operation fee. Non-zero only on a DELIVERED drop-shipping order; 0.00 otherwise (a returned order charges RTO instead, a non-drop order itemises profile fees). Rides alongside deliveryFee — both apply to a delivered order.
+  """
+  callcenterFee: String!
   companyLiftNet: String!
   deliveryFee: String!
   feesTotal: String
@@ -2410,7 +2540,7 @@ type OrderMoney {
   merchantNet: String!
 
   """
-  The drop-shipping Operation line in force given status: deliveryFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.
+  The drop-shipping Operation line in force given status: deliveryFee + callcenterFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.
   """
   operationFee: String!
 
@@ -3030,6 +3160,11 @@ type Query {
   authConfig: AuthConfig!
 
   """
+  Compact bank-account list for the payment dialog picker. `userId` is honoured only for staff.
+  """
+  bankAccountOptions(userId: ID): [BankAccountOptionModel!]!
+
+  """
   Dry run — resolves the full blast radius (cascades, patterns, storefront tags) without flushing anything.
   """
   cacheFlushPlan(input: FlushCacheInput!): FlushPlanModel!
@@ -3059,6 +3194,11 @@ type Query {
   integration(id: ID!): IntegrationDetail!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
+
+  """
+  Invoice payment history. Staff see everyone; a merchant sees only his own.
+  """
+  invoicePayments(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: InvoicePaymentStatus, userId: ID): InvoicePaymentPageModel!
   landingPage(slug: String!): LandingPage
   landingPageDetail(id: ID!): LandingPageDetail!
   landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
@@ -3067,6 +3207,19 @@ type Query {
   marginProfile(id: ID!): MarginProfile!
   marginProfiles(countryId: Int, search: String): [MarginProfile!]!
   me: AuthUser!
+
+  """
+  Bank accounts. Staff with `wallet.bankAccounts.manage` see all; a merchant sees only his own.
+  """
+  merchantBankAccounts(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, userId: ID): BankAccountPageModel!
+
+  """
+  Merchants whose Withdrawn Balance is below zero — they owe the platform. Admin only.
+  """
+  merchantInvoices(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): MerchantInvoicePageModel!
+
+  """The caller's own outstanding invoice, or null when nothing is owed."""
+  myInvoice: MyInvoiceModel
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
 
@@ -3306,6 +3459,14 @@ input RecordClientErrorInput {
   traceId: String
 }
 
+input RecordInvoicePaymentInput {
+  amountSrc: String!
+  bankAccountId: ID
+  note: String
+  proofPath: String
+  userId: ID!
+}
+
 input RecordPageViewInput {
   domReadyMs: Float
   durationMs: Float!
@@ -3353,6 +3514,13 @@ type RegisterResult {
   payload: AuthPayload
   registrationToken: String!
   userId: ID!
+}
+
+input RequestInvoicePaymentInput {
+  amountSrc: String!
+  bankAccountId: ID
+  note: String
+  proofPath: String
 }
 
 input RequestPasswordResetInput {
@@ -3668,6 +3836,12 @@ input UploadBannerInput {
   filename: String!
 }
 
+input UploadInvoiceProofInput {
+  contentType: String!
+  data: String!
+  filename: String!
+}
+
 input UploadMediaInput {
   contentType: String!
   data: String!
@@ -3775,6 +3949,9 @@ type WalletOverview {
   baseCurrency: String!
   displayCurrencyCode: String
   estimatedBase: String!
+  invoiceAmount: String!
+  invoiceCurrency: String!
+  isInvoice: Boolean!
   pendingBase: String!
   withdrawnBase: String!
 }

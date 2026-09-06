@@ -1,0 +1,506 @@
+import { Injectable } from '@nestjs/common';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { CacheService } from '../cache/cache.service';
+import { AuthzService } from '../authz/authz.service';
+import { AppException } from '../common/errors/app.exception';
+import { merchantRef } from '../common/merchant-ref';
+import { paginate } from '../admin/admin.util';
+import { SortDir } from '../admin/admin.args';
+import {
+  BankAccountListArgs,
+  BankAccountModel,
+  BankAccountOptionModel,
+  BankAccountPageModel,
+  InvoiceListArgs,
+  InvoicePaymentListArgs,
+  InvoicePaymentModel,
+  InvoicePaymentPageModel,
+  InvoicePaymentSourceGql,
+  InvoicePaymentStatusGql,
+  MerchantInvoiceModel,
+  MerchantInvoicePageModel,
+  MyInvoiceModel,
+} from './invoices.models';
+
+const D = Prisma.Decimal;
+const ZERO = new D(0);
+
+/**
+ * The resolved invoice currency for one merchant.
+ *
+ *   currency     the single local currency of his settled rows, or 'USD' when
+ *                they span more than one (owner's rule).
+ *   blendedRate  src units per 1 USD, so `amountSrc = amountBase * blendedRate`.
+ *                1 when the currency is USD.
+ */
+export interface InvoiceCurrency {
+  currency: string;
+  blendedRate: Prisma.Decimal;
+}
+
+/**
+ * Finance → Invoices & Bank Accounts — the READ side (046).
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * CACHE POLICY (doctrine §5.1)
+ * ─────────────────────────────────────────────────────────────────────────────
+ *   inv:list:{sig}    a page of the admin Invoices table. TTL 30s — same tier
+ *                     as the Transactions feed; it is a staff console, not a
+ *                     balance. `del`-cleared by every invoice-payment write.
+ *   NOT cached        `myInvoice`, the payment history grid, the bank-account
+ *                     lists — a merchant must see his just-submitted request
+ *                     immediately, and these are all one bounded index read.
+ *
+ * SCOPE: `wallet.invoices.view` sees every merchant; `wallet.bankAccounts.manage`
+ * manages every account; a plain `wallet.view` caller is pinned to their own id
+ * on every path here.
+ */
+@Injectable()
+export class InvoicesService {
+  private static readonly LIST_TTL = 30;
+  /** Versioned namespace for the admin Invoices table pages. */
+  private static readonly NS = 'inv';
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly cache: CacheService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  // ── Currency resolution ───────────────────────────────────────────────────
+
+  /**
+   * For each user, the invoice currency and the blended src/USD rate.
+   *
+   * ONE `groupBy` on `wallet_txn` for the whole page — `(user_id, status)` is
+   * `idx_wtxn_status`, so this is N bounded index ranges, not a scan. A user
+   * with exactly one non-null `currency_code` gets that currency; anyone with
+   * two or more (or none surviving the 30-day sweep) gets USD at rate 1.
+   */
+  async resolveCurrencies(
+    userIds: bigint[],
+  ): Promise<Map<string, InvoiceCurrency>> {
+    const out = new Map<string, InvoiceCurrency>();
+    if (userIds.length === 0) return out;
+
+    const groups = await this.db.walletTxn.groupBy({
+      by: ['userId', 'currencyCode'],
+      where: { userId: { in: userIds }, status: 'approved' },
+      _sum: { grossBase: true, grossSrc: true },
+    });
+
+    const perUser = new Map<
+      string,
+      { code: string; base: Prisma.Decimal; src: Prisma.Decimal }[]
+    >();
+    for (const g of groups) {
+      if (!g.currencyCode) continue;
+      const key = g.userId.toString();
+      let bucket = perUser.get(key);
+      if (!bucket) perUser.set(key, (bucket = []));
+      bucket.push({
+        code: g.currencyCode,
+        base: g._sum.grossBase ?? ZERO,
+        src: g._sum.grossSrc ?? ZERO,
+      });
+    }
+
+    for (const id of userIds) {
+      const rows = perUser.get(id.toString()) ?? [];
+      if (rows.length !== 1) {
+        out.set(id.toString(), { currency: 'USD', blendedRate: new D(1) });
+        continue;
+      }
+      const only = rows[0];
+      // sign cancels: both sums are negative for an invoice-side merchant.
+      const rate =
+        only.base.isZero() || only.src.isZero()
+          ? new D(1)
+          : only.src.div(only.base).abs();
+      out.set(id.toString(), { currency: only.code, blendedRate: rate });
+    }
+    return out;
+  }
+
+  // ── Admin: the Invoices table ─────────────────────────────────────────────
+
+  async merchantInvoices(
+    args: InvoiceListArgs,
+    viewerId: bigint,
+  ): Promise<MerchantInvoicePageModel> {
+    const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
+    const search = args.search?.trim() ?? '';
+    const v = await this.cache.version(InvoicesService.NS);
+    const sig = [
+      canViewPii ? 'pii' : 'nopii',
+      args.page,
+      args.perPage,
+      args.dir,
+      search,
+    ].join('|');
+
+    return this.cache.getOrLoad(
+      `inv:v${v}:list:${sig}`,
+      InvoicesService.LIST_TTL,
+      async () => {
+        // The whole invoice set is "wallet_rollup with a negative Withdrawn
+        // Balance" — bounded by `idx_rollup_invoice (withdrawn_base)`.
+        const where: Prisma.WalletRollupWhereInput = {
+          withdrawnBase: { lt: 0 },
+        };
+
+        // Search is on the merchant label. Ids are the only thing we can match
+        // without joining the auth surface — a numeric term hits `user_id`.
+        if (search && /^\d+$/.test(search)) {
+          where.userId = BigInt(search);
+        }
+
+        const total = await this.db.walletRollup.count({ where });
+        const { skip, take, info } = paginate(args, total);
+
+        const rollups = await this.db.walletRollup.findMany({
+          where,
+          orderBy: [
+            { withdrawnBase: args.dir === SortDir.asc ? 'desc' : 'asc' },
+          ],
+          skip,
+          take,
+        });
+
+        const ids = rollups.map((r) => r.userId);
+        const [labels, banks, openReqs, currencies] = await Promise.all([
+          this.labelsFor(ids, canViewPii),
+          this.primaryBanksFor(ids),
+          this.db.walletInvoicePayment.findMany({
+            where: { userId: { in: ids }, status: 'pending' },
+          }),
+          this.resolveCurrencies(ids),
+        ]);
+        const openByUser = new Map(
+          openReqs.map((p) => [p.userId.toString(), p]),
+        );
+        const decidedLabels = await this.labelsFor(
+          openReqs
+            .map((p) => p.decidedBy)
+            .filter((x): x is bigint => x != null),
+          canViewPii,
+        );
+
+        const rows: MerchantInvoiceModel[] = rollups.map((r) => {
+          const uid = r.userId.toString();
+          const cur = currencies.get(uid) ?? {
+            currency: 'USD',
+            blendedRate: new D(1),
+          };
+          const outstandingBase = r.withdrawnBase.negated();
+          const outstandingSrc =
+            cur.currency === 'USD'
+              ? outstandingBase
+              : outstandingBase.mul(cur.blendedRate);
+          const bank = banks.get(uid) ?? null;
+          const open = openByUser.get(uid) ?? null;
+          return {
+            userId: uid,
+            userLabel: labels.get(uid) ?? null,
+            bankAccountId: bank ? bank.id.toString() : null,
+            bankLabel: bank
+              ? this.bankLabel(bank.bankName, bank.accountNumber)
+              : null,
+            amountSrc: outstandingSrc.toFixed(2),
+            currencyCode: cur.currency,
+            amountBase: outstandingBase.toFixed(2),
+            openRequest: open
+              ? this.toPaymentRow(
+                  open,
+                  null,
+                  decidedLabels.get(open.decidedBy?.toString() ?? '') ?? null,
+                )
+              : null,
+          };
+        });
+
+        return { rows, pageInfo: info };
+      },
+    );
+  }
+
+  // ── Merchant: my own invoice ─────────────────────────────────────────────
+
+  async myInvoice(userId: bigint): Promise<MyInvoiceModel | null> {
+    const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
+    if (!rollup || rollup.withdrawnBase.gte(0)) return null;
+
+    const [currencies, open] = await Promise.all([
+      this.resolveCurrencies([userId]),
+      this.db.walletInvoicePayment.findFirst({
+        where: { userId, status: 'pending' },
+      }),
+    ]);
+    const cur = currencies.get(userId.toString()) ?? {
+      currency: 'USD',
+      blendedRate: new D(1),
+    };
+    const outstandingBase = rollup.withdrawnBase.negated();
+    const outstandingSrc =
+      cur.currency === 'USD'
+        ? outstandingBase
+        : outstandingBase.mul(cur.blendedRate);
+
+    return {
+      amountSrc: outstandingSrc.toFixed(2),
+      currencyCode: cur.currency,
+      amountBase: outstandingBase.toFixed(2),
+      openRequest: open ? this.toPaymentRow(open, null, null) : null,
+    };
+  }
+
+  // ── Payment history grid ─────────────────────────────────────────────────
+
+  async paymentHistory(
+    args: InvoicePaymentListArgs,
+    viewer: { id: bigint; canViewAll: boolean },
+  ): Promise<InvoicePaymentPageModel> {
+    const where: Prisma.WalletInvoicePaymentWhereInput = {};
+    if (!viewer.canViewAll) {
+      where.userId = viewer.id; // pinned to self
+    } else if (args.userId && /^\d+$/.test(args.userId)) {
+      where.userId = BigInt(args.userId);
+    }
+    if (args.status) where.status = args.status;
+
+    const total = await this.db.walletInvoicePayment.count({ where });
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.walletInvoicePayment.findMany({
+      where,
+      orderBy: [
+        { createdAt: args.dir === SortDir.asc ? 'asc' : 'desc' },
+        { id: 'desc' },
+      ],
+      skip,
+      take,
+    });
+
+    const canViewPii =
+      viewer.canViewAll &&
+      (await this.authz.hasAll(viewer.id, ['users.viewPii']));
+    const idSet = new Set<bigint>();
+    for (const r of rows) {
+      idSet.add(r.userId);
+      if (r.decidedBy) idSet.add(r.decidedBy);
+    }
+    const labels = await this.labelsFor([...idSet], canViewPii);
+
+    return {
+      rows: rows.map((r) =>
+        this.toPaymentRow(
+          r,
+          viewer.canViewAll ? (labels.get(r.userId.toString()) ?? null) : null,
+          r.decidedBy ? (labels.get(r.decidedBy.toString()) ?? null) : null,
+        ),
+      ),
+      pageInfo: info,
+    };
+  }
+
+  // ── Bank accounts ────────────────────────────────────────────────────────
+
+  async bankAccounts(
+    args: BankAccountListArgs,
+    viewer: { id: bigint; canManageAll: boolean },
+  ): Promise<BankAccountPageModel> {
+    const where: Prisma.MerchantBankAccountWhereInput = { deletedAt: null };
+    if (!viewer.canManageAll) {
+      where.userId = viewer.id;
+    } else if (args.userId && /^\d+$/.test(args.userId)) {
+      where.userId = BigInt(args.userId);
+    }
+    const search = args.search?.trim();
+    if (search) {
+      if (/^\d+$/.test(search)) where.userId = BigInt(search);
+      else where.bankName = { contains: search };
+    }
+
+    const total = await this.db.merchantBankAccount.count({ where });
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.merchantBankAccount.findMany({
+      where,
+      orderBy: [{ isPrimary: 'desc' }, { id: 'desc' }],
+      skip,
+      take,
+    });
+
+    const canViewPii =
+      viewer.canManageAll &&
+      (await this.authz.hasAll(viewer.id, ['users.viewPii']));
+    const [labels, countries] = await Promise.all([
+      this.labelsFor(
+        rows.map((r) => r.userId),
+        canViewPii,
+      ),
+      this.countriesFor(
+        rows.map((r) => r.countryId).filter((x): x is number => x != null),
+      ),
+    ]);
+
+    return {
+      rows: rows.map((r) =>
+        this.toBankRow(
+          r,
+          viewer.canManageAll
+            ? (labels.get(r.userId.toString()) ?? null)
+            : null,
+          countries,
+        ),
+      ),
+      pageInfo: info,
+    };
+  }
+
+  async bankAccountOptions(
+    forUserId: bigint,
+  ): Promise<BankAccountOptionModel[]> {
+    const rows = await this.db.merchantBankAccount.findMany({
+      where: { userId: forUserId, deletedAt: null },
+      orderBy: [{ isPrimary: 'desc' }, { id: 'desc' }],
+    });
+    return rows.map((r) => ({
+      id: r.id.toString(),
+      label: this.bankLabel(r.bankName, r.accountNumber),
+      isPrimary: r.isPrimary,
+    }));
+  }
+
+  // ── Cache invalidation (called by the write service) ─────────────────────
+
+  async invalidateLists(): Promise<void> {
+    // Broad by nature — one payment can change which merchants appear and in
+    // what order. Versioned namespace, never a wildcard scan (doctrine §5.1).
+    await this.cache.bumpVersion(InvoicesService.NS);
+  }
+
+  // ── internals ────────────────────────────────────────────────────────────
+
+  private bankLabel(bankName: string, accountNumber: string): string {
+    const tail = accountNumber.slice(-4);
+    return `${bankName} ····${tail}`;
+  }
+
+  private toPaymentRow(
+    r: Prisma.WalletInvoicePaymentGetPayload<Record<string, never>>,
+    userLabel: string | null,
+    decidedByLabel: string | null,
+  ): InvoicePaymentModel {
+    return {
+      id: r.id.toString(),
+      userId: r.userId.toString(),
+      userLabel,
+      bankAccountId: r.bankAccountId?.toString() ?? null,
+      bankLabel:
+        r.bankNameSnap && r.accountNumberSnap
+          ? this.bankLabel(r.bankNameSnap, r.accountNumberSnap)
+          : (r.bankNameSnap ?? null),
+      amountSrc: r.amountSrc.toFixed(2),
+      currencyCode: r.currencyCode,
+      amountBase: r.amountBase.toFixed(2),
+      proofUrl: r.proofPath ?? null,
+      status: r.status as unknown as InvoicePaymentStatusGql,
+      source: r.source as unknown as InvoicePaymentSourceGql,
+      note: r.note ?? null,
+      decidedByLabel,
+      decidedAt: r.decidedAt ?? null,
+      createdAt: r.createdAt,
+    };
+  }
+
+  private toBankRow(
+    r: Prisma.MerchantBankAccountGetPayload<Record<string, never>>,
+    userLabel: string | null,
+    countries: Map<number, { nameEn: string; code: string }>,
+  ): BankAccountModel {
+    const c = r.countryId != null ? countries.get(r.countryId) : undefined;
+    return {
+      id: r.id.toString(),
+      userId: r.userId.toString(),
+      userLabel,
+      bankName: r.bankName,
+      accountNumber: r.accountNumber,
+      holderName: r.holderName ?? null,
+      countryId: r.countryId ?? null,
+      countryName: c?.nameEn ?? null,
+      countryCode: c?.code ?? null,
+      isPrimary: r.isPrimary,
+      createdAt: r.createdAt,
+    };
+  }
+
+  private async labelsFor(
+    ids: bigint[],
+    canViewPii: boolean,
+  ): Promise<Map<string, string>> {
+    const uniq = [...new Set(ids.map((i) => i.toString()))].map((s) =>
+      BigInt(s),
+    );
+    if (uniq.length === 0) return new Map();
+    const users = await this.db.users.findMany({
+      where: { id: { in: uniq } },
+      select: { id: true, username: true },
+    });
+    return new Map(
+      users.map((u) => [
+        u.id.toString(),
+        merchantRef(u.id, u.username, canViewPii),
+      ]),
+    );
+  }
+
+  private async primaryBanksFor(
+    ids: bigint[],
+  ): Promise<
+    Map<string, Prisma.MerchantBankAccountGetPayload<Record<string, never>>>
+  > {
+    if (ids.length === 0) return new Map();
+    const banks = await this.db.merchantBankAccount.findMany({
+      where: { userId: { in: ids }, isPrimary: true, deletedAt: null },
+    });
+    return new Map(banks.map((b) => [b.userId.toString(), b]));
+  }
+
+  private async countriesFor(
+    ids: number[],
+  ): Promise<Map<number, { nameEn: string; code: string }>> {
+    const uniq = [...new Set(ids)];
+    if (uniq.length === 0) return new Map();
+    const rows = await this.db.country.findMany({
+      where: { id: { in: uniq } },
+      select: { id: true, nameEn: true, code: true },
+    });
+    return new Map(rows.map((c) => [c.id, { nameEn: c.nameEn, code: c.code }]));
+  }
+
+  /** Resolve one payment row by id, scope-checked. Used by the write path's return. */
+  async paymentById(
+    id: bigint,
+    viewer: { id: bigint; canViewAll: boolean },
+  ): Promise<InvoicePaymentModel> {
+    const r = await this.db.walletInvoicePayment.findUnique({ where: { id } });
+    if (!r) throw AppException.notFound('That payment no longer exists.');
+    if (!viewer.canViewAll && r.userId !== viewer.id) {
+      throw AppException.notFound('That payment no longer exists.');
+    }
+    const canViewPii =
+      viewer.canViewAll &&
+      (await this.authz.hasAll(viewer.id, ['users.viewPii']));
+    const labels = await this.labelsFor(
+      [r.userId, ...(r.decidedBy ? [r.decidedBy] : [])],
+      canViewPii,
+    );
+    return this.toPaymentRow(
+      r,
+      viewer.canViewAll ? (labels.get(r.userId.toString()) ?? null) : null,
+      r.decidedBy ? (labels.get(r.decidedBy.toString()) ?? null) : null,
+    );
+  }
+}

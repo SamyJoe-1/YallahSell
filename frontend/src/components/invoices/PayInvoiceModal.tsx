@@ -1,0 +1,389 @@
+"use client";
+
+import * as React from "react";
+import { Modal } from "@/components/ui/Modal";
+import { Button } from "@/components/ui/Button";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
+import { uploadInvoiceProof } from "@/lib/api/media";
+import {
+  decideInvoicePayment,
+  formatAmount,
+  proofHref,
+  recordInvoicePayment,
+  requestInvoicePayment,
+  type InvoicePaymentRow,
+} from "@/lib/api/invoices";
+
+/**
+ * The one payment dialog (046), in three modes:
+ *
+ *   record   admin marks an invoice "Paid" — moves the balance now.
+ *   request  merchant submits a "Pay" — creates a pending request, moves nothing.
+ *   decide   admin approves (moves the balance) or rejects a merchant request.
+ *
+ * `amountSrc` is entered in the INVOICE currency (a single local currency, or
+ * USD). "Full amount" fills the outstanding; the server clamps and refuses any
+ * overpayment. Proof is optional — a small drop zone that accepts an image or
+ * PDF.
+ */
+
+type Mode = "record" | "request" | "decide";
+
+const MONEY_RE = /^\d{0,12}(\.\d{0,2})?$/;
+
+interface Ctx {
+  /** Required for `record`. */
+  userId?: string;
+  amountSrc: string;
+  currencyCode: string;
+  amountBase: string;
+}
+
+export function PayInvoiceModal({
+  open,
+  mode,
+  ctx,
+  request,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  mode: Mode;
+  ctx: Ctx | null;
+  /** The merchant's open request — required for `decide`. */
+  request?: InvoicePaymentRow | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [amount, setAmount] = React.useState("");
+  const [note, setNote] = React.useState("");
+  const [file, setFile] = React.useState<File | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const [dragOver, setDragOver] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!open) return;
+    // Microtask defer — same idiom as the other dialogs in this app; the lint
+    // rule forbids a synchronous setState in an effect body.
+    Promise.resolve().then(() => {
+      setAmount("");
+      setNote("");
+      setFile(null);
+      setBusy(false);
+    });
+  }, [open]);
+
+  const currency = ctx?.currencyCode ?? request?.currencyCode ?? "USD";
+  const outstanding = ctx?.amountSrc ?? "0.00";
+
+  const amountNum = Number(amount || 0);
+  const outNum = Number(outstanding || 0);
+  const amountError =
+    mode === "decide"
+      ? null
+      : amount.trim() === ""
+        ? "Enter how much to pay."
+        : amountNum <= 0
+          ? "The amount must be greater than zero."
+          : amountNum > outNum + 0.001
+            ? `That is more than the ${formatAmount(outstanding, currency)} outstanding.`
+            : null;
+
+  async function submitPayment(): Promise<void> {
+    if (!ctx || amountError) return;
+    setBusy(true);
+    try {
+      let proofPath: string | null = null;
+      if (file) proofPath = await uploadInvoiceProof(file);
+      if (mode === "record") {
+        await recordInvoicePayment({
+          userId: ctx.userId!,
+          amountSrc: amount.trim(),
+          proofPath,
+          note: note.trim() || null,
+        });
+        notify.success("Payment recorded — the invoice balance was updated.");
+      } else {
+        await requestInvoicePayment({
+          amountSrc: amount.trim(),
+          proofPath,
+          note: note.trim() || null,
+        });
+        notify.success("Request sent — an admin will review it.");
+      }
+      onDone();
+    } catch (e) {
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function decide(decision: "approve" | "reject"): Promise<void> {
+    if (!request) return;
+    setBusy(true);
+    try {
+      await decideInvoicePayment({
+        id: request.id,
+        decision,
+        note: note.trim() || null,
+      });
+      notify.success(
+        decision === "approve"
+          ? "Approved — the invoice balance was updated."
+          : "Request rejected.",
+      );
+      onDone();
+    } catch (e) {
+      const { message, reference } = friendlyMessage(e);
+      notify.error(message, { reference: reference ?? undefined });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const title =
+    mode === "record"
+      ? "Record payment"
+      : mode === "request"
+        ? "Pay invoice"
+        : "Review payment request";
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      busy={busy}
+      size="sm"
+      title={title}
+      footer={
+        mode === "decide" ? (
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => void decide("reject")}
+              loading={busy}
+            >
+              Reject
+            </Button>
+            <Button onClick={() => void decide("approve")} loading={busy}>
+              Approve
+            </Button>
+          </div>
+        ) : (
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => void submitPayment()}
+              loading={busy}
+              disabled={amountError !== null}
+            >
+              {mode === "record" ? "Confirm payment" : "Send request"}
+            </Button>
+          </div>
+        )
+      }
+    >
+      <div className="space-y-3 text-sm">
+        {mode === "decide" && request ? (
+          <div className="space-y-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] p-3">
+            <Line label="Amount">
+              <span className="font-semibold tabular-nums">
+                {formatAmount(request.amountSrc, request.currencyCode)}
+              </span>
+              <span className="ms-1 text-[var(--text-faint)]">
+                ({formatAmount(request.amountBase, "USD")})
+              </span>
+            </Line>
+            {request.bankLabel && (
+              <Line label="Bank">{request.bankLabel}</Line>
+            )}
+            {request.note && <Line label="Merchant note">{request.note}</Line>}
+            <Line label="Proof">
+              {request.proofUrl ? (
+                <a
+                  href={proofHref(request.proofUrl) ?? "#"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[var(--color-primary)] hover:underline"
+                >
+                  View attachment
+                </a>
+              ) : (
+                <span className="text-[var(--text-faint)]">none</span>
+              )}
+            </Line>
+          </div>
+        ) : (
+          <>
+            <p className="text-[var(--text-muted)]">
+              Outstanding:{" "}
+              <span className="font-semibold text-[var(--text-heading)] tabular-nums">
+                {formatAmount(outstanding, currency)}
+              </span>
+              {currency !== "USD" && ctx && (
+                <span className="text-[var(--text-faint)]">
+                  {" "}
+                  ({formatAmount(ctx.amountBase, "USD")})
+                </span>
+              )}
+            </p>
+
+            <div>
+              <label className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--text-heading)]">
+                <span>Amount to pay ({currency}) *</span>
+                <button
+                  type="button"
+                  className="text-[var(--color-primary)] hover:underline"
+                  onClick={() => setAmount(outstanding)}
+                >
+                  Full amount
+                </button>
+              </label>
+              <input
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => {
+                  if (MONEY_RE.test(e.target.value)) setAmount(e.target.value);
+                }}
+                className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm tabular-nums outline-none focus:border-[var(--color-primary)]"
+                placeholder="0.00"
+              />
+              {amountError && amount.trim() !== "" && (
+                <p className="mt-1 text-xs text-[var(--color-danger)]">
+                  {amountError}
+                </p>
+              )}
+            </div>
+
+            <ProofDrop
+              file={file}
+              dragOver={dragOver}
+              onDragOver={setDragOver}
+              onPick={setFile}
+            />
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
+                Note
+              </label>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={500}
+                className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-[var(--color-primary)]"
+              />
+            </div>
+          </>
+        )}
+
+        {mode === "decide" && (
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
+              Decision note
+            </label>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={500}
+              placeholder="Optional — shown to the merchant on a rejection"
+              className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-[var(--color-primary)]"
+            />
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function Line({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-[var(--text-faint)]">{label}</span>
+      <span className="text-end text-[var(--text-heading)]">{children}</span>
+    </div>
+  );
+}
+
+const PROOF_ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
+
+function ProofDrop({
+  file,
+  dragOver,
+  onDragOver,
+  onPick,
+}: {
+  file: File | null;
+  dragOver: boolean;
+  onDragOver: (v: boolean) => void;
+  onPick: (f: File | null) => void;
+}) {
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
+        Proof of payment
+      </label>
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          onDragOver(true);
+        }}
+        onDragLeave={() => onDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          onDragOver(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f) onPick(f);
+        }}
+        onClick={() => inputRef.current?.click()}
+        className={[
+          "flex cursor-pointer items-center justify-center rounded-[var(--radius-md)] border border-dashed px-3 py-4 text-xs transition-colors",
+          dragOver
+            ? "border-[var(--color-primary)] bg-[var(--color-primary)]/5"
+            : "border-[var(--border)] bg-[var(--surface-muted)] hover:bg-[var(--surface)]",
+        ].join(" ")}
+      >
+        {file ? (
+          <span className="flex items-center gap-2 text-[var(--text-heading)]">
+            {file.name}
+            <button
+              type="button"
+              className="text-[var(--color-danger)] hover:underline"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPick(null);
+              }}
+            >
+              remove
+            </button>
+          </span>
+        ) : (
+          <span className="text-[var(--text-faint)]">
+            Drop a receipt here, or click to choose (image or PDF — optional)
+          </span>
+        )}
+      </div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept={PROOF_ACCEPT}
+        hidden
+        onChange={(e) => onPick(e.target.files?.[0] ?? null)}
+      />
+    </div>
+  );
+}
