@@ -28,7 +28,9 @@ describe('AdminProductService — skuCode', () => {
       {} as never,
       {} as never,
       {} as never,
-      // notifications, signals, stockBands — none is reachable from skuCode().
+      // notifications, signals, stockBands, authz — none is reachable from
+      // skuCode().
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

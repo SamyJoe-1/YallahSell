@@ -171,17 +171,15 @@ export default function OrderViewPage() {
           </Pill>
         )}
 
-        {/* Which merchant owns the order — staff-only (`can.viewMerchant`, i.e.
-            `orders.viewAll`). Name is hard-capped and truncates; the id never
-            does (it is a handful of digits) and the full "name · #id" sits in
-            the title so nothing is lost when it clips. */}
-        {order.can.viewMerchant && (
-          <MerchantChip
-            id={order.merchantId}
-            name={order.merchantLabel}
-            label={t("orders.merchant")}
-          />
-        )}
+        {/* Which merchant owns the order — always shown. The server sends
+            `#<id>` for everyone and `#<id> <username>` for a `users.viewPii`
+            holder; the chip renders that string verbatim, hard-capped and
+            truncating, with the full value one hover away. */}
+        <MerchantChip
+          id={order.merchantId}
+          name={order.merchantLabel}
+          label={t("orders.merchant")}
+        />
 
         {/* Two separate widgets: the type carries the type colour, the status
             keeps its own status colour. */}
@@ -312,20 +310,17 @@ function MerchantChip({
   name: string | null;
   label: string;
 }) {
-  const full = name ? `${label}: ${name} · #${id}` : `${label} #${id}`;
+  // The server sends the app-wide merchant identity ready-formatted:
+  // `#<id> <username>` for a `users.viewPii` holder, `#<id>` alone otherwise.
+  // Render it verbatim — the id is already in the string — and only fall back
+  // to the bare id if the label is somehow absent.
+  const ref = name ?? `#${id}`;
   return (
-    <Pill tone="neutral" title={full}>
+    <Pill tone="neutral" title={`${label}: ${ref}`}>
       <Icon name="store" size={11} />
-      {name ? (
-        <>
-          <span className="max-w-[9rem] truncate sm:max-w-[13rem]">{name}</span>
-          <span className="shrink-0 tabular-nums text-[var(--text-muted)]">
-            #{id}
-          </span>
-        </>
-      ) : (
-        <span className="tabular-nums">#{id}</span>
-      )}
+      <span className="max-w-[11rem] truncate tabular-nums sm:max-w-[16rem]">
+        {ref}
+      </span>
     </Pill>
   );
 }

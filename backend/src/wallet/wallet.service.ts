@@ -3,6 +3,8 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
+import { AuthzService } from '../authz/authz.service';
+import { merchantRef } from '../common/merchant-ref';
 import { paginate, resolveDateWindow } from '../admin/admin.util';
 import { DatePreset, SortDir } from '../admin/admin.args';
 import {
@@ -61,6 +63,7 @@ export class WalletService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly authz: AuthzService,
   ) {}
 
   // ── Overview: the three cards ─────────────────────────────────────────────
@@ -165,15 +168,24 @@ export class WalletService {
    * delete or a status change is visible within the TTL; the feed is a staff
    * console, not a balance.
    */
-  async adminList(args: WalletTxnListArgs) {
+  async adminList(args: WalletTxnListArgs, viewerId?: bigint | null) {
     const filterUserId = args.userId ? BigInt(args.userId) : null;
     const where = this.buildWhere(filterUserId, args);
 
     const dir: 'asc' | 'desc' = args.dir === SortDir.asc ? 'asc' : 'desc';
     const orderBy = (SORT_MAP[args.sort ?? ''] ?? SORT_MAP.date)(dir);
 
+    // `users.viewPii` decides whether each counterparty label carries a
+    // username; it MUST be in the cache signature so a PII holder and a plain
+    // `wallet.viewAll` operator never share a cached page (see `users.list`).
+    const canViewPii =
+      viewerId == null
+        ? false
+        : await this.authz.hasAll(viewerId, ['users.viewPii']);
+
     const sig = [
       'admin',
+      canViewPii ? 'pii' : 'nopii',
       filterUserId ?? 'all',
       args.page,
       args.perPage,
@@ -211,18 +223,13 @@ export class WalletService {
         const users = ids.length
           ? await this.db.users.findMany({
               where: { id: { in: ids } },
-              select: {
-                id: true,
-                first_name: true,
-                last_name: true,
-                username: true,
-              },
+              select: { id: true, username: true },
             })
           : [];
         const label = new Map(
           users.map((u) => [
             u.id.toString(),
-            `${u.first_name} ${u.last_name}`.trim() || u.username,
+            merchantRef(u.id, u.username, canViewPii),
           ]),
         );
 

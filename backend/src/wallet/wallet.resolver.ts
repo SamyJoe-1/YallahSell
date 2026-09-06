@@ -86,8 +86,9 @@ export class WalletResolver {
   @Permissions('wallet.viewAll')
   async adminWalletTransactions(
     @Args() args: WalletTxnListArgs,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<WalletTxnPageModel> {
-    return this.wallet.adminList(args);
+    return this.wallet.adminList(args, me.id);
   }
 
   @Query(() => WalletTxnDetailModel, {

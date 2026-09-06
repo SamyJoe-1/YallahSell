@@ -2135,7 +2135,7 @@ type OrderDetail {
   merchantId: ID!
 
   """
-  The merchant's display name, resolved from `users` (24h identity-tier cache, same path as the activity timeline's actor labels). NULL when the caller lacks `orders.viewAll` — see `can.viewMerchant` — or when the user row genuinely has no name.
+  The merchant identity, app-wide format: `#<id>` for every caller, `#<id> <username>` for a `users.viewPii` holder. The `<username>` half is resolved from `users` on a 24h identity-tier cache. Effectively never null now (the `#<id>` form always resolves); the nullable type is a defensive fallback.
   """
   merchantLabel: String
   money: OrderMoney!

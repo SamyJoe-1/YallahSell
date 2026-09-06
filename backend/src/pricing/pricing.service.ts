@@ -37,6 +37,8 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
+import { AuthzService } from '../authz/authz.service';
+import { merchantRef } from '../common/merchant-ref';
 import { SellPriceService } from './sell-price.service';
 import { SellRulesService, type SellRuleRow } from './sell-rules.service';
 import type {
@@ -70,6 +72,7 @@ export class PricingService {
     private readonly rules: SellRulesService,
     private readonly sellPrices: SellPriceService,
     private readonly activity: ActivityService,
+    private readonly authz: AuthzService,
   ) {}
 
   /**
@@ -116,7 +119,14 @@ export class PricingService {
   // Read
   // ───────────────────────────────────────────────────────────────────────────
 
-  async productPricing(productId: number): Promise<ProductPricingModel> {
+  async productPricing(
+    productId: number,
+    viewerId?: bigint | null,
+  ): Promise<ProductPricingModel> {
+    const canViewPii =
+      viewerId == null
+        ? false
+        : await this.authz.hasAll(viewerId, ['users.viewPii']);
     const product = await this.db.product.findFirst({
       where: { id: productId, deletedAt: null },
       select: { id: true, titleEn: true },
@@ -147,6 +157,7 @@ export class PricingService {
     const rules = await this.rules.all();
     const merchantLabels = await this.merchantLabels(
       [...new Set(skus.map((s) => s.merchantId).filter((m): m is bigint => m !== null))],
+      canViewPii,
     );
 
     // Cross-sell edge counts PER SOURCE SKU (036) — the number on each row's
@@ -227,18 +238,22 @@ export class PricingService {
     };
   }
 
-  /** id → display label, one query for the whole dialog. */
-  private async merchantLabels(ids: bigint[]): Promise<Map<bigint, string>> {
+  /**
+   * id → the uniform `#<id> <username>` / `#<id>` label, one query for the
+   * whole dialog. `canViewPii` (the caller's `users.viewPii`) gates the
+   * username half — see `merchantRef`.
+   */
+  private async merchantLabels(
+    ids: bigint[],
+    canViewPii: boolean,
+  ): Promise<Map<bigint, string>> {
     if (ids.length === 0) return new Map();
     const rows = await this.db.users.findMany({
       where: { id: { in: ids } },
-      select: { id: true, first_name: true, last_name: true, email: true },
+      select: { id: true, username: true },
     });
     return new Map(
-      rows.map((u) => [
-        u.id,
-        `${u.first_name} ${u.last_name}`.trim() || u.email,
-      ]),
+      rows.map((u) => [u.id, merchantRef(u.id, u.username, canViewPii)]),
     );
   }
 

@@ -41,8 +41,9 @@ export class PricingResolver {
   @Permissions('products.view')
   productPricing(
     @Args('productId', { type: () => Int }) productId: number,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<ProductPricingModel> {
-    return this.pricing.productPricing(productId);
+    return this.pricing.productPricing(productId, me.id);
   }
 
   @Mutation(() => Int)

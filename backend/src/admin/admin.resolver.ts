@@ -622,9 +622,10 @@ export class AdminResolver {
   @Query(() => AdminProductFormDataModel)
   @Permissions('products.view')
   adminProductForm(
+    @CurrentUser() me: AuthContextUser,
     @Args('productId', { type: () => Int, nullable: true }) productId?: number,
   ): Promise<AdminProductFormDataModel> {
-    return this.products.form(productId ?? undefined);
+    return this.products.form(productId ?? undefined, me.id);
   }
 
   /**
@@ -723,8 +724,9 @@ export class AdminResolver {
   @Permissions('products.view')
   adminProductStock(
     @Args('productId', { type: () => Int }) productId: number,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<AdminStockSkuModel[]> {
-    return this.products.stockList(productId);
+    return this.products.stockList(productId, me.id);
   }
 
   /**
@@ -737,11 +739,12 @@ export class AdminResolver {
   @Query(() => AdminSkuStockDetailModel)
   @Permissions('products.view')
   adminSkuStock(
+    @CurrentUser() me: AuthContextUser,
     @Args('productId', { type: () => Int }) productId: number,
     @Args('skuId', { type: () => ID }) skuId: string,
     @Args('limit', { type: () => Int, nullable: true }) limit?: number,
   ): Promise<AdminSkuStockDetailModel> {
-    return this.products.skuStock(productId, skuId, limit);
+    return this.products.skuStock(productId, skuId, limit, me.id);
   }
 
   /**
@@ -954,8 +957,23 @@ export class AdminResolver {
   @Permissions('activity.view')
   adminActivityLog(
     @Args() args: AdminActivityArgs,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<AdminActivityPageModel> {
-    return this.activity.list(args);
+    return this.activity.list(args, me.id);
+  }
+
+  /**
+   * Users for the Activity Logs "User" filter — a server-searched typeahead so
+   * the filter is a real account picker, not a free-text box. Same
+   * `activity.view` grant as the log itself.
+   */
+  @Query(() => [AdminActivityActorModel])
+  @Permissions('activity.view')
+  adminActivityActors(
+    @CurrentUser() me: AuthContextUser,
+    @Args('search', { type: () => String, nullable: true }) search?: string,
+  ): Promise<AdminActivityActorModel[]> {
+    return this.activity.actorOptions(search ?? null, me.id);
   }
 
   /**

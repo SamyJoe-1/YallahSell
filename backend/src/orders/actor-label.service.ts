@@ -27,6 +27,7 @@
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
+import { merchantRef } from '../common/merchant-ref';
 
 @Injectable()
 export class ActorLabelService {
@@ -73,6 +74,65 @@ export class ActorLabelService {
     return new Map(pairs);
   }
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // MERCHANT identity — the uniform `#<id> <username>` / `#<id>` label
+  //
+  // Separate from `labelFor` above: that one names the ACTOR of an audit row
+  // (always the plain name, the timeline is not a PII surface), this one names
+  // the wholesale merchant / order owner and gates the username on the
+  // caller's `users.viewPii`. `#<id>` alone needs no query; only the username
+  // half is looked up, and it rides its own 24h identity-tier key.
+  // ───────────────────────────────────────────────────────────────────────────
+
+  private static unameKey(userId: bigint): string {
+    return `user:uname:${userId}`;
+  }
+
+  private async username(userId: bigint): Promise<string | null> {
+    return this.cache.getOrLoad(
+      ActorLabelService.unameKey(userId),
+      ActorLabelService.TTL,
+      async () => {
+        const u = await this.db.users.findUnique({
+          where: { id: userId },
+          select: { username: true },
+        });
+        return u?.username ?? null;
+      },
+    );
+  }
+
+  /** One merchant → `#<id> <username>` (with `users.viewPii`) or `#<id>`. */
+  async merchantRefFor(userId: bigint, canViewPii: boolean): Promise<string> {
+    if (!canViewPii) return merchantRef(userId, null, false);
+    return merchantRef(userId, await this.username(userId), true);
+  }
+
+  /**
+   * Many merchant ids → id-string → the same label, for the export fetcher's
+   * merchant column. `null` ids are skipped. Each username rides the shared
+   * 24h key, so a drained page of orders owned by ~30 merchants is ~30 misses
+   * once and nothing thereafter — and zero queries at all for a caller
+   * without `users.viewPii`.
+   */
+  async merchantRefForMany(
+    ids: Array<bigint | null | undefined>,
+    canViewPii: boolean,
+  ): Promise<Map<string, string>> {
+    const uniq = [
+      ...new Set(
+        ids.filter((v): v is bigint => v !== null && v !== undefined).map(String),
+      ),
+    ];
+    const pairs = await Promise.all(
+      uniq.map(
+        async (s) =>
+          [s, await this.merchantRefFor(BigInt(s), canViewPii)] as const,
+      ),
+    );
+    return new Map(pairs);
+  }
+
   /**
    * Invalidate one user's cached label.
    *
@@ -83,6 +143,9 @@ export class ActorLabelService {
    * profile-name edit if the lag ever needs closing.
    */
   async invalidate(userId: bigint): Promise<void> {
-    await this.cache.del(ActorLabelService.key(userId));
+    await Promise.all([
+      this.cache.del(ActorLabelService.key(userId)),
+      this.cache.del(ActorLabelService.unameKey(userId)),
+    ]);
   }
 }

@@ -242,9 +242,10 @@ export interface OrderCapabilities {
   viewMarketerFinance: boolean;
   viewCompanyFinance: boolean;
   /**
-   * May the caller see WHICH merchant owns this order (the header id + name
-   * chip). True only with `orders.viewAll` — a merchant viewing their own order
-   * gets `false` and no chip. When `false`, `merchantLabel` is null.
+   * Legacy: was the gate on the merchant chip. The chip is now always shown
+   * (`merchantLabel` is `#<id>` for everyone, `#<id> <username>` with
+   * `users.viewPii`), so this flag is no longer consumed by the UI. Still sent
+   * for wire compatibility; tracks `orders.viewAll`.
    */
   viewMerchant: boolean;
 }
@@ -263,8 +264,9 @@ export interface OrderDetail {
   currencyCode: string;
   merchantId: string;
   /**
-   * The merchant's display name. NULL unless `can.viewMerchant` — a merchant
-   * viewing their own order, or any caller without `orders.viewAll`, gets null.
+   * The merchant identity, app-wide format: `#<id>` for everyone, `#<id>
+   * <username>` for a `users.viewPii` holder. Effectively always present now;
+   * the nullable type is kept only as a defensive fallback.
    */
   merchantLabel: string | null;
   agentId: string | null;

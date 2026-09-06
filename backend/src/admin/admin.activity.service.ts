@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
+import { AuthzService } from '../authz/authz.service';
+import { merchantRef } from '../common/merchant-ref';
 import { AdminActivityArgs } from './admin.args';
 import { AdminActivityPageModel } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
@@ -71,7 +73,20 @@ export class AdminActivityService {
   constructor(
     private readonly catalog: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly authz: AuthzService,
   ) {}
+
+  /**
+   * Does this caller see actor usernames on the Activity Logs screen?
+   * `users.viewPii` — the same grant that reveals contact details elsewhere.
+   * Resolved once per request and folded into every cache key on this surface,
+   * so a PII holder and a plain `activity.view` operator never share an entry.
+   */
+  private canSeeName(viewerId: bigint | null | undefined): Promise<boolean> {
+    return viewerId == null
+      ? Promise.resolve(false)
+      : this.authz.hasAll(viewerId, ['users.viewPii']);
+  }
 
   /**
    * Users for the Activity Logs "User" filter — a server-searched typeahead.
@@ -83,10 +98,12 @@ export class AdminActivityService {
    */
   async actorOptions(
     search?: string | null,
+    viewerId?: bigint | null,
   ): Promise<Array<{ id: string; label: string }>> {
     const q = (search ?? '').trim();
+    const canViewPii = await this.canSeeName(viewerId);
     return this.cache.getOrLoad(
-      `activitylog:actors:${q.toLowerCase()}:${AdminActivityService.ACTOR_TAKE}`,
+      `activitylog:actors:${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${AdminActivityService.ACTOR_TAKE}`,
       AdminActivityService.ACTOR_TTL_SEC,
       async () => {
         const where: Prisma.usersWhereInput = {};
@@ -100,24 +117,23 @@ export class AdminActivityService {
         }
         const rows = await this.catalog.users.findMany({
           where,
-          select: {
-            id: true,
-            first_name: true,
-            last_name: true,
-            username: true,
-          },
+          select: { id: true, username: true },
           orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
           take: AdminActivityService.ACTOR_TAKE,
         });
         return rows.map((u) => ({
           id: String(u.id),
-          label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+          label: merchantRef(u.id, u.username, canViewPii),
         }));
       },
     );
   }
 
-  async list(args: AdminActivityArgs): Promise<AdminActivityPageModel> {
+  async list(
+    args: AdminActivityArgs,
+    viewerId?: bigint | null,
+  ): Promise<AdminActivityPageModel> {
+    const canViewPii = await this.canSeeName(viewerId);
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     // The RESOLVED window goes in the key, not the preset name — keying on
     // "today" would let one entry serve two different days across midnight,
@@ -136,6 +152,9 @@ export class AdminActivityService {
           perPage: args.perPage,
           gte: w.gte?.toISOString() ?? null,
           lt: w.lt?.toISOString() ?? null,
+          // `users.viewPii` shapes the actor column (`#<id>` vs
+          // `#<id> <username>`), so it MUST be in the key.
+          pii: canViewPii,
         }),
       )
       .digest('base64url')
@@ -144,13 +163,14 @@ export class AdminActivityService {
     return this.cache.getOrLoad(
       `activitylog:list:${digest}`,
       AdminActivityService.TTL_SEC,
-      () => this.load(args, w),
+      () => this.load(args, w, canViewPii),
     );
   }
 
   private async load(
     args: AdminActivityArgs,
     w: { gte?: Date; lt?: Date },
+    canViewPii: boolean,
   ): Promise<AdminActivityPageModel> {
     const where: Prisma.activity_logWhereInput = {};
 
@@ -206,33 +226,28 @@ export class AdminActivityService {
       this.logger.warn(`slow activity-log read: ${ms}ms (total=${total})`);
     }
 
-    // Fill in the actor name for rows that carry an `actor_id` but no
-    // `actor_label`. Most emitters pass the id and not the label, so without
-    // this the whole screen reads "System" for actions a real person took.
-    //
-    // Read-time lookup, NOT a denormalization fix: bounded at one indexed
-    // `IN (…)` on the users PK for at most `perPage` ids, cached with the rest
-    // of the page for 30s. The stored label still wins when it exists (history
-    // must not change if a user is later renamed); this only rescues the null.
-    const missing = [
+    // The actor column is the app-wide identity: `#<id>` for every viewer,
+    // `#<id> <username>` for a `users.viewPii` holder. It is resolved at READ
+    // time from `actor_id` — NOT from the `actor_label` captured at write time
+    // — so the gate is the viewer's permission now, not whatever string history
+    // happened to store. `#<id>` is stable regardless; only the username tail
+    // is a live lookup. Bounded at one indexed `IN (…)` on the users PK for at
+    // most `perPage` ids, cached with the rest of the page for 30s. A row with
+    // NO `actor_id` (a genuine system event) keeps its stored label / null.
+    const actorIds = [
       ...new Set(
         rows
-          .filter((r) => r.actor_id != null && !r.actor_label)
+          .filter((r) => r.actor_id != null)
           .map((r) => r.actor_id as bigint),
       ),
     ];
-    const nameById = new Map<string, string>();
-    if (missing.length) {
+    const unameById = new Map<string, string | null>();
+    if (actorIds.length && canViewPii) {
       const users = await this.catalog.users.findMany({
-        where: { id: { in: missing } },
-        select: { id: true, first_name: true, last_name: true, username: true },
+        where: { id: { in: actorIds } },
+        select: { id: true, username: true },
       });
-      for (const u of users) {
-        nameById.set(
-          String(u.id),
-          `${u.first_name} ${u.last_name}`.trim() || u.username,
-        );
-      }
+      for (const u of users) unameById.set(String(u.id), u.username);
     }
 
     return {
@@ -242,10 +257,13 @@ export class AdminActivityService {
         occurredAt: r.occurred_at.toISOString(),
         actorId: r.actor_id == null ? null : String(r.actor_id),
         actorLabel:
-          r.actor_label ??
-          (r.actor_id == null
-            ? null
-            : (nameById.get(String(r.actor_id)) ?? null)),
+          r.actor_id == null
+            ? (r.actor_label ?? null)
+            : merchantRef(
+                r.actor_id,
+                unameById.get(String(r.actor_id)),
+                canViewPii,
+              ),
         action: r.action,
         section: r.entity_type,
         entityId: r.entity_id ?? null,

@@ -9,6 +9,8 @@ import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.
 import { NotificationsService } from '../notifications/notifications.service';
 import { SignalsService } from '../signals/signals.service';
 import { StockBandService } from '../notifications/stock-band.service';
+import { AuthzService } from '../authz/authz.service';
+import { merchantRef } from '../common/merchant-ref';
 import { AppException } from '../common/errors/app.exception';
 import { LABELS, type ProductStatus } from '../catalog/product-status';
 import type {
@@ -149,9 +151,22 @@ export class AdminProductService {
     private readonly notifications: NotificationsService,
     private readonly signals: SignalsService,
     private readonly stockBands: StockBandService,
+    private readonly authz: AuthzService,
   ) {}
 
   // ── Read ───────────────────────────────────────────────────────────────────
+
+  /**
+   * Does this caller see merchant usernames? `users.viewPii`, resolved ONCE per
+   * request (a cached Redis GET) and threaded down so a merchant column reads
+   * `#12 johndoe` for a PII holder and `#12` for everyone else. A null viewer
+   * (an internal call with no request context) never gets the username.
+   */
+  private canSeeMerchantName(viewerId: bigint | null | undefined): Promise<boolean> {
+    return viewerId == null
+      ? Promise.resolve(false)
+      : this.authz.hasAll(viewerId, ['users.viewPii']);
+  }
 
   /**
    * Everything the form needs, in one response: the product (when editing) and
@@ -161,15 +176,23 @@ export class AdminProductService {
    * name in a dropdown is cosmetic; a stale price in the field you are about to
    * re-save is a silent write of an old value.
    */
-  async form(productId?: number): Promise<AdminProductFormDataModel> {
+  async form(
+    productId?: number,
+    viewerId?: bigint | null,
+  ): Promise<AdminProductFormDataModel> {
+    const canViewPii = await this.canSeeMerchantName(viewerId);
     const [lookups, product] = await Promise.all([
-      this.lookups(),
-      productId ? this.readProduct(productId) : Promise.resolve(undefined),
+      this.lookups(canViewPii),
+      productId
+        ? this.readProduct(productId, canViewPii)
+        : Promise.resolve(undefined),
     ]);
     return { ...lookups, product };
   }
 
-  private async lookups(): Promise<Omit<AdminProductFormDataModel, 'product'>> {
+  private async lookups(
+    canViewPii: boolean,
+  ): Promise<Omit<AdminProductFormDataModel, 'product'>> {
     // `admincount`, NOT `catalog`, even though the data is catalog data.
     //
     // The key carries the `admin:` PREFIX, and the cache registry's orphan
@@ -184,7 +207,10 @@ export class AdminProductService {
     // the invalidation behaviour is unchanged; only the reclaim now works.
     const v = await this.cache.version('admincount');
     return this.cache.getOrLoad(
-      `admin:v${v}:productform:lookups`,
+      // `users.viewPii` is in the key: the merchant picker's `label` carries a
+      // username for a PII holder and not for anyone else, so the two viewers
+      // must never share a cached generation (same contract as `users.list`).
+      `admin:v${v}:productform:lookups:${canViewPii ? 'pii' : 'nopii'}`,
       AdminProductService.LOOKUP_TTL,
       async () => {
         const [categories, countries, lanes, merchants] = await Promise.all([
@@ -233,7 +259,7 @@ export class AdminProductService {
               status: 'active',
               roles: { some: { role: { key: 'merchant' } } },
             },
-            select: { id: true, username: true, firstName: true, lastName: true },
+            select: { id: true, username: true },
             orderBy: [{ firstName: 'asc' }, { username: 'asc' }],
             // Bounded: a picker is not a user directory. When merchant counts
             // outgrow this, it becomes a searchable async select against
@@ -259,9 +285,7 @@ export class AdminProductService {
           })),
           merchants: merchants.map((m) => ({
             id: String(m.id),
-            label:
-              [m.firstName, m.lastName].filter(Boolean).join(' ').trim() ||
-              m.username,
+            label: merchantRef(m.id, m.username, canViewPii),
             username: m.username,
           })),
         };
@@ -269,7 +293,10 @@ export class AdminProductService {
     );
   }
 
-  private async readProduct(id: number): Promise<AdminProductFormModel> {
+  private async readProduct(
+    id: number,
+    canViewPii: boolean,
+  ): Promise<AdminProductFormModel> {
     const row = await this.db.product.findFirst({
       where: { id, deletedAt: null },
       include: {
@@ -297,6 +324,7 @@ export class AdminProductService {
     // One lookup for every wholesale row on the product, before the map below.
     const merchantNames = await this.merchantNames(
       row.offers.flatMap((o) => o.skus.map((s) => s.merchantId)),
+      canViewPii,
     );
 
     const offers: AdminProductOfferModel[] = row.offers.map((o) => ({
@@ -1067,7 +1095,11 @@ export class AdminProductService {
    * by construction at ~40 SKUs per market — the same bound `readProduct`
    * relies on.
    */
-  async stockList(productId: number): Promise<AdminStockSkuModel[]> {
+  async stockList(
+    productId: number,
+    viewerId?: bigint | null,
+  ): Promise<AdminStockSkuModel[]> {
+    const canViewPii = await this.canSeeMerchantName(viewerId);
     const rows = await this.db.productSku.findMany({
       where: { productId, deletedAt: null },
       orderBy: [{ countryId: 'asc' }, { ownerKey: 'asc' }, { varietyKey: 'asc' }],
@@ -1082,23 +1114,57 @@ export class AdminProductService {
       });
       if (!exists) throw AppException.notFound('That product does not exist.');
     }
-    const names = await this.merchantNames(rows.map((r) => r.merchantId));
+    const names = await this.merchantNames(
+      rows.map((r) => r.merchantId),
+      canViewPii,
+    );
     return rows.map((r) => toStockSku(r, names));
   }
 
   /**
-   * merchant id → display name, in ONE query for the whole page.
+   * merchant id → the uniform `#<id> <username>` / `#<id>` label, in ONE query
+   * for the whole page.
    *
    * A cross-DATABASE lookup: `product_skus` lives in the catalog and `users` in
    * the auth database, so this cannot be a Prisma relation and is resolved here
    * instead — the same batched pattern the resolver layer uses for `deletedBy`.
    * One query per page, never one per row, and never the whole user table
    * shipped to the browser so it can do the join itself.
+   *
+   * `canViewPii` (the caller's `users.viewPii`) decides whether the username is
+   * appended — see `merchantRef`. On any cached payload it is ALSO part of the
+   * cache key.
    */
   private async merchantNames(
     ids: Array<bigint | null>,
+    canViewPii: boolean,
   ): Promise<Map<string, string>> {
     const unique = [...new Set(ids.filter((i): i is bigint => i !== null))];
+    if (unique.length === 0) return new Map();
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: unique } },
+      select: { id: true, username: true },
+    });
+    return new Map(
+      users.map((u) => [
+        String(u.id),
+        merchantRef(u.id, u.username, canViewPii),
+      ]),
+    );
+  }
+
+  /**
+   * user id → plain display name (real name, else username), NOT gated.
+   *
+   * This is for the stock movement log's ACTOR column — who performed a manual
+   * correction — which names staff, not the wholesale merchant, and is not a
+   * PII surface. Kept separate from `merchantNames` so that helper has exactly
+   * one meaning: the gated merchant identity.
+   */
+  private async userLabels(
+    ids: bigint[],
+  ): Promise<Map<string, string>> {
+    const unique = [...new Set(ids)];
     if (unique.length === 0) return new Map();
     const users = await this.prisma.user.findMany({
       where: { id: { in: unique } },
@@ -1107,9 +1173,6 @@ export class AdminProductService {
     return new Map(
       users.map((u) => [
         String(u.id),
-        // Real name when we have one, handle otherwise. `username` is NOT NULL,
-        // so there is always something to render — a merchant column reading
-        // "—" on a row that definitely has an owner looks like a data bug.
         [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.username,
       ]),
     );
@@ -1149,7 +1212,9 @@ export class AdminProductService {
     productId: number,
     skuId: string,
     limit?: number | null,
+    viewerId?: bigint | null,
   ): Promise<AdminSkuStockDetailModel> {
+    const canViewPii = await this.canSeeMerchantName(viewerId);
     const row = await this.db.productSku.findFirst({
       // `productId` is in the WHERE, not just the path: without it, any SKU id
       // in the system resolves through any product's URL, and the permission
@@ -1158,7 +1223,10 @@ export class AdminProductService {
       include: { country: { select: { code: true } } },
     });
     if (!row) throw AppException.notFound('That SKU does not exist on this product.');
-    const sku = toStockSku(row);
+    const sku = toStockSku(
+      row,
+      await this.merchantNames([row.merchantId], canViewPii),
+    );
 
     const take = Math.min(
       Math.max(1, limit ?? AdminProductService.MOVEMENTS_PAGE),
@@ -1237,7 +1305,7 @@ export class AdminProductService {
     const actorIds = ledger
       .map((r) => r.actorId)
       .filter((v): v is bigint => v !== null);
-    const actorLabels = await this.merchantNames(actorIds);
+    const actorLabels = await this.userLabels(actorIds);
 
     interface Merged {
       id: string;
@@ -1438,7 +1506,13 @@ export class AdminProductService {
     // a failure here must not turn a successful adjustment into an error.
     void this.stockBands.applyAndPublish([id], actorId);
 
-    return toStockSku(updated);
+    return toStockSku(
+      updated,
+      await this.merchantNames(
+        [updated.merchantId],
+        await this.canSeeMerchantName(actorId),
+      ),
+    );
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────

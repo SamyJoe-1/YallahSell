@@ -224,12 +224,15 @@ export class OrdersResolver {
       ...detail,
       isOrderMerchant: (detail.order.merchantId as bigint) === me.id,
     });
-    // Resolve the merchant's name ONLY for a caller allowed to see it, and only
-    // then — one 24h-cached `users` lookup (the activity-timeline path), skipped
-    // entirely for merchants viewing their own orders.
-    const merchantLabel = can.viewMerchant
-      ? await this.labels.labelFor(detail.order.merchantId as bigint)
-      : null;
+    // The merchant identity is ALWAYS shown — two states only, app-wide: `#<id>`
+    // for everyone, `#<id> <username>` for a `users.viewPii` holder. Read
+    // straight off the permission set already loaded above, no extra call.
+    // (`can.viewMerchant` / `orders.viewAll` no longer gates this; the id is an
+    // opaque handle every `orders.view` holder already receives.)
+    const merchantLabel = await this.labels.merchantRefFor(
+      detail.order.merchantId as bigint,
+      perms.has('users.viewPii'),
+    );
     return this.mapper.toDetail({ ...detail, can, merchantLabel });
   }
 
@@ -715,6 +718,10 @@ export class OrdersResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<ExportJobModel> {
     const viewer = await this.viewer(me);
+    // The exported merchant column follows the same gate as the on-screen chip:
+    // `#<id>` for everyone, `<username>` only for a `users.viewPii` holder. The
+    // operator column is an ACTOR reference and keeps its plain-name resolution.
+    const canViewPii = await this.authz.hasAll(me.id, ['users.viewPii']);
 
     const fetcher: ExportFetcher = async (page, perPage) => {
       const { rows, total } = await this.orders.exportPage(
@@ -726,16 +733,23 @@ export class OrdersResolver {
       // Merchant + operator are soft references to `users` — resolved the same
       // 24h-cached way the activity timeline resolves an actor, once per
       // distinct id per chunk.
-      const labels = await this.labels.labelForMany([
-        ...rows.map((r) => BigInt(r.merchantId)),
-        ...rows.map((r) => (r.agentId ? BigInt(r.agentId) : null)),
+      const [merchantLabels, agentLabels] = await Promise.all([
+        this.labels.merchantRefForMany(
+          rows.map((r) => BigInt(r.merchantId)),
+          canViewPii,
+        ),
+        this.labels.labelForMany(
+          rows.map((r) => (r.agentId ? BigInt(r.agentId) : null)),
+        ),
       ]);
       return {
         total,
         rows: rows.map((r) => ({
           ...r,
-          merchant: labels.get(r.merchantId) ?? `#${r.merchantId}`,
-          agent: r.agentId ? (labels.get(r.agentId) ?? `#${r.agentId}`) : '',
+          merchant: merchantLabels.get(r.merchantId) ?? `#${r.merchantId}`,
+          agent: r.agentId
+            ? (agentLabels.get(r.agentId) ?? `#${r.agentId}`)
+            : '',
         })),
       };
     };
