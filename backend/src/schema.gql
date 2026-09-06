@@ -3853,7 +3853,6 @@ type WalletTxnRow {
   label: String!
   note: String
   orderId: ID
-  orderReference: String
   status: WalletTxnStatus!
   userId: ID!
   userLabel: String

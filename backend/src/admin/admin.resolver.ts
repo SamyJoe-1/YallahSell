@@ -980,19 +980,6 @@ export class AdminResolver {
     return this.activity.actorOptions(search ?? null, me.id);
   }
 
-  /**
-   * Users for the Activity Logs "User" filter — a server-searched typeahead so
-   * the filter is a real account picker, not a free-text box. Same
-   * `activity.view` grant as the log itself.
-   */
-  @Query(() => [AdminActivityActorModel])
-  @Permissions('activity.view')
-  adminActivityActors(
-    @Args('search', { type: () => String, nullable: true }) search?: string,
-  ): Promise<AdminActivityActorModel[]> {
-    return this.activity.actorOptions(search ?? null);
-  }
-
   // ── Export ─────────────────────────────────────────────────────────────────
 
   /**

@@ -262,17 +262,26 @@ export class OrderMutationsService {
           staged = outcome.staged;
           warnings = outcome.warnings;
 
-          // Confirmation and cancellation are themselves billable events in a
-          // call-centre profile. Accrued AFTER the move so a failed transition
-          // charges nothing.
+          // Status transitions that are themselves billable events on a
+          // logistic / full-operation profile. Accrued AFTER the move so a
+          // failed transition charges nothing; each is charged once per order
+          // per epoch by uq_fees_event, so a re-entry or retry is free.
           if (to === 'confirmed')
             await this.apply.accrueFee(tx, ctx, 'order.confirmed');
           if (to === 'delivered')
             await this.apply.accrueFee(tx, ctx, 'order.delivered');
           if (to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.returned');
-          if (to === 'wfd')
+          // Fulfilment (packing the parcel) physically happens on entry to
+          // `wfd`, but some order types never pass through `wfd` — accruing it
+          // there silently skipped the fee for them. Charge it on the terminal
+          // outcome instead: an order reaches exactly one of delivered/returned
+          // per epoch, so this still bills once, and never misses a type.
+          if (to === 'delivered' || to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
+          // Unpacking and grading a returned parcel — the return leg only.
+          if (to === 'returned')
+            await this.apply.accrueFee(tx, ctx, 'order.rto_unpacking');
 
           this.activity.record({
             action: 'order.status_changed',

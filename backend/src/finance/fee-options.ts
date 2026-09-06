@@ -96,9 +96,13 @@ export const FEE_OPTIONS: readonly FeeOption[] = [
 
   // ── Logistics ──────────────────────────────────────────────────────────────
   {
+    // Kept as `order.fulfilled` (stable forever — see the header). The WORK is
+    // packing the parcel, done at `wfd`; the CHARGE fires on the terminal
+    // outcome (delivered OR returned) so order types that skip `wfd` are still
+    // billed. See order-mutations.service.ts.
     key: 'order.fulfilled',
     group: 'logistic',
-    label: 'Per fulfilled order',
+    label: 'Fulfillment',
     labelKey: 'fee.orderFulfilled',
   },
   {
@@ -112,6 +116,14 @@ export const FEE_OPTIONS: readonly FeeOption[] = [
     group: 'logistic',
     label: 'Per returned order',
     labelKey: 'fee.orderReturned',
+  },
+  {
+    // Unpacking and grading a parcel that came back. Return leg only — accrued
+    // on the move to `returned`.
+    key: 'order.rto_unpacking',
+    group: 'logistic',
+    label: 'Unpacking RTO',
+    labelKey: 'fee.rtoUnpacking',
   },
 ] as const;
 

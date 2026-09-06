@@ -429,9 +429,10 @@ const en = {
   "fee.contactCall": "Per call",
   "fee.contactEmail": "Per email",
   "fee.contactWhatsapp": "Per WhatsApp",
-  "fee.orderFulfilled": "Per fulfilled order",
+  "fee.orderFulfilled": "Fulfillment",
   "fee.orderDelivered": "Per delivered order",
   "fee.orderReturned": "Per returned order",
+  "fee.rtoUnpacking": "Unpacking RTO",
 
   // ── Orders (016) ───────────────────────────────────────────────────────────
   // `status.*` is the base vocabulary. `status.logistic.*` overrides it for
@@ -1356,9 +1357,10 @@ const ar: Record<MessageKey, string> = {
   "fee.contactCall": "عن كل مكالمة",
   "fee.contactEmail": "عن كل بريد إلكتروني",
   "fee.contactWhatsapp": "عن كل رسالة واتساب",
-  "fee.orderFulfilled": "عن كل طلب مُجهَّز",
+  "fee.orderFulfilled": "التجهيز والتغليف",
   "fee.orderDelivered": "عن كل طلب مُسلَّم",
   "fee.orderReturned": "عن كل طلب مُرتجَع",
+  "fee.rtoUnpacking": "فكّ تغليف المرتجع",
 
   // ── Orders (016) ───────────────────────────────────────────────────────────
   "status.pending": "قيد الانتظار",
