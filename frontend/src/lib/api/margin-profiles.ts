@@ -28,12 +28,24 @@ export interface MarginProfileRow {
   autoUplift?: string | null;
   /** merchantProfit + systemFee, or null when either is unset. */
   floor?: string | null;
+  /**
+   * The PRIMARY (drop-shipping) policy (043) as a JSON STRING — one of
+   * `{"kind":"flat","mode":"percent|fixed","value":"20.00"}` or
+   * `{"kind":"bands","bands":[{"min","max","mode","value"}, ...]}`, or null.
+   */
+  primaryMargin?: string | null;
+  /**
+   * `delivery_fee + callcenter_fee` for this country — the `operation` half of
+   * the primary base. Read-only (edited on Country fees). null = no country_fees
+   * row, so primary lines there cannot be auto-priced.
+   */
+  operationFee?: string | null;
   updatedAt: string;
 }
 
 const FIELDS = `
   id countryId countryName countryCode flagSvg currencyCode currencySymbol
-  merchantProfit systemFee autoUplift floor updatedAt
+  merchantProfit systemFee autoUplift floor primaryMargin operationFee updatedAt
 `;
 
 async function fetchAll(q: URLSearchParams): Promise<MarginProfileRow[]> {
@@ -81,6 +93,12 @@ export interface SaveMarginProfileInput {
   merchantProfit?: string;
   systemFee?: string;
   autoUplift?: string;
+  /**
+   * The PRIMARY policy (043) as a JSON string: `{"kind":"none"}` / `""` clears
+   * it, `{"kind":"flat",...}` / `{"kind":"bands",...}` set it. OMIT to leave the
+   * stored policy untouched.
+   */
+  primaryMargin?: string;
 }
 
 export async function saveMarginProfile(

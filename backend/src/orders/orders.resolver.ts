@@ -354,8 +354,13 @@ export class OrdersResolver {
   @Permissions('orders.viewAll')
   async orderMarketers(
     @Args() args: OrderFilterOptionArgs,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<OrderMarketerOptionModel[]> {
-    return this.orders.marketerOptions(args.search ?? null, args.limit ?? null);
+    return this.orders.marketerOptions(
+      args.search ?? null,
+      args.limit ?? null,
+      await this.authz.hasAll(me.id, ['users.viewPii']),
+    );
   }
 
   @Query(() => [OrderProductFilterOptionModel], {
@@ -673,7 +678,7 @@ export class OrdersResolver {
 
   /** Sheet columns. Server-side, so no caller can widen the projection. */
   private static readonly EXPORT_COLUMNS: ExportColumn[] = [
-    { key: 'reference', label: 'Reference', width: 16 },
+    { key: 'id', label: 'Order ID', type: 'number', width: 12 },
     { key: 'status', label: 'Status', width: 14 },
     { key: 'type', label: 'Type', width: 16 },
     { key: 'dispatchStage', label: 'Dispatch stage', width: 16 },

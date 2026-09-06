@@ -143,9 +143,6 @@ export class WalletService {
           orderBy,
           skip,
           take,
-          include: {
-            order: { select: { reference: true } },
-          },
         });
 
         return { rows: rows.map((r) => this.toRow(r)), pageInfo: info };
@@ -216,7 +213,6 @@ export class WalletService {
           orderBy,
           skip,
           take,
-          include: { order: { select: { reference: true } } },
         });
 
         const ids = [...new Set(rows.map((r) => r.userId))];
@@ -255,7 +251,6 @@ export class WalletService {
 
     const row = await this.db.walletTxn.findUnique({
       where: { id },
-      include: { order: { select: { reference: true } } },
     });
     if (!row) throw AppException.notFound('That transaction no longer exists.');
     if (!viewer.canViewAll && row.userId !== viewer.id) {
@@ -395,9 +390,7 @@ export class WalletService {
    * cast is the assertion that they still agree.
    */
   private toRow(
-    r: Prisma.WalletTxnGetPayload<{
-      include: { order: { select: { reference: true } } };
-    }>,
+    r: Prisma.WalletTxnGetPayload<Record<string, never>>,
     userLabel: string | null = null,
   ) {
     // The sign IS the document type — see WalletDocTypeGql. A settlement that
@@ -419,7 +412,6 @@ export class WalletService {
       userId: r.userId.toString(),
       userLabel,
       orderId: r.orderId?.toString() ?? null,
-      orderReference: r.order?.reference ?? null,
       epoch: r.epoch ?? null,
       grossBase: r.grossBase.toFixed(2),
       grossSrc: r.grossSrc?.toFixed(2) ?? null,
@@ -476,10 +468,10 @@ export class WalletService {
     if (args.kind) w.kind = args.kind;
     if (args.currencyCode) w.currencyCode = args.currencyCode.toUpperCase();
 
-    // The grids show the ORDER ID, so an all-digits search term is matched
-    // against `order_id` directly. A non-numeric term still falls back to the
-    // marketer's `reference` substring (that value is only surfaced now on the
-    // orders list and the bulk-import sheet, but staff still paste it here).
+    // Every grid identifies an order by its ID, so an all-digits term is
+    // matched against `order_id` directly. A non-numeric term still falls back
+    // to a `reference` substring purely so an old CS- code someone kept on
+    // paper can still find its row — it is never shown back.
     const ref = (args.orderRef ?? args.search)?.trim();
     if (ref) {
       if (/^\d+$/.test(ref)) w.orderId = BigInt(ref);

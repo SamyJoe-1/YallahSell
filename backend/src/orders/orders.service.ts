@@ -38,6 +38,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
+import { merchantRef } from '../common/merchant-ref';
 import { absoluteMediaUrl } from '../common/public-urls';
 import { numericIds, paginate, resolveDateWindow } from '../admin/admin.util';
 import { DatePreset, SortDir } from '../admin/admin.args';
@@ -80,6 +81,13 @@ const SORT_MAP: Record<
   (dir: 'asc' | 'desc') => Prisma.OrderOrderByWithRelationInput[]
 > = {
   createdAt: (d) => [{ createdAt: d }, { id: d }],
+  // Same query shape as `grandTotal` / `calls` below: an unindexed column on the
+  // set `idx_orders_queue` has already narrowed by (deleted_at, status). No
+  // dedicated `(deleted_at, status, updated_at, id)` index — `updated_at` is
+  // rewritten on every order UPDATE, so indexing it taxes the hottest write on
+  // the table, and the queue's defence at scale is the status narrowing + the
+  // 30s list cache, not a per-sort-column index.
+  updatedAt: (d) => [{ updatedAt: d }, { id: d }],
   reference: (d) => [{ reference: d }, { id: d }],
   grandTotal: (d) => [{ grandTotal: d }, { id: d }],
   status: (d) => [{ status: d }, { id: d }],
@@ -687,7 +695,6 @@ export class OrdersService {
       take,
       select: {
         id: true,
-        reference: true,
         type: true,
         status: true,
         dispatchStage: true,
@@ -760,7 +767,6 @@ export class OrdersService {
     return {
       rows: rows.map((o) => ({
         id: o.id.toString(),
-        reference: o.reference,
         type: o.type,
         status: o.status,
         dispatchStage: o.dispatchStage ?? '',
@@ -943,11 +949,17 @@ export class OrdersService {
   async marketerOptions(
     search?: string | null,
     limit?: number | null,
+    canViewPii = false,
   ): Promise<Array<{ id: string; label: string }>> {
     const q = (search ?? '').trim();
     const take = OrdersService.optLimit(limit);
     return this.cache.getOrLoad(
-      orderFilterOptKey('mkt', `${q.toLowerCase()}:${take}`),
+      // `users.viewPii` shapes the label (`#<id>` vs `#<id> <username>`), so it
+      // is part of the key — the two viewers never share a cached list.
+      orderFilterOptKey(
+        'mkt',
+        `${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${take}`,
+      ),
       ORDER_FILTER_OPT_TTL,
       async () => {
         const rows = await this.db.users.findMany({
@@ -964,18 +976,13 @@ export class OrdersService {
                 }
               : {}),
           },
-          select: {
-            id: true,
-            first_name: true,
-            last_name: true,
-            username: true,
-          },
+          select: { id: true, username: true },
           orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
           take,
         });
         return rows.map((u) => ({
           id: u.id.toString(),
-          label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+          label: merchantRef(u.id, u.username, canViewPii),
         }));
       },
     );
@@ -1139,16 +1146,31 @@ export class OrdersService {
   ): Promise<
     Map<
       bigint,
-      { canUpsell: boolean; canCrossSell: boolean; upsellPrice: string | null }
+      {
+        canUpsell: boolean;
+        canCrossSell: boolean;
+        upsellPrice: string | null;
+        primaryMinPrice: string | null;
+      }
     >
   > {
     const out = new Map<
       bigint,
-      { canUpsell: boolean; canCrossSell: boolean; upsellPrice: string | null }
+      {
+        canUpsell: boolean;
+        canCrossSell: boolean;
+        upsellPrice: string | null;
+        primaryMinPrice: string | null;
+      }
     >();
     const primaries = items.filter((i) => i.kind === 'primary');
     for (const i of items) {
-      out.set(i.id, { canUpsell: false, canCrossSell: false, upsellPrice: null });
+      out.set(i.id, {
+        canUpsell: false,
+        canCrossSell: false,
+        upsellPrice: null,
+        primaryMinPrice: null,
+      });
     }
     if (primaries.length === 0) return out;
 
@@ -1174,6 +1196,13 @@ export class OrdersService {
 
     const upsellPrices = await this.sellPrices.upSellMap(merchantKey, priceable);
 
+    // PRIMARY per-piece floor (043) — `cost + operation`. Drop-shipping only
+    // (`primaryMap` reads the platform pricing at merchantKey 0). Same source
+    // the picker seed uses; the line-edit price field is checked against it and
+    // the server re-checks on write.
+    const primaryFloors =
+      merchantKey === 0n ? await this.sellPrices.primaryMap(priceable) : null;
+
     for (const i of primaries) {
       out.set(i.id, {
         canUpsell: upsellPrices.has(i.skuId),
@@ -1183,6 +1212,7 @@ export class OrdersService {
         // pre-fills its editable Unit price box with this so the default action
         // is "sell at the configured price", not "type a number from scratch".
         upsellPrice: upsellPrices.get(i.skuId) ?? null,
+        primaryMinPrice: primaryFloors?.get(i.skuId)?.floor ?? null,
       });
     }
     return out;
@@ -1298,6 +1328,7 @@ export class OrdersService {
               canUpsell: false,
               canCrossSell: false,
               upsellPrice: null,
+              primaryMinPrice: null,
             }),
             // WHO OWNS THE NUMBER (035). Drop-shipping is our stock and our
             // margin, so an operator may talk a priced line down — to the
@@ -1464,14 +1495,13 @@ export class OrdersService {
       where: {
         AND: [this.scopeFor(viewer), { id: { in: uniq }, deletedAt: null }],
       },
-      select: { id: true, reference: true, financeSettledAt: true },
+      select: { id: true, financeSettledAt: true },
     });
 
     const blockers = visible
       .filter((o) => o.financeSettledAt !== null)
       .map((o) => ({
         id: o.id.toString(),
-        reference: o.reference,
         reason:
           'Financially settled — archiving it would hide a paid order from the wallet ledger. Reset or cancel it first.',
       }));

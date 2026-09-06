@@ -117,20 +117,38 @@ function UTurn({ className }: IconProps) {
   );
 }
 
-const META: Record<
+/**
+ * The per-status glyph, on its own so other surfaces can reuse the exact same
+ * icon the queue's Status cell shows. The <StatusCard> chips on the order page
+ * paint this in their unselected state, and swap to a plain check once picked.
+ */
+export const STATUS_ICON: Record<
   OrderStatus,
-  { Icon: (p: IconProps) => React.ReactNode; anim: string }
+  (p: IconProps) => React.ReactNode
 > = {
-  pending: { Icon: Hourglass, anim: "cs-ost-flip" },
-  processing: { Icon: Spinner, anim: "cs-ost-spin" },
-  no_answer: { Icon: PhoneOff, anim: "cs-ost-shake" },
-  duplicated: { Icon: Stacked, anim: "cs-ost-pulse" },
-  cancelled: { Icon: XMark, anim: "" },
-  confirmed: { Icon: Check, anim: "cs-ost-pop" },
-  wfd: { Icon: Box, anim: "cs-ost-bob" },
-  dip: { Icon: Truck, anim: "cs-ost-drive" },
-  delivered: { Icon: DoubleCheck, anim: "" },
-  returned: { Icon: UTurn, anim: "cs-ost-uturn" },
+  pending: Hourglass,
+  processing: Spinner,
+  no_answer: PhoneOff,
+  duplicated: Stacked,
+  cancelled: XMark,
+  confirmed: Check,
+  wfd: Box,
+  dip: Truck,
+  delivered: DoubleCheck,
+  returned: UTurn,
+};
+
+const ANIM: Record<OrderStatus, string> = {
+  pending: "cs-ost-flip",
+  processing: "cs-ost-spin",
+  no_answer: "cs-ost-shake",
+  duplicated: "cs-ost-pulse",
+  cancelled: "",
+  confirmed: "cs-ost-pop",
+  wfd: "cs-ost-bob",
+  dip: "cs-ost-drive",
+  delivered: "",
+  returned: "cs-ost-uturn",
 };
 
 export function OrderStatusBadge({
@@ -140,10 +158,10 @@ export function OrderStatusBadge({
   status: OrderStatus;
   label: string;
 }) {
-  const { Icon, anim } = META[status];
+  const Icon = STATUS_ICON[status];
   return (
     <Pill tone={STATUS_TONE[status]} title={label}>
-      <Icon className={cn("cs-ost shrink-0", anim)} />
+      <Icon className={cn("cs-ost shrink-0", ANIM[status])} />
       <span>{label}</span>
     </Pill>
   );

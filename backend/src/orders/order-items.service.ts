@@ -126,7 +126,6 @@ export class OrderItemsService {
       where: { id: orderId, deletedAt: null },
       select: {
         id: true,
-        reference: true,
         status: true,
         merchantKey: true,
         countryId: true,
@@ -422,7 +421,7 @@ export class OrderItemsService {
         action: 'order.items_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
+        entityLabel: String(order.id),
         summary: `Added ${input.qty} × ${sku.code} as ${input.kind}`,
         actorId,
         actorLabel,
@@ -503,7 +502,7 @@ export class OrderItemsService {
         action: 'order.items_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
+        entityLabel: String(order.id),
         summary: `Line ${itemId} updated (qty ${item.qty} → ${qty})`,
         actorId,
         actorLabel,
@@ -540,7 +539,7 @@ export class OrderItemsService {
         action: 'order.items_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
+        entityLabel: String(order.id),
         summary: `Removed ${item.kind} line ${itemId}`,
         actorId,
         actorLabel,
@@ -567,6 +566,40 @@ export class OrderItemsService {
       if (value.isNegative()) {
         throw AppException.validation('Order total cannot be negative');
       }
+
+      // 043 — per-piece floor. On a drop-shipping order with exactly one primary
+      // product line, the declared total IS `perPiece × qty`, and the per-piece
+      // price may not fall below `cost + operation` — the same floor the picker
+      // seed and the line-edit price field enforce. The cost basis is the
+      // LINE's own `unitCost` snapshot, not the SKU as it stands today: the
+      // number being saved was quoted against that cost, and re-deriving the
+      // floor from a since-changed trader price would refuse a figure that was
+      // legal when it was agreed. Multi-primary and Services orders have no
+      // per-piece meaning here and keep the non-negative check only.
+      if (order.merchantKey === 0n) {
+        const primaries = await tx.orderItem.findMany({
+          where: { orderId, kind: 'primary' },
+          select: { qty: true, unitCost: true },
+        });
+        if (primaries.length === 1 && primaries[0].qty > 0) {
+          const { floor } = await this.sellRules.primaryBounds(
+            order.countryId,
+            primaries[0].unitCost,
+          );
+          if (floor !== null) {
+            const minTotal = floor
+              .mul(primaries[0].qty)
+              .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+            if (value.lessThan(minTotal)) {
+              throw AppException.validation(
+                `Order total cannot be below ${minTotal.toFixed(2)} — ` +
+                  `${floor.toFixed(2)} (product cost + operation) per piece × ${primaries[0].qty}`,
+              );
+            }
+          }
+        }
+      }
+
       const before = await tx.order.findUniqueOrThrow({
         where: { id: orderId },
         select: { primaryTotal: true },
@@ -581,7 +614,7 @@ export class OrderItemsService {
         action: 'order.items_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
+        entityLabel: String(order.id),
         summary: `Order total set to ${value.toFixed(2)}`,
         diff: { primaryTotal: [before.primaryTotal.toFixed(2), value.toFixed(2)] },
         actorId,
@@ -620,7 +653,6 @@ export class OrderItemsService {
         where: { id: orderId, deletedAt: null },
         select: {
           id: true,
-          reference: true,
           closedAt: true,
           primaryTotal: true,
           grandTotal: true,
@@ -656,7 +688,7 @@ export class OrderItemsService {
         action: 'order.final_total_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
+        entityLabel: String(order.id),
         summary:
           value === null
             ? 'Final price cleared — the customer pays the order total'

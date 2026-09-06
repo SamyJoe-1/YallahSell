@@ -55,7 +55,6 @@ type Tx = Prisma.TransactionClient;
 /** Columns every mutation needs before it decides anything. */
 const CONTEXT_SELECT = {
   id: true,
-  reference: true,
   epoch: true,
   type: true,
   status: true,
@@ -279,8 +278,8 @@ export class OrderMutationsService {
             action: 'order.status_changed',
             entityType: 'order',
             entityId: order.id,
-            entityLabel: order.reference,
-            summary: `Order ${order.reference}: ${from} → ${to}`,
+            entityLabel: String(order.id),
+            summary: `Order ${order.id}: ${from} → ${to}`,
             diff: { status: [from, to] },
             actorId,
             actorLabel,
@@ -307,8 +306,8 @@ export class OrderMutationsService {
                 targets: [order.merchantId, order.agentId],
                 title:
                   to === 'confirmed'
-                    ? `Order ${order.reference} confirmed`
-                    : `Order ${order.reference} delivered`,
+                    ? `Order ${order.id} confirmed`
+                    : `Order ${order.id} delivered`,
                 // No dedicated notifications page — single truncated line. The
                 // title already says "confirmed"/"delivered", so the body's job is
                 // just to name WHOSE order this is; the old suffixes ("the parcel
@@ -320,7 +319,6 @@ export class OrderMutationsService {
                     : `${order.clientName} · delivered`,
                 data: {
                   orderId: order.id.toString(),
-                  reference: order.reference,
                   from,
                   to,
                 },
@@ -380,7 +378,6 @@ export class OrderMutationsService {
     failed: number;
     outcomes: Array<{
       orderId: string;
-      reference: string | null;
       kind: 'moved' | 'skipped' | 'failed';
       message: string | null;
     }>;
@@ -392,19 +389,18 @@ export class OrderMutationsService {
       BigInt(s),
     );
 
-    // One read for every reference up front: the outcome list names orders, and
+    // One existence check up front: the outcome list is keyed by order id, and
     // asking `transition()` to also return one would widen a hot single-order
     // path for a batch-only need. An id absent here was deleted or never
     // existed — recorded as failed, never silently dropped.
     const rows = await this.db.order.findMany({
       where: { id: { in: ids }, deletedAt: null },
-      select: { id: true, reference: true },
+      select: { id: true },
     });
-    const refById = new Map(rows.map((r) => [r.id.toString(), r.reference]));
+    const existing = new Set(rows.map((r) => r.id.toString()));
 
     type Outcome = {
       orderId: string;
-      reference: string | null;
       kind: 'moved' | 'skipped' | 'failed';
       message: string | null;
     };
@@ -421,12 +417,10 @@ export class OrderMutationsService {
         if (i >= ids.length) return;
         const id = ids[i];
         const key = id.toString();
-        const reference = refById.get(key) ?? null;
 
-        if (!refById.has(key)) {
+        if (!existing.has(key)) {
           outcomes[i] = {
             orderId: key,
-            reference: null,
             kind: 'failed',
             message: 'Order not found.',
           };
@@ -441,13 +435,12 @@ export class OrderMutationsService {
             cancelReasonId ?? null,
           );
           for (const w of warnings) warnByKey.set(w.skuId.toString(), w);
-          outcomes[i] = { orderId: key, reference, kind: 'moved', message: null };
+          outcomes[i] = { orderId: key, kind: 'moved', message: null };
         } catch (e) {
           if (e instanceof AppException) {
             const illegal = e.details?.['rule'] === 'illegal_transition';
             outcomes[i] = {
               orderId: key,
-              reference,
               kind: illegal ? 'skipped' : 'failed',
               message: e.message,
             };
@@ -456,7 +449,6 @@ export class OrderMutationsService {
             // would have produced. The real error is already logged upstream.
             outcomes[i] = {
               orderId: key,
-              reference,
               kind: 'failed',
               message: 'Something went wrong. Please try again.',
             };
@@ -514,8 +506,8 @@ export class OrderMutationsService {
         action: 'order.status_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
-        summary: `Order ${order.reference} sent back to pending from ${from}`,
+        entityLabel: String(order.id),
+        summary: `Order ${order.id} sent back to pending from ${from}`,
         diff: { status: [from, 'pending'] },
         actorId,
         actorLabel,
@@ -578,8 +570,8 @@ export class OrderMutationsService {
         action: 'order.dispatch_changed',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
-        summary: `Order ${order.reference}: dispatch ${from ?? 'none'} → ${to}`,
+        entityLabel: String(order.id),
+        summary: `Order ${order.id}: dispatch ${from ?? 'none'} → ${to}`,
         diff: { dispatchStage: [from, to] },
         actorId,
         actorLabel,
@@ -611,8 +603,8 @@ export class OrderMutationsService {
         action: 'order.reset',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
-        summary: `Order ${order.reference} reset from ${from} — stock and money unwound, epoch ${order.epoch} → ${order.epoch + 1}`,
+        entityLabel: String(order.id),
+        summary: `Order ${order.id} reset from ${from} — stock and money unwound, epoch ${order.epoch} → ${order.epoch + 1}`,
         diff: {
           status: [from, to],
           epoch: [order.epoch, order.epoch + 1],
@@ -810,7 +802,7 @@ export class OrderMutationsService {
         action: 'order.contacted',
         entityType: 'order',
         entityId: order.id,
-        entityLabel: order.reference,
+        entityLabel: String(order.id),
         summary:
           `${input.channel} — ${input.result}` +
           (next ? ` (order moved to ${next})` : ''),

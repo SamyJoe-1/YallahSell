@@ -20,6 +20,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { SellRulesService } from './sell-rules.service';
+import { readPrimaryMargin, validatePrimaryMargin } from './primary-margin';
 import type {
   MarginProfileModel,
   SaveMarginProfileInput,
@@ -61,10 +62,13 @@ export class MarginProfileService {
     countryId?: number | null;
     search?: string | null;
   }): Promise<MarginProfileModel[]> {
-    const rows = await this.db.marginProfile.findMany({
-      orderBy: { country: { nameEn: 'asc' } },
-      include: { country: { select: MarginProfileService.COUNTRY_SELECT } },
-    });
+    const [rows, feeMap] = await Promise.all([
+      this.db.marginProfile.findMany({
+        orderBy: { country: { nameEn: 'asc' } },
+        include: { country: { select: MarginProfileService.COUNTRY_SELECT } },
+      }),
+      this.rules.all(),
+    ]);
     const needle = filter?.search?.trim().toLowerCase();
     return rows
       .filter(
@@ -72,7 +76,9 @@ export class MarginProfileService {
           (filter?.countryId == null || r.countryId === filter.countryId) &&
           (!needle || r.country.nameEn.toLowerCase().includes(needle)),
       )
-      .map((r) => MarginProfileService.toModel(r));
+      .map((r) =>
+        MarginProfileService.toModel(r, feeMap[r.countryId]?.operationFee ?? null),
+      );
   }
 
   async byId(id: number): Promise<MarginProfileModel> {
@@ -81,14 +87,27 @@ export class MarginProfileService {
       include: { country: { select: MarginProfileService.COUNTRY_SELECT } },
     });
     if (!row) throw AppException.notFound('That margin profile no longer exists.');
-    return MarginProfileService.toModel(row);
+    const feeMap = await this.rules.all();
+    return MarginProfileService.toModel(
+      row,
+      feeMap[row.countryId]?.operationFee ?? null,
+    );
   }
 
-  private static toModel(r: Row): MarginProfileModel {
+  private static toModel(
+    r: Row,
+    operationFee: string | null,
+  ): MarginProfileModel {
     const mp = r.merchantProfit;
     const sf = r.systemFee;
     const floor =
       mp !== null && sf !== null ? mp.plus(sf).toFixed(2) : undefined;
+
+    // Re-emit through `readPrimaryMargin` so the client always gets the
+    // canonical `{kind, ...}` shape (the column stores it without `kind`), and a
+    // legacy-malformed blob comes back as "no policy" rather than as garbage.
+    const rule = readPrimaryMargin(r.primaryMargin);
+
     return {
       id: String(r.id),
       countryId: r.countryId,
@@ -101,6 +120,8 @@ export class MarginProfileService {
       systemFee: sf?.toFixed(2),
       autoUplift: r.autoUplift?.toFixed(2),
       floor,
+      primaryMargin: rule ? JSON.stringify(rule) : undefined,
+      operationFee: operationFee ?? undefined,
       updatedAt: r.updatedAt.toISOString(),
     };
   }
@@ -125,6 +146,30 @@ export class MarginProfileService {
     return d.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
   }
 
+  /**
+   * The primary policy for the write path.
+   *   undefined  → the field was not sent; leave the column as it is
+   *   ''         → clear to SQL NULL
+   *   JSON       → parsed, structure/overlap-validated, normalised for storage;
+   *                a `{"kind":"none"}` payload also clears
+   */
+  private static primaryMargin(
+    raw: string | null | undefined,
+  ): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+    if (raw === undefined) return undefined;
+    const s = (raw ?? '').trim();
+    if (s === '') return Prisma.DbNull;
+
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(s);
+    } catch {
+      throw AppException.validation('Primary margin is not valid JSON.');
+    }
+    const rule = validatePrimaryMargin(parsed as Record<string, unknown>);
+    return rule ?? Prisma.DbNull;
+  }
+
   async save(
     input: SaveMarginProfileInput,
     actorId: bigint | null,
@@ -144,6 +189,12 @@ export class MarginProfileService {
 
     const amounts = { merchantProfit, systemFee, autoUplift };
 
+    // PRIMARY policy (043). `undefined` (field absent) ⇒ leave the stored policy
+    // untouched. `''` / `{"kind":"none"}` ⇒ clear to SQL NULL. Anything else is
+    // structure- and overlap-validated by `validatePrimaryMargin`, which throws
+    // a human sentence on a bad shape or crossing bands.
+    const primaryMargin = MarginProfileService.primaryMargin(input.primaryMargin);
+
     // Keyed by country, not id — one profile per country. `upsert` on the
     // `uq_margin_country` unique key makes "add" and "edit" the same write and
     // makes a double-submit harmless.
@@ -152,8 +203,19 @@ export class MarginProfileService {
     });
     const row = await this.db.marginProfile.upsert({
       where: { countryId: input.countryId },
-      create: { countryId: input.countryId, ...amounts },
-      update: amounts,
+      create: {
+        countryId: input.countryId,
+        ...amounts,
+        // On create, "clear" and "not provided" are the same as omitting it
+        // (column defaults to NULL); only a real policy is written.
+        ...(primaryMargin && primaryMargin !== Prisma.DbNull
+          ? { primaryMargin }
+          : {}),
+      },
+      update: {
+        ...amounts,
+        ...(primaryMargin !== undefined ? { primaryMargin } : {}),
+      },
     });
 
     await this.rules.invalidate();

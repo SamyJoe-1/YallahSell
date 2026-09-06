@@ -139,7 +139,7 @@ export function ImportResultDialog({
                       <span className="truncate">{o.clientName || o.phone}</span>
                     </p>
                     <p className="mt-0.5 truncate text-[11.5px] text-[var(--text-muted)]">
-                      {o.ok ? o.reference : o.message}
+                      {o.ok ? `#${o.orderId}` : o.message}
                     </p>
                   </div>
                 </li>

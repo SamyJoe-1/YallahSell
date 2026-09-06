@@ -14,6 +14,7 @@ import {
   addOrderItem,
   formatMoney,
   removeOrderItem,
+  setOrderPrimaryTotal,
   updateOrderItem,
   type OrderDetail,
   type OrderItemKind,
@@ -44,6 +45,11 @@ import {
  *
  * Up-sell and cross-sell lines ARE priced per piece, which is exactly when the
  * column earns its place, and Total = qty × price for those.
+ *
+ * 043 exception: the sole primary line of a single-product order carries a
+ * DERIVED per-piece figure (`primaryUnitPrice` = primaryTotal ÷ qty). Both the
+ * Unit price and Total cells show it, muted, so the row reconciles with the COD
+ * in the Totals card. It still settles nothing — the order total is the truth.
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * WHAT EACH ROW MAY DO, AND WHY DELETE IS SOMETIMES REFUSED
@@ -204,6 +210,16 @@ export function ProductsCard({
               : undefined
           }
           currency={order.currencyCode}
+          // 043 — seed the COD from our calc ONLY on a MANUALLY built
+          // drop-shipping order that has none yet. An order off an integration /
+          // sheet / landing page arrives with its COD already set (primaryTotal
+          // != "0.00"), and that number is the source's, not ours to compute.
+          seedPrimaryTotal={
+            picker.kind === "primary" &&
+            order.type === "drop_shipping" &&
+            order.money.primaryTotal === "0.00" &&
+            order.can.editPrimaryTotal
+          }
           onClose={() => setPicker(null)}
           onAdded={onChanged}
         />
@@ -227,6 +243,11 @@ export function ProductsCard({
         <EditLineDialog
           item={editing}
           currency={order.currencyCode}
+          orderId={order.id}
+          // 043 — a primary line's per-piece price is the order total entered
+          // per unit, so it rides on the SAME grant as the "Edit primary"
+          // button on Totals.
+          canEditPrimaryPrice={order.can.editPrimaryTotal}
           onClose={() => setEditing(null)}
           onSaved={onChanged}
         />
@@ -455,11 +476,40 @@ function ItemRow({
         </span>
       </td>
       <td className="px-2.5 py-2.5 text-end tabular-nums">
-        {priced ? formatMoney(item.unitPrice!, currency) : <Empty />}
+        {priced ? (
+          formatMoney(item.unitPrice!, currency)
+        ) : item.primaryUnitPrice ? (
+          // 043 — DERIVED, not stored: primaryTotal ÷ qty at 1 decimal, so this
+          // column agrees with the COD in the Totals card. Muted to read as a
+          // reference, not a per-line price that settles.
+          <span className="text-[var(--text-muted)]" title={t("orders.primaryUnitDerived")}>
+            {formatMoney(item.primaryUnitPrice, currency)}
+          </span>
+        ) : (
+          <Empty />
+        )}
       </td>
       <td className="px-2.5 py-2.5 text-end tabular-nums">{item.qty}</td>
       <td className="px-2.5 py-2.5 text-end font-semibold tabular-nums">
-        {priced ? formatMoney(item.lineTotal, currency) : <Empty />}
+        {priced ? (
+          formatMoney(item.lineTotal, currency)
+        ) : item.primaryUnitPrice ? (
+          // 043 — DERIVED, not stored: matches the muted per-piece figure in the
+          // Unit price column (primaryTotal ÷ qty, 1 dp) × qty, so this row's
+          // Total agrees with the COD in the Totals card. Muted for the same
+          // reason — it is a reference, not a number that settles here.
+          <span
+            className="font-normal text-[var(--text-muted)]"
+            title={t("orders.primaryUnitDerived")}
+          >
+            {formatMoney(
+              (Number(item.primaryUnitPrice) * item.qty).toFixed(2),
+              currency,
+            )}
+          </span>
+        ) : (
+          <Empty />
+        )}
       </td>
       <td className="px-2.5 py-2.5">
         <Pill tone={KIND_TONE[item.kind]}>{t(`orders.kind.${item.kind}`)}</Pill>
@@ -532,20 +582,26 @@ function ItemRow({
 /**
  * Edit one line.
  *
- * The PRICE field is rendered only for up-sell and cross-sell. On a primary
- * line there is no per-piece price to edit — the number that moves is the order
- * total, which has its own button and its own permission because it moves the
- * marketer's profit directly. A price box here that quietly did nothing would
- * be worse than no box at all.
+ * The PRICE field is rendered for up-sell and cross-sell, and — since 043 — for
+ * the SOLE primary line of a drop-shipping order, where it edits the per-piece
+ * primary price (`primaryTotal ÷ qty`). That box is only offered when the line
+ * already carries a derived per-piece figure (`primaryUnitPrice`) AND the
+ * caller holds `orders.primaryTotal.edit`; otherwise a primary line is
+ * quantity-only, because with several primary lines one COD cannot be honestly
+ * split per piece.
  */
 function EditLineDialog({
   item,
   currency,
+  orderId,
+  canEditPrimaryPrice,
   onClose,
   onSaved,
 }: {
   item: OrderItemRow;
   currency: string;
+  orderId: string;
+  canEditPrimaryPrice: boolean;
   onClose: () => void;
   onSaved: () => Promise<void> | void;
 }) {
@@ -558,20 +614,57 @@ function EditLineDialog({
   // it greyed out with "set by the merchant" has an answer.
   const editablePrice = priced && item.priceEditable;
 
+  // 043 — the per-piece primary price. Only when the line already resolves to
+  // one (sole primary, drop-shipping) and the user may move the order total.
+  const primaryPriceEditable =
+    item.kind === "primary" &&
+    item.primaryUnitPrice != null &&
+    canEditPrimaryPrice;
+
+  const showPrice = priced || primaryPriceEditable;
+
   const [qty, setQty] = React.useState(item.qty);
-  const [price, setPrice] = React.useState(item.unitPrice ?? "");
+  const [price, setPrice] = React.useState(
+    item.unitPrice ?? item.primaryUnitPrice ?? "",
+  );
   const [busy, setBusy] = React.useState(false);
 
   const save = async (): Promise<void> => {
+    // Primary per-piece: validate ONCE here, on confirm — not live. Floor is
+    // `cost + operation`; the server re-checks `total >= floor * qty` too.
+    if (
+      primaryPriceEditable &&
+      item.primaryMinPrice != null &&
+      price.trim() !== "" &&
+      Number(price) < Number(item.primaryMinPrice)
+    ) {
+      notify.error(
+        t("orders.primaryBelowMin", {
+          v: formatMoney(item.primaryMinPrice, currency),
+        }),
+      );
+      return;
+    }
     setBusy(true);
     try {
-      await updateOrderItem(item.id, {
-        qty,
-        // Not sent at all when it may not move. Sending the unchanged value
-        // would trip the server's own refusal on a Services line and turn a
-        // quantity edit into an error.
-        unitPrice: editablePrice ? price : undefined,
-      });
+      if (primaryPriceEditable) {
+        // Quantity first (if it moved), then set the order total from the
+        // confirmed per-piece price × the final qty — one number, the same one
+        // the "Edit primary" button on Totals moves.
+        if (qty !== item.qty) await updateOrderItem(item.id, { qty });
+        await setOrderPrimaryTotal(
+          orderId,
+          (Number(price) * qty).toFixed(2),
+        );
+      } else {
+        await updateOrderItem(item.id, {
+          qty,
+          // Not sent at all when it may not move. Sending the unchanged value
+          // would trip the server's own refusal on a Services line and turn a
+          // quantity edit into an error.
+          unitPrice: editablePrice ? price : undefined,
+        });
+      }
       notify.success(t("orders.lineUpdated"));
       await onSaved();
       onClose();
@@ -598,7 +691,11 @@ function EditLineDialog({
           <Button
             onClick={() => void save()}
             loading={busy}
-            disabled={qty < 1 || (editablePrice && price.trim() === "")}
+            disabled={
+              qty < 1 ||
+              (editablePrice && price.trim() === "") ||
+              (primaryPriceEditable && price.trim() === "")
+            }
           >
             {t("common.save")}
           </Button>
@@ -617,13 +714,13 @@ function EditLineDialog({
             className="mt-1 block h-10 w-28 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)]"
           />
         </label>
-        {priced && (
+        {showPrice && (
           <label className="text-xs font-medium text-[var(--text-muted)]">
             {t("orders.unitPrice")} ({currency})
             <input
               inputMode="decimal"
               value={price}
-              disabled={!editablePrice}
+              disabled={priced && !editablePrice}
               onChange={(e) => setPrice(e.target.value)}
               className="mt-1 block h-10 w-36 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm tabular-nums text-[var(--text)] disabled:opacity-60"
             />
@@ -635,7 +732,7 @@ function EditLineDialog({
           {t("orders.servicesPriceLocked")}
         </p>
       )}
-      {!priced && (
+      {!priced && !primaryPriceEditable && (
         <p className="mt-3 text-[11px] text-[var(--text-muted)]">
           {item.kind === "primary"
             ? t("orders.primaryNoPrice")

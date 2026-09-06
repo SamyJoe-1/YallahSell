@@ -196,8 +196,11 @@ export class OrderCreateService {
       exchangeRate: country.exchangeRate,
       dialCode,
       merchantId: merchant.id,
-      merchantLabel:
-        `${merchant.first_name} ${merchant.last_name}`.trim() || merchant.username,
+      // Internal-only (nothing renders this). Kept as the bare id handle so no
+      // un-gated name string exists on any code path — the merchant identity
+      // shown to a human always goes through `merchantRef` at a resolver that
+      // knows the viewer's `users.viewPii`.
+      merchantLabel: `#${merchant.id}`,
       feeProfileId: profile?.id ?? null,
       shape,
     };
@@ -411,8 +414,9 @@ export class OrderCreateService {
   /**
    * The single-order form's save.
    *
-   * Returns the new order's id and reference so the success dialog's "View"
-   * button has somewhere to go without a second query.
+   * Returns the new order's id (and its raw `reference` for internal consumers
+   * such as the landing-page idempotency record — never shown in the UI, which
+   * identifies every order by id).
    */
   async create(
     input: CreateOrderInput,
@@ -537,7 +541,7 @@ export class OrderCreateService {
       action: 'order.created',
       entityType: 'order',
       entityId: created.id,
-      entityLabel: created.reference,
+      entityLabel: String(created.id),
       summary: `Created a ${input.type.replace('_', ' ')} order for ${name}`,
       actorId,
       actorLabel,
@@ -571,7 +575,7 @@ export class OrderCreateService {
      * ══════════════════════════════════════════════════════════════════════ */
     void this.signals.recordIfExternal('order', actorId, {
       entityId: created.id,
-      label: created.reference,
+      label: String(created.id),
       origin: 'integration',
       ownerId: ctx.merchantId,
     });

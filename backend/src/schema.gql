@@ -662,9 +662,6 @@ type BulkTransitionOutcome {
   """
   message: String
   orderId: ID!
-
-  """The order reference, for the report. NULL if the id was unknown."""
-  reference: String
 }
 
 type BulkTransitionResult {
@@ -875,7 +872,6 @@ input CreateOrderInputGql {
 
 type CreatedOrder {
   id: ID!
-  reference: String!
 }
 
 type CrossSellBoardModel {
@@ -1665,6 +1661,8 @@ type MarginProfile {
   floor: String
   id: ID!
   merchantProfit: String
+  operationFee: String
+  primaryMargin: String
   systemFee: String
   updatedAt: String!
 }
@@ -2059,7 +2057,6 @@ enum OrderDateField {
 type OrderDeleteBlocker {
   id: ID!
   reason: String!
-  reference: String!
 }
 
 type OrderDeleteLink {
@@ -2221,7 +2218,6 @@ type OrderImportOutcome {
 
   """Machine code — missing_field, duplicated, …"""
   reason: String
-  reference: String
 
   """The FIRST sheet row of this order."""
   row: Int!
@@ -2282,6 +2278,16 @@ type OrderItem {
   May an operator type a price over this line? TRUE only on a priced line of a DROP-SHIPPING order, where the stock is ours and the margin is ours to give away — and even then never below the country floor, which the server enforces. FALSE on every Services line: the merchant owns the stock and therefore owns the number, so repricing it here would be the platform discounting goods it does not own.
   """
   priceEditable: Boolean!
+
+  """
+  The per-piece floor for this PRIMARY line — `product cost + operation` (043), the same number the picker seed and the line-edit price field are checked against. Populated ONLY alongside `primaryUnitPrice` (single primary product line, drop-shipping) and NULL everywhere else. Advisory for the UI; the server re-checks `primaryTotal >= floor * qty` on write.
+  """
+  primaryMinPrice: String
+
+  """
+  DISPLAY ONLY (043). The per-piece primary price to show in the line table so it agrees with the COD in the totals: `primaryTotal ÷ qty`, one decimal. Populated ONLY when the order has exactly one primary product line — with more than one there is no honest way to split one COD, so it stays NULL. Always NULL on non-primary lines. Never settles anything; `primaryTotal` remains the order-level number.
+  """
+  primaryUnitPrice: String
   productId: Int!
   qty: Int!
 
@@ -2462,6 +2468,16 @@ type OrderPickerOption {
   Decimal string — what this line will cost the CUSTOMER, already resolved: trader price +40% on a drop-shipping order, the merchant’s own manual number on a wholesale one. NULL for primary and free_gift, which have no per-piece price. The cost basis is deliberately absent from this payload: it is what we pay, and this dialog is open in front of an agent who is on the phone to the customer.
   """
   offerPrice: String
+
+  """
+  PRIMARY picker, drop-shipping only (043). Suggested per-piece selling price: configured `sell_price`, else `primary_margin` on `cost + operation`, else `cost + operation`. NULL for other kinds, on wholesale, and where the country has no `country_fees` row. The manual order form multiplies this by qty to pre-fill the order COD.
+  """
+  primaryAutoPrice: String
+
+  """
+  PRIMARY picker, drop-shipping only (043). `cost + operation` — the floor the pre-filled COD may not go below.
+  """
+  primaryMinPrice: String
   productId: Int!
   skuId: ID!
   stock: Int!
@@ -2671,6 +2687,8 @@ type PricingSkuRow {
   crossSellCount: Int!
   currencySymbol: String!
   minPrice: String
+  primaryAutoPrice: String
+  primaryMinPrice: String
   sellPrice: String
   skuId: ID!
   traderPrice: String
@@ -3421,6 +3439,7 @@ input SaveMarginProfileInput {
   countryId: Int!
   id: ID
   merchantProfit: String
+  primaryMargin: String
   systemFee: String
 }
 

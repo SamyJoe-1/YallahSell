@@ -438,7 +438,7 @@ export function OrderImportWizard() {
         result.outcomes.map((o) => ({
           row: o.row,
           status: o.ok ? "Imported" : "Skipped",
-          reference: o.reference ?? "",
+          orderId: o.orderId ?? "",
           clientName: o.clientName,
           phone: o.phone,
           products: o.products,

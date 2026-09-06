@@ -38,6 +38,24 @@ export class MarginProfileModel {
   /** The SUM of the two floor halves, or NULL when either is unset. Display. */
   @Field({ nullable: true }) floor?: string;
 
+  /**
+   * The PRIMARY (drop-shipping) policy (043), as a JSON STRING — one of
+   * `{"kind":"flat","mode":"percent|fixed","value":"20.00"}` or
+   * `{"kind":"bands","bands":[{"min","max","mode","value"}, ...]}`, or absent
+   * when no policy is set. A string (not a JSON scalar) for the same reason the
+   * amounts are strings, and because this codebase has no GraphQL JSON scalar.
+   */
+  @Field({ nullable: true }) primaryMargin?: string;
+
+  /**
+   * `country_fees.delivery_fee + callcenter_fee` for this country — the
+   * `operation` half of the primary base. READ-ONLY here (edited on the Country
+   * fees form); shown so the admin can see what the policy builds on. NULL =
+   * the country has no `country_fees` row, so primary lines there cannot be
+   * auto-priced.
+   */
+  @Field({ nullable: true }) operationFee?: string;
+
   @Field() updatedAt!: string;
 }
 
@@ -69,4 +87,12 @@ export class SaveMarginProfileInput {
   @IsString()
   @Matches(AMOUNT_OR_BLANK, { message: 'autoUplift must be a positive amount or empty' })
   autoUplift?: string;
+
+  /**
+   * The PRIMARY policy (043) as a JSON string: `{"kind":"none"}` / `''` clears
+   * it, `{"kind":"flat",...}` or `{"kind":"bands",...}` set it. OMITTED (field
+   * absent) leaves the stored policy untouched — a client that predates 043 does
+   * not wipe it. Structure and band-overlap are validated in the service.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsString() primaryMargin?: string;
 }

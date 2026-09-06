@@ -20,6 +20,7 @@ import { AdminMutationsService } from './admin.mutations.service';
 import { ExportModule } from '../export/export.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { GeoModule } from '../geo/geo.module';
+import { PricingModule } from '../pricing/pricing.module';
 
 /**
  * Admin read surface: every list screen in the dashboard, plus their exports.
@@ -49,6 +50,9 @@ import { GeoModule } from '../geo/geo.module';
     // The export job engine + its download route. AdminResolver still owns the
     // per-kind column sets and fetchers for the admin lists.
     ExportModule,
+    // SellRulesService — a country-fees write must invalidate the primary
+    // pricing document (043), which lives outside the catalog version namespace.
+    PricingModule,
   ],
   providers: [
     AdminResolver,

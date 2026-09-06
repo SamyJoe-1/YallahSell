@@ -131,7 +131,6 @@ export class CreateOrderInputGql {
 @ObjectType('CreatedOrder')
 export class CreatedOrderModel {
   @Field(() => ID) id!: string;
-  @Field() reference!: string;
 }
 
 /** One fee profile, for the create form's and the wizard's picker. */
@@ -329,7 +328,6 @@ export class OrderImportOutcomeModel {
   })
   message!: string | null;
   @Field(() => ID, { nullable: true }) orderId!: string | null;
-  @Field(() => String, { nullable: true }) reference!: string | null;
   @Field() clientName!: string;
   @Field() phone!: string;
   @Field() products!: string;

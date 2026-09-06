@@ -155,7 +155,7 @@ export class OrderImportController {
     const rows: ReportRow[] = raw.map((r) => ({
       row: Number.isFinite(Number(r.row)) ? Number(r.row) : 0,
       status: text(r.status, 20),
-      reference: text(r.reference, 40),
+      orderId: text(r.orderId, 40),
       clientName: text(r.clientName, 120),
       phone: text(r.phone, 40),
       products: text(r.products, 300),

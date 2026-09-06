@@ -195,12 +195,18 @@ export class PricingService {
       }
 
       const row = byRow.get(`${key}:${sku.id}`);
+      const cost = sku.traderPrice ?? new Prisma.Decimal(0);
       const bounds = platform
         ? SellRulesService.derive(
             rules[sku.countryId] as SellRuleRow | undefined,
-            sku.traderPrice ?? new Prisma.Decimal(0),
+            cost,
           )
         : { floor: null, autoFill: null };
+      // PRIMARY (043) — a separate calculation off `cost + operation`. Only the
+      // platform group has a primary line.
+      const primary = platform
+        ? SellRulesService.derivePrimary(rules[sku.countryId], cost)
+        : { floor: null, auto: null };
 
       // Reported only for the group that actually depends on the amounts. A
       // wholesale row in an unconfigured country is not broken — it never
@@ -222,6 +228,8 @@ export class PricingService {
         crossSellCount: countBySku.get(sku.id.toString()) ?? 0,
         minPrice: bounds.floor?.toFixed(2),
         autoPrice: bounds.autoFill?.toFixed(2),
+        primaryMinPrice: primary.floor?.toFixed(2),
+        primaryAutoPrice: primary.auto?.toFixed(2),
       };
       group.rows.push(out);
     }
@@ -312,11 +320,23 @@ export class PricingService {
       const upSellPrice = PricingService.parseMoney(r.upSellPrice, 'Up-sell price');
 
       if (platform && sellPrice !== null) {
-        // Structurally refused by ck_sellprice_sell_scope too; caught here so
-        // the answer is a sentence rather than a driver error.
-        throw AppException.validation(
-          'A drop-shipping SKU has no separate selling price — its Price column is our cost.',
+        // 043: a drop-shipping SKU CAN now carry a configured PRIMARY selling
+        // price (the 035 `ck_sellprice_sell_scope` block was dropped). It may
+        // not sit below `cost + operation`.
+        const { floor } = SellRulesService.derivePrimary(
+          rules[sku.countryId],
+          sku.traderPrice ?? new Prisma.Decimal(0),
         );
+        if (floor === null) {
+          throw AppException.validation(
+            `${sku.country.code} has no operation fee configured (Country fees form), so a primary selling price for ${sku.code} cannot be validated.`,
+          );
+        }
+        if (sellPrice.lessThan(floor)) {
+          throw AppException.validation(
+            `${sku.code}: the selling price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
+          );
+        }
       }
 
       if (platform && upSellPrice !== null) {

@@ -61,13 +61,12 @@ export interface CreateOrderPayload {
 
 export interface CreatedOrder {
   id: string;
-  reference: string;
 }
 
 export function createOrder(input: CreateOrderPayload): Promise<CreatedOrder> {
   return gql<{ createOrder: CreatedOrder }>(
     `mutation CreateOrder($input: CreateOrderInputGql!) {
-       createOrder(input: $input) { id reference }
+       createOrder(input: $input) { id }
      }`,
     { input },
     { auth: true },
@@ -176,7 +175,6 @@ export interface ImportOutcome {
   reason: string | null;
   message: string | null;
   orderId: string | null;
-  reference: string | null;
   clientName: string;
   phone: string;
   products: string;
@@ -208,7 +206,7 @@ export function importOrderChunk(
          created skipped importedPhones
          outcomes {
            row groupKey ok reason message
-           orderId reference clientName phone products
+           orderId clientName phone products
          }
        }
      }`,
@@ -295,7 +293,7 @@ export function downloadTemplate(): Promise<void> {
 export interface ReportLine {
   row: number;
   status: string;
-  reference: string;
+  orderId: string;
   clientName: string;
   phone: string;
   products: string;

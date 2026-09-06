@@ -572,10 +572,12 @@ export default function OrdersPage() {
         secondary: true,
         render: (o) => <DateCell iso={o.createdAt} />,
       },
-      // Modified — display only; sorting on updated_at has no index and would
-      // filesort the whole queue.
+      // Modified — sortable. Same query shape as Created/Total/Calls: the sort
+      // runs on the set idx_orders_queue has already narrowed by status, capped
+      // by MAX_PAGE and fronted by the 30s list cache. See SORT_MAP.updatedAt.
       {
         key: "updatedAt",
+        sortable: true,
         label: t("col.modified"),
         secondary: true,
         render: (o) => <DateCell iso={o.updatedAt} />,

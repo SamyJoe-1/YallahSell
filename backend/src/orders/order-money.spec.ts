@@ -229,6 +229,74 @@ describe('SellRulesService.derive — the flat amounts that replaced the 40%', (
   });
 });
 
+describe('SellRulesService.derivePrimary — the PRIMARY policy (043)', () => {
+  // owner's worked example: product 25 + operation 25 = base 50
+  const opOnly = {
+    merchantProfit: null,
+    systemFee: null,
+    autoUplift: null,
+    operationFee: '25.00',
+    primaryMargin: null as unknown,
+  };
+
+  it('no policy → floor and auto both = cost + operation', () => {
+    const b = SellRulesService.derivePrimary(opOnly, D(25));
+    expect(b.floor!.toFixed(2)).toBe('50.00');
+    expect(b.auto!.toFixed(2)).toBe('50.00');
+  });
+
+  it('flat +20% → 60; floor stays at 50', () => {
+    const b = SellRulesService.derivePrimary(
+      { ...opOnly, primaryMargin: { mode: 'percent', value: '20' } },
+      D(25),
+    );
+    expect(b.floor!.toFixed(2)).toBe('50.00');
+    expect(b.auto!.toFixed(2)).toBe('60.00');
+  });
+
+  it('flat +5 fixed → 55', () => {
+    const b = SellRulesService.derivePrimary(
+      { ...opOnly, primaryMargin: { mode: 'fixed', value: '5' } },
+      D(25),
+    );
+    expect(b.auto!.toFixed(2)).toBe('55.00');
+  });
+
+  it('banded: the band is picked by PRODUCT PRICE (25 → 1–25 band), margin on base 50', () => {
+    const rule = {
+      bands: [
+        { min: '1', max: '25', mode: 'percent', value: '20' },
+        { min: '26', max: '50', mode: 'fixed', value: '5' },
+      ],
+    };
+    // product price 25 → 1–25 band → +20% on base (25 + 25) → 60
+    expect(
+      SellRulesService.derivePrimary({ ...opOnly, primaryMargin: rule }, D(25)).auto!.toFixed(2),
+    ).toBe('60.00');
+    // product price 30 → 26–50 band → +5 on base (30 + 25 = 55) → 60
+    expect(
+      SellRulesService.derivePrimary({ ...opOnly, primaryMargin: rule }, D(30)).auto!.toFixed(2),
+    ).toBe('60.00');
+  });
+
+  it('no country_fees row (operationFee null) → refused, nulls not zeros', () => {
+    const b = SellRulesService.derivePrimary(
+      { ...opOnly, operationFee: null },
+      D(25),
+    );
+    expect(b.floor).toBeNull();
+    expect(b.auto).toBeNull();
+  });
+
+  it('does not consult the up-sell amounts', () => {
+    const b = SellRulesService.derivePrimary(
+      { merchantProfit: '999', systemFee: '999', autoUplift: '999', operationFee: '25.00', primaryMargin: null },
+      D(25),
+    );
+    expect(b.auto!.toFixed(2)).toBe('50.00');
+  });
+});
+
 describe('unitsBySku', () => {
   it('sums every kind of line for one SKU — 4 primary + 12 up-sell = 16', () => {
     const units = unitsBySku([

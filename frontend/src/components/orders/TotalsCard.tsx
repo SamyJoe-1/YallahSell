@@ -163,7 +163,7 @@ export function TotalsCard({
             )}
             {order.can.editFinalTotal && (
               <CardButton
-                tone="muted"
+                tone="amber"
                 icon={<PenIcon />}
                 onClick={() => setEditing("final")}
               >

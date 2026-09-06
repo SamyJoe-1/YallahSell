@@ -25,9 +25,12 @@ import { CrossSellDialog } from "./CrossSellDialog";
  * They are two businesses, and the SAME COLUMN HEADING means two opposite
  * things in them. Rendering one table with a mode flag would have hidden that:
  *
- *   Drop-shipping   "Price" is OUR COST — read-only, with the "?" saying so.
- *                   "Up-sell" is optional; empty resolves to cost + the
- *                   country's auto amount, and anything typed must clear the
+ *   Drop-shipping   "Cost" is OUR COST — read-only, with the "?" saying so.
+ *                   "Selling price" (043) is the optional configured PRIMARY
+ *                   price: empty resolves to `cost + operation` (± the country's
+ *                   primary margin), anything typed must clear `cost +
+ *                   operation`. "Up-sell" is optional; empty resolves to cost +
+ *                   the country's auto amount, and anything typed must clear the
  *                   minimum.
  *   Services        "Price" is THE MERCHANT'S OWN SELLING PRICE — editable,
  *                   optional, and purely informational. "Up-sell" is optional
@@ -170,7 +173,12 @@ export function PricingDialog({
         // The floor is a drop-shipping rule. On Services the merchant sets his
         // own numbers and nothing of ours bounds them.
         out[`${key}:up`] = priceError(d.upSellPrice, r.minPrice);
-        out[`${key}:sell`] = priceError(d.sellPrice);
+        // Drop-shipping (platform) "Selling price" is floored at cost + operation
+        // (043); on Services `sellPrice` is the merchant's own, unbounded.
+        out[`${key}:sell`] = priceError(
+          d.sellPrice,
+          g.merchantKey === "0" ? r.primaryMinPrice : undefined,
+        );
       }
     }
     return out;
@@ -217,7 +225,8 @@ export function PricingDialog({
               // Empty string is sent deliberately — it is how the server is
               // told to CLEAR a price, which is a real and different act from
               // leaving it alone.
-              sellPrice: g.merchantKey === "0" ? undefined : d.sellPrice.trim(),
+              // 043: platform now stores a primary selling price too.
+              sellPrice: d.sellPrice.trim(),
               upSellPrice: d.upSellPrice.trim(),
             };
           }),
@@ -275,14 +284,23 @@ export function PricingDialog({
                   </h3>
 
                   <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border)]">
-                    <table className="w-full min-w-[44rem] text-sm">
+                    <table
+                      className={cn(
+                        "w-full text-sm",
+                        platform ? "min-w-[52rem]" : "min-w-[44rem]",
+                      )}
+                    >
                       <thead className="bg-[var(--surface-muted)] text-start">
                         <tr>
                           <th className="p-2 text-start font-medium">SKU</th>
                           <th className="p-2 text-start font-medium">
-                            Price
+                            {platform ? "Cost" : "Price"}
                             <PriceHint platform={platform} />
                           </th>
+                          {/* 043: the configured PRIMARY selling price, drop-shipping only. */}
+                          {platform ? (
+                            <th className="p-2 text-start font-medium">Selling price</th>
+                          ) : null}
                           <th className="p-2 text-start font-medium">Up-sell price</th>
                           <th className="p-2 text-start font-medium">Cross-sell</th>
                         </tr>
@@ -339,6 +357,26 @@ export function PricingDialog({
                                   />
                                 )}
                               </td>
+                              {/* 043: configured PRIMARY selling price. Empty →
+                                  `Auto · N` (cost + operation ± the country's
+                                  primary margin); typed → floored at
+                                  primaryMinPrice, enforced again on the server. */}
+                              {platform ? (
+                                <td className="p-2 align-top">
+                                  <MoneyInput
+                                    value={d.sellPrice}
+                                    onChange={(v) => set(key, { sellPrice: v })}
+                                    error={sellErr}
+                                    disabled={!canEdit}
+                                    placeholder={
+                                      r.primaryAutoPrice
+                                        ? `Auto · ${r.primaryAutoPrice}`
+                                        : "Enter price"
+                                    }
+                                    symbol={r.currencySymbol}
+                                  />
+                                </td>
+                              ) : null}
                               <td className="p-2 align-top">
                                 <MoneyInput
                                   value={d.upSellPrice}

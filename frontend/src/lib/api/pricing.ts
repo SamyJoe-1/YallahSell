@@ -32,6 +32,18 @@ export interface PricingSkuRow {
   minPrice?: string;
   /** `cost + auto uplift` — what an empty drop-shipping field resolves to. */
   autoPrice?: string;
+  /**
+   * PRIMARY (drop-shipping) only (043). The floor a configured primary selling
+   * price may not cross: `cost + operation` (delivery + call-centre). Absent
+   * when the country has no `country_fees` row.
+   */
+  primaryMinPrice?: string;
+  /**
+   * PRIMARY only (043). What an empty "Selling price" resolves to —
+   * `primary_margin` applied to the floor, rounded to 1dp. Absent when the
+   * country has no `country_fees` row.
+   */
+  primaryAutoPrice?: string;
 }
 
 export interface PricingGroup {
@@ -60,6 +72,7 @@ const PRICING_FIELDS = `
     rows {
       skuId code variety countryId countryCode currencySymbol
       traderPrice sellPrice upSellPrice crossSellCount minPrice autoPrice
+      primaryMinPrice primaryAutoPrice
     }
   }
 `;

@@ -84,6 +84,16 @@ export interface PickerOption {
    *   column off the products table.
    */
   offerPrice: string | null;
+  /**
+   * PRIMARY picker, drop-shipping only (043). The suggested per-piece selling
+   * price for this SKU — configured `sell_price`, else `primary_margin` on
+   * `cost + operation`, else `cost + operation`. NULL for every other kind, on
+   * wholesale, and when the country has no `country_fees` row. The manual order
+   * form multiplies this by qty to pre-fill the order's COD.
+   */
+  primaryAutoPrice: string | null;
+  /** PRIMARY picker, drop-shipping only (043). `cost + operation` — the floor. */
+  primaryMinPrice: string | null;
   stock: number;
 }
 
@@ -367,6 +377,21 @@ export class OrderPickerService {
             })),
           );
 
+    // PRIMARY (043) — drop-shipping only. The suggested per-piece price the
+    // manual order form pre-fills the COD from. Unlike up-sell/cross-sell a
+    // primary SKU is NEVER dropped for want of a price: the line is always
+    // addable, the suggestion is just blank when the country is unconfigured.
+    const primaryMap =
+      kind === 'primary' && order.merchantKey === 0n
+        ? await this.sellPrices.primaryMap(
+            page.map((s) => ({
+              id: s.id,
+              traderPrice: s.traderPrice!,
+              countryId: order.countryId,
+            })),
+          )
+        : null;
+
     const items: PickerOption[] = [];
     for (const s of page) {
       let offerPrice: string | null = null;
@@ -377,6 +402,7 @@ export class OrderPickerService {
         if (resolved === undefined) continue;
         offerPrice = resolved;
       }
+      const pm = primaryMap?.get(s.id) ?? null;
       items.push({
         skuId: s.id.toString(),
         productId: s.productId,
@@ -387,6 +413,8 @@ export class OrderPickerService {
         thumbnail: s.products.thumbnail,
         categoryId: s.products.categoryId,
         offerPrice,
+        primaryAutoPrice: pm?.suggested ?? null,
+        primaryMinPrice: pm?.floor ?? null,
         stock: s.stock,
       });
     }

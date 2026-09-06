@@ -149,6 +149,20 @@ export interface OrderItemRow {
    * when nothing resolves, and on non-primary lines.
    */
   upsellPrice: string | null;
+  /**
+   * DISPLAY ONLY (043). Per-piece primary price = `primaryTotal ÷ qty`, one
+   * decimal — so the line table agrees with the COD in the totals. Set ONLY on
+   * the sole primary line of a single-product order; NULL otherwise and on
+   * non-primary lines. Never settles anything.
+   */
+  primaryUnitPrice: string | null;
+  /**
+   * The per-piece `cost + operation` floor for this primary line (043). Present
+   * only alongside `primaryUnitPrice` (sole primary line, drop-shipping); NULL
+   * otherwise. The line-edit price field blocks below this on confirm, and the
+   * server re-checks `primaryTotal >= floor * qty` on save.
+   */
+  primaryMinPrice: string | null;
 }
 
 export interface OrderContactRow {
@@ -560,6 +574,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          items {
            id skuId productId skuCode titleEn titleAr variety thumbnail
            kind qty unitCost unitPrice rateBp lineTotal canUpsell canCrossSell priceEditable upsellPrice
+           primaryUnitPrice primaryMinPrice
          }
          contacts { id channel result note agentId agentLabel occurredAt createdAt }
          fees { feeKey label amount }
@@ -764,7 +779,6 @@ export interface OrderDeleteLink {
 }
 export interface OrderDeleteBlocker {
   id: string;
-  reference: string;
   reason: string;
 }
 export interface OrderDeletePreview {
@@ -789,7 +803,7 @@ export function fetchOrderDeletePreview(
     `query OrderDeletePreview($orderIds: [ID!]!) {
        orderDeletePreview(orderIds: $orderIds) {
          archivable
-         blockers { id reference reason }
+         blockers { id reason }
          links { label count }
        }
      }`,
@@ -838,7 +852,6 @@ export function transitionOrder(
 /** One order's fate in a bulk status change. */
 export interface BulkTransitionOutcome {
   orderId: string;
-  reference: string | null;
   /**
    * `moved` — the transition ran. `skipped` — the target is not a legal edge
    * from this order's current status/type. `failed` — legal but refused (out of
@@ -875,7 +888,7 @@ export function bulkTransitionOrders(
     `mutation BulkTransitionOrders($input: BulkTransitionOrdersInput!) {
        bulkTransitionOrders(input: $input) {
          moved skipped failed
-         outcomes { orderId reference kind message }
+         outcomes { orderId kind message }
          stockWarnings { skuId skuCode remaining band }
        }
      }`,
@@ -1091,6 +1104,16 @@ export interface PickerOption {
    * this dialog is open in front of an agent on the phone to the customer.
    */
   offerPrice: string | null;
+  /**
+   * PRIMARY picker, drop-shipping only (043). Suggested per-piece selling
+   * price — configured `sell_price`, else the country margin policy on
+   * `cost + operation`, else `cost + operation`. NULL for other kinds, on
+   * wholesale, and where the country has no fees row. The manual create form
+   * multiplies this by qty to pre-fill the order COD.
+   */
+  primaryAutoPrice: string | null;
+  /** PRIMARY picker, drop-shipping only (043). `cost + operation` — the floor. */
+  primaryMinPrice: string | null;
   stock: number;
 }
 
@@ -1123,7 +1146,7 @@ export function fetchOrderPicker(args: {
                           search: $search, categoryId: $categoryId, limit: $limit) {
          items {
            skuId productId code titleEn titleAr variety thumbnail
-           categoryId offerPrice stock
+           categoryId offerPrice primaryAutoPrice primaryMinPrice stock
          }
          categories { id nameEn nameAr }
          hasMore

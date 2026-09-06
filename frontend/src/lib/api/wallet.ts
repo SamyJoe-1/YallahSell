@@ -52,7 +52,6 @@ export interface WalletTxnRow {
   /** "First Last" of the wallet owner. Only set by the admin feed (`/transactions`). */
   userLabel: string | null;
   orderId: string | null;
-  orderReference: string | null;
   epoch: number | null;
   /** USD, signed decimal string. */
   grossBase: string;
@@ -110,7 +109,7 @@ export interface WalletTxnDetail {
 }
 
 const ROW_FIELDS = `
-  id kind docType label status userId userLabel orderId orderReference epoch
+  id kind docType label status userId userLabel orderId epoch
   grossBase grossSrc currencyCode note createdAt decidedAt
 `;
 

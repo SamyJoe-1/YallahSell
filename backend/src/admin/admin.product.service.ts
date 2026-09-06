@@ -1154,27 +1154,22 @@ export class AdminProductService {
   }
 
   /**
-   * user id → plain display name (real name, else username), NOT gated.
-   *
-   * This is for the stock movement log's ACTOR column — who performed a manual
-   * correction — which names staff, not the wholesale merchant, and is not a
-   * PII surface. Kept separate from `merchantNames` so that helper has exactly
-   * one meaning: the gated merchant identity.
+   * user id → `#<id> <username>` / `#<id>`, gated on the caller's
+   * `users.viewPii`. For the stock movement log's ACTOR column — the same
+   * two-state rule the whole dashboard uses for a person's name.
    */
   private async userLabels(
     ids: bigint[],
+    canViewPii: boolean,
   ): Promise<Map<string, string>> {
     const unique = [...new Set(ids)];
     if (unique.length === 0) return new Map();
     const users = await this.prisma.user.findMany({
       where: { id: { in: unique } },
-      select: { id: true, username: true, firstName: true, lastName: true },
+      select: { id: true, username: true },
     });
     return new Map(
-      users.map((u) => [
-        String(u.id),
-        [u.firstName, u.lastName].filter(Boolean).join(' ').trim() || u.username,
-      ]),
+      users.map((u) => [String(u.id), merchantRef(u.id, u.username, canViewPii)]),
     );
   }
 
@@ -1236,6 +1231,7 @@ export class AdminProductService {
       BigInt(skuId),
       sku.stock,
       take,
+      canViewPii,
     );
     return { sku, movements, hasMore };
   }
@@ -1251,6 +1247,7 @@ export class AdminProductService {
     skuId: bigint,
     currentStock: number,
     take: number,
+    canViewPii: boolean,
   ): Promise<{ movements: AdminStockMovementModel[]; hasMore: boolean }> {
     const probe = take + 1;
 
@@ -1305,7 +1302,7 @@ export class AdminProductService {
     const actorIds = ledger
       .map((r) => r.actorId)
       .filter((v): v is bigint => v !== null);
-    const actorLabels = await this.userLabels(actorIds);
+    const actorLabels = await this.userLabels(actorIds, canViewPii);
 
     interface Merged {
       id: string;

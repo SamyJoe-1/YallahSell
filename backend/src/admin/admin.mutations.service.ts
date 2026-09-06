@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
+import { SellRulesService } from '../pricing/sell-rules.service';
 import { AppException } from '../common/errors/app.exception';
 
 /**
@@ -32,6 +33,7 @@ export class AdminMutationsService {
     private readonly cache: CacheService,
     private readonly authz: AuthzService,
     private readonly storefront: StorefrontPublisherService,
+    private readonly sellRules: SellRulesService,
   ) {}
 
   /**
@@ -171,6 +173,10 @@ export class AdminMutationsService {
     });
 
     await this.invalidateCatalog();
+    // `delivery + call-centre` is the `operation` half of the PRIMARY base
+    // (043), carried in SellRulesService's own fixed-key document — the catalog
+    // version bump above does not reach it.
+    await this.sellRules.invalidate();
   }
 
   // ── Shipping lanes ─────────────────────────────────────────────────────────

@@ -686,6 +686,14 @@ model MarginProfile {
   merchantProfit Decimal? @map("merchant_profit") @db.Decimal(12, 2)
   systemFee      Decimal? @map("system_fee") @db.Decimal(12, 2)
   autoUplift     Decimal? @map("auto_uplift") @db.Decimal(12, 2)
+  /// The PRIMARY (drop-shipping) per-country pricing policy (043). Read ONLY by
+  /// the primary path — the three amounts above stay up-sell / cross-sell only.
+  /// One of: `{"mode":"percent|fixed","value":"20.00"}` (flat) or
+  /// `{"bands":[{"min","max","mode","value"}, ...]}` (chosen by where
+  /// `cost + operation` falls; the form refuses overlapping bands). NULL = no
+  /// policy, so a primary price is just `cost + operation`. Amounts are STRINGS
+  /// inside the JSON for the `profile_fees.details` reason.
+  primaryMargin  Json?    @map("primary_margin")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   country        Country  @relation(fields: [countryId], references: [id], onDelete: Cascade, map: "fk_margin_country")
@@ -1445,14 +1453,19 @@ model ProductSellPrice {
   /// is what lets the floor and the auto-fill be looked up without a join on
   /// the picker's hot path.
   countryId      Int        @map("country_id") @db.UnsignedInt
-  /// WHOLESALE ONLY (`ck_sellprice_sell_scope`). What the merchant intends to
-  /// sell his own goods for, so the call-centre quotes his number instead of
-  /// guessing. Optional, informational, and read by nothing that settles money.
+  /// The configured selling price for this variant. Optional, informational,
+  /// and read by nothing that settles money.
   ///
-  /// Refused on platform rows because there the primary line's selling price is
-  /// an order-level figure the marketer declares (`Order.primaryTotal`), and a
-  /// per-SKU column claiming to be that price would be a second answer to a
-  /// settled question.
+  ///   wholesale (key ≠ 0) — what the merchant intends to sell his own goods
+  ///                         for, so the call-centre quotes his number.
+  ///   platform  (key = 0) — the PRIMARY (drop-shipping) selling price (043).
+  ///                         First hit of the primary resolution: when set it is
+  ///                         the suggestion a primary line pre-fills at, floored
+  ///                         at `cost + operation`. `orders.primaryTotal` is
+  ///                         unaffected — it is still the marketer's declared
+  ///                         COD; this only seeds the suggestion.
+  ///
+  /// `ck_sellprice_sell_scope` (035, platform-refused) was DROPPED in 043.
   sellPrice      Decimal?   @map("sell_price") @db.Decimal(12, 2)
   upSellPrice    Decimal?   @map("up_sell_price") @db.Decimal(12, 2)
   active         Boolean    @default(true)

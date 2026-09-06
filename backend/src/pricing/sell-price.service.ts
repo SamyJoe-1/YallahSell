@@ -69,6 +69,32 @@ export type SellPriceRefusal =
   /** Cross-sell, and there is no edge from this source SKU to this target. */
   | 'no_cross_sell_link';
 
+/**
+ * The PRIMARY (drop-shipping) selling-price SUGGESTION for one SKU (043).
+ *
+ * This never settles money — `orders.primaryTotal` stays the marketer's
+ * declared COD. It is the number a primary line PRE-FILLS at, and the floor it
+ * may not be edited below.
+ *
+ * Resolution, first hit wins:
+ *   1. product_sell_prices.sell_price for (0, sku)  → source 'configured'
+ *   2. margin_profiles.primary_margin on cost+op    → source 'auto'
+ *   3. cost + operation                             → source 'auto' (no policy)
+ *
+ * `offered:false` only when the country has no `country_fees` row AND no
+ * explicit `sell_price` was stored — nothing to build a suggestion on.
+ */
+export type PrimaryPrice =
+  | {
+      offered: true;
+      /** The pre-fill value. Always ≥ `floor` when `floor` is known. */
+      suggested: PrismaNS.Decimal;
+      /** `cost + operation`. NULL only when the country has no fees row. */
+      floor: PrismaNS.Decimal | null;
+      source: 'configured' | 'auto';
+    }
+  | { offered: false; reason: 'no_country_rule' };
+
 @Injectable()
 export class SellPriceService {
   /** Product tier (§5.1). Freshness comes from invalidateMany(), not this. */
@@ -82,6 +108,11 @@ export class SellPriceService {
 
   private static key(merchantKey: bigint, skuId: bigint): string {
     return `sell:price:${merchantKey.toString()}:${skuId.toString()}`;
+  }
+
+  /** The configured PRIMARY selling price (043). Platform-only, so no key. */
+  private static primaryKey(skuId: bigint): string {
+    return `sell:primary:${skuId.toString()}`;
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -195,6 +226,111 @@ export class SellPriceService {
   }
 
   // ───────────────────────────────────────────────────────────────────────────
+  // PRIMARY (043) — the drop-shipping primary line's pre-fill suggestion
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /** The cached configured primary `sell_price` for one SKU, or null. */
+  private async primaryConfigured(skuId: bigint): Promise<string | null> {
+    return this.cache.getOrLoad(
+      SellPriceService.primaryKey(skuId),
+      SellPriceService.TTL,
+      async () => {
+        const row = await this.db.productSellPrice.findFirst({
+          where: { merchantKey: 0n, skuId, active: true, deletedAt: null },
+          select: { sellPrice: true },
+        });
+        return row?.sellPrice?.toFixed(2) ?? null;
+      },
+    );
+  }
+
+  /** One SKU's primary suggestion. `traderPrice` / `countryId` are in hand. */
+  async resolvePrimary(
+    skuId: bigint,
+    traderPrice: PrismaNS.Decimal,
+    countryId: number,
+  ): Promise<PrimaryPrice> {
+    const [configured, bounds] = await Promise.all([
+      this.primaryConfigured(skuId),
+      this.rules.primaryBounds(countryId, traderPrice),
+    ]);
+
+    if (configured !== null) {
+      return {
+        offered: true,
+        suggested: new Prisma.Decimal(configured),
+        floor: bounds.floor,
+        source: 'configured',
+      };
+    }
+    if (bounds.auto === null) return { offered: false, reason: 'no_country_rule' };
+    return {
+      offered: true,
+      suggested: bounds.auto,
+      floor: bounds.floor,
+      source: 'auto',
+    };
+  }
+
+  /**
+   * PRIMARY suggestion for a whole page of drop-shipping SKUs — the picker.
+   * ONE query for the stored prices, `SellRulesService.all()` once for the rest.
+   * A SKU absent from the map is in a country with no fees row and no stored
+   * price (`offered:false`); the caller decides what that means on screen.
+   */
+  async primaryMap(
+    skus: readonly {
+      id: bigint;
+      traderPrice: PrismaNS.Decimal;
+      countryId: number;
+    }[],
+  ): Promise<Map<bigint, { suggested: string; floor: string | null; source: 'configured' | 'auto' }>> {
+    const out = new Map<
+      bigint,
+      { suggested: string; floor: string | null; source: 'configured' | 'auto' }
+    >();
+    if (skus.length === 0) return out;
+
+    const rows = await this.db.productSellPrice.findMany({
+      where: {
+        merchantKey: 0n,
+        skuId: { in: skus.map((s) => s.id) },
+        active: true,
+        deletedAt: null,
+      },
+      select: { skuId: true, sellPrice: true },
+    });
+    const stored = new Map<bigint, string | null>();
+    for (const r of rows) stored.set(r.skuId, r.sellPrice?.toFixed(2) ?? null);
+
+    const rules = await this.rules.all();
+
+    for (const sku of skus) {
+      const cfg = stored.get(sku.id) ?? null;
+      void this.cache
+        .set(SellPriceService.primaryKey(sku.id), cfg, SellPriceService.TTL)
+        .catch(() => undefined);
+
+      const b = SellRulesService.derivePrimary(rules[sku.countryId], sku.traderPrice);
+      if (cfg !== null) {
+        out.set(sku.id, {
+          suggested: cfg,
+          floor: b.floor?.toFixed(2) ?? null,
+          source: 'configured',
+        });
+        continue;
+      }
+      if (b.auto === null) continue;
+      out.set(sku.id, {
+        suggested: b.auto.toFixed(2),
+        floor: b.floor?.toFixed(2) ?? null,
+        source: 'auto',
+      });
+    }
+    return out;
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
   // CROSS-SELL (036)
   // ───────────────────────────────────────────────────────────────────────────
 
@@ -252,9 +388,18 @@ export class SellPriceService {
     skuIds: readonly bigint[],
   ): Promise<void> {
     await Promise.all(
-      skuIds.map((id) =>
-        this.cache.del(SellPriceService.key(merchantKey, id)).catch(() => undefined),
-      ),
+      skuIds.flatMap((id) => {
+        const dels = [
+          this.cache.del(SellPriceService.key(merchantKey, id)).catch(() => undefined),
+        ];
+        // The primary suggestion cache (043) is platform-only.
+        if (merchantKey === 0n) {
+          dels.push(
+            this.cache.del(SellPriceService.primaryKey(id)).catch(() => undefined),
+          );
+        }
+        return dels;
+      }),
     );
     await this.cache.bumpVersion(SELL_CFG_NS);
   }
@@ -263,6 +408,9 @@ export class SellPriceService {
   async invalidateConfig(merchantKey: bigint, skuId?: bigint): Promise<void> {
     if (skuId !== undefined) {
       await this.cache.del(SellPriceService.key(merchantKey, skuId));
+      if (merchantKey === 0n) {
+        await this.cache.del(SellPriceService.primaryKey(skuId));
+      }
     }
     await this.cache.bumpVersion(SELL_CFG_NS);
   }

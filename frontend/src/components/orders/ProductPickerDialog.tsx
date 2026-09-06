@@ -12,6 +12,7 @@ import {
   addOrderItem,
   fetchOrderPicker,
   formatMoney,
+  setOrderPrimaryTotal,
   type OrderItemKind,
   type PickerOption,
 } from "@/lib/api/orders";
@@ -60,6 +61,7 @@ export function ProductPickerDialog({
   sourceSkuId,
   sourceLabel,
   currency,
+  seedPrimaryTotal = false,
   onAdded,
 }: {
   open: boolean;
@@ -71,10 +73,20 @@ export function ProductPickerDialog({
   /** Cross-sell only: the row's own name, shown so the scope is legible. */
   sourceLabel?: string;
   currency: string;
+  /**
+   * PRIMARY only (043). TRUE on a MANUALLY built drop-shipping order that has no
+   * COD yet (`primaryTotal` still 0). The dialog then asks for a per-piece
+   * selling price — prefilled from the country policy, floored at
+   * `cost + operation` — and on Add also sets the order COD to `price × qty`.
+   * FALSE for every order whose COD came from an integration / sheet / landing
+   * page, where the COD is the source's number and is only displayed ÷ qty.
+   */
+  seedPrimaryTotal?: boolean;
   /** Called after a successful add so the page can refetch. */
   onAdded: () => Promise<void> | void;
 }) {
   const { t, locale } = useI18n();
+  const seedingPrimary = kind === "primary" && seedPrimaryTotal;
 
   const [search, setSearch] = React.useState("");
   const [debounced, setDebounced] = React.useState("");
@@ -133,12 +145,36 @@ export function ProductPickerDialog({
     // server — trader+40% on drop-shipping, the merchant's own number on
     // wholesale. It used to prefill the cost basis, which meant the default
     // action on this dialog was to sell at cost.
-    setPrice(PRICED[kind] ? (o.offerPrice ?? "") : "");
+    // For a primary seed (043) it is the country policy's suggested per-piece
+    // price; still editable, floored at o.primaryMinPrice on submit.
+    setPrice(
+      seedingPrimary
+        ? (o.primaryAutoPrice ?? "")
+        : PRICED[kind]
+          ? (o.offerPrice ?? "")
+          : "",
+    );
     setQty(1);
   };
 
   const submit = async (): Promise<void> => {
     if (!picked) return;
+    // Primary seed only: validate the per-piece price ONCE, here, on confirm —
+    // not live while the field is being typed. Must not fall below
+    // `cost + operation`. The server re-checks the resulting COD too.
+    if (
+      seedingPrimary &&
+      picked.primaryMinPrice != null &&
+      price.trim() !== "" &&
+      Number(price) < Number(picked.primaryMinPrice)
+    ) {
+      notify.error(
+        t("orders.primaryBelowMin", {
+          v: formatMoney(picked.primaryMinPrice, currency),
+        }),
+      );
+      return;
+    }
     setBusy(true);
     try {
       await addOrderItem({
@@ -148,6 +184,13 @@ export function ProductPickerDialog({
         qty,
         unitPrice: PRICED[kind] ? price : undefined,
       });
+      // 043 — a manual drop-shipping order has no COD until now. Set it from the
+      // confirmed per-piece price × qty. One mutation after the line, one
+      // confirmation (this dialog's Add). Server floors it and recomputes.
+      if (seedingPrimary && price.trim() !== "") {
+        const total = (Math.round(Number(price) * qty * 100) / 100).toFixed(2);
+        await setOrderPrimaryTotal(orderId, total);
+      }
       notify.success(t("orders.lineAdded"));
       await onAdded();
       onClose();
@@ -189,7 +232,11 @@ export function ProductPickerDialog({
             <Button
               onClick={() => void submit()}
               loading={busy}
-              disabled={!picked || (PRICED[kind] && price.trim() === "")}
+              disabled={
+                !picked ||
+                (PRICED[kind] && price.trim() === "") ||
+                (seedingPrimary && price.trim() === "")
+              }
             >
               {t("common.add")}
             </Button>
@@ -290,6 +337,11 @@ export function ProductPickerDialog({
                         {formatMoney(o.offerPrice, currency)}
                       </span>
                     )}
+                    {seedingPrimary && o.primaryAutoPrice !== null && (
+                      <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--text-strong)]">
+                        {formatMoney(o.primaryAutoPrice, currency)}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
@@ -318,7 +370,7 @@ export function ProductPickerDialog({
             />
           </label>
 
-          {PRICED[kind] && (
+          {(PRICED[kind] || seedingPrimary) && (
             <label className="text-xs font-medium text-[var(--text-muted)]">
               {t("orders.unitPrice")}
               <input
@@ -330,7 +382,7 @@ export function ProductPickerDialog({
             </label>
           )}
 
-          {!PRICED[kind] && (
+          {!PRICED[kind] && !seedingPrimary && (
             <p className="pb-2 text-[11px] text-[var(--text-muted)]">
               {kind === "primary"
                 ? t("orders.primaryNoPrice")

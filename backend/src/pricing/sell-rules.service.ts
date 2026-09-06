@@ -46,12 +46,29 @@ import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
+import { applyPrimaryMargin, readPrimaryMargin } from './primary-margin';
 
-/** One country's three amounts, as exact decimal strings. */
+/**
+ * One country's amounts, as exact decimal strings.
+ *
+ * The first three are the UP-SELL / CROSS-SELL policy (035/037). The last two
+ * are the PRIMARY policy (043) and are read by a different code path — see
+ * `derivePrimary`. They are carried in the same document because it is the same
+ * six rows, the same reference tier and the same invalidation.
+ */
 export interface SellRuleRow {
   merchantProfit: string | null;
   systemFee: string | null;
   autoUplift: string | null;
+  /**
+   * `country_fees.delivery_fee + callcenter_fee` (043). NULL/absent = the
+   * country has no `country_fees` row, which makes the primary path REFUSE to
+   * auto-price it — never treat as zero. Optional only so the up-sell tests can
+   * keep passing three-field literals to `derive`; the loader always sets it.
+   */
+  operationFee?: string | null;
+  /** Raw `margin_profiles.primary_margin` JSON, or null. See `primary-margin.ts`. */
+  primaryMargin?: unknown;
 }
 
 /**
@@ -63,6 +80,21 @@ export interface SellBounds {
   floor: Prisma.Decimal | null;
   /** traderPrice + autoUplift. NULL = no auto-fill configured. */
   autoFill: Prisma.Decimal | null;
+}
+
+/**
+ * The PRIMARY line's two numbers (043).
+ *
+ *   floor = traderPrice + operation                  — the minimum a primary
+ *                                                       selling price may be
+ *   auto  = that, with `primary_margin` applied,      — what the field pre-fills
+ *           rounded to 1dp, never below the floor        at
+ *
+ * Both NULL when the country has no `country_fees` row — refused, not defaulted.
+ */
+export interface PrimaryBounds {
+  floor: Prisma.Decimal | null;
+  auto: Prisma.Decimal | null;
 }
 
 export const SELL_RULES_KEY = 'pricing:sellrules:all';
@@ -88,25 +120,49 @@ export class SellRulesService {
    */
   async all(): Promise<Record<number, SellRuleRow>> {
     return this.cache.getOrLoad(SELL_RULES_KEY, SellRulesService.TTL, async () => {
-      // The margin profile per country (037). One row per country
-      // (`uq_margin_country`); a country with none is simply absent from this
-      // map, and `derive()` returns null bounds for it — the same "not
-      // configured" degradation the `country_fees` columns had before 037.
-      const rows = await this.db.marginProfile.findMany({
-        select: {
-          countryId: true,
-          merchantProfit: true,
-          systemFee: true,
-          autoUplift: true,
-        },
-      });
+      // Two small tables, merged by country_id:
+      //   • margin_profiles (037/043) — one row per country (`uq_margin_country`)
+      //   • country_fees   (005)     — one row per country, `operation` = the
+      //                                sum of delivery + call-centre
+      // A country may have EITHER, NEITHER or BOTH. Absent halves stay null and
+      // every `derive*` treats null as "not configured" — never as zero.
+      const [profiles, fees] = await Promise.all([
+        this.db.marginProfile.findMany({
+          select: {
+            countryId: true,
+            merchantProfit: true,
+            systemFee: true,
+            autoUplift: true,
+            primaryMargin: true,
+          },
+        }),
+        this.db.countryFee.findMany({
+          where: { active: true, deletedAt: null },
+          select: { countryId: true, deliveryFee: true, callcenterFee: true },
+        }),
+      ]);
+
       const out: Record<number, SellRuleRow> = {};
-      for (const r of rows) {
-        out[r.countryId] = {
-          merchantProfit: r.merchantProfit?.toFixed(2) ?? null,
-          systemFee: r.systemFee?.toFixed(2) ?? null,
-          autoUplift: r.autoUplift?.toFixed(2) ?? null,
-        };
+      const row = (id: number): SellRuleRow =>
+        (out[id] ??= {
+          merchantProfit: null,
+          systemFee: null,
+          autoUplift: null,
+          operationFee: null,
+          primaryMargin: null,
+        });
+
+      for (const p of profiles) {
+        const r = row(p.countryId);
+        r.merchantProfit = p.merchantProfit?.toFixed(2) ?? null;
+        r.systemFee = p.systemFee?.toFixed(2) ?? null;
+        r.autoUplift = p.autoUplift?.toFixed(2) ?? null;
+        r.primaryMargin = p.primaryMargin ?? null;
+      }
+      for (const f of fees) {
+        row(f.countryId).operationFee = f.deliveryFee
+          .plus(f.callcenterFee)
+          .toFixed(2);
       }
       return out;
     });
@@ -159,11 +215,54 @@ export class SellRulesService {
     return { floor, autoFill };
   }
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // PRIMARY (drop-shipping) — a SEPARATE calculation (043). Does not consult
+  // merchantProfit / systemFee / autoUplift.
+  // ───────────────────────────────────────────────────────────────────────────
+
+  /** The primary floor + auto-fill for one SKU's country and cost. */
+  async primaryBounds(
+    countryId: number,
+    traderPrice: Prisma.Decimal,
+  ): Promise<PrimaryBounds> {
+    return SellRulesService.derivePrimary((await this.all())[countryId], traderPrice);
+  }
+
+  /** Synchronous form, for a caller that already holds `all()` (the picker). */
+  static derivePrimary(
+    rules: SellRuleRow | undefined,
+    traderPrice: Prisma.Decimal,
+  ): PrimaryBounds {
+    // No `country_fees` row ⇒ no operation fee ⇒ nothing to build a primary
+    // price on. Refuse, the same way `derive` refuses a missing margin profile.
+    if (!rules || rules.operationFee == null) return { floor: null, auto: null };
+
+    const floor = traderPrice
+      .add(new Prisma.Decimal(rules.operationFee))
+      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+
+    // Margin applies to `floor` (price + operation); a BY-RANGE band is chosen
+    // by `traderPrice` (the product price alone).
+    const auto = applyPrimaryMargin(
+      floor,
+      readPrimaryMargin(rules.primaryMargin),
+      traderPrice,
+    );
+    return { floor, auto };
+  }
+
   /**
-   * ▲ CALL THIS IN THE SAME FLOW AS ANY WRITE TO A MARGIN PROFILE. This is the
-   *   freshness mechanism; the 30d TTL is only the reclaim.
+   * ▲ CALL THIS IN THE SAME FLOW AS ANY WRITE TO A MARGIN PROFILE OR TO
+   *   `country_fees`. This is the freshness mechanism; the 30d TTL is only the
+   *   reclaim.
    */
   async invalidate(): Promise<void> {
     await this.cache.del(SELL_RULES_KEY);
+    // The order picker's 6h result cache carries none of this configuration in
+    // its key; it is orphaned by the `sellcfg` version bump that a
+    // `product_sell_prices` write already performs. A margin-profile or a
+    // country-fees edit changes what the picker's primary / up-sell suggestions
+    // resolve to, so bump the same namespace here.
+    await this.cache.bumpVersion('sellcfg');
   }
 }

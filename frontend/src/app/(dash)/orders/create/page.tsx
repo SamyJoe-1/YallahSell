@@ -218,11 +218,11 @@ export default function CreateOrderPage() {
       });
 
       // The result IS the next decision, so it gets buttons rather than a toast
-      // that vanishes while the agent is still reading the reference.
+      // that vanishes while the agent is still reading the order id.
       const next = await popup.choose({
         type: "success",
         title: t("intake.created"),
-        message: t("intake.createdBody", { ref: created.reference }),
+        message: t("intake.createdBody", { id: created.id }),
         actions: [
           { key: "view", label: t("intake.viewOrder") },
           { key: "stay", label: t("intake.createAnother"), variant: "outline" },

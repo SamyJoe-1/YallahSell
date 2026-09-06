@@ -941,10 +941,14 @@ export class AdminResolver {
 
   @Query(() => AdminArchivePageModel)
   @Permissions('archive.view')
-  adminArchiveList(
+  async adminArchiveList(
     @Args() args: AdminArchiveArgs,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<AdminArchivePageModel> {
-    return this.archive.listBatches(args);
+    return this.archive.listBatches(
+      args,
+      await this.authz.hasAll(me.id, ['users.viewPii']),
+    );
   }
 
   /**
@@ -1096,7 +1100,7 @@ export class AdminResolver {
       { key: 'docType', label: 'Document', width: 14 },
       { key: 'kind', label: 'Kind', width: 14 },
       { key: 'label', label: 'Label', width: 26 },
-      { key: 'orderReference', label: 'Source', width: 18 },
+      { key: 'orderId', label: 'Order ID', type: 'number', width: 14 },
       { key: 'epoch', label: 'Epoch', type: 'number', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'grossBase', label: 'Amount (USD)', type: 'number', width: 14 },

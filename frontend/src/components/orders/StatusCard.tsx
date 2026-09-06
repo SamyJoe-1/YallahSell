@@ -8,6 +8,7 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/cn";
 import { Avatar, Card, CardButton, RelativeTime } from "./ui";
+import { STATUS_ICON } from "@/app/(dash)/orders/OrderStatusBadge";
 import {
   advanceOrderDispatch,
   backToPending,
@@ -222,6 +223,7 @@ export function StatusCard({
             {order.nextStatuses.map((s) => {
               const on = picked === s;
               const skin = SKIN[s];
+              const StatusIcon = STATUS_ICON[s];
               const allowed =
                 s === "cancelled" ? order.can.cancelOrder : order.can.advanceStatus;
               return (
@@ -238,14 +240,18 @@ export function StatusCard({
                     on ? skin.on : cn("bg-transparent", skin.off),
                   )}
                 >
+                  {/* Fixed 1rem box in BOTH states so checking / unchecking
+                      never changes the chip's height. Unselected shows the
+                      status' own glyph — the same one the queue's Status cell
+                      uses; selected swaps to a plain check on a tinted disc. */}
                   <span
                     aria-hidden="true"
                     className={cn(
                       "flex h-4 w-4 items-center justify-center rounded-full",
-                      on ? "bg-white/25" : skin.dot,
+                      on && "bg-white/25",
                     )}
                   >
-                    {on && (
+                    {on ? (
                       <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none">
                         <path
                           d="m5 13 4 4L19 7"
@@ -255,6 +261,8 @@ export function StatusCard({
                           strokeLinejoin="round"
                         />
                       </svg>
+                    ) : (
+                      <StatusIcon className="h-3 w-3" />
                     )}
                   </span>
                   {t(`status.${s}` as MessageKey)}

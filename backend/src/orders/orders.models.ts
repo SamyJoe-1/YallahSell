@@ -291,11 +291,6 @@ registerEnumType(BulkTransitionResultKindGql, {
 @ObjectType('BulkTransitionOutcome')
 export class BulkTransitionOutcomeModel {
   @Field(() => ID) orderId!: string;
-  @Field(() => String, {
-    nullable: true,
-    description: 'The order reference, for the report. NULL if the id was unknown.',
-  })
-  reference!: string | null;
   @Field(() => BulkTransitionResultKindGql)
   kind!: BulkTransitionResultKindGql;
   @Field(() => String, {
@@ -369,6 +364,20 @@ export class OrderItemModel {
       "The price the server would use for an up-sell of this PRIMARY line's SKU — the stored platform price, else the drop-shipping country auto-uplift. The add-up-sell dialog pre-fills its editable Unit price box with this. NULL when nothing resolves (the Up-sell button is hidden then) and on non-primary lines.",
   })
   upsellPrice!: string | null;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'DISPLAY ONLY (043). The per-piece primary price to show in the line table so it agrees with the COD in the totals: `primaryTotal ÷ qty`, one decimal. Populated ONLY when the order has exactly one primary product line — with more than one there is no honest way to split one COD, so it stays NULL. Always NULL on non-primary lines. Never settles anything; `primaryTotal` remains the order-level number.',
+  })
+  primaryUnitPrice!: string | null;
+
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'The per-piece floor for this PRIMARY line — `product cost + operation` (043), the same number the picker seed and the line-edit price field are checked against. Populated ONLY alongside `primaryUnitPrice` (single primary product line, drop-shipping) and NULL everywhere else. Advisory for the UI; the server re-checks `primaryTotal >= floor * qty` on write.',
+  })
+  primaryMinPrice!: string | null;
 }
 
 @ObjectType('OrderContact')
@@ -749,6 +758,17 @@ export class OrderPickerOptionModel {
       'Decimal string — what this line will cost the CUSTOMER, already resolved: trader price +40% on a drop-shipping order, the merchant’s own manual number on a wholesale one. NULL for primary and free_gift, which have no per-piece price. The cost basis is deliberately absent from this payload: it is what we pay, and this dialog is open in front of an agent who is on the phone to the customer.',
   })
   offerPrice!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'PRIMARY picker, drop-shipping only (043). Suggested per-piece selling price: configured `sell_price`, else `primary_margin` on `cost + operation`, else `cost + operation`. NULL for other kinds, on wholesale, and where the country has no `country_fees` row. The manual order form multiplies this by qty to pre-fill the order COD.',
+  })
+  primaryAutoPrice!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'PRIMARY picker, drop-shipping only (043). `cost + operation` — the floor the pre-filled COD may not go below.',
+  })
+  primaryMinPrice!: string | null;
   @Field(() => Int) stock!: number;
 }
 
@@ -1110,7 +1130,6 @@ export class OrderDeleteLinkModel {
 @ObjectType('OrderDeleteBlocker')
 export class OrderDeleteBlockerModel {
   @Field(() => ID) id!: string;
-  @Field() reference!: string;
   @Field() reason!: string;
 }
 

@@ -449,7 +449,9 @@ const ORDER: CascadePlan = {
   table: 'orders',
   db: 'catalog',
   label: 'Order',
-  labelColumn: 'reference',
+  // The order ID is the only handle we surface — everywhere except the row
+  // directly under the ID in the orders table. `reference` is never shown here.
+  labelColumn: 'id',
   blockWhen: 'finance_settled_at IS NOT NULL',
   blockReason:
     'This order is financially settled — archiving it would hide a paid order from the wallet ledger. Reset or cancel it first.',

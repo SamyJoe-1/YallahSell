@@ -122,7 +122,6 @@ export class WalletTxnRowModel {
   @Field(() => String, { nullable: true }) userLabel!: string | null;
   /** Set for kind 'order'. */
   @Field(() => ID, { nullable: true }) orderId!: string | null;
-  @Field(() => String, { nullable: true }) orderReference!: string | null;
   @Field(() => Int, { nullable: true }) epoch!: number | null;
   /** USD, signed decimal string. The only figure the cards sum. */
   @Field() grossBase!: string;

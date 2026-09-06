@@ -155,8 +155,8 @@ export default function OrderViewPage() {
             reads at a glance.
           - Stock / Finance are presence indicators, not the finance card's job
             to explain — two circles, each with a tooltip on hover or focus.
-          - `reference` is the marketer's own number and rides as a chip only on
-            storefront orders; an in-house order shows the id alone.
+          - The order id is the only identifier shown. The old storefront
+            `reference` chip was removed — we identify every order by id.
           - Prev / Next walks the caller's pending+processing queue by id (see
             `fetchOrderNeighbors`): deterministic, never wraps, cannot loop. */}
       <header className="flex flex-wrap items-center gap-2">
@@ -164,12 +164,6 @@ export default function OrderViewPage() {
           <span>#{order.id}</span>
           <CopyIdButton id={order.id} label={t("orders.copyId")} />
         </h1>
-
-        {order.store && (
-          <Pill tone="neutral" title={order.reference}>
-            {order.reference}
-          </Pill>
-        )}
 
         {/* Which merchant owns the order — always shown. The server sends
             `#<id>` for everyone and `#<id> <username>` for a `users.viewPii`

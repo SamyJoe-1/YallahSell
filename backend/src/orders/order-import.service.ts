@@ -174,7 +174,6 @@ export interface ImportOutcome {
   message: string | null;
   /** Present when `ok` is true. */
   orderId: string | null;
-  reference: string | null;
   clientName: string;
   phone: string;
   /** Products on the order (or attempted), for the report's context column. */
@@ -377,7 +376,6 @@ export class OrderImportService {
           reason,
           message: skipMessage(reason, detail),
           orderId: null,
-          reference: null,
           clientName: (head.name ?? '').trim(),
           phone: (head.mobile ?? '').trim(),
           products: group.rows.map((r) => (r.product ?? '').trim()).join(', '),
@@ -497,7 +495,7 @@ export class OrderImportService {
             //   the operator searches for in the skip report, so a bare id
             //   would just move the lookup into their day instead.
             where: { openPhoneKey: { in: [...phonesWanted] } },
-            select: { id: true, reference: true, openPhoneKey: true },
+            select: { id: true, openPhoneKey: true },
           })
         : Promise.resolve([]),
     ]);
@@ -512,7 +510,7 @@ export class OrderImportService {
     const openByPhone = new Map<string, string>();
     for (const o of openOrders) {
       if (o.openPhoneKey && !openByPhone.has(o.openPhoneKey)) {
-        openByPhone.set(o.openPhoneKey, o.reference);
+        openByPhone.set(o.openPhoneKey, o.id.toString());
       }
     }
 
@@ -539,7 +537,6 @@ export class OrderImportService {
           reason,
           message: skipMessage(reason, detail),
           orderId: null,
-          reference: null,
           clientName: p.name,
           phone: `+${p.phone.code} ${p.phone.national}`,
           products: label,
@@ -716,7 +713,6 @@ export class OrderImportService {
         reason: null,
         message: null,
         orderId: hit.id,
-        reference: hit.reference,
         clientName: s.name,
         phone: `+${s.phone.code} ${s.phone.national}`,
         products: s.productLabel,
@@ -755,7 +751,7 @@ export class OrderImportService {
     staged: StagedOrder[],
     ctx: IntakeContext,
     scope: ImportScope,
-  ): Promise<Map<string, { id: string; reference: string }>> {
+  ): Promise<Map<string, { id: string }>> {
     return this.db.$transaction(
       async (tx) => {
         /* 1. Customers.
@@ -893,10 +889,7 @@ export class OrderImportService {
             return new Map(
               staged.map(
                 (s, i) =>
-                  [
-                    s.key,
-                    { id: idByRef.get(refs[i])!.toString(), reference: refs[i] },
-                  ] as const,
+                  [s.key, { id: idByRef.get(refs[i])!.toString() }] as const,
               ),
             );
           } catch (e) {

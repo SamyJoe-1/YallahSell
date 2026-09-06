@@ -7,6 +7,7 @@ import {
   type OrderType,
 } from './order-status';
 import type { Settlement, Totals } from './order-money';
+import { Prisma } from '../prisma/catalog/generated';
 import type {
   OrderActivityChangeModel,
   OrderCapabilitiesModel,
@@ -109,6 +110,7 @@ export class OrdersMapper {
     canCrossSell?: boolean;
     priceEditable?: boolean;
     upsellPrice?: string | null;
+    primaryMinPrice?: string | null;
     lineTotal: { toFixed(n: number): string };
     sku?: {
       code: string;
@@ -151,7 +153,45 @@ export class OrdersMapper {
       // country auto-uplift), for the add dialog to pre-fill. Null when nothing
       // resolves — the Up-sell button is hidden in that case anyway.
       upsellPrice: i.upsellPrice ?? null,
+      // Filled in by `toDetail` for the sole primary line of a single-product
+      // order (043). Default NULL here so every other path is correct by
+      // omission.
+      primaryUnitPrice: null,
+      // The per-piece `cost + operation` floor, computed upstream in
+      // `itemOfferability` for every primary line. `withPrimaryUnitPrice` keeps
+      // it ONLY on the sole primary line — the one place a per-piece number is
+      // meaningful — and nulls it everywhere else.
+      primaryMinPrice: i.primaryMinPrice ?? null,
     };
+  }
+
+  /**
+   * DISPLAY ONLY (043). Stamp the per-piece primary price on the line table so
+   * it agrees with the COD shown in the totals: `primaryTotal ÷ qty`, one
+   * decimal. Done ONLY when there is exactly ONE primary product line — one COD
+   * cannot be honestly split across several, so those stay blank. `primaryTotal`
+   * itself is untouched; this never settles anything.
+   */
+  private static withPrimaryUnitPrice(
+    items: OrderItemModel[],
+    primaryTotal: Prisma.Decimal,
+  ): OrderItemModel[] {
+    const primaries = items.filter((it) => it.kind === 'primary');
+    const only = primaries.length === 1 ? primaries[0] : null;
+    // `primaryMinPrice` rides in from `itemOfferability` on every primary line,
+    // but a per-piece figure only means something when there is exactly one —
+    // clear it everywhere else so the field and `primaryUnitPrice` always
+    // appear together or not at all.
+    for (const it of items) {
+      if (it !== only) it.primaryMinPrice = null;
+    }
+    if (only && only.qty > 0) {
+      only.primaryUnitPrice = primaryTotal
+        .div(only.qty)
+        .toDecimalPlaces(1, Prisma.Decimal.ROUND_HALF_UP)
+        .toFixed(1);
+    }
+    return items;
   }
 
   toDetail(d: {
@@ -220,7 +260,10 @@ export class OrdersMapper {
       noAnswerStreak: o.noAnswerStreak,
       cancelReason: o.cancelReason?.content ?? null,
 
-      items: (o.items ?? []).map((i: any) => this.toItem(i)),
+      items: OrdersMapper.withPrimaryUnitPrice(
+        (o.items ?? []).map((i: any) => this.toItem(i)),
+        o.primaryTotal,
+      ),
       contacts: (o.contacts ?? []).map((c: any) => ({
         id: c.id.toString(),
         channel: c.channel,

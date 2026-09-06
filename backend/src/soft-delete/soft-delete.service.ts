@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { AdminReadCacheService } from '../admin/admin.read-cache.service';
+import { merchantRef } from '../common/merchant-ref';
 import { ActivityService } from '../activity/activity.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import {
@@ -979,15 +980,18 @@ export class SoftDeleteService {
    * ten tables to render a count — the numbers were captured when the delete
    * ran and cannot drift afterwards.
    */
-  async listBatches(args: {
-    page?: number;
-    perPage?: number;
-    search?: string;
-    entity?: string;
-    restored?: boolean;
-    /** archived | restored | purged | all — the screen's toggler. */
-    state?: string;
-  }): Promise<ArchiveBatchPage> {
+  async listBatches(
+    args: {
+      page?: number;
+      perPage?: number;
+      search?: string;
+      entity?: string;
+      restored?: boolean;
+      /** archived | restored | purged | all — the screen's toggler. */
+      state?: string;
+    },
+    canViewPii = false,
+  ): Promise<ArchiveBatchPage> {
     // Cache policy — `admin:v{admincount}:read:archive.batches:{hash}`, TTL
     // 24h. The `admincount` namespace is bumped by `invalidate()` below on
     // every archive, restore and purge, i.e. by every operation that can
@@ -995,19 +999,27 @@ export class SoftDeleteService {
     // an uncached list meant a COUNT plus a paginated join with an actor
     // lookup on every visit to a screen that had not changed since the last
     // one.
-    return this.reads.read('archive.batches', args, [], () =>
-      this.loadBatches(args),
+    return this.reads.read(
+      'archive.batches',
+      args,
+      // `users.viewPii` shapes the actor column (`#<id>` vs `#<id> <username>`),
+      // so it is part of the cache key — same contract as `users.list`.
+      canViewPii ? ['pii'] : [],
+      () => this.loadBatches(args, canViewPii),
     );
   }
 
-  private async loadBatches(args: {
-    page?: number;
-    perPage?: number;
-    search?: string;
-    entity?: string;
-    restored?: boolean;
-    state?: string;
-  }): Promise<ArchiveBatchPage> {
+  private async loadBatches(
+    args: {
+      page?: number;
+      perPage?: number;
+      search?: string;
+      entity?: string;
+      restored?: boolean;
+      state?: string;
+    },
+    canViewPii = false,
+  ): Promise<ArchiveBatchPage> {
     const perPage = Math.min(Math.max(args.perPage ?? 25, 1), 200);
 
     const where: Record<string, unknown> = {};
@@ -1043,9 +1055,9 @@ export class SoftDeleteService {
       skip: (page - 1) * perPage,
       take: perPage,
       include: {
-        // Denormalized label is on the batch, but the actor's CURRENT name is
+        // Denormalized label is on the batch, but the actor's CURRENT handle is
         // better than a stale copy — and it is one join, not one per row.
-        actor: { select: { firstName: true, lastName: true, email: true } },
+        actor: { select: { id: true, username: true } },
       },
     });
 
@@ -1058,7 +1070,7 @@ export class SoftDeleteService {
         steps: this.parseSummary(b.summaryJson),
         totalRows: b.totalRows,
         actorName: b.actor
-          ? `${b.actor.firstName} ${b.actor.lastName}`.trim() || b.actor.email
+          ? merchantRef(b.actor.id, b.actor.username, canViewPii)
           : null,
         createdAt: b.createdAt.toISOString(),
         restoredAt: b.restoredAt?.toISOString() ?? null,

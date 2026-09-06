@@ -702,7 +702,7 @@ export class AdminProductFormModel {
 @ObjectType('AdminMerchantOption')
 export class AdminMerchantOptionModel {
   @Field(() => ID) id!: string;
-  /** Real name when there is one, handle otherwise. Never empty. */
+  /** `#<id> <username>` for a `users.viewPii` holder, `#<id>` otherwise. */
   @Field() label!: string;
   @Field({ nullable: true }) username?: string;
 }
@@ -725,7 +725,7 @@ export class AdminOptionModel {
 @ObjectType('AdminActivityActor')
 export class AdminActivityActorModel {
   @Field(() => ID) id!: string;
-  /** Full name when set, username otherwise. Never empty. */
+  /** `#<id> <username>` for a `users.viewPii` holder, `#<id>` otherwise. */
   @Field() label!: string;
 }
 

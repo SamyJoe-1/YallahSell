@@ -645,6 +645,7 @@ const en = {
   "orders.removeLineBody": "The line is removed from the order and the totals are recalculated.",
   "orders.removePrimaryBody": "Removing a primary product also removes any up-sell of the same product, because an up-sell is extra units of something on the order.",
   "orders.primaryNoPrice": "Primary products are not priced per piece - the order total is one number the marketer declared.",
+  "orders.primaryUnitDerived": "Order total ÷ quantity - shown for reference only, it does not settle anything.",
   "orders.giftNoPrice": "A free gift is free.",
   "orders.servicesPriceLocked":
     "This price is set by the merchant on his own product pricing and cannot be changed here.",
@@ -663,6 +664,7 @@ const en = {
   "orders.pickerMore": "More products match - refine the search.",
   "orders.pickerNoSelection": "Pick a product",
   "orders.stockCount": "{n} in stock",
+  "orders.primaryBelowMin": "Price must be at least {v} (product cost + operation).",
 
   "orders.clientSaved": "Client information saved.",
   "orders.pickCity": "Pick a city...",
@@ -757,7 +759,7 @@ const en = {
   "intake.needCountry": "Pick the country.",
   "intake.needProfile": "Pick a fee profile - it is what prices this kind of work.",
   "intake.created": "Order created",
-  "intake.createdBody": "{ref} is in the queue. Add its products from the order page.",
+  "intake.createdBody": "Order #{id} is in the queue. Add its products from the order page.",
   "intake.viewOrder": "View order",
   "intake.createAnother": "Create another",
   "intake.importTitle": "Import orders",
@@ -1561,6 +1563,7 @@ const ar: Record<MessageKey, string> = {
   "orders.removeLineBody": "سيُحذف السطر من الطلب وتُعاد الإجماليات تلقائياً.",
   "orders.removePrimaryBody": "حذف منتج أساسي يحذف معه أي زيادة كمية (Up-sell) للمنتج نفسه، لأن الزيادة هي قطع إضافية من منتج موجود في الطلب.",
   "orders.primaryNoPrice": "المنتجات الأساسية لا تُسعَّر بالقطعة — إجمالي الطلب رقم واحد يحدده المسوّق.",
+  "orders.primaryUnitDerived": "إجمالي الطلب ÷ الكمية — للاسترشاد فقط ولا يُحتسب في التسوية.",
   "orders.giftNoPrice": "الهدية مجانية.",
   "orders.servicesPriceLocked":
     "هذا السعر يحدده التاجر في تسعير منتجاته ولا يمكن تغييره من هنا.",
@@ -1579,6 +1582,7 @@ const ar: Record<MessageKey, string> = {
   "orders.pickerMore": "هناك المزيد — حدّد البحث أكثر.",
   "orders.pickerNoSelection": "اختر منتجاً",
   "orders.stockCount": "{n} في المخزون",
+  "orders.primaryBelowMin": "يجب ألا يقل السعر عن {v} (تكلفة المنتج + التشغيل).",
 
   "orders.clientSaved": "تم حفظ بيانات العميل.",
   "orders.pickCity": "اختر المدينة...",
@@ -1673,7 +1677,7 @@ const ar: Record<MessageKey, string> = {
   "intake.needCountry": "اختر الدولة.",
   "intake.needProfile": "اختر قائمة أسعار — هي ما يُسعّر هذا النوع من العمل.",
   "intake.created": "تم إنشاء الطلب",
-  "intake.createdBody": "{ref} أصبح في قائمة الانتظار. أضف منتجاته من صفحة الطلب.",
+  "intake.createdBody": "الطلب رقم ‎#{id}‎ أصبح في قائمة الانتظار. أضف منتجاته من صفحة الطلب.",
   "intake.viewOrder": "عرض الطلب",
   "intake.createAnother": "إنشاء طلب آخر",
   "intake.importTitle": "استيراد الطلبات",

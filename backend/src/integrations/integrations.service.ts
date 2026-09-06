@@ -8,6 +8,7 @@ import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { AuthzService } from '../authz/authz.service';
 import { AppException } from '../common/errors/app.exception';
+import { merchantRef } from '../common/merchant-ref';
 import {
   buildMappingDocument,
   MappingError,
@@ -161,23 +162,29 @@ export class IntegrationsService {
     actorId: bigint,
   ): Promise<IntegrationPageModel> {
     const owner = await this.scopeFor(actorId, args.userId);
+    const canViewPii = await this.authz.hasAll(actorId, ['users.viewPii']);
 
     // A merchant's own list is small, cached whole, and filtered in memory —
     // one Redis GET serves a page change. The cross-merchant list is unbounded
     // and pages in SQL. Same screen, two access patterns, stated rather than
     // blurred.
     if (owner !== null && !args.userId) {
-      const all = await this.byOwner(owner);
+      const all = await this.byOwner(owner, canViewPii);
       return this.paginate(this.filterInMemory(all, args), args);
     }
-    return this.listFromDb(args, owner);
+    return this.listFromDb(args, owner, canViewPii);
   }
 
   /** One merchant's whole list, cache-first. */
-  private async byOwner(userId: bigint): Promise<IntegrationModel[]> {
+  private async byOwner(
+    userId: bigint,
+    canViewPii: boolean,
+  ): Promise<IntegrationModel[]> {
     const v = await this.cache.version(IntegrationsService.NS);
     return this.cache.getOrLoad(
-      `cat:int:v${v}:user:${userId}`,
+      // `users.viewPii` in the key: the owner column is `#<id>` or
+      // `#<id> <username>` and the two must not share an entry.
+      `cat:int:v${v}:user:${userId}:${canViewPii ? 'pii' : 'nopii'}`,
       IntegrationsService.TTL_SEC,
       async () => {
         const rows = await this.db.integration.findMany({
@@ -185,7 +192,7 @@ export class IntegrationsService {
           orderBy: { createdAt: 'desc' },
           include: this.rowInclude(),
         });
-        return this.mapRows(rows);
+        return this.mapRows(rows, canViewPii);
       },
     );
   }
@@ -239,6 +246,7 @@ export class IntegrationsService {
   private async listFromDb(
     args: IntegrationListArgs,
     owner: bigint | null,
+    canViewPii: boolean,
   ): Promise<IntegrationPageModel> {
     const where: Prisma.IntegrationWhereInput = {
       deletedAt: null,
@@ -273,7 +281,7 @@ export class IntegrationsService {
 
     const from = total === 0 ? 0 : (page - 1) * args.perPage + 1;
     return {
-      rows: await this.mapRows(rows),
+      rows: await this.mapRows(rows, canViewPii),
       pageInfo: {
         page,
         perPage: args.perPage,
@@ -322,6 +330,7 @@ export class IntegrationsService {
    */
   private async mapRows(
     rows: Array<Record<string, unknown>>,
+    canViewPii: boolean,
   ): Promise<IntegrationModel[]> {
     const ids = [...new Set(rows.map((r) => r.userId as bigint))];
     const users = ids.length
@@ -334,12 +343,13 @@ export class IntegrationsService {
         })
       : [];
     const nameById = new Map(users.map((u) => [u.id.toString(), u.username]));
-    return rows.map((r) => this.mapRow(r, nameById));
+    return rows.map((r) => this.mapRow(r, nameById, canViewPii));
   }
 
   private mapRow(
     r: Record<string, any>,
     nameById: Map<string, string | null>,
+    canViewPii: boolean,
   ): IntegrationModel {
     const type = r.type as IntegrationTypeGql;
     const state = !r.verifiedAt
@@ -382,7 +392,11 @@ export class IntegrationsService {
       countryCode: r.country?.code ?? '',
       flagSvg: r.country?.flagSvg ?? undefined,
       userId: String(r.userId),
-      userName: nameById.get(String(r.userId)) ?? undefined,
+      userName: merchantRef(
+        r.userId as bigint,
+        nameById.get(String(r.userId)),
+        canViewPii,
+      ),
       target,
       // Path only — the credential half is never in a list response.
       webhookPath: PUSH_TYPES.has(type)
@@ -426,6 +440,7 @@ export class IntegrationsService {
     if (!row) throw AppException.notFound('That integration no longer exists.');
     await this.assertOwner(row.userId, actorId);
 
+    const canViewPii = await this.authz.hasAll(actorId, ['users.viewPii']);
     const nameById = new Map<string, string | null>();
     const user = await this.auth.user.findUnique({
       where: { id: row.userId },
@@ -442,7 +457,7 @@ export class IntegrationsService {
           : null;
 
     return {
-      integration: this.mapRow(row as never, nameById),
+      integration: this.mapRow(row as never, nameById, canViewPii),
       mapping: rawDoc ? this.mappingModel(rawDoc) : undefined,
       products: (row.products ?? []).map((p) => this.skuModel(p.sku)),
     };
@@ -1112,7 +1127,12 @@ export class IntegrationsService {
       where: { id },
       include: this.rowInclude(),
     });
-    return (await this.mapRows([fresh as never]))[0];
+    return (
+      await this.mapRows(
+        [fresh as never],
+        await this.authz.hasAll(actorId, ['users.viewPii']),
+      )
+    )[0];
   }
 
   /**

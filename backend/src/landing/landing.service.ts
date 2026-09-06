@@ -10,6 +10,7 @@ import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
 import { AppException } from '../common/errors/app.exception';
+import { merchantRef } from '../common/merchant-ref';
 import { absoluteMediaUrl, PUBLIC_CATALOG_URL } from '../common/public-urls';
 import { Locale } from '../catalog/catalog.models';
 import {
@@ -250,7 +251,11 @@ export class LandingService {
       const all = await this.byOwner(owner);
       return this.paginate(this.filterInMemory(all, args), args);
     }
-    return this.listFromDb(args, owner);
+    return this.listFromDb(
+      args,
+      owner,
+      await this.authz.hasAll(actorId, ['users.viewPii']),
+    );
   }
 
   private async byOwner(merchantId: bigint): Promise<LandingRowModel[]> {
@@ -317,6 +322,7 @@ export class LandingService {
   private async listFromDb(
     args: LandingListArgs,
     owner: bigint | null,
+    canViewPii: boolean,
   ): Promise<LandingPageListModel> {
     const needle = args.search?.trim();
     const where: Prisma.LandingPageWhereInput = {
@@ -354,7 +360,7 @@ export class LandingService {
 
     const from = total === 0 ? 0 : (page - 1) * args.perPage + 1;
     return {
-      rows: await this.mapRows(rows, /* withMerchant */ true),
+      rows: await this.mapRows(rows, /* withMerchant */ true, canViewPii),
       pageInfo: {
         page,
         perPage: args.perPage,
@@ -400,6 +406,7 @@ export class LandingService {
   private async mapRows(
     rows: Array<Record<string, any>>,
     withMerchant: boolean,
+    canViewPii = false,
   ): Promise<LandingRowModel[]> {
     let nameById = new Map<string, string | null>();
     if (withMerchant) {
@@ -412,12 +419,15 @@ export class LandingService {
         : [];
       nameById = new Map(users.map((u) => [u.id.toString(), u.username]));
     }
-    return rows.map((r) => this.mapRow(r, withMerchant ? nameById : null));
+    return rows.map((r) =>
+      this.mapRow(r, withMerchant ? nameById : null, canViewPii),
+    );
   }
 
   private mapRow(
     r: Record<string, any>,
     nameById: Map<string, string | null> | null,
+    canViewPii = false,
   ): LandingRowModel {
     const prices: Prisma.Decimal[] = (r.skus ?? []).map(
       (s: { price: Prisma.Decimal }) => s.price,
@@ -445,7 +455,13 @@ export class LandingService {
       countryCode: (r.country?.code ?? '').toUpperCase(),
       flagSvg: r.country?.flagSvg ?? null,
       merchantId: nameById ? String(r.merchantId) : null,
-      merchantName: nameById?.get(String(r.merchantId)) ?? null,
+      merchantName: nameById
+        ? merchantRef(
+            r.merchantId as bigint,
+            nameById.get(String(r.merchantId)),
+            canViewPii,
+          )
+        : null,
       priceFrom: min
         ? {
             amount: min.toFixed(2),
@@ -555,6 +571,7 @@ export class LandingService {
       row: this.mapRow(
         row as unknown as Record<string, any>,
         new Map([[row.merchantId.toString(), owner?.username ?? null]]),
+        await this.authz.hasAll(actorId, ['users.viewPii']),
       ),
       draftSlug: draft && draft.slug !== row.slug ? draft.slug : null,
       theme: (draft?.theme ?? row.theme) as never,

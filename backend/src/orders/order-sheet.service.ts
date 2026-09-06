@@ -55,7 +55,7 @@ export interface ParsedSheet {
 export interface ReportRow {
   row: number;
   status: string;
-  reference: string;
+  orderId: string;
   clientName: string;
   phone: string;
   products: string;
@@ -231,7 +231,7 @@ export class OrderSheetService {
    * The import report.
    *
    * ▲ IT LISTS EVERY ORDER, NOT JUST THE FAILURES. An operator who imported
-   *   1,842 of 1,900 needs the 1,842 references as much as the 58 reasons —
+   *   1,842 of 1,900 needs the 1,842 order ids as much as the 58 reasons —
    *   that column is how they reconcile the sheet they sent against the system
    *   the next morning. `Status` leads so a single filter separates the two.
    */
@@ -244,7 +244,7 @@ export class OrderSheetService {
       [
         { key: 'row', label: 'Sheet row', type: 'number', width: 12 },
         { key: 'status', label: 'Status', type: 'text', width: 12 },
-        { key: 'reference', label: 'Order reference', type: 'text', width: 22 },
+        { key: 'orderId', label: 'Order ID', type: 'text', width: 14 },
         { key: 'clientName', label: 'Client', type: 'text', width: 24 },
         { key: 'phone', label: 'Phone', type: 'text', width: 18 },
         { key: 'products', label: 'Products', type: 'text', width: 26 },

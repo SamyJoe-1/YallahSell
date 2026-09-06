@@ -290,7 +290,6 @@ export class OrderClientService {
         where: { id: input.orderId, deletedAt: null },
         select: {
           id: true,
-          reference: true,
           status: true,
           countryId: true,
           clientId: true,
@@ -392,7 +391,7 @@ export class OrderClientService {
           action: 'order.client_updated',
           entityType: 'order',
           entityId: order.id,
-          entityLabel: order.reference,
+          entityLabel: String(order.id),
           summary: `Updated client information (${Object.keys(diff).join(', ')})`,
           diff,
           actorId,

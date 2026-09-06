@@ -86,6 +86,19 @@ export class PricingSkuRow {
    * NULL on Services (nothing falls back) and on an unconfigured country.
    */
   @Field({ nullable: true }) autoPrice?: string;
+
+  /**
+   * PRIMARY (drop-shipping) only (043). The floor a configured primary
+   * `sellPrice` may not go below — `traderPrice + operation`
+   * (`delivery + call-centre`). NULL = the country has no `country_fees` row.
+   */
+  @Field({ nullable: true }) primaryMinPrice?: string;
+  /**
+   * PRIMARY only (043). What an empty "Selling price" resolves to on a primary
+   * line: `margin_profiles.primary_margin` applied to the floor, rounded to
+   * 1dp. NULL when the country has no `country_fees` row.
+   */
+  @Field({ nullable: true }) primaryAutoPrice?: string;
 }
 
 @ObjectType()
