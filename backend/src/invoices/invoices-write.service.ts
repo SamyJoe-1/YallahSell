@@ -55,7 +55,11 @@ interface Prepared {
  *   3. `WalletWriteService.applyInvoicePayout` writes the `kind='payout'`
  *      `wallet_txn` and folds `+amountBase` into `withdrawn_base`.
  *   4. The `wallet_invoice_payment` row is written / flipped to `approved` with
- *      the txn link — `ck_invpay_shape` enforces that pairing.
+ *      the txn link set in the SAME statement. This method is the only writer
+ *      of `wallet_txn_id`, so a non-approved row can never carry one;
+ *      `uq_invpay_txn_link` backs the 1:1, and `ck_invpay_shape` enforces the
+ *      `approved ⇒ decided_at` half (MySQL 8 bars the txn column from a CHECK —
+ *      it is in an FK `ON DELETE SET NULL`).
  *
  * `requestPayment` moves NOTHING — it only inserts a `pending` row. `reject…`
  * moves nothing either. Money moves exclusively on an admin approval.

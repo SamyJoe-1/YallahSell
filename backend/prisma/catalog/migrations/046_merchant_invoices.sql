@@ -217,17 +217,20 @@ CREATE TABLE IF NOT EXISTS `wallet_invoice_payment` (
   CONSTRAINT `ck_invpay_amount` CHECK (`amount_src` > 0 AND `amount_base` > 0),
   CONSTRAINT `ck_invpay_rate`   CHECK (`blended_rate` > 0),
   -- Shape by status:
-  --   approved   was decided (`decided_at` set). It is written WITH its
-  --              `wallet_txn_id`, but that link is `ON DELETE SET NULL` — the
-  --              031 admin feed may prune the payout row, and the payment
-  --              record (with its proof) must survive that. So the link is not
-  --              part of the invariant; `decided_at` is.
-  --   pending /
-  --   rejected   never had a payout row — `wallet_txn_id` must be NULL.
-  -- Enforced, not trusted.
+  --   approved   was decided — `decided_at` set.
+  --   pending    not yet decided — `decided_at` NULL.
+  --   rejected   decided (refused) — `decided_at` set.
+  -- So the DB-level invariant is simply: approved ⇒ decided.
+  --
+  -- The "pending/rejected ⇒ `wallet_txn_id` IS NULL" half CANNOT be a CHECK:
+  -- MySQL 8 forbids a column from appearing in both a CHECK and an FK
+  -- referential action, and `wallet_txn_id` is `ON DELETE SET NULL` in
+  -- `fk_invpay_txn` (err 3823). That half is enforced in the write layer
+  -- instead — `InvoicesWriteService` is the ONLY writer of `wallet_txn_id`
+  -- and sets it exclusively inside the approval transaction alongside
+  -- `status='approved'`; `uq_invpay_txn_link` backs it at the DB.
   CONSTRAINT `ck_invpay_shape` CHECK (
-    (`status` = 'approved' AND `decided_at` IS NOT NULL)
-    OR (`status` <> 'approved' AND `wallet_txn_id` IS NULL)
+    `status` <> 'approved' OR `decided_at` IS NOT NULL
   )
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
