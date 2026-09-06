@@ -123,14 +123,8 @@ export default function MyInvoicesPage() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
-        {!loaded ? (
-          <p className="text-sm text-[var(--text-faint)]">Loading…</p>
-        ) : !invoice ? (
-          <p className="text-sm text-[var(--text-muted)]">
-            You have no outstanding invoice — nothing is owed to the platform.
-          </p>
-        ) : (
+      {loaded && invoice && (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold text-[var(--color-danger)]">
@@ -156,8 +150,8 @@ export default function MyInvoicesPage() {
               )}
             </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <DataTable<InvoicePaymentRow>
         title="All Invoices"
