@@ -26,6 +26,12 @@ export interface PricingSkuRow {
   sellPrice?: string;
   /** Empty = auto (drop-shipping) or NOT OFFERED (Services). */
   upSellPrice?: string;
+  /**
+   * Giveaway flag (044). TRUE = an order line on this SKU is added as a free
+   * gift (priced 0, cost charged to the merchant). Per SKU, so drop-shipping
+   * and Services carry it independently.
+   */
+  isFreeGift: boolean;
   /** How many SKUs THIS sku is cross-sold with (036) — the "View N" count. */
   crossSellCount: number;
   /** `cost + merchant profit + system fee`. Absent on Services rows. */
@@ -72,7 +78,7 @@ const PRICING_FIELDS = `
     rows {
       skuId code variety countryId countryCode currencySymbol
       traderPrice sellPrice upSellPrice crossSellCount minPrice autoPrice
-      primaryMinPrice primaryAutoPrice
+      primaryMinPrice primaryAutoPrice isFreeGift
     }
   }
 `;
@@ -91,6 +97,8 @@ export interface PricingRowInput {
   merchantKey: string;
   sellPrice?: string;
   upSellPrice?: string;
+  /** Giveaway flag (044) — sent on every submitted row. */
+  isFreeGift: boolean;
 }
 
 export async function saveProductPricing(

@@ -62,6 +62,7 @@ const SKU_SELECT = {
   saleType: true,
   merchantKey: true,
   merchantId: true,
+  isFreeGift: true,
   country: { select: { code: true, currencySymbol: true } },
 } as const;
 
@@ -230,6 +231,7 @@ export class PricingService {
         autoPrice: bounds.autoFill?.toFixed(2),
         primaryMinPrice: primary.floor?.toFixed(2),
         primaryAutoPrice: primary.auto?.toFixed(2),
+        isFreeGift: sku.isFreeGift,
       };
       group.rows.push(out);
     }
@@ -299,6 +301,9 @@ export class PricingService {
       countryId: number;
       sellPrice: Prisma.Decimal | null;
       upSellPrice: Prisma.Decimal | null;
+      isFreeGift: boolean;
+      /** True only when `isFreeGift` differs from what the SKU currently holds. */
+      freeGiftDirty: boolean;
     };
     const planned: Planned[] = [];
 
@@ -363,12 +368,29 @@ export class PricingService {
         countryId: sku.countryId,
         sellPrice,
         upSellPrice,
+        isFreeGift: r.isFreeGift,
+        freeGiftDirty: r.isFreeGift !== sku.isFreeGift,
       });
     }
 
-    let changed = 0;
+    // One SKU can change its price row AND its free-gift flag in the same save;
+    // it is still ONE variant touched, so count distinct SKUs, not writes.
+    const touched = new Set<string>();
     await this.db.$transaction(async (tx) => {
       for (const p of planned) {
+        // The free-gift flag is a `product_skus` column, not part of the price
+        // row — updated on its own so it survives the "both prices cleared ⇒
+        // delete the row" branch below. Only touched when it actually changed,
+        // so opening the dialog and pressing Save does not re-timestamp every
+        // SKU.
+        if (p.freeGiftDirty) {
+          await tx.productSku.update({
+            where: { id: p.skuId },
+            data: { isFreeGift: p.isFreeGift },
+          });
+          touched.add(p.skuId.toString());
+        }
+
         const existing = await tx.productSellPrice.findUnique({
           where: {
             merchantKey_skuId: { merchantKey: p.merchantKey, skuId: p.skuId },
@@ -384,7 +406,7 @@ export class PricingService {
         if (p.sellPrice === null && p.upSellPrice === null) {
           if (existing) {
             await tx.productSellPrice.delete({ where: { id: existing.id } });
-            changed++;
+            touched.add(p.skuId.toString());
           }
           continue;
         }
@@ -404,7 +426,7 @@ export class PricingService {
           },
           update: { sellPrice: p.sellPrice, upSellPrice: p.upSellPrice, active: true },
         });
-        changed++;
+        touched.add(p.skuId.toString());
       }
     });
 
@@ -417,11 +439,15 @@ export class PricingService {
       );
     }
 
+    const changed = touched.size;
+    const giftChanges = planned.filter((p) => p.freeGiftDirty).length;
     this.activity.record({
       action: 'product.pricing_changed',
       entityType: 'product',
       entityId: BigInt(input.productId),
-      summary: `Sell pricing updated for ${changed} SKU(s)`,
+      summary:
+        `Sell pricing updated for ${changed} SKU(s)` +
+        (giftChanges ? `, free-gift flag changed on ${giftChanges}` : ''),
       actorId,
     });
 
@@ -447,6 +473,7 @@ export class PricingService {
    * linked ones flagged `selected`.
    */
   async crossSellBoard(
+    viewerId: bigint,
     sourceSkuId: bigint,
     merchantKey: bigint,
     search?: string | null,
@@ -454,6 +481,14 @@ export class PricingService {
   ): Promise<CrossSellBoardModel> {
     const platform = merchantKey === 0n;
     const term = (search ?? '').trim().slice(0, 60);
+
+    // "View" (`onlySelected`) is a read — the already-linked list, gated with
+    // the query at `products.view`. "Add" enumerates the whole same-country
+    // catalogue with cost-derived floors on it: that is the write-side tool,
+    // so it demands `products.pricing` the same way `saveCrossSell` does.
+    if (!onlySelected && !(await this.authz.hasAll(viewerId, ['products.pricing']))) {
+      throw AppException.forbidden();
+    }
 
     const source = await this.db.productSku.findFirst({
       where: { id: sourceSkuId, merchantKey, deletedAt: null },

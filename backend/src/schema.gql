@@ -2673,6 +2673,7 @@ type PricingGroup {
 }
 
 input PricingRowInput {
+  isFreeGift: Boolean!
   merchantKey: ID!
   sellPrice: String
   skuId: ID!
@@ -2686,6 +2687,7 @@ type PricingSkuRow {
   countryId: Int!
   crossSellCount: Int!
   currencySymbol: String!
+  isFreeGift: Boolean!
   minPrice: String
   primaryAutoPrice: String
   primaryMinPrice: String

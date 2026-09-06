@@ -11,9 +11,13 @@ import { AppException } from '../common/errors/app.exception';
  *     even when the caller holds none of the three gates directly.
  *  2. The real `held` set is never mutated (no cross-request leakage of the
  *     temporary union).
- *  3. Every guard `transition()` has is preserved: seller-owned, the atomic
- *     conditional UPDATE / lost-update race, and statuses that cannot reach
+ *  3. Every guard `transition()` has is preserved: the atomic conditional
+ *     UPDATE / lost-update race, and statuses that cannot reach
  *     `accepted_admin` at all (already live, or rejected).
+ *  4. A wholesale-only (Services) product is NOT blocked here — `accepted_admin`
+ *     means "approved", and marketplace visibility is the read layer's job
+ *     (`PUBLIC_PRODUCT` filters `isDropshipping`). See the note in
+ *     `product-status.service.ts`.
  */
 describe('ProductStatusService.publishDirect', () => {
   function makeService(overrides: {
@@ -21,7 +25,6 @@ describe('ProductStatusService.publishDirect', () => {
       id: number;
       status: string;
       titleEn: string;
-      supplyModel: string;
     }> | null;
     heldPermissions?: Set<string>;
     executeRawResult?: number;
@@ -30,7 +33,6 @@ describe('ProductStatusService.publishDirect', () => {
       id: 1,
       status: 'moderator_approval',
       titleEn: 'Wireless Headphones',
-      supplyModel: 'dropshipping',
     };
 
     const findFirst = jest.fn().mockResolvedValue(product);
@@ -127,7 +129,6 @@ describe('ProductStatusService.publishDirect', () => {
         id: 1,
         status: 'accepted_admin',
         titleEn: 'Already Live',
-        supplyModel: 'dropshipping',
       },
     });
 
@@ -140,25 +141,34 @@ describe('ProductStatusService.publishDirect', () => {
         id: 1,
         status: 'rejected_moderator',
         titleEn: 'Needs Reopening',
-        supplyModel: 'dropshipping',
       },
     });
 
     await expect(service.publishDirect(1, 42n)).rejects.toBeInstanceOf(AppException);
   });
 
-  it('rejects a seller-owned product even though the transition itself is legal', async () => {
+  it('publishes a wholesale-only (Services) product — `accepted_admin` is "approved", not "on the marketplace"', async () => {
+    // The old blacklist refused this transition for a non-dropshipping
+    // product. That was the wrong layer: `PUBLIC_PRODUCT` in catalog.service.ts
+    // filters `isDropshipping` on every public read and the sitemap, so a
+    // Services product at `accepted_admin` still appears nowhere public — and
+    // blocking the status left it with no terminal approved state at all.
     const { service, executeRawUnsafe } = makeService({
       product: {
         id: 1,
         status: 'moderator_approval',
-        titleEn: 'Sellers Own Goods',
-        supplyModel: 'seller_owned',
+        titleEn: 'Merchant Services Widget',
       },
+      heldPermissions: new Set(['products.publish']),
     });
 
-    await expect(service.publishDirect(1, 42n)).rejects.toBeInstanceOf(AppException);
-    expect(executeRawUnsafe).not.toHaveBeenCalled();
+    await expect(service.publishDirect(1, 42n)).resolves.toBe('accepted_admin');
+    expect(executeRawUnsafe).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE products SET status'),
+      'accepted_admin',
+      1,
+      'moderator_approval',
+    );
   });
 
   it('reports a conflict when the row moved between the read and the conditional update', async () => {

@@ -58,6 +58,7 @@ import { ActorLabelService } from './actor-label.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { orderCacheKey } from './orders.cache';
 import { rollUp, type LineInput } from './order-money';
+import { giftRatioError } from './free-gift-ratio';
 import { SellPriceService } from '../pricing/sell-price.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
 import type { OrderStatus } from './order-status';
@@ -98,7 +99,7 @@ export class OrderItemsService {
   private async recompute(tx: Tx, orderId: bigint): Promise<void> {
     const order = await tx.order.findUniqueOrThrow({
       where: { id: orderId },
-      select: { primaryTotal: true },
+      select: { primaryTotal: true, finalTotal: true },
     });
     const lines = await tx.orderItem.findMany({
       where: { orderId },
@@ -113,6 +114,11 @@ export class OrderItemsService {
         liftCostTotal: t.liftCostTotal,
         freeGiftCost: t.freeGiftCost,
         grandTotal: t.grandTotal,
+        // Revenue lift changed ⇒ the final price changes with it. When an
+        // override is set (always, on imported orders), re-base it onto the new
+        // primary + lift so the driver is told to collect the up-sell too.
+        // `grandTotal >= primaryTotal` always, so the DB floor still holds.
+        ...(order.finalTotal !== null ? { finalTotal: t.grandTotal } : {}),
       },
     });
   }
@@ -159,6 +165,7 @@ export class OrderItemsService {
         merchantKey: true,
         traderPrice: true,
         code: true,
+        isFreeGift: true,
       },
     });
     if (!sku) throw AppException.notFound('Product variant not found');
@@ -308,21 +315,40 @@ export class OrderItemsService {
       }
 
       if (input.kind === 'free_gift') {
-        const gift = await tx.productLink.findFirst({
-          where: {
-            type: 'free_gift',
-            active: true,
-            deletedAt: null,
-            sourceProductId: null, // the global pool
-            targetProductId: sku.productId,
-          },
-          select: { id: true },
-        });
-        if (!gift) {
-          throw AppException.validation(
-            'That product is not available as a free gift',
-          );
+        // Source (044): the SKU is flagged `is_free_gift`, OR its product is in
+        // the legacy product-level pool. Either qualifies.
+        if (!sku.isFreeGift) {
+          const gift = await tx.productLink.findFirst({
+            where: {
+              type: 'free_gift',
+              active: true,
+              deletedAt: null,
+              sourceProductId: null, // the global pool
+              targetProductId: sku.productId,
+            },
+            select: { id: true },
+          });
+          if (!gift) {
+            throw AppException.validation(
+              'That product is not available as a free gift',
+            );
+          }
         }
+
+        // Ratio (044): 2 up-sell UNITS earn 1 free-gift unit — enforced here,
+        // not just hidden on the button. See free-gift-ratio.ts.
+        const grouped = await tx.orderItem.groupBy({
+          by: ['kind'],
+          where: { orderId: order.id, kind: { in: ['up_sell', 'free_gift'] } },
+          _sum: { qty: true },
+        });
+        const sumOf = (k: Kind): number =>
+          grouped.find((g) => g.kind === k)?._sum.qty ?? 0;
+        const ratioErr = giftRatioError(
+          sumOf('up_sell'),
+          sumOf('free_gift') + input.qty,
+        );
+        if (ratioErr) throw AppException.validation(ratioErr);
       }
 
       // ── Price ────────────────────────────────────────────────────────────
@@ -463,6 +489,26 @@ export class OrderItemsService {
 
       const qty = patch.qty ?? item.qty;
       if (qty <= 0) throw AppException.validation('Quantity must be at least 1');
+
+      // Ratio (044): raising a free-gift line still has to stay within
+      // floor(upSellUnits / 2) across the whole order. Same rule as addItem.
+      if (item.kind === 'free_gift' && qty > item.qty) {
+        const grouped = await tx.orderItem.groupBy({
+          by: ['kind'],
+          where: {
+            orderId: item.orderId,
+            kind: { in: ['up_sell', 'free_gift'] },
+          },
+          _sum: { qty: true },
+        });
+        const sumOf = (k: Kind): number =>
+          grouped.find((g) => g.kind === k)?._sum.qty ?? 0;
+        const ratioErr = giftRatioError(
+          sumOf('up_sell'),
+          sumOf('free_gift') - item.qty + qty,
+        );
+        if (ratioErr) throw AppException.validation(ratioErr);
+      }
 
       let unitPrice = item.unitPrice;
       if (patch.unitPrice != null && patch.unitPrice !== '') {

@@ -6,10 +6,10 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
-import { Permissions } from '../authz/permissions.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 import { AppException } from '../common/errors/app.exception';
+import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
 
 /**
@@ -171,18 +171,41 @@ export class UploadedMediaModel {
 export class MediaResolver {
   private static readonly logger = new Logger(MediaResolver.name);
 
-  constructor(private readonly activity: ActivityService) {}
+  constructor(
+    private readonly activity: ActivityService,
+    private readonly authz: AuthzService,
+  ) {}
 
+  /**
+   * TWO DOORS INTO ONE UPLOAD, mirroring `AdminResolver.adminSaveProduct`.
+   *
+   * Staff hold `products.manage` and may write to any folder in `FOLDERS`. A
+   * MERCHANT holds `products.request` instead — the grant that lets him submit
+   * a product for review through the same wizard — and without a media path of
+   * his own he could fill every field of that wizard except the one that needs
+   * a file, which is the "You do not have access to this resource" the
+   * thumbnail step used to throw.
+   *
+   * The guard is broadened, not removed: `products.request` alone still can NOT
+   * reach `banners`, `categories` or any other section's folder — a merchant's
+   * request only ever carries product media, so his uploads are PINNED to
+   * `products/` regardless of what the client sent. Every other check
+   * (magic bytes, size, UUID name, allow-listed extension) is unchanged and
+   * lives once in `store()` below.
+   */
   @Mutation(() => UploadedMediaModel)
-  // One grant for all media. Splitting it per section would mean someone who
-  // may edit a banner could not upload its image — a permission that forbids
-  // half of a single action.
-  @Permissions('products.manage')
-  uploadMedia(
+  async uploadMedia(
     @Args('input') input: UploadMediaInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
-    return this.store(input, input.folder, MAX_BYTES, me);
+    const canManage = await this.authz.hasAny(me.id, ['products.manage']);
+    const isMerchant =
+      !canManage && (await this.authz.hasAny(me.id, ['products.request']));
+    if (!canManage && !isMerchant) throw AppException.forbidden();
+
+    // A merchant may only attach product media; the folder is not his to pick.
+    const folder = isMerchant ? 'products' : input.folder;
+    return this.store(input, folder, MAX_BYTES, me);
   }
 
   /**

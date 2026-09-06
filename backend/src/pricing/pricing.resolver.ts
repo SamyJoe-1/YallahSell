@@ -11,9 +11,14 @@
  * thereby decide margins). Call-centre agents do not hold it; supervisors and
  * above do.
  *
- * The cross-sell board is a WRITE-SIDE tool — it exists only to be saved from,
- * and it enumerates the catalogue with cost-derived floors on it — so it is
- * gated on the write grant, not the read one.
+ * The cross-sell board's "Add" mode is a WRITE-SIDE tool — it enumerates the
+ * whole same-country catalogue with cost-derived floors on it — so that mode
+ * needs the write grant. Its "View" mode (`onlySelected`) is a plain read: the
+ * short, already-linked list this SKU is cross-sold with, no catalogue scan.
+ * So the query is gated on `products.view` and the service demands
+ * `products.pricing` only when `onlySelected` is false. A merchant (who holds
+ * `products.view` but not `products.pricing`) can therefore open "View" and is
+ * blocked at "Add" — which is exactly what the dialog's own buttons imply.
  */
 
 import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
@@ -62,8 +67,9 @@ export class PricingResolver {
    * cross-sold with; false is "Add" — the whole same-country catalogue.
    */
   @Query(() => CrossSellBoardModel)
-  @Permissions('products.pricing')
+  @Permissions('products.view')
   crossSellBoard(
+    @CurrentUser() me: AuthContextUser,
     @Args('sourceSkuId', { type: () => ID }) sourceSkuId: string,
     @Args('merchantKey', { type: () => ID }) merchantKey: string,
     @Args('search', { type: () => String, nullable: true }) search?: string,
@@ -71,6 +77,7 @@ export class PricingResolver {
     onlySelected?: boolean,
   ): Promise<CrossSellBoardModel> {
     return this.pricing.crossSellBoard(
+      me.id,
       BigInt(sourceSkuId),
       BigInt(merchantKey),
       search,

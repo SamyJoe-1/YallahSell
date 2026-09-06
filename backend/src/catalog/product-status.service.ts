@@ -83,7 +83,7 @@ export class ProductStatusService {
 
     const row = await this.db.product.findFirst({
       where: { id: productId, deletedAt: null },
-      select: { id: true, status: true, titleEn: true, isDropshipping: true },
+      select: { id: true, status: true, titleEn: true },
     });
     if (!row) throw AppException.notFound('That product does not exist.');
 
@@ -106,20 +106,23 @@ export class ProductStatusService {
       );
     }
 
-    // THE BLACKLIST, enforced at the gate rather than only at the read.
+    // `accepted_admin` means APPROVED, not "on the marketplace".
     //
-    // The marketplace is 100% drop-shipping, so a wholesale-only product must
-    // not merely be filtered out of the storefront queries — it must be unable
-    // to reach the status that means "public" in the first place. Two
-    // independent defences: a wholesale-only product cannot become
-    // `accepted_admin` here, and every public read filters `isDropshipping`
-    // anyway. Either alone would be enough; having both means neither a missed
-    // query nor a direct status write can put one on the storefront.
-    if (to === 'accepted_admin' && !row.isDropshipping) {
-      throw AppException.validation(
-        'This is a wholesale-only product — the marketplace is drop-shipping only. Tick Drop-shipping on the product before publishing it.',
-      );
-    }
+    // This gate used to refuse `→ accepted_admin` for a wholesale-only
+    // (Services) product, on the theory that the status itself must be
+    // unreachable for anything the storefront should not show. That was the
+    // wrong layer: marketplace visibility is `PUBLIC_PRODUCT` in
+    // `catalog.service.ts` — `status = accepted_admin` AND `isDropshipping =
+    // true` AND `deletedAt IS NULL`, all three, spread into every rail, facet,
+    // search and the sitemap. A Services product at `accepted_admin` still
+    // fails the `isDropshipping` half and appears nowhere public.
+    //
+    // Blocking the status instead left Services products with NO terminal
+    // approved state — they could crawl to `admin_approval` and stick — and it
+    // contradicted the landing-pages picker, which already requires a
+    // wholesale product to be at `accepted_admin` before a Services COD page
+    // can be built on it (`landing.service.ts`). The read-layer filter is the
+    // one true marketplace gate; this is just "the reviewers said yes".
 
     // Atomic conditional: legal against the status we verified, and nobody
     // else's move slipped in between.
@@ -175,9 +178,9 @@ export class ProductStatusService {
    * own rule 4 (holding all three gates collapses straight to `accepted_admin`
    * — see product-status.ts) by unioning the three gate permissions into the
    * held-set for THIS call only. Every consequence of a real 3-gate approval
-   * therefore still applies unchanged: the wholesale-only guard, the atomic
-   * conditional update, the cache bumps, the activity log — the only thing
-   * different is where the extra permissions came from.
+   * therefore still applies unchanged: the atomic conditional update, the
+   * cache bumps, the activity log — the only thing different is where the
+   * extra permissions came from.
    *
    * `held` itself (what the user actually has) is never mutated or persisted —
    * the augmentation lives only in the local Set built below.
@@ -185,7 +188,7 @@ export class ProductStatusService {
   async publishDirect(productId: number, actorId: bigint): Promise<ProductStatus> {
     const row = await this.db.product.findFirst({
       where: { id: productId, deletedAt: null },
-      select: { id: true, status: true, titleEn: true, isDropshipping: true },
+      select: { id: true, status: true, titleEn: true },
     });
     if (!row) throw AppException.notFound('That product does not exist.');
 
@@ -211,15 +214,10 @@ export class ProductStatusService {
       );
     }
 
-    // Same blacklist guard as `transition()` — a direct publish must not be
-    // able to do what a normal approval cannot. This is the path the form's
-    // "Publish" button takes, so without it the one-click route would be the
-    // one hole in the rule.
-    if (!row.isDropshipping) {
-      throw AppException.validation(
-        'This is a wholesale-only product — the marketplace is drop-shipping only. Tick Drop-shipping on the product before publishing it.',
-      );
-    }
+    // No wholesale-only guard here either — see the note in `transition()`.
+    // `accepted_admin` is "approved", and the marketplace read filters
+    // `isDropshipping` regardless, so a one-click publish of a Services
+    // product approves it without ever putting it on the storefront.
 
     // Same atomic conditional update as `transition()` — see its docblock for
     // why the write is conditioned on the status we just verified.

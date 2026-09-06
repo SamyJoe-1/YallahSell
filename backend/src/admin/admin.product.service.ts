@@ -409,6 +409,9 @@ export class AdminProductService {
    *     stock; the marketplace side belongs to the platform.
    *   • every SKU is wholesale and owned by HIM — any other `merchantId`, or a
    *     drop-shipping row, is rewritten rather than trusted.
+   *   • no `badge` — the storefront merchandising pill ("Best seller", "New")
+   *     is the platform's to assign; his form has no such control, so a value
+   *     in the payload is a crafted request and is dropped.
    *   • stock is not his to set — the caller holds no `products.stock`, and the
    *     markets path already discards the two stock fields when `canStock` is
    *     false (see `widen`).
@@ -420,12 +423,14 @@ export class AdminProductService {
     input: {
       isDropshipping: boolean;
       isWholesale: boolean;
+      badge?: string | null;
       offers?: { skus: { saleType: string; merchantId?: string }[] }[];
     },
     merchantId: bigint,
   ): void {
     input.isWholesale = true;
     input.isDropshipping = false;
+    input.badge = null;
     const mid = merchantId.toString();
     for (const o of input.offers ?? []) {
       for (const s of o.skus) {

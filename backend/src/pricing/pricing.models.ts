@@ -28,6 +28,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
   IsInt,
   IsOptional,
   IsString,
@@ -66,6 +67,14 @@ export class PricingSkuRow {
 
   /** NULL = auto (drop-shipping) or NOT OFFERED (Services). */
   @Field({ nullable: true }) upSellPrice?: string;
+
+  /**
+   * Giveaway flag (044). TRUE = an order line on this SKU is added as a
+   * `free_gift` (priced 0, cost charged to the merchant). Lives on the SKU
+   * itself, so it is independent per channel — the drop-shipping and Services
+   * rows for one combination carry their own value.
+   */
+  @Field() isFreeGift!: boolean;
 
   /**
    * How many SKUs THIS SKU is currently cross-sold with (036). Cross-sell is a
@@ -144,6 +153,11 @@ export class PricingRowInput {
    */
   @Field({ nullable: true }) @IsOptional() @IsString() sellPrice?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() upSellPrice?: string;
+  /**
+   * Giveaway flag (044) for this SKU. Sent on every row the dialog submits —
+   * a plain boolean, not one of the "nothing means clear" money strings.
+   */
+  @Field() @IsBoolean() isFreeGift!: boolean;
 }
 
 @InputType()

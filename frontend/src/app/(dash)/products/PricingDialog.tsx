@@ -56,12 +56,15 @@ import { CrossSellDialog } from "./CrossSellDialog";
 interface Draft {
   sellPrice: string;
   upSellPrice: string;
+  /** 044 — giveaway flag. A plain boolean, unrelated to the price fields. */
+  isFreeGift: boolean;
 }
 
 function draftOf(row: PricingSkuRow): Draft {
   return {
     sellPrice: row.sellPrice ?? "",
     upSellPrice: row.upSellPrice ?? "",
+    isFreeGift: row.isFreeGift,
   };
 }
 
@@ -194,7 +197,12 @@ export function PricingDialog({
         const d = drafts[key];
         if (!d) continue;
         const o = draftOf(r);
-        if (d.sellPrice !== o.sellPrice || d.upSellPrice !== o.upSellPrice) return true;
+        if (
+          d.sellPrice !== o.sellPrice ||
+          d.upSellPrice !== o.upSellPrice ||
+          d.isFreeGift !== o.isFreeGift
+        )
+          return true;
       }
     }
     return false;
@@ -215,7 +223,12 @@ export function PricingDialog({
           .filter((r) => {
             const d = drafts[`${g.merchantKey}:${r.skuId}`];
             const o = draftOf(r);
-            return d && (d.sellPrice !== o.sellPrice || d.upSellPrice !== o.upSellPrice);
+            return (
+              d &&
+              (d.sellPrice !== o.sellPrice ||
+                d.upSellPrice !== o.upSellPrice ||
+                d.isFreeGift !== o.isFreeGift)
+            );
           })
           .map((r) => {
             const d = drafts[`${g.merchantKey}:${r.skuId}`];
@@ -228,6 +241,8 @@ export function PricingDialog({
               // 043: platform now stores a primary selling price too.
               sellPrice: d.sellPrice.trim(),
               upSellPrice: d.upSellPrice.trim(),
+              // 044: giveaway flag, always sent for a submitted row.
+              isFreeGift: d.isFreeGift,
             };
           }),
       );
@@ -287,7 +302,7 @@ export function PricingDialog({
                     <table
                       className={cn(
                         "w-full text-sm",
-                        platform ? "min-w-[52rem]" : "min-w-[44rem]",
+                        platform ? "min-w-[58rem]" : "min-w-[50rem]",
                       )}
                     >
                       <thead className="bg-[var(--surface-muted)] text-start">
@@ -302,13 +317,19 @@ export function PricingDialog({
                             <th className="p-2 text-start font-medium">Selling price</th>
                           ) : null}
                           <th className="p-2 text-start font-medium">Up-sell price</th>
+                          {/* 044 — giveaway flag, per SKU, both groups. */}
+                          <th className="p-2 text-center font-medium">Free gift</th>
                           <th className="p-2 text-start font-medium">Cross-sell</th>
                         </tr>
                       </thead>
                       <tbody>
                         {g.rows.map((r) => {
                           const key = `${g.merchantKey}:${r.skuId}`;
-                          const d = drafts[key] ?? { sellPrice: "", upSellPrice: "" };
+                          const d = drafts[key] ?? {
+                            sellPrice: "",
+                            upSellPrice: "",
+                            isFreeGift: false,
+                          };
                           const upErr = errors[`${key}:up`];
                           const sellErr = errors[`${key}:sell`];
                           return (
@@ -392,6 +413,22 @@ export function PricingDialog({
                                     r.autoPrice ? `Auto · ${r.autoPrice}` : "Enter price"
                                   }
                                   symbol={r.currencySymbol}
+                                />
+                              </td>
+                              {/* 044 — giveaway flag. A ticked SKU is added to
+                                  an order as a free_gift (price 0, cost charged
+                                  to the merchant). Independent of the price
+                                  fields; no validation coupling. */}
+                              <td className="p-2 text-center align-middle">
+                                <input
+                                  type="checkbox"
+                                  className="h-4 w-4 cursor-pointer accent-primary-600 disabled:cursor-not-allowed"
+                                  checked={d.isFreeGift}
+                                  disabled={!canEdit}
+                                  aria-label={`Mark ${r.code} as a free gift`}
+                                  onChange={(e) =>
+                                    set(key, { isFreeGift: e.target.checked })
+                                  }
                                 />
                               </td>
                               {/* Cross-sell is SKU→SKU: this row's SKU is the

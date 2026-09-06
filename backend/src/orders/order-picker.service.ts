@@ -203,10 +203,25 @@ export class OrderPickerService {
       return targetSkus.map((s) => s.productId);
     }
 
-    // free_gift — the GLOBAL pool (product_links rows with a NULL source), and
-    // global on BOTH sides: ck_plinks_gift_global pins gift links to
-    // merchant_key 0, because the gift pool is ours to fund and ours to curate.
-    const gifts = await this.db.productLink.findMany({
+    // free_gift — two sources, unioned (044):
+    //   • the old GLOBAL pool (product_links, NULL source, merchant_key 0) — a
+    //     product-level list, drop-shipping only.
+    //   • SKUs flagged `is_free_gift` in THIS order's country + merchant pool,
+    //     which is what makes gifts work on Services orders at all.
+    // The product-id restriction is not enough on its own — a product may have
+    // one flagged SKU and one not — so `run()` re-applies the SKU-level test.
+    // Returning `null` here (no restriction) and letting `run()` own the whole
+    // rule keeps it in one place.
+    return null;
+  }
+
+  /**
+   * Products in the legacy product-level free-gift pool (044). `merchant_key 0`
+   * only — the pool was always drop-shipping — so it contributes nothing to a
+   * Services order's picker.
+   */
+  private async giftPoolProductIds(): Promise<number[]> {
+    const rows = await this.db.productLink.findMany({
       where: {
         type: 'free_gift',
         active: true,
@@ -217,7 +232,7 @@ export class OrderPickerService {
       select: { targetProductId: true },
       distinct: ['targetProductId'],
     });
-    return gifts.map((g) => g.targetProductId);
+    return rows.map((r) => r.targetProductId);
   }
 
   async search(q: PickerQuery): Promise<PickerResult> {
@@ -308,6 +323,23 @@ export class OrderPickerService {
       },
       ...(productIds ? { productId: { in: productIds } } : {}),
     };
+
+    // free_gift (044): a SKU is giftable iff it is flagged `is_free_gift`, OR
+    // its product sits in the legacy product-level pool. The country + merchant
+    // clauses above already scope it to this order's stock pool, so a Services
+    // order sees its merchant's flagged SKUs and nothing of ours. `AND` (not a
+    // second `where.OR`) so it composes with the search `OR` below.
+    if (kind === 'free_gift') {
+      const poolIds = await this.giftPoolProductIds();
+      where.AND = [
+        {
+          OR: [
+            { isFreeGift: true },
+            ...(poolIds.length ? [{ productId: { in: poolIds } }] : []),
+          ],
+        },
+      ];
+    }
 
     if (search) {
       where.OR = [

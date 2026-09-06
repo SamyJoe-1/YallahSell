@@ -112,10 +112,16 @@ export function ProductsCard({
   const [removing, setRemoving] = React.useState<OrderItemRow | null>(null);
 
   const primaryCount = order.items.filter((i) => i.kind === "primary").length;
-  // Per the spec: the Free-Gift button appears only once there is an up-sell to
-  // justify one. A gift is funded out of the lift's profit, so offering it on an
-  // order with no lift is offering to give away the marketer's margin.
-  const hasUpsell = order.items.some((i) => i.kind === "up_sell");
+  // 044 — a gift is funded out of the lift's profit, at a fixed ratio: 2 up-sell
+  // UNITS earn 1 free-gift unit. The button shows only while the order is still
+  // under that cap; `OrderItemsService` re-checks it on the server, this is the
+  // courtesy that keeps the agent from opening a picker that will only refuse.
+  const unitsOf = (kind: string): number =>
+    order.items
+      .filter((i) => i.kind === kind)
+      .reduce((sum, i) => sum + i.qty, 0);
+  const giftAllowance = Math.floor(unitsOf("up_sell") / 2);
+  const canAddGift = giftAllowance > unitsOf("free_gift");
 
   return (
     <>
@@ -128,7 +134,7 @@ export function ProductsCard({
               <CardButton onClick={() => setPicker({ kind: "primary" })} icon={<PlusIcon />}>
                 {t("orders.addPrimary")}
               </CardButton>
-              {hasUpsell && (
+              {canAddGift && (
                 // Matches the Free Gifts tile on Totals.
                 <CardButton
                   tone="rose"

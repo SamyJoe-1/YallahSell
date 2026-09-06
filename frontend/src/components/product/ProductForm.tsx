@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Stepper } from "@/components/ui/Stepper";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import {
+  fieldClass,
   LocalizedField,
   SearchSelectField,
   TextField,
@@ -28,12 +29,14 @@ import { RichTextField } from "@/components/form/RichTextField";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
 import { VarietyEditor } from "./VarietyEditor";
 import {
+  Cell,
   hydratePricing,
   makeOfferDraft,
   OfferEditor,
   pickLane,
   reconcileSkus,
 } from "./OfferEditor";
+import { Select, type SelectOption } from "@/components/ui/Select";
 import { SkuWorkspace } from "./SkuWorkspace";
 import { StatusPanel } from "./StatusPanel";
 import { DevicePreview } from "./DevicePreview";
@@ -60,6 +63,7 @@ import {
   type ProductDraft,
 } from "@/lib/product-draft";
 import { PRODUCT_BADGES } from "@/lib/product-badges";
+import { generateSkuCode } from "@/lib/sku-generator";
 
 /**
  * Create and edit a product — ONE component for both.
@@ -92,7 +96,7 @@ import { PRODUCT_BADGES } from "@/lib/product-badges";
  * button the server will refuse.
  */
 
-const STEPS = [
+const STAFF_STEPS = [
   { label: "Basic Info" },
   { label: "Thumbnail & Media" },
   { label: "Market Handling" },
@@ -100,7 +104,20 @@ const STEPS = [
   { label: "Review & Publish" },
 ];
 
-const LAST_STEP = STEPS.length - 1;
+/**
+ * A MERCHANT sees four steps, not five. He submits one Services SKU under his
+ * own name (the server forces that shape regardless) — there is no sale-type to
+ * pick and no option/variety matrix to build, so the "Variants" step is not
+ * just hidden, it does not exist for him. Kept as a separate array rather than
+ * a `.filter()` so the step a message points at is a constant per mode, not a
+ * number that shifts when the list is rebuilt.
+ */
+const MERCHANT_STEPS = [
+  { label: "Basic Info" },
+  { label: "Thumbnail & Media" },
+  { label: "Markets" },
+  { label: "Review & Submit" },
+];
 
 /**
  * Which step every validation key lives on, and what to call it in a summary.
@@ -255,6 +272,15 @@ export function ProductForm({ productId }: { productId?: number }) {
   const merchantMode = !canManage && permissions.includes("products.request");
   const canSubmitReview = canManage || merchantMode;
 
+  // The merchant's wizard is one step shorter (no Variants). Every "which step
+  // is this?" below reads these, never a literal, so the two layouts stay in
+  // sync from one place.
+  const STEPS = merchantMode ? MERCHANT_STEPS : STAFF_STEPS;
+  const LAST_STEP = STEPS.length - 1;
+  /** Staff-only. -1 in merchant mode so `step === VARIANTS_STEP` is never true. */
+  const VARIANTS_STEP = merchantMode ? -1 : 3;
+  const REVIEW_STEP = LAST_STEP;
+
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [step, setStep] = React.useState(0);
@@ -316,8 +342,11 @@ export function ProductForm({ productId }: { productId?: number }) {
     setGroups(d.groups);
     setOffers(d.offers);
     setKeywords(d.keywords);
-    setStep(d.step);
-  }, []);
+    // A draft saved under the 5-step staff layout can name step 4; a merchant
+    // only has four steps. Clamp so a stale draft cannot land him on a step
+    // that renders nothing.
+    setStep(Math.min(d.step, STEPS.length - 1));
+  }, [STEPS]);
 
   const load = React.useCallback(
     (ignoreDraft = false) => {
@@ -649,6 +678,90 @@ export function ProductForm({ productId }: { productId?: number }) {
     );
   };
 
+  // ── Merchant market rows ──
+  //
+  // A merchant does not meet the two-card sale-type editor. He adds a market
+  // and the ONE Services SKU it carries in a single row: country, code, price.
+  // The row is stamped `wholesale` + his own id here so the wizard's own
+  // validation and preview are coherent — the server re-forces the exact same
+  // shape in `AdminProductService.forceMerchantShape`, so nothing here is
+  // load-bearing for security, only for what the screen shows him.
+  const merchantId = user?.id;
+
+  const addMerchantMarket = (countryId: number): void => {
+    if (!data || !merchantId) return;
+    setOffers((prev) => {
+      if (prev.some((o) => o.countryId === countryId)) return prev;
+      const draft = makeOfferDraft(countryId, data, title.en, prev.length);
+      return [
+        ...prev,
+        {
+          ...draft,
+          skus: [
+            {
+              varietyKey: "",
+              code: draft.baseSku,
+              traderPrice: undefined,
+              stock: 0,
+              virtualStock: 0,
+              shippingLaneId: draft.laneId,
+              active: true,
+              saleType: "wholesale" as const,
+              merchantId,
+            },
+          ],
+        },
+      ];
+    });
+  };
+
+  const patchMerchantMarket = (
+    countryId: number,
+    next: { countryId?: number; code?: string; traderPrice?: string },
+  ): void => {
+    setOffers((prev) => {
+      // A country change collapses onto an existing row for that country rather
+      // than creating a duplicate market the server would reject.
+      if (
+        next.countryId !== undefined &&
+        next.countryId !== countryId &&
+        prev.some((o) => o.countryId === next.countryId)
+      ) {
+        return prev;
+      }
+      return prev.map((o) => {
+        if (o.countryId !== countryId) return o;
+        const country =
+          next.countryId !== undefined
+            ? data?.countries.find((c) => c.id === next.countryId)
+            : undefined;
+        return {
+          ...o,
+          countryId: next.countryId ?? o.countryId,
+          // The SKU code encodes the country — regenerate it on a country
+          // change unless the merchant has typed his own.
+          baseSku: country ? generateSkuCode(country.code, title.en) : o.baseSku,
+          skus: o.skus.map((s) =>
+            s.ownerSellerId
+              ? s
+              : {
+                  ...s,
+                  code:
+                    next.code ??
+                    (country ? generateSkuCode(country.code, title.en) : s.code),
+                  traderPrice:
+                    next.traderPrice !== undefined ? next.traderPrice : s.traderPrice,
+                },
+          ),
+        };
+      });
+    });
+  };
+
+  const removeMerchantMarket = (countryId: number): void => {
+    setOffers((prev) => prev.filter((o) => o.countryId !== countryId));
+  };
+
   // ── Keyword auto-suggestion ──
   //
   // Only for a brand-new product, only the first time the Review step is
@@ -974,8 +1087,8 @@ export function ProductForm({ productId }: { productId?: number }) {
             />
             <RichTextField label="Description" value={description} onChange={setDescription} />
             {/* Category and Badge share one row — Category is required, Badge is
-                an optional curated pill. Both drop to their own line when the
-                panel is too narrow for two columns. */}
+                an optional curated pill placed by operations. Both drop to their
+                own line when the panel is too narrow for two columns. */}
             <SearchSelectField
               label="Category"
               required
@@ -989,17 +1102,22 @@ export function ProductForm({ productId }: { productId?: number }) {
                 label: c.label,
               }))}
             />
-            <SearchSelectField
-              label="Badge"
-              name="badge"
-              value={badge}
-              onChange={setBadge}
-              placeholder="No badge"
-              options={[
-                { value: "", label: "No badge" },
-                ...PRODUCT_BADGES.map((b) => ({ value: b.value, label: b.label })),
-              ]}
-            />
+            {/* Badge is a merchandising pill the platform assigns ("Best
+                seller", "New"). A merchant does not label his own product for
+                the storefront, so the control is not his to see. */}
+            {!merchantMode && (
+              <SearchSelectField
+                label="Badge"
+                name="badge"
+                value={badge}
+                onChange={setBadge}
+                placeholder="No badge"
+                options={[
+                  { value: "", label: "No badge" },
+                  ...PRODUCT_BADGES.map((b) => ({ value: b.value, label: b.label })),
+                ]}
+              />
+            )}
           </div>
         )}
 
@@ -1041,22 +1159,32 @@ export function ProductForm({ productId }: { productId?: number }) {
                   : undefined
               }
             >
-              <OfferEditor
-                offers={offers}
-                onChange={setOffers}
-                lookups={lookups}
-                groups={groups}
-                titleEn={title.en}
-                isDropshipping={isDropshipping}
-                isWholesale={isWholesale}
-                onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
-                  setIsDropshipping(d);
-                  setIsWholesale(w);
-                }}
-                onAddMerchant={addMerchant}
-                onRemoveMerchant={removeMerchant}
-                onWholesalePatch={patchWholesaleSku}
-              />
+              {merchantMode ? (
+                <MerchantMarketEditor
+                  offers={offers}
+                  lookups={lookups}
+                  onAdd={addMerchantMarket}
+                  onPatch={patchMerchantMarket}
+                  onRemove={removeMerchantMarket}
+                />
+              ) : (
+                <OfferEditor
+                  offers={offers}
+                  onChange={setOffers}
+                  lookups={lookups}
+                  groups={groups}
+                  titleEn={title.en}
+                  isDropshipping={isDropshipping}
+                  isWholesale={isWholesale}
+                  onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
+                    setIsDropshipping(d);
+                    setIsWholesale(w);
+                  }}
+                  onAddMerchant={addMerchant}
+                  onRemoveMerchant={removeMerchant}
+                  onWholesalePatch={patchWholesaleSku}
+                />
+              )}
             </div>
             {(fieldErrors.offers || fieldErrors.saleType) && (
               <p role="alert" className="sr-only">
@@ -1066,7 +1194,7 @@ export function ProductForm({ productId }: { productId?: number }) {
           </>
         )}
 
-        {step === 3 && (
+        {step === VARIANTS_STEP && (
           <div className="flex flex-col gap-5">
             <p className="text-xs text-[var(--text-body)]">
               Optional — a product with no option groups sells as a single SKU
@@ -1114,7 +1242,7 @@ export function ProductForm({ productId }: { productId?: number }) {
           </div>
         )}
 
-        {step === 4 && (
+        {step === REVIEW_STEP && (
           <Review
             title={title.en}
             slug={slug}
@@ -1213,7 +1341,7 @@ export function ProductForm({ productId }: { productId?: number }) {
                 onClick={() => setConfirming("review")}
               >
                 {busy && <Spinner />}
-                Send to Review
+                {merchantMode ? "Submit product" : "Send to Review"}
               </Button>
             )}
             {step === LAST_STEP && canPublish && canManage && (
@@ -1236,11 +1364,19 @@ export function ProductForm({ productId }: { productId?: number }) {
           onClose={() => setConfirming(null)}
           busy={busy}
           size="sm"
-          title={confirming === "publish" ? "Publish this product?" : "Send for review?"}
+          title={
+            confirming === "publish"
+              ? "Publish this product?"
+              : merchantMode
+                ? "Submit this product?"
+                : "Send for review?"
+          }
           description={
             confirming === "publish"
               ? "It saves, then walks straight to accepted_admin and becomes visible on the marketplace."
-              : "It saves and enters the approval gates. Only accepted_admin is visible on the marketplace."
+              : merchantMode
+                ? "It saves your product and sends it to our team for review. Nothing is public until they accept it."
+                : "It saves and enters the approval gates. Only accepted_admin is visible on the marketplace."
           }
           footer={
             <>
@@ -1260,15 +1396,19 @@ export function ProductForm({ productId }: { productId?: number }) {
                 }
               >
                 {busy && <Spinner />}
-                {confirming === "publish" ? "Publish" : "Send to Review"}
+                {confirming === "publish"
+                  ? "Publish"
+                  : merchantMode
+                    ? "Submit"
+                    : "Send to Review"}
               </Button>
             </>
           }
         >
           <p className="text-sm text-[var(--text-body)]">
             {confirming === "publish"
-              ? "Everything on all five steps is written to the database and the product goes live."
-              : "Everything on all five steps is written to the database. Visibility does not change until a reviewer accepts it."}
+              ? "Everything on every step is written to the database and the product goes live."
+              : "Everything on every step is written to the database. Visibility does not change until a reviewer accepts it."}
           </p>
         </Modal>
 
@@ -1293,6 +1433,169 @@ export function ProductForm({ productId }: { productId?: number }) {
 }
 
 // ── Steps that are too small for their own file ──────────────────────────────
+
+/**
+ * The MERCHANT's whole "Market Handling" step.
+ *
+ * Not `OfferEditor` with props turned off — that component is built around the
+ * two sale-type cards, the merchant picker and the variant matrix, none of
+ * which a merchant may see. This is the reduced thing the owner asked for: one
+ * row per market — Country, SKU, Price — and an "Add a SKU" control. Every row
+ * is a Services SKU under his own name; that is enforced by the server, so it
+ * is not restated here.
+ *
+ * It writes the SAME `offers` state the staff editor does (one offer per
+ * market, each carrying exactly one `wholesale` SKU), so `buildPayload`,
+ * validation and the Review preview need no merchant-specific branch.
+ */
+function MerchantMarketEditor({
+  offers,
+  lookups,
+  onAdd,
+  onPatch,
+  onRemove,
+}: {
+  offers: ProductOfferForm[];
+  lookups: ProductFormData;
+  onAdd: (countryId: number) => void;
+  onPatch: (
+    countryId: number,
+    next: { countryId?: number; code?: string; traderPrice?: string },
+  ) => void;
+  onRemove: (countryId: number) => void;
+}) {
+  const [adding, setAdding] = React.useState(false);
+  const used = new Set(offers.map((o) => o.countryId));
+  const addable = lookups.countries.filter((c) => !used.has(c.id));
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-[var(--text-body)]">
+        Add the countries you sell this product in. Each one carries one SKU and
+        its price — our team sets everything else during review.
+      </p>
+
+      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)]">
+        {offers.length === 0 && !adding && (
+          <p className="px-3 py-6 text-center text-xs text-[var(--text-body)]">
+            No markets yet — add one below.
+          </p>
+        )}
+
+        {offers.length > 0 && (
+          <div className="divide-y divide-[var(--border)]">
+            {offers.map((offer) => {
+              const country = lookups.countries.find((c) => c.id === offer.countryId);
+              const row = offer.skus.find((s) => !s.ownerSellerId);
+              const countryOptions = lookups.countries
+                .filter((c) => c.id === offer.countryId || !used.has(c.id))
+                .map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }));
+              return (
+                <div
+                  key={offer.countryId}
+                  className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1.2fr_1fr_auto] lg:items-end"
+                >
+                  <Cell label="Country">
+                    <Select
+                      aria-label="Country"
+                      placeholder="Select a country…"
+                      options={countryOptions}
+                      value={
+                        countryOptions.find(
+                          (o) => o.value === String(offer.countryId),
+                        ) ?? null
+                      }
+                      onChange={(opt: SelectOption | null) => {
+                        if (opt) onPatch(offer.countryId, { countryId: Number(opt.value) });
+                      }}
+                    />
+                  </Cell>
+
+                  <Cell label="SKU">
+                    <input
+                      className={`${fieldClass} font-mono`}
+                      value={row?.code ?? ""}
+                      onChange={(e) =>
+                        onPatch(offer.countryId, { code: e.target.value })
+                      }
+                    />
+                  </Cell>
+
+                  <Cell label={`Price (${country?.currencyCode ?? ""})`}>
+                    <input
+                      className={fieldClass}
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      placeholder="0.00"
+                      value={row?.traderPrice ?? ""}
+                      onChange={(e) =>
+                        onPatch(offer.countryId, { traderPrice: e.target.value })
+                      }
+                    />
+                  </Cell>
+
+                  <div className="flex items-end justify-end lg:justify-self-end">
+                    <button
+                      type="button"
+                      aria-label="Remove market"
+                      title="Remove market"
+                      onClick={() => onRemove(offer.countryId)}
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border)] text-danger transition hover:bg-danger/10"
+                    >
+                      <svg viewBox="0 0 24 24" className="h-4 w-4 fill-current" aria-hidden="true">
+                        <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41z" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="border-t border-[var(--border)] p-3">
+          {adding ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1.2fr_1fr_auto] lg:items-end">
+              <Cell label="Country">
+                <Select
+                  aria-label="Country"
+                  placeholder={
+                    addable.length === 0 ? "Every country added" : "Choose a country…"
+                  }
+                  isDisabled={addable.length === 0}
+                  options={addable.map((c) => ({
+                    value: String(c.id),
+                    label: `${c.name} (${c.code})`,
+                  }))}
+                  value={null}
+                  onChange={(opt: SelectOption | null) => {
+                    if (opt) {
+                      onAdd(Number(opt.value));
+                      setAdding(false);
+                    }
+                  }}
+                />
+              </Cell>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={addable.length === 0}
+              onClick={() => setAdding(true)}
+              className="flex w-full items-center justify-center gap-2 rounded-[var(--radius-md)] border-2 border-dashed border-[var(--border)] px-4 py-3 text-sm font-semibold text-[var(--color-primary)] transition hover:border-[var(--color-primary)] hover:bg-[var(--color-primary)]/5 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              {addable.length === 0 ? "Every country added" : "Add a SKU"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * Rebuilds the client-only market fields from the SKU rows the server sent.

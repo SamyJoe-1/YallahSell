@@ -471,6 +471,13 @@ model ProductSku {
   /// for this one variant. Only meaningful on dropshipping rows — wholesale
   /// SKUs never reach the storefront.
   showPrice                                 Boolean?             @map("show_price")
+  /// Giveaway flag (044), set from the Pricing dialog per SKU. TRUE = an order
+  /// line on this variant is added as `order_items.kind = 'free_gift'` — priced
+  /// 0, its cost charged to the merchant through `orders.free_gift_cost`. It is
+  /// on the SKU, not `product_sell_prices`, so it survives a price clear; and
+  /// because drop-shipping and Services are separate SKU rows, it is
+  /// per-channel by construction. Not indexed — see 044.
+  isFreeGift                                Boolean              @default(false) @map("is_free_gift")
   /// The merchant whose stock this is. REQUIRED on wholesale rows, NULL on
   /// drop-shipping rows — `ck_sku_merchant` enforces both directions, so a
   /// wholesale row can never be unattributable and a drop-shipping row can

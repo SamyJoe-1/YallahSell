@@ -379,7 +379,7 @@ export default function ProductsPage() {
           key: "pricing",
           label: "Pricing",
           icon: <TagIcon />,
-          tone: "info" as const,
+          tone: "success" as const,
           permission: "products.request",
           onSelect: pricing.show,
         },
