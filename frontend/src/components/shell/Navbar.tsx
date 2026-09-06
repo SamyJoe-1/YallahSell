@@ -15,17 +15,18 @@ import { SearchBox } from "./SearchBox";
 import { BrandLogo } from "./Sidebar";
 
 /* ── Flags (inline SVG) ─────────────────────────────────────────────── */
-function FlagMA({ size = 16 }: { size?: number }) {
+function FlagSA({ size = 16 }: { size?: number }) {
   return (
-    <svg width={size} height={size * 0.72} viewBox="0 0 25 18" className="rounded-[3px] shadow-sm" aria-hidden>
-      <rect width="25" height="18" fill="#c1272d" />
-      <path
-        d="M12.5 4.2 14 8.5h4.4l-3.6 2.7 1.4 4.3-3.7-2.6-3.7 2.6 1.4-4.3L6.6 8.5H11Z"
-        fill="none"
-        stroke="#006233"
-        strokeWidth="1.1"
-      />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element -- tiny static SVG from /public
+    <img
+      src="/flags/sa.svg"
+      alt=""
+      width={size}
+      height={size * 0.72}
+      className="rounded-[3px] shadow-sm"
+      style={{ objectFit: "cover" }}
+      aria-hidden
+    />
   );
 }
 function FlagUS({ size = 16 }: { size?: number }) {
@@ -42,7 +43,7 @@ function FlagUS({ size = 16 }: { size?: number }) {
 
 const LANGS: Array<{ code: Locale; label: string; flag: React.ReactNode }> = [
   { code: "en", label: "English", flag: <FlagUS /> },
-  { code: "ar", label: "العربية", flag: <FlagMA /> },
+  { code: "ar", label: "العربية", flag: <FlagSA /> },
 ];
 
 /* ── Theme switcher (moved from sidebar to navbar per spec) ─────────── */

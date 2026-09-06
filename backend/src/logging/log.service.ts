@@ -3,14 +3,18 @@ import { CacheService } from '../cache/cache.service';
 import { appLog, type LogLevel } from './app-log';
 import { LOG_SECTIONS } from './log-sections';
 import { foldStats, logStats, statsKey } from './log-stats';
-import type { LogStatsModel, LogSectionModel } from './log.models';
+import type {
+  LogStatsModel,
+  LogSectionModel,
+  LogSectionCount,
+} from './log.models';
 
 /**
  * Admin-facing read/aggregate layer for the log pipeline, plus the wiring that
  * gives the (DI-free) stat counters their Redis sink.
  *
  * CACHE POLICY (doctrine §5.1 — every service states one)
- * - `logSections()` / `stats()` counts: key `logs:v0:day:{day}:counts`, TTL 30s,
+ * - `logSections()` / `stats()` counts: key `logs:v1:day:{day}:counts`, TTL 30s,
  *   invalidated implicitly by that TTL and explicitly on purge. These require
  *   scanning up to 24 files per section; without the cache, leaving the logs
  *   page open with a 10s refresh would re-read the whole day's logs every 10s.
@@ -83,14 +87,20 @@ export class LogService implements OnModuleInit {
     };
   }
 
-  private async levelCounts(
-    day: string,
-  ): Promise<{ errors: number; warnings: number; infos: number }> {
+  private async levelCounts(day: string): Promise<{
+    errors: number;
+    warnings: number;
+    infos: number;
+    sectionCounts: LogSectionCount[];
+  }> {
     return this.cache.getOrLoad(
-      `logs:v0:day:${day}:counts`,
+      // v1: shape changed (per-section breakdown added) — a bump so a running
+      // instance doesn't serve a v0 object missing `sectionCounts`.
+      `logs:v1:day:${day}:counts`,
       LogService.COUNTS_TTL_SEC,
       async () => {
         const tally: Record<LogLevel, number> = { error: 0, warn: 0, info: 0 };
+        const bySection = new Map<string, Record<LogLevel, number>>();
         // Page through the day rather than materialising it: a busy day can
         // hold far more lines than we want resident at once.
         let offset = 0;
@@ -102,7 +112,14 @@ export class LogService implements OnModuleInit {
             limit: PAGE,
           });
           for (const e of entries) {
-            if (e.level in tally) tally[e.level]++;
+            if (!(e.level in tally)) continue;
+            tally[e.level]++;
+            let row = bySection.get(e.section);
+            if (!row) {
+              row = { error: 0, warn: 0, info: 0 };
+              bySection.set(e.section, row);
+            }
+            row[e.level]++;
           }
           offset += PAGE;
           if (offset >= total || entries.length === 0) break;
@@ -111,6 +128,12 @@ export class LogService implements OnModuleInit {
           errors: tally.error,
           warnings: tally.warn,
           infos: tally.info,
+          sectionCounts: [...bySection.entries()].map(([section, r]) => ({
+            section,
+            errors: r.error,
+            warnings: r.warn,
+            infos: r.info,
+          })),
         };
       },
     );
@@ -127,7 +150,7 @@ export class LogService implements OnModuleInit {
       day: opts.day,
     });
     if (opts.resetStats && opts.day) await logStats.reset(opts.day);
-    if (opts.day) await this.cache.del(`logs:v0:day:${opts.day}:counts`);
+    if (opts.day) await this.cache.del(`logs:v1:day:${opts.day}:counts`);
     else {
       // Whole-history wipe: the per-day count caches are short-lived, so
       // letting them expire is cheaper and safer than a keyspace scan.

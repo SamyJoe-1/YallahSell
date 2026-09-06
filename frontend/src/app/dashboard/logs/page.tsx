@@ -13,6 +13,7 @@ import { friendlyMessage } from "@/lib/useResource";
 import { cn } from "@/lib/cn";
 import {
   clearLogs,
+  fetchAllLogEntries,
   fetchLogDays,
   fetchLogEntries,
   fetchLogHours,
@@ -99,6 +100,7 @@ export default function LogsPage() {
   const [total, setTotal] = React.useState(0);
   const [loading, setLoading] = React.useState(true);
   const [busy, setBusy] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
 
@@ -183,6 +185,61 @@ export default function LogsPage() {
   React.useEffect(loadStats, [loadStats]);
 
   /* ── actions ───────────────────────────────────────────────────────── */
+
+  const doExport = async () => {
+    setExporting(true);
+    try {
+      const { search: s, traceId: tid } = submitRef.current;
+      const { entries, total, truncated } = await fetchAllLogEntries({
+        day,
+        hour: hour === "" ? undefined : Number(hour),
+        sections: section ? [section] : undefined,
+        levels: levels.length ? levels : undefined,
+        search: s.trim() || undefined,
+        traceId: tid.trim() || undefined,
+      });
+
+      // Grouped by calendar date, newest date first — the shape asked for.
+      const byDate: Record<string, AppLogEntry[]> = {};
+      for (const e of entries) {
+        const key = e.t.slice(0, 10);
+        (byDate[key] ??= []).push(e);
+      }
+      const ordered = Object.fromEntries(
+        Object.entries(byDate).sort(([a], [b]) => (a < b ? 1 : -1)),
+      );
+
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        filter: {
+          day,
+          hour: hour === "" ? null : Number(hour),
+          section: section || null,
+          levels: levels.length ? levels : null,
+          search: s.trim() || null,
+          traceId: tid.trim() || null,
+        },
+        count: entries.length,
+        total,
+        truncated,
+        byDate: ordered,
+      };
+
+      const name = `logs_${day}${section ? `_${section}` : ""}${
+        hour === "" ? "" : `_${hour}h`
+      }.json`;
+      downloadJson(payload, name);
+      notify.success(
+        truncated
+          ? `Exported ${entries.length} of ${total} entries (capped)`
+          : `Exported ${entries.length} entr${entries.length === 1 ? "y" : "ies"}`,
+      );
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const doClear = async (scope: "section" | "day" | "all") => {
     const label =
@@ -275,15 +332,35 @@ export default function LogsPage() {
                 onChange={(o) => setDay(o?.value ?? "")}
                 className="w-40"
               />
+              <Button
+                size="sm"
+                className="whitespace-nowrap"
+                loading={exporting}
+                disabled={exporting || loading}
+                onClick={() => void doExport()}
+                title={
+                  section
+                    ? `Export the “${sectionLabel(sections, section)}” logs for ${day} as JSON`
+                    : `Export every log from ${day} as JSON`
+                }
+              >
+                Export JSON
+              </Button>
               {canManage && (
                 <Button
                   variant="danger"
                   size="sm"
+                  className="whitespace-nowrap"
                   loading={busy}
                   disabled={busy}
                   onClick={() => void doClear(section ? "section" : "day")}
+                  title={
+                    section
+                      ? `Delete the “${sectionLabel(sections, section)}” logs for ${day}`
+                      : `Delete every log from ${day}`
+                  }
                 >
-                  {section ? "Clear section" : "Clear day"}
+                  Clear
                 </Button>
               )}
             </div>
@@ -310,14 +387,20 @@ export default function LogsPage() {
               onClick={() => setSection("")}
             />
             {sections.map((s) => {
-              const stat = stats?.sections.find((r) => r.key === s.id);
+              // Badge = lines you can actually OPEN in this section today
+              // (errors + warnings on disk), NOT the failure-rate counter —
+              // that counts access-denied/expired-token rejections a section
+              // never writes a line for, which is why chips used to show a
+              // count with an empty list underneath.
+              const c = stats?.sectionCounts.find((r) => r.section === s.id);
+              const onDisk = c ? c.errors + c.warnings : 0;
               return (
                 <SectionChip
                   key={s.id}
                   label={s.label}
                   active={section === s.id}
                   title={`${s.description}\n${fmtBytes(s.bytes)} · ${s.files} file(s)`}
-                  badge={stat && stat.err > 0 ? String(stat.err) : undefined}
+                  badge={onDisk > 0 ? String(onDisk) : undefined}
                   muted={s.files === 0}
                   onClick={() => setSection(s.id)}
                 />
@@ -537,6 +620,26 @@ export default function LogsPage() {
 }
 
 /* ── pieces ───────────────────────────────────────────────────────────── */
+
+/**
+ * Hand a JSON blob to the browser as a download. The object URL is revoked on
+ * the next tick, not synchronously — revoking in the same frame races the
+ * click-driven navigation and some browsers save a zero-byte file.
+ */
+function downloadJson(data: unknown, filename: string): void {
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.rel = "noopener";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
 
 function todayKey(): string {
   const d = new Date();

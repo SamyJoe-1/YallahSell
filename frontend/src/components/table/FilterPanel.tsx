@@ -206,8 +206,14 @@ export function FilterPanel({
             const opts = (f.options ?? []).filter(
               (o) => !q || o.label.toLowerCase().includes(q),
             );
-            const isAsync =
-              f.kind === "asyncselect" || f.kind === "asyncmultiselect";
+            // The combobox shell (chips inside the field, type to filter, pick
+            // to toggle) serves both the server-fed lists and `tagselect` —
+            // a static multi-pick that must stay in its grid column, not span
+            // the full row like the pill-box `multiselect`.
+            const usesCombobox =
+              f.kind === "asyncselect" ||
+              f.kind === "asyncmultiselect" ||
+              f.kind === "tagselect";
             const blockedBy =
               f.dependsOn && !draft[f.dependsOn] ? f.dependsOn : null;
             return (
@@ -232,10 +238,12 @@ export function FilterPanel({
                   </p>
                 )}
 
-                {!blockedBy && isAsync && (
+                {!blockedBy && usesCombobox && (
                   <AsyncField
                     filter={f}
-                    multi={f.kind === "asyncmultiselect"}
+                    multi={
+                      f.kind === "asyncmultiselect" || f.kind === "tagselect"
+                    }
                     value={draft[f.key]}
                     onChange={(v) => set(f.key, v)}
                     draft={draft}
@@ -420,7 +428,14 @@ function AsyncField({
   const [open, setOpen] = React.useState(false);
   const [menuStyle, setMenuStyle] = React.useState<React.CSSProperties>({});
   // value → label, accumulated from every result set we've seen this session.
+  // Static-option filters (no `loadOptions`) seed it up front so chips read
+  // right on first open, before the menu has ever been shown.
   const labels = React.useRef<Map<string, string>>(new Map());
+  if (!filter.loadOptions) {
+    for (const o of filter.options ?? []) {
+      if (!labels.current.has(o.value)) labels.current.set(o.value, o.label);
+    }
+  }
   const wrapRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const menuRef = React.useRef<HTMLDivElement>(null);
@@ -432,6 +447,20 @@ function AsyncField({
 
   const draftRef = React.useRef(draft);
   draftRef.current = draft;
+
+  // Static options: filter the page-supplied list client-side, no round trip.
+  // (Same combobox shell as the async case — chips in the field, type to
+  // narrow, pick to toggle.)
+  React.useEffect(() => {
+    if (!open || filter.loadOptions) return;
+    const q = query.trim().toLowerCase();
+    setResults(
+      (filter.options ?? []).filter(
+        (o) => !q || o.label.toLowerCase().includes(q),
+      ),
+    );
+    setLoading(false);
+  }, [query, filter, open]);
 
   // Fetch only while the menu is open. `depValue` in the deps so a dependent
   // list (City) refetches when its parent (Country) changes in the draft.
@@ -459,7 +488,7 @@ function AsyncField({
   // Anchor the portalled menu to the input, in viewport coords. Re-run on any
   // scroll (capture phase catches the panel body) or resize so it tracks.
   const place = React.useCallback(() => {
-    const el = inputRef.current;
+    const el = wrapRef.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
     const below = window.innerHeight - r.bottom - 8;
@@ -496,10 +525,10 @@ function AsyncField({
     window.addEventListener("scroll", on, true);
     window.addEventListener("resize", on);
     const ro =
-      inputRef.current && "ResizeObserver" in window
+      wrapRef.current && "ResizeObserver" in window
         ? new ResizeObserver(() => place())
         : null;
-    if (ro && inputRef.current) ro.observe(inputRef.current);
+    if (ro && wrapRef.current) ro.observe(wrapRef.current);
 
     return () => {
       cancelAnimationFrame(raf);
@@ -540,10 +569,6 @@ function AsyncField({
       setQuery("");
     }
   };
-
-  const field =
-    "h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm " +
-    "focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]";
 
   const menu =
     open &&
@@ -599,46 +624,75 @@ function AsyncField({
 
   return (
     <div ref={wrapRef}>
-      {selected.length > 0 && (
-        <div className="mb-1.5 flex flex-wrap gap-1.5">
-          {selected.map((v) => (
-            <button
-              key={v}
-              type="button"
-              onClick={() => toggle(v)}
-              title={labelFor(v)}
-              className="inline-flex items-center gap-1 rounded-full border border-primary-500 bg-primary-600 px-2.5 py-1 text-xs text-white"
-            >
-              {clip(labelFor(v), 15)}
-              <span aria-hidden="true">✕</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <input
-        ref={inputRef}
-        type="search"
-        className={field}
-        placeholder={filter.placeholder ?? t("table.searchOptions")}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onKeyDown={(e) => {
-          // First Escape closes just the menu — don't let it bubble to the
-          // panel's own Escape-to-close handler.
-          if (e.key === "Escape" && open) {
-            e.stopPropagation();
-            setOpen(false);
+      {/* One control that LOOKS like the input: selected chips sit inside it,
+          at the start, followed by the text field that grows to fill the row.
+          The field label already says "SKU", so the placeholder only appears
+          while nothing is picked — no point repeating the label. */}
+      <div
+        onMouseDown={(e) => {
+          // Clicking the padding (not a chip) focuses the input without
+          // stealing the chip's own click.
+          if (e.target === e.currentTarget) {
+            e.preventDefault();
+            inputRef.current?.focus();
+            setOpen(true);
           }
         }}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={`${filter.key}-listbox`}
-      />
+        className={cn(
+          "flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-[var(--radius-md)] border px-2 py-1 text-sm",
+          "bg-[var(--surface)] transition-colors",
+          open
+            ? "border-primary-400 ring-2 ring-[var(--ring)]"
+            : "border-[var(--border)]",
+        )}
+      >
+        {selected.map((v) => (
+          <button
+            key={v}
+            type="button"
+            onClick={() => toggle(v)}
+            title={labelFor(v)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary-500 bg-primary-600 px-2.5 py-0.5 text-xs text-white"
+          >
+            {clip(labelFor(v), 15)}
+            <span aria-hidden="true">✕</span>
+          </button>
+        ))}
+
+        <input
+          ref={inputRef}
+          type="search"
+          className="min-w-[6rem] flex-1 bg-transparent px-1 py-0.5 text-sm outline-none"
+          placeholder={
+            selected.length > 0
+              ? ""
+              : (filter.placeholder ?? t("table.searchOptions"))
+          }
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            // First Escape closes just the menu — don't let it bubble to the
+            // panel's own Escape-to-close handler.
+            if (e.key === "Escape" && open) {
+              e.stopPropagation();
+              setOpen(false);
+            }
+            // Backspace on an empty query pops the last chip — the expected
+            // way to undo a pick without reaching for the mouse.
+            if (e.key === "Backspace" && query === "" && selected.length > 0) {
+              e.preventDefault();
+              toggle(selected[selected.length - 1]);
+            }
+          }}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={`${filter.key}-listbox`}
+        />
+      </div>
 
       {menu}
     </div>

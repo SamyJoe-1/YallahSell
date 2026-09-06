@@ -713,6 +713,22 @@ export class AdminOptionModel {
   @Field() label!: string;
 }
 
+/**
+ * One user for the Activity Logs "User" filter typeahead.
+ *
+ * The audit trail's actor can be ANY account — staff, merchant or system — so
+ * this searches the whole `users` table (server-side, debounced), unlike the
+ * order pickers which are scoped to a role. `id` is what the filter submits;
+ * `AdminActivityService.list` already treats an all-digits `actor` as an exact
+ * `actor_id`.
+ */
+@ObjectType('AdminActivityActor')
+export class AdminActivityActorModel {
+  @Field(() => ID) id!: string;
+  /** Full name when set, username otherwise. Never empty. */
+  @Field() label!: string;
+}
+
 @ObjectType('AdminCountryOption')
 export class AdminCountryOptionModel {
   @Field(() => Int) id!: number;

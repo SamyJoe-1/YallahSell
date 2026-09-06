@@ -113,6 +113,7 @@ export type FilterKind =
   | "search"
   | "select"
   | "multiselect"
+  | "tagselect"
   | "bool"
   | "date"
   | "asyncselect"
@@ -129,9 +130,12 @@ export interface FilterDef {
   key: string;
   label: string;
   kind: FilterKind;
-  /** `select` / `multiselect` only. Static, or loaded once by the page. */
+  /** `select` / `multiselect` / `tagselect` only. Static, or loaded once by the page. */
   options?: FilterOption[];
-  /** `select` with many options gets a type-to-filter box above the list. */
+  /**
+   * `select` with many options gets a type-to-filter box above the list.
+   * `tagselect` is always type-to-filter; this flag has no effect there.
+   */
   searchable?: boolean;
   placeholder?: string;
   /**

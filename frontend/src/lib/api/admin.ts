@@ -730,8 +730,30 @@ export interface ActivityLogRow {
   summary?: string | null;
   /** Raw `diff_json` string, `{field:[before,after]}`. */
   diff?: string | null;
-  ip?: string | null;
-  requestId?: string | null;
+}
+
+/** One user for the "User" filter typeahead on the Activity Logs screen. */
+export interface ActivityActorOption {
+  id: string;
+  label: string;
+}
+
+/**
+ * Search accounts for the Activity Logs "User" filter. Debounced typeahead;
+ * the empty query returns the first page. The value submitted back as the
+ * `actor` filter is the user id.
+ */
+export async function fetchActivityActors(
+  search: string,
+): Promise<ActivityActorOption[]> {
+  const res = await gql<{ adminActivityActors: ActivityActorOption[] }>(
+    `query AdminActivityActors($search: String) {
+       adminActivityActors(search: $search) { id label }
+     }`,
+    { search: search || null },
+    { auth: true },
+  );
+  return res.adminActivityActors;
 }
 
 /**
@@ -748,7 +770,7 @@ export async function fetchActivityLog(
     `query AdminActivityLog(${LIST_VARS}, $section: String, $action: String, $actor: String) {
        adminActivityLog(${LIST_ARGS}, section: $section, action: $action, actor: $actor) {
          rows { id eventId occurredAt actorId actorLabel action section
-                entityId entityLabel summary diff ip requestId }
+                entityId entityLabel summary diff }
          ${PAGE_INFO}
        }
      }`,

@@ -34,6 +34,13 @@ export interface LogStatRow {
   errorRate: number;
 }
 
+export interface LogSectionCount {
+  section: string;
+  errors: number;
+  warnings: number;
+  infos: number;
+}
+
 export interface LogStats {
   available: boolean;
   day: string;
@@ -44,6 +51,8 @@ export interface LogStats {
   errors: number;
   warnings: number;
   infos: number;
+  /** Disk line counts per section — the source for the section-chip badges. */
+  sectionCounts: LogSectionCount[];
 }
 
 export interface AppLogFilter {
@@ -110,6 +119,30 @@ export async function fetchLogEntries(
   return data.appLogEntries;
 }
 
+/**
+ * Every entry matching a filter, walked page by page.
+ *
+ * The single-query limit is capped server-side (500) so an admin token can't
+ * ask the process to materialise a whole day at once; export needs the full
+ * set, so it pages. `hardCap` is a client-side stop so a pathological day can't
+ * spin here forever — the file then says it was truncated.
+ */
+export async function fetchAllLogEntries(
+  filter: Omit<AppLogFilter, "offset" | "limit">,
+  hardCap = 20_000,
+): Promise<{ entries: AppLogEntry[]; total: number; truncated: boolean }> {
+  const PAGE = 500;
+  const out: AppLogEntry[] = [];
+  let total = 0;
+  for (let offset = 0; offset < hardCap; offset += PAGE) {
+    const res = await fetchLogEntries({ ...filter, offset, limit: PAGE });
+    total = res.total;
+    out.push(...res.entries);
+    if (res.entries.length < PAGE || out.length >= res.total) break;
+  }
+  return { entries: out, total, truncated: out.length < total };
+}
+
 export async function fetchLogStats(day: string): Promise<LogStats> {
   const data = await gql<{ appLogStats: LogStats }>(
     `query AppLogStats($day: String!) {
@@ -119,6 +152,7 @@ export async function fetchLogStats(day: string): Promise<LogStats> {
          sections { key ok err errorRate }
          operations { key ok err errorRate }
          routes { key ok err errorRate }
+         sectionCounts { section errors warnings infos }
        }
      }`,
     { day },

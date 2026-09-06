@@ -70,7 +70,8 @@ function parse(
   for (const f of filters) {
     const raw = params.getAll(f.key);
     if (raw.length === 0) continue;
-    values[f.key] = f.kind === "multiselect" ? raw : raw[0];
+    values[f.key] =
+      f.kind === "multiselect" || f.kind === "tagselect" ? raw : raw[0];
   }
   const dirRaw = params.get("dir");
   return {

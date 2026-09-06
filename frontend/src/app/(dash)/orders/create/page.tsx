@@ -46,12 +46,14 @@ import {
  * `order-intake.ts` on the server for why that is a ruling and not an omission.
  *
  * ═════════════════════════════════════════════════════════════════════════════
- * ▲ THE CLIENT BLOCK IS THE ORDER VIEW'S CLIENT BLOCK
+ * ▲ WHERE vs WHO — TWO CARDS
  * ═════════════════════════════════════════════════════════════════════════════
- * Same `<Field>`, same `INPUT` height, same fused `<PhoneField>` — imported from
- * `components/orders/ui`, not re-styled to match. An agent who creates an order
- * and then opens it is looking at one form in two places, and the moment the
- * two drift the second one reads as a different product.
+ * "Destination" holds everything that decides WHERE the parcel goes — type,
+ * merchant, country, city, area, the map pin. "Client" holds WHO receives it —
+ * name, phone, street address, national address. The controls themselves are
+ * the order view's controls: same `<Field>`, same `INPUT` height, same fused
+ * `<PhoneField>`, imported from `components/orders/ui` and not re-styled, so an
+ * agent who creates an order and then opens it sees one form in two places.
  *
  * ═════════════════════════════════════════════════════════════════════════════
  * ▲ THE FEE PROFILE APPEARS AND DISAPPEARS
@@ -90,6 +92,7 @@ export default function CreateOrderPage() {
   const [lat, setLat] = React.useState("");
   const [lng, setLng] = React.useState("");
   const [address, setAddress] = React.useState("");
+  const [nationalAddress, setNationalAddress] = React.useState("");
 
   const [dialCodes, setDialCodes] = React.useState<DialCode[]>([]);
   const [cities, setCities] = React.useState<Place[]>([]);
@@ -182,6 +185,7 @@ export default function CreateOrderPage() {
     setLat("");
     setLng("");
     setAddress("");
+    setNationalAddress("");
   };
 
   const submit = async (): Promise<void> => {
@@ -210,6 +214,7 @@ export default function CreateOrderPage() {
         lat: lat.trim() || null,
         lng: lng.trim() || null,
         address: address.trim() || null,
+        nationalAddress: nationalAddress.trim() || null,
       });
 
       // The result IS the next decision, so it gets buttons rather than a toast
@@ -246,9 +251,6 @@ export default function CreateOrderPage() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold">{t("intake.createTitle")}</h1>
-          <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">
-            {t("intake.createSubtitle")}
-          </p>
         </div>
         <Link href="/orders" className="text-sm underline">
           {t("common.cancel")}
@@ -275,9 +277,6 @@ export default function CreateOrderPage() {
                 // at the top of an empty page reads as broken.
                 isSearchable
               />
-              <span className="mt-1 block text-[11px] text-[var(--text-faint)]">
-                {t("intake.typeHint")}
-              </span>
             </Field>
 
             <Field label={t("field.merchant")} required>
@@ -309,6 +308,80 @@ export default function CreateOrderPage() {
                 onChange={(o) => setCountryId(o?.value ?? "")}
                 options={countryOptions}
               />
+            </Field>
+
+            {/* City — optional, scoped to the country above it and disabled
+                until one is picked. Searchable (react-select default): the
+                per-country list runs to hundreds of rows. Lives here beside
+                the country, not in the client block, because it is a fact
+                about WHERE the order ships, same as the country. */}
+            <Field label={t("field.city")}>
+              <Select
+                isClearable
+                isDisabled={!countryId}
+                placeholder={t("orders.pickCity")}
+                value={
+                  cities
+                    .map((c) => ({ value: c.id, label: placeLabel(c) }))
+                    .find((o) => o.value === cityId) ?? null
+                }
+                onChange={(o) => {
+                  // Clearing the area with the city is not tidiness: an area
+                  // from the previous city routes the parcel to the wrong
+                  // district, and the server refuses the pair anyway.
+                  setCityId(o?.value ?? "");
+                  setAreaId("");
+                }}
+                options={cities.map((c) => ({
+                  value: c.id,
+                  label: placeLabel(c),
+                }))}
+              />
+            </Field>
+
+            {/* Area — optional, follows the city above it. Same reasoning as
+                the city: it is part of WHERE the order ships, so it sits with
+                the destination and not in the client block. */}
+            <Field label={t("field.area")}>
+              <Select
+                isClearable
+                isDisabled={!cityId}
+                placeholder={
+                  cityId ? t("orders.pickArea") : t("orders.pickCityFirst")
+                }
+                value={
+                  areas
+                    .map((a) => ({ value: a.id, label: placeLabel(a) }))
+                    .find((o) => o.value === areaId) ?? null
+                }
+                onChange={(o) => setAreaId(o?.value ?? "")}
+                options={areas.map((a) => ({
+                  value: a.id,
+                  label: placeLabel(a),
+                }))}
+              />
+            </Field>
+
+            {/* ONE cell for both coordinates — a single fact, a pin. Two
+                full-width rows for two numbers nobody reads apart is wasted
+                height. */}
+            <Field label={t("field.coordinates")}>
+              <div className="flex gap-1.5" dir="ltr">
+                <input
+                  inputMode="decimal"
+                  value={lat}
+                  placeholder={t("field.lat")}
+                  onChange={(e) => setLat(e.target.value)}
+                  className={`${INPUT} tabular-nums`}
+                />
+                <input
+                  inputMode="decimal"
+                  value={lng}
+                  placeholder={t("field.lng")}
+                  onChange={(e) => setLng(e.target.value)}
+                  className={`${INPUT} tabular-nums`}
+                />
+              </div>
             </Field>
 
             {needsProfile && (
@@ -359,79 +432,20 @@ export default function CreateOrderPage() {
               />
             </Field>
 
-            <Field label={t("field.city")}>
-              <Select
-                isClearable
-                isDisabled={!countryId}
-                placeholder={t("orders.pickCity")}
-                value={
-                  cities
-                    .map((c) => ({ value: c.id, label: placeLabel(c) }))
-                    .find((o) => o.value === cityId) ?? null
-                }
-                onChange={(o) => {
-                  // Clearing the area with the city is not tidiness: an area
-                  // from the previous city routes the parcel to the wrong
-                  // district, and the server refuses the pair anyway.
-                  setCityId(o?.value ?? "");
-                  setAreaId("");
-                }}
-                options={cities.map((c) => ({
-                  value: c.id,
-                  label: placeLabel(c),
-                }))}
-              />
-            </Field>
-
-            <Field label={t("field.area")}>
-              <Select
-                isClearable
-                isDisabled={!cityId}
-                placeholder={
-                  cityId ? t("orders.pickArea") : t("orders.pickCityFirst")
-                }
-                value={
-                  areas
-                    .map((a) => ({ value: a.id, label: placeLabel(a) }))
-                    .find((o) => o.value === areaId) ?? null
-                }
-                onChange={(o) => setAreaId(o?.value ?? "")}
-                options={areas.map((a) => ({
-                  value: a.id,
-                  label: placeLabel(a),
-                }))}
-              />
-            </Field>
-
-            {/* ONE cell for both coordinates. They are a single fact — a pin —
-                and two full-width rows for two numbers nobody reads separately
-                pushes the address off the visible part of the card. Address
-                sits right beside it, same row, not spanning below: the two
-                are how a driver finds the door and belong beside each other. */}
-            <Field label={t("field.coordinates")}>
-              <div className="flex gap-1.5" dir="ltr">
-                <input
-                  inputMode="decimal"
-                  value={lat}
-                  placeholder={t("field.lat")}
-                  onChange={(e) => setLat(e.target.value)}
-                  className={`${INPUT} tabular-nums`}
-                />
-                <input
-                  inputMode="decimal"
-                  value={lng}
-                  placeholder={t("field.lng")}
-                  onChange={(e) => setLng(e.target.value)}
-                  className={`${INPUT} tabular-nums`}
-                />
-              </div>
-            </Field>
-
             <Field label={t("field.address")}>
               <input
                 value={address}
                 maxLength={500}
                 onChange={(e) => setAddress(e.target.value)}
+                className={INPUT}
+              />
+            </Field>
+
+            <Field label={t("field.nationalAddress")}>
+              <input
+                value={nationalAddress}
+                maxLength={190}
+                onChange={(e) => setNationalAddress(e.target.value)}
                 className={INPUT}
               />
             </Field>

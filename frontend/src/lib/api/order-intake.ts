@@ -56,6 +56,7 @@ export interface CreateOrderPayload {
   lat?: string | null;
   lng?: string | null;
   address?: string | null;
+  nationalAddress?: string | null;
 }
 
 export interface CreatedOrder {

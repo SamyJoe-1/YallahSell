@@ -21,6 +21,12 @@ import { resolveSection } from '../../logging/log-sections';
 const NOT_WORTH_A_LOG_LINE: ReadonlySet<string> = new Set<string>([
   ErrorCode.TOKEN_EXPIRED,
   ErrorCode.UNAUTHENTICATED,
+  // A caller hitting something they lack permission for is access control
+  // WORKING, not an incident. It was the single biggest source of warn-level
+  // noise on the auth section (every pre-login `Me`/`SectionBadges` probe), so
+  // it is filtered from disk here — it still counts toward the failure-rate
+  // cards, which want an honest denominator.
+  ErrorCode.FORBIDDEN,
   ErrorCode.INVALID_CREDENTIALS,
   ErrorCode.OTP_INVALID,
   ErrorCode.OTP_EXPIRED,

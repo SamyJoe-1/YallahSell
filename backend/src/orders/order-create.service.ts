@@ -88,6 +88,7 @@ export interface CreateOrderInput {
   lat?: string | null;
   lng?: string | null;
   address?: string | null;
+  nationalAddress?: string | null;
 }
 
 @Injectable()
@@ -462,6 +463,10 @@ export class OrderCreateService {
     if (address && address.length > 500) {
       throw AppException.validation('Address is too long (max 500)');
     }
+    const nationalAddress = trimmed(input.nationalAddress);
+    if (nationalAddress && nationalAddress.length > 190) {
+      throw AppException.validation('National address is too long (max 190)');
+    }
 
     const created = await this.db.$transaction(async (tx) => {
       const place = await this.resolvePlace(
@@ -477,6 +482,7 @@ export class OrderCreateService {
         cityId: place.cityId,
         areaId: place.areaId,
         address,
+        nationalAddress,
         lat,
         lng,
       });
@@ -511,6 +517,7 @@ export class OrderCreateService {
               clientAreaId: place.areaId,
               clientCity: place.cityName,
               clientAddress: address,
+              clientNationalAddress: nationalAddress,
               clientLat: lat,
               clientLng: lng,
             },

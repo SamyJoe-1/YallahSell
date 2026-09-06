@@ -44,6 +44,15 @@ export class LogStatRow {
 }
 
 @ObjectType()
+export class LogSectionCount {
+  @Field() section!: string;
+  /** Lines actually written to that section's files for the day. */
+  @Field(() => Int) errors!: number;
+  @Field(() => Int) warnings!: number;
+  @Field(() => Int) infos!: number;
+}
+
+@ObjectType()
 export class LogStatsModel {
   /**
    * False when the counter store (Redis) is unavailable. The UI MUST say so
@@ -60,4 +69,10 @@ export class LogStatsModel {
   @Field(() => Int) errors!: number;
   @Field(() => Int) warnings!: number;
   @Field(() => Int) infos!: number;
+  /**
+   * The same disk counts split per section. Drives the section chips' badges —
+   * which must reflect "lines you can actually open here", NOT the failure-rate
+   * counter (that counts control-flow rejections a section never logs).
+   */
+  @Field(() => [LogSectionCount]) sectionCounts!: LogSectionCount[];
 }

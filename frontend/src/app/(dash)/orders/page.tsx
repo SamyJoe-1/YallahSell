@@ -395,8 +395,8 @@ export default function OrdersPage() {
       // View wins over an on-screen status filter, same precedence as `load`.
       if (groupStatuses.length) {
         args.statuses = groupStatuses;
-      } else if (v.status) {
-        args.status = v.status as string;
+      } else if (arr(v.statuses).length) {
+        args.statuses = arr(v.statuses);
       }
       if (view === "mine" && meId) args.agentId = meId;
       if (view === "unassigned") args.unassigned = true;
@@ -752,9 +752,13 @@ export default function OrdersPage() {
     // would only ever narrow it and reads as redundant. All / My keep it.
     if (showStats) {
       fs.splice(3, 0, {
-        key: "status",
+        // `statuses` (plural), not `status`: the value is an array and it
+        // rides the SAME `statuses: [OrderStatus!]` arg the coarse sidebar
+        // views use, so `fetchOrders` needs no new plumbing.
+        key: "statuses",
         label: t("col.status"),
-        kind: "select",
+        kind: "tagselect",
+        placeholder: t("table.any"),
         options: STATUS_OPTIONS.map((s) => ({
           value: s.value,
           label: t(s.labelKey),

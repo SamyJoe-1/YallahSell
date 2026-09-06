@@ -115,6 +115,16 @@ export class CreateOrderInputGql {
   @IsString()
   @MaxLength(500)
   address?: string;
+
+  @Field({
+    nullable: true,
+    description:
+      'Short national address (e.g. Saudi "Wasel" code). Stored on the client and snapshotted onto the order. `clients.national_address` is VARCHAR(190).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(190)
+  nationalAddress?: string;
 }
 
 /** What the success dialog needs so its "View" button has somewhere to go. */

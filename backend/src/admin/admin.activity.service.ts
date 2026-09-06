@@ -48,6 +48,15 @@ export class AdminActivityService {
 
   private static readonly TTL_SEC = 30;
 
+  /**
+   * "User" filter typeahead TTL. 5m on the normalised term — the user set
+   * barely moves (a few new accounts a week) and this list is only ever read
+   * to populate a dropdown, so a stale entry costs nothing and a miss is one
+   * indexed `LIKE` with `LIMIT 20`.
+   */
+  private static readonly ACTOR_TTL_SEC = 300;
+  private static readonly ACTOR_TAKE = 20;
+
   /** Whitelisted sort keys → Prisma orderBy. A raw column never reaches here. */
   private static readonly SORTS: Record<
     string,
@@ -63,6 +72,50 @@ export class AdminActivityService {
     private readonly catalog: CatalogPrismaService,
     private readonly cache: CacheService,
   ) {}
+
+  /**
+   * Users for the Activity Logs "User" filter — a server-searched typeahead.
+   *
+   * NOT preloaded: `merchant` is the default role, so the table is unbounded.
+   * The empty query returns the first page alphabetically; a fragment matches
+   * name or username, and an all-digits fragment also matches the id exactly.
+   * The submitted value is the id, which `list()` already maps to `actor_id`.
+   */
+  async actorOptions(
+    search?: string | null,
+  ): Promise<Array<{ id: string; label: string }>> {
+    const q = (search ?? '').trim();
+    return this.cache.getOrLoad(
+      `activitylog:actors:${q.toLowerCase()}:${AdminActivityService.ACTOR_TAKE}`,
+      AdminActivityService.ACTOR_TTL_SEC,
+      async () => {
+        const where: Prisma.usersWhereInput = {};
+        if (q) {
+          where.OR = [
+            { first_name: { contains: q } },
+            { last_name: { contains: q } },
+            { username: { contains: q } },
+          ];
+          if (/^\d+$/.test(q)) where.OR.push({ id: BigInt(q) });
+        }
+        const rows = await this.catalog.users.findMany({
+          where,
+          select: {
+            id: true,
+            first_name: true,
+            last_name: true,
+            username: true,
+          },
+          orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
+          take: AdminActivityService.ACTOR_TAKE,
+        });
+        return rows.map((u) => ({
+          id: String(u.id),
+          label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+        }));
+      },
+    );
+  }
 
   async list(args: AdminActivityArgs): Promise<AdminActivityPageModel> {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);

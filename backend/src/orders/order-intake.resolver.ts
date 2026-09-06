@@ -126,6 +126,7 @@ export class OrderIntakeResolver {
         lat: input.lat ?? null,
         lng: input.lng ?? null,
         address: input.address ?? null,
+        nationalAddress: input.nationalAddress ?? null,
       },
       me.id,
     );

@@ -37,6 +37,11 @@ input AdditionalInfoInput {
   storeName: String
 }
 
+type AdminActivityActor {
+  id: ID!
+  label: String!
+}
+
 type AdminActivityPageModel {
   pageInfo: AdminPageInfo!
   rows: [ActivityLogRow!]!
@@ -848,6 +853,11 @@ input CreateOrderInputGql {
   merchantId: ID!
 
   """
+  Short national address (e.g. Saudi "Wasel" code). Stored on the client and snapshotted onto the order. `clients.national_address` is VARCHAR(190).
+  """
+  nationalAddress: String
+
+  """
   Whatever was typed or pasted. Normalised SERVER-SIDE — `clients.phone_e164` is UNIQUE and that only holds while one code path produces the value.
   """
   phone: String!
@@ -1582,6 +1592,13 @@ input LogContactInput {
   result: OrderContactResult!
 }
 
+type LogSectionCount {
+  errors: Int!
+  infos: Int!
+  section: String!
+  warnings: Int!
+}
+
 type LogSectionModel {
   bytes: Float!
   description: String!
@@ -1604,6 +1621,7 @@ type LogStatsModel {
   infos: Int!
   operations: [LogStatRow!]!
   routes: [LogStatRow!]!
+  sectionCounts: [LogSectionCount!]!
   sections: [LogStatRow!]!
   total: LogStatRow!
   warnings: Int!
@@ -2943,6 +2961,7 @@ type PurgePreviewModel {
 }
 
 type Query {
+  adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
