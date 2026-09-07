@@ -543,12 +543,18 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
 /**
  * Step 1 — platform cards.
  *
- * One row on desktop (4×1), two on tablet (2×2), stacked on phones (1×1) —
- * `grid-cols-1 sm:grid-cols-2 lg:grid-cols-4` reflows the same four cards
- * instead of shrinking one fixed layout down. `aspect-square` keeps each card
- * a square at every column count, and the container width is capped per
- * breakpoint so a 4-wide row doesn't stretch into oversized tiles on an
- * ultrawide monitor.
+ * One row on desktop (4×1), 2×2 on tablet AND phones —
+ * `grid-cols-2 lg:grid-cols-4` reflows the same four cards instead of
+ * shrinking one fixed layout down. `aspect-square` keeps each card a square at
+ * every column count, and the container width is capped per breakpoint so a
+ * 4-wide row doesn't stretch into oversized tiles on an ultrawide monitor.
+ *
+ * The outer wrapper uses `min-h-full` + `m-auto` on the grid (NOT
+ * `h-full justify-center`): in a scroll container, `justify-content: center`
+ * clips the overflow at BOTH ends, so when the four squares are taller than
+ * the viewport the first card scrolls off the top and can never be reached.
+ * `m-auto` centres the grid when it fits and lets it grow downward — still
+ * scrollable — when it doesn't.
  */
 function StepPlatform({
   value,
@@ -564,8 +570,8 @@ function StepPlatform({
   t: (k: MessageKey) => string;
 }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center">
-      <div className="grid w-full max-w-sm grid-cols-1 gap-4 sm:max-w-lg sm:grid-cols-2 lg:max-w-4xl lg:grid-cols-4">
+    <div className="flex min-h-full flex-col items-center py-4">
+      <div className="m-auto grid w-full max-w-sm grid-cols-2 gap-3 sm:max-w-lg sm:gap-4 lg:max-w-4xl lg:grid-cols-4">
         {TYPES.map((type) => {
           const on = picked && value === type;
           return (
