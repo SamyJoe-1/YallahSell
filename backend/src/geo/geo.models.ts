@@ -17,6 +17,24 @@ export class CityModel {
   @Field() nameAr!: string;
 }
 
+/**
+ * One row of the country picker — a market we operate in.
+ *
+ * Served from the same `countries` table as `DialCode`, but with no
+ * `phoneCode` requirement: a market without a dial prefix is still a market
+ * you can scope an integration or a landing page to. Bilingual pair, same
+ * rule as the city/area picker.
+ */
+@ObjectType('Country')
+export class CountryModel {
+  @Field(() => Int) id!: number;
+  /** ISO-3166 alpha-2, for the flag. */
+  @Field() code!: string;
+  @Field() nameEn!: string;
+  @Field() nameAr!: string;
+  @Field(() => String, { nullable: true }) flagSvg!: string | null;
+}
+
 @ObjectType('Area')
 export class AreaModel {
   @Field(() => ID) id!: string;

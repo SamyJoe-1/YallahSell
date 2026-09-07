@@ -340,9 +340,9 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
   // ── Geography ─────────────────────────────────────────────────────────────
   {
     id: 'geo',
-    label: 'Geography (dial codes, cities, areas)',
+    label: 'Geography (countries, dial codes, cities, areas)',
     description:
-      'The country dial-code + flag list behind every phone field, and the city/area address pickers. Reference tier — a 30-day TTL and no per-write invalidation on the seed path, so this is the button to press after editing countries, cities or areas (flag_svg, phone_code, names, sort order) directly in SQL. Rebuild is one indexed query per list, lazily on next form open.',
+      'The country picker behind every market-scoped form (integrations, landing pages), the country dial-code + flag list behind every phone field, and the city/area address pickers. Reference tier — a 30-day TTL and no per-write invalidation on the seed path, so this is the button to press after editing countries, cities or areas (flag_svg, phone_code, names, sort order) directly in SQL. Rebuild is one indexed query per list, lazily on next form open.',
     strategy: {
       // Literal key + two parent-scoped globs, expressed as patterns because
       // that is the strategy that takes a literal (same shape as
@@ -350,9 +350,9 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       // and adding one would make GeoService pay a `ver:` GET before every
       // read of a list that changes a few times a year.
       kind: 'pattern',
-      patterns: async () => ['geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
+      patterns: async () => ['geo:countries', 'geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
     },
-    inspect: async () => ['geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
+    inspect: async () => ['geo:countries', 'geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
     impact: 'low',
   },
 ] as const;

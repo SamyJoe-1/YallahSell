@@ -36,6 +36,7 @@ export class GeoService {
   private static cityKey = (countryId: number) => `geo:cities:${countryId}`;
   private static areaKey = (cityId: bigint | string) => `geo:areas:${cityId}`;
   private static readonly DIAL_KEY = 'geo:dialcodes';
+  private static readonly COUNTRIES_KEY = 'geo:countries';
 
   /**
    * The cities of one country, for the client form's picker.
@@ -61,6 +62,39 @@ export class GeoService {
         orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
         select: { id: true, cityId: true, nameEn: true, nameAr: true },
       }),
+    );
+  }
+
+  /**
+   * Every country we operate in — the market picker for any dashboard form
+   * that scopes a thing to a country (integrations, landing pages, and future
+   * warehouse / delivery-company screens).
+   *
+   * Deliberately NOT `adminCountries`: that query is
+   * `@Permissions('countries.view')`, a staff grant a merchant does not hold,
+   * so a merchant form pointed at it renders an empty dropdown. The list of
+   * markets we ship to is no more sensitive than the city list above —
+   * signed-in is the only bar (see the resolver header).
+   *
+   * Unlike `dialCodes` this does NOT require `phoneCode`: a market with no
+   * dial prefix is still a market you can build an integration for.
+   */
+  async countries() {
+    return this.cache.getOrLoad(
+      GeoService.COUNTRIES_KEY,
+      GeoService.TTL,
+      () =>
+        this.db.country.findMany({
+          where: { active: true, deletedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+          select: {
+            id: true,
+            code: true,
+            nameEn: true,
+            nameAr: true,
+            flagSvg: true,
+          },
+        }),
     );
   }
 
@@ -123,5 +157,9 @@ export class GeoService {
 
   async invalidateDialCodes(): Promise<void> {
     await this.cache.del(GeoService.DIAL_KEY);
+  }
+
+  async invalidateCountries(): Promise<void> {
+    await this.cache.del(GeoService.COUNTRIES_KEY);
   }
 }

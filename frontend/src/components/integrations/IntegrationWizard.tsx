@@ -21,7 +21,8 @@ import {
 } from "@/lib/api/finance";
 import { OPERATION_LABEL } from "@/components/finance/ProfileFeeForm";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { fetchCountries, fetchUsers, type AdminCountryRow, type AdminUserRow } from "@/lib/api/admin";
+import { fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchCountryPicks, type CountryPick } from "@/lib/api/geo";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
@@ -47,7 +48,7 @@ const TYPES: IntegrationType[] = ["shopify", "easy_order", "custom", "google_she
 const LOCKED_ON_EDIT = "Locked after creation.";
 
 export function IntegrationWizard({ integrationId }: { integrationId?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useAppRouter();
   const me = useDashboardUser();
   const editing = Boolean(integrationId);
@@ -86,7 +87,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     extras: MappingLine[];
   } | null>(null);
 
-  const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
+  const [countries, setCountries] = React.useState<CountryPick[]>([]);
   const [merchants, setMerchants] = React.useState<AdminUserRow[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [loading, setLoading] = React.useState(editing);
@@ -103,8 +104,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [generating, setGenerating] = React.useState(false);
 
   React.useEffect(() => {
-    const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
-    fetchCountries(q).then((p) => setCountries(p.rows)).catch(() => setCountries([]));
+    fetchCountryPicks().then(setCountries).catch(() => setCountries([]));
   }, []);
 
   React.useEffect(() => {
@@ -430,7 +430,10 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               onChange={setCountryId}
               disabled={editing}
               hint={editing ? LOCKED_ON_EDIT : undefined}
-              options={countries.map((c) => ({ value: String(c.id), label: c.name }))}
+              options={countries.map((c) => ({
+                value: String(c.id),
+                label: locale === "ar" ? c.nameAr : c.nameEn,
+              }))}
             />
 
             <div className="sm:col-span-2">

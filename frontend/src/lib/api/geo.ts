@@ -37,9 +37,19 @@ export interface DialCode {
   flagSvg: string | null;
 }
 
+export interface CountryPick {
+  id: number;
+  /** ISO-3166 alpha-2. */
+  code: string;
+  nameEn: string;
+  nameAr: string;
+  flagSvg: string | null;
+}
+
 const cities = new Map<number, Promise<Place[]>>();
 const areas = new Map<string, Promise<Place[]>>();
 let dialCodes: Promise<DialCode[]> | null = null;
+let countries: Promise<CountryPick[]> | null = null;
 
 export function fetchCities(countryId: number): Promise<Place[]> {
   const hit = cities.get(countryId);
@@ -98,6 +108,32 @@ export function fetchDialCodes(): Promise<DialCode[]> {
       throw e;
     });
   return dialCodes;
+}
+
+/**
+ * Every country we operate in — the market picker for forms that scope a
+ * thing to a country (integrations, landing pages).
+ *
+ * NOT `fetchCountries` from `api/admin`: that hits `adminCountries`, which is
+ * `@Permissions('countries.view')` — a staff grant. A merchant calling it
+ * gets a 403 and an empty dropdown. This query is authenticated-only, the
+ * same bar as `fetchCities`.
+ */
+export function fetchCountryPicks(): Promise<CountryPick[]> {
+  if (countries) return countries;
+  countries = gql<{ countries: CountryPick[] }>(
+    `query Countries {
+       countries { id code nameEn nameAr flagSvg }
+     }`,
+    {},
+    { auth: true },
+  )
+    .then((r) => r.countries)
+    .catch((e: Error) => {
+      countries = null;
+      throw e;
+    });
+  return countries;
 }
 
 /**

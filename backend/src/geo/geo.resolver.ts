@@ -2,7 +2,7 @@ import { Args, ID, Int, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { GeoService } from './geo.service';
-import { AreaModel, CityModel, DialCodeModel } from './geo.models';
+import { AreaModel, CityModel, CountryModel, DialCodeModel } from './geo.models';
 
 /**
  * Geography.
@@ -25,6 +25,23 @@ import { AreaModel, CityModel, DialCodeModel } from './geo.models';
 @UseGuards(GqlAuthGuard)
 export class GeoResolver {
   constructor(private readonly geo: GeoService) {}
+
+  @Query(() => [CountryModel], {
+    description:
+      'Every country we operate in — the market picker for any dashboard ' +
+      'form (integrations, landing pages). Authenticated, not permission-' +
+      'gated: same class of reference data as the city list. Cached 30 days.',
+  })
+  async countries(): Promise<CountryModel[]> {
+    const rows = await this.geo.countries();
+    return rows.map((c) => ({
+      id: c.id,
+      code: c.code,
+      nameEn: c.nameEn,
+      nameAr: c.nameAr,
+      flagSvg: c.flagSvg ?? null,
+    }));
+  }
 
   @Query(() => [CityModel], {
     description:

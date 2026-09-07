@@ -827,6 +827,14 @@ type CollectionTile {
   slug: String!
 }
 
+type Country {
+  code: String!
+  flagSvg: String
+  id: Int!
+  nameAr: String!
+  nameEn: String!
+}
+
 input CountryInput {
   active: Boolean! = true
   code: String!
@@ -3261,6 +3269,11 @@ type Query {
   """
   cities(countryId: Int!): [City!]!
   clientConfig: ClientConfig!
+
+  """
+  Every country we operate in — the market picker for any dashboard form (integrations, landing pages). Authenticated, not permission-gated: same class of reference data as the city list. Cached 30 days.
+  """
+  countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
 
   """

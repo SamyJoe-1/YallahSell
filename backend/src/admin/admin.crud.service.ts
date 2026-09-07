@@ -198,6 +198,11 @@ export class AdminCrudService {
     // bumps above do not touch it. Without this, a flag_svg or phone_code edit
     // stays invisible on those screens for up to the 30-day reference TTL.
     await this.geo.invalidateDialCodes();
+    // Same reasoning for the non-gated `countries` picker (integrations /
+    // landing-page market pickers) — its own flat `geo:countries` key, also
+    // outside the versioned catalog namespace, so `invalidateCatalog` above
+    // does not reach it.
+    await this.geo.invalidateCountries();
     this.activity.record({
       action: input.id ? 'country.updated' : 'country.created',
       entityType: 'country',
