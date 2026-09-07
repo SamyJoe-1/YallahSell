@@ -355,6 +355,24 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     inspect: async () => ['geo:countries', 'geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
     impact: 'low',
   },
+
+  // ── Orders ────────────────────────────────────────────────────────────────
+  {
+    id: 'orders.agents',
+    label: 'Order "Assign" agent list',
+    description:
+      'The operator directory behind the Orders → Assign picker (every active user holding an order-handling role — agent, supervisor). ONE document, 24h TTL. It is invalidated automatically whenever a user is created, edited, activated or has their roles changed, so this button is only for after editing users, user_roles or roles directly in SQL. Rebuild is a single indexed query on next open.',
+    strategy: {
+      // Single literal key, same shape as finance.profileFees. NOT versioned:
+      // one key orphans itself with a plain DEL, and a version segment would
+      // make the picker pay a `ver:` GET before a read that changes a handful
+      // of times a month.
+      kind: 'pattern',
+      patterns: async () => ['ord:agents:all'],
+    },
+    inspect: async () => ['ord:agents:all'],
+    impact: 'low',
+  },
 ] as const;
 
 const ALL_GROUP: CacheGroup = {

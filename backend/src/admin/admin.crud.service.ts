@@ -711,6 +711,16 @@ export class AdminCrudService {
     const v = await this.cache.version('authz');
     await this.cache.del(`auth:v${v}:me:u${userId}`, `auth:v${v}:profile:u${userId}`);
     await this.cache.bumpVersion('admincount');
+    // The Orders "Assign" picker caches its operator directory for 24h under
+    // this key (orders.cache.ts ORDER_AGENTS_KEY). Creating or editing a user
+    // can add someone to that list (new agent) or drop them (role/status
+    // changed), so clear it here — otherwise a newly created agent is
+    // un-assignable until the TTL lapses. User saves are rare; an
+    // unconditional DEL of one key is cheaper than deciding whether the write
+    // touched an operator role. Bare literal on purpose — not worth importing
+    // the orders module into admin for one string. Mirrors the same DEL in
+    // AdminMutationsService.setUserRoles.
+    await this.cache.del('ord:agents:all');
 
     this.activity.record({
       action: input.id ? 'user.updated' : 'user.created',
