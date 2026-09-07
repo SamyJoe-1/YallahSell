@@ -1047,6 +1047,12 @@ type FlushResultModel {
   warnings: [String!]!
 }
 
+type GoogleAccount {
+  email: String!
+  id: ID!
+  lastUsedAt: String
+}
+
 input GoogleLoginInput {
   idToken: String!
 }
@@ -1082,6 +1088,67 @@ input ImportOrdersInput {
   Phones (E.164) imported by EARLIER chunks of this same file. Echoed back from each chunk’s `importedPhones` — this is what makes the in-file duplicate check work across a chunk boundary with no server-side session.
   """
   seenPhones: [String!]
+}
+
+type IntakeJob {
+  attempts: Int!
+  createdAt: String!
+  eventId: String!
+  id: ID!
+  integrationId: ID!
+  integrationLabel: String
+  lastError: String
+  maxAttempts: Int!
+  nextAttemptAt: String!
+  orderId: ID
+  source: IntakeJobSource!
+  status: IntakeJobStatus!
+  updatedAt: String!
+}
+
+type IntakeJobActionResult {
+  affected: Int!
+}
+
+type IntakeJobAttempt {
+  at: String!
+  attempt: Int!
+  error: String!
+}
+
+type IntakeJobDetail {
+  attemptLog: [IntakeJobAttempt!]!
+  headers: [IntakeJobHeader!]!
+  job: IntakeJob!
+  rawPayload: String!
+}
+
+type IntakeJobHeader {
+  name: String!
+  value: String!
+}
+
+type IntakeJobPage {
+  deadCount: Int!
+  pageInfo: AdminPageInfo!
+  pendingCount: Int!
+  retryingCount: Int!
+  rows: [IntakeJob!]!
+}
+
+enum IntakeJobSource {
+  custom
+  easy_order
+  excel
+  google_sheet
+  shopify
+}
+
+enum IntakeJobStatus {
+  dead
+  done
+  pending
+  retrying
 }
 
 type Integration {
@@ -1164,6 +1231,7 @@ enum IntegrationState {
 
 type IntegrationTarget {
   googleAccountEmail: String
+  googleAccountId: ID
   hasRefreshToken: Boolean!
   lastRowImported: Int!
   lastSyncedAt: String
@@ -1836,6 +1904,7 @@ type Mutation {
   Admin approves (moves the balance) or rejects (moves nothing) a merchant request.
   """
   decideInvoicePayment(input: DecideInvoicePaymentInput!): InvoicePaymentModel!
+  deleteIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
   deleteMarginProfile(id: ID!): Boolean!
   deleteMerchantBankAccount(id: ID!): Boolean!
   deleteProfileFee(id: ID!): Boolean!
@@ -1844,6 +1913,7 @@ type Mutation {
   Hard-delete one transaction off the admin Transactions feed. Prunes the row; does NOT move any balance (wallet_rollup is the durable ledger). Same semantics as the 30-day sweep. Gated by `wallet.viewAll` — it moves no money, so seeing every wallet is enough.
   """
   deleteWalletTxn(id: ID!): Boolean!
+  disconnectGoogleAccount(id: ID!): Boolean!
 
   """
   Clear the ENTIRE feed for the caller. Writes ONE watermark row; events created afterwards are unaffected. Never deletes an event — other people still see it.
@@ -1959,6 +2029,7 @@ type Mutation {
   """
   resetOrder(orderId: ID!): Boolean!
   resetPassword(input: ResetPasswordInput!): OkResult!
+  retryIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
@@ -3191,6 +3262,14 @@ type Query {
   Countries we operate in, with their dial prefix. The phone field’s country picker.
   """
   dialCodes: [DialCode!]!
+  googleAccounts: [GoogleAccount!]!
+
+  """
+  A ready Google consent URL. Navigate the browser to it; Google redirects back to /integrations/google/callback which stores the grant and bounces to `returnTo`.
+  """
+  googleAuthorizeUrl(returnTo: String): String!
+  intakeJob(id: ID!): IntakeJobDetail
+  intakeJobs(integrationId: ID, page: Int! = 1, perPage: Int! = 25, search: String, source: IntakeJobSource, status: IntakeJobStatus): IntakeJobPage!
   integration(id: ID!): IntegrationDetail!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
@@ -3560,6 +3639,7 @@ input SaveCrossSellInput {
 input SaveIntegrationInput {
   countryId: Int!
   feeProfileId: Int
+  googleAccountId: ID
   id: ID
   label: String!
   mapping: MappingInputGql

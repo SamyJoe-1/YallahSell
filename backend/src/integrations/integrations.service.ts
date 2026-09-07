@@ -316,7 +316,7 @@ export class IntegrationsService {
       shopify: true,
       easyOrder: true,
       custom: { select: { id: true, platformName: true, platformUrl: true } },
-      googleSheet: true,
+      googleSheet: { include: { oauthAccount: { select: { id: true, email: true } } } },
       _count: { select: { products: true } },
     } satisfies Prisma.IntegrationInclude;
   }
@@ -371,7 +371,13 @@ export class IntegrationsService {
         r.custom?.platformUrl ??
         undefined,
       shopDomain: r.shopify?.shopDomain ?? r.easyOrder?.shopDomain ?? undefined,
-      googleAccountEmail: r.googleSheet?.googleAccountEmail ?? undefined,
+      // 048: the linked reusable Google account. `googleAccountEmail` prefers
+      // the account's own email over the legacy per-sheet column.
+      googleAccountId: r.googleSheet?.oauthAccount?.id?.toString() ?? undefined,
+      googleAccountEmail:
+        r.googleSheet?.oauthAccount?.email ??
+        r.googleSheet?.googleAccountEmail ??
+        undefined,
       spreadsheetId: r.googleSheet?.spreadsheetId ?? undefined,
       sheetName: r.googleSheet?.sheetName ?? undefined,
       hasRefreshToken: !!r.googleSheet?.refreshTokenEnc,
@@ -430,7 +436,9 @@ export class IntegrationsService {
           include: {
             sku: {
               include: {
-                products: { select: { id: true, titleEn: true, thumbnail: true } },
+                products: {
+                  select: { id: true, titleEn: true, thumbnail: true },
+                },
               },
             },
           },
@@ -562,7 +570,9 @@ export class IntegrationsService {
       where,
       take: args.limit,
       orderBy: { code: 'asc' },
-      include: { products: { select: { id: true, titleEn: true, thumbnail: true } } },
+      include: {
+        products: { select: { id: true, titleEn: true, thumbnail: true } },
+      },
     });
     return rows.map((s) => this.skuModel(s));
   }
@@ -667,8 +677,7 @@ export class IntegrationsService {
     // A merchant's own id is FORCED. Sending someone else's is not an error to
     // report, it is a value to drop — same treatment as ProfileFee's
     // call-center booleans.
-    const owner =
-      isOperator && input.userId ? BigInt(input.userId) : actorId;
+    const owner = isOperator && input.userId ? BigInt(input.userId) : actorId;
 
     const country = await this.db.country.findFirst({
       where: { id: input.countryId, deletedAt: null },
@@ -724,54 +733,54 @@ export class IntegrationsService {
           existing,
         );
 
-      if (existing) {
-        await tx.integration.update({
-          where: { id: existing.id },
+        if (existing) {
+          await tx.integration.update({
+            where: { id: existing.id },
+            data: {
+              label: input.label.trim(),
+              countryId: input.countryId,
+              // Market change is allowed but re-scopes the products, which is why
+              // `validateSkus` re-checks every id against the NEW market above.
+              market: input.market as never,
+              // 033. Re-pick or clear the price list. Already vetted against the
+              // (possibly new) country and market by `resolveFeeProfile`.
+              feeProfileId,
+            },
+          });
+          await this.writeDocument(tx, type, targetId, document);
+          await this.replaceProducts(tx, existing.id, skuIds);
+          return { id: existing.id, token: null as string | null };
+        }
+
+        // BOTH PATHS write the document. `upsertTarget` creates the platform row
+        // with an empty `{}` because the column is NOT NULL and has to hold
+        // something before the update lands — so omitting this on the create path
+        // (as an earlier revision did) stored a connection whose mapping was
+        // silently empty, and every order it received would have resolved every
+        // field to null.
+        await this.writeDocument(tx, type, targetId, document);
+
+        const id = await this.newId();
+        const secret = PUSH_TYPES.has(type) ? this.newSecret() : null;
+        await tx.integration.create({
           data: {
-            label: input.label.trim(),
+            id,
+            userId: owner,
             countryId: input.countryId,
-            // Market change is allowed but re-scopes the products, which is why
-            // `validateSkus` re-checks every id against the NEW market above.
+            type: type as never,
+            label: input.label.trim(),
             market: input.market as never,
-            // 033. Re-pick or clear the price list. Already vetted against the
-            // (possibly new) country and market by `resolveFeeProfile`.
             feeProfileId,
+            // ALWAYS created off. Only a successful Test Connection may set
+            // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
+            status: false,
+            secretHash: secret?.hash ?? null,
+            secretRotatedAt: secret ? new Date() : null,
+            ...this.targetColumn(type, targetId),
           },
         });
-        await this.writeDocument(tx, type, targetId, document);
-        await this.replaceProducts(tx, existing.id, skuIds);
-        return { id: existing.id, token: null as string | null };
-      }
-
-      // BOTH PATHS write the document. `upsertTarget` creates the platform row
-      // with an empty `{}` because the column is NOT NULL and has to hold
-      // something before the update lands — so omitting this on the create path
-      // (as an earlier revision did) stored a connection whose mapping was
-      // silently empty, and every order it received would have resolved every
-      // field to null.
-      await this.writeDocument(tx, type, targetId, document);
-
-      const id = await this.newId();
-      const secret = PUSH_TYPES.has(type) ? this.newSecret() : null;
-      await tx.integration.create({
-        data: {
-          id,
-          userId: owner,
-          countryId: input.countryId,
-          type: type as never,
-          label: input.label.trim(),
-          market: input.market as never,
-          feeProfileId,
-          // ALWAYS created off. Only a successful Test Connection may set
-          // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
-          status: false,
-          secretHash: secret?.hash ?? null,
-          secretRotatedAt: secret ? new Date() : null,
-          ...this.targetColumn(type, targetId),
-        },
-      });
-      await this.replaceProducts(tx, id, skuIds);
-      return { id, token: secret?.token ?? null };
+        await this.replaceProducts(tx, id, skuIds);
+        return { id, token: secret?.token ?? null };
       });
 
     // THE UNIQUE KEYS ARE BUSINESS RULES, so their violations are business
@@ -929,7 +938,12 @@ export class IntegrationsService {
     input: SaveIntegrationInput,
     type: IntegrationTypeGql,
     owner: bigint,
-    existing: { shopifyId: number | null; easyOrderId: number | null; customId: number | null; googleSheetId: number | null } | null,
+    existing: {
+      shopifyId: number | null;
+      easyOrderId: number | null;
+      customId: number | null;
+      googleSheetId: number | null;
+    } | null,
   ): Promise<number> {
     const storeName = input.storeName?.trim();
 
@@ -1010,10 +1024,27 @@ export class IntegrationsService {
       }
 
       case IntegrationTypeGql.google_sheet: {
-        const data = {
+        const data: {
+          spreadsheetId: string | null;
+          sheetName: string | null;
+          oauthAccountId?: bigint | null;
+        } = {
           spreadsheetId: input.spreadsheetId?.trim() || null,
           sheetName: input.sheetName?.trim() || null,
         };
+        // The reusable Google account this sheet reads through (048). Only
+        // touched when the field is actually present, so a partial edit does
+        // not silently unlink the account. A caller sending someone else's id
+        // gets a NULL, never a borrowed credential — checked against the owner.
+        if (input.googleAccountId !== undefined) {
+          data.oauthAccountId = input.googleAccountId
+            ? await this.resolveOwnedGoogleAccount(
+                tx,
+                owner,
+                input.googleAccountId,
+              )
+            : null;
+        }
         if (existing?.googleSheetId) {
           await tx.integrationGoogleSheet.update({
             where: { id: existing.googleSheetId },
@@ -1027,6 +1058,24 @@ export class IntegrationsService {
         return row.id;
       }
     }
+  }
+
+  /**
+   * A `google_oauth_account` id, but only if it belongs to `owner`. Anything
+   * else — missing, another user's — comes back null, so a caller cannot bind
+   * a sheet connection to a Google grant that is not theirs.
+   */
+  private async resolveOwnedGoogleAccount(
+    tx: Prisma.TransactionClient,
+    owner: bigint,
+    id: string,
+  ): Promise<bigint | null> {
+    if (!/^\d+$/.test(id)) return null;
+    const row = await tx.googleOAuthAccount.findFirst({
+      where: { id: BigInt(id), userId: owner },
+      select: { id: true },
+    });
+    return row?.id ?? null;
   }
 
   private async writeDocument(

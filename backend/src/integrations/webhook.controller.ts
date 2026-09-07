@@ -15,7 +15,9 @@ import { openOrNull } from '../common/crypto/secret-box';
 import { IntegrationVerifyService } from './integration-verify.service';
 import { TYPE_TO_URL } from './integrations.service';
 import type { IntegrationTypeGql } from './integrations.models';
-import { IntegrationIngestService } from './integration-ingest.service';
+import { IntakeQueueService } from './intake-queue.service';
+import { IntakeQueueConsumer } from './intake-queue.consumer';
+import { SOURCE_FROM_URL } from './adapters';
 
 /**
  * Webhook ingress — the platform's only unauthenticated write surface.
@@ -72,14 +74,16 @@ import { IntegrationIngestService } from './integration-ingest.service';
  * the deduplication key is what lets us keep it across a retry.
  *
  * ═════════════════════════════════════════════════════════════════════════════
- * WHAT IS DELIBERATELY NOT BUILT YET
+ * WHAT HAPPENS AFTER THE 200 (047)
  * ═════════════════════════════════════════════════════════════════════════════
- * Turning an accepted payload into a lead needs the Orders schema, which does
- * not exist. `IntegrationIngestService` therefore records the delivery and
- * stops. Everything ABOVE that line is complete and live, so a merchant can
- * paste the URL into Shopify today, send a test order, and watch the connection
- * verify itself and the counter move — which is the only way to know the
- * plumbing works before there is anywhere to put the result.
+ * The accepted payload is written to `integration_intake_job` (one indexed
+ * INSERT, keyed by (integration, event) so a replay is absorbed here too) and
+ * the request returns. `IntakeQueueConsumer` then claims the row, a per-source
+ * adapter reshapes it into the canonical order, and `OrderIngestService` writes
+ * the order through the SAME path the manual form and the bulk importer use.
+ * A transient failure is retried hourly up to five times, then parked as `dead`
+ * for an operator. The only response that is NOT 200 is a failed enqueue — our
+ * own transient fault, the one case a sender SHOULD retry.
  */
 @Controller('webhook')
 export class WebhookController {
@@ -95,7 +99,8 @@ export class WebhookController {
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
     private readonly verify: IntegrationVerifyService,
-    private readonly ingest: IntegrationIngestService,
+    private readonly queue: IntakeQueueService,
+    private readonly consumer: IntakeQueueConsumer,
   ) {}
 
   /**
@@ -218,18 +223,45 @@ export class WebhookController {
       );
     }
 
-    void this.ingest.accept({
-      integrationId: integration.id,
-      type,
-      raw,
-      headers: this.safeHeaders(req),
-      receivedAt: new Date(),
-    });
+    // HAND OFF: one indexed INSERT into `integration_intake_job`, keyed by
+    // (integration, event) so a retry that slipped past the Redis window above
+    // is absorbed here too. The order is BUILT afterwards, by the queue
+    // consumer — see IntegrationIngestService's successor, OrderIngestService.
+    const source = SOURCE_FROM_URL[type];
+    if (!source) return this.reject(id, 'no adapter for type');
+
+    const jobEventId =
+      eventId ?? createHash('sha256').update(raw).digest('hex');
+
+    let outcome: 'queued' | 'duplicate';
+    try {
+      outcome = await this.queue.enqueue({
+        integrationId: integration.id,
+        source,
+        eventId: jobEventId,
+        rawPayload: raw.toString('utf8'),
+        headers: this.safeHeaders(req),
+      });
+    } catch (e) {
+      // A failed enqueue is our transient fault — this is the ONE case that
+      // should retry, so answer non-2xx here on purpose.
+      WebhookController.logger.error(
+        `enqueue failed id=${id}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      throw e;
+    }
+
+    // Nudge the consumer so the happy path becomes an order in ~a second, not
+    // on the next minute tick. Fire-and-forget; the interval is the backstop.
+    if (outcome === 'queued') this.consumer.kick();
 
     WebhookController.logger.log(
-      `Webhook accepted id=${id} type=${type} bytes=${raw.length} in ${Date.now() - started}ms`,
+      `Webhook ${outcome} id=${id} type=${type} bytes=${raw.length} in ${Date.now() - started}ms`,
     );
-    return { status: 'ok' };
+    return {
+      status: 'ok',
+      message: outcome === 'duplicate' ? 'duplicate ignored' : undefined,
+    };
   }
 
   // ── Stages ─────────────────────────────────────────────────────────────────

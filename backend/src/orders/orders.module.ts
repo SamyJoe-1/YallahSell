@@ -19,6 +19,7 @@ import { ActorLabelService } from './actor-label.service';
 import { OrderIntakeResolver } from './order-intake.resolver';
 import { OrderCreateService } from './order-create.service';
 import { OrderImportService } from './order-import.service';
+import { OrderIngestService } from './order-ingest.service';
 import { OrderSheetService } from './order-sheet.service';
 import { OrderImportController } from './order-import.controller';
 
@@ -100,6 +101,7 @@ import { OrderImportController } from './order-import.controller';
     OrderIntakeResolver,
     OrderCreateService,
     OrderImportService,
+    OrderIngestService,
     OrderSheetService,
     OrdersService,
     OrdersMapper,
@@ -120,6 +122,10 @@ import { OrderImportController } from './order-import.controller';
     OrderApplyService,
     OrderCreateService,
     OrderItemsService,
+    // The inbound-order door (047). IntegrationsModule imports OrdersModule and
+    // its queue consumer drives this — one write path for form, importer and
+    // every integration.
+    OrderIngestService,
   ],
 })
 export class OrdersModule {}

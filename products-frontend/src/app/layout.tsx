@@ -92,9 +92,9 @@ export const metadata: Metadata = {
     type: "website",
   },
   icons: {
-    icon: "/brand/logo-icon.png",
-    shortcut: "/brand/logo-icon.png",
-    apple: "/brand/logo-icon.png",
+    icon: "/brand/logo-icon.png?v=2",
+    shortcut: "/brand/logo-icon.png?v=2",
+    apple: "/brand/logo-icon.png?v=2",
   },
 };
 

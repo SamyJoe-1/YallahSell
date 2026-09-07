@@ -86,7 +86,11 @@ export const ORDER_KEYS: readonly OrderKey[] = [
     requirement: 'optional',
   },
   { key: 'Area', labelKey: 'intKey.area', requirement: 'optional' },
-  { key: 'Payment Type', labelKey: 'intKey.paymentType', requirement: 'optional' },
+  {
+    key: 'Payment Type',
+    labelKey: 'intKey.paymentType',
+    requirement: 'optional',
+  },
   { key: 'Weight', labelKey: 'intKey.weight', requirement: 'optional' },
   {
     key: 'Date',

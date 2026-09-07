@@ -928,6 +928,7 @@ model Integration {
   shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_shopify")
   feeProfile      ProfileFee?             @relation(fields: [feeProfileId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_int_profile")
   orders          Order[]
+  intakeJobs      IntegrationIntakeJob[]
 
   @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
   @@index([feeProfileId], map: "idx_int_profile")
@@ -1017,6 +1018,12 @@ model IntegrationCustom {
 model IntegrationGoogleSheet {
   id                 Int           @id @default(autoincrement()) @db.UnsignedInt
   userId             BigInt        @map("user_id") @db.UnsignedBigInt
+  /// The reusable `GoogleOAuthAccount` this sheet connection reads through
+  /// (048). NULL = the connection exists but is not linked to a Google
+  /// account yet, so the poller skips it. ON DELETE SET NULL — disconnecting
+  /// the account stops the poll, it does not delete the connection.
+  oauthAccountId     BigInt?           @map("oauth_account_id") @db.UnsignedBigInt
+  oauthAccount       GoogleOAuthAccount? @relation(fields: [oauthAccountId], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_gsheet_oauth")
   /// Which Google account authorized us — shown so a merchant with three of
   /// them can tell which this is.
   googleAccountEmail String?       @map("google_account_email") @db.VarChar(255)
@@ -1043,7 +1050,88 @@ model IntegrationGoogleSheet {
   integrations       Integration[]
 
   @@index([userId], map: "idx_gsheet_user")
+  @@index([oauthAccountId], map: "idx_gsheet_oauth")
   @@map("integration_google_sheet")
+}
+
+/// A Google authorization a user can reuse across sheet connections (048).
+///
+/// One row per (user, Google account). Holds ONLY the offline refresh token,
+/// sealed by SecretBox — the access token is short-lived and derived on demand
+/// by `GoogleOAuthService`. Re-running consent for the same account updates the
+/// row (`uq_goauth_user_email`), so a re-grant after a scope change is not a
+/// duplicate.
+model GoogleOAuthAccount {
+  id             BigInt                   @id @default(autoincrement()) @db.UnsignedBigInt
+  /// Soft reference to users(id) — resolved by the resolver, never a Prisma
+  /// relation, same as `Integration.userId`.
+  userId         BigInt                   @map("user_id") @db.UnsignedBigInt
+  email          String                   @db.VarChar(255)
+  refreshTokenEnc Bytes                   @map("refresh_token_enc") @db.VarBinary(2048)
+  /// Space-delimited granted scopes — lets a later scope addition detect that
+  /// an old grant needs re-consent instead of failing mid-poll.
+  scopes         String                   @default("") @db.VarChar(512)
+  lastUsedAt     DateTime?                @map("last_used_at") @db.Timestamp(0)
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt      DateTime                 @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  sheets         IntegrationGoogleSheet[]
+
+  @@unique([userId, email], map: "uq_goauth_user_email")
+  @@index([userId], map: "idx_goauth_user")
+  @@map("google_oauth_account")
+}
+
+/// One inbound order, from any source, waiting to become an `orders` row (047).
+///
+/// This is the single queue behind every integration door. A per-source adapter
+/// reshapes `rawPayload` into the canonical order; the background consumer
+/// resolves geo + SKUs and writes the order through `OrderCreateService` — the
+/// same path the manual form and the bulk importer use. See the migration
+/// header for the full rationale.
+///
+///   status  pending  → never attempted; due on the next tick
+///           retrying → failed at least once, waiting out the retry interval
+///           dead     → hit `maxAttempts`, or a non-retryable data fault; parked
+///                      for an operator (inspect `errorLog`, retry, or delete)
+///           done     → an order was written; `orderId` points to it
+///
+/// `uq_intake_event (integrationId, eventId)` is the durable idempotency guard —
+/// it outlives the webhook controller's 48h Redis replay window and is why
+/// migration 034 could drop `orders.external_ref`.
+model IntegrationIntakeJob {
+  id            BigInt                  @id @default(autoincrement()) @db.UnsignedBigInt
+  integrationId String                  @map("integration_id") @db.Char(7)
+  source        IntegrationIntakeSource
+  /// Shopify `X-Shopify-Webhook-Id` when present (stable across a retry of one
+  /// event), else a SHA-256 of the raw body.
+  eventId       String                  @map("event_id") @db.VarChar(100)
+  /// The exact bytes we received. Replaying a `dead` job re-runs the adapter
+  /// over THIS, so it is never rewritten.
+  rawPayload    String                  @map("raw_payload") @db.LongText
+  headersJson   Json?                   @map("headers_json")
+  status        IntegrationIntakeStatus @default(pending)
+  attempts      Int                     @default(0) @db.UnsignedTinyInt
+  maxAttempts   Int                     @default(5) @map("max_attempts") @db.UnsignedTinyInt
+  /// When the consumer may next claim this row. `createdAt` for a fresh job;
+  /// pushed out by the retry interval on every failure.
+  nextAttemptAt DateTime                @default(now()) @map("next_attempt_at") @db.Timestamp(0)
+  lastError     String?                 @map("last_error") @db.VarChar(1000)
+  /// Full attempt history: [{ attempt, at, error }, …]. The operator's failure
+  /// view reads this and nothing else.
+  errorLog      Json?                   @map("error_log")
+  /// Stamped IN THE SAME TRANSACTION as the order insert — its presence makes a
+  /// re-run after a mid-write crash a no-op instead of a duplicate order.
+  orderId       BigInt?                 @map("order_id") @db.UnsignedBigInt
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime                @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integration   Integration             @relation(fields: [integrationId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_intake_integration")
+  order         Order?                  @relation(fields: [orderId], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_intake_order")
+
+  @@unique([integrationId, eventId], map: "uq_intake_event")
+  @@index([status, nextAttemptAt], map: "idx_intake_claim")
+  @@index([integrationId, createdAt], map: "idx_intake_integration")
+  @@index([orderId], map: "idx_intake_order")
+  @@map("integration_intake_job")
 }
 
 /// WHICH PRODUCTS this connection may create orders against.
@@ -1792,6 +1880,7 @@ model Order {
   phasesApplied         OrderPhaseApplied[]
   stockMoves            OrderStockMove[]
   walletTxns            WalletTxn[]
+  intakeJobs            IntegrationIntakeJob[]
   area                  Area?               @relation(fields: [clientAreaId], references: [id], onUpdate: Restrict, map: "fk_orders_area")
   city                  City?               @relation(fields: [clientCityId], references: [id], onUpdate: Restrict, map: "fk_orders_city")
   country               Country             @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
@@ -2674,6 +2763,28 @@ enum IntegrationType {
   custom
 
   @@map("integration_type")
+}
+
+/// Where an inbound order entered the system (047). Mirrors `IntegrationType`'s
+/// hyphenated wire values, plus `excel` — reserved for a future large-async
+/// import mode (the interactive importer does not enqueue).
+enum IntegrationIntakeSource {
+  shopify
+  easy_order   @map("easy-order")
+  custom
+  google_sheet @map("google-sheet")
+  excel
+
+  @@map("integration_intake_source")
+}
+
+enum IntegrationIntakeStatus {
+  pending
+  retrying
+  dead
+  done
+
+  @@map("integration_intake_status")
 }
 
 /// Which side of the business handles the order end to end.

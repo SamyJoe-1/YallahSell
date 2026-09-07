@@ -21,6 +21,8 @@ export interface IntegrationTarget {
   storeName?: string | null;
   storefrontUrl?: string | null;
   shopDomain?: string | null;
+  /** The reusable Google account this sheet reads through (048), or null. */
+  googleAccountId?: string | null;
   googleAccountEmail?: string | null;
   spreadsheetId?: string | null;
   sheetName?: string | null;
@@ -99,7 +101,7 @@ const ROW_FIELDS = `
   userId userName
   target {
     storeName storefrontUrl shopDomain
-    googleAccountEmail spreadsheetId sheetName hasRefreshToken
+    googleAccountId googleAccountEmail spreadsheetId sheetName hasRefreshToken
     lastRowImported lastSyncedAt
   }
   webhookPath secretRotatedAt productCount ordersReceived
@@ -211,6 +213,8 @@ export interface SaveIntegrationInput {
   storefrontUrl?: string;
   spreadsheetId?: string;
   sheetName?: string;
+  /** The reusable GoogleOAuthAccount id this sheet reads through (048). */
+  googleAccountId?: string;
   mapping?: {
     fields: Array<{ key: string; parameter: string }>;
     products: Array<{ key: string; parameter: string }>;

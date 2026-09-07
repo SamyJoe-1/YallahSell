@@ -279,6 +279,14 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "integrations.view",
           },
           {
+            // 047. The queue behind every inbound-order door — staff only, so
+            // it hangs off `integrations.viewAll` (a merchant never sees it).
+            key: "stores-integration-intake",
+            labelKey: "nav.integrationIntake",
+            href: "/integrations/intake",
+            permission: "integrations.viewAll",
+          },
+          {
             // 041. The seller's own public selling pages — the second thing
             // that lives under Stores, and the reason the header above was
             // built as a toggler with one child rather than a top-level leaf.

@@ -92,7 +92,11 @@ export class IntegrationVerifyService {
       case 'google_sheet':
         return this.testGoogleSheet(row);
       default:
-        return { ok: false, message: 'Unknown integration type.', activated: false };
+        return {
+          ok: false,
+          message: 'Unknown integration type.',
+          activated: false,
+        };
     }
   }
 
@@ -110,7 +114,11 @@ export class IntegrationVerifyService {
   ): Promise<TestResultModel> {
     const shop = row.shopify;
     if (!shop) {
-      return { ok: false, message: 'This integration has no store attached.', activated: false };
+      return {
+        ok: false,
+        message: 'This integration has no store attached.',
+        activated: false,
+      };
     }
 
     if (!shop.adminTokenEnc) return this.awaitingFirstCall(row);
@@ -151,7 +159,10 @@ export class IntegrationVerifyService {
     let res: Response;
     try {
       res = await fetch(url, {
-        headers: { 'X-Shopify-Access-Token': token, Accept: 'application/json' },
+        headers: {
+          'X-Shopify-Access-Token': token,
+          Accept: 'application/json',
+        },
         signal: AbortSignal.timeout(IntegrationVerifyService.TIMEOUT_MS),
       });
     } catch {
@@ -167,7 +178,8 @@ export class IntegrationVerifyService {
     if (res.status === 401 || res.status === 403) {
       return {
         ok: false,
-        message: 'Shopify rejected the access token. Re-issue it and save again.',
+        message:
+          'Shopify rejected the access token. Re-issue it and save again.',
         activated: false,
       };
     }
@@ -278,7 +290,8 @@ export class IntegrationVerifyService {
       return {
         ok: true,
         message: 'Already receiving orders from this connection.',
-        shopDomain: row.shopify?.shopDomain ?? row.easyOrder?.shopDomain ?? undefined,
+        shopDomain:
+          row.shopify?.shopDomain ?? row.easyOrder?.shopDomain ?? undefined,
         activated: false,
       };
     }

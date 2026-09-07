@@ -48,7 +48,19 @@ export interface AppConfig {
     password: string;
     from: string;
   };
-  google: { clientId: string; clientSecret: string; callbackUrl: string };
+  google: {
+    clientId: string;
+    clientSecret: string;
+    /** Sign-in callback (Google Identity). */
+    callbackUrl: string;
+    /**
+     * OAuth2 authorization-code callback for the Google Sheets integration
+     * (047). MUST be a distinct, registered redirect URI — it carries the
+     * offline `spreadsheets.readonly` grant, not a sign-in ID token. Defaults
+     * to the API origin + `/integrations/google/callback`.
+     */
+    sheetsCallbackUrl: string;
+  };
   /**
    * Next.js cache revalidation hook (products storefront). Flushing Redis
    * alone does NOT make a manual SQL edit visible — the storefront keeps
@@ -117,6 +129,9 @@ export default (): AppConfig => ({
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',
     clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
     callbackUrl: process.env.GOOGLE_CALLBACK_URL ?? '',
+    sheetsCallbackUrl:
+      process.env.GOOGLE_SHEETS_CALLBACK_URL ??
+      `http://localhost:${parseInt(process.env.PORT ?? '4000', 10)}/integrations/google/callback`,
   },
   nextRevalidate: {
     url: process.env.NEXT_REVALIDATE_URL ?? '',

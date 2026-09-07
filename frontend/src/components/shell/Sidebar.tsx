@@ -136,6 +136,38 @@ function hrefMatches(
   return keys.every((k) => (hrefParams.get(k) ?? "") === (params.get(k) ?? ""));
 }
 
+/**
+ * The ONE child href of a group that owns the current route, or null.
+ *
+ * `hrefMatches` on its own is not enough when two siblings are NESTED:
+ * `/integrations` and `/integrations/intake` both live under "Stores", and the
+ * segment-prefix rule in `pathMatches` (there so `/integrations/9/edit` keeps
+ * lighting up "Integrations") makes the shallower path match the deeper one's
+ * URL too. When more than one sibling matches, the deepest path wins — on
+ * `/integrations/intake` that is the intake row, not the integrations row.
+ *
+ * The query-only case (`/users` vs `/users?group=ops`) already yields exactly
+ * one match via `keys`, so this only ever breaks pure path-prefix ties.
+ */
+function activeChildHref(
+  pathname: string,
+  params: { get(key: string): string | null },
+  children: Array<{ href: string }>,
+  keys: string[],
+): string | null {
+  let best: string | null = null;
+  let bestLen = -1;
+  for (const c of children) {
+    if (!hrefMatches(pathname, params, c.href, keys)) continue;
+    const len = c.href.split("?")[0].length;
+    if (len > bestLen) {
+      best = c.href;
+      bestLen = len;
+    }
+  }
+  return best;
+}
+
 /** Key of the group holding the current route, or null on a top-level page. */
 function activeGroupKey(
   pathname: string,
@@ -239,7 +271,8 @@ function GroupEntry({
   const { t } = useI18n();
   const accordion = useNavAccordion();
   const keys = React.useMemo(() => distinguishingKeys(entry.children), [entry.children]);
-  const childActive = entry.children.some((c) => hrefMatches(pathname, searchParams, c.href, keys));
+  const activeHref = activeChildHref(pathname, searchParams, entry.children, keys);
+  const childActive = activeHref !== null;
   const open = accordion.isOpen(entry.key, childActive);
 
   // Collapsed: no chevron, no badge, no sub-list — so the wrapper <div> has
@@ -328,7 +361,7 @@ function GroupEntry({
         <div>
           <div className="ms-[26px] mt-0.5 flex flex-col gap-0.5 border-s border-[var(--border-default,var(--border))] ps-3 pb-1">
             {entry.children.map((c) => {
-              const active = hrefMatches(pathname, searchParams, c.href, keys);
+              const active = c.href === activeHref;
               return (
                 <Link
                   key={c.key}

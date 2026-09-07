@@ -111,6 +111,8 @@ export class IntegrationTargetModel {
   @Field({ nullable: true }) shopDomain?: string;
 
   // ── Google Sheet ───────────────────────────────────────────────────────────
+  /** The reusable `GoogleOAuthAccount` this sheet reads through (048). */
+  @Field(() => ID, { nullable: true }) googleAccountId?: string;
   @Field({ nullable: true }) googleAccountEmail?: string;
   @Field({ nullable: true }) spreadsheetId?: string;
   @Field({ nullable: true }) sheetName?: string;
@@ -352,7 +354,9 @@ export class SaveIntegrationInput {
   @IsEnum(IntegrationTypeGql)
   type!: IntegrationTypeGql;
 
-  @Field(() => IntegrationMarket, { defaultValue: IntegrationMarket.dropshipping })
+  @Field(() => IntegrationMarket, {
+    defaultValue: IntegrationMarket.dropshipping,
+  })
   @IsEnum(IntegrationMarket)
   market!: IntegrationMarket;
 
@@ -373,20 +377,46 @@ export class SaveIntegrationInput {
    * ADMIN ONLY. A merchant's own id is forced; sending someone else's is not an
    * error to report, it is a value to drop.
    */
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() userId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  userId?: string;
 
   // ── Platform fields. Which apply is decided by `type`. ─────────────────────
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(160)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
   storeName?: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(512)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
   storefrontUrl?: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(128)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
   spreadsheetId?: string;
 
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(160)
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(160)
   sheetName?: string;
+
+  /**
+   * The reusable `GoogleOAuthAccount` id this sheet connection reads through
+   * (048). Only meaningful for `google_sheet`. The user connects an account
+   * once (Google consent) and then picks it here for every sheet after.
+   */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  googleAccountId?: string;
 
   /** Required for `custom` and `google_sheet`; ignored for the other two. */
   @Field(() => MappingInputGql, { nullable: true })
@@ -422,7 +452,10 @@ export class SkuPickerArgs {
   search?: string;
 
   /** Admin only, same forcing rule as the list. */
-  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() userId?: string;
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  userId?: string;
 
   /** Bounded: this feeds a picker, not an export. */
   @Field(() => Int, { defaultValue: 50 })

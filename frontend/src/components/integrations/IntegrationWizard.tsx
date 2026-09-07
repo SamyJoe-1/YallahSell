@@ -5,6 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { Stepper } from "@/components/ui/Stepper";
+import { GoogleAccountPicker } from "@/components/integrations/GoogleAccountPicker";
+import { useGoogleCallbackToast } from "@/components/integrations/useGoogleCallbackToast";
 import { Input } from "@/components/ui/Input";
 import {
   controlClass,
@@ -50,6 +52,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const me = useDashboardUser();
   const editing = Boolean(integrationId);
   const isAdmin = (me?.permissions ?? []).includes("integrations.viewAll");
+  useGoogleCallbackToast();
 
   const [step, setStep] = React.useState(0);
   const [type, setType] = React.useState<IntegrationType>("shopify");
@@ -75,6 +78,8 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [storefrontUrl, setStorefrontUrl] = React.useState("");
   const [spreadsheetId, setSpreadsheetId] = React.useState("");
   const [sheetName, setSheetName] = React.useState("");
+  // 048 — the reusable Google account this sheet reads through. "" = not linked.
+  const [googleAccountId, setGoogleAccountId] = React.useState("");
   const [mapping, setMapping] = React.useState<{
     fields: MappingLine[];
     products: MappingLine[];
@@ -125,6 +130,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         setStorefrontUrl(r.target.storefrontUrl ?? "");
         setSpreadsheetId(r.target.spreadsheetId ?? "");
         setSheetName(r.target.sheetName ?? "");
+        setGoogleAccountId(r.target.googleAccountId ?? "");
         setMapping(d.mapping ?? null);
         setStep(1);
         setLoading(false);
@@ -323,6 +329,9 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         storefrontUrl: storefrontUrl.trim() || undefined,
         spreadsheetId: type === "google_sheet" ? spreadsheetId.trim() || undefined : undefined,
         sheetName: type === "google_sheet" ? sheetName.trim() || undefined : undefined,
+        // Always sent for a sheet (even "" to unlink); omitted for other types
+        // so a partial edit never touches the link. Backend validates ownership.
+        googleAccountId: type === "google_sheet" ? googleAccountId : undefined,
         mapping:
           isMappedType(type) && mapping
             ? {
@@ -465,6 +474,13 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               setSpreadsheetId={setSpreadsheetId}
               sheetName={sheetName}
               setSheetName={setSheetName}
+              googleAccountId={googleAccountId}
+              setGoogleAccountId={setGoogleAccountId}
+              googleReturnTo={
+                editing
+                  ? `/integrations/${integrationId}/edit`
+                  : "/integrations/create"
+              }
               webhookUrl={webhookUrl}
               generating={generating}
               onGenerate={!editing ? () => void handleGenerate() : undefined}
@@ -590,6 +606,9 @@ function SetupFields({
   setSpreadsheetId,
   sheetName,
   setSheetName,
+  googleAccountId,
+  setGoogleAccountId,
+  googleReturnTo,
   webhookUrl,
   generating,
   onGenerate,
@@ -608,6 +627,9 @@ function SetupFields({
   setSpreadsheetId: (v: string) => void;
   sheetName: string;
   setSheetName: (v: string) => void;
+  googleAccountId: string;
+  setGoogleAccountId: (v: string) => void;
+  googleReturnTo: string;
   webhookUrl: string | null;
   generating: boolean;
   onGenerate?: () => void;
@@ -649,6 +671,13 @@ function SetupFields({
           onChange={setSheetName}
           placeholder="Sheet1"
         />
+        <div className="sm:col-span-2">
+          <GoogleAccountPicker
+            value={googleAccountId}
+            onChange={setGoogleAccountId}
+            returnTo={googleReturnTo}
+          />
+        </div>
         {profilePicker}
       </div>
     );
