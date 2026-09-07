@@ -187,10 +187,17 @@ export default function ProductsPage() {
             <TwoLine
               primary={p.title}
               secondary={
-                <span className="inline-flex items-center gap-1">
-                  <span className="truncate" title={p.slug}>{clipSlug(p.slug)}</span>
-                  <CopyUrlButton url={`${PRODUCTS_URL}/product/${p.slug}`} />
-                </span>
+                // Slug + copy-URL only when the product actually has a public
+                // storefront page — same gate as the "View" row action
+                // (accepted_admin AND drop-shipping). For a pending product or
+                // a Services-only one there is no URL to copy, so the line is
+                // dropped rather than handing out a link that 404s.
+                p.status === "accepted_admin" && p.isDropshipping ? (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="truncate" title={p.slug}>{clipSlug(p.slug)}</span>
+                    <CopyUrlButton url={`${PRODUCTS_URL}/product/${p.slug}`} />
+                  </span>
+                ) : undefined
               }
             />
           </span>

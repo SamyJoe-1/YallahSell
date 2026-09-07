@@ -305,7 +305,7 @@ export function WalletTxnDrawer({
                 />
               )}
               <Cell
-                label="= Marketer lift net"
+                label="= Merchant lift net"
                 span
                 value={<strong>{formatMoney(b.marketerLiftNet, cur)}</strong>}
               />
