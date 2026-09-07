@@ -242,6 +242,11 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
         // users row, so anything that stales one stales the other, and a
         // separate namespace would be a second thing to remember to flush.
         `${await authPrefix(ctx)}:profile:*`,
+        // The account kill-switch guard flag (`auth:actv:u{id}`, token.service).
+        // NOT version-prefixed — a bare literal per user, written through on
+        // every enable/disable. Belongs here: it is another per-user snapshot of
+        // a users-row column, staled by exactly the same edits as me().
+        'auth:actv:u*',
       ],
     },
     impact: 'low',
@@ -318,9 +323,16 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       // their key and are orphaned by a version bump instead of a scan, which
       // is what `pricing.sellPicker` below is for. Press both after a manual
       // SQL edit; the dialog's own save already does both in one flow.
-      patterns: async () => ['pricing:sellrules:all', 'sell:price:*'],
+      patterns: async () => [
+        'pricing:sellrules:all',
+        'sell:price:*',
+        // 043 per-country primary-margin policy, one key per SKU. Same
+        // lifecycle as sell:price:* (Pricing dialog / country_fees / Margin
+        // Profiles), so it flushes with them rather than as its own button.
+        'sell:primary:*',
+      ],
     },
-    inspect: async () => ['pricing:sellrules:all', 'sell:price:*'],
+    inspect: async () => ['pricing:sellrules:all', 'sell:price:*', 'sell:primary:*'],
     impact: 'low',
   },
   {
@@ -371,6 +383,115 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       patterns: async () => ['ord:agents:all'],
     },
     inspect: async () => ['ord:agents:all'],
+    impact: 'low',
+  },
+  {
+    id: 'orders.counts',
+    label: 'Order list counts',
+    description:
+      'The per-filter row totals on the Orders list and the section signal badges (`ord:counts:v{N}:*`). Bumped by every order write that moves a status bucket; this button is for after editing orders directly in SQL. One atomic version bump.',
+    strategy: {
+      kind: 'version',
+      ns: 'ordcounts',
+      orphanPrefixes: ['ord:counts'],
+    },
+    inspect: async (ctx) => [`ord:counts:v${await ctx.version('ordcounts')}:*`],
+    impact: 'low',
+  },
+  {
+    id: 'orders.feeProfiles',
+    label: 'Order fee-profile resolution',
+    description:
+      'The resolved call-center / logistic / full-operation fee profile per (country, operation) — `ord:fprof:{country}:{op}`, consumed on every order price computation. Reference tier, no version segment; flush after editing profile_fees or integration_fee_profile rows in SQL.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['ord:fprof:*'],
+    },
+    inspect: async () => ['ord:fprof:*'],
+    impact: 'low',
+  },
+  {
+    id: 'orders.reasons',
+    label: 'Order reason list',
+    description:
+      'The whole order status-change reason table as one document (`cat:reasons:all`, 30-day TTL). Flush after editing the reasons table in SQL.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['cat:reasons:all'],
+    },
+    inspect: async () => ['cat:reasons:all'],
+    impact: 'low',
+  },
+
+  // ── Reports ───────────────────────────────────────────────────────────────
+  {
+    id: 'reports',
+    label: 'Reports & analytics',
+    description:
+      'Every cached /reports payload — one key per filter signature (`rpt:v{N}:{sig}`). Bumped by every order write that moves a status bucket, so this is for after a direct SQL edit. One atomic version bump regardless of key count.',
+    strategy: {
+      kind: 'version',
+      ns: 'reports',
+      orphanPrefixes: ['rpt'],
+    },
+    inspect: async (ctx) => [`rpt:v${await ctx.version('reports')}:*`],
+    impact: 'low',
+  },
+
+  // ── Integrations ──────────────────────────────────────────────────────────
+  {
+    id: 'integrations',
+    label: 'Integrations (per-merchant lists)',
+    description:
+      "Each merchant's Stores → Integrations list as one document (`cat:int:v{N}:user:{id}:{pii|nopii}`). Invalidated on every integration create/edit/delete; this button is for after a direct SQL edit. One atomic version bump. Does NOT touch `int:seen:*` — those are intake de-duplication markers and must not be cleared.",
+    strategy: {
+      kind: 'version',
+      ns: 'int',
+      orphanPrefixes: ['cat:int'],
+    },
+    inspect: async (ctx) => [`cat:int:v${await ctx.version('int')}:*`],
+    impact: 'low',
+  },
+
+  // ── Landing pages ─────────────────────────────────────────────────────────
+  {
+    id: 'landing',
+    label: 'Landing pages',
+    description:
+      "Every landing-page cache: the public composed payloads (`cat:lp:v{N}:page:{slug}`), each seller's builder list (`cat:lp:v{N}:user:{id}`), and the unversioned picker lists (`cat:lp:fees`, `cat:lp:countries`). A scan-and-delete over the whole `cat:lp:` prefix, so it catches the versioned and unversioned keys in one pass.",
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['cat:lp:*'],
+    },
+    inspect: async () => ['cat:lp:*'],
+    impact: 'low',
+  },
+
+  // ── Notifications ─────────────────────────────────────────────────────────
+  {
+    id: 'notifications.prefs',
+    label: 'Notification preferences',
+    description:
+      "Per-user notification preference documents (`notif:prefs:u{id}`, 24h TTL, invalidated on save). Flush after editing notification_preferences in SQL. Does NOT touch `notif:sweep:lock`, which is a cron mutex, not a cache.",
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['notif:prefs:u*'],
+    },
+    inspect: async () => ['notif:prefs:u*'],
+    impact: 'low',
+  },
+
+  // ── User display-name micro caches ───────────────────────────────────────
+  {
+    id: 'user.labels',
+    label: 'Actor name lookups',
+    description:
+      'The tiny "who did this" caches behind order logs and audit trails — display name (`user:label:{id}`) and handle (`user:uname:{id}`). Pure 24h TTL, no per-write invalidation, so this is the button to press after a user is renamed and the old name is still showing in the timelines.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['user:label:*', 'user:uname:*'],
+    },
+    inspect: async () => ['user:label:*', 'user:uname:*'],
     impact: 'low',
   },
 ] as const;
