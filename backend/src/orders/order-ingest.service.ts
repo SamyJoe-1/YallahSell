@@ -211,7 +211,16 @@ export class OrderIngestService {
       ? cityByName.get(rawCity.toLowerCase())
       : undefined;
 
-    /* ── 7. SKUs — the connection's OWN product scope ───────────────────── */
+    /* ── 7. SKUs — the platform pool for this market + country ──────────── */
+    // NOT scoped to the connection's attached-product list. That list (the
+    // wizard's product step) is a curation convenience, not an allowlist — it
+    // is optional on save, and the manual create form and the bulk importer
+    // both let an order reference any SKU in the right pool. A drop-shipping
+    // connection sells the whole platform drop-shipping catalogue for its
+    // country; a wholesale one sells the merchant's own wholesale pool
+    // (`merchantKey` already pins that). Re-adding an `integrations.some`
+    // filter here is what made every webhook order fail unless the merchant
+    // had hand-attached the exact SKU first.
     const wantedCodes = [
       ...new Set(
         canonical.lines
@@ -231,7 +240,6 @@ export class OrderIngestService {
         merchantKey: ctx.shape.merchantKey,
         countryId: integ.countryId,
         active: true,
-        integrations: { some: { integrationId: integ.id } },
       },
       select: { id: true, productId: true, code: true, traderPrice: true },
     });
@@ -253,7 +261,9 @@ export class OrderIngestService {
       const sku = byCode.get(line.sku);
       if (!sku) {
         throw new IntakeRetryable(
-          `SKU "${line.sku}" is not attached to this connection, or is out of its stock scope`,
+          `SKU "${line.sku}" was not found in the ${wantSaleType} catalogue for ` +
+            `this connection's country, or is inactive/deleted. ` +
+            `Publish or activate it, then retry.`,
         );
       }
       if (sku.traderPrice === null) {
