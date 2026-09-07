@@ -1,0 +1,219 @@
+import {
+  Field,
+  Float,
+  ID,
+  InputType,
+  Int,
+  ObjectType,
+  registerEnumType,
+} from '@nestjs/graphql';
+import {
+  IsArray,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+} from 'class-validator';
+
+/**
+ * Reports section — the money view, wired to real order data.
+ *
+ * ONE query (`report`) returns everything the page draws: four headline
+ * figures (+ their previous-window counterparts for the delta chips), the
+ * bucketed trend behind them, the fulfilment mix, and the market / product
+ * breakdowns. The page reads this object and derives nothing from a second
+ * request.
+ *
+ * MONEY IS ALWAYS A STRING to the client — the underlying columns are DECIMAL
+ * and a Float would lose cents at scale. `Float` appears only for rates
+ * (0..1) and counts.
+ *
+ * CURRENCY: figures are reported in the single local currency of the matched
+ * orders; when the selection spans more than one currency they are reported in
+ * USD instead (`displayCurrency` / `converted` say which). `revenueByMarket`
+ * additionally carries each row's own local figure.
+ */
+
+export enum ReportDateField {
+  CREATION = 'CREATION',
+  MODIFICATION = 'MODIFICATION',
+  ASSIGNED = 'ASSIGNED',
+  DELIVERED = 'DELIVERED',
+  CANCELLED = 'CANCELLED',
+  RETURNED = 'RETURNED',
+}
+registerEnumType(ReportDateField, {
+  name: 'ReportDateField',
+  description:
+    'Which order timestamp the window filters on: creation / last modification / operator-assigned / delivered / cancelled / returned.',
+});
+
+export enum ReportGrainGql {
+  day = 'day',
+  week = 'week',
+  month = 'month',
+  year = 'year',
+}
+registerEnumType(ReportGrainGql, { name: 'ReportGrain' });
+
+export enum ReportExportFormat {
+  /** The in-house workbook writer runs client-side; only PDF is server-made. */
+  XLSX = 'XLSX',
+  PDF = 'PDF',
+}
+registerEnumType(ReportExportFormat, { name: 'ReportExportFormat' });
+
+@InputType()
+export class ReportFilterInput {
+  /** Inclusive lower bound. Bare `YYYY-MM-DD` or full ISO. */
+  @Field()
+  @Matches(/^\d{4}-\d{2}-\d{2}([T ].*)?$/, { message: 'from must be a date' })
+  from!: string;
+
+  /** Exclusive upper bound (a bare date is treated as end-of-day). */
+  @Field()
+  @Matches(/^\d{4}-\d{2}-\d{2}([T ].*)?$/, { message: 'to must be a date' })
+  to!: string;
+
+  @Field(() => ReportDateField, { defaultValue: ReportDateField.CREATION })
+  @IsIn(Object.values(ReportDateField))
+  dateField: ReportDateField = ReportDateField.CREATION;
+
+  /** Country ids (markets). Empty / omitted = all markets. */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  countryIds?: number[];
+
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  merchantId?: string;
+
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  productId?: string;
+
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  agentId?: string;
+
+  /** Override the grain the window would otherwise imply. */
+  @Field(() => ReportGrainGql, { nullable: true })
+  @IsOptional()
+  @IsIn(Object.values(ReportGrainGql))
+  grain?: ReportGrainGql;
+}
+
+@ObjectType()
+export class ReportSummaryModel {
+  /** Revenue of delivered orders in the window. */
+  @Field() revenue!: string;
+  @Field() revenuePrev!: string;
+
+  /** Every non-deleted order in the window, any status. */
+  @Field(() => Int) orders!: number;
+  @Field(() => Int) ordersPrev!: number;
+
+  /** Orders currently at `delivered`. */
+  @Field(() => Int) delivered!: number;
+  @Field(() => Int) deliveredPrev!: number;
+
+  /** Revenue − product cost − operation fees, delivered orders only. */
+  @Field() marginProfit!: string;
+  @Field() marginProfitPrev!: string;
+}
+
+@ObjectType()
+export class ReportTrendBucketModel {
+  @Field() key!: string;
+  @Field() label!: string;
+
+  /** Total orders whose chosen date falls in this bucket. */
+  @Field(() => Int) orders!: number;
+  /** Reached confirmation — status in confirmed/wfd/dip/delivered/returned. */
+  @Field(() => Int) confirmed!: number;
+  @Field(() => Int) delivered!: number;
+
+  @Field() revenue!: string;
+  @Field() marginProfit!: string;
+
+  // Fulfilment mix — the same bucket, split by outcome group.
+  /** processing + no_answer */
+  @Field(() => Int) mixProcessing!: number;
+  /** cancelled */
+  @Field(() => Int) mixCancelled!: number;
+  /** confirmed + wfd + dip */
+  @Field(() => Int) mixInTransit!: number;
+  /** delivered */
+  @Field(() => Int) mixDelivered!: number;
+  /** returned */
+  @Field(() => Int) mixReturned!: number;
+}
+
+@ObjectType()
+export class ReportMarketRevenueModel {
+  @Field(() => Int) countryId!: number;
+  @Field() name!: string;
+  @Field() code!: string;
+  /** This market's own local currency. */
+  @Field() currency!: string;
+  /** Delivered-order revenue in `currency`. */
+  @Field() revenueLocal!: string;
+  /** The same revenue in USD — the cross-market comparison unit. */
+  @Field() revenueBase!: string;
+}
+
+@ObjectType()
+export class ReportMarketPerfModel {
+  @Field(() => Int) countryId!: number;
+  @Field() name!: string;
+  @Field() code!: string;
+  @Field() currency!: string;
+
+  @Field(() => Int) orders!: number;
+  @Field(() => Int) delivered!: number;
+  /** delivered ÷ (confirmed+wfd+dip+delivered+returned). */
+  @Field(() => Float) deliveryRate!: number;
+  /** returned ÷ (confirmed+wfd+dip+delivered+returned). */
+  @Field(() => Float) rtoRate!: number;
+
+  /** In `displayCurrency`. */
+  @Field() revenue!: string;
+  @Field() marginProfit!: string;
+}
+
+@ObjectType()
+export class ReportProductModel {
+  @Field(() => ID) productId!: string;
+  @Field() name!: string;
+
+  /** Distinct orders in the window containing this product. */
+  @Field(() => Int) orders!: number;
+  @Field(() => Int) delivered!: number;
+  @Field(() => Float) deliveryRate!: number;
+
+  /** Revenue of delivered orders containing this product (`displayCurrency`). */
+  @Field() revenue!: string;
+  @Field() marginProfit!: string;
+}
+
+@ObjectType()
+export class ReportPayloadModel {
+  /** The currency every top-level money field is expressed in. */
+  @Field() displayCurrency!: string;
+  /** True when the selection spanned >1 currency and figures were put in USD. */
+  @Field() converted!: boolean;
+
+  @Field(() => ReportGrainGql) grain!: ReportGrainGql;
+
+  @Field(() => ReportSummaryModel) summary!: ReportSummaryModel;
+  @Field(() => [ReportTrendBucketModel]) trend!: ReportTrendBucketModel[];
+  @Field(() => [ReportMarketRevenueModel]) revenueByMarket!: ReportMarketRevenueModel[];
+  @Field(() => [ReportMarketPerfModel]) marketPerformance!: ReportMarketPerfModel[];
+  @Field(() => [ReportProductModel]) topProducts!: ReportProductModel[];
+}

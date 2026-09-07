@@ -1,0 +1,124 @@
+import { Prisma } from '../prisma/catalog/generated';
+import { ReportDateField } from './reports.models';
+import type { ReportWindow } from './reports.range';
+
+/**
+ * SQL fragment helpers for the Reports aggregate.
+ *
+ * Every aggregate query shares the same scope predicate — a window on one
+ * chosen timestamp column, plus optional country / merchant / agent / product
+ * filters. It is built once here so the four queries in `ReportsService` cannot
+ * drift from each other, and so the only place a column name is chosen from the
+ * `dateField` enum is this whitelist (never string interpolation of input).
+ */
+
+/** The status set that "reached confirmation" — the denominator for every rate. */
+export const DENOM_STATUSES = [
+  'confirmed',
+  'wfd',
+  'dip',
+  'delivered',
+  'returned',
+] as const;
+
+/** enum → real column on `orders`. Whitelist: the value is never interpolated. */
+export function dateColumn(field: ReportDateField): string {
+  switch (field) {
+    case ReportDateField.CREATION:
+      return 'created_at';
+    case ReportDateField.MODIFICATION:
+      return 'updated_at';
+    case ReportDateField.ASSIGNED:
+      return 'assigned_at';
+    case ReportDateField.DELIVERED:
+      return 'delivered_at';
+    case ReportDateField.CANCELLED:
+      return 'cancelled_at';
+    case ReportDateField.RETURNED:
+      return 'returned_at';
+  }
+}
+
+export interface ReportScope {
+  window: ReportWindow;
+  dateField: ReportDateField;
+  countryIds?: number[];
+  merchantId?: bigint;
+  agentId?: bigint;
+  productId?: bigint;
+}
+
+/**
+ * The shared `WHERE` body (without the `WHERE` keyword), assuming the orders
+ * table is aliased `o`.
+ */
+export function scopeWhere(scope: ReportScope): Prisma.Sql {
+  const col = Prisma.raw(`o.\`${dateColumn(scope.dateField)}\``);
+  const parts: Prisma.Sql[] = [
+    Prisma.sql`o.deleted_at IS NULL`,
+    Prisma.sql`${col} IS NOT NULL`,
+    Prisma.sql`${col} >= ${scope.window.from}`,
+    Prisma.sql`${col} < ${scope.window.to}`,
+  ];
+
+  if (scope.countryIds && scope.countryIds.length > 0) {
+    parts.push(
+      Prisma.sql`o.country_id IN (${Prisma.join(scope.countryIds)})`,
+    );
+  }
+  if (scope.merchantId != null) {
+    parts.push(Prisma.sql`o.merchant_id = ${scope.merchantId}`);
+  }
+  if (scope.agentId != null) {
+    parts.push(Prisma.sql`o.agent_id = ${scope.agentId}`);
+  }
+  if (scope.productId != null) {
+    parts.push(
+      Prisma.sql`EXISTS (SELECT 1 FROM order_items oix WHERE oix.order_id = o.id AND oix.product_id = ${scope.productId})`,
+    );
+  }
+
+  return Prisma.join(parts, ' AND ');
+}
+
+/**
+ * `LEFT JOIN` bringing each order's itemised profile fees (order_fees) for its
+ * CURRENT epoch, as one pre-aggregated derived table — no correlated subquery
+ * per row. Alias `ff`, column `ff.fees`.
+ */
+export const ORDER_FEES_JOIN = Prisma.sql`
+  LEFT JOIN (
+    SELECT order_id, epoch, SUM(amount) AS fees
+      FROM order_fees
+     GROUP BY order_id, epoch
+  ) ff ON ff.order_id = o.id AND ff.epoch = o.epoch`;
+
+/**
+ * The per-order margin-profit expression for a DELIVERED order, in LOCAL
+ * currency. Revenue (grand_total) minus product cost minus operation fees.
+ * `rto_fee` is 0 on a delivered order but kept for symmetry.
+ */
+export const MARGIN_LOCAL_EXPR = Prisma.raw(`(
+  o.grand_total
+  - o.primary_cost_total - o.lift_cost_total - o.free_gift_cost
+  - o.delivery_fee - o.callcenter_fee - o.rto_fee
+  - COALESCE(ff.fees, 0)
+)`);
+
+/** The same expression converted to USD (base). */
+export const MARGIN_BASE_EXPR = Prisma.raw(`(
+  (
+    o.grand_total
+    - o.primary_cost_total - o.lift_cost_total - o.free_gift_cost
+    - o.delivery_fee - o.callcenter_fee - o.rto_fee
+    - COALESCE(ff.fees, 0)
+  ) / o.exchange_rate
+)`);
+
+export const REVENUE_LOCAL_EXPR = Prisma.raw('o.grand_total');
+export const REVENUE_BASE_EXPR = Prisma.raw('(o.grand_total / o.exchange_rate)');
+
+/** `SUM(CASE WHEN o.status IN (denom) THEN 1 ELSE 0 END)` etc. */
+export const DENOM_IN = Prisma.raw(
+  `o.status IN (${DENOM_STATUSES.map((s) => `'${s}'`).join(',')})`,
+);

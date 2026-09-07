@@ -34,6 +34,53 @@ export function moneyCompact(n: number): string {
   return money(n);
 }
 
+/**
+ * Currency-aware money, for the pages wired to real data where the figure is
+ * NOT always USD.
+ *
+ * The owner's rule: report in the order's own local currency, and only fall
+ * back to USD when a selection spans more than one. The backend resolves which;
+ * the frontend is handed the amount plus the code and only has to render it.
+ * A prefix symbol is used where one is unambiguous, otherwise the ISO code.
+ */
+const CURRENCY_PREFIX: Record<string, string> = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  SAR: "SR ",
+  AED: "AED ",
+  MAD: "DH ",
+  EGP: "E£ ",
+  KWD: "KD ",
+  QAR: "QR ",
+  BHD: "BD ",
+  OMR: "OMR ",
+  JOD: "JD ",
+  TRY: "₺",
+};
+
+export function currencyPrefix(code: string): string {
+  return CURRENCY_PREFIX[code?.toUpperCase()] ?? `${code} `;
+}
+
+export function fmtMoney(
+  value: number | string,
+  currency = "USD",
+  opts: { compact?: boolean; cents?: boolean } = {},
+): string {
+  const n = typeof value === "string" ? Number(value) : value;
+  if (!Number.isFinite(n)) return "—";
+  const p = currencyPrefix(currency);
+  if (opts.compact) {
+    const abs = Math.abs(n);
+    if (abs >= 1_000_000) return `${p}${DEC1.format(n / 1_000_000)}M`;
+    if (abs >= 10_000) return `${p}${DEC1.format(n / 1_000)}k`;
+  }
+  return `${p}${(opts.cents ? MONEY_2 : MONEY).format(
+    opts.cents ? n : Math.round(n),
+  )}`;
+}
+
 export function compact(n: number): string {
   const abs = Math.abs(n);
   if (abs >= 1_000_000) return `${DEC1.format(n / 1_000_000)}M`;

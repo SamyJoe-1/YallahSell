@@ -1029,6 +1029,7 @@ export class OrderApplyService {
         confirmedAt: null,
         deliveredAt: null,
         cancelledAt: null,
+        returnedAt: null,
         closedAt: null,
         // A logistic order resets back to `wfd`, so it also resets to the first
         // dispatch stage; every other type resets to a call-centre status where

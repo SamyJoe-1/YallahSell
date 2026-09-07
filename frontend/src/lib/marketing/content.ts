@@ -113,20 +113,9 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
     priority: 0.5,
     noindexReason: "Coming soon — no course content yet.",
   },
-  {
-    path: "/privacy",
-    index: false,
-    changeFrequency: "yearly",
-    priority: 0.3,
-    noindexReason: "TODO(owner): clause bodies pending legal counsel.",
-  },
-  {
-    path: "/terms",
-    index: false,
-    changeFrequency: "yearly",
-    priority: 0.3,
-    noindexReason: "TODO(owner): clause bodies pending legal counsel.",
-  },
+  { path: "/privacy", index: true, changeFrequency: "yearly", priority: 0.3 },
+  { path: "/terms", index: true, changeFrequency: "yearly", priority: 0.3 },
+  { path: "/refund", index: true, changeFrequency: "yearly", priority: 0.3 },
 ];
 
 /**
@@ -194,7 +183,44 @@ export type SeoKey =
   | "academy"
   | "affiliate"
   | "privacy"
-  | "terms";
+  | "terms"
+  | "refund";
+
+/** The three legal documents, keyed by their route slug. */
+export type LegalDocKey = "privacy" | "terms" | "refund";
+
+/**
+ * A single rendered block inside a legal section. Deliberately small and
+ * closed — every clause in the source documents maps to one of these, and the
+ * renderer (`LegalDocView`) and the consent modal share one switch over them.
+ */
+export type LegalBlock =
+  | { type: "p"; text: string }
+  | { type: "subheading"; text: string }
+  | { type: "ul"; items: string[] }
+  | { type: "ol"; items: string[] }
+  | { type: "code"; text: string }
+  | { type: "quote"; text: string }
+  | { type: "table"; head: string[]; rows: string[][] };
+
+export interface LegalSection {
+  /** Shown with an auto-incremented number; also the in-page anchor. */
+  heading: string;
+  blocks: LegalBlock[];
+}
+
+export interface LegalDoc {
+  title: string;
+  /** One sentence under the H1. */
+  intro: string;
+  /** "Effective date" value — e.g. "On acceptance". */
+  effective: string;
+  /** Who the document binds. */
+  appliesTo: string;
+  /** Unnumbered blocks rendered before section 1 (parties statement, etc.). */
+  preamble?: LegalBlock[];
+  sections: LegalSection[];
+}
 
 export interface MarketingContent {
   /**
@@ -311,18 +337,25 @@ export interface MarketingContent {
     contactUs: string;
   };
   /**
-   * Legal pages. Section bodies are deliberately NOT stored here — the real
-   * clauses must come from the owner's counsel, so both pages render their
-   * headings plus `draftNotice` and stay noindex until the copy lands.
+   * Legal pages — Privacy Policy, Terms & Conditions, Return & Refund Policy.
+   *
+   * The full clause bodies live here as STRUCTURED BLOCKS (not prose strings)
+   * so one data source drives three things without drift: the public
+   * `/privacy` `/terms` `/refund` pages, the scroll-gated consent modal on
+   * `/register`, and the `/llms.txt` index. Every doc exists in both locales.
    */
   legal: {
-    draftNotice: string;
-    privacyTitle: string;
-    privacyIntro: string;
-    privacySections: string[];
-    termsTitle: string;
-    termsIntro: string;
-    termsSections: string[];
+    /** "Effective date" row label. */
+    effectiveLabel: string;
+    /** "Applies to" row label. */
+    appliesToLabel: string;
+    /** Heading above the "questions about this document" contact block. */
+    contactLabel: string;
+    /** Consent modal: hint shown while the acknowledge button is disabled. */
+    scrollHint: string;
+    /** Consent modal: label of the button enabled once scrolled to the end. */
+    acknowledge: string;
+    docs: Record<LegalDocKey, LegalDoc>;
   };
   servicePage: {
     kicker: string;

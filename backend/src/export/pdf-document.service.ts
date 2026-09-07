@@ -1,0 +1,180 @@
+import { Injectable, Logger } from '@nestjs/common';
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const PdfPrinter = require('pdfmake') as new (
+  fonts: Record<string, unknown>,
+) => {
+  createPdfKitDocument: (def: unknown) => NodeJS.ReadableStream & {
+    end: () => void;
+  };
+};
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const vfsRaw = require('pdfmake/build/vfs_fonts.js') as Record<string, unknown>;
+const VFS: Record<string, string> = (
+  (vfsRaw.pdfMake as { vfs?: Record<string, string> } | undefined)?.vfs ??
+  (vfsRaw.vfs as Record<string, string> | undefined) ??
+  vfsRaw
+) as Record<string, string>;
+
+/**
+ * A generic, section-agnostic PDF builder — provenance header, then N plain
+ * data tables.
+ *
+ * It lives in the export module (not in `reports/`) because it knows nothing
+ * about any one section: hand it `{ title, meta, sections }` and it renders a
+ * document. The Reports export is its first consumer; anything else that needs
+ * "a structured, countable PDF of a table set" uses the same call.
+ *
+ * DELIBERATELY NOT PRETTY. The owner's brief: "they care about the numbers, not
+ * the colours". Portrait A4, 7.5pt body, thin grey rules, repeating header
+ * rows, right-aligned numerics, page numbers. No fills, no accent colours, no
+ * wide gaps.
+ *
+ * pdfmake is driven server-side via its `PdfPrinter` class with the bundled
+ * Roboto faces supplied from the VFS as Buffers (the npm package ships no
+ * loose .ttf files). One printer is built per process.
+ */
+
+export interface PdfColumn {
+  header: string;
+  /** `right` for every numeric column. */
+  align?: 'left' | 'right';
+  /** pdfmake width: a number (pt), `'auto'`, or `'*'` to share the remainder. */
+  width?: number | 'auto' | '*';
+}
+
+export interface PdfSection {
+  heading: string;
+  /** One line under the heading — a caption or unit note. */
+  note?: string;
+  columns: PdfColumn[];
+  rows: Array<Array<string | number | null | undefined>>;
+}
+
+export interface PdfDocOptions {
+  title: string;
+  /** Provenance lines: window, filters, currency, generated-at. */
+  meta: string[];
+  sections: PdfSection[];
+  /** Landscape when a section is very wide. Default portrait. */
+  landscape?: boolean;
+}
+
+@Injectable()
+export class PdfDocumentService {
+  private readonly logger = new Logger(PdfDocumentService.name);
+  private readonly printer: {
+    createPdfKitDocument: (def: unknown) => NodeJS.ReadableStream & {
+      end: () => void;
+    };
+  };
+
+  constructor() {
+    const face = (name: string): Buffer => Buffer.from(VFS[name], 'base64');
+    this.printer = new PdfPrinter({
+      Roboto: {
+        normal: face('Roboto-Regular.ttf'),
+        bold: face('Roboto-Medium.ttf'),
+        italics: face('Roboto-Italic.ttf'),
+        bolditalics: face('Roboto-MediumItalic.ttf'),
+      },
+    });
+  }
+
+  async render(opts: PdfDocOptions): Promise<Buffer> {
+    const content: unknown[] = [
+      { text: opts.title, style: 'title' },
+      {
+        text: opts.meta.join('\n'),
+        style: 'meta',
+        margin: [0, 2, 0, 10],
+      },
+    ];
+
+    for (const section of opts.sections) {
+      content.push({ text: section.heading, style: 'heading' });
+      if (section.note) content.push({ text: section.note, style: 'note' });
+      content.push(this.table(section));
+    }
+
+    const docDefinition = {
+      content,
+      pageSize: 'A4',
+      pageOrientation: opts.landscape ? 'landscape' : 'portrait',
+      pageMargins: [28, 32, 28, 36],
+      defaultStyle: { font: 'Roboto', fontSize: 7.5, lineHeight: 1.1 },
+      styles: {
+        title: { fontSize: 14, bold: true, margin: [0, 0, 0, 2] },
+        meta: { fontSize: 7, color: '#555555' },
+        heading: {
+          fontSize: 9,
+          bold: true,
+          margin: [0, 10, 0, 3],
+        },
+        note: { fontSize: 6.5, color: '#666666', margin: [0, 0, 0, 3] },
+        th: { bold: true, fontSize: 7, color: '#222222' },
+      },
+      footer: (currentPage: number, pageCount: number) => ({
+        text: `${currentPage} / ${pageCount}`,
+        alignment: 'center',
+        fontSize: 6.5,
+        color: '#888888',
+        margin: [0, 8, 0, 0],
+      }),
+    };
+
+    const stream = this.printer.createPdfKitDocument(docDefinition);
+    const chunks: Buffer[] = [];
+    return new Promise<Buffer>((resolve, reject) => {
+      stream.on('data', (c: Buffer) => chunks.push(c));
+      stream.on('end', () => resolve(Buffer.concat(chunks)));
+      stream.on('error', reject);
+      stream.end();
+    });
+  }
+
+  private table(section: PdfSection): unknown {
+    const widths = section.columns.map((c) => c.width ?? 'auto');
+    const header = section.columns.map((c) => ({
+      text: c.header,
+      style: 'th',
+      alignment: c.align ?? 'left',
+    }));
+    const body = [
+      header,
+      ...(section.rows.length > 0
+        ? section.rows.map((row) =>
+            row.map((cell, i) => ({
+              text: cell === null || cell === undefined ? '' : String(cell),
+              alignment: section.columns[i]?.align ?? 'left',
+              noWrap: false,
+            })),
+          )
+        : [
+            [
+              {
+                text: 'No rows in this window.',
+                colSpan: section.columns.length,
+                italics: true,
+                color: '#888888',
+              },
+              ...Array(Math.max(0, section.columns.length - 1)).fill({}),
+            ],
+          ]),
+    ];
+
+    return {
+      table: { headerRows: 1, dontBreakRows: true, widths, body },
+      layout: {
+        hLineWidth: (i: number) => (i === 1 ? 0.75 : 0.25),
+        vLineWidth: () => 0.25,
+        hLineColor: () => '#bbbbbb',
+        vLineColor: () => '#dddddd',
+        paddingLeft: () => 3,
+        paddingRight: () => 3,
+        paddingTop: () => 1.5,
+        paddingBottom: () => 1.5,
+      },
+      margin: [0, 0, 0, 6],
+    };
+  }
+}

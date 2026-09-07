@@ -418,7 +418,13 @@ export function FilterPanel({
  * Nothing is fetched until it opens. Debounced 250ms; picked labels are
  * remembered so the chips still read right after the panel is reopened.
  */
-function AsyncField({
+/**
+ * The type-to-filter combobox — chips in the field, type to narrow, pick to
+ * toggle. Serves both the server-fed async lists (`loadOptions`) and static
+ * multi-picks (`tagselect`). Exported so the Reports filter popup can reuse the
+ * exact same control without depending on the whole `FilterPanel`.
+ */
+export function AsyncField({
   filter,
   multi,
   value,

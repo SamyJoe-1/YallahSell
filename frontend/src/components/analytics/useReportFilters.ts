@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { usePathname, useSearchParams } from "next/navigation";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   bucketize,
   iso,
@@ -10,73 +9,95 @@ import {
   resolveRange,
 } from "@/lib/analytics/range";
 import { seriesFor, totalsOf } from "@/lib/analytics/mock";
-import type { Bucket, DatePresetKey, DayMetrics, ReportFilters, ResolvedRange, Totals } from "@/lib/analytics/types";
+import type {
+  Bucket,
+  DatePresetKey,
+  DayMetrics,
+  ReportFilters,
+  ResolvedRange,
+  Totals,
+} from "@/lib/analytics/types";
+import type { ReportDateField, ReportFilterInput } from "@/lib/api/reports";
+
+export type { ReportFilters } from "@/lib/analytics/types";
 
 /**
  * Report filter state, stored in the URL.
  *
- * The URL is the state container, not `useState`, because a report IS its
- * filters: "August, Morocco + Saudi" has to survive a refresh, a back button
- * and — most of all — being pasted into a chat. A local-state filter bar
- * produces screenshots as the only way to share what you are looking at.
+ * The URL is the state container, not `useState`: a report IS its filters, and
+ * "August, Morocco + Saudi, delivered-date" has to survive a refresh, a back
+ * button and — most of all — being pasted into a chat. Every filter picked in
+ * the popup is one query key; nothing lives only in React.
  *
- * Navigation uses `router.replace` with `scroll: false`: changing a date range
- * is not a new place in history (twenty preset clicks would bury the page the
- * user came from), and re-anchoring to the top on every filter change makes
- * the lower charts unusable.
+ * `router.replace` with `scroll: false`: changing a filter is not a new place
+ * in history, and re-anchoring to the top on every change makes the lower
+ * panels unusable.
  *
- * NOTE: this uses `useRouter` directly rather than the app's `useAppRouter`.
- * That wrapper exists to raise the global navigation loader on page-to-page
- * moves; a filter change is a same-page query edit, and flashing a full-page
- * loading bar on every click of a segmented control is worse than no feedback.
+ * The mock-derived fields (`range`, `rows`, `totals`, …) are kept for the three
+ * sibling pages (`/insights`, `/analytics`, `/agents-performance`) that still
+ * read the seeded simulator. `/reports` ignores them and reads `apiInput`
+ * instead — see `lib/api/reports.ts`.
  */
 
-const DEFAULTS: ReportFilters = {
-  preset: "last_30",
-  from: "",
-  to: "",
-  countries: [],
-  compare: true,
-};
+export type ReportPreset = DatePresetKey;
+
+const OWNED_KEYS = [
+  "date",
+  "from",
+  "to",
+  "df",
+  "cc",
+  "merchant",
+  "product",
+  "agent",
+] as const;
+
+const DEFAULT_PRESET: ReportPreset = "last_30";
+const DEFAULT_DATE_FIELD: ReportDateField = "CREATION";
+
+/** URL `df` token ⇄ API enum. */
+const DATE_FIELDS: ReportDateField[] = [
+  "CREATION",
+  "MODIFICATION",
+  "ASSIGNED",
+  "DELIVERED",
+  "CANCELLED",
+  "RETURNED",
+];
 
 function parseFilters(params: URLSearchParams): ReportFilters {
-  const preset = (params.get("preset") ?? DEFAULTS.preset) as DatePresetKey;
+  const preset = (params.get("date") ?? DEFAULT_PRESET) as ReportPreset;
   const countries = (params.get("cc") ?? "")
     .split(",")
     .map((c) => c.trim().toUpperCase())
     .filter((c) => /^[A-Z]{2}$/.test(c));
+  const dfRaw = (params.get("df") ?? "").toUpperCase() as ReportDateField;
   return {
     preset,
     from: params.get("from") ?? "",
     to: params.get("to") ?? "",
+    dateField: DATE_FIELDS.includes(dfRaw) ? dfRaw : DEFAULT_DATE_FIELD,
     countries,
-    compare: params.get("cmp") !== "0",
+    merchantId: params.get("merchant") ?? undefined,
+    productId: params.get("product") ?? undefined,
+    agentId: params.get("agent") ?? undefined,
   };
 }
 
-/** The query keys this hook owns. Everything else in the URL is left alone. */
-const OWNED_KEYS = ["preset", "from", "to", "cc", "cmp"] as const;
-
-/**
- * Only non-default values are written, so a clean report has a clean URL.
- *
- * `current` is threaded through and PRESERVED: a page may add filters of its
- * own to the same URL (the agent page adds agents, teams, a band and a search
- * term), and rebuilding the query from scratch would silently drop them the
- * first time somebody touched a date preset — a filter bar that quietly resets
- * half of itself is worse than one that never worked.
- */
 function toQuery(f: ReportFilters, current: URLSearchParams): string {
   const params = new URLSearchParams(current.toString());
   for (const key of OWNED_KEYS) params.delete(key);
 
-  if (f.preset !== DEFAULTS.preset) params.set("preset", f.preset);
+  if (f.preset !== DEFAULT_PRESET) params.set("date", f.preset);
   if (f.preset === "custom") {
     if (f.from) params.set("from", f.from);
     if (f.to) params.set("to", f.to);
   }
+  if (f.dateField !== DEFAULT_DATE_FIELD) params.set("df", f.dateField);
   if (f.countries.length > 0) params.set("cc", f.countries.join(","));
-  if (!f.compare) params.set("cmp", "0");
+  if (f.merchantId) params.set("merchant", f.merchantId);
+  if (f.productId) params.set("product", f.productId);
+  if (f.agentId) params.set("agent", f.agentId);
 
   const q = params.toString();
   return q ? `?${q}` : "";
@@ -85,14 +106,21 @@ function toQuery(f: ReportFilters, current: URLSearchParams): string {
 export interface ReportData {
   filters: ReportFilters;
   setFilters: (next: Partial<ReportFilters>) => void;
+  clearFilter: (key: keyof ReportFilters | "date") => void;
   reset: () => void;
-  /** Today, pinned once per mount — see `resolveRange`. */
+  /** How many non-default filters are active — the badge on the Filters button. */
+  activeCount: number;
+  /** Any filter touched (date preset counts). Gates the "Clear filters" button. */
+  dirty: boolean;
+  /** Today, pinned once per mount. */
   today: string;
   range: ResolvedRange;
-  /** The equal-length window immediately before `range`. */
+  /** The equal-length window immediately before `range` (delta chips only). */
   prevRange: ResolvedRange;
   buckets: Bucket[];
-  /** One row per day in `range`, aggregated over the selected markets. */
+  /** Ready-to-send input for `fetchReport` (needs the ISO→id market map applied). */
+  apiInput: Omit<ReportFilterInput, "countryIds"> & { countryCodes: string[] };
+  // ── mock-derived, for the sibling pages only ──
   rows: DayMetrics[];
   prevRows: DayMetrics[];
   totals: Totals;
@@ -104,11 +132,6 @@ export function useReportFilters(): ReportData {
   const pathname = usePathname();
   const router = useRouter();
 
-  /**
-   * Pinned at mount. If every consumer called `new Date()` the page could
-   * straddle midnight mid-render and produce a KPI card and a chart describing
-   * two different windows — and every memo below would miss on every render.
-   */
   const [today] = React.useState(() => iso(new Date()));
 
   const filters = React.useMemo(
@@ -119,22 +142,50 @@ export function useReportFilters(): ReportData {
   const setFilters = React.useCallback(
     (next: Partial<ReportFilters>) => {
       const current = new URLSearchParams(params.toString());
-      router.replace(pathname + toQuery({ ...filters, ...next }, current), { scroll: false });
+      router.replace(pathname + toQuery({ ...filters, ...next }, current), {
+        scroll: false,
+      });
     },
     [filters, params, pathname, router],
   );
 
-  /**
-   * Clears this hook's keys only. A page with filters of its own resets those
-   * through its own control — "Reset" on the date bar must not silently wipe an
-   * agent selection the user cannot see from where they clicked.
-   */
+  const clearFilter = React.useCallback(
+    (key: keyof ReportFilters | "date") => {
+      const patch: Partial<ReportFilters> =
+        key === "date" || key === "preset"
+          ? { preset: DEFAULT_PRESET, from: "", to: "" }
+          : key === "dateField"
+            ? { dateField: DEFAULT_DATE_FIELD }
+            : key === "countries"
+              ? { countries: [] }
+              : { [key]: undefined };
+      setFilters(patch);
+    },
+    [setFilters],
+  );
+
   const reset = React.useCallback(() => {
     const next = new URLSearchParams(params.toString());
     for (const key of OWNED_KEYS) next.delete(key);
     const q = next.toString();
     router.replace(pathname + (q ? `?${q}` : ""), { scroll: false });
   }, [params, pathname, router]);
+
+  const dirty =
+    filters.preset !== DEFAULT_PRESET ||
+    filters.dateField !== DEFAULT_DATE_FIELD ||
+    filters.countries.length > 0 ||
+    !!filters.merchantId ||
+    !!filters.productId ||
+    !!filters.agentId;
+
+  const activeCount =
+    (filters.preset !== DEFAULT_PRESET ? 1 : 0) +
+    (filters.dateField !== DEFAULT_DATE_FIELD ? 1 : 0) +
+    (filters.countries.length > 0 ? 1 : 0) +
+    (filters.merchantId ? 1 : 0) +
+    (filters.productId ? 1 : 0) +
+    (filters.agentId ? 1 : 0);
 
   const range = React.useMemo(
     () => resolveRange(filters.preset, today, filters.from, filters.to),
@@ -143,6 +194,20 @@ export function useReportFilters(): ReportData {
   const prevRange = React.useMemo(() => previousRange(range), [range]);
   const buckets = React.useMemo(() => bucketize(range), [range]);
 
+  const apiInput = React.useMemo(
+    () => ({
+      from: range.from,
+      to: range.to,
+      dateField: filters.dateField,
+      countryCodes: filters.countries,
+      merchantId: filters.merchantId,
+      productId: filters.productId,
+      agentId: filters.agentId,
+    }),
+    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId],
+  );
+
+  // ── mock series, kept for the sibling prototype pages ──
   const countryKey = filters.countries.join(",");
   const rows = React.useMemo(
     () => seriesFor(countryKey ? countryKey.split(",") : [], range.days),
@@ -152,18 +217,21 @@ export function useReportFilters(): ReportData {
     () => seriesFor(countryKey ? countryKey.split(",") : [], prevRange.days),
     [countryKey, prevRange.days],
   );
-
   const totals = React.useMemo(() => totalsOf(rows), [rows]);
   const prevTotals = React.useMemo(() => totalsOf(prevRows), [prevRows]);
 
   return {
     filters,
     setFilters,
+    clearFilter,
     reset,
+    activeCount,
+    dirty,
     today,
     range,
     prevRange,
     buckets,
+    apiInput,
     rows,
     prevRows,
     totals,

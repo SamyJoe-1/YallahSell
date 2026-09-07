@@ -1870,6 +1870,10 @@ model Order {
   /// Stamped on entry to `cancelled` (manual or the 9th-no-answer auto-cancel),
   /// cleared by Reset. Companion to `deliveredAt`. See 028.
   cancelledAt          DateTime?           @map("cancelled_at") @db.Timestamp(0)
+  /// Stamped on entry to `returned`, cleared by Reset. Its own column so the
+  /// Reports date-type filter can target "returned date" without pinning the
+  /// status. Companion to `deliveredAt` / `cancelledAt`. See 050.
+  returnedAt           DateTime?           @map("returned_at") @db.Timestamp(0)
   closedAt              DateTime?           @map("closed_at") @db.Timestamp(0)
   createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt             DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
@@ -1897,6 +1901,8 @@ model Order {
   @@index([deletedAt, status, dispatchStage, createdAt, id], map: "idx_orders_dispatch")
   @@index([deletedAt, deliveredAt, id], map: "idx_orders_delivered")
   @@index([deletedAt, cancelledAt, id], map: "idx_orders_cancelled")
+  @@index([deletedAt, returnedAt, id], map: "idx_orders_returned")
+  @@index([deletedAt, createdAt, countryId, merchantId, status], map: "idx_orders_report")
   @@index([merchantId, status, createdAt], map: "idx_orders_merchant")
   @@index([agentId, status, createdAt], map: "idx_orders_agent")
   @@index([countryId, status, createdAt], map: "idx_orders_country")

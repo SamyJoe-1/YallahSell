@@ -29,12 +29,16 @@
       "description": "Refer sellers to YallahSell and earn on the orders they ship across the Gulf. Programme terms are being finalised — this page goes live with them."
     },
     "privacy": {
-      "title": "Privacy Policy · YallahSell",
-      "description": "How YallahSell collects, uses and protects seller and customer data across its platform and fulfillment operations."
+      "title": "Privacy Policy — YallahSell",
+      "description": "How YallahSell collects, uses, shares and protects seller and customer data across its platform and fulfillment operations."
     },
     "terms": {
-      "title": "Terms of Service · YallahSell",
-      "description": "The terms governing use of the YallahSell platform, its catalog, and its fulfillment, shipping and cash-on-delivery services."
+      "title": "Terms & Conditions — YallahSell",
+      "description": "The Dropshipping Partner Agreement governing use of the YallahSell platform, its catalog, and its fulfillment, shipping and cash-on-delivery services."
+    },
+    "refund": {
+      "title": "Return & Refund Policy — YallahSell",
+      "description": "How returns, refunds and RTO (return-to-origin) orders are handled on the YallahSell platform, and how charges apply to the seller wallet."
     }
   },
   "topbar": {
@@ -239,8 +243,12 @@
         "href": "/privacy"
       },
       {
-        "label": "Terms of Service",
+        "label": "Terms & Conditions",
         "href": "/terms"
+      },
+      {
+        "label": "Return & Refund",
+        "href": "/refund"
       }
     ],
     "rights": "All rights reserved."
@@ -297,35 +305,1278 @@
     "contactUs": "Contact our team"
   },
   "legal": {
-    "draftNotice": "This section is being finalised with our legal counsel and is not yet in force. For any question about how YallahSell handles your data or your agreement with us, please contact us directly and we will answer in writing.",
-    "privacyTitle": "Privacy Policy",
-    "privacyIntro": "How YallahSell collects, uses, stores and protects personal data belonging to sellers and their customers across the Gulf.",
-    "privacySections": [
-      "Information we collect",
-      "How we use your information",
-      "Cash-on-delivery and payment data",
-      "Sharing with delivery partners and carriers",
-      "Cookies and analytics",
-      "Data retention and storage location",
-      "Your rights under Saudi PDPL",
-      "Security measures",
-      "Changes to this policy",
-      "How to contact us"
-    ],
-    "termsTitle": "Terms of Service",
-    "termsIntro": "The agreement governing your use of the YallahSell platform, our fulfilment and logistics services, and payouts.",
-    "termsSections": [
-      "Acceptance of these terms",
-      "Eligibility and account registration",
-      "Seller obligations and prohibited products",
-      "Orders, pricing and cash on delivery",
-      "Shipping, delivery and returns",
-      "Fees, wallet and payout terms",
-      "Service availability and support",
-      "Limitation of liability",
-      "Suspension and termination",
-      "Governing law and dispute resolution"
-    ]
+    "effectiveLabel": "Effective date",
+    "appliesToLabel": "Applies to",
+    "contactLabel": "Questions about this document?",
+    "scrollHint": "Scroll to the end to continue",
+    "acknowledge": "I have read this",
+    "docs": {
+      "privacy": {
+        "title": "Privacy Policy",
+        "intro": "How customer and Partner information is collected, used, and protected through the YallahSell Platform. Read this together with the Terms & Conditions.",
+        "effective": "On acceptance",
+        "appliesTo": "All Partners, Marketers, Sellers, and Customers interacting with the YallahSell Platform",
+        "sections": [
+          {
+            "heading": "Overview",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "This Privacy Policy explains how customer and Partner information is collected, used, and protected through the YallahSell Platform. It forms part of, and should be read together with, the YallahSell Dropshipping Partner Agreement (Terms & Conditions)."
+              }
+            ]
+          },
+          {
+            "heading": "Information We Process",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Customer information processed through the YallahSell Platform may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Customer name",
+                  "Phone number",
+                  "Delivery address",
+                  "Order details",
+                  "Communication records",
+                  "Other information required to complete the transaction"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Partner information collected during registration and account use may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Personal identification",
+                  "Business information",
+                  "Banking details",
+                  "Tax information",
+                  "Company documents",
+                  "Other verification information"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Purpose of Processing",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Customer information is provided and processed only for the purpose of completing orders and providing YallahSell services, including order confirmation, fulfillment, delivery, and payment collection."
+              },
+              {
+                "type": "p",
+                "text": "Partner information is used to operate the Partner's account, process settlements, verify identity, and comply with applicable legal and regulatory requirements."
+              }
+            ]
+          },
+          {
+            "heading": "Partner Obligations Regarding Customer Data",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner agrees that they shall not:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Sell customer information",
+                  "Share customer information with unauthorized third parties",
+                  "Use customer information for unrelated purposes",
+                  "Contact customers outside the approved business purpose",
+                  "Build unauthorized customer databases from YallahSell orders"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Partners must handle any customer information they access through the Platform strictly in accordance with this Policy and the Terms & Conditions."
+              }
+            ]
+          },
+          {
+            "heading": "Sharing of Information",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may share customer and Partner information with service providers required to complete orders and operate the Platform, including:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Delivery companies",
+                  "Warehouses",
+                  "Call centers",
+                  "Payment providers",
+                  "Technology providers",
+                  "Other service providers required to complete orders"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Information is shared only to the extent necessary for these providers to perform their role in fulfilling orders and operating the Platform."
+              }
+            ]
+          },
+          {
+            "heading": "Compliance with Data Protection Laws",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Both YallahSell and the Partner agree to comply with applicable data protection and privacy regulations in the jurisdictions where they operate."
+              },
+              {
+                "type": "p",
+                "text": "This Agreement is governed by the laws applicable in the Kingdom of Saudi Arabia, as set out in the Terms & Conditions."
+              }
+            ]
+          },
+          {
+            "heading": "Data Misuse and Consequences",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Any misuse of customer data by a Partner — including unauthorized sale, sharing, or use of customer information for purposes outside the approved business purpose — may result in immediate account suspension or termination under the Terms & Conditions."
+              }
+            ]
+          },
+          {
+            "heading": "Changes to This Policy",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may update this Privacy Policy from time to time. Updated versions will be published through the Platform."
+              },
+              {
+                "type": "p",
+                "text": "Continued use of YallahSell services after an update constitutes acceptance of the revised Policy."
+              }
+            ]
+          }
+        ]
+      },
+      "terms": {
+        "title": "Dropshipping Partner Agreement",
+        "intro": "The Terms & Conditions governing your use of the YallahSell Platform, its fulfillment and logistics services, and payouts.",
+        "effective": "On acceptance",
+        "appliesTo": "All registered Partners, Marketers, and Sellers on the YallahSell Platform",
+        "preamble": [
+          {
+            "type": "p",
+            "text": "This Dropshipping Partner Agreement (“Agreement”) is entered into between YallahSell — a company providing e-commerce, dropshipping, fulfillment, logistics, customer service, and related digital commerce solutions (“YallahSell”, “Company”, “we”, “us”, or “our”) — and the registered user, marketer, seller, or dropshipping partner who creates an account on the YallahSell Platform (“Partner”, “Marketer”, “Seller”, “you”, or “your”)."
+          },
+          {
+            "type": "quote",
+            "text": "By creating an account, clicking “I Agree”, “Accept”, or “Register”, or continuing to use the YallahSell Platform, you confirm that you have read, understood, and agreed to be legally bound by this Agreement. Electronic acceptance has the same legal effect as a signed written agreement."
+          }
+        ],
+        "sections": [
+          {
+            "heading": "Introduction and Purpose",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell operates a digital dropshipping and e-commerce platform that enables individuals, marketers, online sellers, and businesses to sell products without maintaining their own inventory or managing fulfillment operations."
+              },
+              {
+                "type": "p",
+                "text": "Through the YallahSell Platform, Partners may access:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Product catalogues",
+                  "Product images and descriptions",
+                  "Product pricing",
+                  "Product sourcing services",
+                  "Warehousing solutions",
+                  "Order processing",
+                  "Customer confirmation services",
+                  "Call center support",
+                  "Packaging and fulfillment",
+                  "Delivery services",
+                  "Cash-on-delivery collection",
+                  "Order tracking",
+                  "Seller dashboard",
+                  "Profit and wallet management",
+                  "Other services provided by YallahSell from time to time"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner's main responsibility is marketing and selling products to customers through approved channels, while YallahSell manages the operational fulfillment process."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell does not guarantee any specific sales volume, profit amount, advertising performance, conversion rate, or income level."
+              }
+            ]
+          },
+          {
+            "heading": "Definitions",
+            "blocks": [
+              {
+                "type": "table",
+                "head": [
+                  "Term",
+                  "Meaning"
+                ],
+                "rows": [
+                  [
+                    "Platform",
+                    "The YallahSell website, dashboard, applications, systems, tools, APIs, and all related technology."
+                  ],
+                  [
+                    "Partner",
+                    "Any individual or company registered on the YallahSell Platform who promotes and sells products."
+                  ],
+                  [
+                    "Customer",
+                    "The final buyer who purchases products through the Partner's sales activities."
+                  ],
+                  [
+                    "Product",
+                    "Any product listed or made available through the YallahSell Platform."
+                  ],
+                  [
+                    "Order",
+                    "A customer purchase request submitted through the Partner account or approved integration."
+                  ],
+                  [
+                    "Delivered Order",
+                    "An order successfully delivered and accepted by the customer."
+                  ],
+                  [
+                    "Returned Order / RTO",
+                    "An order returned because the customer refused, failed to receive, cancelled, or for any delivery-related reason."
+                  ],
+                  [
+                    "Profit",
+                    "The amount remaining for the Partner after deducting all applicable YallahSell product costs, service fees, delivery charges, returns, and other applicable charges."
+                  ],
+                  [
+                    "Services",
+                    "All services provided by YallahSell including dropshipping, fulfillment, logistics, customer support, and related services."
+                  ]
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Registration and Partner Account",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "To use YallahSell services, the Partner must create an account and provide accurate and complete information."
+              },
+              {
+                "type": "p",
+                "text": "The Partner agrees that all information provided during registration is true, accurate, and updated."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may request additional information including:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Personal identification",
+                  "Business information",
+                  "Banking details",
+                  "Tax information",
+                  "Company documents",
+                  "Other verification information"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner is responsible for keeping account login details confidential."
+              },
+              {
+                "type": "p",
+                "text": "The Partner shall be fully responsible for all activity performed through their account."
+              },
+              {
+                "type": "p",
+                "text": "The Partner must immediately notify YallahSell if they believe their account has been accessed without authorization."
+              },
+              {
+                "type": "p",
+                "text": "The Partner is not allowed to:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Sell or transfer their account",
+                  "Share account access with unauthorized persons",
+                  "Create fake accounts",
+                  "Manipulate orders",
+                  "Abuse promotions or systems",
+                  "Attempt to bypass Platform security"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "YallahSell Services",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Depending on availability and the Partner's selected services, YallahSell may provide:"
+              },
+              {
+                "type": "subheading",
+                "text": "Product Sourcing"
+              },
+              {
+                "type": "p",
+                "text": "Access to products sourced from approved suppliers, manufacturers, brands, or partners."
+              },
+              {
+                "type": "subheading",
+                "text": "Inventory Management"
+              },
+              {
+                "type": "p",
+                "text": "Management of stock availability, warehouse operations, product storage, and inventory updates."
+              },
+              {
+                "type": "subheading",
+                "text": "Fulfillment Services"
+              },
+              {
+                "type": "p",
+                "text": "Order receiving, product picking, quality checking, packaging, and shipping preparation."
+              },
+              {
+                "type": "subheading",
+                "text": "Customer Confirmation"
+              },
+              {
+                "type": "p",
+                "text": "Contacting customers by phone, WhatsApp, SMS, or other channels to confirm orders and improve delivery success rates."
+              },
+              {
+                "type": "subheading",
+                "text": "Logistics and Delivery"
+              },
+              {
+                "type": "p",
+                "text": "Delivery arranged through YallahSell's own logistics operations or third-party delivery partners."
+              },
+              {
+                "type": "subheading",
+                "text": "Cash On Delivery"
+              },
+              {
+                "type": "p",
+                "text": "Where available, YallahSell may collect payments from customers and process Partner settlements according to applicable policies."
+              }
+            ]
+          },
+          {
+            "heading": "Partner Responsibilities",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner is responsible for promoting and selling products through lawful marketing channels, including but not limited to:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Social media platforms",
+                  "Online stores",
+                  "Marketplaces",
+                  "Landing pages",
+                  "Paid advertising channels",
+                  "Direct customer communication"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner agrees to provide accurate customer information when submitting orders, including:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Customer full name",
+                  "Phone number",
+                  "Delivery address",
+                  "Product details",
+                  "Quantity",
+                  "Any additional required information"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner is responsible for ensuring that customers receive accurate information about the products, prices, and offers."
+              },
+              {
+                "type": "p",
+                "text": "The Partner must not make promises or claims to customers that are not approved by YallahSell."
+              },
+              {
+                "type": "p",
+                "text": "The Partner shall not:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Misrepresent product features",
+                  "Make false medical, health, financial, or performance claims",
+                  "Use fake reviews or testimonials",
+                  "Use misleading advertisements",
+                  "Offer unauthorized discounts",
+                  "Create fake urgency or false promotions",
+                  "Use illegal advertising methods"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner is solely responsible for their own advertising costs, marketing campaigns, advertising accounts, and promotional activities."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell does not guarantee the success of any advertising campaign or marketing activity conducted by the Partner."
+              }
+            ]
+          },
+          {
+            "heading": "Marketing and Advertising Policy",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner agrees to follow all applicable advertising laws and the rules of advertising platforms, including Meta, TikTok, Google, and other platforms."
+              },
+              {
+                "type": "p",
+                "text": "The Partner must use product information, images, videos, and materials provided by YallahSell responsibly."
+              },
+              {
+                "type": "p",
+                "text": "The Partner shall not modify product information in a way that creates misleading impressions."
+              },
+              {
+                "type": "p",
+                "text": "The following activities are strictly prohibited:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Fake product claims",
+                  "Fake discounts",
+                  "Fake customer reviews",
+                  "Misleading before/after images",
+                  "Trademark violations",
+                  "Copyright violations",
+                  "Spam marketing",
+                  "Unsolicited messaging",
+                  "Fraudulent traffic",
+                  "Fake orders"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell reserves the right to request removal of any advertisement or marketing content that may negatively affect YallahSell, suppliers, customers, or partners."
+              }
+            ]
+          },
+          {
+            "heading": "Products and Product Information",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell provides access to a product catalogue containing products available for dropshipping."
+              },
+              {
+                "type": "p",
+                "text": "Product availability, prices, stock levels, and information may change at any time."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Add new products",
+                  "Remove products",
+                  "Change prices",
+                  "Stop selling specific products",
+                  "Change suppliers",
+                  "Update product information"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner acknowledges that product availability depends on:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Supplier availability",
+                  "Inventory levels",
+                  "Market conditions",
+                  "Customs regulations",
+                  "Government restrictions",
+                  "Logistics conditions"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell does not guarantee permanent availability of any specific product."
+              }
+            ]
+          },
+          {
+            "heading": "Order Process and Fulfillment",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "When the Partner submits an order through the YallahSell Platform, the Partner authorizes YallahSell to process the order."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may perform:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Order review",
+                  "Customer confirmation",
+                  "Product preparation",
+                  "Packaging",
+                  "Shipping",
+                  "Delivery coordination",
+                  "Payment collection"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Orders may be cancelled or rejected in cases including:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Incorrect customer information",
+                  "Customer request",
+                  "Product unavailability",
+                  "Fraud suspicion",
+                  "Operational limitations",
+                  "Regulatory restrictions"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner understands that delivery success depends on several factors, including:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Customer availability",
+                  "Customer acceptance",
+                  "Correct contact details",
+                  "Delivery location",
+                  "Logistics performance",
+                  "Market conditions"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell will use reasonable efforts to complete orders but does not guarantee a specific delivery percentage."
+              }
+            ]
+          },
+          {
+            "heading": "Customer Confirmation and Call Center Services",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Where applicable, YallahSell may contact customers before shipping to confirm orders."
+              },
+              {
+                "type": "p",
+                "text": "Customer confirmation may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Confirming order details",
+                  "Confirming address",
+                  "Answering customer questions",
+                  "Suggesting additional products",
+                  "Reducing cancellations"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner acknowledges that:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Not all orders will be confirmed",
+                  "Not all confirmed orders will be delivered",
+                  "Customer behavior is outside YallahSell's control"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may use its own call center team or approved third-party providers."
+              },
+              {
+                "type": "p",
+                "text": "The Partner agrees that customer communication performed by YallahSell is part of the fulfillment service."
+              }
+            ]
+          },
+          {
+            "heading": "Pricing, Fees and Profit Calculation",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Each product on the YallahSell Platform may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Product cost",
+                  "Recommended selling price",
+                  "Partner profit margin",
+                  "Available services",
+                  "Applicable fees"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner may choose their own selling price unless restricted by specific product rules."
+              },
+              {
+                "type": "p",
+                "text": "Partner profit is calculated as:"
+              },
+              {
+                "type": "code",
+                "text": "Customer Selling Price\n– Product Cost\n– Delivery Fees\n– Service Fees\n– Return/RTO Charges\n– Other Applicable Charges\n= Partner Profit"
+              },
+              {
+                "type": "p",
+                "text": "All prices and fees displayed on the Platform are subject to change."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may update prices based on:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Supplier changes",
+                  "Market conditions",
+                  "Currency fluctuations",
+                  "Logistics costs",
+                  "Operational costs"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner is responsible for reviewing current pricing before submitting orders."
+              }
+            ]
+          },
+          {
+            "heading": "Wallet, Payments and Settlement",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may provide the Partner with a digital wallet or account balance system."
+              },
+              {
+                "type": "p",
+                "text": "Partner profits from successfully completed orders may be credited to the Partner wallet after completion of the required settlement process."
+              },
+              {
+                "type": "p",
+                "text": "Settlement may be affected by:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Delivery confirmation",
+                  "Customer payment collection",
+                  "Return period",
+                  "Refund requests",
+                  "Chargebacks",
+                  "Customer disputes",
+                  "Fraud investigations"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may deduct from the Partner balance:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Product costs",
+                  "Delivery fees",
+                  "Return fees",
+                  "Refund amounts",
+                  "Penalties resulting from Partner violations",
+                  "Outstanding amounts owed to YallahSell"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner agrees that wallet balances shown on the Platform represent calculated balances subject to final reconciliation."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may delay settlement where there is a reasonable suspicion of:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Fraud",
+                  "Fake orders",
+                  "Unusual activity",
+                  "Customer disputes",
+                  "Policy violations"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Returns, Refunds and RTO Policy",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Returns, refunds, and RTO (Return to Origin) charges are governed by the YallahSell Return & Refund Policy, which forms part of this Agreement by reference."
+              },
+              {
+                "type": "p",
+                "text": "The Partner acknowledges that some returns and delivery failures are a normal part of COD (cash-on-delivery) businesses, and that applicable return or RTO charges may be deducted from the Partner wallet according to the current pricing schedule. The Partner must not promise customers return or refund conditions that conflict with YallahSell policies."
+              }
+            ]
+          },
+          {
+            "heading": "Fraud Prevention and Account Protection",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell maintains systems to detect suspicious activities."
+              },
+              {
+                "type": "p",
+                "text": "Suspicious activities may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Fake customer orders",
+                  "Self-orders",
+                  "Artificially increasing sales numbers",
+                  "Manipulating delivery rates",
+                  "Providing false customer information",
+                  "Creating multiple accounts",
+                  "Abusing promotions",
+                  "Attempting payment fraud"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Investigate accounts",
+                  "Pause orders",
+                  "Hold payments",
+                  "Suspend access",
+                  "Terminate accounts"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner agrees to cooperate with fraud investigations and provide requested information."
+              }
+            ]
+          },
+          {
+            "heading": "Customer Data Protection and Privacy",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The handling of customer and Partner data is governed by the YallahSell Privacy Policy, which forms part of this Agreement by reference."
+              },
+              {
+                "type": "p",
+                "text": "In summary, the Partner agrees not to sell, misuse, or share customer information with unauthorized third parties, and to use customer data only for the purpose of completing orders and providing YallahSell services. Any misuse of customer data may result in immediate account suspension or termination."
+              }
+            ]
+          },
+          {
+            "heading": "Supplier Protection and Non-Circumvention",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner acknowledges that YallahSell invests significant resources in:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Finding suppliers",
+                  "Negotiating prices",
+                  "Building supplier relationships",
+                  "Developing fulfillment operations",
+                  "Creating logistics networks",
+                  "Developing technology systems"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "If YallahSell provides information about suppliers, manufacturers, factories, warehouses, or service providers, such information is considered confidential business information."
+              },
+              {
+                "type": "p",
+                "text": "The Partner agrees not to directly contact, negotiate with, purchase from, or establish business relationships with YallahSell suppliers or partners for the purpose of bypassing YallahSell."
+              },
+              {
+                "type": "p",
+                "text": "The Partner shall not use YallahSell systems, information, pricing, supplier contacts, or operational knowledge to create a competing service or avoid paying applicable YallahSell fees."
+              },
+              {
+                "type": "p",
+                "text": "This non-circumvention obligation applies during the Partner relationship and for a reasonable period after termination, as permitted by applicable law."
+              },
+              {
+                "type": "p",
+                "text": "Violation of this clause may result in:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Immediate account termination",
+                  "Loss of access to the Platform",
+                  "Recovery of damages suffered by YallahSell",
+                  "Legal action where applicable"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Intellectual Property Rights",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "All rights related to YallahSell's Platform, software, systems, database, branding, logos, designs, technology, and operational methods remain the exclusive property of YallahSell."
+              },
+              {
+                "type": "p",
+                "text": "The Partner receives a limited, non-exclusive, non-transferable permission to use YallahSell materials only for promoting and selling products through the YallahSell ecosystem."
+              },
+              {
+                "type": "p",
+                "text": "The Partner shall not:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Copy the Platform",
+                  "Reverse engineer the technology",
+                  "Extract supplier databases",
+                  "Copy confidential business processes",
+                  "Use YallahSell branding without authorization"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Product images, descriptions, and marketing materials provided by YallahSell may only be used for legitimate sales activities connected with YallahSell."
+              }
+            ]
+          },
+          {
+            "heading": "Confidentiality",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Both parties agree to protect confidential information received from the other party."
+              },
+              {
+                "type": "p",
+                "text": "Confidential information includes:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Product pricing",
+                  "Supplier information",
+                  "Customer information",
+                  "Business strategies",
+                  "Operational procedures",
+                  "Technology information",
+                  "Financial information",
+                  "Commercial agreements"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner shall not disclose confidential YallahSell information to any third party."
+              },
+              {
+                "type": "p",
+                "text": "Confidentiality obligations remain valid after termination of this Agreement."
+              }
+            ]
+          },
+          {
+            "heading": "Third-Party Services",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may cooperate with third-party providers including:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Delivery companies",
+                  "Warehouses",
+                  "Payment providers",
+                  "Technology providers",
+                  "Call centers",
+                  "Suppliers",
+                  "Manufacturers"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner understands that some services depend on third parties."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell is not responsible for delays or failures caused by circumstances outside its reasonable control."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell may replace or change service providers whenever operationally necessary."
+              }
+            ]
+          },
+          {
+            "heading": "Account Suspension and Termination",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may suspend or terminate the Partner account if:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "The Partner violates this Agreement",
+                  "The Partner provides false information",
+                  "Fraud is suspected",
+                  "The Partner damages YallahSell reputation",
+                  "The Partner misuses customer information",
+                  "The Partner creates fake orders",
+                  "The Partner fails to pay amounts owed",
+                  "The Partner violates applicable laws"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Suspension may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Blocking access to the account",
+                  "Preventing new orders",
+                  "Holding settlement amounts",
+                  "Reviewing transactions"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "Termination does not remove any outstanding obligations between the parties."
+              },
+              {
+                "type": "p",
+                "text": "After termination:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "The Partner must stop using YallahSell services",
+                  "Outstanding balances will be reconciled",
+                  "Confidentiality obligations remain active"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Limitation of Liability",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell provides its services using commercially reasonable efforts."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell does not guarantee:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Specific sales",
+                  "Specific profits",
+                  "Advertising success",
+                  "Customer conversion rates",
+                  "Delivery percentages",
+                  "Continuous Platform availability"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell is not responsible for losses caused by:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Customer decisions",
+                  "Advertising platform restrictions",
+                  "Market changes",
+                  "Supplier issues",
+                  "Logistics delays",
+                  "Government regulations",
+                  "Customs restrictions",
+                  "Events outside YallahSell's control"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "The Partner understands that dropshipping involves commercial risks and accepts responsibility for their own marketing decisions and investments."
+              }
+            ]
+          },
+          {
+            "heading": "Partner Indemnification",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner agrees to compensate and protect YallahSell from claims, losses, costs, or damages resulting from:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Illegal marketing activities",
+                  "False advertisements",
+                  "Intellectual property violations",
+                  "Misleading customer claims",
+                  "Violation of this Agreement",
+                  "Misuse of customer information",
+                  "Fraudulent activities"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Independent Business Relationship",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner is an independent seller and not an employee, agent, representative, or legal partner of YallahSell."
+              },
+              {
+                "type": "p",
+                "text": "Nothing in this Agreement creates an employment relationship, partnership, joint venture, or agency relationship."
+              },
+              {
+                "type": "p",
+                "text": "The Partner cannot represent that they have authority to legally bind YallahSell."
+              }
+            ]
+          },
+          {
+            "heading": "Changes to Terms and Policies",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may update this Agreement, pricing, policies, and operational procedures when necessary."
+              },
+              {
+                "type": "p",
+                "text": "Updated versions may be published through the Platform."
+              },
+              {
+                "type": "p",
+                "text": "Continued use of YallahSell services after updates means acceptance of the updated terms."
+              }
+            ]
+          },
+          {
+            "heading": "Electronic Acceptance",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner agrees that electronic acceptance has the same legal effect as signing a physical agreement."
+              },
+              {
+                "type": "p",
+                "text": "By selecting “I Agree”, “Accept Terms & Conditions”, “Create Account”, or by using the YallahSell Platform, the Partner confirms:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "They have read this Agreement",
+                  "They understand the terms",
+                  "They agree to comply with all policies",
+                  "They accept legal responsibility for their account"
+                ]
+              },
+              {
+                "type": "p",
+                "text": "YallahSell electronic records of acceptance, account activity, orders, transactions, and communications may be used as evidence."
+              }
+            ]
+          },
+          {
+            "heading": "Governing Law and Dispute Resolution",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "This Agreement shall be governed by the laws and regulations applicable in the Kingdom of Saudi Arabia."
+              },
+              {
+                "type": "p",
+                "text": "The parties shall attempt to resolve disputes amicably through good-faith discussions."
+              },
+              {
+                "type": "p",
+                "text": "If no resolution is reached, disputes shall be submitted to the competent courts in the Kingdom of Saudi Arabia unless otherwise agreed."
+              }
+            ]
+          },
+          {
+            "heading": "Entire Agreement",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "This Agreement, together with YallahSell policies, pricing schedules, refund policies, and Platform rules, represents the complete agreement between YallahSell and the Partner."
+              },
+              {
+                "type": "p",
+                "text": "If any clause is considered invalid, the remaining clauses remain effective."
+              }
+            ]
+          }
+        ]
+      },
+      "refund": {
+        "title": "Return & Refund Policy",
+        "intro": "How returns, refunds, and RTO (Return to Origin) orders are handled on the YallahSell Platform. Read this together with the Terms & Conditions.",
+        "effective": "On acceptance",
+        "appliesTo": "All orders processed through the YallahSell Platform",
+        "sections": [
+          {
+            "heading": "Overview",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "This Return & Refund Policy sets out how returns, refunds, and RTO (Return to Origin) orders are handled on the YallahSell Platform. It forms part of, and should be read together with, the YallahSell Dropshipping Partner Agreement (Terms & Conditions)."
+              },
+              {
+                "type": "p",
+                "text": "A “Returned Order” or “RTO” means an order returned because the customer refused, failed to receive, cancelled, or for any other delivery-related reason."
+              }
+            ]
+          },
+          {
+            "heading": "Return and RTO Reasons",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Return reasons may include:"
+              },
+              {
+                "type": "ul",
+                "items": [
+                  "Customer refusal",
+                  "Product defect",
+                  "Wrong address",
+                  "Delivery failure",
+                  "Customer request",
+                  "Other approved reasons"
+                ]
+              }
+            ]
+          },
+          {
+            "heading": "Nature of COD Returns",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner understands and acknowledges that some returns and delivery failures are a normal and expected part of cash-on-delivery (COD) businesses, and do not necessarily indicate an error by YallahSell or the Partner."
+              }
+            ]
+          },
+          {
+            "heading": "Charges and Wallet Deductions",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "Applicable return or RTO charges may be deducted from the Partner wallet according to the current pricing schedule published on the Platform."
+              },
+              {
+                "type": "p",
+                "text": "These charges are separate from, and in addition to, standard product and delivery fees described in the Terms & Conditions."
+              }
+            ]
+          },
+          {
+            "heading": "Partner Communication with Customers",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "The Partner must not promise customers return or refund conditions that conflict with YallahSell's policies."
+              },
+              {
+                "type": "p",
+                "text": "Any commitment made by a Partner to a customer regarding returns or refunds is not binding on YallahSell unless it is consistent with this Policy."
+              }
+            ]
+          },
+          {
+            "heading": "Complaint Review and Resolution",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may review customer complaints and decide the appropriate resolution based on the information available at the time."
+              },
+              {
+                "type": "p",
+                "text": "YallahSell's decision on a return, refund, or RTO matter is made in accordance with this Policy and the broader Terms & Conditions."
+              }
+            ]
+          },
+          {
+            "heading": "Changes to This Policy",
+            "blocks": [
+              {
+                "type": "p",
+                "text": "YallahSell may update this Return & Refund Policy from time to time. Updated versions will be published through the Platform."
+              },
+              {
+                "type": "p",
+                "text": "Continued use of YallahSell services after an update constitutes acceptance of the revised Policy."
+              }
+            ]
+          }
+        ]
+      }
+    }
   },
   "servicePage": {
     "kicker": "Our services",

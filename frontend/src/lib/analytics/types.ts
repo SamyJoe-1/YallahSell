@@ -29,6 +29,15 @@ export type DatePresetKey =
  * numbers say. Serialised into the URL query (see `useReportFilters`) so a
  * report is a link: what an operator sees is what a colleague opens.
  */
+/** Which order timestamp the report window filters on. */
+export type ReportDateFieldKey =
+  | "CREATION"
+  | "MODIFICATION"
+  | "ASSIGNED"
+  | "DELIVERED"
+  | "CANCELLED"
+  | "RETURNED";
+
 export interface ReportFilters {
   preset: DatePresetKey;
   /** ISO `YYYY-MM-DD`, only meaningful when `preset === "custom"`. */
@@ -36,8 +45,14 @@ export interface ReportFilters {
   to: string;
   /** ISO-3166 alpha-2 codes. Empty array means "every market". */
   countries: string[];
-  /** Overlay the previous window of equal length on trend charts. */
-  compare: boolean;
+  /** Which timestamp the window filters on. Default `CREATION`. */
+  dateField: ReportDateFieldKey;
+  /** Numeric user id, as a string. `/reports` only — the mock pages ignore it. */
+  merchantId?: string;
+  /** Numeric product id, as a string. */
+  productId?: string;
+  /** Numeric user id, as a string. */
+  agentId?: string;
 }
 
 /** A resolved window: concrete dates plus the buckets charts plot against. */

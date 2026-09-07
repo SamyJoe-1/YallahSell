@@ -44,7 +44,7 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
-import { ORDER_COUNTS_NS, orderCacheKey } from './orders.cache';
+import { ORDER_COUNTS_NS, REPORTS_CACHE_NS, orderCacheKey } from './orders.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -167,7 +167,13 @@ export class OrderMutationsService {
    */
   private async invalidate(id: bigint, countsMoved = false): Promise<void> {
     await this.cache.del(orderCacheKey(id));
-    if (countsMoved) await this.cache.bumpVersion(ORDER_COUNTS_NS);
+    if (countsMoved) {
+      await this.cache.bumpVersion(ORDER_COUNTS_NS);
+      // A status move changes what every cached report sums — delivered count,
+      // revenue, margin, the rates. Orphan them all; the 6h TTL is only a
+      // backstop. One INCR, no wildcard scan (see orders.cache.ts).
+      await this.cache.bumpVersion(REPORTS_CACHE_NS);
+    }
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -237,6 +243,7 @@ export class OrderMutationsService {
             // terminal kinds for the badge on the view page.
             ...(to === 'delivered' ? { deliveredAt: now } : {}),
             ...(to === 'cancelled' ? { cancelledAt: now } : {}),
+            ...(to === 'returned' ? { returnedAt: now } : {}),
             ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
               ? { closedAt: now }
               : {}),
@@ -509,6 +516,7 @@ export class OrderMutationsService {
         confirmedAt: null,
         deliveredAt: null,
         cancelledAt: null,
+        returnedAt: null,
         closedAt: null,
       });
 
@@ -669,6 +677,9 @@ export class OrderMutationsService {
     // Each touched order's document carries `agentId`, so drop them all; the
     // queue's own 30s window covers the list side (see `invalidate`).
     await Promise.all(orderIds.map((id) => this.invalidate(id)));
+    // Assignment moves `agent_id` and `assigned_at` — both are Reports filter
+    // dimensions (agent filter, ASSIGNED date-type), so orphan the reports too.
+    if (affected.count > 0) void this.cache.bumpVersion(REPORTS_CACHE_NS);
 
     // One timeline entry per order — an agent opening one order must see "you
     // were assigned this" on its own history, not a batch summary filed

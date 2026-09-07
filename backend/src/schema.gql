@@ -2018,6 +2018,11 @@ type Mutation {
   reopenLandingPage(id: ID!): LandingRow!
 
   """
+  Generate a structured PDF of the current report (every figure, every row). xlsx is produced client-side.
+  """
+  reportsStartExport(filter: ReportFilterInput!, format: ReportExportFormat!): ExportJob!
+
+  """
   Merchant submits a payment for review. Nothing moves until an admin approves it.
   """
   requestInvoicePayment(input: RequestInvoicePaymentInput!): InvoicePaymentModel!
@@ -3510,6 +3515,14 @@ type Query {
   redisStats: RedisStatsModel!
 
   """
+  Revenue, orders, fulfilment and the market / product breakdowns for a window and set of filters. Admin only (reports.view).
+  """
+  report(filter: ReportFilterInput!): ReportPayloadModel!
+
+  """Poll a report export job started with reportsStartExport."""
+  reportsExportJob(id: ID!): ExportJob!
+
+  """
   Per-section "new arrivals" counters for the signed-in viewer. Only sections they may see are returned.
   """
   sectionBadges: [SectionBadge!]!
@@ -3593,6 +3606,110 @@ type RegisterResult {
   payload: AuthPayload
   registrationToken: String!
   userId: ID!
+}
+
+"""
+Which order timestamp the window filters on: creation / last modification / operator-assigned / delivered / cancelled / returned.
+"""
+enum ReportDateField {
+  ASSIGNED
+  CANCELLED
+  CREATION
+  DELIVERED
+  MODIFICATION
+  RETURNED
+}
+
+enum ReportExportFormat {
+  PDF
+  XLSX
+}
+
+input ReportFilterInput {
+  agentId: ID
+  countryIds: [Int!]
+  dateField: ReportDateField! = CREATION
+  from: String!
+  grain: ReportGrain
+  merchantId: ID
+  productId: ID
+  to: String!
+}
+
+enum ReportGrain {
+  day
+  month
+  week
+  year
+}
+
+type ReportMarketPerfModel {
+  code: String!
+  countryId: Int!
+  currency: String!
+  delivered: Int!
+  deliveryRate: Float!
+  marginProfit: String!
+  name: String!
+  orders: Int!
+  revenue: String!
+  rtoRate: Float!
+}
+
+type ReportMarketRevenueModel {
+  code: String!
+  countryId: Int!
+  currency: String!
+  name: String!
+  revenueBase: String!
+  revenueLocal: String!
+}
+
+type ReportPayloadModel {
+  converted: Boolean!
+  displayCurrency: String!
+  grain: ReportGrain!
+  marketPerformance: [ReportMarketPerfModel!]!
+  revenueByMarket: [ReportMarketRevenueModel!]!
+  summary: ReportSummaryModel!
+  topProducts: [ReportProductModel!]!
+  trend: [ReportTrendBucketModel!]!
+}
+
+type ReportProductModel {
+  delivered: Int!
+  deliveryRate: Float!
+  marginProfit: String!
+  name: String!
+  orders: Int!
+  productId: ID!
+  revenue: String!
+}
+
+type ReportSummaryModel {
+  delivered: Int!
+  deliveredPrev: Int!
+  marginProfit: String!
+  marginProfitPrev: String!
+  orders: Int!
+  ordersPrev: Int!
+  revenue: String!
+  revenuePrev: String!
+}
+
+type ReportTrendBucketModel {
+  confirmed: Int!
+  delivered: Int!
+  key: String!
+  label: String!
+  marginProfit: String!
+  mixCancelled: Int!
+  mixDelivered: Int!
+  mixInTransit: Int!
+  mixProcessing: Int!
+  mixReturned: Int!
+  orders: Int!
+  revenue: String!
 }
 
 input RequestInvoicePaymentInput {

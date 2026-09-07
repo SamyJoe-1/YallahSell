@@ -72,6 +72,17 @@ export const ORDER_LIST_TTL = 30;
  * header note.
  */
 export const ORDER_COUNTS_NS = 'ordcounts';
+
+/**
+ * The Reports section's cache namespace (see ReportsService — kept as the bare
+ * literal there too, to avoid a module dependency for one 7-char string).
+ * Every order write that moves a status bucket bumps THIS beside
+ * `ORDER_COUNTS_NS`: the reports payload is a per-filter aggregate keyed on a
+ * signature that contains no order id, so it cannot be point-invalidated — one
+ * INCR orphans every stale report at once, no wildcard scan (doctrine §5.1).
+ * Its own 6h TTL is the backstop, not the freshness mechanism.
+ */
+export const REPORTS_CACHE_NS = 'reports';
 export const orderCountsKey = (version: number, signature: string): string =>
   `ord:counts:v${version}:${signature}`;
 export const ORDER_COUNTS_TTL = 5 * 60;

@@ -63,31 +63,6 @@ export function downloadXlsx(sheets: Sheet[], filename: string): void {
 }
 
 /**
- * CSV of the FIRST sheet only, with a UTF-8 BOM.
- *
- * The BOM is the whole reason this is not a plain join: without it Excel on
- * Windows reads the file as the system codepage and every Arabic customer name
- * and every accented city arrives as mojibake. CSV is offered alongside xlsx
- * because it is what pipelines and BI tools ingest — a human opens the xlsx.
- */
-export function downloadCsv(sheet: Sheet, filename: string): void {
-  const cell = (v: string | number | null | undefined): string => {
-    if (v === null || v === undefined) return "";
-    const s = String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const lines: string[] = [];
-  for (const note of sheet.notes ?? []) lines.push(cell(note));
-  if ((sheet.notes ?? []).length > 0) lines.push("");
-  lines.push(sheet.columns.map((c) => cell(c.header)).join(","));
-  for (const row of sheet.rows) lines.push(row.map(cell).join(","));
-  download(
-    new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }),
-    filename,
-  );
-}
-
-/**
  * PDF via the browser's own print pipeline ("Save as PDF").
  *
  * Deliberately not a JS PDF library. The charts on these pages are SVG, and the

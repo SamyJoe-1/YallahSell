@@ -8,213 +8,238 @@ import { RankTable, type RankColumn } from "@/components/analytics/RankTable";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
 import { BarChart, DonutChart, LineChart, SERIES, STATUS_COLOR } from "@/components/charts";
 import { CountryFlag } from "@/lib/flag";
-import { exportNotes, type Sheet } from "@/lib/analytics/export";
-import { bucketTotals, marketTotals, topProducts, type ProductRow } from "@/lib/analytics/mock";
-import { bucketize } from "@/lib/analytics/range";
-import { compact, delta, money, moneyCompact, num, pct, ratio } from "@/lib/analytics/format";
+import type { Sheet } from "@/lib/analytics/export";
+import { fetchDialCodes } from "@/lib/api/geo";
+import { fetchReport, type ReportPayload, type ReportProduct } from "@/lib/api/reports";
+import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
 
 /**
- * REPORTS — the money view. What the business did in a window, in the shape a
- * stakeholder expects to receive it: headline figures, the trend behind them,
- * the breakdown that explains them, and an export that carries all three.
+ * REPORTS — the money view, wired to real order data.
  *
- * PROTOTYPE: every number comes from `lib/analytics/mock.ts`. The page reads
- * one hook (`useReportFilters`) and derives everything else, so wiring it to
- * the API is a change inside that hook and nothing else on this file.
+ * One request (`fetchReport`) returns everything on the page: four headline
+ * figures with their previous-window deltas, the bucketed trend behind them,
+ * the fulfilment mix (folded into the same buckets), and the market / product
+ * breakdowns. Nothing here derives from a second call and nothing is simulated.
+ *
+ * Money is reported in the orders' own currency; when the selection spans more
+ * than one it is converted to USD (`payload.displayCurrency` / `.converted`).
  */
 
-type TrendMetric = "revenue" | "orders" | "delivered";
+type TrendMetric = "orders" | "delivered" | "revenue";
 
-const TREND_META: Record<TrendMetric, { label: string; color: string; format: (n: number) => string }> = {
-  revenue: { label: "Revenue", color: SERIES[0], format: moneyCompact },
-  orders: { label: "Orders", color: SERIES[3], format: compact },
-  delivered: { label: "Delivered", color: STATUS_COLOR.delivered, format: compact },
-};
+const MIX = [
+  { key: "mixProcessing", label: "Processing", color: STATUS_COLOR.pending },
+  { key: "mixInTransit", label: "In transit", color: STATUS_COLOR.shipped },
+  { key: "mixDelivered", label: "Delivered", color: STATUS_COLOR.delivered },
+  { key: "mixReturned", label: "Returned", color: STATUS_COLOR.returned },
+  { key: "mixCancelled", label: "Cancelled", color: STATUS_COLOR.cancelled },
+] as const;
 
 export default function ReportsPage() {
   const data = useReportFilters();
-  const { filters, range, prevRange, buckets, rows, prevRows, totals, prevTotals } = data;
+  const { apiInput } = data;
   const [metric, setMetric] = React.useState<TrendMetric>("revenue");
 
-  const series = React.useMemo(() => bucketTotals(buckets, rows), [buckets, rows]);
-  /**
-   * The comparison window is bucketed on ITS OWN calendar, then plotted against
-   * the current window's labels. Both windows are the same length, so bucket i
-   * of one is genuinely the counterpart of bucket i of the other — which is the
-   * only way "vs previous period" means anything on a chart.
-   */
-  const prevSeries = React.useMemo(
-    () => bucketTotals(bucketize(prevRange), prevRows),
-    [prevRange, prevRows],
+  const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
+  React.useEffect(() => {
+    fetchDialCodes()
+      .then((list) => setCodeToId(new Map(list.map((d) => [d.code, d.countryId]))))
+      .catch(() => undefined);
+  }, []);
+
+  const [payload, setPayload] = React.useState<ReportPayload | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  // The country filter travels as ISO codes (shared with the mock pages); the
+  // API wants ids. Wait for the code→id map before firing so a filtered load
+  // never silently drops its markets.
+  const countryIds = React.useMemo(
+    () =>
+      apiInput.countryCodes
+        .map((c) => codeToId.get(c))
+        .filter((n): n is number => typeof n === "number"),
+    [apiInput.countryCodes, codeToId],
   );
+  const ready = apiInput.countryCodes.length === 0 || codeToId.size > 0;
 
-  const markets = React.useMemo(
-    () => marketTotals(filters.countries, range.days),
-    [filters.countries, range.days],
+  const queryKey = JSON.stringify({
+    from: apiInput.from,
+    to: apiInput.to,
+    df: apiInput.dateField,
+    cc: countryIds,
+    m: apiInput.merchantId ?? null,
+    p: apiInput.productId ?? null,
+    a: apiInput.agentId ?? null,
+  });
+
+  React.useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchReport({
+      from: apiInput.from,
+      to: apiInput.to,
+      dateField: apiInput.dateField,
+      countryIds: countryIds.length ? countryIds : undefined,
+      merchantId: apiInput.merchantId,
+      productId: apiInput.productId,
+      agentId: apiInput.agentId,
+    })
+      .then((p) => {
+        if (alive) setPayload(p);
+      })
+      .catch((e: Error) => {
+        if (alive) setError(e.message || "Could not load the report.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey, ready]);
+
+  const cur = payload?.displayCurrency ?? "USD";
+  const m = (v: number | string, o?: { compact?: boolean; cents?: boolean }): string =>
+    fmtMoney(v, cur, o);
+
+  const trendLabels = React.useMemo(
+    () => (payload?.trend ?? []).map((b) => b.label),
+    [payload],
   );
-  const products = React.useMemo(() => topProducts(filters.countries, range), [filters.countries, range]);
-
-  const aov = ratio(totals.revenue, totals.delivered);
-  const prevAov = ratio(prevTotals.revenue, prevTotals.delivered);
-  const netMargin = totals.revenue - totals.cogs - totals.shippingCost - totals.adSpend;
-  const prevNet = prevTotals.revenue - prevTotals.cogs - prevTotals.shippingCost - prevTotals.adSpend;
-  const deliveryRate = ratio(totals.delivered, totals.delivered + totals.returned);
-
-  const labels = buckets.map((b) => b.label);
 
   const buildSheets = React.useCallback((): Sheet[] => {
-    const notes = exportNotes("Reports", filters, range);
-
-    /**
-     * One row per headline metric. The unit lives in its own column rather
-     * than in a per-row cell format: a spreadsheet column carries ONE number
-     * format, so mixing dollars and order counts down a single column would
-     * print "$12,431.00 orders". A reader (and a pivot table) can filter on
-     * the unit; a mislabelled currency they cannot recover from.
-     */
-    const line = (
-      metricName: string,
-      unit: string,
-      current: number,
-      previous: number,
-    ): Array<string | number | null> => [
-      metricName,
-      unit,
-      Math.round(current),
-      Math.round(previous),
-      previous === 0 ? null : (current - previous) / Math.abs(previous),
+    if (!payload) return [];
+    const notes = [
+      `Clickshare — Reports`,
+      `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
+      `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
+      `Currency: ${payload.displayCurrency}${payload.converted ? " (converted)" : ""}`,
+      `Generated: ${new Date().toLocaleString("en-GB")}`,
     ];
-
+    const s = payload.summary;
     return [
       {
         name: "Summary",
         notes,
         columns: [
           { header: "Metric", width: 22 },
-          { header: "Unit", width: 9 },
-          { header: "This period", width: 16, format: "int" },
-          { header: "Previous period", width: 18, format: "int" },
-          { header: "Change", width: 12, format: "percent" },
+          { header: "This window", width: 16, format: "int" },
+          { header: "Previous window", width: 18, format: "int" },
         ],
         rows: [
-          line("Revenue", "USD", totals.revenue, prevTotals.revenue),
-          line("COD collected", "USD", totals.cod, prevTotals.cod),
-          line("Cost of goods", "USD", totals.cogs, prevTotals.cogs),
-          line("Shipping cost", "USD", totals.shippingCost, prevTotals.shippingCost),
-          line("Ad spend", "USD", totals.adSpend, prevTotals.adSpend),
-          line("Net margin", "USD", netMargin, prevNet),
-          line("Average order value", "USD", aov, prevAov),
-          line("Orders", "orders", totals.orders, prevTotals.orders),
-          line("Confirmed", "orders", totals.confirmed, prevTotals.confirmed),
-          line("Shipped", "orders", totals.shipped, prevTotals.shipped),
-          line("Delivered", "orders", totals.delivered, prevTotals.delivered),
-          line("Returned", "orders", totals.returned, prevTotals.returned),
-          line("Cancelled", "orders", totals.cancelled, prevTotals.cancelled),
+          [`Revenue (${payload.displayCurrency})`, Number(s.revenue), Number(s.revenuePrev)],
+          ["Orders", s.orders, s.ordersPrev],
+          ["Delivered", s.delivered, s.deliveredPrev],
+          [`Margin profit (${payload.displayCurrency})`, Number(s.marginProfit), Number(s.marginProfitPrev)],
         ],
       },
       {
-        name: "Daily",
+        name: "Trend",
         notes,
         columns: [
-          { header: "Date", width: 12, format: "date" },
+          { header: "Bucket", width: 14 },
           { header: "Orders", width: 11, format: "int" },
           { header: "Confirmed", width: 12, format: "int" },
-          { header: "Shipped", width: 11, format: "int" },
           { header: "Delivered", width: 12, format: "int" },
+          { header: "Revenue", width: 14, format: "money" },
+          { header: "Margin profit", width: 15, format: "money" },
+          { header: "Processing", width: 12, format: "int" },
+          { header: "In transit", width: 12, format: "int" },
           { header: "Returned", width: 11, format: "int" },
           { header: "Cancelled", width: 12, format: "int" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "COD collected", width: 15, format: "money" },
-          { header: "Ad spend", width: 13, format: "money" },
         ],
-        rows: rows.map((r) => [
-          r.date,
-          r.orders,
-          r.confirmed,
-          r.shipped,
-          r.delivered,
-          r.returned,
-          r.cancelled,
-          r.revenue,
-          r.cod,
-          r.adSpend,
+        rows: payload.trend.map((b) => [
+          b.label,
+          b.orders,
+          b.confirmed,
+          b.delivered,
+          Number(b.revenue),
+          Number(b.marginProfit),
+          b.mixProcessing,
+          b.mixInTransit,
+          b.mixReturned,
+          b.mixCancelled,
         ]),
       },
       {
-        name: "By market",
+        name: "Revenue by market",
+        notes,
+        columns: [
+          { header: "Market", width: 22 },
+          { header: "Code", width: 8 },
+          { header: "Currency", width: 10 },
+          { header: "Revenue (local)", width: 16, format: "money" },
+          { header: "Revenue (USD)", width: 15, format: "money" },
+        ],
+        rows: payload.revenueByMarket.map((r) => [
+          r.name,
+          r.code,
+          r.currency,
+          Number(r.revenueLocal),
+          Number(r.revenueBase),
+        ]),
+      },
+      {
+        name: "Market performance",
         notes,
         columns: [
           { header: "Market", width: 22 },
           { header: "Code", width: 8 },
           { header: "Orders", width: 11, format: "int" },
           { header: "Delivered", width: 12, format: "int" },
-          { header: "Returned", width: 11, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "AOV", width: 11, format: "money" },
-          { header: "Revenue share", width: 15, format: "percent" },
+          { header: "RTO rate", width: 12, format: "percent" },
+          { header: `Margin (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
-        rows: markets.map((m) => [
-          m.name,
-          m.code,
-          m.totals.orders,
-          m.totals.delivered,
-          m.totals.returned,
-          ratio(m.totals.delivered, m.totals.delivered + m.totals.returned),
-          m.totals.revenue,
-          ratio(m.totals.revenue, m.totals.delivered),
-          ratio(m.totals.revenue, totals.revenue),
+        rows: payload.marketPerformance.map((r) => [
+          r.name,
+          r.code,
+          r.orders,
+          r.delivered,
+          r.deliveryRate,
+          r.rtoRate,
+          Number(r.marginProfit),
+          Number(r.revenue),
         ]),
       },
       {
         name: "Top products",
         notes,
         columns: [
-          { header: "SKU", width: 12 },
-          { header: "Product", width: 28 },
-          { header: "Category", width: 16 },
-          { header: "Market", width: 9 },
+          { header: "Product", width: 30 },
+          { header: "Product id", width: 12 },
           { header: "Orders", width: 11, format: "int" },
           { header: "Delivered", width: 12, format: "int" },
-          { header: "Returned", width: 11, format: "int" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Margin", width: 11, format: "percent" },
+          { header: "Delivery rate", width: 14, format: "percent" },
+          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+          { header: `Margin (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
-        rows: products.map((p) => [
-          p.sku,
+        rows: payload.topProducts.map((p) => [
           p.name,
-          p.category,
-          p.country,
+          p.productId,
           p.orders,
           p.delivered,
-          p.returned,
-          p.revenue,
-          p.margin,
+          p.deliveryRate,
+          Number(p.revenue),
+          Number(p.marginProfit),
         ]),
       },
     ];
-  }, [filters, range, rows, markets, products, totals, prevTotals, netMargin, prevNet, aov, prevAov]);
+  }, [payload, apiInput]);
 
-  const productColumns: Array<RankColumn<ProductRow>> = [
+  const productColumns: Array<RankColumn<ReportProduct>> = [
     {
       key: "name",
       label: "Product",
       render: (p) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-semibold text-[var(--text)]">{p.name}</span>
-          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">
-            {p.sku} · {p.category}
-          </span>
-        </span>
-      ),
-    },
-    {
-      key: "market",
-      label: "Top market",
-      render: (p) => (
-        <span className="flex items-center gap-1.5">
-          <CountryFlag code={p.country} size={14} className="rounded-[2px]" />
-          <span className="text-[var(--text-muted)]">{p.country}</span>
+          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">#{p.productId}</span>
         </span>
       ),
     },
@@ -226,13 +251,13 @@ export default function ReportsPage() {
       bar: (p) => p.orders,
     },
     {
-      key: "delivery",
+      key: "delivered",
       label: "Delivered",
       align: "end",
       render: (p) => (
         <span className="tabular-nums text-[var(--text-muted)]">
           {num(p.delivered)}{" "}
-          <span className="text-[11px]">({pct(ratio(p.delivered, p.orders))})</span>
+          <span className="text-[11px]">({pct(p.deliveryRate)})</span>
         </span>
       ),
     },
@@ -240,287 +265,299 @@ export default function ReportsPage() {
       key: "revenue",
       label: "Revenue",
       align: "end",
-      render: (p) => <span className="font-bold tabular-nums text-[var(--text)]">{money(p.revenue)}</span>,
-      bar: (p) => p.revenue,
+      render: (p) => <span className="font-bold tabular-nums text-[var(--text)]">{m(p.revenue)}</span>,
+      bar: (p) => Number(p.revenue),
     },
     {
       key: "margin",
       label: "Margin",
       align: "end",
-      render: (p) => (
-        <span
-          className={
-            p.margin >= 0.35
-              ? "font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"
-              : p.margin >= 0.25
-                ? "font-semibold tabular-nums text-amber-600 dark:text-amber-400"
+      render: (p) => {
+        const v = Number(p.marginProfit);
+        return (
+          <span
+            className={
+              v > 0
+                ? "font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"
                 : "font-semibold tabular-nums text-red-600 dark:text-red-400"
-          }
-        >
-          {pct(p.margin, 0)}
-        </span>
-      ),
+            }
+          >
+            {m(v)}
+          </span>
+        );
+      },
     },
   ];
 
+  const s = payload?.summary;
+
   return (
     <div className="cs-report pb-10">
-      <ReportHeader
-        title="Reports"
-        description="Revenue, orders and fulfilment for the selected window and markets — the figures behind the monthly review."
-        data={data}
-        buildSheets={buildSheets}
-        exportBase="Reports"
-      />
+      <ReportHeader title="Reports" data={data} buildSheets={buildSheets} exportBase="Reports" />
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard
-          label="Revenue"
-          sub="delivered only"
-          tone="brand"
-          value={moneyCompact(totals.revenue)}
-          delta={delta(totals.revenue, prevTotals.revenue)}
-          trend={series.map((t) => t.revenue)}
-          footnote={`${money(totals.cod)} collected in cash`}
-        />
-        <StatCard
-          label="Orders"
-          sub="created"
-          tone="violet"
-          value={compact(totals.orders)}
-          delta={delta(totals.orders, prevTotals.orders)}
-          trend={series.map((t) => t.orders)}
-          footnote={`${pct(ratio(totals.confirmed, totals.orders))} confirmed by the call centre`}
-        />
-        <StatCard
-          label="Delivered"
-          sub="settled"
-          tone="success"
-          value={compact(totals.delivered)}
-          delta={delta(totals.delivered, prevTotals.delivered)}
-          trend={series.map((t) => t.delivered)}
-          footnote={`${pct(deliveryRate)} of settled parcels arrived`}
-        />
-        <StatCard
-          label="Average order value"
-          sub="per delivery"
-          tone="sky"
-          value={money(aov, true)}
-          delta={delta(aov, prevAov)}
-          trend={series.map((t) => ratio(t.revenue, t.delivered))}
-          footnote={`${num(totals.returned)} returns absorbed`}
-        />
-        <StatCard
-          label="Net margin"
-          sub="after COGS, shipping, ads"
-          tone={netMargin >= 0 ? "amber" : "danger"}
-          value={moneyCompact(netMargin)}
-          delta={delta(netMargin, prevNet)}
-          trend={series.map((t) => t.revenue - t.cogs - t.shippingCost - t.adSpend)}
-          footnote={`${pct(ratio(netMargin, totals.revenue))} of revenue`}
-        />
-      </div>
+      {error && (
+        <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+          {error}
+        </div>
+      )}
 
-      <div className="mt-3 grid grid-cols-1 gap-3">
-        <ChartCard
-          title="Revenue and order volume"
-          description="Revenue on the left axis, orders on the right — they differ by three orders of magnitude and share an axis badly."
-          actions={
-            <Segmented
-              value={metric}
-              onChange={setMetric}
-              ariaLabel="Primary metric"
-              options={[
-                { value: "revenue", label: "Revenue" },
-                { value: "orders", label: "Orders" },
-                { value: "delivered", label: "Delivered" },
-              ]}
-            />
-          }
-        >
-          <LineChart
-            height={300}
-            labels={labels}
-            formatY={TREND_META[metric].format}
-            formatY2={compact}
-            ariaLabel={`${TREND_META[metric].label} over ${range.label}`}
-            series={[
-              {
-                key: "primary",
-                label: `${TREND_META[metric].label} — ${range.label}`,
-                values: series.map((t) => t[metric]),
-                color: TREND_META[metric].color,
-                area: true,
-                format: TREND_META[metric].format,
-              },
-              ...(filters.compare
-                ? [
-                    {
-                      key: "previous",
-                      label: `Previous period — ${prevRange.label}`,
-                      values: prevSeries.map((t) => t[metric]),
-                      color: TREND_META[metric].color,
-                      dashed: true,
-                      format: TREND_META[metric].format,
-                    },
-                  ]
-                : []),
-              ...(metric === "revenue"
-                ? [
-                    {
-                      key: "orders",
-                      label: "Orders (right axis)",
-                      values: series.map((t) => t.orders),
-                      color: SERIES[2],
-                      axis: "right" as const,
-                      format: compact,
-                    },
-                  ]
-                : []),
-            ]}
+      <div className={loading ? "pointer-events-none opacity-60 transition-opacity" : "transition-opacity"}>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Revenue"
+            sub="delivered only"
+            tone="brand"
+            value={s ? m(s.revenue, { compact: true }) : "—"}
+            delta={s ? delta(Number(s.revenue), Number(s.revenuePrev)) : null}
+            trend={(payload?.trend ?? []).map((b) => Number(b.revenue))}
+            trendLabels={trendLabels}
+            format={(n) => m(n, { compact: true })}
           />
-        </ChartCard>
+          <StatCard
+            label="Orders"
+            tone="violet"
+            value={s ? compact(s.orders) : "—"}
+            delta={s ? delta(s.orders, s.ordersPrev) : null}
+            trend={(payload?.trend ?? []).map((b) => b.orders)}
+            trendLabels={trendLabels}
+            format={compact}
+          />
+          <StatCard
+            label="Delivered"
+            tone="success"
+            value={s ? compact(s.delivered) : "—"}
+            delta={s ? delta(s.delivered, s.deliveredPrev) : null}
+            trend={(payload?.trend ?? []).map((b) => b.delivered)}
+            trendLabels={trendLabels}
+            format={compact}
+          />
+          <StatCard
+            label="Margin profit"
+            sub="after operation & product cost"
+            tone={s && Number(s.marginProfit) >= 0 ? "amber" : "danger"}
+            value={s ? m(s.marginProfit, { compact: true }) : "—"}
+            delta={s ? delta(Number(s.marginProfit), Number(s.marginProfitPrev)) : null}
+            trend={(payload?.trend ?? []).map((b) => Number(b.marginProfit))}
+            trendLabels={trendLabels}
+            format={(n) => m(n, { compact: true })}
+          />
+        </div>
 
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.35fr_1fr]">
+        <div className="mt-3 grid grid-cols-1 gap-3">
           <ChartCard
-            title="Fulfilment mix"
-            description="Where every order in the window ended up. Stacked, because the total and the mix are both the point."
-            footer="Recent buckets carry fewer settled parcels — a shipment sent yesterday is neither delivered nor returned yet."
+            title={
+              metric === "orders"
+                ? "Order volume"
+                : metric === "delivered"
+                  ? "Confirmed and delivered"
+                  : "Revenue and margin profit"
+            }
+            actions={
+              <Segmented
+                value={metric}
+                onChange={setMetric}
+                ariaLabel="Primary metric"
+                options={[
+                  { value: "orders", label: "Orders" },
+                  { value: "delivered", label: "Delivered" },
+                  { value: "revenue", label: "Revenue" },
+                ]}
+              />
+            }
           >
-            <BarChart
-              height={276}
-              stacked
-              labels={labels}
-              formatY={compact}
-              ariaLabel="Order outcomes per period"
-              series={[
+            <LineChart
+              height={300}
+              labels={trendLabels}
+              formatY={metric === "revenue" ? (n) => m(n, { compact: true }) : compact}
+              ariaLabel={`${metric} over the window`}
+              series={
+                metric === "orders"
+                  ? [
+                      {
+                        key: "orders",
+                        label: "Total orders",
+                        values: (payload?.trend ?? []).map((b) => b.orders),
+                        color: SERIES[3],
+                        area: true,
+                        format: compact,
+                      },
+                    ]
+                  : metric === "delivered"
+                    ? [
+                        {
+                          key: "confirmed",
+                          label: "Confirmed orders",
+                          values: (payload?.trend ?? []).map((b) => b.confirmed),
+                          color: STATUS_COLOR.confirmed,
+                          format: compact,
+                        },
+                        {
+                          key: "delivered",
+                          label: "Delivered orders",
+                          values: (payload?.trend ?? []).map((b) => b.delivered),
+                          color: STATUS_COLOR.delivered,
+                          area: true,
+                          format: compact,
+                        },
+                      ]
+                    : [
+                        {
+                          key: "revenue",
+                          label: "Revenue (delivered)",
+                          values: (payload?.trend ?? []).map((b) => Number(b.revenue)),
+                          color: SERIES[0],
+                          area: true,
+                          format: (n) => m(n, { compact: true }),
+                        },
+                        {
+                          key: "margin",
+                          label: "Margin profit (delivered)",
+                          values: (payload?.trend ?? []).map((b) => Number(b.marginProfit)),
+                          color: STATUS_COLOR.delivered,
+                          format: (n) => m(n, { compact: true }),
+                        },
+                      ]
+              }
+            />
+          </ChartCard>
+
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.35fr_1fr]">
+            <ChartCard
+              title="Fulfilment mix"
+              description="Where every order in the window ended up. Processing = processing / no-answer; In transit = confirmed / WFD / DIP."
+            >
+              <BarChart
+                height={276}
+                stacked
+                labels={trendLabels}
+                formatY={compact}
+                ariaLabel="Order outcomes per period"
+                series={MIX.map((g) => ({
+                  key: g.key,
+                  label: g.label,
+                  values: (payload?.trend ?? []).map((b) => b[g.key]),
+                  color: g.color,
+                }))}
+              />
+            </ChartCard>
+
+            <ChartCard title="Revenue by market" description="Delivered-order revenue, per country.">
+              <DonutChart
+                size={172}
+                format={(n) => m(n)}
+                centerValue={s ? m(s.revenue, { compact: true }) : "—"}
+                centerLabel={
+                  payload && payload.revenueByMarket.length > 0
+                    ? `${payload.revenueByMarket.length} markets`
+                    : "No markets"
+                }
+                ariaLabel="Revenue by market"
+                data={(payload?.revenueByMarket ?? []).slice(0, 7).map((r) => ({
+                  label: r.name,
+                  value: payload?.converted ? Number(r.revenueBase) : Number(r.revenueLocal),
+                }))}
+              />
+            </ChartCard>
+          </div>
+
+          <ChartCard
+            title="Market performance"
+            description="Delivery and RTO rates are over orders that reached confirmation (confirmed + WFD + DIP + delivered + returned). Ordered by revenue."
+          >
+            <RankTable
+              ranked
+              rows={payload?.marketPerformance ?? []}
+              rowKey={(r) => String(r.countryId)}
+              limit={8}
+              columns={[
+                {
+                  key: "market",
+                  label: "Market",
+                  render: (r) => (
+                    <span className="flex items-center gap-2">
+                      <CountryFlag code={r.code} size={16} className="rounded-[2px]" />
+                      <span className="font-semibold text-[var(--text)]">{r.name}</span>
+                    </span>
+                  ),
+                },
+                {
+                  key: "orders",
+                  label: "Orders",
+                  align: "end",
+                  render: (r) => <span className="tabular-nums">{num(r.orders)}</span>,
+                  bar: (r) => r.orders,
+                },
                 {
                   key: "delivered",
                   label: "Delivered",
-                  values: series.map((t) => t.delivered),
-                  color: STATUS_COLOR.delivered,
+                  align: "end",
+                  render: (r) => <span className="tabular-nums">{num(r.delivered)}</span>,
                 },
                 {
-                  key: "transit",
-                  label: "In transit",
-                  values: series.map((t) => Math.max(0, t.shipped - t.delivered - t.returned)),
-                  color: STATUS_COLOR.shipped,
-                },
-                {
-                  key: "returned",
-                  label: "Returned",
-                  values: series.map((t) => t.returned),
-                  color: STATUS_COLOR.returned,
-                },
-                {
-                  key: "cancelled",
-                  label: "Cancelled",
-                  values: series.map((t) => t.cancelled),
-                  color: STATUS_COLOR.cancelled,
-                },
-              ]}
-            />
-          </ChartCard>
-
-          <ChartCard
-            title="Revenue by market"
-            description="Share of the window's revenue, per country."
-          >
-            <DonutChart
-              size={172}
-              format={moneyCompact}
-              centerValue={moneyCompact(totals.revenue)}
-              centerLabel={filters.countries.length === 0 ? "All markets" : `${markets.length} markets`}
-              ariaLabel="Revenue by market"
-              data={markets.slice(0, 7).map((m) => ({ label: m.name, value: m.totals.revenue }))}
-            />
-          </ChartCard>
-        </div>
-
-        <ChartCard
-          title="Market performance"
-          description="Delivery rate is the number that moves margin most in COD — it is the cost of every parcel that comes back."
-        >
-          <RankTable
-            ranked
-            rows={markets}
-            rowKey={(m) => m.code}
-            limit={6}
-            columns={[
-              {
-                key: "market",
-                label: "Market",
-                render: (m) => (
-                  <span className="flex items-center gap-2">
-                    <CountryFlag code={m.code} size={16} className="rounded-[2px]" />
-                    <span className="font-semibold text-[var(--text)]">{m.name}</span>
-                  </span>
-                ),
-              },
-              {
-                key: "orders",
-                label: "Orders",
-                align: "end",
-                render: (m) => <span className="tabular-nums">{num(m.totals.orders)}</span>,
-                bar: (m) => m.totals.orders,
-              },
-              {
-                key: "delivered",
-                label: "Delivered",
-                align: "end",
-                render: (m) => <span className="tabular-nums">{num(m.totals.delivered)}</span>,
-              },
-              {
-                key: "rate",
-                label: "Delivery rate",
-                align: "end",
-                render: (m) => {
-                  const r = ratio(m.totals.delivered, m.totals.delivered + m.totals.returned);
-                  return (
+                  key: "rate",
+                  label: "Deliv. rate",
+                  align: "end",
+                  render: (r) => (
                     <span
                       className={
-                        r >= 0.8
+                        r.deliveryRate >= 0.8
                           ? "font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"
-                          : r >= 0.68
+                          : r.deliveryRate >= 0.6
                             ? "font-semibold tabular-nums text-amber-600 dark:text-amber-400"
                             : "font-semibold tabular-nums text-red-600 dark:text-red-400"
                       }
                     >
-                      {pct(r)}
+                      {pct(r.deliveryRate)}
                     </span>
-                  );
+                  ),
                 },
-              },
-              {
-                key: "aov",
-                label: "AOV",
-                align: "end",
-                render: (m) => (
-                  <span className="tabular-nums text-[var(--text-muted)]">
-                    {money(ratio(m.totals.revenue, m.totals.delivered), true)}
-                  </span>
-                ),
-              },
-              {
-                key: "revenue",
-                label: "Revenue",
-                align: "end",
-                render: (m) => (
-                  <span className="font-bold tabular-nums text-[var(--text)]">{money(m.totals.revenue)}</span>
-                ),
-                bar: (m) => m.totals.revenue,
-              },
-            ]}
-          />
-        </ChartCard>
+                {
+                  key: "rto",
+                  label: "RTO rate",
+                  align: "end",
+                  render: (r) => (
+                    <span className="tabular-nums text-[var(--text-muted)]">{pct(r.rtoRate)}</span>
+                  ),
+                },
+                {
+                  key: "margin",
+                  label: "Margin",
+                  align: "end",
+                  render: (r) => (
+                    <span className="tabular-nums text-[var(--text-muted)]">{m(r.marginProfit)}</span>
+                  ),
+                },
+                {
+                  key: "revenue",
+                  label: "Revenue",
+                  align: "end",
+                  render: (r) => (
+                    <span className="font-bold tabular-nums text-[var(--text)]">{m(r.revenue)}</span>
+                  ),
+                  bar: (r) => Number(r.revenue),
+                },
+              ]}
+            />
+          </ChartCard>
 
-        <ChartCard
-          title="Top products"
-          description="The head of the catalogue for this window. Margin is coloured against the 25% / 35% bands."
-          footer={`${products.length} products shown · exported in full on the "Top products" sheet.`}
-        >
-          <RankTable ranked rows={products} rowKey={(p) => p.sku} columns={productColumns} limit={6} />
-        </ChartCard>
+          <ChartCard
+            title="Top products"
+            description="Ordered by number of orders containing the product. Revenue is the delivered-order revenue those orders carried."
+            footer={
+              payload
+                ? `${payload.topProducts.length} products · exported in full on the "Top products" sheet.`
+                : undefined
+            }
+          >
+            <RankTable
+              ranked
+              rows={payload?.topProducts ?? []}
+              rowKey={(p) => p.productId}
+              columns={productColumns}
+              limit={8}
+            />
+          </ChartCard>
+        </div>
       </div>
     </div>
   );

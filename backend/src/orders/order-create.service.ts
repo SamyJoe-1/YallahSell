@@ -53,6 +53,7 @@ import {
 } from './order-intake';
 import {
   ORDER_COUNTS_NS,
+  REPORTS_CACHE_NS,
   ORDER_FEE_PROFILE_TTL,
   orderFeeProfileKey,
 } from './orders.cache';
@@ -551,6 +552,7 @@ export class OrderCreateService {
     // shows in the cards on the next read, not after their 5m TTL. The queue
     // LIST rides its own 30s window. One INCR; see orders.cache.ts.
     void this.cache.bumpVersion(ORDER_COUNTS_NS);
+    void this.cache.bumpVersion(REPORTS_CACHE_NS);
 
     /* ══════════════════════════════════════════════════════════════════════
      * THE ORDERS COUNTER (038) — and why it does nothing today

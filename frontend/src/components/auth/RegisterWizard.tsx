@@ -4,7 +4,7 @@ import * as React from "react";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
+import { Card, CardBody, CardTitle } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { Button } from "@/components/ui/Button";
@@ -14,7 +14,9 @@ import { Select, type SelectOption } from "@/components/ui/Select";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { Stepper } from "@/components/ui/Stepper";
 import { OtpInput } from "@/components/ui/OtpInput";
+import { PhoneField } from "@/components/orders/PhoneField";
 import { COUNTRIES } from "@/lib/countries";
+import { DIAL_CODES, dialCodeFor } from "@/lib/dial-codes";
 import {
   register,
   saveAdditionalInfo,
@@ -24,6 +26,8 @@ import {
 } from "@/lib/api/auth";
 import { GraphQLError } from "@/lib/graphql";
 import type { AuthPayload } from "@/lib/api/auth";
+import { LegalModal } from "@/components/legal/LegalModal";
+import type { LegalDocKey } from "@/lib/marketing/content";
 
 const STEPS = [
   { label: "Account" },
@@ -94,11 +98,15 @@ export function RegisterWizard({
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
   const [country, setCountry] = React.useState<SelectOption | null>(null);
+  // Default to the first dial code (Saudi Arabia) so the picker opens showing a
+  // flag and a real prefix, never a bare "+—". The order forms do the same.
+  const [phoneCode, setPhoneCode] = React.useState(DIAL_CODES[0]?.phoneCode ?? "966");
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPw, setShowPw] = React.useState(false);
   const [terms, setTerms] = React.useState(false);
+  const [legalDoc, setLegalDoc] = React.useState<LegalDocKey | null>(null);
   // Step 2
   const [storeName, setStoreName] = React.useState("");
   const [experience, setExperience] = React.useState<SelectOption | null>(null);
@@ -137,7 +145,8 @@ export function RegisterWizard({
     if (!firstName.trim()) fe.firstName = "Required";
     if (!lastName.trim()) fe.lastName = "Required";
     if (!country) fe.country = "Select your country";
-    if (!phone.trim() || !/^\+?[0-9]{6,20}$/.test(phone.trim())) fe.phone = "Enter a valid phone";
+    if (!phoneCode.trim()) fe.phone = "Select a country code";
+    else if (!/^[0-9]{5,15}$/.test(phone.trim())) fe.phone = "Enter a valid phone";
     if (!EMAIL_RULE.test(email.trim())) fe.email = "Enter a valid email";
     if (!PASSWORD_RULE.test(password))
       fe.password = "8+ chars with upper, lower and a number";
@@ -151,7 +160,7 @@ export function RegisterWizard({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         countryCode: country!.value,
-        phone: phone.trim(),
+        phone: `+${phoneCode}${phone.trim()}`,
         email: email.trim(),
         password,
         acceptTerms: terms,
@@ -241,16 +250,10 @@ export function RegisterWizard({
   };
 
   return (
+    <>
     <Card className="overflow-hidden">
-      <CardBody className="space-y-6">
-        <div>
-          <CardTitle>Create your account</CardTitle>
-          <CardDescription>
-            {steps.length > 1
-              ? "Join YallahSell — it takes a couple of minutes."
-              : "Join YallahSell — one step and you're in."}
-          </CardDescription>
-        </div>
+      <CardBody className="space-y-4 p-6 py-5">
+        <CardTitle>Create your account</CardTitle>
 
         {/* A one-step "wizard" has no progress to show. */}
         {steps.length > 1 && <Stepper steps={steps} current={step} />}
@@ -269,21 +272,38 @@ export function RegisterWizard({
               transition={{ duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
             >
               {step === 0 && (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-3">
-                    <Input label="First name" value={firstName} onChange={(e) => setFirstName(e.target.value)} error={fieldErr.firstName} />
-                    <Input label="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} error={fieldErr.lastName} />
+                    <Input label="First name" placeholder="e.g. John" value={firstName} onChange={(e) => setFirstName(e.target.value)} error={fieldErr.firstName} />
+                    <Input label="Last name" placeholder="e.g. Doe" value={lastName} onChange={(e) => setLastName(e.target.value)} error={fieldErr.lastName} />
                   </div>
                   <Select
-                    label="Country"
                     options={countryOptions}
                     value={country}
-                    onChange={(v) => setCountry(v as SelectOption | null)}
+                    onChange={(v) => {
+                      const opt = v as SelectOption | null;
+                      setCountry(opt);
+                      // Seed the phone prefix from the chosen country when we
+                      // carry a dial code for it; the picker still lets them
+                      // change it.
+                      const d = dialCodeFor(opt?.value);
+                      if (d) setPhoneCode(d);
+                    }}
                     placeholder="Select your country"
                     isSearchable
                     error={fieldErr.country}
                   />
-                  <Input label="Phone" placeholder="+212600000000" value={phone} onChange={(e) => setPhone(e.target.value)} error={fieldErr.phone} />
+                  <div>
+                    <label className="mb-1.5 block text-sm font-medium text-[var(--text)]">Phone</label>
+                    <PhoneField
+                      code={phoneCode}
+                      phone={phone}
+                      codes={DIAL_CODES}
+                      onCodeChange={setPhoneCode}
+                      onPhoneChange={(raw) => setPhone(raw.replace(/\D/g, ""))}
+                    />
+                    {fieldErr.phone && <p className="mt-1.5 text-xs text-danger">{fieldErr.phone}</p>}
+                  </div>
                   <Input label="Email" type="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} error={fieldErr.email} />
                   <Input
                     label="Password"
@@ -304,9 +324,22 @@ export function RegisterWizard({
                     error={fieldErr.terms}
                     label={
                       <>
-                        I have read and agree to YallahSell&apos;s{" "}
-                        <Link href="/terms" className="font-medium text-primary-600 hover:underline dark:text-primary-300">Terms of Service</Link> and{" "}
-                        <Link href="/privacy" className="font-medium text-primary-600 hover:underline dark:text-primary-300">Privacy Policy</Link>.
+                        I have read and agree to{" "}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.preventDefault(); setLegalDoc("terms"); }}
+                          className="font-medium text-primary-600 hover:underline dark:text-primary-300"
+                        >
+                          Terms
+                        </button>{" "}
+                        and{" "}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.preventDefault(); setLegalDoc("privacy"); }}
+                          className="font-medium text-primary-600 hover:underline dark:text-primary-300"
+                        >
+                          Policy
+                        </button>.
                       </>
                     }
                   />
@@ -401,5 +434,11 @@ export function RegisterWizard({
         )}
       </CardBody>
     </Card>
+    <LegalModal
+      slug={legalDoc}
+      open={legalDoc !== null}
+      onClose={() => setLegalDoc(null)}
+    />
+    </>
   );
 }

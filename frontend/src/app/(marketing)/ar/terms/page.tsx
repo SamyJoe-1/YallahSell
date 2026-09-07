@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
-import { LegalBody } from "@/components/marketing/LegalBody";
+import { LegalDocView } from "@/components/marketing/LegalDocView";
 import { pageMetadata } from "@/lib/marketing/page-meta";
 
 export const metadata: Metadata = pageMetadata({
   path: "/terms",
   locale: "ar",
   key: "terms",
-  noindex: true,
 });
 
 export default function ArabicTermsPage() {
-  return <LegalBody kind="terms" />;
+  return <LegalDocView slug="terms" />;
 }

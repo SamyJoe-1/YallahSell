@@ -2,15 +2,15 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
-import { Sparkline } from "@/components/charts";
+import { CardTrend } from "./CardTrend";
 import { signed } from "@/lib/analytics/format";
 
 export type Tone = "brand" | "success" | "amber" | "violet" | "sky" | "danger";
 
 /**
- * Tinted tile per concept, same treatment as the wallet cards, extended with
- * the two things a report card needs: a period-over-period delta and the trend
- * that produced it.
+ * Tinted tile per concept. The headline number carries its period-over-period
+ * delta INLINE beside it, and the whole freed bottom of the card is an
+ * interactive trend chart whose buckets sum to that number.
  */
 const TONES: Record<Tone, { tile: string; text: string; stroke: string }> = {
   brand: { tile: "bg-primary-50 dark:bg-primary-500/10", text: "text-primary-700 dark:text-primary-300", stroke: "#2563ff" },
@@ -24,30 +24,25 @@ const TONES: Record<Tone, { tile: string; text: string; stroke: string }> = {
 export interface StatCardProps {
   label: string;
   value: string;
-  /** Small qualifier after the label ("delivered", "vs shipped"). */
+  /** Small qualifier after the label. Keep it very short. */
   sub?: string;
-  /**
-   * Period-over-period change as a FRACTION. `null` renders "no prior period"
-   * (there IS a comparison, and it is empty).
-   */
+  /** Period-over-period change as a FRACTION. `null` = no prior period. */
   delta?: number | null;
-  /**
-   * Set false for a card that is not a measurement over time ("Top performer").
-   * Printing "no prior period" under a person name answers a question nobody
-   * asked, and four cards of it reads as broken data.
-   */
+  /** Hide the delta chip entirely (a card that is not a measurement over time). */
   hasDelta?: boolean;
-  /**
-   * Set when a RISE is bad (returns, cancellations, cost). The delta chip is
-   * coloured by outcome, not by sign — a green "+18%" on the return-rate card
-   * is the kind of thing that gets a dashboard quietly ignored.
-   */
+  /** Set when a RISE is bad (returns, cost) — the chip is coloured by outcome. */
   invertDelta?: boolean;
   tone?: Tone;
-  /** Trend for the current window; drawn as the card's sparkline. */
+  /** The bucket values for this metric — drawn as the card's interactive chart. */
   trend?: number[];
-  icon?: React.ReactNode;
-  /** One line under the value — the "so what". */
+  /** Bucket labels aligned to `trend`. Missing entries fall back to the index. */
+  trendLabels?: string[];
+  /** Formats a bucket value in the chart tooltip. */
+  format?: (n: number) => string;
+  /**
+   * One muted line under the chart. `/reports` omits it (the owner's spec:
+   * numbers, not sentences); the mock sibling pages still pass their "so what".
+   */
   footnote?: string;
 }
 
@@ -60,7 +55,8 @@ export function StatCard({
   invertDelta,
   tone = "brand",
   trend,
-  icon,
+  trendLabels,
+  format = (n) => n.toLocaleString("en-US"),
   footnote,
 }: StatCardProps) {
   const t = TONES[tone];
@@ -68,73 +64,62 @@ export function StatCard({
   const good = delta == null ? null : invertDelta ? !up : up;
   const flat = delta != null && Math.abs(delta) < 0.0005;
 
+  const points = React.useMemo(
+    () =>
+      (trend ?? []).map((v, i) => ({
+        label: trendLabels?.[i] ?? String(i + 1),
+        value: v,
+      })),
+    [trend, trendLabels],
+  );
+
   return (
     <div
       className={cn(
-        "cs-stat-card relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-lg)] p-3.5",
+        "cs-stat-card relative flex flex-col gap-2 overflow-hidden rounded-[var(--radius-lg)] p-3.5",
         t.tile,
       )}
     >
-      <div className="flex items-start justify-between gap-2">
-        <p className={cn("min-w-0 text-xs font-semibold", t.text)}>
-          {label}
-          {sub && <span className="font-normal text-[var(--text-muted)]"> · {sub}</span>}
-        </p>
-        {icon && <span className={cn("shrink-0 opacity-20", t.text)}>{icon}</span>}
-      </div>
-
-      {/*
-        The value gets a ROW OF ITS OWN, with the delta and the sparkline
-        below it. Sitting the three side by side fits at 1600px and truncates
-        at 1280 — and a KPI card rendering "$1..." is not a smaller version of
-        the number, it is the absence of it. `text-[clamp()]` keeps the
-        headline proportional to the card instead of to the breakpoint.
-      */}
-      <p
-        className={cn("mt-2 font-display font-extrabold leading-none tabular-nums", t.text)}
-        style={{ fontSize: "clamp(19px, 2.1vw, 27px)" }}
-      >
-        {value}
+      <p className={cn("min-w-0 text-xs font-semibold", t.text)}>
+        {label}
+        {sub && <span className="font-normal text-[var(--text-muted)]"> · {sub}</span>}
       </p>
 
-      <div className="mt-2 flex items-end justify-between gap-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-          {hasDelta && (
-            <>
-              {delta == null ? (
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">no prior period</span>
-              ) : (
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[11px] font-bold tabular-nums",
-                    flat
-                      ? "bg-neutral-500/12 text-[var(--text-muted)]"
-                      : good
-                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                        : "bg-red-500/15 text-red-700 dark:text-red-300",
-                  )}
-                >
-                  {!flat && <Arrow up={up} />}
-                  {signed(delta)}
-                </span>
-              )}
-              <span className="text-[11px] text-[var(--text-muted)]">vs prev.</span>
-            </>
-          )}
-        </div>
-
-        {trend && trend.length > 1 && (
-          <Sparkline
-            values={trend}
-            color={t.stroke}
-            width={72}
-            height={28}
-            className="hidden shrink-0 opacity-90 sm:block"
-          />
+      {/*
+        Value and delta on ONE line — the "did it go up" answer sits against the
+        number it is about, not two rows below it.
+      */}
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <span
+          className={cn("font-display font-extrabold leading-none tabular-nums", t.text)}
+          style={{ fontSize: "clamp(19px, 2.1vw, 27px)" }}
+        >
+          {value}
+        </span>
+        {hasDelta && delta != null && (
+          <span
+            className={cn(
+              "inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[11px] font-bold tabular-nums",
+              flat
+                ? "bg-neutral-500/12 text-[var(--text-muted)]"
+                : good
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : "bg-red-500/15 text-red-700 dark:text-red-300",
+            )}
+          >
+            {!flat && <Arrow up={up} />}
+            {signed(delta)}
+          </span>
         )}
       </div>
 
-      {footnote && <p className="mt-2 text-[11px] leading-snug text-[var(--text-muted)]">{footnote}</p>}
+      {trend && trend.length > 1 && (
+        <CardTrend data={points} color={t.stroke} format={format} />
+      )}
+
+      {footnote && (
+        <p className="text-[11px] leading-snug text-[var(--text-muted)]">{footnote}</p>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { CacheModule } from '../cache/cache.module';
 import { AuthModule } from '../auth/auth.module';
 import { AdminExportService } from '../admin/admin.export.service';
 import { AdminExportController } from '../admin/admin.export.controller';
+import { PdfDocumentService } from './pdf-document.service';
 
 /**
  * The export job engine, factored out of AdminModule so any section can drive
@@ -21,7 +22,7 @@ import { AdminExportController } from '../admin/admin.export.controller';
   // AuthModule: the download route's `HttpAuthGuard` needs `TokenService`.
   imports: [CacheModule, AuthModule],
   controllers: [AdminExportController],
-  providers: [AdminExportService],
-  exports: [AdminExportService],
+  providers: [AdminExportService, PdfDocumentService],
+  exports: [AdminExportService, PdfDocumentService],
 })
 export class ExportModule {}
