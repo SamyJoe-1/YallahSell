@@ -19,7 +19,6 @@ import {
   MaxLength,
   Min,
   Max,
-  MinLength,
 } from 'class-validator';
 import { PageInfoModel } from '../admin/admin.models';
 
@@ -171,7 +170,8 @@ export class IntegrationSkuModel {
 export class IntegrationModel {
   /** CHAR(7). A string on the wire — it has leading-zero forms. */
   @Field(() => ID) id!: string;
-  @Field() label!: string;
+  /** Optional free-text note (049) — null when the merchant left it blank. */
+  @Field(() => String, { nullable: true }) label!: string | null;
   @Field(() => IntegrationTypeGql) type!: IntegrationTypeGql;
   @Field(() => IntegrationMarket) market!: IntegrationMarket;
   @Field(() => IntegrationState) state!: IntegrationState;
@@ -347,7 +347,15 @@ export class MappingInputGql {
 export class SaveIntegrationInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() id?: string;
 
-  @Field() @IsString() @MinLength(2) @MaxLength(120) label!: string;
+  /**
+   * Optional note (049). Blank ⇒ the connection is identified by its store
+   * name; the list never shows this field.
+   */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  label?: string;
 
   /** Immutable after create — see the service. Ignored on update. */
   @Field(() => IntegrationTypeGql)

@@ -33,7 +33,8 @@ export interface IntegrationTarget {
 
 export interface IntegrationRow {
   id: string;
-  label: string;
+  /** Optional free-text note (049) — the store name is the connection's name. */
+  label: string | null;
   type: IntegrationType;
   market: IntegrationMarket;
   state: IntegrationState;
@@ -202,7 +203,8 @@ export async function fetchIntegrationSkus(params: {
 
 export interface SaveIntegrationInput {
   id?: string;
-  label: string;
+  /** Optional note (049). Blank/omitted stores nothing. */
+  label?: string;
   type: IntegrationType;
   market: IntegrationMarket;
   countryId: number;

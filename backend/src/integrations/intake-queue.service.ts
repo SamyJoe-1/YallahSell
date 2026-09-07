@@ -397,7 +397,7 @@ export class IntakeQueueService {
     orderId: bigint | null;
     createdAt: Date;
     updatedAt: Date;
-    integration?: { label: string } | null;
+    integration?: { label: string | null } | null;
   }): JobRow {
     return {
       id: r.id.toString(),

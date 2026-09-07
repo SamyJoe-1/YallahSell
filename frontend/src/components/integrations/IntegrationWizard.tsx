@@ -118,7 +118,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         const r = d.integration;
         setType(r.type);
         setTypePicked(true);
-        setLabel(r.label);
+        setLabel(r.label ?? "");
         setMarket(r.market);
         setCountryId(String(r.countryId));
         setUserId(r.userId);
@@ -237,7 +237,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         // merchant's own value stick.
         const fallbackStoreName = `${t(TYPE_LABEL[type])} store`;
         const res = await saveIntegration({
-          label: label.trim() || `${t(TYPE_LABEL[type])} connection`,
+          label: label.trim() || undefined,
           type,
           market,
           countryId: Number(countryId),
@@ -286,10 +286,6 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
    * with an unrecoverable secret the merchant never saw.
    */
   const submit = async (): Promise<void> => {
-    if (!label.trim()) {
-      notify.error("Add a note so you can tell this connection apart.");
-      return;
-    }
     if (isAdmin && !userId) {
       notify.error("Pick which merchant this connection belongs to.");
       return;
@@ -319,7 +315,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     try {
       const res = await saveIntegration({
         id: integrationId ?? createdId ?? undefined,
-        label: label.trim(),
+        label: label.trim() || undefined,
         type,
         market,
         countryId: Number(countryId),
@@ -454,13 +450,13 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                 options={TYPES.map((v) => ({ value: v, label: t(TYPE_LABEL[v]) }))}
               />
               <TextField
-                label="Note"
+                label="Note (optional)"
                 name="label"
-                required
+                required={false}
                 invalid={false}
                 value={label}
                 onChange={setLabel}
-                placeholder="My main store"
+                placeholder="Anything to help you remember this one"
               />
             </div>
 

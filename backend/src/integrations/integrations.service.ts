@@ -209,7 +209,7 @@ export class IntegrationsService {
         (!args.state || r.state === args.state) &&
         (!args.countryId || r.countryId === args.countryId) &&
         (!needle ||
-          r.label.toLowerCase().includes(needle) ||
+          (r.label ?? '').toLowerCase().includes(needle) ||
           (r.target.storeName ?? '').toLowerCase().includes(needle) ||
           (r.target.shopDomain ?? '').toLowerCase().includes(needle)),
     );
@@ -387,7 +387,7 @@ export class IntegrationsService {
 
     return {
       id: r.id as string,
-      label: r.label as string,
+      label: (r.label as string | null) ?? null,
       type,
       market: r.market as IntegrationMarket,
       state,
@@ -737,7 +737,8 @@ export class IntegrationsService {
           await tx.integration.update({
             where: { id: existing.id },
             data: {
-              label: input.label.trim(),
+              // 049 — optional note. Blank clears it to NULL.
+              label: input.label?.trim() || null,
               countryId: input.countryId,
               // Market change is allowed but re-scopes the products, which is why
               // `validateSkus` re-checks every id against the NEW market above.
@@ -768,7 +769,7 @@ export class IntegrationsService {
             userId: owner,
             countryId: input.countryId,
             type: type as never,
-            label: input.label.trim(),
+            label: input.label?.trim() || null,
             market: input.market as never,
             feeProfileId,
             // ALWAYS created off. Only a successful Test Connection may set
@@ -808,8 +809,8 @@ export class IntegrationsService {
       action: existing ? 'integration.updated' : 'integration.created',
       entityType: 'integration',
       entityId: result.id,
-      entityLabel: input.label,
-      summary: `${existing ? 'Updated' : 'Created'} ${TYPE_TO_URL[type]} integration "${input.label}" (${country.nameEn}, ${input.market})`,
+      entityLabel: input.label?.trim() || input.storeName?.trim() || result.id,
+      summary: `${existing ? 'Updated' : 'Created'} ${TYPE_TO_URL[type]} integration "${input.label?.trim() || input.storeName?.trim() || result.id}" (${country.nameEn}, ${input.market})`,
       actorId,
     });
 
@@ -848,11 +849,7 @@ export class IntegrationsService {
           'Edit that one, or pick a different country or market.',
       );
     }
-    if (target.includes('uq_int_label') || target.includes('label')) {
-      return AppException.conflict(
-        `You already have an integration called "${input.label.trim()}". Give this one a different name.`,
-      );
-    }
+    // uq_int_label was dropped in 049 — `label` is an optional note now.
     if (target.includes('shop_domain')) {
       return AppException.conflict(
         'That store is already connected to another account. Disconnect it there first.',
@@ -947,25 +944,36 @@ export class IntegrationsService {
   ): Promise<number> {
     const storeName = input.storeName?.trim();
 
+    // 049 — the store/platform name identifies the connection and is REQUIRED
+    // for every type that has one, on create AND on edit. google_sheet has no
+    // store name (its identity is the spreadsheet) and is exempt.
+    if (type !== IntegrationTypeGql.google_sheet && !storeName) {
+      throw AppException.validation(
+        type === IntegrationTypeGql.custom
+          ? 'The platform name is required.'
+          : 'The store name is required.',
+      );
+    }
+    // Guaranteed non-empty for every branch below except google_sheet, which
+    // never reads it.
+    const name = storeName ?? '';
+
     switch (type) {
       case IntegrationTypeGql.shopify: {
         if (existing?.shopifyId) {
           await tx.integrationShopify.update({
             where: { id: existing.shopifyId },
             data: {
-              ...(storeName ? { storeName } : {}),
+              storeName: name,
               storefrontUrl: input.storefrontUrl?.trim() || null,
             },
           });
           return existing.shopifyId;
         }
-        if (!storeName) {
-          throw AppException.validation('The store name is required.');
-        }
         const row = await tx.integrationShopify.create({
           data: {
             userId: owner,
-            storeName,
+            storeName: name,
             storefrontUrl: input.storefrontUrl?.trim() || null,
           },
         });
@@ -977,19 +985,16 @@ export class IntegrationsService {
           await tx.integrationEasyOrder.update({
             where: { id: existing.easyOrderId },
             data: {
-              ...(storeName ? { storeName } : {}),
+              storeName: name,
               storefrontUrl: input.storefrontUrl?.trim() || null,
             },
           });
           return existing.easyOrderId;
         }
-        if (!storeName) {
-          throw AppException.validation('The store name is required.');
-        }
         const row = await tx.integrationEasyOrder.create({
           data: {
             userId: owner,
-            storeName,
+            storeName: name,
             storefrontUrl: input.storefrontUrl?.trim() || null,
           },
         });
@@ -1001,19 +1006,16 @@ export class IntegrationsService {
           await tx.integrationCustom.update({
             where: { id: existing.customId },
             data: {
-              ...(storeName ? { platformName: storeName } : {}),
+              platformName: name,
               platformUrl: input.storefrontUrl?.trim() || null,
             },
           });
           return existing.customId;
         }
-        if (!storeName) {
-          throw AppException.validation('The platform name is required.');
-        }
         const row = await tx.integrationCustom.create({
           data: {
             userId: owner,
-            platformName: storeName,
+            platformName: name,
             platformUrl: input.storefrontUrl?.trim() || null,
             // Replaced immediately by writeDocument; a NOT NULL column needs a
             // value to exist before the update lands.

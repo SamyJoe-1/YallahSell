@@ -14,6 +14,16 @@ export interface AppConfig {
    * perfectly and does nothing.
    */
   frontendOrigins: string[];
+  /**
+   * This API's OWN public origin — `https://api.example.com`, no trailing path.
+   * It is what a webhook URL and any other absolute self-link are built from,
+   * so getting it wrong means every integration is handed a `localhost` URL.
+   *
+   * Resolution order: `PUBLIC_API_URL`, then the origin of
+   * `GOOGLE_SHEETS_CALLBACK_URL` / `GOOGLE_CALLBACK_URL` (a correctly set OAuth
+   * callback already names this host), then `http://localhost:<port>`.
+   */
+  publicApiUrl: string;
   /** The ONE database. Auth and catalog tables both live here — there is no
    *  second datasource. See CatalogPrismaService for why two POOLS remain. */
   databaseUrl: string;
@@ -84,9 +94,29 @@ export interface AppConfig {
   };
 }
 
-export default (): AppConfig => ({
-  port: parseInt(process.env.PORT ?? '4000', 10),
+/** `https://host:port` of a URL, or undefined if it is missing / unparseable. */
+function originOf(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+export default (): AppConfig => {
+  const port = parseInt(process.env.PORT ?? '4000', 10);
+  const publicApiUrl = (
+    process.env.PUBLIC_API_URL ??
+    originOf(process.env.GOOGLE_SHEETS_CALLBACK_URL) ??
+    originOf(process.env.GOOGLE_CALLBACK_URL) ??
+    `http://localhost:${port}`
+  ).replace(/\/+$/, '');
+
+  return {
+  port,
   nodeEnv: process.env.NODE_ENV ?? 'development',
+  publicApiUrl,
   // Two properties, two variables. PRODUCTS_ORIGIN is deliberately separate
   // from FRONTEND_ORIGIN rather than folded into it: an existing deployment
   // already has FRONTEND_ORIGIN set to project 1 alone, and if the catalog's
@@ -143,4 +173,5 @@ export default (): AppConfig => ({
     laravelUrl: process.env.LEGACY_LARAVEL_URL ?? 'http://127.0.0.1:8000',
     ttlSeconds: parseInt(process.env.LEGACY_LINK_TTL_SECONDS ?? '30', 10),
   },
-});
+  };
+};

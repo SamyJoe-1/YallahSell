@@ -56,24 +56,33 @@ export default function IntegrationsPage() {
   const columns: Array<Column<IntegrationRow>> = React.useMemo(
     () => [
       {
-        key: "label",
+        key: "store",
         primary: true,
-        label: t("col.integration"),
-        render: (r) => (
-          <span className="flex items-center gap-2">
-            <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} />
-            <span className="flex flex-col">
-              <span className="font-medium">{r.label}</span>
-              {/* The store the connection actually points at — the thing that
-                  distinguishes two connections a merchant named similarly. */}
-              {r.target.shopDomain || r.target.storeName ? (
-                <span className="text-xs text-[var(--text-body)]">
-                  {r.target.shopDomain ?? r.target.storeName}
-                </span>
-              ) : null}
+        label: t("col.store"),
+        // The STORE NAME is the connection's identity (049). The "Note" is an
+        // optional reminder and is deliberately not a column.
+        render: (r) => {
+          const name =
+            r.target.storeName ||
+            r.target.shopDomain ||
+            r.target.spreadsheetId ||
+            "—";
+          const sub =
+            r.target.shopDomain && r.target.shopDomain !== name
+              ? r.target.shopDomain
+              : null;
+          return (
+            <span className="flex items-center gap-2">
+              <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} />
+              <span className="flex flex-col">
+                <span className="font-medium">{name}</span>
+                {sub ? (
+                  <span className="text-xs text-[var(--text-body)]">{sub}</span>
+                ) : null}
+              </span>
             </span>
-          </span>
-        ),
+          );
+        },
       },
       {
         key: "type",
@@ -229,7 +238,12 @@ export default function IntegrationsPage() {
       <ArchiveDialog
         entity="integration"
         id={remove.row?.id ?? null}
-        name={remove.row?.label ?? ""}
+        name={
+          remove.row?.target.storeName ??
+          remove.row?.target.shopDomain ??
+          remove.row?.label ??
+          ""
+        }
         open={remove.open}
         onClose={remove.close}
         onDone={() => {

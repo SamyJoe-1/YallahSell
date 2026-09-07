@@ -878,7 +878,10 @@ model Integration {
   /// 150, which is the bug this column exists to close.
   countryId       Int                     @map("country_id") @db.UnsignedInt
   type            IntegrationType
-  label           String                  @db.VarChar(120)
+  /// Optional free-text note (049). The connection's identity is the STORE
+  /// NAME on its platform row; this is just a reminder the merchant may leave
+  /// blank, and the list does not show it.
+  label           String?                 @db.VarChar(120)
   /// Reuses `SaleType` rather than declaring a parallel enum with identical
   /// values: this field's ONLY job is to select which `ProductSku.saleType`
   /// rows may be attached, so the two are the same vocabulary by construction.
@@ -932,7 +935,7 @@ model Integration {
 
   @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
   @@index([feeProfileId], map: "idx_int_profile")
-  @@unique([userId, label, deletedKey], map: "uq_int_label")
+  // uq_int_label dropped in 049 — `label` is an optional note now, not a key.
   @@index([userId, deletedAt, createdAt], map: "idx_int_user")
   @@index([countryId, deletedAt], map: "idx_int_country")
   @@index([deletedBatch], map: "idx_int_batch")
