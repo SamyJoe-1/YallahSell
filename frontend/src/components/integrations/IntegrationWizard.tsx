@@ -92,6 +92,11 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [loading, setLoading] = React.useState(editing);
   const [loadError, setLoadError] = React.useState(false);
   const [webhookUrl, setWebhookUrl] = React.useState<string | null>(null);
+  // The endpoint WITHOUT its secret token, loaded on edit so a merchant who
+  // forgot the URL can at least see and copy the path. The full credential is
+  // unrecoverable by design (only its hash is stored) — Regenerate is the one
+  // way to get a working URL back.
+  const [webhookPath, setWebhookPath] = React.useState<string | null>(null);
   // Set once this session creates the row, so the inline field can call
   // rotate on further clicks instead of create again.
   const [createdId, setCreatedId] = React.useState<string | null>(null);
@@ -128,6 +133,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         setFeeChoice(r.feeProfileId ? String(r.feeProfileId) : "");
         setStoreName(r.target.storeName ?? "");
         setStorefrontUrl(r.target.storefrontUrl ?? "");
+        setWebhookPath(r.webhookPath ?? null);
         setSpreadsheetId(r.target.spreadsheetId ?? "");
         setSheetName(r.target.sheetName ?? "");
         setGoogleAccountId(r.target.googleAccountId ?? "");
@@ -230,8 +236,13 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const handleGenerate = async (): Promise<void> => {
     setGenerating(true);
     try {
-      if (createdId) {
-        const res = await rotateIntegrationSecret(createdId);
+      // Editing an existing row, or one this session already created: there is
+      // nothing to create, only a secret to rotate. The old URL stops working
+      // the moment this returns — that is the trade for the URL being
+      // unrecoverable otherwise.
+      const rotateId = integrationId ?? createdId;
+      if (rotateId) {
+        const res = await rotateIntegrationSecret(rotateId);
         setWebhookUrl(res.webhookUrl);
         notify.success("New webhook URL generated — the old one stopped working.");
       } else {
@@ -479,8 +490,9 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                   : "/integrations/create"
               }
               webhookUrl={webhookUrl}
+              webhookPath={webhookPath}
               generating={generating}
-              onGenerate={!editing ? () => void handleGenerate() : undefined}
+              onGenerate={() => void handleGenerate()}
               feeProfiles={visibleFeeProfiles}
               feeProfileId={feeProfileId}
               onFeeProfileChange={onFeeProfileChange}
@@ -607,6 +619,7 @@ function SetupFields({
   setGoogleAccountId,
   googleReturnTo,
   webhookUrl,
+  webhookPath,
   generating,
   onGenerate,
   feeProfiles,
@@ -628,6 +641,7 @@ function SetupFields({
   setGoogleAccountId: (v: string) => void;
   googleReturnTo: string;
   webhookUrl: string | null;
+  webhookPath: string | null;
   generating: boolean;
   onGenerate?: () => void;
   feeProfiles: ProfileFeePick[];
@@ -685,6 +699,7 @@ function SetupFields({
       {isPushType(type) && (
         <WebhookField
           url={webhookUrl}
+          path={webhookPath}
           generating={generating}
           onGenerate={onGenerate}
         />
@@ -741,19 +756,24 @@ const CheckIcon = (
  */
 function WebhookField({
   url,
+  path,
   generating,
   onGenerate,
 }: {
+  /** Full credential, including `?t=` — only ever set right after generate/rotate. */
   url: string | null;
+  /** Token-less endpoint, loaded on edit so a forgotten URL is at least visible. */
+  path: string | null;
   generating: boolean;
   onGenerate?: () => void;
 }) {
   const [copied, setCopied] = React.useState(false);
+  const shown = url ?? path ?? "";
 
   const copy = async (): Promise<void> => {
-    if (!url) return;
+    if (!shown) return;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(shown);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -767,7 +787,7 @@ function WebhookField({
         Webhook URL
       </span>
       <Input
-        value={url ?? ""}
+        value={shown}
         readOnly
         placeholder={onGenerate ? "Not generated yet — hit generate." : "Already issued."}
         aria-label="Webhook URL"
@@ -782,7 +802,7 @@ function WebhookField({
                 className="flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs font-semibold text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 {generating && <Spinner />}
-                {url ? "Regenerate" : "Generate"}
+                {url || path ? "Regenerate" : "Generate"}
               </button>
             )}
             <button
@@ -790,7 +810,7 @@ function WebhookField({
               title="Copy"
               aria-label="Copy"
               onClick={() => void copy()}
-              disabled={!url}
+              disabled={!shown}
               className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--border)] text-[var(--text-body)] transition hover:border-primary-500 hover:text-primary-600 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {copied ? CheckIcon : ClipboardIcon}
@@ -801,6 +821,12 @@ function WebhookField({
       {url ? (
         <span className="text-xs text-warning">
           Shown once. Paste it into your store now — it cannot be displayed again.
+        </span>
+      ) : path ? (
+        <span className="text-xs text-[var(--text-body)]">
+          This is the endpoint without its secret token — it won&apos;t accept
+          calls on its own. The full URL can&apos;t be shown again; hit
+          Regenerate to issue a fresh one (the old URL stops working).
         </span>
       ) : !onGenerate ? (
         <span className="text-xs text-[var(--text-body)]">

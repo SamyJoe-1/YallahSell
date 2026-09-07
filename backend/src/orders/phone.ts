@@ -183,7 +183,124 @@ export function normalisePhone(
   );
 }
 
+/**
+ * Every ITU-T E.164 country calling code, digits only.
+ *
+ * This list exists for ONE job: when an intake payload carries a `+`-prefixed
+ * number for a country the platform does not operate in yet (a Shopify store
+ * that also ships Egypt, say), recognise the dial code so the order stores
+ * `code = "20"` / `national = "1007415843"` instead of being thrown away. It is
+ * NOT used by the strict form path and it carries no length rules — it only
+ * answers "does this string begin with a real country code".
+ *
+ * Kept here rather than pulled from libphonenumber for the same reason the rest
+ * of this file is: it is a flat constant with no version to sync, ~230 short
+ * strings, and swapping it is the whole migration if the shape of the problem
+ * ever changes.
+ */
+// prettier-ignore
+const WORLD_DIAL_CODES: readonly string[] = [
+  '1',
+  '7',
+  '20','27','30','31','32','33','34','36','39','40','41','43','44','45','46','47',
+  '48','49','51','52','53','54','55','56','57','58','60','61','62','63','64','65',
+  '66','81','82','84','86','90','91','92','93','94','95','98',
+  '211','212','213','216','218','220','221','222','223','224','225','226','227',
+  '228','229','230','231','232','233','234','235','236','237','238','239','240',
+  '241','242','243','244','245','246','248','249','250','251','252','253','254',
+  '255','256','257','258','260','261','262','263','264','265','266','267','268',
+  '269','290','291','297','298','299','350','351','352','353','354','355','356',
+  '357','358','359','370','371','372','373','374','375','376','377','378','380',
+  '381','382','383','385','386','387','389','420','421','423','500','501','502',
+  '503','504','505','506','507','508','509','590','591','592','593','594','595',
+  '596','597','598','599','670','672','673','674','675','676','677','678','679',
+  '680','681','682','683','685','686','687','688','689','690','691','692','850',
+  '852','853','855','856','870','880','886','960','961','962','963','964','965',
+  '966','967','968','970','971','972','973','974','975','976','977','992','993',
+  '994','995','996','998',
+];
+
+/**
+ * The intake-path normaliser. Same output shape as {@link normalisePhone}, but
+ * a payload is NEVER refused for the way its phone is written — an order that
+ * reached the queue already has a customer waiting for a call, and dropping it
+ * on a length rule is the wrong trade on this side of the wire (the create form
+ * still uses the strict version, where a 7-digit typo is caught before it costs
+ * a delivery).
+ *
+ * Resolution order:
+ *   1. Strict rules first — a Gulf number still lands as a clean, indexed
+ *      triple, exactly as the form would store it.
+ *   2. A `+` / `00` number whose code is not one we operate: match it against
+ *      the world dial-code table, so `+20…` files under Egypt rather than being
+ *      forced into the order's country.
+ *   3. A `+` / `00` number matching no known code at all: drop the `+`, store
+ *      the whole thing as the national part with an EMPTY code — a deliberate
+ *      "prefix unknown" marker (`client_phone_code` is `VARCHAR(6) NOT NULL
+ *      DEFAULT ''`; NULL would need a migration and buys nothing the empty
+ *      string doesn't).
+ *   4. No `+`: treat the digits as a national number in the order's country,
+ *      without the length check.
+ *
+ * The only thing still fatal is a phone with no digits, or one that cannot be
+ * made to satisfy `ck_clients_phone_digits` (`phone_e164 REGEXP '^[0-9]{6,20}$'`)
+ * — at that point there is nothing to call.
+ */
+export function normalisePhoneLoose(
+  raw: string,
+  preferredCode: string,
+  knownCodes: readonly string[],
+): NormalisedPhone {
+  try {
+    return normalisePhone(raw, preferredCode, knownCodes);
+  } catch (e) {
+    if (!(e instanceof PhoneError)) throw e;
+  }
+
+  const cleaned = toAsciiDigits(String(raw ?? '')).trim();
+  const explicitlyInternational = /^\s*(\+|00)/.test(cleaned);
+  let digits = cleaned.replace(/\D/g, '');
+  if (explicitlyInternational) digits = digits.replace(/^0+/, '');
+  if (!digits) throw new PhoneError('Phone number is required');
+
+  const strip = (s: string): string => s.replace(/^0+/, '');
+  const withinCheck = (s: string): boolean => s.length >= 6 && s.length <= 20;
+
+  if (explicitlyInternational) {
+    const codes = [
+      ...new Set(
+        [preferredCode, ...knownCodes, ...WORLD_DIAL_CODES].filter(Boolean),
+      ),
+    ].sort((a, b) => b.length - a.length);
+
+    for (const code of codes) {
+      if (!digits.startsWith(code)) continue;
+      const national = strip(digits.slice(code.length));
+      if (national.length >= 4 && withinCheck(code + national)) {
+        return { code, national, e164: code + national };
+      }
+    }
+
+    // A '+' number matching no code we know. Keep it whole under an empty code.
+    if (withinCheck(digits)) {
+      return { code: '', national: digits, e164: digits };
+    }
+    throw new PhoneError('Phone number is not a usable length');
+  }
+
+  // No prefix stated: the digits are a national number in the order's country.
+  const national = strip(digits);
+  const e164 = preferredCode + national;
+  if (withinCheck(e164)) {
+    return { code: preferredCode, national, e164 };
+  }
+  if (withinCheck(national)) {
+    return { code: '', national, e164: national };
+  }
+  throw new PhoneError('Phone number is not a usable length');
+}
+
 /** Display form for a stored pair: "+966 501234567". */
 export function formatPhone(code: string, national: string): string {
-  return `+${code} ${national}`;
+  return code ? `+${code} ${national}` : national;
 }

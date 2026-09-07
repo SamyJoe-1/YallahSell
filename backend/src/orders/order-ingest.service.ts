@@ -51,7 +51,7 @@ import { ActivityService } from '../activity/activity.service';
 import { SignalsService } from '../signals/signals.service';
 import { OrderCreateService, type IntakeContext } from './order-create.service';
 import { newReference, saleTypeFor } from './order-intake';
-import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
+import { normalisePhoneLoose, PhoneError, type NormalisedPhone } from './phone';
 import { ORDER_COUNTS_NS } from './orders.cache';
 import type { OrderType } from './order-status';
 import {
@@ -174,9 +174,14 @@ export class OrderIngestService {
     }
 
     /* ── 5. Phone — the one field a COD order cannot survive without ─────── */
+    // Intake NEVER rejects an order for how its phone is written: `normalisePhoneLoose`
+    // recognises a foreign dial code when it can (a `+20…` number stays Egyptian,
+    // not forced to the connection's country), and otherwise stores the digits
+    // whole under an empty code rather than dropping a customer already waiting
+    // for a call. The only fatal case left is a phone with no digits at all.
     let phone: NormalisedPhone;
     try {
-      phone = normalisePhone(
+      phone = normalisePhoneLoose(
         canonical.phone ?? '',
         canonical.phoneCodeHint || ctx.dialCode,
         await this.geo.knownDialCodes(),

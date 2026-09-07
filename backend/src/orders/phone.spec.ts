@@ -1,4 +1,4 @@
-import { normalisePhone, PhoneError } from './phone';
+import { normalisePhone, normalisePhoneLoose, PhoneError } from './phone';
 
 /**
  * The point of these tests is ONE property:
@@ -85,5 +85,50 @@ describe('normalisePhone', () => {
     for (const [code, typed, expected] of cases) {
       expect(normalisePhone(typed, code, CODES).e164).toBe(expected);
     }
+  });
+});
+
+describe('normalisePhoneLoose', () => {
+  it('still produces the strict triple for an operating-country number', () => {
+    expect(normalisePhoneLoose('+966501234567', '966', CODES)).toEqual({
+      code: '966',
+      national: '501234567',
+      e164: '966501234567',
+    });
+  });
+
+  it('recognises a foreign +code instead of forcing the order country', () => {
+    // The case from the field: a Shopify store shipping Egypt, connection
+    // country Saudi. The Egyptian dial code wins.
+    expect(normalisePhoneLoose('+201007415843', '966', CODES)).toEqual({
+      code: '20',
+      national: '1007415843',
+      e164: '201007415843',
+    });
+  });
+
+  it('handles 00-prefixed foreign numbers too', () => {
+    expect(normalisePhoneLoose('0090 532 123 4567', '966', CODES).e164).toBe(
+      '905321234567',
+    );
+  });
+
+  it('keeps an unknown-prefix number whole under an empty code', () => {
+    // A '+' number whose leading digits match no real country code: keep it
+    // verbatim (minus the '+') so the order is stored rather than dropped.
+    const r = normalisePhoneLoose('+9995551234567', '966', CODES);
+    expect(r.code).toBe('');
+    expect(r.e164).toBe('9995551234567');
+    expect(r.national).toBe('9995551234567');
+  });
+
+  it('never rejects a payload for phone length when no + is given', () => {
+    const r = normalisePhoneLoose('12345', '966', CODES);
+    expect(r).toEqual({ code: '966', national: '12345', e164: '96612345' });
+  });
+
+  it('still fails only when there is nothing to dial', () => {
+    expect(() => normalisePhoneLoose('   ', '966', CODES)).toThrow(PhoneError);
+    expect(() => normalisePhoneLoose('abc', '966', CODES)).toThrow(PhoneError);
   });
 });
