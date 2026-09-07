@@ -1,5 +1,6 @@
 import { gql } from "../graphql";
 import type { TablePage } from "@/components/table/types";
+import type { ProfileFeePick } from "./finance";
 
 /**
  * Stores → Integrations.
@@ -45,8 +46,8 @@ export interface IntegrationRow {
   flagSvg?: string | null;
   userId: string;
   userName?: string | null;
-  /** The pinned fee profile (033), or null. `ProfileFee.id` is an integer. */
-  feeProfileId?: number | null;
+  /** The pinned fee profile (033; mandatory since 051). `ProfileFee.id` is an integer. */
+  feeProfileId: number;
   target: IntegrationTarget;
   /**
    * The URL WITHOUT its token. The full credential is returned exactly once, by
@@ -208,8 +209,8 @@ export interface SaveIntegrationInput {
   type: IntegrationType;
   market: IntegrationMarket;
   countryId: number;
-  /** Fee profile to pin (033). Omit / null to leave the connection unpinned. */
-  feeProfileId?: number | null;
+  /** Fee profile to pin — REQUIRED (051). Every inbound order is classified from it. */
+  feeProfileId: number;
   userId?: string;
   storeName?: string;
   storefrontUrl?: string;
@@ -291,6 +292,32 @@ export async function testIntegration(id: string): Promise<TestResult> {
     { auth: true },
   );
   return res.testIntegration;
+}
+
+/**
+ * The setup wizard's Profile Fees picker.
+ *
+ * NOT `fetchProfileFeePicks` (finance.ts → `profileFees`, gated on
+ * `profile-fees.view` — a staff grant): a merchant configuring his own store
+ * doesn't hold it, so that list came back empty and he couldn't pick. This
+ * hits `integrationFeeProfiles` (`integrations.manage`), and the server returns
+ * only the country's PUBLIC standard profiles to a non-staff caller — the
+ * private, per-client negotiated ones stay admin-only.
+ */
+export async function fetchIntegrationFeeProfiles(
+  market: IntegrationMarket,
+  countryId: number,
+): Promise<ProfileFeePick[]> {
+  const res = await gql<{ integrationFeeProfiles: ProfileFeePick[] }>(
+    `query IntegrationFeeProfiles($market: IntegrationMarket!, $countryId: Int!) {
+       integrationFeeProfiles(market: $market, countryId: $countryId) {
+         id name operation public
+       }
+     }`,
+    { market, countryId },
+    { auth: true },
+  );
+  return res.integrationFeeProfiles;
 }
 
 // ── Presentation constants, shared by the list and the form ──────────────────

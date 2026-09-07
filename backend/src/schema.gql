@@ -1164,7 +1164,7 @@ type Integration {
   countryId: Int!
   countryName: String!
   createdAt: String!
-  feeProfileId: Int
+  feeProfileId: Int!
   flagSvg: String
   id: ID!
   label: String
@@ -1187,6 +1187,13 @@ type IntegrationDetail {
   integration: Integration!
   mapping: IntegrationMapping
   products: [IntegrationSku!]!
+}
+
+type IntegrationFeeProfileOption {
+  id: ID!
+  name: String!
+  operation: String!
+  public: Boolean!
 }
 
 type IntegrationMapping {
@@ -3289,6 +3296,7 @@ type Query {
   intakeJob(id: ID!): IntakeJobDetail
   intakeJobs(integrationId: ID, page: Int! = 1, perPage: Int! = 25, search: String, source: IntakeJobSource, status: IntakeJobStatus): IntakeJobPage!
   integration(id: ID!): IntegrationDetail!
+  integrationFeeProfiles(countryId: Int!, market: IntegrationMarket!): [IntegrationFeeProfileOption!]!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
 
@@ -3768,7 +3776,7 @@ input SaveCrossSellInput {
 
 input SaveIntegrationInput {
   countryId: Int!
-  feeProfileId: Int
+  feeProfileId: Int!
   googleAccountId: ID
   id: ID
   label: String

@@ -81,7 +81,7 @@ export function friendlyMessage(e: unknown): {
     return {
       message: safe.has(e.code)
         ? e.message
-        : "Something went wrong on our side.",
+        : "Please try again later.",
       reference: e.traceId ?? null,
     };
   }

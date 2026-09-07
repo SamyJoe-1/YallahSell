@@ -1,4 +1,4 @@
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
@@ -9,7 +9,9 @@ import { IntegrationsService } from './integrations.service';
 import { IntegrationVerifyService } from './integration-verify.service';
 import {
   IntegrationDetailModel,
+  IntegrationFeeProfileOptionModel,
   IntegrationListArgs,
+  IntegrationMarket,
   IntegrationModel,
   IntegrationPageModel,
   IntegrationSecretModel,
@@ -71,6 +73,23 @@ export class IntegrationsResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<IntegrationDetailModel> {
     return this.service.detail(id, me.id);
+  }
+
+  /**
+   * The wizard's Profile Fees picker.
+   *
+   * `integrations.manage`, NOT `profile-fees.view` — a merchant configuring his
+   * own store holds the former and not the latter. The service returns only
+   * PUBLIC profiles to a non-staff caller; staff also see private ones.
+   */
+  @Query(() => [IntegrationFeeProfileOptionModel])
+  @Permissions('integrations.manage')
+  integrationFeeProfiles(
+    @Args('market', { type: () => IntegrationMarket }) market: IntegrationMarket,
+    @Args('countryId', { type: () => Int }) countryId: number,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<IntegrationFeeProfileOptionModel[]> {
+    return this.service.feeProfileOptions(market, countryId, me.id);
   }
 
   /**

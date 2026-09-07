@@ -164,6 +164,26 @@ export class IntegrationSkuModel {
   @Field() active!: boolean;
 }
 
+/**
+ * One option in the wizard's Profile Fees picker.
+ *
+ * Its own query (`integrationFeeProfiles`), NOT the `profileFees` one, which is
+ * gated on `profile-fees.view` — an admin grant a merchant setting up his own
+ * store does not hold (same reasoning as `orderFeeProfiles` on the orders
+ * side). Four fields, no fee amounts, no `details` JSON.
+ *
+ * Visibility: a merchant sees only the country's PUBLIC standard price lists;
+ * the private, per-client negotiated ones are staff-only.
+ */
+@ObjectType('IntegrationFeeProfileOption')
+export class IntegrationFeeProfileOptionModel {
+  @Field(() => ID) id!: string;
+  @Field() name!: string;
+  /** `call_center` | `logistic` | `full_operation` | `dropshipping`. */
+  @Field() operation!: string;
+  @Field() public!: boolean;
+}
+
 // ── The row ──────────────────────────────────────────────────────────────────
 
 @ObjectType('Integration')
@@ -189,11 +209,11 @@ export class IntegrationModel {
   @Field(() => IntegrationTargetModel) target!: IntegrationTargetModel;
 
   /**
-   * The fee profile pinned to this connection (033), or null. `ProfileFee.id`
-   * is an Int; the picker in the setup wizard writes it, and the future
-   * webhook → lead path will read it. Nothing consumes it yet.
+   * The fee profile pinned to this connection (033; mandatory since 051).
+   * `ProfileFee.id` is an Int; the setup wizard writes it and the 047 intake
+   * pipeline classifies every inbound order's operation from it.
    */
-  @Field(() => Int, { nullable: true }) feeProfileId?: number;
+  @Field(() => Int) feeProfileId!: number;
 
   /**
    * The inbound URL, WITHOUT the secret — `…/webhook/shopify/{id}`. The secret
@@ -371,15 +391,15 @@ export class SaveIntegrationInput {
   @Field(() => Int) @IsInt() @IsPositive() countryId!: number;
 
   /**
-   * The fee profile to pin (033). Optional — a connection with no price list
-   * yet is a valid state. The service checks it exists, belongs to
-   * `countryId`, and is not a drop-shipping profile on a services connection.
+   * The fee profile to pin (033, MANDATORY since 051). Every inbound order is
+   * classified by operation from this profile, so it is required. The service
+   * checks it exists, belongs to `countryId`, and its operation matches the
+   * market (drop-shipping profile ⇔ drop-shipping connection).
    */
-  @Field(() => Int, { nullable: true })
-  @IsOptional()
+  @Field(() => Int)
   @IsInt()
   @IsPositive()
-  feeProfileId?: number;
+  feeProfileId!: number;
 
   /**
    * ADMIN ONLY. A merchant's own id is forced; sending someone else's is not an

@@ -95,17 +95,17 @@ const SORT_MAP: Record<
 };
 
 /**
- * Role keys whose holders may be assigned as an order's operator. Mirrors the
- * "Operations" department in the frontend's `USER_GROUPS` — kept in step by
- * hand because "who may own an order" is a business rule, not something to
- * derive from the roles table at runtime.
+ * Role keys whose holders may be assigned as an order's operator. These are the
+ * order-handling roles seeded in `backend/prisma/roles.mjs`:
+ *   - `agent`      — "Own orders only", the role that exists to carry orders.
+ *   - `supervisor` — "Full control of Orders"; may also hold work directly.
+ *
+ * "Who may own an order" is a business rule, so it lives here as a literal and
+ * is kept in step by hand with the "Operations" department in the frontend's
+ * `USER_GROUPS`. An order handed to a finance clerk, a marketer or a merchant
+ * is a misfiled order, so those roles are deliberately absent.
  */
-const OPERATOR_ROLE_KEYS = [
-  'operations',
-  'call-center',
-  'warehouse',
-  'logistics',
-] as const;
+const OPERATOR_ROLE_KEYS = ['agent', 'supervisor'] as const;
 
 /**
  * `detail()` caches the RAW Prisma row as JSON (`main.ts` patches

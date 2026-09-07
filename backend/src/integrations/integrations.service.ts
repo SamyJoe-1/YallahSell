@@ -393,7 +393,7 @@ export class IntegrationsService {
       state,
       status: !!r.status,
       countryId: r.countryId as number,
-      feeProfileId: r.feeProfileId ?? undefined,
+      feeProfileId: r.feeProfileId as number,
       countryName: r.country?.nameEn ?? '',
       countryCode: r.country?.code ?? '',
       flagSvg: r.country?.flagSvg ?? undefined,
@@ -619,23 +619,27 @@ export class IntegrationsService {
   }
 
   /**
-   * Vet the pinned fee profile (033).
+   * Vet the pinned fee profile (033; MANDATORY since 051).
    *
    * The FK (`fk_int_profile`) only proves the row exists. These are the
    * BUSINESS rules it cannot express:
+   *   • a profile is REQUIRED — every inbound order (047) is classified by
+   *     operation from it, so a connection with none produces orders of
+   *     undeterminable type
    *   • a profile priced for another country prices the wrong lane and currency
-   *   • a drop-shipping price list on a SERVICES connection is a category error
-   *     — the picker hides that option, this refuses a hand-rolled request that
-   *     bypassed it
-   * A drop-shipping connection may pin any profile; the drop-shipping one is
-   * simply its natural pick. `null` in, `null` out — clearing the pin is valid.
+   *   • the operation must match the market: a drop-shipping connection bills
+   *     against the drop-shipping bundle, a services one against any other
+   *     operation. The picker enforces this; this refuses a hand-rolled
+   *     request that bypassed it.
    */
   private async resolveFeeProfile(
     id: number | null,
     countryId: number,
     market: IntegrationMarket,
-  ): Promise<number | null> {
-    if (id == null) return null;
+  ): Promise<number> {
+    if (id == null) {
+      throw AppException.validation('Pick a profile fee for this connection.');
+    }
     const profile = await this.db.profileFee.findFirst({
       where: { id },
       select: { id: true, countryId: true, operation: true },
@@ -648,15 +652,61 @@ export class IntegrationsService {
         'That fee profile belongs to a different country.',
       );
     }
-    if (
-      market === IntegrationMarket.wholesale &&
-      profile.operation === 'dropshipping'
-    ) {
+    const wantsDropship = market === IntegrationMarket.dropshipping;
+    if (wantsDropship && profile.operation !== 'dropshipping') {
+      throw AppException.validation(
+        'A drop-shipping connection must use a drop-shipping price list.',
+      );
+    }
+    if (!wantsDropship && profile.operation === 'dropshipping') {
       throw AppException.validation(
         'A services connection cannot use a drop-shipping price list.',
       );
     }
     return profile.id;
+  }
+
+  /**
+   * The wizard's Profile Fees picker, for one (market, country).
+   *
+   * Market-filtered the same way `resolveFeeProfile` vets: a drop-shipping
+   * connection gets the drop-shipping bundle only, a services one gets every
+   * other operation. Ordered public-first.
+   *
+   * VISIBILITY: a non-staff caller (a merchant setting up his own store) sees
+   * only the country's PUBLIC standard price lists. The private, per-client
+   * negotiated profiles are staff-only — a merchant has no business seeing
+   * another client's terms, and does not need them to bill his own store.
+   *
+   * NOT cached: one indexed lookup on `idx_pfees_country_op`, single-digit
+   * rows, hit only when the wizard opens. (The orders-side twin
+   * `orderFeeProfiles` caches 30d but its key is never invalidated on a fee
+   * edit — a gap not worth reproducing here.)
+   */
+  async feeProfileOptions(
+    market: IntegrationMarket,
+    countryId: number,
+    actorId: bigint,
+  ): Promise<
+    Array<{ id: string; name: string; operation: string; public: boolean }>
+  > {
+    const staff = await this.authz.hasAny(actorId, ['integrations.viewAll']);
+    const wantsDropship = market === IntegrationMarket.dropshipping;
+    const rows = await this.db.profileFee.findMany({
+      where: {
+        countryId,
+        operation: wantsDropship ? 'dropshipping' : { not: 'dropshipping' },
+        ...(staff ? {} : { public: true }),
+      },
+      select: { id: true, name: true, operation: true, public: true },
+      orderBy: [{ public: 'desc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => ({
+      id: String(r.id),
+      name: r.name,
+      operation: r.operation,
+      public: r.public,
+    }));
   }
 
   /**
@@ -845,8 +895,8 @@ export class IntegrationsService {
 
     if (target.includes('uq_int_combo') || target.includes('deleted_key')) {
       return AppException.conflict(
-        `You already have a ${TYPE_TO_URL[input.type]} integration for this country and ${input.market}. ` +
-          'Edit that one, or pick a different country or market.',
+        `You already have a ${TYPE_TO_URL[input.type]} integration for this country, ${input.market} and profile fee. ` +
+          'Edit that one, or change the country, market or profile fee.',
       );
     }
     // uq_int_label was dropped in 049 — `label` is an optional note now.

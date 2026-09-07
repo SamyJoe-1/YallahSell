@@ -887,12 +887,14 @@ model Integration {
   /// rows may be attached, so the two are the same vocabulary by construction.
   /// A second enum would be two lists to keep in step for no gain.
   market          SaleType                @default(dropshipping)
-  /// 033. The fee profile pinned to this connection, chosen in the setup
-  /// wizard beside the webhook URL. NULLABLE — every row predating 033 backfills
-  /// to NULL, and NULL means "no price list pinned yet". Read by the (not yet
-  /// built) webhook → lead path to stamp `orders.fee_profile_id`; nothing
-  /// consumes it today. ON DELETE SET NULL — see the note on ProfileFee.integrations.
-  feeProfileId    Int?                    @map("fee_profile_id") @db.UnsignedInt
+  /// 033, made MANDATORY in 051. The fee profile pinned to this connection,
+  /// chosen in the setup wizard. Every inbound order (047 intake pipeline) is
+  /// classified by operation from this profile, so NULL — an order of
+  /// undeterminable type — is not a permitted state. Part of `uq_int_combo`
+  /// (051): the price list discriminates a connection like country and type do.
+  /// ON DELETE RESTRICT — a profile a live connection classifies orders by
+  /// must not vanish under it (mirrors Order.feeProfile).
+  feeProfileId    Int                     @map("fee_profile_id") @db.UnsignedInt
   /// Never true until `verifiedAt` is set — `ck_int_verified` enforces it.
   status          Boolean                 @default(false)
   verifiedAt      DateTime?               @map("verified_at") @db.Timestamp(0)
@@ -929,11 +931,11 @@ model Integration {
   easyOrder       IntegrationEasyOrder?   @relation(fields: [easyOrderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_easyorder")
   googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_gsheet")
   shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_shopify")
-  feeProfile      ProfileFee?             @relation(fields: [feeProfileId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_int_profile")
+  feeProfile      ProfileFee              @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_int_profile")
   orders          Order[]
   intakeJobs      IntegrationIntakeJob[]
 
-  @@unique([userId, countryId, type, market, deletedKey], map: "uq_int_combo")
+  @@unique([userId, countryId, type, market, feeProfileId, deletedKey], map: "uq_int_combo")
   @@index([feeProfileId], map: "idx_int_profile")
   // uq_int_label dropped in 049 — `label` is an optional note now, not a key.
   @@index([userId, deletedAt, createdAt], map: "idx_int_user")

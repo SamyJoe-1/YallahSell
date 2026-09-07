@@ -342,5 +342,13 @@ export class AdminMutationsService {
     });
 
     await this.authz.invalidateUserPerms(userId);
+
+    // The Orders "Assign" picker caches the operator directory for 24h under
+    // this key (see orders.cache.ts ORDER_AGENTS_KEY). A role change can add or
+    // remove someone from that list, so drop it here rather than make a newly
+    // promoted agent wait out the TTL before they can be assigned work. Bare
+    // literal on purpose — one 12-char string is not worth importing the orders
+    // module into admin.
+    await this.cache.del('ord:agents:all');
   }
 }
