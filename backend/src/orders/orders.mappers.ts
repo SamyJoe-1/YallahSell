@@ -375,9 +375,22 @@ export class OrdersMapper {
       (row.easyOrder?.shopDomain ? `https://${row.easyOrder.shopDomain}` : null) ??
       row.custom?.platformUrl ??
       null;
+    // The connection's IDENTITY is the store name on its platform row (049) —
+    // same derivation as the Integrations list (`integrations.service.ts`).
+    // `integrations.label` became an OPTIONAL note in 049 and is NULL on most
+    // production rows; reading it straight into a non-nullable wire field is
+    // what 500'd every integration order's view. Fall back to the note, then
+    // to a never-null last resort so `OrderStore.label` always has a string.
+    const label: string =
+      row.shopify?.storeName ??
+      row.easyOrder?.storeName ??
+      row.custom?.platformName ??
+      row.googleSheet?.sheetName ??
+      row.label ??
+      `${row.type} #${row.id}`;
     return {
       id: row.id,
-      label: row.label,
+      label,
       platform: row.type,
       url,
     };

@@ -1276,14 +1276,24 @@ export class OrdersService {
             integration: {
               select: {
                 id: true,
+                // Optional free-text note since 049 — NOT the connection's
+                // display name. The name is the store name on the platform row
+                // below; `label` is only a fallback when a merchant left the
+                // note blank AND no platform row is joined.
                 label: true,
                 type: true,
-                // The clickable destination, wherever this platform keeps it.
-                // Three tiny nullable joins beat one denormalized url column
-                // that would go stale the day a merchant moves domain.
-                shopify: { select: { storefrontUrl: true, shopDomain: true } },
-                easyOrder: { select: { storefrontUrl: true, shopDomain: true } },
-                custom: { select: { platformUrl: true } },
+                // The clickable destination AND the display name, wherever this
+                // platform keeps them. Tiny nullable joins beat denormalized
+                // columns that would go stale the day a merchant moves domain
+                // or renames the store.
+                shopify: {
+                  select: { storeName: true, storefrontUrl: true, shopDomain: true },
+                },
+                easyOrder: {
+                  select: { storeName: true, storefrontUrl: true, shopDomain: true },
+                },
+                custom: { select: { platformName: true, platformUrl: true } },
+                googleSheet: { select: { sheetName: true } },
               },
             },
           },
