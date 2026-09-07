@@ -61,6 +61,18 @@ services:
 
       REDIS_URL: redis://redis:6379
 
+      # This API's own PUBLIC origin, including the /api prefix that the host
+      # nginx strips before forwarding to :4000. Every ABSOLUTE self-link is
+      # built from this — the integration webhook URL above all. Without it the
+      # code falls back to the origin of GOOGLE_*_CALLBACK_URL, and if those are
+      # unset too, to http://localhost:4000 — which is what shipped a Shopify
+      # store a dead webhook URL.
+      PUBLIC_API_URL: https://${APP_DOMAIN}/api
+
+      # 047 intake queue + 048 Google Sheets. KAFKA unset => activity log and
+      # notifications run in-process (fine for a single API replica).
+      KAFKA_BROKERS: ${KAFKA_BROKERS:-}
+
       # Spreadsheet engine (excel-exporter service below). Every Orders import
       # parse and every admin Excel export is proxied here — the API never
       # loads a workbook's bytes itself. Container-to-container on the compose
@@ -93,9 +105,21 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-Clickshare <no-reply@clickshare.store>}
 
+      # AES-256-GCM master key (base64, 32 bytes) that seals third-party
+      # credentials we must read back — the Google OAuth refresh token (048)
+      # and the Shopify app secret. NO dev fallback: the first "Connect a
+      # Google account" throws "SECRETS_KEY is not set" without it.
+      # Generate once with:  openssl rand -base64 32
+      SECRETS_KEY: ${SECRETS_KEY:?SECRETS_KEY is required}
+
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      # Sign-in-with-Google callback (Google Identity ID-token flow).
       GOOGLE_CALLBACK_URL: ${GOOGLE_CALLBACK_URL:-}
+      # OAuth2 authorization-code callback for the Google SHEETS integration
+      # (048) — a DIFFERENT route from sign-in, offline scope. Must be a
+      # registered redirect URI on the OAuth client and carry the /api prefix.
+      GOOGLE_SHEETS_CALLBACK_URL: ${GOOGLE_SHEETS_CALLBACK_URL:-https://${APP_DOMAIN}/api/integrations/google/callback}
 
       # Cache-flush → storefront revalidation. Container-to-container, so it
       # goes direct and never leaves the host or touches TLS.
