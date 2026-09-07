@@ -87,6 +87,10 @@ export function FilterPanel({
   const dateFieldFilter = filters.find((f) => f.key === "dateField");
   const gridFilters = filters.filter((f) => f.key !== "dateField");
 
+  // A multi-pick spans the full grid row unless it opts into `halfWidth`.
+  const isHalfWidth = (f: FilterDef): boolean =>
+    (f.kind === "multiselect" || f.kind === "asyncmultiselect") && !!f.halfWidth;
+
   const toggleMulti = (k: string, v: string): void => {
     const cur = (draft[k] as string[] | undefined) ?? [];
     set(k, cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v]);
@@ -201,7 +205,7 @@ export function FilterPanel({
             </div>
           )}
 
-          {gridFilters.map((f) => {
+          {gridFilters.map((f, i) => {
             const q = (optionQuery[f.key] ?? "").toLowerCase();
             const opts = (f.options ?? []).filter(
               (o) => !q || o.label.toLowerCase().includes(q),
@@ -216,14 +220,25 @@ export function FilterPanel({
               f.kind === "tagselect";
             const blockedBy =
               f.dependsOn && !draft[f.dependsOn] ? f.dependsOn : null;
+            const fullMulti =
+              (f.kind === "multiselect" || f.kind === "asyncmultiselect") &&
+              !f.halfWidth;
+            // Pull the FIRST of a consecutive `halfWidth` run into column 1 so
+            // its partner lands beside it — otherwise auto-flow puts it in
+            // whichever column is free, splitting the pair across two rows when
+            // an odd number of single-col fields precede it.
+            const startsHalfPair =
+              isHalfWidth(f) &&
+              !(i > 0 && isHalfWidth(gridFilters[i - 1])) &&
+              i + 1 < gridFilters.length &&
+              isHalfWidth(gridFilters[i + 1]);
             return (
               <div
                 key={f.key}
-                className={
-                  f.kind === "multiselect" || f.kind === "asyncmultiselect"
-                    ? "sm:col-span-2"
-                    : undefined
-                }
+                className={cn(
+                  fullMulti && "sm:col-span-2",
+                  startsHalfPair && "sm:col-start-1",
+                )}
               >
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
                   {f.label}

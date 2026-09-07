@@ -163,6 +163,12 @@ export interface FilterDef {
    * `dependsOn` has a value.
    */
   dependsOn?: string;
+  /**
+   * `multiselect` / `asyncmultiselect` span the full grid row by default. Set
+   * this to keep the field in a single column so two of them can share a row
+   * (e.g. Product + SKU on the Orders filter panel).
+   */
+  halfWidth?: boolean;
 }
 
 /**
