@@ -189,14 +189,19 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   }, [visibleFeeProfiles, market]);
 
   // DERIVED, not an effect: a hand-picked profile stands only while it is still
-  // visible (country/market may have changed under it); otherwise the auto-pick
-  // takes over. There is no "none" any more — the field is required, so an
-  // empty choice falls back to the standard list for the market rather than
-  // being honoured.
+  // visible (country/market may have changed under it).
+  //
+  // The fee profile is OPTIONAL (`integrations.fee_profile_id` is nullable —
+  // migration 033) and a drop-shipping connection ends up with NULL anyway.
+  // Untouched → the market's standard list as a convenience default (or "" when
+  // this country has none); a deliberate "" is honoured as "bill at the
+  // default, set later".
   const feeProfileId =
-    feeChoice !== null && visibleFeeProfiles.some((p) => p.id === feeChoice)
-      ? feeChoice
-      : autoFeeProfileId;
+    feeChoice === null
+      ? autoFeeProfileId
+      : visibleFeeProfiles.some((p) => p.id === feeChoice)
+        ? feeChoice
+        : "";
 
   const onFeeProfileChange = (v: string): void => setFeeChoice(v);
 
@@ -304,10 +309,6 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     }
     if (isMappedType(type) && !mapping) {
       notify.error("Fill in the schema below.");
-      return;
-    }
-    if (!feeProfileId) {
-      notify.error("Pick the price list this connection bills against.");
       return;
     }
 
@@ -811,19 +812,17 @@ function WebhookField({
 }
 
 /**
- * Profile Fees — the price list this connection's orders bill against.
+ * Profile Fees — OPTIONAL (`integrations.fee_profile_id` is nullable, 033).
  *
- * Sits beside the webhook URL on the same row. Two groups: the country's
- * STANDARD price lists ("Default profiles", `public`) and anything negotiated
- * for one client ("Other profiles"). The option set is already market-filtered
- * by the parent — a drop-shipping connection sees drop-shipping profiles and
- * nothing else, a services one sees every operation except drop-shipping.
+ * Two groups: the country's STANDARD price lists ("Default profiles", `public`)
+ * and anything negotiated for one client ("Other profiles"). The option set is
+ * already market-filtered by the parent — a drop-shipping connection sees
+ * drop-shipping profiles and nothing else, a services one sees every operation
+ * except drop-shipping.
  *
- * Required: the parent auto-selects the standard list for the market
- * (drop-shipping bundle / full operation) until the operator picks another,
- * and Save refuses an empty one. The empty option therefore only ever stands
- * for "can't choose yet" (no country) or "nothing to choose" (this country has
- * no price list for this market) — never for a deliberate "none".
+ * The parent pre-selects the market's standard list as a convenience, but the
+ * operator can leave it on "None" and Save accepts it — a drop-shipping
+ * connection is billed by us end to end and carries no profile anyway.
  */
 function ProfileFeePicker({
   profiles,
@@ -846,7 +845,7 @@ function ProfileFeePicker({
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
-        Profile Fees<span className="ml-0.5 text-danger">*</span>
+        Profile Fees (optional)
       </span>
       <select
         value={value}
@@ -855,13 +854,13 @@ function ProfileFeePicker({
         aria-label="Profile Fees"
         className={controlClass(false, "h-10")}
       >
-        {profiles.length === 0 && (
-          <option value="">
-            {countryChosen
-              ? "No price list for this market yet"
-              : "Pick a country first"}
-          </option>
-        )}
+        <option value="">
+          {!countryChosen
+            ? "Pick a country first"
+            : profiles.length === 0
+              ? "None — no price list for this market yet"
+              : "None"}
+        </option>
         {def.length > 0 && (
           <optgroup label="Default profiles">
             {def.map((p) => (
@@ -881,9 +880,6 @@ function ProfileFeePicker({
           </optgroup>
         )}
       </select>
-      <span className="text-xs text-[var(--text-body)]">
-        The price list this connection’s orders bill against.
-      </span>
     </div>
   );
 }

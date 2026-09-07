@@ -1159,7 +1159,7 @@ type Integration {
   feeProfileId: Int
   flagSvg: String
   id: ID!
-  label: String!
+  label: String
   lastReceivedAt: String
   market: IntegrationMarket!
   ordersReceived: Int!
@@ -3641,7 +3641,7 @@ input SaveIntegrationInput {
   feeProfileId: Int
   googleAccountId: ID
   id: ID
-  label: String!
+  label: String
   mapping: MappingInputGql
   market: IntegrationMarket! = dropshipping
   sheetName: String
