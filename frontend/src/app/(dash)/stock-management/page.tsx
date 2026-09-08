@@ -10,6 +10,7 @@ import { StockFilterBar } from "@/components/stock/StockFilterBar";
 import { StockExport } from "@/components/stock/StockExport";
 import { StockTable, type StockColumn, type StockSort } from "@/components/stock/StockTable";
 import { useStockFilters } from "@/components/stock/useStockFilters";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { fetchDialCodes } from "@/lib/api/geo";
 import {
   fetchStockMovements,
@@ -51,6 +52,19 @@ function ProductName({ title }: { title: string }) {
 export default function StockManagementPage() {
   const data = useStockFilters();
   const { filterKey } = data;
+
+  // A merchant (`reports.viewOwn`, no `reports.view`) only ever sees his own
+  // SKUs and his own orders here — every row's Ownership cell would just repeat
+  // his name, so the column is dropped for him on both tables.
+  const staff = !!useDashboardUser()?.permissions?.includes("reports.view");
+  const mvColumns = React.useMemo(
+    () => (staff ? movementColumns : movementColumns.filter((c) => c.key !== "ownership")),
+    [staff],
+  );
+  const skColumns = React.useMemo(
+    () => (staff ? skuColumns : skuColumns.filter((c) => c.key !== "ownership")),
+    [staff],
+  );
 
   const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
   React.useEffect(() => {
@@ -185,7 +199,7 @@ export default function StockManagementPage() {
         >
           <StockTable
             rows={mv?.rows ?? []}
-            columns={movementColumns}
+            columns={mvColumns}
             rowKey={(r) => r.id}
             page={mvPage}
             pageSize={mvSize}
@@ -219,7 +233,7 @@ export default function StockManagementPage() {
         >
           <StockTable
             rows={sk?.rows ?? []}
-            columns={skuColumns}
+            columns={skColumns}
             rowKey={(r) => r.skuId}
             page={skPage}
             pageSize={skSize}

@@ -254,6 +254,12 @@ export class StockSkuOptionModel {
 }
 
 @ObjectType()
+export class StockProductOptionModel {
+  @Field(() => ID) id!: string;
+  @Field() title!: string;
+}
+
+@ObjectType()
 export class StockSkuPageModel {
   @Field(() => [StockSkuRowModel]) rows!: StockSkuRowModel[];
   @Field(() => Int) total!: number;

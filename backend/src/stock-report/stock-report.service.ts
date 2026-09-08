@@ -400,6 +400,46 @@ export class StockReportService {
     }));
   }
 
+  // ── product type-ahead (filter popup) ────────────────────────────────────
+
+  /**
+   * Up to 20 products matching `q` on either-language title. `merchantId` is the
+   * `reports.viewOwn` scope forced by the resolver: a merchant is offered only
+   * products he can actually work with — one he owns a SKU on, OR one carried on
+   * our pooled marketplace (drop-shipping) stock. Staff (`merchantId` undefined)
+   * see every product. Not cached: a keystroke stream, tiny result.
+   */
+  async searchProducts(
+    q: string,
+    merchantId?: string,
+  ): Promise<{ id: string; title: string }[]> {
+    const term = `%${q.trim().replace(/[%_]/g, (m) => `\\${m}`)}%`;
+    const scopeSql =
+      merchantId != null
+        ? Prisma.sql`AND EXISTS (
+             SELECT 1 FROM product_skus s
+              WHERE s.product_id = p.id
+                AND s.deleted_at IS NULL
+                AND (
+                  s.merchant_id = ${BigInt(merchantId)}
+                  OR s.owner_seller_id = ${BigInt(merchantId)}
+                  OR (s.owner_key = 0 AND s.sale_type = 'dropshipping')
+                ))`
+        : Prisma.empty;
+    const rows = await this.db.$queryRaw<
+      { id: number | bigint; title: string }[]
+    >(Prisma.sql`
+      SELECT p.id AS id, p.title_en AS title
+        FROM products p
+       WHERE p.deleted_at IS NULL
+         AND (p.title_en LIKE ${term} OR p.title_ar LIKE ${term})
+         ${scopeSql}
+       ORDER BY p.title_en ASC
+       LIMIT 20
+    `);
+    return rows.map((r) => ({ id: String(int(r.id)), title: r.title }));
+  }
+
   // ── helpers ──────────────────────────────────────────────────────────────
 
   private scopeOf(input: StockReportFilterInput): StockScope {

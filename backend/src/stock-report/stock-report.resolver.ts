@@ -14,6 +14,7 @@ import {
   StockExportTable,
   StockMovementPageModel,
   StockMovementQueryArgs,
+  StockProductOptionModel,
   StockReportFilterInput,
   StockSkuOptionModel,
   StockSkuPageModel,
@@ -97,6 +98,23 @@ export class StockReportResolver {
     }
     const merchantId = perms.has('reports.view') ? undefined : String(me.id);
     return this.stock.searchSkus(q, merchantId);
+  }
+
+  @Query(() => [StockProductOptionModel], {
+    description:
+      'Product type-ahead for the Stock Management filter. A `reports.viewOwn` caller is offered only products he owns a SKU on or that ride our pooled marketplace stock; staff see every product.',
+  })
+  async stockProductSearch(
+    @Args('q') q: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StockProductOptionModel[]> {
+    if (!q || q.trim().length < 2) return [];
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    if (!perms.has('reports.view') && !perms.has('reports.viewOwn')) {
+      throw AppException.forbidden();
+    }
+    const merchantId = perms.has('reports.view') ? undefined : String(me.id);
+    return this.stock.searchProducts(q, merchantId);
   }
 
   @Mutation(() => ExportJobModel, {

@@ -114,6 +114,11 @@ export interface StockSkuOption {
   variety: string | null;
 }
 
+export interface StockProductOption {
+  id: string;
+  title: string;
+}
+
 const MOVEMENT_FIELDS = `
   rows {
     id at skuId skuCode variety countryCode
@@ -185,6 +190,25 @@ export async function searchStockSkus(q: string): Promise<StockSkuOption[]> {
     { auth: true },
   );
   return res.stockSkuSearch;
+}
+
+/**
+ * Product type-ahead for the filter. Server-scoped: a merchant is offered only
+ * products he owns a SKU on or that ride the pooled marketplace stock; staff
+ * (`reports.view`) get every product.
+ */
+export async function searchStockProducts(
+  q: string,
+): Promise<StockProductOption[]> {
+  if (!q || q.trim().length < 2) return [];
+  const res = await gql<{ stockProductSearch: StockProductOption[] }>(
+    `query StockProductSearch($q: String!) {
+       stockProductSearch(q: $q) { id title }
+     }`,
+    { q },
+    { auth: true },
+  );
+  return res.stockProductSearch;
 }
 
 // ── export ────────────────────────────────────────────────────────────────

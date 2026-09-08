@@ -386,7 +386,7 @@ export const NAV_SECTIONS: NavSection[] = [
  *
  *   Get Started · Dashboard (3 service pages) · Profile · Wallet ·
  *   Orders (All / Pending / Processing / Shipping / Returned) · Products ·
- *   Reports · Stores (Integrations / Landing Pages) ·
+ *   Reports (Overview / Stock Management) · Stores (Integrations / Landing Pages) ·
  *   Invoices (My Invoices / Bank Accounts) — pinned last
  *
  * One section, no header. Every href here already resolves to a real page.
@@ -424,14 +424,18 @@ const MERCHANT_SECTIONS: NavSection[] = [
       },
       { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
       {
-        // Reports — a LEAF for the merchant (not the four-page toggler staff
-        // get), straight to `/reports`. Every figure on it is force-scoped to
-        // this merchant server-side (`reports.viewOwn`), and the page hides its
-        // "Merchant" filter for him. Sits right after Products by request.
+        // Reports — a TOGGLER for the merchant now: the money view plus Stock
+        // Management, right below it. Both figures are force-scoped to this
+        // merchant server-side (`reports.viewOwn`) — his orders, his SKUs only —
+        // and both pages hide the "Merchant" filter for him. Two views of the
+        // staff four; Insights / Analytics / Agent performance stay staff-only.
         key: "reports",
         labelKey: "nav.reports",
         icon: "analytics",
-        href: "/reports",
+        children: [
+          { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
+          { key: "reports-stock", labelKey: "nav.stockManagement", href: "/stock-management" },
+        ],
       },
       {
         // Stores is a TOGGLER for a merchant too now (041). It was a leaf

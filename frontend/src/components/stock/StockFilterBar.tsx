@@ -12,8 +12,8 @@ import { AsyncField } from "@/components/table/FilterPanel";
 import type { FilterDef } from "@/components/table/types";
 import { PRESET_LABELS } from "@/lib/analytics/range";
 import { fetchDialCodes } from "@/lib/api/geo";
-import { fetchOrderMarketers, searchOrderProducts } from "@/lib/api/orders";
-import { searchStockSkus } from "@/lib/api/stock-report";
+import { fetchOrderMarketers } from "@/lib/api/orders";
+import { searchStockProducts, searchStockSkus } from "@/lib/api/stock-report";
 import type { DatePresetKey, ResolvedRange } from "@/lib/analytics/types";
 import type { StockLevelFilter } from "@/lib/api/stock-report";
 import type { StockFilterData, StockFilters } from "./useStockFilters";
@@ -238,11 +238,10 @@ const ENTITY_DEFS: Record<string, FilterDef> = {
     label: "Product",
     kind: "asyncselect",
     loadOptions: async (q: string) => {
-      const rows = await searchOrderProducts(q);
+      const rows = await searchStockProducts(q);
       return rows.map((p) => {
-        const label = p.titleEn || p.titleAr;
-        remember(`p:${p.productId}`, label);
-        return { value: String(p.productId), label };
+        remember(`p:${p.id}`, p.title);
+        return { value: p.id, label: p.title };
       });
     },
     resolveLabel: (v: string) => labelCache.get(`p:${v}`),
