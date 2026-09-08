@@ -1506,6 +1506,11 @@ export class AdminProductService {
       },
     });
 
+    // A manual figure is a stock movement — freshen the Reports section's cache
+    // (shared `reports` namespace: `/reports` and Stock Management both read it).
+    // Order-driven moves already bump it from the transition write paths.
+    void this.cache.bumpVersion('reports');
+
     // An admin typing a new figure crosses bands too, and it is the one case
     // where a DOWNWARD crossing is deliberate. It still notifies: the person
     // who typed it is stripped out as the actor, but the rest of the stock team

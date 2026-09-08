@@ -1,0 +1,128 @@
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { AuthzService } from '../authz/authz.service';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AppException } from '../common/errors/app.exception';
+import { ExportJobModel } from '../admin/admin.models';
+import { StockReportService } from './stock-report.service';
+import { StockReportExportService } from './stock-report-export.service';
+import {
+  StockExportFormat,
+  StockExportTable,
+  StockMovementPageModel,
+  StockMovementQueryArgs,
+  StockReportFilterInput,
+  StockSkuOptionModel,
+  StockSkuPageModel,
+  StockSkuQueryArgs,
+} from './stock-report.models';
+
+/**
+ * Stock Management (Reports section) — two paginated table queries over one
+ * shared filter, plus the export job.
+ *
+ * TWO grants, resolved HERE (not by the guard, which only proves "may call"):
+ *   reports.view     staff — every merchant's stock; `merchantId` is a free filter.
+ *   reports.viewOwn  merchant — `merchantId` FORCED to the caller's own id.
+ * `.view` wins when a caller holds both.
+ */
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+export class StockReportResolver {
+  constructor(
+    private readonly stock: StockReportService,
+    private readonly exports: StockReportExportService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  private async scopeFilter(
+    filter: StockReportFilterInput,
+    me: AuthContextUser,
+  ): Promise<StockReportFilterInput> {
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    if (perms.has('reports.view')) return filter;
+    if (perms.has('reports.viewOwn')) {
+      return { ...filter, merchantId: String(me.id) };
+    }
+    throw AppException.forbidden();
+  }
+
+  @Query(() => StockMovementPageModel, {
+    description:
+      'Per-SKU stock inc/dec ledger, newest first — order-driven moves merged with manual admin corrections. Server-paginated and server-sorted.',
+  })
+  async stockMovements(
+    @Args('filter') filter: StockReportFilterInput,
+    @Args('query', { type: () => StockMovementQueryArgs, nullable: true })
+    query: StockMovementQueryArgs | undefined,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StockMovementPageModel> {
+    return this.stock.movements(
+      await this.scopeFilter(filter, me),
+      query ?? new StockMovementQueryArgs(),
+    );
+  }
+
+  @Query(() => StockSkuPageModel, {
+    description:
+      'SKU roster with live stock and alert band, for the same shared filter. Server-paginated and server-sorted.',
+  })
+  async stockSkus(
+    @Args('filter') filter: StockReportFilterInput,
+    @Args('query', { type: () => StockSkuQueryArgs, nullable: true })
+    query: StockSkuQueryArgs | undefined,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StockSkuPageModel> {
+    return this.stock.skus(
+      await this.scopeFilter(filter, me),
+      query ?? new StockSkuQueryArgs(),
+    );
+  }
+
+  @Query(() => [StockSkuOptionModel], {
+    description:
+      'SKU type-ahead for the Stock Management filter (code / product title).',
+  })
+  async stockSkuSearch(
+    @Args('q') q: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StockSkuOptionModel[]> {
+    if (!q || q.trim().length < 2) return [];
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    if (!perms.has('reports.view') && !perms.has('reports.viewOwn')) {
+      throw AppException.forbidden();
+    }
+    const merchantId = perms.has('reports.view') ? undefined : String(me.id);
+    return this.stock.searchSkus(q, merchantId);
+  }
+
+  @Mutation(() => ExportJobModel, {
+    description:
+      'Generate a full-set export (xlsx or PDF) of one Stock Management table for the current filter.',
+  })
+  async stockReportStartExport(
+    @Args('filter') filter: StockReportFilterInput,
+    @Args('table', { type: () => StockExportTable }) table: StockExportTable,
+    @Args('format', { type: () => StockExportFormat })
+    format: StockExportFormat,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    return this.exports.start(
+      me.id,
+      await this.scopeFilter(filter, me),
+      table,
+      format,
+    );
+  }
+
+  @Query(() => ExportJobModel)
+  async stockReportExportJob(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    return this.exports.job(id, me.id);
+  }
+}

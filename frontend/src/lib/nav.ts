@@ -103,6 +103,7 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: "reports.view",
         children: [
           { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
+          { key: "reports-stock", labelKey: "nav.stockManagement", href: "/stock-management" },
           { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
           { key: "reports-analytics", labelKey: "nav.analytics", href: "/analytics" },
           {

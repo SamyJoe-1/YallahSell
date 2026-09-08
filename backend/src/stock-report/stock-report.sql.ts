@@ -1,0 +1,190 @@
+import { Prisma } from '../prisma/catalog/generated';
+import {
+  StockLevelFilter,
+  StockReportFilterInput,
+} from './stock-report.models';
+
+/**
+ * SQL fragment helpers for the Stock Management views.
+ *
+ * BOTH tables share one filter. The SKU predicate is built once here so the
+ * roster query and the movement query cannot drift, and so every column that
+ * comes from an enum (`stockLevel`, sort fields) is chosen from a whitelist,
+ * never interpolated from input.
+ *
+ * `product_skus` is small (~10k rows) and its filters land on existing indexes
+ * (`idx_sku_product_country`, `idx_sku_merchant`, `idx_sku_owner`,
+ * `idx_sku_offer`); `stock` has no index but a full scan of 10k rows is a
+ * cold-path staff report, not a hot list. The movement query resolves this SKU
+ * set FIRST, then reads `order_stock_moves` through `idx_moves_sku (sku_id,
+ * created_at)` — no new index on a write-heavy append table (doctrine §5).
+ */
+
+export interface StockScope {
+  from: Date;
+  /** Exclusive. */
+  to: Date;
+  countryIds?: number[];
+  merchantId?: bigint;
+  productId?: bigint;
+  skuIds?: bigint[];
+  orderIds?: number[];
+  stockLevel: StockLevelFilter;
+}
+
+export function toScope(input: StockReportFilterInput): StockScope {
+  return {
+    from: parseBound(input.from, false),
+    to: parseBound(input.to, true),
+    countryIds:
+      input.countryIds && input.countryIds.length
+        ? [...input.countryIds].sort((a, b) => a - b)
+        : undefined,
+    merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
+    productId: input.productId ? BigInt(input.productId) : undefined,
+    skuIds:
+      input.skuIds && input.skuIds.length
+        ? input.skuIds.map((s) => BigInt(s))
+        : undefined,
+    orderIds:
+      input.orderIds && input.orderIds.length
+        ? [...new Set(input.orderIds)]
+        : undefined,
+    stockLevel: input.stockLevel ?? StockLevelFilter.ALL,
+  };
+}
+
+/** Bare `YYYY-MM-DD` (or full ISO) → UTC instant. Catalog connection is UTC-pinned. */
+export function parseBound(s: string, endOfDay: boolean): Date {
+  const base =
+    s.length > 10 ? s : `${s}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`;
+  const iso = base.endsWith('Z') || base.includes('+') ? base : `${base}Z`;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) throw new Error(`Invalid date: ${s}`);
+  return d;
+}
+
+/** `stock` predicate for the level bucket, on alias `s`. */
+export function stockLevelSql(level: StockLevelFilter): Prisma.Sql | null {
+  switch (level) {
+    case StockLevelFilter.ALL:
+      return null;
+    case StockLevelFilter.OUT:
+      return Prisma.sql`s.stock = 0`;
+    case StockLevelFilter.LT20:
+      return Prisma.sql`s.stock < 20`;
+    case StockLevelFilter.LT30:
+      return Prisma.sql`s.stock < 30`;
+    case StockLevelFilter.LT50:
+      return Prisma.sql`s.stock < 50`;
+    case StockLevelFilter.GT100:
+      return Prisma.sql`s.stock > 100`;
+  }
+}
+
+/**
+ * The shared SKU `WHERE` body (no `WHERE` keyword), assuming `product_skus` is
+ * aliased `s`. `withLevel` = false drops the stock-level bucket, for the
+ * headline tiles that count across all levels.
+ */
+export function skuScopeWhere(
+  scope: StockScope,
+  opts: { withLevel: boolean },
+): Prisma.Sql {
+  const parts: Prisma.Sql[] = [Prisma.sql`s.deleted_at IS NULL`];
+
+  if (scope.countryIds && scope.countryIds.length) {
+    parts.push(Prisma.sql`s.country_id IN (${Prisma.join(scope.countryIds)})`);
+  }
+  if (scope.merchantId != null) {
+    parts.push(
+      Prisma.sql`(s.merchant_id = ${scope.merchantId} OR s.owner_seller_id = ${scope.merchantId})`,
+    );
+  }
+  if (scope.productId != null) {
+    parts.push(Prisma.sql`s.product_id = ${scope.productId}`);
+  }
+  if (scope.skuIds && scope.skuIds.length) {
+    parts.push(Prisma.sql`s.id IN (${Prisma.join(scope.skuIds)})`);
+  }
+  if (scope.orderIds && scope.orderIds.length) {
+    parts.push(
+      Prisma.sql`EXISTS (SELECT 1 FROM order_items oi WHERE oi.sku_id = s.id AND oi.order_id IN (${Prisma.join(
+        scope.orderIds,
+      )}))`,
+    );
+  }
+  if (opts.withLevel) {
+    const lvl = stockLevelSql(scope.stockLevel);
+    if (lvl) parts.push(lvl);
+  }
+
+  return Prisma.join(parts, ' AND ');
+}
+
+/**
+ * `MARKETPLACE` when this is our pooled drop-shipping stock; `MERCHANT`
+ * otherwise (a seller's own wholesale units, or a seller's private share of our
+ * pool). Expression on alias `s`.
+ */
+export const OWNERSHIP_EXPR = Prisma.raw(
+  `CASE WHEN s.owner_key = 0 AND s.sale_type = 'dropshipping' THEN 'MARKETPLACE' ELSE 'MERCHANT' END`,
+);
+
+/**
+ * Reason → the order status the order held when the stock moved. Reads
+ * `u.reason` — the column the movement UNION carries out (`m.reason` for an
+ * order-driven row, the literal `'manual'` for a correction).
+ */
+export const STATUS_AT_MOVE_EXPR = Prisma.raw(`CASE u.reason
+  WHEN 'confirm' THEN 'WFD'
+  WHEN 'return'  THEN 'RETURNED'
+  WHEN 'reset'   THEN 'PENDING'
+  WHEN 'archive' THEN 'ARCHIVED'
+  ELSE 'MANUAL' END`);
+
+/** Whitelisted ORDER BY for the movement ledger. */
+export function moveOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {
+  const d = Prisma.raw(dir === 'ASC' ? 'ASC' : 'DESC');
+  switch (field) {
+    case 'SKU':
+      return Prisma.sql`x.sku_code ${d}, x.at DESC`;
+    case 'PRODUCT':
+      return Prisma.sql`x.product_title ${d}, x.at DESC`;
+    case 'OWNERSHIP':
+      return Prisma.sql`x.ownership ${d}, x.at DESC`;
+    case 'STATUS':
+      return Prisma.sql`x.status_at_move ${d}, x.at DESC`;
+    case 'QTY':
+      return Prisma.sql`x.qty ${d}, x.at DESC`;
+    case 'STOCK_AFTER':
+      return Prisma.sql`x.stock_after ${d}, x.at DESC`;
+    case 'AT':
+    default:
+      return Prisma.sql`x.at ${d}, x.src ${d}, x.row_id ${d}`;
+  }
+}
+
+/** Whitelisted ORDER BY for the SKU roster. */
+export function skuOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {
+  const d = Prisma.raw(dir === 'ASC' ? 'ASC' : 'DESC');
+  switch (field) {
+    case 'PRODUCT':
+      return Prisma.sql`p.title_en ${d}, s.code ASC`;
+    case 'OWNERSHIP':
+      return Prisma.sql`ownership ${d}, s.stock ASC`;
+    case 'BAND':
+      // out < critical < low < ok
+      return Prisma.sql`FIELD(s.stock_band,'out','critical','low','ok') ${d}, s.stock ASC`;
+    case 'COUNTRY':
+      return Prisma.sql`c.code ${d}, s.stock ASC`;
+    case 'STOCK':
+      return Prisma.sql`s.stock ${d}, s.code ASC`;
+    case 'SKU':
+    default:
+      return Prisma.sql`s.code ${d}`;
+  }
+}
+
+/** How many SKUs a single movement query will fan out over before it caps. */
+export const MOVEMENT_SKU_CAP = 5000;

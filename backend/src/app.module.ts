@@ -33,6 +33,7 @@ import { PricingModule } from './pricing/pricing.module';
 import { WalletModule } from './wallet/wallet.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { ReportsModule } from './reports/reports.module';
+import { StockReportModule } from './stock-report/stock-report.module';
 import { GeoModule } from './geo/geo.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
@@ -88,6 +89,7 @@ import { HealthModule } from './health/health.module';
     WalletModule,
     InvoicesModule,
     ReportsModule,
+    StockReportModule,
     GeoModule,
     CacheAdminModule,
     PerfModule,

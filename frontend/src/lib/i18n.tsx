@@ -386,6 +386,7 @@ const en = {
   // ── Reporting · Reports / Insights / Analytics ─────────────────────────────
   "nav.reports": "Reports",
   "nav.reportsOverview": "Reports",
+  "nav.stockManagement": "Stock Management",
   "page.reports": "Reports",
   "page.insights": "Insights & performance",
   "page.analytics": "Analytics",
@@ -1323,6 +1324,7 @@ const ar: Record<MessageKey, string> = {
   // ── التقارير · التقارير / الرؤى / التحليلات ────────────────────────────────
   "nav.reports": "التقارير",
   "nav.reportsOverview": "التقارير",
+  "nav.stockManagement": "إدارة المخزون",
   "page.reports": "التقارير",
   "page.insights": "الرؤى والأداء",
   "page.analytics": "التحليلات",

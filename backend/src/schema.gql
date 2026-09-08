@@ -2083,6 +2083,11 @@ type Mutation {
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
   """
   setWalletTxnStatus(input: SetWalletTxnStatusInput!): Boolean!
+
+  """
+  Generate a full-set export (xlsx or PDF) of one Stock Management table for the current filter.
+  """
+  stockReportStartExport(filter: StockReportFilterInput!, format: StockExportFormat!, table: StockExportTable!): ExportJob!
   submitLandingOrder(input: LandingOrderInput!): LandingOrderResult!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
   testIntegration(id: ID!): IntegrationTestResult!
@@ -3559,6 +3564,20 @@ type Query {
   """
   sectionBadges: [SectionBadge!]!
   socialPlatforms: [SocialPlatformOption!]!
+
+  """
+  Per-SKU stock inc/dec ledger, newest first — order-driven moves merged with manual admin corrections. Server-paginated and server-sorted.
+  """
+  stockMovements(filter: StockReportFilterInput!, query: StockMovementQueryArgs): StockMovementPageModel!
+  stockReportExportJob(id: ID!): ExportJob!
+
+  """SKU type-ahead for the Stock Management filter (code / product title)."""
+  stockSkuSearch(q: String!): [StockSkuOptionModel!]!
+
+  """
+  SKU roster with live stock and alert band, for the same shared filter. Server-paginated and server-sorted.
+  """
+  stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   userProfile(userId: ID!): UserProfile!
 
   """The three wallet cards: Pending, Withdrawn, Estimated Revenue. USD."""
@@ -4019,6 +4038,159 @@ type StepCountModel {
   count: Int!
   label: String!
   table: String!
+}
+
+enum StockBandGql {
+  CRITICAL
+  LOW
+  OK
+  OUT
+}
+
+enum StockChangeKind {
+  DEC
+  INC
+}
+
+enum StockExportFormat {
+  PDF
+  XLSX
+}
+
+enum StockExportTable {
+  MOVEMENTS
+  SKUS
+}
+
+enum StockLevelFilter {
+  ALL
+  GT100
+  LT20
+  LT30
+  LT50
+  OUT
+}
+
+enum StockMoveSortField {
+  AT
+  OWNERSHIP
+  PRODUCT
+  QTY
+  SKU
+  STATUS
+  STOCK_AFTER
+}
+
+enum StockMoveStatus {
+  ARCHIVED
+  MANUAL
+  PENDING
+  RETURNED
+  WFD
+}
+
+type StockMovementPageModel {
+  capped: Boolean!
+  page: Int!
+  pageSize: Int!
+  rows: [StockMovementRowModel!]!
+  total: Int!
+  unitsIn: Int!
+  unitsOut: Int!
+}
+
+input StockMovementQueryArgs {
+  page: Int! = 1
+  pageSize: Int! = 25
+  sortDir: StockSortDir! = DESC
+  sortField: StockMoveSortField! = AT
+}
+
+type StockMovementRowModel {
+  at: DateTime!
+  changeKind: StockChangeKind!
+  countryCode: String!
+  id: ID!
+  orderId: ID
+  orderRef: String
+  ownerName: String
+  ownership: StockOwnership!
+  productId: ID!
+  productTitle: String!
+  qty: Int!
+  skuCode: String!
+  skuId: ID!
+  statusAtMove: StockMoveStatus!
+  stockAfter: Int!
+  variety: String
+}
+
+enum StockOwnership {
+  MARKETPLACE
+  MERCHANT
+}
+
+input StockReportFilterInput {
+  countryIds: [Int!]
+  from: String!
+  merchantId: ID
+  orderIds: [Int!]
+  productId: ID
+  skuIds: [ID!]
+  stockLevel: StockLevelFilter! = ALL
+  to: String!
+}
+
+type StockSkuOptionModel {
+  code: String!
+  id: ID!
+  productTitle: String!
+  variety: String
+}
+
+type StockSkuPageModel {
+  lowStock: Int!
+  outOfStock: Int!
+  page: Int!
+  pageSize: Int!
+  rows: [StockSkuRowModel!]!
+  total: Int!
+  totalSkus: Int!
+}
+
+input StockSkuQueryArgs {
+  page: Int! = 1
+  pageSize: Int! = 25
+  sortDir: StockSortDir! = ASC
+  sortField: StockSkuSortField! = STOCK
+}
+
+type StockSkuRowModel {
+  band: StockBandGql!
+  countryCode: String!
+  ownerName: String
+  ownership: StockOwnership!
+  productId: ID!
+  productTitle: String!
+  skuCode: String!
+  skuId: ID!
+  stock: Int!
+  variety: String
+  virtualStock: Int!
+}
+
+enum StockSkuSortField {
+  BAND
+  COUNTRY
+  OWNERSHIP
+  PRODUCT
+  SKU
+  STOCK
+}
+
+enum StockSortDir {
+  ASC
+  DESC
 }
 
 input TransitionOrderInput {
