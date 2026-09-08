@@ -48,6 +48,17 @@ export enum InvoiceDecision {
 }
 registerEnumType(InvoiceDecision, { name: 'InvoiceDecision' });
 
+/**
+ * 052 — which side of a merchant's balance a request settles.
+ *   invoice     his balance is NEGATIVE, he owes the platform, he pays it down.
+ *   withdrawal  his balance is POSITIVE, the platform owes him, he draws it.
+ */
+export enum InvoiceDirectionGql {
+  invoice = 'invoice',
+  withdrawal = 'withdrawal',
+}
+registerEnumType(InvoiceDirectionGql, { name: 'InvoiceDirection' });
+
 // ── Rows ────────────────────────────────────────────────────────────────────
 
 @ObjectType()
@@ -56,6 +67,9 @@ export class InvoicePaymentModel {
   @Field(() => ID) userId!: string;
   /** `#123 johndoe` / `#123` — gated by `users.viewPii`. Null on the self feed. */
   @Field(() => String, { nullable: true }) userLabel!: string | null;
+
+  /** 052 — `invoice` (he pays us) or `withdrawal` (we pay him). */
+  @Field(() => InvoiceDirectionGql) direction!: InvoiceDirectionGql;
 
   @Field(() => ID, { nullable: true }) bankAccountId!: string | null;
   /** Frozen at create — survives the account being edited or deleted. */
@@ -82,23 +96,36 @@ export class MerchantInvoiceModel {
   @Field(() => ID) userId!: string;
   @Field(() => String, { nullable: true }) userLabel!: string | null;
 
+  /**
+   * 052 — `invoice` when the balance is below zero (he owes us), `withdrawal`
+   * when it is above zero (we owe him). The Wallets table shows both.
+   */
+  @Field(() => InvoiceDirectionGql) direction!: InvoiceDirectionGql;
+
   /** The merchant's PRIMARY bank account, or null if he has none set. */
   @Field(() => ID, { nullable: true }) bankAccountId!: string | null;
   @Field(() => String, { nullable: true }) bankLabel!: string | null;
 
-  /** Outstanding, in the invoice currency (single local currency, else USD). */
+  /**
+   * The balance magnitude in the wallet currency (single local currency, else
+   * USD) — always a positive number; `direction` says which way it points.
+   */
   @Field() amountSrc!: string;
   @Field() currencyCode!: string;
-  /** Outstanding in USD = -withdrawn_base. The authority. */
+  /** The balance magnitude in USD = |withdrawn_base|. The authority. */
   @Field() amountBase!: string;
+  /** The raw signed `withdrawn_base` in USD (negative = invoice). */
+  @Field() balanceBase!: string;
 
-  /** The merchant's open "Pay" request, if one is awaiting a decision. */
+  /** The merchant's open request, if one is awaiting a decision. */
   @Field(() => InvoicePaymentModel, { nullable: true })
   openRequest!: InvoicePaymentModel | null;
 }
 
 @ObjectType()
 export class MyInvoiceModel {
+  /** 052 — `invoice` or `withdrawal`; the caller's balance sign. */
+  @Field(() => InvoiceDirectionGql) direction!: InvoiceDirectionGql;
   @Field() amountSrc!: string;
   @Field() currencyCode!: string;
   @Field() amountBase!: string;
@@ -168,6 +195,12 @@ export class InvoicePaymentListArgs extends AdminListArgs {
   @IsOptional()
   @IsIn(Object.values(InvoicePaymentStatusGql))
   status?: InvoicePaymentStatusGql;
+
+  /** 052 — narrow the history to one side of the balance. */
+  @Field(() => InvoiceDirectionGql, { nullable: true })
+  @IsOptional()
+  @IsIn(Object.values(InvoiceDirectionGql))
+  direction?: InvoiceDirectionGql;
 }
 
 @ArgsType()
@@ -215,6 +248,13 @@ export class RecordInvoicePaymentInput {
   note?: string;
 }
 
+/**
+ * A merchant-submitted request — an invoice payment OR a withdrawal (052). The
+ * resolver picks the direction; the shape is identical. `proofPath` is REQUIRED
+ * here (owner's rule: the merchant always attaches a document — his transfer
+ * receipt when he pays, his bank/identity proof when he draws). It stays
+ * OPTIONAL on the admin `Record*` inputs.
+ */
 @InputType()
 export class RequestInvoicePaymentInput {
   @Field()
@@ -228,11 +268,11 @@ export class RequestInvoicePaymentInput {
   @MaxLength(20)
   bankAccountId?: string;
 
-  @Field({ nullable: true })
-  @IsOptional()
+  /** `/uploads/invoice-proofs/…` from `uploadInvoiceProof`. Required. */
+  @Field()
   @IsString()
   @MaxLength(255)
-  proofPath?: string;
+  proofPath!: string;
 
   @Field({ nullable: true })
   @IsOptional()

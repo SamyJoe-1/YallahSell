@@ -2234,6 +2234,12 @@ model WalletInvoicePayment {
   id                BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
   userId            BigInt               @map("user_id")
 
+  /// 052 — which side of the balance this request settles.
+  ///   invoice     he owes us; on approval a POSITIVE payout txn is written.
+  ///   withdrawal  we owe him; on approval a NEGATIVE payout txn is written.
+  /// The amount columns stay positive magnitudes; this is the sign.
+  direction         WalletInvoiceDirection @default(invoice)
+
   bankAccountId     BigInt?              @map("bank_account_id") @db.UnsignedBigInt
   bankNameSnap      String?              @map("bank_name_snap") @db.VarChar(160)
   accountNumberSnap String?              @map("account_number_snap") @db.VarChar(64)
@@ -2285,6 +2291,15 @@ enum WalletInvoiceSource {
   merchant
 
   @@map("wallet_invoice_source")
+}
+
+/// 052 — the side of the balance a `WalletInvoicePayment` settles. Inline
+/// MySQL ENUM; the `@@map` mirrors the naming of the sibling enums above.
+enum WalletInvoiceDirection {
+  invoice
+  withdrawal
+
+  @@map("wallet_invoice_direction")
 }
 
 model catalog_migrations {

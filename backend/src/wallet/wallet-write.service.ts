@@ -187,6 +187,48 @@ export class WalletWriteService {
     return row.id;
   }
 
+  /**
+   * 052 — the mirror of {@link applyInvoicePayout}. A merchant drew down his
+   * POSITIVE Withdrawn Balance (we owed him; we paid). Write a NEGATIVE
+   * `wallet_txn (kind='payout')` and fold `-amountBase` into
+   * `wallet_rollup.withdrawn_base`, IN THE CALLER'S TRANSACTION.
+   *
+   * `order_ledger` is untouched — a cash-out is not tied to an order. The txn's
+   * `gross_base` IS the rollup delta (as it is for every payout row), so the
+   * two can never disagree. `ck_wtxn_gross` only constrains `kind='order'`
+   * rows, so the negative amount is legal. Returns the new txn id for the
+   * caller to store on `wallet_invoice_payment.wallet_txn_id`.
+   */
+  async applyWithdrawal(
+    tx: Tx,
+    p: {
+      userId: bigint;
+      amountBase: Prisma.Decimal;
+      amountSrc: Prisma.Decimal;
+      currencyCode: string;
+      note: string;
+    },
+  ): Promise<bigint> {
+    if (p.amountBase.lte(0)) {
+      throw AppException.validation('A withdrawal must be positive.');
+    }
+    const signed = p.amountBase.negated();
+    const row = await tx.walletTxn.create({
+      data: {
+        userId: p.userId,
+        kind: 'payout',
+        grossBase: signed,
+        grossSrc: p.amountSrc.negated(),
+        currencyCode: p.currencyCode,
+        status: 'approved',
+        note: p.note,
+        decidedAt: new Date(),
+      },
+    });
+    await this.applyRollupDelta(tx, p.userId, { withdrawn: signed });
+    return row.id;
+  }
+
   // ───────────────────────────────────────────────────────────────────────────
   // Accountant workflow (its own transaction)
   // ───────────────────────────────────────────────────────────────────────────

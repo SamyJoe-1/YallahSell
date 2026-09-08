@@ -8,33 +8,40 @@ import { friendlyMessage } from "@/lib/useResource";
 import { uploadInvoiceProof } from "@/lib/api/media";
 import {
   decideInvoicePayment,
+  fetchBankAccountOptions,
   formatAmount,
   proofHref,
   recordInvoicePayment,
   requestInvoicePayment,
+  requestWithdrawal,
+  type BankAccountOption,
+  type InvoiceDirection,
   type InvoicePaymentRow,
 } from "@/lib/api/invoices";
 
 /**
- * The one payment dialog (046), in three modes:
+ * The one payment dialog (046 + 052), in four modes:
  *
- *   record   admin marks an invoice "Paid" — moves the balance now.
+ *   record   admin marks a balance settled now — "Paid" on a debt, "Pay out"
+ *            on a credit. Direction comes from `ctx.direction`.
  *   request  merchant submits a "Pay" — creates a pending request, moves nothing.
+ *   withdraw merchant submits a withdrawal of his positive balance — pending.
  *   decide   admin approves (moves the balance) or rejects a merchant request.
  *
- * `amountSrc` is entered in the INVOICE currency (a single local currency, or
- * USD). "Full amount" fills the outstanding; the server clamps and refuses any
- * overpayment. Proof is optional — a small drop zone that accepts an image or
- * PDF.
+ * `amountSrc` is entered in the wallet currency (a single local currency, or
+ * USD). "Full amount" fills the balance; the server clamps and refuses anything
+ * over it. Proof is REQUIRED on the merchant modes and optional on `record`.
  */
 
-type Mode = "record" | "request" | "decide";
+type Mode = "record" | "request" | "withdraw" | "decide";
 
 const MONEY_RE = /^\d{0,12}(\.\d{0,2})?$/;
 
 interface Ctx {
   /** Required for `record`. */
   userId?: string;
+  /** Which side of the balance. Defaults to `invoice`. */
+  direction?: InvoiceDirection;
   amountSrc: string;
   currencyCode: string;
   amountBase: string;
@@ -61,6 +68,10 @@ export function PayInvoiceModal({
   const [file, setFile] = React.useState<File | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [dragOver, setDragOver] = React.useState(false);
+  const [banks, setBanks] = React.useState<BankAccountOption[]>([]);
+  const [bankId, setBankId] = React.useState("");
+
+  const isMerchantSubmit = mode === "request" || mode === "withdraw";
 
   React.useEffect(() => {
     if (!open) return;
@@ -71,9 +82,22 @@ export function PayInvoiceModal({
       setNote("");
       setFile(null);
       setBusy(false);
+      setBankId("");
     });
-  }, [open]);
+    if (isMerchantSubmit) {
+      fetchBankAccountOptions()
+        .then((opts) => {
+          setBanks(opts);
+          const primary = opts.find((o) => o.isPrimary) ?? opts[0];
+          if (primary) setBankId(primary.id);
+        })
+        .catch(() => setBanks([]));
+    }
+  }, [open, isMerchantSubmit]);
 
+  const direction: InvoiceDirection =
+    ctx?.direction ?? request?.direction ?? "invoice";
+  const isWithdraw = direction === "withdrawal";
   const currency = ctx?.currencyCode ?? request?.currencyCode ?? "USD";
   const outstanding = ctx?.amountSrc ?? "0.00";
 
@@ -87,11 +111,17 @@ export function PayInvoiceModal({
         : amountNum <= 0
           ? "The amount must be greater than zero."
           : amountNum > outNum + 0.001
-            ? `That is more than the ${formatAmount(outstanding, currency)} outstanding.`
+            ? `That is more than the ${formatAmount(outstanding, currency)} ${
+                isWithdraw ? "available" : "outstanding"
+              }.`
             : null;
 
   async function submitPayment(): Promise<void> {
     if (!ctx || amountError) return;
+    if (isMerchantSubmit && !file) {
+      notify.error("Attach a document — proof is required.");
+      return;
+    }
     setBusy(true);
     try {
       let proofPath: string | null = null;
@@ -103,13 +133,20 @@ export function PayInvoiceModal({
           proofPath,
           note: note.trim() || null,
         });
-        notify.success("Payment recorded — the invoice balance was updated.");
+        notify.success(
+          isWithdraw
+            ? "Pay-out recorded — the balance was updated."
+            : "Payment recorded — the invoice balance was updated.",
+        );
       } else {
-        await requestInvoicePayment({
+        const payload = {
           amountSrc: amount.trim(),
-          proofPath,
+          bankAccountId: bankId || null,
+          proofPath: proofPath as string,
           note: note.trim() || null,
-        });
+        };
+        if (mode === "withdraw") await requestWithdrawal(payload);
+        else await requestInvoicePayment(payload);
         notify.success("Request sent — an admin will review it.");
       }
       onDone();
@@ -145,11 +182,15 @@ export function PayInvoiceModal({
   }
 
   const title =
-    mode === "record"
-      ? "Record payment"
-      : mode === "request"
-        ? "Pay invoice"
-        : "Review payment request";
+    mode === "decide"
+      ? "Review payment request"
+      : mode === "withdraw"
+        ? "Request withdrawal"
+        : mode === "request"
+          ? "Pay invoice"
+          : isWithdraw
+            ? "Record pay-out"
+            : "Record payment";
 
   return (
     <Modal
@@ -224,7 +265,7 @@ export function PayInvoiceModal({
         ) : (
           <>
             <p className="text-[var(--text-muted)]">
-              Outstanding:{" "}
+              {isWithdraw ? "Available" : "Outstanding"}:{" "}
               <span className="font-semibold text-[var(--text-heading)] tabular-nums">
                 {formatAmount(outstanding, currency)}
               </span>
@@ -238,7 +279,10 @@ export function PayInvoiceModal({
 
             <div>
               <label className="mb-1 flex items-center justify-between text-xs font-medium text-[var(--text-heading)]">
-                <span>Amount to pay ({currency}) *</span>
+                <span>
+                  {isWithdraw ? "Amount to withdraw" : "Amount to pay"} (
+                  {currency}) *
+                </span>
                 <button
                   type="button"
                   className="text-[var(--color-primary)] hover:underline"
@@ -263,8 +307,35 @@ export function PayInvoiceModal({
               )}
             </div>
 
+            {isMerchantSubmit && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
+                  Bank account {isWithdraw ? "*" : ""}
+                </label>
+                {banks.length === 0 ? (
+                  <p className="text-xs text-[var(--color-danger)]">
+                    Add a bank account first — Bank Accounts in the sidebar.
+                  </p>
+                ) : (
+                  <select
+                    value={bankId}
+                    onChange={(e) => setBankId(e.target.value)}
+                    className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-[var(--color-primary)]"
+                  >
+                    {banks.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
+                        {b.isPrimary ? " — primary" : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            )}
+
             <ProofDrop
               file={file}
+              required={isMerchantSubmit}
               dragOver={dragOver}
               onDragOver={setDragOver}
               onPick={setFile}
@@ -322,11 +393,13 @@ const PROOF_ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
 
 function ProofDrop({
   file,
+  required = false,
   dragOver,
   onDragOver,
   onPick,
 }: {
   file: File | null;
+  required?: boolean;
   dragOver: boolean;
   onDragOver: (v: boolean) => void;
   onPick: (f: File | null) => void;
@@ -335,7 +408,7 @@ function ProofDrop({
   return (
     <div>
       <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
-        Proof of payment
+        Proof of payment {required ? "*" : ""}
       </label>
       <div
         onDragOver={(e) => {
@@ -373,7 +446,8 @@ function ProofDrop({
           </span>
         ) : (
           <span className="text-[var(--text-faint)]">
-            Drop a receipt here, or click to choose (image or PDF — optional)
+            Drop a receipt here, or click to choose (image or PDF
+            {required ? "" : " — optional"})
           </span>
         )}
       </div>

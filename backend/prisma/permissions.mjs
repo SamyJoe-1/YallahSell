@@ -133,6 +133,15 @@ export const PERMISSIONS = [
   ['wallet.invoices.view', 'wallet'],
   ['wallet.invoices.settle', 'wallet'],
   ['wallet.bankAccounts.manage', 'wallet'],
+  // 052 — the "Reset all wallets" button on the Wallets page. Zeroes
+  // `withdrawn_base` AND `pending_base` for EVERY merchant, in either
+  // direction, and cannot be undone. Its own grant, NOT folded into
+  // `.settle`: settling one merchant's balance and wiping the whole
+  // platform's are different blast radii. Flows to admin / super-admin /
+  // developer; removed from `moderation` (which may read the table, not
+  // move money — see roles.mjs MODERATION_LOCKED_KEYS). Run
+  // `node scripts/sync-permissions.mjs` after deploy or nobody holds it.
+  ['wallet.reset', 'wallet'],
   ['users.view', 'users'], ['users.manage', 'users'],
   // Reading other people's email address and phone number. Checked in six
   // places (AdminUsersService, ProfileService) and, until now, NEVER SEEDED —

@@ -12,6 +12,7 @@ import {
   BankAccountModel,
   BankAccountOptionModel,
   BankAccountPageModel,
+  InvoiceDirectionGql,
   InvoiceListArgs,
   InvoicePaymentListArgs,
   InvoicePaymentModel,
@@ -144,10 +145,12 @@ export class InvoicesService {
       `inv:v${v}:list:${sig}`,
       InvoicesService.LIST_TTL,
       async () => {
-        // The whole invoice set is "wallet_rollup with a negative Withdrawn
-        // Balance" — bounded by `idx_rollup_invoice (withdrawn_base)`.
+        // 052 — the Wallets table is every merchant with a NON-ZERO balance, in
+        // either direction. Still bounded by `idx_rollup_invoice
+        // (withdrawn_base)`: a `<> 0` range is two scans from the ends, not a
+        // full table read, and the vast majority of rows sit at exactly zero.
         const where: Prisma.WalletRollupWhereInput = {
-          withdrawnBase: { lt: 0 },
+          withdrawnBase: { not: 0 },
         };
 
         // Search is on the merchant label. Ids are the only thing we can match
@@ -193,23 +196,30 @@ export class InvoicesService {
             currency: 'USD',
             blendedRate: new D(1),
           };
-          const outstandingBase = r.withdrawnBase.negated();
-          const outstandingSrc =
+          const direction: InvoiceDirectionGql = r.withdrawnBase.isNegative()
+            ? InvoiceDirectionGql.invoice
+            : InvoiceDirectionGql.withdrawal;
+          // Magnitude in USD, then in the wallet currency. Always positive;
+          // `direction` and `balanceBase` carry the sign.
+          const magnitudeBase = r.withdrawnBase.abs();
+          const magnitudeSrc =
             cur.currency === 'USD'
-              ? outstandingBase
-              : outstandingBase.mul(cur.blendedRate);
+              ? magnitudeBase
+              : magnitudeBase.mul(cur.blendedRate);
           const bank = banks.get(uid) ?? null;
           const open = openByUser.get(uid) ?? null;
           return {
             userId: uid,
             userLabel: labels.get(uid) ?? null,
+            direction,
             bankAccountId: bank ? bank.id.toString() : null,
             bankLabel: bank
               ? this.bankLabel(bank.bankName, bank.accountNumber)
               : null,
-            amountSrc: outstandingSrc.toFixed(2),
+            amountSrc: magnitudeSrc.toFixed(2),
             currencyCode: cur.currency,
-            amountBase: outstandingBase.toFixed(2),
+            amountBase: magnitudeBase.toFixed(2),
+            balanceBase: r.withdrawnBase.toFixed(2),
             openRequest: open
               ? this.toPaymentRow(
                   open,
@@ -228,8 +238,28 @@ export class InvoicesService {
   // ── Merchant: my own invoice ─────────────────────────────────────────────
 
   async myInvoice(userId: bigint): Promise<MyInvoiceModel | null> {
+    return this.myStanding(userId, InvoiceDirectionGql.invoice);
+  }
+
+  /**
+   * 052 — the caller's own POSITIVE balance, ready to withdraw, or null when
+   * he is at zero or in debt. Mirror of {@link myInvoice}; the `/wallet` page's
+   * "Withdraw" button reads it.
+   */
+  async myWithdrawable(userId: bigint): Promise<MyInvoiceModel | null> {
+    return this.myStanding(userId, InvoiceDirectionGql.withdrawal);
+  }
+
+  private async myStanding(
+    userId: bigint,
+    want: InvoiceDirectionGql,
+  ): Promise<MyInvoiceModel | null> {
     const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
-    if (!rollup || rollup.withdrawnBase.gte(0)) return null;
+    const balance = rollup?.withdrawnBase ?? ZERO;
+    const have = balance.isNegative()
+      ? InvoiceDirectionGql.invoice
+      : InvoiceDirectionGql.withdrawal;
+    if (balance.isZero() || have !== want) return null;
 
     const [currencies, open] = await Promise.all([
       this.resolveCurrencies([userId]),
@@ -241,16 +271,17 @@ export class InvoicesService {
       currency: 'USD',
       blendedRate: new D(1),
     };
-    const outstandingBase = rollup.withdrawnBase.negated();
-    const outstandingSrc =
+    const magnitudeBase = balance.abs();
+    const magnitudeSrc =
       cur.currency === 'USD'
-        ? outstandingBase
-        : outstandingBase.mul(cur.blendedRate);
+        ? magnitudeBase
+        : magnitudeBase.mul(cur.blendedRate);
 
     return {
-      amountSrc: outstandingSrc.toFixed(2),
+      direction: want,
+      amountSrc: magnitudeSrc.toFixed(2),
       currencyCode: cur.currency,
-      amountBase: outstandingBase.toFixed(2),
+      amountBase: magnitudeBase.toFixed(2),
       openRequest: open ? this.toPaymentRow(open, null, null) : null,
     };
   }
@@ -268,6 +299,7 @@ export class InvoicesService {
       where.userId = BigInt(args.userId);
     }
     if (args.status) where.status = args.status;
+    if (args.direction) where.direction = args.direction;
 
     const total = await this.db.walletInvoicePayment.count({ where });
     const { skip, take, info } = paginate(args, total);
@@ -397,6 +429,8 @@ export class InvoicesService {
       id: r.id.toString(),
       userId: r.userId.toString(),
       userLabel,
+      direction: (r.direction ??
+        'invoice') as unknown as InvoicePaymentModel['direction'],
       bankAccountId: r.bankAccountId?.toString() ?? null,
       bankLabel:
         r.bankNameSnap && r.accountNumberSnap

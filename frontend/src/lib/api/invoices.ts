@@ -15,11 +15,14 @@ import type { PageInfo, TablePage } from "@/components/table/types";
 
 export type InvoicePaymentStatus = "pending" | "approved" | "rejected";
 export type InvoicePaymentSource = "admin" | "merchant";
+/** 052 — `invoice` = he owes us (he pays); `withdrawal` = we owe him (he draws). */
+export type InvoiceDirection = "invoice" | "withdrawal";
 
 export interface InvoicePaymentRow {
   id: string;
   userId: string;
   userLabel: string | null;
+  direction: InvoiceDirection;
   bankAccountId: string | null;
   bankLabel: string | null;
   amountSrc: string;
@@ -38,15 +41,21 @@ export interface InvoicePaymentRow {
 export interface MerchantInvoiceRow {
   userId: string;
   userLabel: string | null;
+  direction: InvoiceDirection;
   bankAccountId: string | null;
   bankLabel: string | null;
+  /** Balance magnitude in the wallet currency — always positive. */
   amountSrc: string;
   currencyCode: string;
+  /** Balance magnitude in USD — always positive. */
   amountBase: string;
+  /** Signed `withdrawn_base` in USD (negative = owes the platform). */
+  balanceBase: string;
   openRequest: InvoicePaymentRow | null;
 }
 
 export interface MyInvoice {
+  direction: InvoiceDirection;
   amountSrc: string;
   currencyCode: string;
   amountBase: string;
@@ -79,7 +88,7 @@ export function proofHref(path: string | null): string | null {
 }
 
 const PAYMENT_FIELDS = `
-  id userId userLabel bankAccountId bankLabel
+  id userId userLabel direction bankAccountId bankLabel
   amountSrc currencyCode amountBase proofUrl status source note
   decidedByLabel decidedAt createdAt
 `;
@@ -95,7 +104,8 @@ export function fetchMerchantInvoices(
     `query MerchantInvoices($page: Int, $perPage: Int, $search: String, $dir: SortDir) {
        merchantInvoices(page: $page, perPage: $perPage, search: $search, dir: $dir) {
          rows {
-           userId userLabel bankAccountId bankLabel amountSrc currencyCode amountBase
+           userId userLabel direction bankAccountId bankLabel
+           amountSrc currencyCode amountBase balanceBase
            openRequest { ${PAYMENT_FIELDS} }
          }
          pageInfo { page perPage total totalPages from to clamped }
@@ -117,13 +127,27 @@ export function fetchMyInvoice(): Promise<MyInvoice | null> {
   return gql<{ myInvoice: MyInvoice | null }>(
     `query MyInvoice {
        myInvoice {
-         amountSrc currencyCode amountBase
+         direction amountSrc currencyCode amountBase
          openRequest { ${PAYMENT_FIELDS} }
        }
      }`,
     {},
     { auth: true },
   ).then((r) => r.myInvoice);
+}
+
+/** 052 — the caller's positive balance available to withdraw, or null. */
+export function fetchMyWithdrawable(): Promise<MyInvoice | null> {
+  return gql<{ myWithdrawable: MyInvoice | null }>(
+    `query MyWithdrawable {
+       myWithdrawable {
+         direction amountSrc currencyCode amountBase
+         openRequest { ${PAYMENT_FIELDS} }
+       }
+     }`,
+    {},
+    { auth: true },
+  ).then((r) => r.myWithdrawable);
 }
 
 // ── Payment history ────────────────────────────────────────────────────────
@@ -212,7 +236,8 @@ export function recordInvoicePayment(input: {
 export function requestInvoicePayment(input: {
   amountSrc: string;
   bankAccountId?: string | null;
-  proofPath?: string | null;
+  /** 052 — required: the merchant always attaches his transfer receipt. */
+  proofPath: string;
   note?: string | null;
 }): Promise<InvoicePaymentRow> {
   return gql<{ requestInvoicePayment: InvoicePaymentRow }>(
@@ -222,6 +247,31 @@ export function requestInvoicePayment(input: {
     { input },
     { auth: true },
   ).then((r) => r.requestInvoicePayment);
+}
+
+/** 052 — merchant requests a cash-out of his positive balance. Proof required. */
+export function requestWithdrawal(input: {
+  amountSrc: string;
+  bankAccountId?: string | null;
+  proofPath: string;
+  note?: string | null;
+}): Promise<InvoicePaymentRow> {
+  return gql<{ requestWithdrawal: InvoicePaymentRow }>(
+    `mutation RequestWithdrawal($input: RequestInvoicePaymentInput!) {
+       requestWithdrawal(input: $input) { ${PAYMENT_FIELDS} }
+     }`,
+    { input },
+    { auth: true },
+  ).then((r) => r.requestWithdrawal);
+}
+
+/** 052 — zero every merchant wallet. Irreversible. Returns the count affected. */
+export function resetWallets(): Promise<number> {
+  return gql<{ resetWallets: number }>(
+    `mutation ResetWallets { resetWallets }`,
+    {},
+    { auth: true },
+  ).then((r) => r.resetWallets);
 }
 
 export function decideInvoicePayment(input: {

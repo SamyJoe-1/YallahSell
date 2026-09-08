@@ -68,6 +68,12 @@ export type NotificationType =
   | 'invoice.request_approved'
   | 'invoice.request_rejected'
   | 'invoice.payment_recorded'
+  // ── Wallets (052). The mirror of the four above, for the withdrawal side —
+  //    we owe the merchant and he draws it — plus the fleet-wide Reset. ──────
+  | 'invoice.withdrawal_submitted'
+  | 'invoice.withdrawal_approved'
+  | 'invoice.withdrawal_rejected'
+  | 'invoice.wallet_reset'
   // ── System broadcast (the future manual push to all merchants) ────────────
   | 'system.announcement';
 
@@ -206,6 +212,16 @@ export const AUDIENCE: Record<NotificationType, AudienceSpec> = {
   'invoice.request_approved': { permission: null, addressed: true },
   'invoice.request_rejected': { permission: null, addressed: true },
   'invoice.payment_recorded': { permission: null, addressed: true },
+
+  // Wallets (052). `withdrawal_submitted` is the staff arm — same key as
+  // `request_submitted`, so every staffer who can open the Wallets page is
+  // told a cash-out is waiting. The other three are addressed to the one
+  // merchant, like their invoice-side twins. `wallet_reset` is the platform
+  // telling a merchant his balance was zeroed — his event, nobody else's.
+  'invoice.withdrawal_submitted': { permission: 'wallet.invoices.settle' },
+  'invoice.withdrawal_approved': { permission: null, addressed: true },
+  'invoice.withdrawal_rejected': { permission: null, addressed: true },
+  'invoice.wallet_reset': { permission: null, addressed: true },
 
   // A broadcast to everybody who can open the dashboard at all. `dashboard.view`
   // is the closest thing to "is a user of this platform" that is already a

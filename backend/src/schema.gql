@@ -1279,6 +1279,11 @@ enum InvoiceDecision {
   reject
 }
 
+enum InvoiceDirection {
+  invoice
+  withdrawal
+}
+
 type InvoicePaymentModel {
   amountBase: String!
   amountSrc: String!
@@ -1288,6 +1293,7 @@ type InvoicePaymentModel {
   currencyCode: String!
   decidedAt: DateTime
   decidedByLabel: String
+  direction: InvoiceDirection!
   id: ID!
   note: String
   proofUrl: String
@@ -1835,9 +1841,11 @@ type MarginProfile {
 type MerchantInvoiceModel {
   amountBase: String!
   amountSrc: String!
+  balanceBase: String!
   bankAccountId: ID
   bankLabel: String
   currencyCode: String!
+  direction: InvoiceDirection!
   openRequest: InvoicePaymentModel
   userId: ID!
   userLabel: String
@@ -2022,7 +2030,7 @@ type Mutation {
   recordClientError(input: RecordClientErrorInput!): String!
 
   """
-  Admin records a payment against a merchant's invoice. Moves the balance immediately.
+  Admin records a settlement against a merchant's balance — a payment when he owes us, a pay-out when we owe him. The direction is the sign of his live balance. Moves the balance immediately.
   """
   recordInvoicePayment(input: RecordInvoicePaymentInput!): InvoicePaymentModel!
   recordPageView(input: RecordPageViewInput!): Boolean!
@@ -2040,10 +2048,15 @@ type Mutation {
   reportsStartExport(filter: ReportFilterInput!, format: ReportExportFormat!): ExportJob!
 
   """
-  Merchant submits a payment for review. Nothing moves until an admin approves it.
+  Merchant submits an invoice payment for review. Nothing moves until an admin approves it.
   """
   requestInvoicePayment(input: RequestInvoicePaymentInput!): InvoicePaymentModel!
   requestPasswordReset(input: RequestPasswordResetInput!): OkResult!
+
+  """
+  052 — merchant submits a withdrawal of his positive balance for review. Nothing moves until an admin approves it. Proof is required.
+  """
+  requestWithdrawal(input: RequestInvoicePaymentInput!): InvoicePaymentModel!
   resendEmailOtp(input: ResendEmailOtpInput!): OkResult!
 
   """
@@ -2051,6 +2064,11 @@ type Mutation {
   """
   resetOrder(orderId: ID!): Boolean!
   resetPassword(input: ResetPasswordInput!): OkResult!
+
+  """
+  052 — zero every merchant wallet (both directions) and its pending bucket, leaving each a public transaction line. Irreversible. Returns the number of wallets affected.
+  """
+  resetWallets: Int!
   retryIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
@@ -2118,6 +2136,7 @@ type MyInvoiceModel {
   amountBase: String!
   amountSrc: String!
   currencyCode: String!
+  direction: InvoiceDirection!
   openRequest: InvoicePaymentModel
 }
 
@@ -3314,7 +3333,7 @@ type Query {
   """
   Invoice payment history. Staff see everyone; a merchant sees only his own.
   """
-  invoicePayments(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: InvoicePaymentStatus, userId: ID): InvoicePaymentPageModel!
+  invoicePayments(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, direction: InvoiceDirection, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: InvoicePaymentStatus, userId: ID): InvoicePaymentPageModel!
   landingPage(slug: String!): LandingPage
   landingPageDetail(id: ID!): LandingPageDetail!
   landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
@@ -3338,6 +3357,11 @@ type Query {
   myInvoice: MyInvoiceModel
   myProfile: UserProfile!
   mySessions: [SessionModel!]!
+
+  """
+  052 — the caller's own positive balance available to withdraw, or null when he is at zero or in debt.
+  """
+  myWithdrawable: MyInvoiceModel
 
   """
   The gear. `available` is what THIS viewer can receive, derived from their permissions — not the whole vocabulary.
@@ -3569,6 +3593,11 @@ type Query {
   Per-SKU stock inc/dec ledger, newest first — order-driven moves merged with manual admin corrections. Server-paginated and server-sorted.
   """
   stockMovements(filter: StockReportFilterInput!, query: StockMovementQueryArgs): StockMovementPageModel!
+
+  """
+  Product type-ahead for the Stock Management filter. A `reports.viewOwn` caller is offered only products he owns a SKU on or that ride our pooled marketplace stock; staff see every product.
+  """
+  stockProductSearch(q: String!): [StockProductOptionModel!]!
   stockReportExportJob(id: ID!): ExportJob!
 
   """SKU type-ahead for the Stock Management filter (code / product title)."""
@@ -3790,7 +3819,7 @@ input RequestInvoicePaymentInput {
   amountSrc: String!
   bankAccountId: ID
   note: String
-  proofPath: String
+  proofPath: String!
 }
 
 input RequestPasswordResetInput {
@@ -4107,7 +4136,7 @@ input StockMovementQueryArgs {
 }
 
 type StockMovementRowModel {
-  at: DateTime!
+  at: String!
   changeKind: StockChangeKind!
   countryCode: String!
   id: ID!
@@ -4128,6 +4157,11 @@ type StockMovementRowModel {
 enum StockOwnership {
   MARKETPLACE
   MERCHANT
+}
+
+type StockProductOptionModel {
+  id: ID!
+  title: String!
 }
 
 input StockReportFilterInput {

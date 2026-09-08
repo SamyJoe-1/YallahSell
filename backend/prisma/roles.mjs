@@ -90,6 +90,8 @@ const MODERATION_LOCKED_KEYS = [
   // view` stays) but not move money or rewire a merchant's banking detail.
   'wallet.invoices.settle',
   'wallet.bankAccounts.manage',
+  // Wallets (052) — the fleet-wide zero-out is the sharpest act on the page.
+  'wallet.reset',
   'profile-fees.manage',
   'margin-profiles.manage',
   // Archive — may look, may not restore (purge already gone with DELETE_GRANTS)

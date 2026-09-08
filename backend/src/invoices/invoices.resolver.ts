@@ -1,4 +1,4 @@
-import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { Args, ID, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
@@ -83,6 +83,18 @@ export class InvoicesResolver {
     return this.invoices.myInvoice(me.id);
   }
 
+  @Query(() => MyInvoiceModel, {
+    nullable: true,
+    description:
+      "052 — the caller's own positive balance available to withdraw, or null when he is at zero or in debt.",
+  })
+  @Permissions('wallet.view')
+  myWithdrawable(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<MyInvoiceModel | null> {
+    return this.invoices.myWithdrawable(me.id);
+  }
+
   @Query(() => InvoicePaymentPageModel, {
     description:
       'Invoice payment history. Staff see everyone; a merchant sees only his own.',
@@ -131,7 +143,7 @@ export class InvoicesResolver {
 
   @Mutation(() => InvoicePaymentModel, {
     description:
-      "Admin records a payment against a merchant's invoice. Moves the balance immediately.",
+      "Admin records a settlement against a merchant's balance — a payment when he owes us, a pay-out when we owe him. The direction is the sign of his live balance. Moves the balance immediately.",
   })
   @Permissions('wallet.invoices.settle')
   async recordInvoicePayment(
@@ -144,15 +156,38 @@ export class InvoicesResolver {
 
   @Mutation(() => InvoicePaymentModel, {
     description:
-      'Merchant submits a payment for review. Nothing moves until an admin approves it.',
+      'Merchant submits an invoice payment for review. Nothing moves until an admin approves it.',
   })
   @Permissions('wallet.view')
   async requestInvoicePayment(
     @Args('input') input: RequestInvoicePaymentInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<InvoicePaymentModel> {
-    const id = await this.write.requestPayment(input, me.id);
+    const id = await this.write.requestPayment(input, me.id, 'invoice');
     return this.invoices.paymentById(id, { id: me.id, canViewAll: false });
+  }
+
+  @Mutation(() => InvoicePaymentModel, {
+    description:
+      '052 — merchant submits a withdrawal of his positive balance for review. Nothing moves until an admin approves it. Proof is required.',
+  })
+  @Permissions('wallet.view')
+  async requestWithdrawal(
+    @Args('input') input: RequestInvoicePaymentInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InvoicePaymentModel> {
+    const id = await this.write.requestPayment(input, me.id, 'withdrawal');
+    return this.invoices.paymentById(id, { id: me.id, canViewAll: false });
+  }
+
+  @Mutation(() => Int, {
+    description:
+      '052 — zero every merchant wallet (both directions) and its pending bucket, leaving each a public transaction line. Irreversible. Returns the number of wallets affected.',
+  })
+  @Permissions('wallet.reset')
+  async resetWallets(@CurrentUser() me: AuthContextUser): Promise<number> {
+    const { affected } = await this.write.resetAllWallets(me.id);
+    return affected;
   }
 
   @Mutation(() => InvoicePaymentModel, {

@@ -23,9 +23,13 @@ const DUPLICATE_KEY = 'P2002';
  *  wallet is zeroed exactly, so a blended-rate rounding cent can't strand it. */
 const FULL_EPSILON = new D('0.01');
 
+/** Which side of the balance a request settles (052). */
+type Direction = 'invoice' | 'withdrawal';
+
 /** A payment resolved and validated, ready to commit as `approved`. */
 interface Prepared {
   userId: bigint;
+  direction: Direction;
   amountSrc: Prisma.Decimal;
   amountBase: Prisma.Decimal;
   currencyCode: string;
@@ -82,7 +86,11 @@ export class InvoicesWriteService {
     actorId: bigint,
   ): Promise<bigint> {
     const userId = this.parseId(input.userId, 'merchant');
-    const prepared = await this.prepare(userId, {
+    // The direction is the sign of the merchant's live balance, never a client
+    // field — an admin "Paid" on a debtor and "Pay out" on a creditor are the
+    // same mutation with the sign flipped.
+    const direction = await this.directionFor(userId);
+    const prepared = await this.prepare(userId, direction, {
       amountSrc: input.amountSrc,
       bankAccountId: input.bankAccountId ?? null,
       proofPath: input.proofPath ?? null,
@@ -95,28 +103,31 @@ export class InvoicesWriteService {
       null,
     );
 
-    await this.afterApproved(userId, actorId, paymentId, 'admin');
+    await this.afterApproved(userId, actorId, paymentId, 'admin', direction);
     return paymentId;
   }
 
-  // ── Merchant: submit a pay request (no money moves) ──────────────────────
+  // ── Merchant: submit a request (no money moves) ─────────────────────────
 
   async requestPayment(
     input: RequestInvoicePaymentInput,
     merchantId: bigint,
+    direction: Direction,
   ): Promise<bigint> {
-    const prepared = await this.prepare(merchantId, {
+    const prepared = await this.prepare(merchantId, direction, {
       amountSrc: input.amountSrc,
       bankAccountId: input.bankAccountId ?? null,
       proofPath: input.proofPath ?? null,
       note: input.note ?? null,
     });
 
+    const noun = direction === 'withdrawal' ? 'withdrawal' : 'invoice payment';
     let row: { id: bigint };
     try {
       row = await this.db.walletInvoicePayment.create({
         data: {
           userId: merchantId,
+          direction,
           bankAccountId: prepared.bankAccountId,
           bankNameSnap: prepared.bankNameSnap,
           accountNumberSnap: prepared.accountNumberSnap,
@@ -138,7 +149,7 @@ export class InvoicesWriteService {
         e.code === DUPLICATE_KEY
       ) {
         throw AppException.conflict(
-          'You already have a payment request awaiting review. ' +
+          `You already have a ${noun} request awaiting review. ` +
             'Wait for it to be decided before sending another.',
         );
       }
@@ -150,17 +161,29 @@ export class InvoicesWriteService {
       action: 'invoice_payment.requested',
       entityType: 'invoice-payment',
       entityId: row.id,
-      summary: `Merchant requested an invoice payment of ${prepared.amountSrc.toFixed(2)} ${prepared.currencyCode}`,
+      summary: `Merchant requested a ${noun} of ${prepared.amountSrc.toFixed(2)} ${prepared.currencyCode}`,
       actorId: merchantId,
     });
-    // Tell whoever settles invoices that a request is waiting.
+    // Tell whoever settles invoices that a request is waiting. Every staffer who
+    // can open the Wallets page holds `wallet.invoices.settle`, so this reaches
+    // all of them.
     await this.notifications.emit({
-      type: 'invoice.request_submitted',
+      type:
+        direction === 'withdrawal'
+          ? 'invoice.withdrawal_submitted'
+          : 'invoice.request_submitted',
       entityType: 'invoice-payment',
       entityId: row.id.toString(),
-      title: 'Invoice payment request',
-      body: `A merchant submitted a payment of ${prepared.amountSrc.toFixed(2)} ${prepared.currencyCode} for review.`,
-      data: { paymentId: row.id.toString(), userId: merchantId.toString() },
+      title:
+        direction === 'withdrawal'
+          ? 'Withdrawal request'
+          : 'Invoice payment request',
+      body: `A merchant submitted a ${noun} of ${prepared.amountSrc.toFixed(2)} ${prepared.currencyCode} for review.`,
+      data: {
+        paymentId: row.id.toString(),
+        userId: merchantId.toString(),
+        direction,
+      },
       actorId: merchantId,
     });
     return row.id;
@@ -182,6 +205,9 @@ export class InvoicesWriteService {
         `This request is already ${row.status}. Nothing to decide.`,
       );
     }
+    const direction: Direction =
+      row.direction === 'withdrawal' ? 'withdrawal' : 'invoice';
+    const noun = direction === 'withdrawal' ? 'withdrawal' : 'invoice payment';
 
     if (input.decision === InvoiceDecision.reject) {
       await this.db.walletInvoicePayment.update({
@@ -198,28 +224,35 @@ export class InvoicesWriteService {
         action: 'invoice_payment.rejected',
         entityType: 'invoice-payment',
         entityId: id,
-        summary: `Invoice payment request #${id} rejected`,
+        summary: `${noun[0].toUpperCase()}${noun.slice(1)} request #${id} rejected`,
         actorId,
       });
       await this.notifications.emit({
-        type: 'invoice.request_rejected',
+        type:
+          direction === 'withdrawal'
+            ? 'invoice.withdrawal_rejected'
+            : 'invoice.request_rejected',
         entityType: 'invoice-payment',
         entityId: id.toString(),
-        title: 'Invoice payment declined',
+        title:
+          direction === 'withdrawal'
+            ? 'Withdrawal declined'
+            : 'Invoice payment declined',
         body: input.note
-          ? `Your payment request was declined: ${input.note}`
-          : 'Your invoice payment request was declined.',
+          ? `Your ${noun} request was declined: ${input.note}`
+          : `Your ${noun} request was declined.`,
         targets: [row.userId],
-        data: { paymentId: id.toString() },
+        data: { paymentId: id.toString(), direction },
         actorId,
       });
       return id;
     }
 
-    // approve → move the money against the LOCKED, current outstanding.
+    // approve → move the money against the LOCKED, current balance.
     await this.commitApproved(
       {
         userId: row.userId,
+        direction,
         amountSrc: row.amountSrc,
         amountBase: row.amountBase,
         currencyCode: row.currencyCode,
@@ -234,8 +267,174 @@ export class InvoicesWriteService {
       'merchant',
       id,
     );
-    await this.afterApproved(row.userId, actorId, id, 'merchant');
+    await this.afterApproved(row.userId, actorId, id, 'merchant', direction);
     return id;
+  }
+
+  // ── Admin: reset every wallet to zero (052) ─────────────────────────────
+
+  /**
+   * The "Reset all wallets" button. Zeroes `withdrawn_base` AND `pending_base`
+   * for every merchant, in EITHER direction, and leaves each one a public
+   * `wallet_txn` line so the move is visible in his history.
+   *
+   * SCALE (doctrine §5): `wallet_rollup` is one row per user, so at 100k
+   * merchants this is a bounded but large sweep. It is a COLD path (an admin
+   * clicks it by hand, rarely), so "slow but fine" — but never one giant lock:
+   * the work is chunked by `user_id`, one short transaction per chunk, and a
+   * Redis `setNx` guard stops a double-click from running it twice.
+   *
+   * Per merchant, inside the chunk transaction:
+   *   1. flip his `pending` order settlements to `rejected` (note 'reset') so
+   *      the pending bucket has nothing left to represent;
+   *   2. if `withdrawn_base <> 0`, write one `kind='adjustment'` txn for
+   *      `-withdrawn_base` — the row he sees, "Wallet reset";
+   *   3. `withdrawn_base = 0, pending_base = 0, ver = ver + 1`;
+   *   4. reject any open `wallet_invoice_payment` — its basis is gone.
+   */
+  async resetAllWallets(actorId: bigint): Promise<{ affected: number }> {
+    const LOCK = 'wallet:reset:lock';
+    const got = await this.cache.setNx(LOCK, String(actorId), 600);
+    if (!got) {
+      throw AppException.conflict(
+        'A wallet reset is already running. Give it a minute.',
+      );
+    }
+    const batchId = randomUUID();
+    try {
+      const CHUNK = 500;
+      let cursor = 0n;
+      let affected = 0;
+      const touched: bigint[] = [];
+
+      for (;;) {
+        const slice = await this.db.walletRollup.findMany({
+          where: {
+            userId: { gt: cursor },
+            OR: [{ withdrawnBase: { not: 0 } }, { pendingBase: { not: 0 } }],
+          },
+          orderBy: { userId: 'asc' },
+          take: CHUNK,
+          select: { userId: true, withdrawnBase: true, pendingBase: true },
+        });
+        if (slice.length === 0) break;
+        cursor = slice[slice.length - 1].userId;
+
+        await this.db.$transaction(async (tx) => {
+          for (const r of slice) {
+            const locked = await tx.$queryRaw<
+              { withdrawn_base: string; pending_base: string }[]
+            >`SELECT withdrawn_base, pending_base FROM wallet_rollup
+                WHERE user_id = ${r.userId} FOR UPDATE`;
+            if (locked.length === 0) continue;
+            const wb = new D(locked[0].withdrawn_base);
+            const pb = new D(locked[0].pending_base);
+            if (wb.isZero() && pb.isZero()) continue;
+
+            await tx.walletTxn.updateMany({
+              where: { userId: r.userId, status: 'pending', kind: 'order' },
+              data: {
+                status: 'rejected',
+                note: 'reset',
+                decidedBy: actorId,
+                decidedAt: new Date(),
+              },
+            });
+
+            if (!wb.isZero()) {
+              await tx.walletTxn.create({
+                data: {
+                  userId: r.userId,
+                  kind: 'adjustment',
+                  grossBase: wb.negated(),
+                  grossSrc: wb.negated(),
+                  currencyCode: 'USD',
+                  status: 'approved',
+                  note: 'Wallet reset',
+                  decidedBy: actorId,
+                  decidedAt: new Date(),
+                },
+              });
+            }
+
+            await tx.walletRollup.update({
+              where: { userId: r.userId },
+              data: {
+                withdrawnBase: new D(0),
+                pendingBase: new D(0),
+                ver: { increment: 1n },
+              },
+            });
+
+            await tx.walletInvoicePayment.updateMany({
+              where: { userId: r.userId, status: 'pending' },
+              data: {
+                status: 'rejected',
+                decidedBy: actorId,
+                decidedAt: new Date(),
+                note: 'wallet reset',
+              },
+            });
+          }
+        });
+
+        for (const r of slice) touched.push(r.userId);
+        affected += slice.length;
+      }
+
+      // Post-commit fan-out. The balances are already durable; everything here
+      // is best-effort and must NOT hold the response open across a 10k-merchant
+      // batch.
+      //   • caches: one variadic DEL per 500 keys (a stale card is the visible
+      //     failure, so this half is still awaited);
+      //   • notifications: fired and NOT awaited — one bell line per merchant,
+      //     in chunks, off the request path.
+      for (let i = 0; i < touched.length; i += 500) {
+        await this.cache.del(
+          ...touched.slice(i, i + 500).map((u) => walletOverviewKey(u)),
+        );
+      }
+      await this.invoices.invalidateLists();
+
+      const recipients = [...touched];
+      void (async () => {
+        for (const uid of recipients) {
+          try {
+            await this.notifications.emit({
+              type: 'invoice.wallet_reset',
+              entityType: 'wallet',
+              entityId: uid.toString(),
+              title: 'Your wallet was reset',
+              body: 'Your wallet balance has been reset to zero by the platform.',
+              targets: [uid],
+              data: { batchId },
+              actorId,
+            });
+          } catch {
+            /* best-effort; the reset itself is durable */
+          }
+        }
+      })();
+
+      this.activity.record({
+        action: 'wallet.reset_all',
+        entityType: 'wallet',
+        entityId: null,
+        summary: `Reset ${affected} merchant wallet${affected === 1 ? '' : 's'} to zero (batch ${batchId})`,
+        actorId,
+      });
+      return { affected };
+    } finally {
+      await this.cache.del(LOCK);
+    }
+  }
+
+  /** The side of a merchant's balance right now: below zero ⇒ he owes us. */
+  private async directionFor(userId: bigint): Promise<Direction> {
+    const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
+    return (rollup?.withdrawnBase ?? new D(0)).isNegative()
+      ? 'invoice'
+      : 'withdrawal';
   }
 
   // ── Bank accounts ───────────────────────────────────────────────────────
@@ -400,6 +599,7 @@ export class InvoicesWriteService {
    */
   private async prepare(
     userId: bigint,
+    direction: Direction,
     p: {
       amountSrc: string;
       bankAccountId: bigint | string | null;
@@ -408,10 +608,19 @@ export class InvoicesWriteService {
     },
   ): Promise<Prepared> {
     const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
-    if (!rollup || rollup.withdrawnBase.gte(0)) {
-      throw AppException.validation('This merchant has nothing outstanding.');
+    const balance = rollup?.withdrawnBase ?? new D(0);
+    // The cap is the balance magnitude. `invoice` needs it below zero (he owes
+    // us), `withdrawal` needs it above (we owe him). The authoritative re-check
+    // is redone under the row lock in `commitApproved`.
+    const capBase = direction === 'invoice' ? balance.negated() : balance;
+    if (capBase.lte(0)) {
+      throw AppException.validation(
+        direction === 'invoice'
+          ? 'This merchant has nothing outstanding.'
+          : 'This merchant has no balance to withdraw.',
+      );
     }
-    const outstandingBase = rollup.withdrawnBase.negated();
+    const outstandingBase = capBase;
 
     const currencies = await this.invoices.resolveCurrencies([userId]);
     const cur = currencies.get(userId.toString()) ?? {
@@ -435,12 +644,14 @@ export class InvoicesWriteService {
         : amountSrc.div(cur.blendedRate).toDecimalPlaces(2);
 
     if (amountBase.sub(outstandingBase).abs().lte(FULL_EPSILON)) {
-      // Paying (essentially) in full — zero the wallet exactly.
+      // (Essentially) the whole balance — zero the wallet exactly so a
+      // blended-rate rounding cent can't strand it.
       amountBase = outstandingBase;
     } else if (amountBase.gt(outstandingBase)) {
       throw AppException.validation(
-        `That is more than the ${outstandingBase.toFixed(2)} USD outstanding. ` +
-          'Overpayment is not allowed.',
+        direction === 'invoice'
+          ? `That is more than the ${outstandingBase.toFixed(2)} USD outstanding. Overpayment is not allowed.`
+          : `That is more than the ${outstandingBase.toFixed(2)} USD available to withdraw.`,
       );
     }
 
@@ -467,6 +678,7 @@ export class InvoicesWriteService {
 
     return {
       userId,
+      direction,
       amountSrc: amountSrc.toDecimalPlaces(2),
       amountBase,
       currencyCode: cur.currency,
@@ -490,15 +702,27 @@ export class InvoicesWriteService {
     source: 'admin' | 'merchant',
     existingId: bigint | null,
   ): Promise<bigint> {
+    const isInvoice = prepared.direction === 'invoice';
     return this.db.$transaction(async (tx) => {
       const locked = await tx.$queryRaw<{ withdrawn_base: string }[]>`
         SELECT withdrawn_base FROM wallet_rollup WHERE user_id = ${prepared.userId} FOR UPDATE`;
       if (locked.length === 0) {
-        throw AppException.validation('This merchant has nothing outstanding.');
+        throw AppException.validation(
+          isInvoice
+            ? 'This merchant has nothing outstanding.'
+            : 'This merchant has no balance to withdraw.',
+        );
       }
-      const outstandingBase = new D(locked[0].withdrawn_base).negated();
+      const balance = new D(locked[0].withdrawn_base);
+      // The cap under the lock — the CURRENT balance magnitude, not the figure
+      // the client sent and not the list cache.
+      const outstandingBase = isInvoice ? balance.negated() : balance;
       if (outstandingBase.lte(0)) {
-        throw AppException.validation('This merchant has nothing outstanding.');
+        throw AppException.validation(
+          isInvoice
+            ? 'This merchant has nothing outstanding.'
+            : 'This merchant has no balance to withdraw.',
+        );
       }
 
       let amountBase = prepared.amountBase;
@@ -506,25 +730,34 @@ export class InvoicesWriteService {
         amountBase = outstandingBase;
       } else if (amountBase.gt(outstandingBase)) {
         throw AppException.validation(
-          `The outstanding amount is now ${outstandingBase.toFixed(2)} USD, ` +
-            'less than this payment. Reject the request and ask the merchant to resubmit.',
+          `The ${isInvoice ? 'outstanding' : 'available'} amount is now ` +
+            `${outstandingBase.toFixed(2)} USD, less than this ` +
+            `${isInvoice ? 'payment' : 'withdrawal'}. Reject the request and ask the merchant to resubmit.`,
         );
       }
 
-      const txnId = await this.wallet.applyInvoicePayout(tx, {
-        userId: prepared.userId,
-        amountBase,
-        amountSrc: prepared.amountSrc,
-        currencyCode: prepared.currencyCode,
-        note: `Invoice payment (${source})`,
-      });
+      const txnId = isInvoice
+        ? await this.wallet.applyInvoicePayout(tx, {
+            userId: prepared.userId,
+            amountBase,
+            amountSrc: prepared.amountSrc,
+            currencyCode: prepared.currencyCode,
+            note: `Invoice payment (${source})`,
+          })
+        : await this.wallet.applyWithdrawal(tx, {
+            userId: prepared.userId,
+            amountBase,
+            amountSrc: prepared.amountSrc,
+            currencyCode: prepared.currencyCode,
+            note: `Withdrawal (${source})`,
+          });
 
       if (existingId) {
         await tx.walletInvoicePayment.update({
           where: { id: existingId },
           data: {
             status: 'approved',
-            amountBase, // may have snapped to the exact outstanding
+            amountBase, // may have snapped to the exact balance
             walletTxnId: txnId,
             decidedBy: actorId,
             decidedAt: new Date(),
@@ -537,6 +770,7 @@ export class InvoicesWriteService {
       const created = await tx.walletInvoicePayment.create({
         data: {
           userId: prepared.userId,
+          direction: prepared.direction,
           bankAccountId: prepared.bankAccountId,
           bankNameSnap: prepared.bankNameSnap,
           accountNumberSnap: prepared.accountNumberSnap,
@@ -564,9 +798,11 @@ export class InvoicesWriteService {
     actorId: bigint,
     paymentId: bigint,
     source: 'admin' | 'merchant',
+    direction: Direction,
   ): Promise<void> {
     await this.cache.del(walletOverviewKey(userId));
     await this.invoices.invalidateLists();
+    const noun = direction === 'withdrawal' ? 'withdrawal' : 'invoice payment';
     this.activity.record({
       action:
         source === 'admin'
@@ -576,27 +812,37 @@ export class InvoicesWriteService {
       entityId: paymentId,
       summary:
         source === 'admin'
-          ? `Recorded an invoice payment for user #${userId}`
-          : `Approved invoice payment request #${paymentId}`,
+          ? `Recorded a ${noun} for user #${userId}`
+          : `Approved ${noun} request #${paymentId}`,
       actorId,
     });
-    await this.notifications.emit({
-      type:
-        source === 'admin'
+    const type:
+      | 'invoice.payment_recorded'
+      | 'invoice.request_approved'
+      | 'invoice.withdrawal_approved' =
+      direction === 'withdrawal'
+        ? 'invoice.withdrawal_approved'
+        : source === 'admin'
           ? 'invoice.payment_recorded'
-          : 'invoice.request_approved',
+          : 'invoice.request_approved';
+    await this.notifications.emit({
+      type,
       entityType: 'invoice-payment',
       entityId: paymentId.toString(),
       title:
-        source === 'admin'
-          ? 'Invoice payment recorded'
-          : 'Invoice payment approved',
+        direction === 'withdrawal'
+          ? 'Withdrawal approved'
+          : source === 'admin'
+            ? 'Invoice payment recorded'
+            : 'Invoice payment approved',
       body:
-        source === 'admin'
-          ? 'A payment against your invoice was recorded. See your wallet for the receipt.'
-          : 'Your invoice payment request was approved.',
+        direction === 'withdrawal'
+          ? 'Your withdrawal request was approved. See your wallet for the record.'
+          : source === 'admin'
+            ? 'A payment against your invoice was recorded. See your wallet for the receipt.'
+            : 'Your invoice payment request was approved.',
       targets: [userId],
-      data: { paymentId: paymentId.toString() },
+      data: { paymentId: paymentId.toString(), direction },
       actorId,
     });
   }

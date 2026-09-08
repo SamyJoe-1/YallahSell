@@ -17,6 +17,7 @@ import {
 } from "@/lib/api/wallet";
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
+import { WithdrawBar } from "./WithdrawBar";
 
 
 /**
@@ -164,6 +165,9 @@ export default function WalletPage() {
   return (
     <div className="space-y-4">
       <WalletCards key={userId ?? "me"} userId={userId} refreshKey={refreshKey} />
+
+      {/* 052 — my own wallet only: draw down a positive balance. */}
+      {!userId && <WithdrawBar refreshKey={refreshKey} onDone={refresh} />}
 
       <DataTable<WalletTxnRow>
         title={userId ? "Wallet" : "My Wallet"}

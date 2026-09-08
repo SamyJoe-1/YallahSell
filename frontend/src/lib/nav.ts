@@ -218,12 +218,14 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "wallet.viewAll",
           },
           {
-            // 046 — merchants whose wallet Withdrawn Balance is negative (they
-            // owe the platform). "Paid" records a payment; a merchant's "Pay"
-            // request lands here as Review.
-            key: "finance-invoices",
-            labelKey: "nav.invoices",
-            href: "/invoices",
+            // 046 / 052 — every merchant with a non-zero wallet balance, in
+            // either direction. Negative → "Paid" records a payment. Positive →
+            // "Pay out" records a withdrawal. A merchant's own request lands
+            // here as Review. The page also carries the fleet-wide "Reset all
+            // wallets" action (`wallet.reset`).
+            key: "finance-wallets",
+            labelKey: "nav.wallets",
+            href: "/wallets",
             permission: "wallet.invoices.view",
           },
           {

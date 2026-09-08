@@ -1150,18 +1150,26 @@ export class AdminResolver {
       { key: 'note', label: 'Note', width: 30 },
       { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
     ],
-    // 046 — Finance → Invoices: one row per merchant in debt.
+    // 046 / 052 — Finance → Wallets: one row per merchant with a non-zero
+    // balance, in either direction.
     invoices: [
       { key: 'userId', label: 'Merchant ID', type: 'number', width: 12 },
       { key: 'userLabel', label: 'Merchant', width: 26 },
+      { key: 'direction', label: 'Direction', width: 12 },
       { key: 'bankLabel', label: 'Bank account', width: 30 },
-      { key: 'amountSrc', label: 'Outstanding', type: 'number', width: 16 },
+      { key: 'amountSrc', label: 'Balance', type: 'number', width: 16 },
       { key: 'currencyCode', label: 'Currency', width: 10 },
       {
         key: 'amountBase',
-        label: 'Outstanding (USD)',
+        label: 'Balance (USD)',
         type: 'number',
         width: 18,
+      },
+      {
+        key: 'balanceBase',
+        label: 'Signed balance (USD)',
+        type: 'number',
+        width: 20,
       },
       {
         key: 'hasOpenRequest',
