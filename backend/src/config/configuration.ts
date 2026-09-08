@@ -153,7 +153,15 @@ export default (): AppConfig => {
     port: parseInt(process.env.SMTP_PORT ?? '465', 10),
     user: process.env.SMTP_USER ?? '',
     password: process.env.SMTP_PASSWORD ?? '',
-    from: process.env.SMTP_FROM ?? 'YallahSell <no-reply@clickshare.store>',
+    // No SMTP_FROM ⇒ send as the authenticated mailbox (SMTP_USER). That is the
+    // one address guaranteed to pass SPF/DKIM for this account; a hardcoded
+    // vanity domain here just lands mail in spam. Placeholder only when nothing
+    // is configured at all (dev log mode).
+    from:
+      process.env.SMTP_FROM ??
+      (process.env.SMTP_USER
+        ? `YallahSell <${process.env.SMTP_USER}>`
+        : 'YallahSell <no-reply@yallahsell.com>'),
   },
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID ?? '',

@@ -9,7 +9,7 @@
 /coverage
 
 # env files (never commit secrets/DB creds)
-.env
+../.env
 .env.*
 !.env.example
 

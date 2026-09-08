@@ -22,7 +22,7 @@ yarn-error.log*
 pnpm-debug.log*
 
 # Env files (never commit secrets)
-.env
+backend/.env
 .env.*
 !.env.example
 run.bat

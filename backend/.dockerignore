@@ -9,7 +9,7 @@ dist
 
 # Secrets. NEVER bake an .env into an image: images get pushed to registries,
 # shared, and layer-inspected. Config is injected at run time.
-.env
+../.env
 .env.*
 !.env.example
 
