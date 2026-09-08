@@ -155,6 +155,9 @@ export class OrderListItemModel {
   dispatchStageLabelKey!: string | null;
   @Field(() => Int) countryId!: number;
   @Field() currencyCode!: string;
+  /** Display glyph for `currencyCode` (`country.currency_symbol`, code as
+   *  fallback) — what every money cell renders. */
+  @Field() currencySymbol!: string;
   /** Soft reference to users(id); the client resolves the name via DataLoader. */
   @Field(() => ID) merchantId!: string;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
@@ -601,6 +604,9 @@ export class OrderDetailModel {
   @Field(() => Int) epoch!: number;
   @Field(() => Int) countryId!: number;
   @Field() currencyCode!: string;
+  /** Display glyph for `currencyCode` (`country.currency_symbol`, code as
+   *  fallback) — what every money cell renders. */
+  @Field() currencySymbol!: string;
   @Field(() => ID) merchantId!: string;
   @Field(() => String, {
     nullable: true,
@@ -1117,6 +1123,43 @@ export class OrderSkuFilterOptionModel {
   @Field() titleEn!: string;
   @Field() titleAr!: string;
   @Field(() => String, { nullable: true }) variety!: string | null;
+}
+
+/**
+ * The navbar omni-search — one hit, orders side.
+ *
+ * `thumbnail` is the first primary line's product image (the same follow-up the
+ * queue list does), null when the order has no line yet — the client renders a
+ * placeholder square. `phone` is the raw stored national number; the box shows
+ * it under the client name.
+ */
+@ObjectType('QuickSearchOrder')
+export class QuickSearchOrderModel {
+  @Field(() => ID) id!: string;
+  @Field() clientName!: string;
+  @Field(() => String, { nullable: true }) phone!: string | null;
+  @Field(() => String, { nullable: true }) thumbnail!: string | null;
+}
+
+/** The navbar omni-search — one hit, products side. `price` is DECIMAL as a
+ * string (never a double), null when the product has no base price set. */
+@ObjectType('QuickSearchProduct')
+export class QuickSearchProductModel {
+  @Field(() => ID) id!: string;
+  @Field() titleEn!: string;
+  @Field() titleAr!: string;
+  @Field(() => String, { nullable: true }) thumbnail!: string | null;
+  @Field(() => String, { nullable: true }) price!: string | null;
+}
+
+/**
+ * Navbar omni-search result. Two bounded lists (≤6 each), never paginated — a
+ * dropdown, not a page. Sections the caller cannot see are empty, not omitted.
+ */
+@ObjectType('QuickSearch')
+export class QuickSearchModel {
+  @Field(() => [QuickSearchOrderModel]) orders!: QuickSearchOrderModel[];
+  @Field(() => [QuickSearchProductModel]) products!: QuickSearchProductModel[];
 }
 
 /**

@@ -103,8 +103,9 @@ export default function ReportsPage() {
   }, [queryKey, ready]);
 
   const cur = payload?.displayCurrency ?? "USD";
+  const curSym = payload?.displayCurrencySymbol ?? undefined;
   const m = (v: number | string, o?: { compact?: boolean; cents?: boolean }): string =>
-    fmtMoney(v, cur, o);
+    fmtMoney(v, cur, { ...o, symbol: curSym });
 
   const trendLabels = React.useMemo(
     () => (payload?.trend ?? []).map((b) => b.label),
@@ -114,10 +115,10 @@ export default function ReportsPage() {
   const buildSheets = React.useCallback((): Sheet[] => {
     if (!payload) return [];
     const notes = [
-      `Clickshare — Reports`,
+      `YallahSell — Reports`,
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
-      `Currency: ${payload.displayCurrency}${payload.converted ? " (converted)" : ""}`,
+      `Currency: ${payload.displayCurrencySymbol} (${payload.displayCurrency})${payload.converted ? " (converted)" : ""}`,
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ];
     const s = payload.summary;
@@ -178,7 +179,7 @@ export default function ReportsPage() {
         rows: payload.revenueByMarket.map((r) => [
           r.name,
           r.code,
-          r.currency,
+          `${r.currencySymbol} (${r.currency})`,
           Number(r.revenueLocal),
           Number(r.revenueBase),
         ]),
@@ -293,7 +294,13 @@ export default function ReportsPage() {
 
   return (
     <div className="cs-report pb-10">
-      <ReportHeader title="Reports" data={data} buildSheets={buildSheets} exportBase="Reports" />
+      <ReportHeader
+        title="Reports"
+        compact
+        data={data}
+        buildSheets={buildSheets}
+        exportBase="Reports"
+      />
 
       {error && (
         <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">

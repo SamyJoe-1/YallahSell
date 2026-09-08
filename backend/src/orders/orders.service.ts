@@ -636,12 +636,32 @@ export class OrdersService {
         ]),
       );
 
+      // Currency GLYPH per row — the display symbol (ر.س, DH, ₺…) for the
+      // order's FROZEN `currencyCode`, read from `country.currency_symbol`. NOT
+      // a join on the queue query (doctrine): one bounded follow-up over the
+      // handful of distinct codes on the page, inside the same 30s list cache.
+      // Keyed on the code, not the country id, so a snapshot currency that no
+      // longer matches its country still renders its own glyph. Falls back to
+      // the ISO code when a currency has no symbol on file.
+      const symCodes = [...new Set(rows.map((o) => o.currencyCode))];
+      const symRows = symCodes.length
+        ? await this.db.country.findMany({
+            where: { currencyCode: { in: symCodes }, currencySymbol: { not: null } },
+            select: { currencyCode: true, currencySymbol: true },
+          })
+        : [];
+      const symbolByCode = new Map(
+        symRows.map((c) => [c.currencyCode, c.currencySymbol]),
+      );
+
       return {
         rows: rows.map((o) => {
           const first = firstByOrder.get(o.id.toString()) ?? { en: null, ar: null };
           return {
             ...o,
             id: o.id.toString(),
+            currencySymbol:
+              symbolByCode.get(o.currencyCode) ?? o.currencyCode,
             merchantId: o.merchantId.toString(),
             agentId: o.agentId?.toString() ?? null,
             dispatchStage: o.dispatchStage ?? null,
@@ -1090,6 +1110,230 @@ export class OrdersService {
     );
   }
 
+  /**
+   * The navbar omni-search — up to `QUICK_LIMIT` orders + the same number of
+   * products for a 2+ char term.
+   *
+   * ROUTING (`quickPlan`): the term decides which section fires, and each
+   * section only ever matches its OWN fields — a product title can never
+   * surface an order, a client name can never surface a product.
+   *
+   *   all digits              → ORDERS only   (id / phone prefix / numeric ref)
+   *   phone-shaped (+/00/…)    → ORDERS only   (phone prefix)
+   *   CS-… reference           → ORDERS only   (reference)
+   *   other code (dash+digit)  → PRODUCTS only (SKU code)
+   *   plain text               → BOTH, split:  ORDERS by client name,
+   *                              PRODUCTS by title / description / SKU code
+   *
+   * The plain-text case still hits both because a bare word is genuinely
+   * ambiguous (a name or a title) — but with the fields kept apart, "wireless"
+   * returns products and "Rana" returns orders, with no cross-noise.
+   *
+   * Cache policy:
+   *   key         ord:fopt:quick:<scope>:<term>   (scope = "all" for an
+   *               orders.viewAll holder, "u<id>" otherwise — the order side is
+   *               viewer-scoped and MUST NOT be shared across scopes)
+   *   ttl         ORDER_FILTER_OPT_TTL (5m) — same tier as the queue's other
+   *               server-searched typeaheads. The keyspace is unbounded (one
+   *               entry per distinct term), so the TTL is a memory bound; a
+   *               renamed client / product or a brand-new order lags the box by
+   *               at most one coffee break, which is acceptable for a
+   *               suggestion dropdown. No write-path invalidation.
+   *
+   * `take` is a hard 6 per side — this is a dropdown, never a listing. The
+   * order arm ANDs `scopeFor` so a non-`orders.viewAll` caller only ever
+   * sees their own rows. `description*` is a Text column with no dedicated
+   * index; at 10k products the `contains` scan is a few ms, but the proper
+   * home for fuzzy product search is the FULLTEXT `CatalogSearchService`.
+   *
+   * Permission gating (which of the two sections the caller may see) is the
+   * resolver's job — it blanks a section AFTER this read so the cache entry
+   * stays keyed on (scope, term) alone.
+   */
+  async quickSearch(
+    viewer: Viewer,
+    termRaw: string,
+  ): Promise<{
+    orders: Array<{
+      id: string;
+      clientName: string;
+      phone: string | null;
+      thumbnail: string | null;
+    }>;
+    products: Array<{
+      id: string;
+      titleEn: string;
+      titleAr: string;
+      thumbnail: string | null;
+      price: string | null;
+    }>;
+  }> {
+    const term = (termRaw ?? '').trim();
+    if (term.length < 2) return { orders: [], products: [] };
+
+    const scope = viewer.canViewAll ? 'all' : `u${viewer.id}`;
+    const key = orderFilterOptKey('quick', `${scope}:${term.toLowerCase()}`);
+    const take = OrdersService.QUICK_LIMIT;
+    const plan = OrdersService.quickPlan(term);
+
+    return this.cache.getOrLoad(
+      key,
+      ORDER_FILTER_OPT_TTL,
+      async () => {
+        const [orderRows, productRows] = await Promise.all([
+          plan.orderWhere
+            ? this.db.order.findMany({
+                where: {
+                  deletedAt: null,
+                  // AND, not spread: both `scopeFor` (own rows for a non-viewAll
+                  // caller) and the routed term clause can carry a top-level
+                  // OR, so spreading would let one overwrite the other.
+                  AND: [this.scopeFor(viewer), plan.orderWhere],
+                },
+                orderBy: { id: 'desc' },
+                take,
+                select: { id: true, clientName: true, clientPhone: true },
+              })
+            : Promise.resolve(
+                [] as Array<{
+                  id: bigint;
+                  clientName: string;
+                  clientPhone: string | null;
+                }>,
+              ),
+          plan.productWhere
+            ? this.db.product.findMany({
+                where: { deletedAt: null, AND: [plan.productWhere] },
+                orderBy: { titleEn: 'asc' },
+                take,
+                select: {
+                  id: true,
+                  titleEn: true,
+                  titleAr: true,
+                  thumbnail: true,
+                  price: true,
+                },
+              })
+            : Promise.resolve(
+                [] as Array<{
+                  id: number;
+                  titleEn: string;
+                  titleAr: string;
+                  thumbnail: string | null;
+                  price: Prisma.Decimal | null;
+                }>,
+              ),
+        ]);
+
+        // First primary line's product thumbnail per order — the same bounded
+        // follow-up the queue list runs, no join on the hits query.
+        const orderIds = orderRows.map((o) => o.id);
+        const firstItems = orderIds.length
+          ? await this.db.orderItem.findMany({
+              where: { orderId: { in: orderIds }, kind: 'primary' },
+              orderBy: { id: 'asc' },
+              distinct: ['orderId'],
+              select: {
+                orderId: true,
+                sku: {
+                  select: { products: { select: { thumbnail: true } } },
+                },
+              },
+            })
+          : [];
+        const thumbByOrder = new Map(
+          firstItems.map((i) => [
+            i.orderId.toString(),
+            absoluteMediaUrl(i.sku?.products.thumbnail) ?? null,
+          ]),
+        );
+
+        return {
+          orders: orderRows.map((o) => ({
+            id: o.id.toString(),
+            clientName: o.clientName,
+            phone: o.clientPhone ?? null,
+            thumbnail: thumbByOrder.get(o.id.toString()) ?? null,
+          })),
+          products: productRows.map((p) => ({
+            id: p.id.toString(),
+            titleEn: p.titleEn,
+            titleAr: p.titleAr,
+            thumbnail: absoluteMediaUrl(p.thumbnail) ?? null,
+            price: p.price != null ? p.price.toFixed(2) : null,
+          })),
+        };
+      },
+    );
+  }
+
+  /** Dropdown, not a listing: a hard cap per side for the navbar omni-search. */
+  private static readonly QUICK_LIMIT = 6;
+
+  /**
+   * Route a quick-search term to the order side, the product side, or both.
+   *
+   * A `null` clause means "do not run that arm at all" — so a SKU code never
+   * runs an order query, and a bare product word never runs a `reference` /
+   * SKU match against orders. `q` is already trimmed and ≥2 chars.
+   */
+  private static quickPlan(q: string): {
+    orderWhere: Prisma.OrderWhereInput | null;
+    productWhere: Prisma.ProductWhereInput | null;
+  } {
+    // Pure digits — order id (PK, ≤15) / phone prefix / numeric reference.
+    if (/^\d+$/.test(q)) {
+      const or: Prisma.OrderWhereInput[] = [{ reference: { contains: q } }];
+      if (q.length <= 15) or.push({ id: BigInt(q) });
+      or.push({ clientPhone: { startsWith: q } });
+      return { orderWhere: { OR: or }, productWhere: null };
+    }
+
+    // Phone-shaped — a '+'/'00' prefix or a run of digits with phone
+    // punctuation and nothing else. Reduced to the stored national part.
+    if (/^[\d+()\s-]+$/.test(q) && /\d/.test(q)) {
+      const nat = OrdersService.nationalDigits(q);
+      return {
+        orderWhere: nat ? { clientPhone: { startsWith: nat } } : {},
+        productWhere: null,
+      };
+    }
+
+    // `CS-…` — our order reference, orders only.
+    if (/^cs-/i.test(q)) {
+      return {
+        orderWhere: { reference: { contains: q.toUpperCase() } },
+        productWhere: null,
+      };
+    }
+
+    // Any other code shape (a dash and a digit) — a SKU code, products only.
+    if (q.includes('-') && /\d/.test(q)) {
+      return {
+        orderWhere: null,
+        productWhere: { product_skus: { some: { code: { contains: q } } } },
+      };
+    }
+
+    // Plain text — a name or a title. Orders match the client name ONLY;
+    // products match title / description / SKU code. Kept apart so the two
+    // never contaminate each other.
+    return {
+      orderWhere: { clientName: { contains: q } },
+      productWhere: {
+        OR: [
+          { titleEn: { contains: q } },
+          { titleAr: { contains: q } },
+          { titleRu: { contains: q } },
+          { descriptionEn: { contains: q } },
+          { descriptionAr: { contains: q } },
+          { descriptionRu: { contains: q } },
+          { product_skus: { some: { code: { contains: q } } } },
+        ],
+      },
+    };
+  }
+
   /** `variety_json` → "Red / XL". Values only; malformed → null, never throws. */
   private static skuVariety(json: unknown): string | null {
     if (!json) return null;
@@ -1268,9 +1512,9 @@ export class OrdersService {
             contacts: { orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: 50 },
             fees: { orderBy: { createdAt: 'asc' } },
             cancelReason: true,
-            // Three tiny joins on indexed FKs, inside the SAME cached document.
-            // The alternative — resolving them per request — would issue three
-            // queries on every render of a page the cache exists to make free.
+            // Tiny joins on indexed FKs, inside the SAME cached document. The
+            // alternative — resolving them per request — would issue a query
+            // each on every render of a page the cache exists to make free.
             city: { select: { id: true, nameEn: true, nameAr: true } },
             area: { select: { id: true, nameEn: true, nameAr: true } },
             integration: {
@@ -1299,6 +1543,19 @@ export class OrdersService {
           },
         });
         if (!order) throw AppException.notFound('Order not found');
+
+        // Display glyph for the order's FROZEN currency — same code-keyed lookup
+        // the list path uses, so list and detail never disagree. One indexed
+        // read, inside this cached document.
+        const currencyRow = await this.db.country.findFirst({
+          where: {
+            currencyCode: order.currencyCode,
+            currencySymbol: { not: null },
+          },
+          select: { currencySymbol: true },
+        });
+        const currencySymbol =
+          currencyRow?.currencySymbol ?? order.currencyCode;
 
         // WHO made each call. Resolved as ONE batched query over the distinct
         // agent ids on this order — never a lookup per contact row, which is
@@ -1334,6 +1591,7 @@ export class OrdersService {
 
         return {
           ...order,
+          currencySymbol,
           items: order.items.map((i) => ({
             ...i,
             ...(offerability.get(i.id) ?? {

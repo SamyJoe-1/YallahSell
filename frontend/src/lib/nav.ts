@@ -385,7 +385,7 @@ export const NAV_SECTIONS: NavSection[] = [
  *
  *   Get Started · Dashboard (3 service pages) · Profile · Wallet ·
  *   Orders (All / Pending / Processing / Shipping / Returned) · Products ·
- *   Stores (Integrations / Landing Pages) ·
+ *   Reports · Stores (Integrations / Landing Pages) ·
  *   Invoices (My Invoices / Bank Accounts) — pinned last
  *
  * One section, no header. Every href here already resolves to a real page.
@@ -422,6 +422,16 @@ const MERCHANT_SECTIONS: NavSection[] = [
         ],
       },
       { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
+      {
+        // Reports — a LEAF for the merchant (not the four-page toggler staff
+        // get), straight to `/reports`. Every figure on it is force-scoped to
+        // this merchant server-side (`reports.viewOwn`), and the page hides its
+        // "Merchant" filter for him. Sits right after Products by request.
+        key: "reports",
+        labelKey: "nav.reports",
+        icon: "analytics",
+        href: "/reports",
+      },
       {
         // Stores is a TOGGLER for a merchant too now (041). It was a leaf
         // straight to Integrations while that was the only thing under it;

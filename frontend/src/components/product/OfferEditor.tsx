@@ -333,7 +333,7 @@ export function OfferEditor({
                     </Cell>
                   )}
 
-                  <Cell label={`Price (${country?.currencyCode ?? ""})`}>
+                  <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                     <div id={`price-wrap-${offer.countryId}`} className="relative">
                       <input
                         aria-label="Product price before discount"
@@ -375,7 +375,7 @@ export function OfferEditor({
                               }
                             />
                           </Cell>
-                          <Cell label={`Final price (${country?.currencyCode ?? ""})`}>
+                          <Cell label={`Final price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                             <input
                               className={fieldClass}
                               type="number"
@@ -390,7 +390,7 @@ export function OfferEditor({
                             />
                             {savedAmount(offer) !== undefined && (
                               <span className="text-[11px] font-medium text-success">
-                                saves {savedAmount(offer)} {country?.currencyCode ?? ""}
+                                saves {savedAmount(offer)} {country?.currencySymbol ?? country?.currencyCode ?? ""}
                               </span>
                             )}
                           </Cell>
@@ -504,7 +504,7 @@ export function OfferEditor({
                           )}
 
                           {!hasVariants ? (
-                            <Cell label={`Price (${country?.currencyCode ?? ""})`}>
+                            <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                               <input
                                 aria-label="Services price"
                                 className={fieldClass}

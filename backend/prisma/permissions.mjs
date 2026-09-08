@@ -180,10 +180,17 @@ export const PERMISSIONS = [
   // that produced it, which nobody has ever asked for.
   //
   // Aggregates, not rows: this grant never widens what an individual order or
-  // customer record shows, so it does not need a `viewAll` sibling the way
-  // `orders.view` does. Deliberately absent from SELLER_PERMS — a merchant sees
-  // his own wallet and his own orders, never the platform's totals.
+  // customer record shows.
+  //
+  //   reports.view     the PLATFORM totals — every merchant, every market. Staff.
+  //   reports.viewOwn  the SAME pages, force-scoped to the caller's own
+  //                    merchant_id. This is the `viewAll` split after all: a
+  //                    merchant now gets Reports, but only his own numbers, and
+  //                    the "Merchant" filter is gone for him because there is
+  //                    only ever one answer. The resolver picks the scope from
+  //                    whichever key the caller holds (`.view` wins).
   ['reports.view', 'reports'],
+  ['reports.viewOwn', 'reports'],
   // ── Catalog content (dashboard sections) ───────────────────────────────────
   // Split view/manage like every pair above: "can see the category tree" and
   // "can rename a category the whole storefront navigates by" are not the same
@@ -344,6 +351,9 @@ export const SELLER_PERMS = [
   // Deliberately NOT `products.manage` (staff, writes a live row), NOT
   // `products.stock`, NOT `products.pricing` (he submits requests instead).
   'products.view', 'products.request',
+  // Reports — HIS OWN only. `reports.viewOwn` makes the resolver force
+  // merchant_id = me on every figure; the sidebar row sits after Products.
+  'reports.viewOwn',
   'wallet.view', 'profile.manage',
   // Add + edit his own store connections directly, like staff. NOT
   // `integrations.delete` (new, staff-only) and NOT `integrations.viewAll`

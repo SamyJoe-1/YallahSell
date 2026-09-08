@@ -39,46 +39,49 @@ export function moneyCompact(n: number): string {
  * NOT always USD.
  *
  * The owner's rule: report in the order's own local currency, and only fall
- * back to USD when a selection spans more than one. The backend resolves which;
- * the frontend is handed the amount plus the code and only has to render it.
- * A prefix symbol is used where one is unambiguous, otherwise the ISO code.
+ * back to USD when a selection spans more than one. The backend resolves which,
+ * and hands the frontend the amount, the ISO code AND the display glyph
+ * (`country.currencySymbol` — the same source orders / catalog / landing use).
+ *
+ * ALWAYS prefer that glyph. `CURRENCY_PREFIX` is only a last-resort fallback for
+ * the rare call site that still has a bare code and no symbol; it is NOT a
+ * second source of truth — do not extend it, fix the data instead.
  */
 const CURRENCY_PREFIX: Record<string, string> = {
   USD: "$",
   EUR: "€",
   GBP: "£",
-  SAR: "SR ",
-  AED: "AED ",
-  MAD: "DH ",
-  EGP: "E£ ",
-  KWD: "KD ",
-  QAR: "QR ",
-  BHD: "BD ",
-  OMR: "OMR ",
-  JOD: "JD ",
   TRY: "₺",
 };
 
 export function currencyPrefix(code: string): string {
-  return CURRENCY_PREFIX[code?.toUpperCase()] ?? `${code} `;
+  return CURRENCY_PREFIX[code?.toUpperCase()] ?? code;
 }
 
+/**
+ * The glyph goes AFTER the amount, one space: `1,240 ر.س`, `1.2M ₺`, `84 $`.
+ * (Owner's call — a single rule beats "prefix for $/€, suffix for the rest".)
+ */
 export function fmtMoney(
   value: number | string,
   currency = "USD",
-  opts: { compact?: boolean; cents?: boolean } = {},
+  opts: { compact?: boolean; cents?: boolean; symbol?: string | null } = {},
 ): string {
   const n = typeof value === "string" ? Number(value) : value;
   if (!Number.isFinite(n)) return "—";
-  const p = currencyPrefix(currency);
+  const sym = (
+    opts.symbol && opts.symbol !== currency
+      ? opts.symbol
+      : currencyPrefix(currency)
+  ).trim();
   if (opts.compact) {
     const abs = Math.abs(n);
-    if (abs >= 1_000_000) return `${p}${DEC1.format(n / 1_000_000)}M`;
-    if (abs >= 10_000) return `${p}${DEC1.format(n / 1_000)}k`;
+    if (abs >= 1_000_000) return `${DEC1.format(n / 1_000_000)}M ${sym}`;
+    if (abs >= 10_000) return `${DEC1.format(n / 1_000)}k ${sym}`;
   }
-  return `${p}${(opts.cents ? MONEY_2 : MONEY).format(
+  return `${(opts.cents ? MONEY_2 : MONEY).format(
     opts.cents ? n : Math.round(n),
-  )}`;
+  )} ${sym}`;
 }
 
 export function compact(n: number): string {

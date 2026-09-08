@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { useI18n } from "@/lib/i18n";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { AsyncField } from "@/components/table/FilterPanel";
 import type { FilterDef } from "@/components/table/types";
 import { PRESET_LABELS } from "@/lib/analytics/range";
@@ -63,6 +64,13 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
   const { filters, setFilters, clearFilter, reset, activeCount, dirty } = data;
   const [open, setOpen] = React.useState(false);
 
+  // A merchant (`reports.viewOwn`, not `reports.view`) only ever sees his own
+  // rows — the backend forces it — so "filter by Merchant" and "filter by
+  // Agent" are both controls with one possible answer. Staff (`reports.view`)
+  // keep them; for a merchant the fields and their pills are hidden.
+  const user = useDashboardUser();
+  const staffScope = !!user?.permissions?.includes("reports.view");
+
   // Preload the market list once so its pills resolve to names on first paint.
   React.useEffect(() => {
     fetchDialCodes()
@@ -72,7 +80,10 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
       .catch(() => undefined);
   }, []);
 
-  const pills = React.useMemo(() => buildPills(filters), [filters]);
+  const pills = React.useMemo(
+    () => buildPills(filters, staffScope),
+    [filters, staffScope],
+  );
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -119,6 +130,7 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
       {open && (
         <FilterPopup
           filters={filters}
+          staffScope={staffScope}
           onClose={() => setOpen(false)}
           onApply={(next) => {
             setFilters(next);
@@ -138,7 +150,7 @@ interface Pill {
   text: string;
 }
 
-function buildPills(f: ReportFilters): Pill[] {
+function buildPills(f: ReportFilters, staffScope = true): Pill[] {
   const out: Pill[] = [];
   if (f.preset !== "last_30") {
     const label =
@@ -160,7 +172,7 @@ function buildPills(f: ReportFilters): Pill[] {
       .join(", ");
     out.push({ key: "cc", filterKey: "countries", text: `Markets: ${names}` });
   }
-  if (f.merchantId) {
+  if (f.merchantId && staffScope) {
     out.push({
       key: "merchant",
       filterKey: "merchantId",
@@ -174,7 +186,7 @@ function buildPills(f: ReportFilters): Pill[] {
       text: `Product: ${labelCache.get(`p:${f.productId}`) ?? `#${f.productId}`}`,
     });
   }
-  if (f.agentId) {
+  if (f.agentId && staffScope) {
     out.push({
       key: "agent",
       filterKey: "agentId",
@@ -256,10 +268,12 @@ const ENTITY_DEFS: FilterDef[] = [
 
 function FilterPopup({
   filters,
+  staffScope,
   onClose,
   onApply,
 }: {
   filters: ReportFilters;
+  staffScope: boolean;
   onClose: () => void;
   onApply: (next: Partial<ReportFilters>) => void;
 }) {
@@ -373,8 +387,11 @@ function FilterPopup({
             )}
           </div>
 
-          {/* Markets — full row */}
-          <div className="sm:col-span-2">
+          {/* Markets → Product → Merchant → Agent, two per row, no field
+              spanning the full width. Merchant AND Agent are dropped for a
+              merchant viewer — his reports are his own rows only, so neither
+              is a question he can ask. */}
+          <div>
             <FieldLabel>Markets</FieldLabel>
             <AsyncField
               filter={ENTITY_DEFS[0]}
@@ -387,21 +404,31 @@ function FilterPopup({
             />
           </div>
 
-          {/* Merchant / Product / Agent */}
-          {(["merchantId", "productId", "agentId"] as const).map((key, i) => (
-            <div key={key} className={key === "agentId" ? "sm:col-span-2" : undefined}>
-              <FieldLabel>{ENTITY_DEFS[i + 1].label}</FieldLabel>
-              <AsyncField
-                filter={ENTITY_DEFS[i + 1]}
-                multi={false}
-                value={draft[key]}
-                onChange={(v) => set(key, (v as string) || undefined)}
-                draft={entityDraft}
-                depValue={undefined}
-                t={t}
-              />
-            </div>
-          ))}
+          {(
+            [
+              ["productId", 2],
+              ["merchantId", 1],
+              ["agentId", 3],
+            ] as const
+          )
+            .filter(
+              ([key]) =>
+                staffScope || (key !== "merchantId" && key !== "agentId"),
+            )
+            .map(([key, defIdx]) => (
+              <div key={key}>
+                <FieldLabel>{ENTITY_DEFS[defIdx].label}</FieldLabel>
+                <AsyncField
+                  filter={ENTITY_DEFS[defIdx]}
+                  multi={false}
+                  value={draft[key]}
+                  onChange={(v) => set(key, (v as string) || undefined)}
+                  draft={entityDraft}
+                  depValue={undefined}
+                  t={t}
+                />
+              </div>
+            ))}
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-5 py-3">

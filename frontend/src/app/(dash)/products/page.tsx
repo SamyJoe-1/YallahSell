@@ -259,7 +259,7 @@ export default function ProductsPage() {
         render: (p) =>
           p.fromPrice ? (
             <Num>
-              <span className="whitespace-nowrap">{`${p.fromPrice} ${p.currencyCode ?? ""}`}</span>
+              <span className="whitespace-nowrap">{`${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`}</span>
             </Num>
           ) : p.isWholesale ? (
             <span className="whitespace-nowrap text-[var(--text-body)]">(-)</span>

@@ -228,6 +228,7 @@ export class OrdersMapper {
       epoch: o.epoch,
       countryId: o.countryId,
       currencyCode: o.currencyCode,
+      currencySymbol: o.currencySymbol ?? o.currencyCode,
       merchantId: o.merchantId.toString(),
       merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,

@@ -68,7 +68,7 @@ export function TotalsCard({
 }) {
   const { t } = useI18n();
   const m = order.money;
-  const cur = order.currencyCode;
+  const cur = order.currencySymbol;
 
   const [editing, setEditing] = React.useState<"primary" | "final" | null>(null);
 
@@ -296,7 +296,7 @@ function TotalDialog({
     >
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
-          {order.currencyCode}
+          {order.currencySymbol}
         </span>
         <input
           data-autofocus
@@ -310,7 +310,7 @@ function TotalDialog({
       {kind === "final" && (
         <p className="mt-2 text-[11px] text-[var(--text-muted)]">
           {t("orders.finalFloor", {
-            min: formatMoney(order.money.primaryTotal, order.currencyCode),
+            min: formatMoney(order.money.primaryTotal, order.currencySymbol),
           })}
         </p>
       )}

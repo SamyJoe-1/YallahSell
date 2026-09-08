@@ -480,7 +480,7 @@ export default function OrdersPage() {
               }
               secondary={
                 <Pill tone={zeroTotal ? "danger" : "success"}>
-                  {formatMoney(o.payableTotal, o.currencyCode)}
+                  {formatMoney(o.payableTotal, o.currencySymbol)}
                 </Pill>
               }
             />

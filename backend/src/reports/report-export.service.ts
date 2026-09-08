@@ -101,7 +101,7 @@ export class ReportsExportService {
     try {
       const payload = await this.reports.report(filter);
       const buf = await this.pdf.render({
-        title: 'Clickshare — Reports',
+        title: 'YallahSell — Reports',
         meta: this.metaLines(filter, payload),
         sections: this.sections(payload),
       });
@@ -168,7 +168,7 @@ export class ReportsExportService {
         `${filter.merchantId ? `  ·  merchant #${filter.merchantId}` : ''}` +
         `${filter.productId ? `  ·  product #${filter.productId}` : ''}` +
         `${filter.agentId ? `  ·  agent #${filter.agentId}` : ''}`,
-      `Currency: ${p.displayCurrency}${p.converted ? ' (converted from mixed local currencies)' : ''}`,
+      `Currency: ${p.displayCurrencySymbol} (${p.displayCurrency})${p.converted ? ' (converted from mixed local currencies)' : ''}`,
       `Generated: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
     ];
   }
@@ -236,7 +236,7 @@ export class ReportsExportService {
         rows: p.revenueByMarket.map((r) => [
           r.name,
           r.code,
-          r.currency,
+          `${r.currencySymbol} (${r.currency})`,
           r.revenueLocal,
           r.revenueBase,
         ]),

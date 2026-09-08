@@ -1526,7 +1526,7 @@ function MerchantMarketEditor({
                     />
                   </Cell>
 
-                  <Cell label={`Price (${country?.currencyCode ?? ""})`}>
+                  <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                     <input
                       className={fieldClass}
                       type="number"
@@ -1654,7 +1654,7 @@ function MarketSummary({
               {o.baseSku || "—"}
             </span>
             <span className="text-xs text-[var(--text-body)]">
-              {o.defaultTraderPrice ?? "—"} {country?.currencyCode}
+              {o.defaultTraderPrice ?? "—"} {country?.currencySymbol ?? country?.currencyCode}
             </span>
             <span className="text-xs text-[var(--text-body)]">
               {o.baseStock ?? 0} in stock
@@ -1747,7 +1747,7 @@ function Review({
               <span className="font-medium">{c?.name ?? o.countryId}</span>
               <span className="text-xs text-[var(--text-body)]">
                 {own.length} SKU{own.length === 1 ? "" : "s"} · {units} units ·{" "}
-                {c?.currencyCode}
+                {c?.currencySymbol ?? c?.currencyCode}
               </span>
             </li>
           );

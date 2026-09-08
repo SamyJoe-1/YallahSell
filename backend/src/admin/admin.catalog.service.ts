@@ -219,6 +219,7 @@ export class AdminCatalogService {
                 nameEn: true,
                 flagSvg: true,
                 currencyCode: true,
+                currencySymbol: true,
               },
             },
           },
@@ -257,6 +258,8 @@ export class AdminCatalogService {
         availableUnits: p.offers.reduce((n, o) => n + o.availableUnits, 0),
         fromPrice: cheapest?.minTraderPrice?.toFixed(2),
         currencyCode: cheapest?.country.currencyCode,
+        currencySymbol:
+          cheapest?.country.currencySymbol ?? cheapest?.country.currencyCode,
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),
       };
@@ -279,12 +282,12 @@ export class AdminCatalogService {
         select: {
           productId: true,
           sellPrice: true,
-          country: { select: { currencyCode: true } },
+          country: { select: { currencyCode: true, currencySymbol: true } },
         },
       });
       const best = new Map<
         number,
-        { price: Prisma.Decimal; currency: string }
+        { price: Prisma.Decimal; currency: string; symbol: string }
       >();
       for (const sp of sellPrices) {
         const current = best.get(sp.productId);
@@ -292,6 +295,7 @@ export class AdminCatalogService {
           best.set(sp.productId, {
             price: sp.sellPrice!,
             currency: sp.country.currencyCode,
+            symbol: sp.country.currencySymbol ?? sp.country.currencyCode,
           });
         }
       }
@@ -300,6 +304,7 @@ export class AdminCatalogService {
         if (hit) {
           r.fromPrice = hit.price.toFixed(2);
           r.currencyCode = hit.currency;
+          r.currencySymbol = hit.symbol;
         }
       }
     }

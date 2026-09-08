@@ -39,6 +39,7 @@ export interface ProductHeader {
   totalStock: number;
   fromPrice?: string;
   currencyCode?: string;
+  currencySymbol?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,7 +55,7 @@ export async function fetchProductHeader(productId: number): Promise<ProductHead
        adminProductHeader(productId: $productId) {
          id titleEn titleAr slug thumbnail categoryName
          status statusLabel availability isDropshipping isWholesale
-         marketCount skuCount totalStock fromPrice currencyCode
+         marketCount skuCount totalStock fromPrice currencyCode currencySymbol
          createdAt updatedAt
        }
      }`,

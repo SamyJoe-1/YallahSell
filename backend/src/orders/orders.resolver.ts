@@ -45,6 +45,7 @@ import {
   OrderStatusCountModel,
   OrderTransitionResultModel,
   ProductOptionModel,
+  QuickSearchModel,
   SetFinalTotalInput,
   SetPrimaryTotalInput,
   TransitionOrderInput,
@@ -208,6 +209,36 @@ export class OrdersResolver {
       await this.viewer(me),
       args,
     )) as OrderStatusCountModel[];
+  }
+
+  /**
+   * The dashboard navbar's omni-search box.
+   *
+   * Authenticated-only (class `GqlAuthGuard`), NOT `@Permissions`-gated: the
+   * box has two independent sections and a caller may legitimately hold only
+   * one of `orders.view` / `products.view`. Each section is blanked here when
+   * the caller lacks its grant, so the cache entry inside the service stays
+   * keyed on (scope, term) — never on the permission set.
+   */
+  @Query(() => QuickSearchModel, {
+    name: 'quickSearch',
+    description:
+      'Navbar omni-search: ≤6 orders + ≤6 products for a 2+ char term. Orders are scoped by `orders.viewAll` exactly like the queue. Cached 5m per (scope, term).',
+  })
+  async quickSearch(
+    @Args('q', { type: () => String }) q: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QuickSearchModel> {
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    const canOrders = perms.has('orders.view');
+    const canProducts = perms.has('products.view');
+    if (!canOrders && !canProducts) return { orders: [], products: [] };
+
+    const hits = await this.orders.quickSearch(await this.viewer(me), q);
+    return {
+      orders: canOrders ? hits.orders : [],
+      products: canProducts ? hits.products : [],
+    };
   }
 
   @Query(() => OrderDetailModel)

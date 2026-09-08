@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { cn } from "@/lib/cn";
 import { ExportMenu } from "./ExportMenu";
 import { ReportFilterBar } from "./ReportFilterBar";
 import { marketName } from "@/lib/analytics/mock";
@@ -21,6 +22,12 @@ interface Props {
    * team, seniority, attainment band and a search box).
    */
   extra?: React.ReactNode;
+  /**
+   * `/reports` layout: drop the page title block and fold the export control
+   * into the end of the (sticky) filter row as a small button. The three
+   * prototype sibling pages keep the titled header.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -39,36 +46,51 @@ export function ReportHeader({
   buildSheets,
   exportBase,
   extra,
+  compact,
 }: Props) {
   const { filters, range } = data;
 
+  const exportMenu = (
+    <ExportMenu
+      buildSheets={buildSheets}
+      filters={filters}
+      range={range}
+      base={exportBase}
+      reportInput={data.apiInput}
+      compact={compact}
+    />
+  );
+
   return (
     <header className="cs-report-header mb-4">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <h1 className="font-display text-[22px] font-semibold leading-tight tracking-tight text-[var(--text)]">
-            {title}
-          </h1>
-          {description && (
-            <p className="mt-0.5 max-w-2xl text-[12.5px] leading-snug text-[var(--text-muted)]">
-              {description}
-            </p>
-          )}
-        </div>
+      {!compact && (
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <div className="min-w-0">
+            <h1 className="font-display text-[22px] font-semibold leading-tight tracking-tight text-[var(--text)]">
+              {title}
+            </h1>
+            {description && (
+              <p className="mt-0.5 max-w-2xl text-[12.5px] leading-snug text-[var(--text-muted)]">
+                {description}
+              </p>
+            )}
+          </div>
 
-        <div className="flex items-center gap-2 print:hidden">
-          <ExportMenu
-            buildSheets={buildSheets}
-            filters={filters}
-            range={range}
-            base={exportBase}
-            reportInput={data.apiInput}
-          />
+          <div className="flex items-center gap-2 print:hidden">{exportMenu}</div>
         </div>
-      </div>
+      )}
 
-      <div className="cs-report-bar sticky top-0 z-30 -mx-4 mt-3 flex flex-wrap items-center gap-2 border-b border-[var(--border)]/70 bg-[var(--bg)]/85 px-4 py-2.5 backdrop-blur-xl print:hidden sm:-mx-7 sm:px-7">
+      <div
+        className={cn(
+          "cs-report-bar sticky top-0 z-30 -mx-4 flex flex-wrap items-center gap-2 border-b border-[var(--border)]/70 bg-[var(--bg)]/85 px-4 py-2.5 backdrop-blur-xl print:hidden sm:-mx-7 sm:px-7",
+          !compact && "mt-3",
+        )}
+      >
         <ReportFilterBar data={data} />
+
+        {compact && (
+          <div className="ms-auto flex items-center print:hidden">{exportMenu}</div>
+        )}
 
         {extra && (
           <div className="flex w-full flex-wrap items-center gap-2 border-t border-[var(--border)]/50 pt-2">

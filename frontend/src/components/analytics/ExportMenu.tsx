@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { GlassDropdown } from "@/components/shell/GlassDropdown";
+import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/cn";
 import { authStore } from "@/lib/auth-store";
@@ -40,6 +41,12 @@ interface Props {
    * print-to-PDF until their own data is wired.
    */
   reportInput?: Omit<ReportFilterInput, "countryIds"> & { countryCodes: string[] };
+  /**
+   * Render the trigger as a small outline button that matches the filter row's
+   * "Filters" control, instead of the standalone solid primary button. Used by
+   * `/reports`, where the export lives at the end of the filter row.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -59,6 +66,7 @@ export function ExportMenu({
   range,
   base,
   reportInput,
+  compact,
 }: Props) {
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -155,26 +163,16 @@ export function ExportMenu({
       open={open}
       onOpenChange={setOpen}
       panelClassName="cs-pop-solid w-64 p-1.5"
-      trigger={({ toggle }) => (
-        <button
-          type="button"
-          onClick={toggle}
-          disabled={busy !== null}
-          className={cn(
-            "inline-flex h-9 items-center gap-2 rounded-[var(--radius-md)] px-3 text-[12.5px] font-semibold",
-            "bg-primary-600 text-white shadow-sm transition-all hover:bg-primary-500 hover:shadow-md",
-            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-60",
-          )}
-        >
-          {busy ? (
-            <span
-              aria-hidden
-              className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
-            />
-          ) : (
-            <DownloadIcon />
-          )}
-          Export
+      trigger={({ toggle }) => {
+        const icon = busy ? (
+          <span
+            aria-hidden
+            className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent"
+          />
+        ) : (
+          <DownloadIcon />
+        );
+        const caret = (
           <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden>
             <path
               d="M2 4.5 6 8.5 10 4.5"
@@ -185,8 +183,39 @@ export function ExportMenu({
               strokeLinejoin="round"
             />
           </svg>
-        </button>
-      )}
+        );
+        if (compact) {
+          return (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={toggle}
+              disabled={busy !== null}
+            >
+              {icon}
+              Export
+              {caret}
+            </Button>
+          );
+        }
+        return (
+          <button
+            type="button"
+            onClick={toggle}
+            disabled={busy !== null}
+            className={cn(
+              "inline-flex h-9 items-center gap-2 rounded-[var(--radius-md)] px-3 text-[12.5px] font-semibold",
+              "bg-primary-600 text-white shadow-sm transition-all hover:bg-primary-500 hover:shadow-md",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:opacity-60",
+            )}
+          >
+            {icon}
+            Export
+            {caret}
+          </button>
+        );
+      }}
     >
       <MenuItem
         title="Excel workbook"

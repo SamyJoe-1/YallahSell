@@ -145,6 +145,9 @@ export class AdminProductRowModel {
    */
   @Field({ nullable: true }) fromPrice?: string;
   @Field({ nullable: true }) currencyCode?: string;
+  /** Display glyph for `currencyCode` (`country.currency_symbol`, code as
+   *  fallback) — the Price column renders this, not the code. */
+  @Field({ nullable: true }) currencySymbol?: string;
   @Field() createdAt!: string;
   /** Last edit to the product row. Carried for the export ("Modified"). */
   @Field() updatedAt!: string;
@@ -786,6 +789,9 @@ export class AdminProductHeaderModel {
   /** The primary offer's price, already formatted with its currency's code. */
   @Field({ nullable: true }) fromPrice?: string;
   @Field({ nullable: true }) currencyCode?: string;
+  /** Display glyph for `currencyCode` (`country.currency_symbol`, code as
+   *  fallback). */
+  @Field({ nullable: true }) currencySymbol?: string;
   @Field() createdAt!: string;
   @Field() updatedAt!: string;
 }

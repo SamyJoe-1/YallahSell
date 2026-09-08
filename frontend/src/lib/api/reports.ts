@@ -68,6 +68,7 @@ export interface ReportMarketRevenue {
   name: string;
   code: string;
   currency: string;
+  currencySymbol: string;
   revenueLocal: string;
   revenueBase: string;
 }
@@ -77,6 +78,7 @@ export interface ReportMarketPerf {
   name: string;
   code: string;
   currency: string;
+  currencySymbol: string;
   orders: number;
   delivered: number;
   deliveryRate: number;
@@ -97,6 +99,7 @@ export interface ReportProduct {
 
 export interface ReportPayload {
   displayCurrency: string;
+  displayCurrencySymbol: string;
   converted: boolean;
   grain: ReportGrain;
   summary: ReportSummary;
@@ -110,6 +113,7 @@ const REPORT_QUERY = `
   query Report($filter: ReportFilterInput!) {
     report(filter: $filter) {
       displayCurrency
+      displayCurrencySymbol
       converted
       grain
       summary {
@@ -124,9 +128,9 @@ const REPORT_QUERY = `
         revenue marginProfit
         mixProcessing mixCancelled mixInTransit mixDelivered mixReturned
       }
-      revenueByMarket { countryId name code currency revenueLocal revenueBase }
+      revenueByMarket { countryId name code currency currencySymbol revenueLocal revenueBase }
       marketPerformance {
-        countryId name code currency
+        countryId name code currency currencySymbol
         orders delivered deliveryRate rtoRate
         revenue marginProfit
       }

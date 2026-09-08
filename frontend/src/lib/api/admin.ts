@@ -209,6 +209,8 @@ export interface AdminProductRow {
    */
   fromPrice?: string | null;
   currencyCode?: string | null;
+  /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
+  currencySymbol?: string | null;
   createdAt: string;
 }
 
@@ -226,7 +228,7 @@ export async function fetchProducts(
                      saleType: $saleType, merchantId: $merchantId) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg }
-                skuCount availableUnits fromPrice currencyCode createdAt }
+                skuCount availableUnits fromPrice currencyCode currencySymbol createdAt }
          ${PAGE_INFO}
        }
      }`,

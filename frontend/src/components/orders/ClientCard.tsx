@@ -274,7 +274,7 @@ export function ClientCard({
           <div
             className={`${INPUT} flex items-center bg-[var(--surface-muted)] text-[var(--text-muted)]`}
           >
-            {order.currencyCode} · #{order.countryId}
+            {order.currencySymbol} · #{order.countryId}
           </div>
         </Field>
 

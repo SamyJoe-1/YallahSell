@@ -40,7 +40,10 @@ interface CurrencyValues extends Record<string, unknown> {
 
 const SCHEMA: FormSchema<CurrencyValues> = {
   currencyCode: { label: "Currency code", rules: [required(), exactLength(3)] },
-  currencySymbol: { label: "Currency symbol", rules: [maxLength(8)] },
+  // Required: the app renders the SYMBOL everywhere money is shown to a human
+  // (reports, orders, catalog, landing). A currency with no symbol on file
+  // forces those screens to fall back to the bare ISO code.
+  currencySymbol: { label: "Currency symbol", rules: [required(), maxLength(8)] },
   // Six decimals is the DECIMAL(_, 6) scale of the column, not a guess.
   exchangeRate: { label: "Rate per USD", rules: [required(), decimal(6)] },
 };
@@ -76,7 +79,7 @@ export function ExchangeRateFormDialog({
       await updateCountryCurrency({
         id: Number(row.id),
         currencyCode: v.currencyCode.trim().toUpperCase(),
-        currencySymbol: v.currencySymbol.trim() || undefined,
+        currencySymbol: v.currencySymbol.trim(),
         exchangeRate: v.exchangeRate.trim(),
       });
     },

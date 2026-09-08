@@ -4,66 +4,81 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { quickSearch, type QuickSearchResult } from "@/lib/api/search";
 import { Icon } from "./icons";
 
-interface Suggestion {
-  type: "order" | "product";
+interface Hit {
+  kind: "order" | "product";
   id: string;
-  label: string;
-  hint: string;
   href: string;
+  title: string;
+  /** Second line — phone for an order, price for a product. */
+  sub: string;
+  thumbnail: string | null;
 }
 
-/**
- * TODO(api): replace with the GraphQL quick-search query once the orders /
- * products modules ship. The component is fetcher-agnostic — only this
- * function changes.
- */
-async function fetchSuggestions(q: string): Promise<Suggestion[]> {
-  const DEMO: Suggestion[] = [
-    { type: "order", id: "CS-1042", label: "#CS-1042 · Rana Diab", hint: "$182.00 · shipped", href: "/dashboard/orders/CS-1042" },
-    { type: "order", id: "CS-1041", label: "#CS-1041 · Omar Khalil", hint: "$64.50 · pending", href: "/dashboard/orders/CS-1041" },
-    { type: "order", id: "CS-1040", label: "#CS-1040 · Lina Saad", hint: "$412.90 · delivered", href: "/dashboard/orders/CS-1040" },
-    { type: "product", id: "P-201", label: "Wireless Earbuds Pro", hint: "SKU EBP-201 · 320 in stock", href: "/dashboard/products/P-201" },
-    { type: "product", id: "P-114", label: "Smart Posture Corrector", hint: "SKU SPC-114 · 68 in stock", href: "/dashboard/products/P-114" },
-  ];
-  const needle = q.toLowerCase();
-  return DEMO.filter(
-    (s) => s.label.toLowerCase().includes(needle) || s.id.toLowerCase().includes(needle),
-  );
+/** Flatten the API's two lists into one keyboard-navigable sequence. */
+function toHits(r: QuickSearchResult, locale: "ar" | "en"): Hit[] {
+  const orders: Hit[] = r.orders.map((o) => ({
+    kind: "order",
+    id: o.id,
+    href: `/orders/${o.id}`,
+    title: o.clientName || `#${o.id}`,
+    sub: o.phone ?? "",
+    thumbnail: o.thumbnail,
+  }));
+  const products: Hit[] = r.products.map((p) => ({
+    kind: "product",
+    id: p.id,
+    href: `/products/${p.id}`,
+    title: (locale === "ar" ? p.titleAr : p.titleEn) || p.titleEn || p.titleAr,
+    sub: p.price ?? "",
+    thumbnail: p.thumbnail,
+  }));
+  return [...orders, ...products];
 }
 
 export function SearchBox({ className }: { className?: string }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useAppRouter();
   const [q, setQ] = React.useState("");
-  const [results, setResults] = React.useState<Suggestion[] | null>(null);
+  const [hits, setHits] = React.useState<Hit[] | null>(null);
   const [open, setOpen] = React.useState(false);
+  const [active, setActive] = React.useState(0);
   const rootRef = React.useRef<HTMLDivElement>(null);
   const seqRef = React.useRef(0);
 
   const onInput = (value: string) => {
     setQ(value);
     if (value.trim().length < 2) {
-      seqRef.current++; // cancel any in-flight suggestion
-      setResults(null);
+      seqRef.current++; // cancel any in-flight query
+      setHits(null);
       setOpen(false);
     }
   };
 
-  // Suggest after the user stops typing (350ms), Google-style.
+  // Query after the user stops typing (300ms). The backend caches per term, so
+  // a fast typist round-tripping the same prefix is one Redis GET, not a scan.
   React.useEffect(() => {
-    if (q.trim().length < 2) return;
+    const term = q.trim();
+    if (term.length < 2) return;
     const seq = ++seqRef.current;
     const timer = setTimeout(() => {
-      void fetchSuggestions(q.trim()).then((r) => {
-        if (seqRef.current !== seq) return; // stale response
-        setResults(r);
-        setOpen(true);
-      });
-    }, 350);
+      void quickSearch(term)
+        .then((r) => {
+          if (seqRef.current !== seq) return; // stale response
+          setHits(toHits(r, locale));
+          setActive(0);
+          setOpen(true);
+        })
+        .catch(() => {
+          if (seqRef.current !== seq) return;
+          setHits([]); // degrade to "no matches", never throw the shell
+          setOpen(true);
+        });
+    }, 300);
     return () => clearTimeout(timer);
-  }, [q]);
+  }, [q, locale]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -74,11 +89,31 @@ export function SearchBox({ className }: { className?: string }) {
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
-  const go = (s: Suggestion) => {
+  const go = (h: Hit) => {
     setOpen(false);
     setQ("");
-    router.push(s.href);
+    setHits(null);
+    router.push(h.href);
   };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!open || !hits || hits.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActive((i) => (i + 1) % hits.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActive((i) => (i - 1 + hits.length) % hits.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const h = hits[active];
+      if (h) go(h);
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
+  };
+
+  const firstProductIdx = hits?.findIndex((h) => h.kind === "product") ?? -1;
 
   return (
     <div ref={rootRef} className={cn("cs-search-box relative", className)}>
@@ -89,48 +124,83 @@ export function SearchBox({ className }: { className?: string }) {
         type="search"
         value={q}
         onChange={(e) => onInput(e.target.value)}
-        onFocus={() => results && setOpen(true)}
+        onFocus={() => hits && setOpen(true)}
+        onKeyDown={onKeyDown}
         placeholder={t("shell.search")}
         aria-label={t("shell.search")}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls="cs-search-results"
         className={cn(
           "h-9 w-full rounded-full border border-[var(--border-default,var(--border))] bg-[var(--surface-card)]/70 ps-9 pe-3",
           "text-[13px] font-medium text-[var(--text-heading)] placeholder:text-[var(--text-faint)]",
           "outline-none transition-all focus:border-primary-500 focus:ring-2 focus:ring-[var(--ring)]/30",
         )}
       />
-      {open && results && (
-        <div className="cs-glass cs-pop absolute start-0 end-0 top-[calc(100%+8px)] z-[70] overflow-hidden rounded-2xl p-1.5">
-          {results.length === 0 && (
+      {open && hits && (
+        <div
+          id="cs-search-results"
+          role="listbox"
+          className="cs-glass cs-pop absolute start-0 end-0 top-[calc(100%+8px)] z-[70] overflow-hidden rounded-2xl p-1.5"
+        >
+          {hits.length === 0 && (
             <p className="px-3 py-2.5 text-[12.5px] font-medium text-[var(--text-muted)]">
               {t("shell.searchNoResults")}
             </p>
           )}
-          {results.map((s) => (
-            <button
-              key={`${s.type}-${s.id}`}
-              type="button"
-              onClick={() => go(s)}
-              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-start transition-colors hover:bg-[var(--surface-sunken)]"
-            >
-              <span
+          {hits.map((h, i) => (
+            <React.Fragment key={`${h.kind}-${h.id}`}>
+              {i === 0 && h.kind === "order" && (
+                <p className="px-3 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+                  {t("nav.orders")}
+                </p>
+              )}
+              {i === firstProductIdx && (
+                <p className="px-3 pb-1 pt-1.5 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+                  {t("nav.products")}
+                </p>
+              )}
+              <button
+                type="button"
+                role="option"
+                aria-selected={i === active}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => go(h)}
                 className={cn(
-                  "grid h-7 w-7 shrink-0 place-items-center rounded-lg",
-                  s.type === "order"
-                    ? "bg-[var(--brand-soft)] text-[var(--brand)]"
-                    : "bg-accent-100 text-accent-700 dark:bg-accent-950 dark:text-accent-300",
+                  "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-start transition-colors",
+                  i === active
+                    ? "bg-[var(--surface-sunken)]"
+                    : "hover:bg-[var(--surface-sunken)]",
                 )}
               >
-                <Icon name={s.type === "order" ? "orders" : "products"} size={13} />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[13px] font-bold text-[var(--text-heading)]">
-                  {s.label}
+                <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--surface-sunken)] text-[var(--text-faint)]">
+                  {h.thumbnail ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- remote upload host, not a static asset
+                    <img
+                      src={h.thumbnail}
+                      alt=""
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <Icon
+                      name={h.kind === "order" ? "cart" : "products"}
+                      size={14}
+                    />
+                  )}
                 </span>
-                <span className="block truncate text-[11px] font-medium text-[var(--text-muted)]">
-                  {s.hint}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-bold text-[var(--text-heading)]">
+                    {h.title}
+                  </span>
+                  {h.sub && (
+                    <span className="block truncate text-[11px] font-medium text-[var(--text-muted)]">
+                      {h.sub}
+                    </span>
+                  )}
                 </span>
-              </span>
-            </button>
+              </button>
+            </React.Fragment>
           ))}
         </div>
       )}

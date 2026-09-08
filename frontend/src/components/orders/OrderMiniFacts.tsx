@@ -101,7 +101,7 @@ export function MiniTotals({
 }) {
   const { t } = useI18n();
   const m = order.money;
-  const cur = order.currencyCode;
+  const cur = order.currencySymbol;
   /** Bare grouped number — the currency chip is drawn separately per tile. */
   const num = (v: string): string => formatMoney(v, "");
 
@@ -223,7 +223,7 @@ export function MiniFinance({
   const { t } = useI18n();
   const m = order.money;
   const can = order.can;
-  const money = (v: string): string => formatMoney(v, order.currencyCode);
+  const money = (v: string): string => formatMoney(v, order.currencySymbol);
   const neg = (v: string): string =>
     Number(v) === 0 ? money(v) : `−${money(v)}`;
   const profitTone = (v: string): Tone => (Number(v) < 0 ? "danger" : "success");

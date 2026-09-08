@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { DashboardShell } from "@/components/shell/DashboardShell";
 
 export const metadata: Metadata = {
-  title: "Clickshare",
+  // Composes with the root layout's `%s · YallahSell` template.
+  title: "Dashboard",
   // Admin lists are private data behind auth. Even indexed as a 401 they have
   // no business in a search result, and the URLs themselves leak structure.
   robots: { index: false, follow: false },

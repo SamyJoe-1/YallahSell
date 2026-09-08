@@ -160,8 +160,10 @@ export class ReportMarketRevenueModel {
   @Field(() => Int) countryId!: number;
   @Field() name!: string;
   @Field() code!: string;
-  /** This market's own local currency. */
+  /** This market's own local currency (ISO code). */
   @Field() currency!: string;
+  /** Display glyph for `currency` (`country.currencySymbol`, code as fallback). */
+  @Field() currencySymbol!: string;
   /** Delivered-order revenue in `currency`. */
   @Field() revenueLocal!: string;
   /** The same revenue in USD — the cross-market comparison unit. */
@@ -174,6 +176,8 @@ export class ReportMarketPerfModel {
   @Field() name!: string;
   @Field() code!: string;
   @Field() currency!: string;
+  /** Display glyph for `currency` (`country.currencySymbol`, code as fallback). */
+  @Field() currencySymbol!: string;
 
   @Field(() => Int) orders!: number;
   @Field(() => Int) delivered!: number;
@@ -204,8 +208,10 @@ export class ReportProductModel {
 
 @ObjectType()
 export class ReportPayloadModel {
-  /** The currency every top-level money field is expressed in. */
+  /** The currency every top-level money field is expressed in (ISO code). */
   @Field() displayCurrency!: string;
+  /** Display glyph for `displayCurrency` — what the UI renders (ر.س, DH, ₺, $…). */
+  @Field() displayCurrencySymbol!: string;
   /** True when the selection spanned >1 currency and figures were put in USD. */
   @Field() converted!: boolean;
 

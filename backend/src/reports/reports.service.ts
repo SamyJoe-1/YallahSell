@@ -114,9 +114,10 @@ interface ProductRow {
  * and the raw SQL only runs on a miss or with Redis down (in which case
  * `getOrLoad` runs the loader directly and we log it).
  *
- * SCOPE: `reports.view` is a staff grant. There is no merchant self-scoping on
- * this surface — `merchantId` is a real cross-merchant filter dimension here,
- * the way it is on the admin Orders queue for a caller with `orders.viewAll`.
+ * SCOPE: the resolver decides. A `reports.view` (staff) caller gets `merchantId`
+ * as a free cross-merchant filter dimension; a `reports.viewOwn` (merchant)
+ * caller has it FORCED to their own id before the filter ever reaches here, so
+ * this service treats `merchantId` the same either way — it just filters.
  */
 @Injectable()
 export class ReportsService {
@@ -227,6 +228,14 @@ export class ReportsService {
     ];
     const countries = await this.countryLabels(countryIds);
 
+    // Display currency SYMBOL — the app shows the glyph (ر.س, DH, ₺…), never the
+    // ISO code, and the source of truth is `country.currencySymbol`, the same
+    // column orders / catalog / landing already render. Falls back to the code
+    // when a currency has no symbol on file.
+    const displayCurrencySymbol = converted
+      ? '$'
+      : ((await this.currencySymbolFor(displayCurrency)) ?? displayCurrency);
+
     const productNames = await this.productNames(
       products.map((p) => int(p.product_id)),
     );
@@ -254,6 +263,7 @@ export class ReportsService {
 
     return {
       displayCurrency,
+      displayCurrencySymbol,
       converted,
       grain: grain as ReportGrainGql,
       summary: {
@@ -279,6 +289,7 @@ export class ReportsService {
             name: c?.name ?? `#${cid}`,
             code: c?.code ?? '',
             currency: m.currency ?? displayCurrency,
+            currencySymbol: c?.currencySymbol ?? m.currency ?? displayCurrency,
             revenueLocal: money(m.revenue_local),
             revenueBase: money(m.revenue_base),
           };
@@ -295,6 +306,7 @@ export class ReportsService {
           name: c?.name ?? `#${cid}`,
           code: c?.code ?? '',
           currency: p.currency ?? displayCurrency,
+          currencySymbol: c?.currencySymbol ?? p.currency ?? displayCurrency,
           orders: num(p.orders),
           delivered,
           deliveryRate: denom > 0 ? delivered / denom : 0,
@@ -437,13 +449,34 @@ export class ReportsService {
 
   private async countryLabels(
     ids: number[],
-  ): Promise<Map<number, { name: string; code: string }>> {
+  ): Promise<
+    Map<number, { name: string; code: string; currencySymbol: string | null }>
+  > {
     if (ids.length === 0) return new Map();
     const rows = await this.db.country.findMany({
       where: { id: { in: ids } },
-      select: { id: true, nameEn: true, code: true },
+      select: { id: true, nameEn: true, code: true, currencySymbol: true },
     });
-    return new Map(rows.map((c) => [c.id, { name: c.nameEn, code: c.code }]));
+    return new Map(
+      rows.map((c) => [
+        c.id,
+        { name: c.nameEn, code: c.code, currencySymbol: c.currencySymbol },
+      ]),
+    );
+  }
+
+  /**
+   * Symbol for an ISO currency code, read from whichever `country` row carries
+   * it (the code→symbol pairing is 1:1 in this data set). One indexed lookup per
+   * report build, itself cached 6h — a cold path.
+   */
+  private async currencySymbolFor(code: string): Promise<string | null> {
+    if (!code) return null;
+    const row = await this.db.country.findFirst({
+      where: { currencyCode: code, currencySymbol: { not: null } },
+      select: { currencySymbol: true },
+    });
+    return row?.currencySymbol ?? null;
   }
 
   private async productNames(ids: number[]): Promise<Map<number, string>> {

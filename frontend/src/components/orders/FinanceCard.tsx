@@ -75,7 +75,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
   const { t } = useI18n();
   const m = order.money;
   const can = order.can;
-  const money = (v: string): string => formatMoney(v, order.currencyCode);
+  const money = (v: string): string => formatMoney(v, order.currencySymbol);
   /**
    * Fees / costs are stored positive; they are money leaving, so they read with
    * a leading "−". A zero is just "0.00" — "−0.00" reads like a bug.

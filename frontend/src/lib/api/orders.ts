@@ -74,6 +74,8 @@ export interface OrderRow {
   dispatchStageLabelKey: MessageKey | null;
   countryId: number;
   currencyCode: string;
+  /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
+  currencySymbol: string;
   merchantId: string;
   agentId: string | null;
   /** When the operator was set. NULL when unassigned / never assigned. */
@@ -281,6 +283,8 @@ export interface OrderDetail {
   epoch: number;
   countryId: number;
   currencyCode: string;
+  /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
+  currencySymbol: string;
   merchantId: string;
   /**
    * The merchant identity, app-wide format: `#<id>` for everyone, `#<id>
@@ -419,7 +423,7 @@ export function formatMoney(value: string, currency?: string): string {
 
 const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
-  countryId currencyCode
+  countryId currencyCode currencySymbol
   merchantId agentId assignedAt clientName clientPhone
   grandTotal payableTotal integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
@@ -566,7 +570,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
     `query Order($id: ID!) {
        order(id: $id) {
          id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
-         epoch countryId currencyCode
+         epoch countryId currencyCode currencySymbol
          merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng

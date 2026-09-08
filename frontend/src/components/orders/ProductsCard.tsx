@@ -178,7 +178,7 @@ export function ProductsCard({
                 <ItemRow
                   key={i.id}
                   item={i}
-                  currency={order.currencyCode}
+                  currency={order.currencySymbol}
                   editable={editable}
                   canDelete={i.kind !== "primary" || primaryCount > 1}
                   onUpsell={() => setUpselling(i)}
@@ -215,7 +215,7 @@ export function ProductsCard({
               ? picker.source.titleEn || picker.source.titleAr
               : undefined
           }
-          currency={order.currencyCode}
+          currency={order.currencySymbol}
           // 043 — seed the COD from our calc ONLY on a MANUALLY built
           // drop-shipping order that has none yet. An order off an integration /
           // sheet / landing page arrives with its COD already set (primaryTotal
@@ -235,7 +235,7 @@ export function ProductsCard({
         <UpsellQtyDialog
           orderId={order.id}
           item={upselling}
-          currency={order.currencyCode}
+          currency={order.currencySymbol}
           // Price-per-piece is editable at add time on drop-shipping only —
           // there the stock and the margin are ours. On Services the merchant
           // owns the number and the server refuses an override anyway.
@@ -248,7 +248,7 @@ export function ProductsCard({
       {editing && (
         <EditLineDialog
           item={editing}
-          currency={order.currencyCode}
+          currency={order.currencySymbol}
           orderId={order.id}
           // 043 — a primary line's per-piece price is the order total entered
           // per unit, so it rides on the SAME grant as the "Edit primary"

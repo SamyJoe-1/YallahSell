@@ -780,7 +780,9 @@ export class AdminProductService {
               select: {
                 skuCount: true,
                 availableUnits: true,
-                country: { select: { currencyCode: true } },
+                country: {
+                  select: { currencyCode: true, currencySymbol: true },
+                },
               },
             },
           },
@@ -815,6 +817,9 @@ export class AdminProductService {
           // pick the price it sits next to. Two different definitions would
           // eventually print one country's number under another's symbol.
           currencyCode: row.offers[0]?.country.currencyCode,
+          currencySymbol:
+            row.offers[0]?.country.currencySymbol ??
+            row.offers[0]?.country.currencyCode,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         };

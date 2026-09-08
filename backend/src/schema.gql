@@ -286,6 +286,7 @@ type AdminProductHeader {
   categoryName: String
   createdAt: String!
   currencyCode: String
+  currencySymbol: String
   fromPrice: String
   id: Int!
   isDropshipping: Boolean!
@@ -338,6 +339,7 @@ type AdminProductRow {
   countryCodes: [String!]!
   createdAt: String!
   currencyCode: String
+  currencySymbol: String
   fromPrice: String
   id: String!
   isDropshipping: Boolean!
@@ -2329,6 +2331,7 @@ type OrderDetail {
   countryId: Int!
   createdAt: DateTime!
   currencyCode: String!
+  currencySymbol: String!
   dispatchStage: OrderDispatchStage
   dispatchStageLabelKey: String
   epoch: Int!
@@ -2549,6 +2552,7 @@ type OrderListItem {
   countryId: Int!
   createdAt: DateTime!
   currencyCode: String!
+  currencySymbol: String!
   dispatchStage: OrderDispatchStage
   dispatchStageLabelKey: String
   financeManaged: Boolean!
@@ -3532,11 +3536,16 @@ type Query {
   profileFeeOptions: [FeeOption!]!
   profileFees(countryId: Int, operation: ProfileOperation, public: Boolean, search: String): [ProfileFee!]!
 
+  """
+  Navbar omni-search: ≤6 orders + ≤6 products for a 2+ char term. Orders are scoped by `orders.viewAll` exactly like the queue. Cached 5m per (scope, term).
+  """
+  quickSearch(q: String!): QuickSearch!
+
   """Live Redis connection, key count and memory usage."""
   redisStats: RedisStatsModel!
 
   """
-  Revenue, orders, fulfilment and the market / product breakdowns for a window and set of filters. Admin only (reports.view).
+  Revenue, orders, fulfilment and the market / product breakdowns for a window and set of filters. `reports.view` sees every merchant; `reports.viewOwn` is force-scoped to the caller.
   """
   report(filter: ReportFilterInput!): ReportPayloadModel!
 
@@ -3560,6 +3569,26 @@ type Query {
 
   """The wallet transaction grid. Page-paginated; never unbounded."""
   walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+}
+
+type QuickSearch {
+  orders: [QuickSearchOrder!]!
+  products: [QuickSearchProduct!]!
+}
+
+type QuickSearchOrder {
+  clientName: String!
+  id: ID!
+  phone: String
+  thumbnail: String
+}
+
+type QuickSearchProduct {
+  id: ID!
+  price: String
+  thumbnail: String
+  titleAr: String!
+  titleEn: String!
 }
 
 input RecordClientErrorInput {
@@ -3668,6 +3697,7 @@ type ReportMarketPerfModel {
   code: String!
   countryId: Int!
   currency: String!
+  currencySymbol: String!
   delivered: Int!
   deliveryRate: Float!
   marginProfit: String!
@@ -3681,6 +3711,7 @@ type ReportMarketRevenueModel {
   code: String!
   countryId: Int!
   currency: String!
+  currencySymbol: String!
   name: String!
   revenueBase: String!
   revenueLocal: String!
@@ -3689,6 +3720,7 @@ type ReportMarketRevenueModel {
 type ReportPayloadModel {
   converted: Boolean!
   displayCurrency: String!
+  displayCurrencySymbol: String!
   grain: ReportGrain!
   marketPerformance: [ReportMarketPerfModel!]!
   revenueByMarket: [ReportMarketRevenueModel!]!
