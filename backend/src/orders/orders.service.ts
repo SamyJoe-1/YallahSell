@@ -582,6 +582,7 @@ export class OrdersService {
           assignedAt: true,
           clientName: true,
           clientPhone: true,
+          clientPhoneCode: true,
           grandTotal: true,
           // The customer-facing total: the operator override when set, the
           // derived total otherwise. Resolved to one string below so the client
@@ -663,6 +664,11 @@ export class OrdersService {
             currencySymbol:
               symbolByCode.get(o.currencyCode) ?? o.currencyCode,
             merchantId: o.merchantId.toString(),
+            // NULL in the DB for a legacy row without a normalised code — the
+            // non-nullable GQL field would blow up the whole page on that one
+            // order, so an empty string stands in (the client renders just the
+            // national number then).
+            clientPhoneCode: o.clientPhoneCode ?? '',
             agentId: o.agentId?.toString() ?? null,
             dispatchStage: o.dispatchStage ?? null,
             grandTotal: o.grandTotal.toString(),

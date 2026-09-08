@@ -93,6 +93,13 @@ COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
 COPY --from=build --chown=node:node /app/public ./public
 
+# Pre-create the content-editor's data dir owned by `node`, BEFORE the volume
+# mount. A fresh named volume is seeded from whatever already exists at its
+# mount path in the image, ownership included — Docker otherwise creates the
+# mount point itself as root, and the unprivileged process below can never
+# write to it (EACCES on every save).
+RUN mkdir -p /data/content && chown node:node /data/content
+
 # Never run as root: a container escape from a root process is a host
 # compromise; from an unprivileged one it usually is not.
 USER node

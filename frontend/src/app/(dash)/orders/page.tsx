@@ -29,13 +29,13 @@ import {
   formatMoney,
   STATUS_KEY,
   TYPE_LABEL,
-  TYPE_TONE,
   type OrderRow,
   type OrderStatus,
   type OrderTone,
   type OrderType,
 } from "@/lib/api/orders";
 import { fetchDialCodes, fetchCities, placeLabel, type DialCode } from "@/lib/api/geo";
+import { cn } from "@/lib/cn";
 import { notify } from "@/lib/notify";
 import type { TableState } from "@/components/table/types";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
@@ -43,6 +43,7 @@ import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
 import { BulkStatusDialog } from "./BulkStatusDialog";
 import { OrderQuickView } from "./OrderQuickView";
+import { OrderProductManagerDialog } from "./OrderProductManagerDialog";
 import { AddCallDialog } from "@/components/orders/CallsCard";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
 
@@ -135,6 +136,22 @@ function callsTone(attempts: number): OrderTone {
   if (attempts <= 8) return "neutral";
   return "success";
 }
+
+/**
+ * The order TYPE now rides UNDER the status badge (its own column is gone —
+ * that slot is the Merchant now). It is drawn as a small solid dot + a muted
+ * label, NOT a second tinted pill: stacked under the status pill a same-hue
+ * pill would read as a duplicate of it. The dot keeps the type's colour (so
+ * types are still told apart at a glance) while the form — dot vs. filled
+ * chip — stays unmistakably different even when the two colours collide.
+ * Hues track TYPE_TONE 1:1 (info→primary, warning, success, neutral→muted).
+ */
+const TYPE_DOT: Record<OrderType, string> = {
+  drop_shipping: "bg-primary-500",
+  call_center: "bg-warning",
+  logistic: "bg-success",
+  full_operation: "bg-[var(--text-muted)]",
+};
 
 function PlusIcon() {
   return (
@@ -246,6 +263,25 @@ function PhoneIcon() {
   );
 }
 
+function BoxIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M21 8 12 3 3 8l9 5 9-5Z" />
+      <path d="M3 8v8l9 5 9-5V8M12 13v8" />
+    </svg>
+  );
+}
+
 function StatusSwapIcon() {
   return (
     <svg
@@ -281,9 +317,25 @@ export default function OrdersPage() {
   const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
   const [callsFor, setCallsFor] = React.useState<string | null>(null);
+  const [productMgrFor, setProductMgrFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+
+  // Reference chip → one click puts JUST the reference on the clipboard (never
+  // the numeric id — that stays the identifier everywhere else). Same
+  // clipboard-with-fallback shape as the Users page's "Access link".
+  const copyReference = React.useCallback(
+    async (ref: string): Promise<void> => {
+      try {
+        await navigator.clipboard.writeText(ref);
+        notify.success(t("orders.refCopied", { ref }));
+      } catch {
+        notify.info(ref);
+      }
+    },
+    [t],
+  );
 
   // Countries — one `fetchDialCodes` (module-cached, reference tier) feeds both
   // the flag before the client phone AND the Country filter's options.
@@ -423,15 +475,31 @@ export default function OrdersPage() {
           <span className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
             <span className="font-semibold">{o.id}</span>
             {o.reference && (
-              <Pill tone="neutral" title={o.reference}>
-                {o.reference}
-              </Pill>
+              // Clickable chip — copies ONLY the reference. Capped at 8 chars
+              // with an ellipsis (the full value is on the tooltip and is what
+              // the copy writes). `stopPropagation` so the copy never doubles
+              // as a row activation.
+              <button
+                type="button"
+                title={o.reference}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void copyReference(o.reference);
+                }}
+                className="inline-flex max-w-full items-center whitespace-nowrap rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-body)] tabular-nums transition hover:text-[var(--text)] hover:ring-1 hover:ring-[var(--border)]"
+              >
+                {o.reference.length > 8
+                  ? `${o.reference.slice(0, 8)}…`
+                  : o.reference}
+              </button>
             )}
           </span>
         ),
       },
-      // Client — name over phone; a tiny country flag sits right before the
-      // phone without adding a line.
+      // Client — name over the FULL dialable number: `+<code> <national>`, with
+      // the country flag kept right before it. The code was implicit before
+      // (only the flag hinted it); an operator copying a number off this row
+      // now gets one they can actually dial.
       {
         key: "client",
         label: t("col.client"),
@@ -453,7 +521,10 @@ export default function OrdersPage() {
                       className="shrink-0 rounded-[2px]"
                     />
                   )}
-                  <span dir="ltr">{o.clientPhone}</span>
+                  <span dir="ltr" className="tabular-nums">
+                    {o.clientPhoneCode ? `+${o.clientPhoneCode} ` : ""}
+                    {o.clientPhone}
+                  </span>
                 </span>
               }
             />
@@ -472,11 +543,20 @@ export default function OrdersPage() {
             (locale === "ar" ? o.firstProductAr : o.firstProductEn) ??
             o.firstProductEn ??
             o.firstProductAr;
+          // Hard 18-char cap with an ellipsis — the full title stays on the
+          // `title` tooltip. A char cap, not just CSS `truncate`, because the
+          // column has no fixed width and a long unbroken title otherwise
+          // widens it and forces the table to scroll sideways.
+          const PRODUCT_MAX = 18;
+          const shortTitle =
+            title && title.length > PRODUCT_MAX
+              ? `${title.slice(0, PRODUCT_MAX).trimEnd()}…`
+              : title;
           const zeroTotal = Number(o.payableTotal) === 0;
           return (
             <TwoLine
               primary={
-                <span title={title ?? undefined}>{title ?? "—"}</span>
+                <span title={title ?? undefined}>{shortTitle ?? "—"}</span>
               }
               secondary={
                 <Pill tone={zeroTotal ? "danger" : "success"}>
@@ -500,6 +580,17 @@ export default function OrdersPage() {
           // (`useIsMobile`), so the two never disagree at a boundary width.
           <div className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
             <OrderStatusBadge status={o.status} label={t(STATUS_KEY[o.status])} />
+            {/* Order TYPE — moved here from its own column. Dot + muted label,
+                never a second pill (see TYPE_DOT). */}
+            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+              <span
+                className={cn(
+                  "h-1.5 w-1.5 shrink-0 rounded-full",
+                  TYPE_DOT[o.type],
+                )}
+              />
+              {TYPE_LABEL[o.type]}
+            </span>
             {/* Dispatch sub-stage — logistic orders in wfd only. */}
             {o.dispatchStageLabelKey && (
               <span className="text-[11px] text-[var(--text-muted)]">
@@ -558,12 +649,28 @@ export default function OrdersPage() {
           </Pill>
         ),
       },
-      // Type — each order type in its own coloured widget, never bare text.
+      // Merchant — replaces the Type column (type now rides under the status).
+      // `merchantLabel` is `#<id>` for everyone and `#<id> <username>` only for
+      // a `users.viewPii` holder — the server decides, this just splits the
+      // string it was handed onto two lines.
       {
-        key: "type",
-        label: t("col.type"),
+        key: "merchant",
+        label: t("col.merchant"),
         secondary: true,
-        render: (o) => <Pill tone={TYPE_TONE[o.type]}>{TYPE_LABEL[o.type]}</Pill>,
+        render: (o) => {
+          const label = o.merchantLabel ?? `#${o.merchantId}`;
+          const sp = label.indexOf(" ");
+          return sp === -1 ? (
+            <span className="text-xs tabular-nums">{label}</span>
+          ) : (
+            <TwoLine
+              primary={
+                <span className="tabular-nums">{label.slice(0, sp)}</span>
+              }
+              secondary={label.slice(sp + 1)}
+            />
+          );
+        },
       },
       {
         key: "createdAt",
@@ -584,7 +691,7 @@ export default function OrdersPage() {
       },
     );
     return cols;
-  }, [t, locale, canAssign, agentNames, flags]);
+  }, [t, locale, canAssign, agentNames, flags, copyReference]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row
@@ -800,9 +907,11 @@ export default function OrdersPage() {
   );
 
   // ── Row / bulk actions ───────────────────────────────────────────────────
-  // View opens the quick-look POPUP (short, merchant-facing). Edit goes to the
-  // full editable page. That split is not permission-enforced yet — both ride
-  // `orders.view` for now; see OrderQuickView.
+  // View opens the quick-look POPUP (short, merchant-facing) and stays an inline
+  // button. Everything a merchant can NEVER reach — Calls, Edit, Product Manager
+  // — collapses into the shared "Options" trigger (`menu: true`), exactly like
+  // the Users section. This changes NOTHING for a merchant: they hold none of
+  // those grants, so all they ever saw (and still see) is the bare "View".
   const rowActions: Array<RowAction<OrderRow>> = [
     {
       key: "view",
@@ -821,6 +930,7 @@ export default function OrdersPage() {
       label: t("orders.calls"),
       icon: <PhoneIcon />,
       tone: "warning",
+      menu: true,
       onSelect: (o) => setCallsFor(o.id),
       permission: "orders.status.advance",
     },
@@ -833,8 +943,24 @@ export default function OrdersPage() {
       label: t("act.edit"),
       icon: <EditIcon />,
       tone: "primary",
+      menu: true,
       onSelect: (o) => router.push(`/orders/${o.id}`),
       permission: "orders.status.advance",
+    },
+    {
+      // Product Manager — the order-view page's Products section (add primary /
+      // gift, up-sell, cross-sell, edit line, remove line) in a pop-up, without
+      // leaving the queue. Reuses <ProductsCard> verbatim, so the rules and the
+      // mutations are the SAME ones the full page runs. Gated on the exact grant
+      // those mutations require server-side (`orders.items.edit`), so it is
+      // invisible to a merchant.
+      key: "product-manager",
+      label: t("orders.productManager"),
+      icon: <BoxIcon />,
+      tone: "success",
+      menu: true,
+      onSelect: (o) => setProductMgrFor(o.id),
+      permission: "orders.items.edit",
     },
     {
       key: "delete",
@@ -961,6 +1087,14 @@ export default function OrdersPage() {
         open={viewFor !== null}
         orderId={viewFor}
         onClose={() => setViewFor(null)}
+      />
+
+      <OrderProductManagerDialog
+        key={`pm:${productMgrFor ?? "none"}`}
+        open={productMgrFor !== null}
+        orderId={productMgrFor}
+        onClose={() => setProductMgrFor(null)}
+        onChanged={refresh}
       />
 
       {callsFor !== null && (

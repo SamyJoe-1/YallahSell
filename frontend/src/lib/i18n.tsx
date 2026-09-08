@@ -521,6 +521,8 @@ const en = {
   "orders.resetCount": "Reset x{n}",
 
   "orders.products": "Products",
+  "orders.productManager": "Product Manager",
+  "orders.refCopied": "Reference {ref} copied",
   "orders.itemsLocked": "Locked - reset the order to edit",
   "orders.itemsLockedPlain": "Locked",
   "orders.noItems": "No products on this order.",
@@ -1447,6 +1449,8 @@ const ar: Record<MessageKey, string> = {
   "orders.resetCount": "إعادة ضبط x{n}",
 
   "orders.products": "المنتجات",
+  "orders.productManager": "مدير المنتجات",
+  "orders.refCopied": "تم نسخ المرجع {ref}",
   "orders.itemsLocked": "مقفل - أعد ضبط الطلب للتعديل",
   "orders.itemsLockedPlain": "مقفل",
   "orders.noItems": "لا توجد منتجات في هذا الطلب.",
@@ -1981,7 +1985,22 @@ export function LocaleProvider({
       locale,
       dir: isRtl(locale) ? "rtl" : "ltr",
       t: (key, vars) => {
-        const raw = DICTS[locale][key] ?? en[key] ?? key;
+        // `status.{type}.{code}` falls back to `status.{code}` — the backend's
+        // STATUS_LABEL_KEY always emits the typed form for logistic orders
+        // (e.g. `status.logistic.pending`) but the dictionary only carries an
+        // override for the statuses that actually read differently. Without
+        // this the un-overridden ones (pending) surfaced the raw key on screen.
+        const dictLookup = (k: string): string | undefined => {
+          const loc = DICTS[locale] as Record<string, string | undefined>;
+          const base = en as Record<string, string | undefined>;
+          return loc[k] ?? base[k];
+        };
+        let raw = dictLookup(key);
+        if (raw === undefined && key.startsWith("status.")) {
+          const parts = key.split(".");
+          if (parts.length === 3) raw = dictLookup(`status.${parts[2]}`);
+        }
+        raw ??= key;
         if (!vars) return raw;
         // A placeholder with no matching var is left verbatim rather than
         // replaced with "undefined": a visible {count} is a bug report, an

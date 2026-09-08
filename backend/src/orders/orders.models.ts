@@ -160,6 +160,14 @@ export class OrderListItemModel {
   @Field() currencySymbol!: string;
   /** Soft reference to users(id); the client resolves the name via DataLoader. */
   @Field(() => ID) merchantId!: string;
+  /**
+   * The merchant identity, app-wide format: `#<id>` for everyone, `#<id>
+   * <username>` for a `users.viewPii` holder. Built in the RESOLVER (not this
+   * cached list payload) so the PII shape never rides the shared list cache —
+   * same split as `OrderDetail.merchantLabel`. Nullable only as a defensive
+   * fallback; effectively always present.
+   */
+  @Field(() => String, { nullable: true }) merchantLabel!: string | null;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Date, {
     nullable: true,
@@ -168,7 +176,10 @@ export class OrderListItemModel {
   })
   assignedAt!: Date | null;
   @Field() clientName!: string;
+  /** The NATIONAL part only — the dial prefix is `clientPhoneCode`. */
   @Field() clientPhone!: string;
+  /** Dial code WITHOUT the leading '+' (e.g. "966"). Empty string when unknown. */
+  @Field() clientPhoneCode!: string;
   @Field({ description: 'Decimal string. Never a Float.' }) grandTotal!: string;
   @Field({
     description:

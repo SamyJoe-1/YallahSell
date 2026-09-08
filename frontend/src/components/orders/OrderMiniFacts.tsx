@@ -358,7 +358,10 @@ export function MiniFinance({
             // auto-fit: three side by side when they fit, one per row when they
             // do not. Height is natural — no forced match to the client form.
             "grid gap-2",
-            "[grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]",
+            // `min(100%, 150px)` not a bare `150px`: in a container narrower
+            // than 150px (the pop-up on a phone) a fixed track min overflows
+            // and the panel clips it. This clamps the min to the container.
+            "[grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))]",
           )}
         >
           {groups.map((g) => (
@@ -417,7 +420,7 @@ function Fact({
           "mt-auto border-t border-[var(--border)] pt-1.5 text-[13px] font-medium",
       )}
     >
-      <span className="truncate text-[var(--text-muted)]" title={label}>
+      <span className="min-w-0 truncate text-[var(--text-muted)]" title={label}>
         {label}
       </span>
       <span

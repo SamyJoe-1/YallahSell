@@ -148,11 +148,11 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
           {/* Two columns at width so the whole thing fits without scrolling.
               LEFT: the basket, then the page's own Totals / Finance / status
               cards. RIGHT: the same editable client form as the full page. */}
-          <div className="grid gap-4 lg:grid-cols-2">
-            <div className="flex flex-col gap-4">
+          <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+            <div className="flex min-w-0 flex-col gap-4">
               {/* Products — SKU (with thumbnail) · Qty · Type only */}
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[320px] text-sm">
+                <table className="w-full min-w-[260px] text-sm">
                   <thead>
                     <tr className="text-left text-xs text-[var(--text-muted)]">
                       <th className="pb-1 font-medium">{t("col.sku")}</th>

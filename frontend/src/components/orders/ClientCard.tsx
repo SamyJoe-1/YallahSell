@@ -247,7 +247,7 @@ export function ClientCard({
       }
       bodyClassName="p-3.5"
     >
-      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-x-3 gap-y-2 sm:grid-cols-2 [&>*]:min-w-0">
         <Field label={t("field.name")} required>
           <input
             value={form.name}

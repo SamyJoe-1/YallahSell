@@ -2549,6 +2549,7 @@ type OrderListItem {
   callAttempts: Int!
   clientName: String!
   clientPhone: String!
+  clientPhoneCode: String!
   countryId: Int!
   createdAt: DateTime!
   currencyCode: String!
@@ -2574,6 +2575,7 @@ type OrderListItem {
   """
   integrationId: ID
   merchantId: ID!
+  merchantLabel: String
   noAnswerStreak: Int!
 
   """

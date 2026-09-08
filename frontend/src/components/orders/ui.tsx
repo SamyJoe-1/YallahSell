@@ -71,7 +71,10 @@ export function Card({
         </h2>
         {actions && <div className="flex items-center gap-2">{actions}</div>}
       </header>
-      <div className={cn(fill && "flex-1", "p-4", bodyClassName)}>
+      {/* `min-w-0`: body is a flex item of the `flex-col` section; without it a
+          wide child (a data table, a long field row) stretches the whole card
+          past its grid cell on a narrow screen instead of scrolling inside. */}
+      <div className={cn(fill && "flex-1", "min-w-0 p-4", bodyClassName)}>
         {children}
       </div>
     </section>

@@ -193,7 +193,26 @@ export class OrdersResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderPageModel> {
     const page = await this.orders.list(await this.viewer(me), args);
-    return this.mapper.toPage(page);
+
+    // Merchant identity is decorated HERE, not inside the cached list payload:
+    // the `#<id> <username>` shape depends on `users.viewPii`, and folding a
+    // per-viewer string into the shared 30s list cache would serve one caller's
+    // PII view to another. `merchantRefForMany` resolves it per request —
+    // zero queries for a caller without the grant, and each username rides its
+    // own 24h key for one that has it. Same pattern as the export fetcher.
+    const canViewPii = await this.authz.hasAll(me.id, ['users.viewPii']);
+    const labels = await this.labels.merchantRefForMany(
+      page.rows.map((r) => BigInt(r.merchantId as string)),
+      canViewPii,
+    );
+
+    return this.mapper.toPage({
+      ...page,
+      rows: page.rows.map((r) => ({
+        ...r,
+        merchantLabel: labels.get(String(r.merchantId)) ?? null,
+      })),
+    });
   }
 
   @Query(() => [OrderStatusCountModel], {

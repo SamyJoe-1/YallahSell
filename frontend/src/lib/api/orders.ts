@@ -77,11 +77,20 @@ export interface OrderRow {
   /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
   currencySymbol: string;
   merchantId: string;
+  /**
+   * Merchant identity, app-wide format: `#<id>` for everyone, `#<id> <username>`
+   * for a `users.viewPii` holder. Built server-side per request — the username
+   * half is gone for a viewer without the grant. Nullable only defensively.
+   */
+  merchantLabel: string | null;
   agentId: string | null;
   /** When the operator was set. NULL when unassigned / never assigned. */
   assignedAt: string | null;
   clientName: string;
+  /** The NATIONAL part only — the dial prefix is `clientPhoneCode`. */
   clientPhone: string;
+  /** Dial code without the leading '+' (e.g. "966"). Empty string when unknown. */
+  clientPhoneCode: string;
   grandTotal: string;
   /** finalTotal ?? grandTotal — what the customer actually pays. Decimal string. */
   payableTotal: string;
@@ -424,7 +433,7 @@ export function formatMoney(value: string, currency?: string): string {
 const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
-  merchantId agentId assignedAt clientName clientPhone
+  merchantId merchantLabel agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
 `;

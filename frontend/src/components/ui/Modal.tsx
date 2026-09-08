@@ -117,7 +117,11 @@ export function Modal({
         aria-busy={loading || busy}
         tabIndex={-1}
         className={cn(
-          "relative mt-10 w-full overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-2xl outline-none cs-tbl-panel",
+          // `min-w-0`: the panel is a flex item (`justify-center` parent). Without
+          // it the flex default `min-width:auto` lets wide content (the order
+          // quick-view's cards) stretch the panel past `w-full`, and it spills
+          // off the viewport on a phone instead of the body reflowing.
+          "relative mt-10 w-full min-w-0 overflow-hidden rounded-[var(--radius-lg)] border bg-[var(--surface)] shadow-2xl outline-none cs-tbl-panel",
           tone === "danger" ? "border-danger/40" : "border-[var(--border)]",
           SIZES[size],
         )}
