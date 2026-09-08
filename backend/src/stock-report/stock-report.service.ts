@@ -232,7 +232,9 @@ export class StockReportService {
         const qty = int(r.qty);
         return {
           id: (int(r.src) === 1 ? 'adj-' : 'mv-') + r.row_id.toString(),
-          at: r.at,
+          // ISO string, not the raw driver `Date` — the whole page is stored in
+          // Redis and a `Date` does not survive JSON round-trip (see the model).
+          at: new Date(r.at).toISOString(),
           skuId: r.sku_id.toString(),
           skuCode: r.sku_code,
           variety: varietyLabel(r.variety_json),

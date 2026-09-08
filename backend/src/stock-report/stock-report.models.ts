@@ -182,7 +182,16 @@ export class StockReportFilterInput {
 export class StockMovementRowModel {
   /** Stable synthetic id (`mv-<id>` / `adj-<id>`). */
   @Field(() => ID) id!: string;
-  @Field() at!: Date;
+  /**
+   * ISO-8601 UTC instant, as a STRING — not a `Date`. This payload is cached in
+   * Redis (doctrine §5.1): `JSON.stringify` turns a `Date` into a string on the
+   * way in, so on every cache HIT the value is already a string and the
+   * `DateTime` scalar's `serialize()` rejects it ("returned: null"). It worked
+   * only on the cache-miss request. Every other figure in the reporting module
+   * is a pre-formatted string/number for exactly this reason; `at` now matches.
+   * The frontend already types it `string` and only does string ops on it.
+   */
+  @Field() at!: string;
 
   @Field(() => ID) skuId!: string;
   @Field() skuCode!: string;

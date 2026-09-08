@@ -320,6 +320,6 @@ export class StockReportExportService {
   }
 }
 
-function fmtDate(d: Date): string {
+function fmtDate(d: string | Date): string {
   return new Date(d).toISOString().replace('T', ' ').slice(0, 16);
 }
