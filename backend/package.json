@@ -40,6 +40,7 @@
     "catalog:backfill-price": "ts-node -r tsconfig-paths/register src/cli/backfill-product-price.ts",
     "mail:test": "ts-node -r tsconfig-paths/register src/cli/mail-test.ts",
     "mail:render": "ts-node -r tsconfig-paths/register src/cli/mail-render.ts",
+    "mail:diagnose": "ts-node -r tsconfig-paths/register src/cli/mail-diagnose.ts",
     "smoke:notifications": "node scripts/notifications-smoke.mjs",
     "smoke:signals": "node scripts/signals-smoke.mjs"
   },

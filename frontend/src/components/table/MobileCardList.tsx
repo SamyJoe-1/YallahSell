@@ -94,7 +94,7 @@ export function MobileCardList<Row>({
             <dl className="flex flex-col gap-1.5">
               {rest.map((c) => (
                 <div key={c.key} className="flex items-center justify-between gap-3">
-                  <dt className="shrink-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                  <dt className="shrink-0 text-[11px] font-semibold tracking-wide text-[var(--text-body)]">
                     {c.label}
                   </dt>
                   {/* `flex justify-end`, not just `text-end`: a cell whose

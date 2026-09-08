@@ -486,7 +486,7 @@ export function DataTable<Row>({
                     scope="col"
                     style={c.width ? { width: c.width } : undefined}
                     className={cn(
-                      "px-3 py-2.5 text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]",
+                      "px-3 py-2.5 text-xs font-semibold tracking-wide text-[var(--text-body)]",
                       c.align === "end"
                         ? "text-end"
                         : c.align === "center"
@@ -525,7 +525,7 @@ export function DataTable<Row>({
                   </th>
                 ))}
                 {showActionColumn && (
-                  <th scope="col" className="w-px px-3 py-2.5 text-end text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                  <th scope="col" className="w-px px-3 py-2.5 text-end text-xs font-semibold tracking-wide text-[var(--text-body)]">
                     {t("table.actions")}
                   </th>
                 )}
