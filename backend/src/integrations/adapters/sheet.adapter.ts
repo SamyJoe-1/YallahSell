@@ -40,6 +40,17 @@ const CANONICAL_TOP = new Set([
   'COD Amount',
 ]);
 
+/** A positive integer piece count, or 0 when the cell is blank / not one. */
+function parsePieces(v: unknown): number {
+  if (typeof v === 'number') {
+    return Number.isInteger(v) && v > 0 && v < 100_000 ? v : 0;
+  }
+  const s = String(v ?? '').trim();
+  if (!/^\d+$/.test(s)) return 0;
+  const n = Number(s);
+  return n > 0 && n < 100_000 ? n : 0;
+}
+
 export function sheetAdapter(
   record: Record<string, any>,
   cfg: SheetAdapterConfig,
@@ -89,11 +100,14 @@ export function sheetAdapter(
     codAmount: num(read('COD Amount')),
     lines: rawLines.map((li) => ({
       sku: skuParam ? str(li?.[skuParam]) : null,
-      quantity: qtyParam
-        ? Number.isInteger(li?.[qtyParam]) && li[qtyParam] > 0
-          ? li[qtyParam]
-          : 1
-        : 1,
+      // Pieces is a REQUIRED line key. Sheet cells arrive as strings, so the
+      // old `Number.isInteger(li[qtyParam])` was always false and every line
+      // silently became qty 1 — a 3-piece row shipped as 1. Parse the string;
+      // emit 0 (not a fallback of 1) when the mapped cell is missing or junk,
+      // so the ingest required-field gate rejects the whole order to intake
+      // instead of inventing a quantity. An unmapped Pieces column (legacy
+      // mapping) keeps the old lenient default of 1.
+      quantity: qtyParam ? parsePieces(li?.[qtyParam]) : 1,
       unitPrice: priceParam ? num(li?.[priceParam]) : null,
     })),
     provenance: {

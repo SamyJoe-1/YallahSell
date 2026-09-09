@@ -107,6 +107,68 @@ describe('OrderIngestService.run — early exits', () => {
     await expect(svc.run(job)).rejects.toThrow(/cannot produce a logistic/);
   });
 
+  /* ── 3b required-field gate (mapping-driven sources) ─────────────────── */
+
+  const sheetMapping = {
+    Name: 'Customer',
+    Phone: 'Mobile',
+    City: 'City',
+    Address: 'Address',
+    'COD Amount': 'Total',
+    Products: { SKU: 'Item', Pieces: 'Qty' },
+  };
+  const sheetInteg = {
+    ...verifiedGoogleSheetPaused,
+    status: true,
+    googleSheet: {
+      columnMapping: sheetMapping,
+      spreadsheetId: 'SID',
+      sheetName: null,
+    },
+  };
+  const sheetJob = (rec: Record<string, unknown>): IntakeJob => ({
+    id: 1n,
+    integrationId: 'ABC1234',
+    source: 'google_sheet',
+    rawPayload: JSON.stringify(rec),
+    headersJson: null,
+  });
+  const goodRec = {
+    Customer: 'Sara',
+    Mobile: '01000000000',
+    City: 'Giza',
+    Address: 'Dokki',
+    Total: '300',
+    Products: [{ Item: 'X1', Qty: '2' }],
+  };
+
+  it('a sheet row missing a required top-level field is retryable and names it', async () => {
+    const { svc } = harness({ integration: sheetInteg });
+    const { Address: _drop, ...noAddress } = goodRec;
+    await expect(svc.run(sheetJob(noAddress))).rejects.toBeInstanceOf(
+      IntakeRetryable,
+    );
+    await expect(svc.run(sheetJob(noAddress))).rejects.toThrow(
+      /required field.*Address/i,
+    );
+  });
+
+  it('a sheet line with a blank Pieces cell fails the whole order to intake', async () => {
+    const { svc } = harness({ integration: sheetInteg });
+    const rec = { ...goodRec, Products: [{ Item: 'X1', Qty: '' }] };
+    await expect(svc.run(sheetJob(rec))).rejects.toThrow(/Pieces/);
+  });
+
+  it('a fully-filled sheet row passes 3b and fails later instead', async () => {
+    const { svc } = harness({
+      integration: sheetInteg,
+      resolveContext: jest
+        .fn()
+        .mockRejectedValue(new Error('country disabled')),
+    });
+    await expect(svc.run(sheetJob(goodRec))).rejects.toThrow(/country disabled/);
+  });
+
   it('a resolveContext failure is retryable, not terminal', async () => {
     const { svc, job } = harness({
       integration: {

@@ -495,10 +495,18 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     const refHeader =
       [...fields].find(([, k]) => k === 'Reference')?.[0] ?? null;
     const refIdx = refHeader ? header.indexOf(refHeader) : -1;
+    // Grouping key = Reference when the row carries one, else Phone. A merchant
+    // who repeats the customer per product line without a Reference column
+    // still gets ONE multi-line order instead of N single-line orders.
+    const phoneHeader =
+      [...fields].find(([, k]) => k === 'Phone')?.[0] ?? null;
+    const phoneIdx = phoneHeader ? header.indexOf(phoneHeader) : -1;
 
     interface Group {
       firstRow: number;
       rows: number[];
+      /** Reference value, or the digits of Phone — whatever rows share. */
+      key: string;
       head: Record<string, string>;
       lines: Array<Record<string, string>>;
       /** set for a reclaimed failed group — its retry counter. */
@@ -529,13 +537,18 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       }
       scanned++;
       const ref = refIdx >= 0 ? cellText(raw[refIdx] ?? '') : '';
+      const phoneDigits =
+        phoneIdx >= 0
+          ? cellText(raw[phoneIdx] ?? '').replace(/[^\d+]/g, '')
+          : '';
+      const key = ref || phoneDigits;
       const prev = groups[groups.length - 1];
       if (
-        ref &&
+        key &&
         prev &&
         opts.reclaimedRetry === undefined &&
         prev.retry === undefined &&
-        (prev.head[refHeader ?? ''] ?? '') === ref
+        prev.key === key
       ) {
         prev.rows.push(rowNo);
         prev.lines.push(rec);
@@ -543,6 +556,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         groups.push({
           firstRow: rowNo,
           rows: [rowNo],
+          key,
           head: rec,
           lines: [rec],
           retry: opts.reclaimedRetry,

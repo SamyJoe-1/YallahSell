@@ -167,6 +167,27 @@ export class OrderIngestService {
     /* ── 3. Reshape to the template ─────────────────────────────────────── */
     const canonical = this.adapt(job.source, body, this.headers(job), integ);
 
+    /* ── 3b. Required fields — the SAME set the mapping editor marks with a
+     *        red asterisk (`REQUIRED_ORDER_KEYS` / `REQUIRED_PRODUCT_KEYS`).
+     *        The mapping guarantees the COLUMN exists; this guarantees the
+     *        ROW filled it. A miss is `IntakeRetryable`, never a silent
+     *        "Unknown customer" order: the job waits in intake and the sheet
+     *        row is stamped failed, so fixing the cell and clearing the
+     *        status re-imports it on the next sweep.
+     *
+     *        Scoped to the MAPPING-DRIVEN sources. Shopify and EasyOrder have
+     *        no mapping editor and no "required" vocabulary — their fixed
+     *        adapters already compose a complete order — so tightening them
+     *        here would change a behaviour nobody asked about. Extend the set
+     *        below if that changes. */
+    if (
+      job.source === 'google_sheet' ||
+      job.source === 'excel' ||
+      job.source === 'custom'
+    ) {
+      OrderIngestService.assertRequired(canonical);
+    }
+
     /* ── 4. Shared context (same validation as the create form) ─────────── */
     let ctx: IntakeContext;
     try {
@@ -477,6 +498,48 @@ export class OrderIngestService {
         `(${canonical.provenance.source}, ${merged.size} line(s))`,
     );
     return { orderId: created.id.toString() };
+  }
+
+  /**
+   * Reject a canonical order that is missing a required field, listing every
+   * gap in one message. `IntakeRetryable` on purpose — the operator closes the
+   * gap in the source (a blank sheet cell) and the hourly retry / reclaim lane
+   * picks it up with no manual re-queue.
+   */
+  private static assertRequired(c: CanonicalOrder): void {
+    const missing: string[] = [];
+    const blank = (v: string | null | undefined): boolean =>
+      v == null || v.trim() === '';
+
+    if (blank(c.clientName)) missing.push('Name');
+    if (blank(c.phone)) missing.push('Phone');
+    if (blank(c.city)) missing.push('City');
+    if (blank(c.address)) missing.push('Address');
+    if (blank(c.codAmount)) missing.push('COD Amount');
+
+    // Line keys: SKU and Pieces are required per product row. A single bad
+    // line fails the WHOLE order — a 3-product order is one order or none.
+    const lines = c.lines ?? [];
+    if (lines.length === 0) {
+      missing.push('SKU');
+    } else {
+      lines.forEach((l, i) => {
+        const n = lines.length > 1 ? ` (product ${i + 1})` : '';
+        if (blank(l.sku)) missing.push(`SKU${n}`);
+        if (!Number.isInteger(l.quantity) || l.quantity < 1) {
+          missing.push(`Pieces${n}`);
+        }
+      });
+    }
+
+    if (missing.length > 0) {
+      throw new IntakeRetryable(
+        `required field${missing.length === 1 ? '' : 's'} missing or empty: ` +
+          `${[...new Set(missing)].join(', ')}. Fill the cell${
+            missing.length === 1 ? '' : 's'
+          } in the source and this row imports on the next sync.`,
+      );
+    }
   }
 
   /* ══════════════════════════════════════════════════════════════════════
