@@ -157,6 +157,11 @@ export default function IntegrationsPage() {
             r.target.shopDomain ||
             r.target.spreadsheetId ||
             "—";
+          // Store names are free text and some run long enough to shove every
+          // other column off a laptop screen. Cap the visible text at 15 chars
+          // with an ellipsis; the full value stays reachable on hover.
+          const MAX = 15;
+          const shown = name.length > MAX ? `${name.slice(0, MAX)}…` : name;
           const sub =
             r.target.shopDomain && r.target.shopDomain !== name
               ? r.target.shopDomain
@@ -165,7 +170,12 @@ export default function IntegrationsPage() {
             <span className="flex items-center gap-2">
               <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} />
               <span className="flex flex-col">
-                <span className="font-medium">{name}</span>
+                <span
+                  className="font-medium"
+                  title={name.length > MAX ? name : undefined}
+                >
+                  {shown}
+                </span>
                 {sub ? (
                   <span className="text-xs text-[var(--text-body)]">{sub}</span>
                 ) : null}
@@ -307,6 +317,7 @@ export default function IntegrationsPage() {
             label: t("act.edit"),
             icon: <EditIcon />,
             tone: "primary",
+            menu: true,
             onSelect: (r) => router.push(`/integrations/${r.id}/edit`),
             permission: "integrations.manage",
           },
@@ -326,8 +337,7 @@ export default function IntegrationsPage() {
             key: "test",
             label: "Test",
             icon: <PulseIcon />,
-            tone: "info",
-            menu: true,
+            tone: "success",
             disabled: (r) => pendingRow === r.id,
             onSelect: (r) => void runTest(r),
             permission: "integrations.manage",
