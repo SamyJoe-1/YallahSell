@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { CacheService } from '../cache/cache.service';
 import { ServiceRequestInput } from './dto/catalog.inputs';
 
 /**
@@ -34,7 +35,10 @@ export class CatalogServiceRequestService {
    *  treated as the same lead, not a new one. */
   private static readonly DEDUPE_MINUTES = 10;
 
-  constructor(private readonly db: CatalogPrismaService) {}
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly cache: CacheService,
+  ) {}
 
   async submit(
     input: ServiceRequestInput,
@@ -114,6 +118,15 @@ export class CatalogServiceRequestService {
     this.logger.log(
       `service_request #${row.id} (product=${product?.id ?? 'none'}, user=${userId ?? 'guest'})`,
     );
+
+    // The dashboard "Services Requests" list and its count are cached under the
+    // `admincount` version namespace (TTL 24h — see AdminCatalogService
+    // .serviceRequests). Every ADMIN-side write bumps it, but this PUBLIC insert
+    // is the one that actually creates leads, and without a bump here a new
+    // enquiry stays invisible on the dashboard for up to 24h. Only on a real
+    // insert — the dedupe branch above returns before reaching this point, so a
+    // double-tapped submit does not churn the namespace.
+    await this.cache.bumpVersion('admincount');
 
     return { id: String(row.id), duplicate: false };
   }

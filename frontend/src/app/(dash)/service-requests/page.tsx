@@ -222,7 +222,6 @@ export default function ServiceRequestsPage() {
       label: t("act.delete"),
       icon: <TrashIcon />,
       tone: "danger",
-      menu: true,
       permission: "service-requests.manage",
       onSelect: remove.show,
     },
