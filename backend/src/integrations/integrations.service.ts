@@ -842,6 +842,7 @@ export class IntegrationsService {
           input,
           type,
           owner,
+          actorId,
           existing,
         );
 
@@ -1047,6 +1048,7 @@ export class IntegrationsService {
     input: SaveIntegrationInput,
     type: IntegrationTypeGql,
     owner: bigint,
+    actorId: bigint,
     existing: {
       shopifyId: number | null;
       easyOrderId: number | null;
@@ -1148,16 +1150,36 @@ export class IntegrationsService {
         };
         // The reusable Google account this sheet reads through (048). Only
         // touched when the field is actually present, so a partial edit does
-        // not silently unlink the account. A caller sending someone else's id
-        // gets a NULL, never a borrowed credential — checked against the owner.
+        // not silently unlink the account.
+        //
+        // Validated against the ACTOR, not the integration owner: the OAuth
+        // grant is personal (`google_oauth_account.user_id`), the consent flow
+        // signs `state` with the caller's id, and the picker lists
+        // `listAccounts(me.id)` — the person running the wizard. When an
+        // operator sets a sheet up for a merchant, `owner` is the merchant and
+        // checking the grant against it always missed, so the link was written
+        // as NULL and the save still "succeeded" — the exact reason a fresh
+        // connection failed its first Test with "No Google account is linked".
+        // A grant the caller does not own (or is not staff for) is a hard
+        // error now, never a silent NULL.
         if (input.googleAccountId !== undefined) {
-          data.oauthAccountId = input.googleAccountId
-            ? await this.resolveOwnedGoogleAccount(
-                tx,
-                owner,
-                input.googleAccountId,
-              )
-            : null;
+          const wanted = input.googleAccountId.trim();
+          if (wanted) {
+            const resolved = await this.resolveOwnedGoogleAccount(
+              tx,
+              actorId,
+              wanted,
+            );
+            if (!resolved) {
+              throw AppException.validation(
+                'That Google account is not connected to your user. ' +
+                  'Connect it again from the picker and retry.',
+              );
+            }
+            data.oauthAccountId = resolved;
+          } else {
+            data.oauthAccountId = null;
+          }
         }
         if (existing?.googleSheetId) {
           await tx.integrationGoogleSheet.update({
@@ -1165,6 +1187,14 @@ export class IntegrationsService {
             data,
           });
           return existing.googleSheetId;
+        }
+        // A sheet connection is useless without an account to read it — refuse
+        // to create one in that state rather than persist a row that can only
+        // ever fail Test.
+        if (!data.oauthAccountId) {
+          throw AppException.validation(
+            'Link a Google account before saving this sheet connection.',
+          );
         }
         const row = await tx.integrationGoogleSheet.create({
           data: { userId: owner, ...data, columnMapping: {} },
@@ -1175,21 +1205,26 @@ export class IntegrationsService {
   }
 
   /**
-   * A `google_oauth_account` id, but only if it belongs to `owner`. Anything
-   * else — missing, another user's — comes back null, so a caller cannot bind
-   * a sheet connection to a Google grant that is not theirs.
+   * A `google_oauth_account` id, but only if the CALLER may use it: their own
+   * grant, or any grant when the caller is staff (`integrations.viewAll`) —
+   * the same visibility rule as `assertGoogleAccountVisible` and `assertOwner`.
+   * Anything else — missing, malformed, another user's — comes back null so the
+   * caller cannot bind a sheet to a credential that is not theirs.
    */
   private async resolveOwnedGoogleAccount(
     tx: Prisma.TransactionClient,
-    owner: bigint,
+    actorId: bigint,
     id: string,
   ): Promise<bigint | null> {
     if (!/^\d+$/.test(id)) return null;
-    const row = await tx.googleOAuthAccount.findFirst({
-      where: { id: BigInt(id), userId: owner },
-      select: { id: true },
+    const row = await tx.googleOAuthAccount.findUnique({
+      where: { id: BigInt(id) },
+      select: { id: true, userId: true },
     });
-    return row?.id ?? null;
+    if (!row) return null;
+    if (row.userId === actorId) return row.id;
+    if (await this.authz.hasAny(actorId, ['integrations.viewAll'])) return row.id;
+    return null;
   }
 
   private async writeDocument(
