@@ -91,34 +91,58 @@ export class CatalogSearchService {
     limit: number,
   ): Promise<SearchSuggestionModel[]> {
     const expr = this.booleanExpression(q);
-    if (!expr) return [];
+    // Fire title FULLTEXT and SKU code lookup in parallel; either can fail
+    // independently — the other still contributes results.
+    const [titleRows, skuProductIds] = await Promise.all([
+      expr
+        ? this.db
+            .$queryRaw<SearchRow[]>`
+              SELECT p.id, p.slug, p.title_ar, p.title_en, p.title_ru, p.thumbnail,
+                     c.name_ar AS cat_ar, c.name_en AS cat_en, c.name_ru AS cat_ru,
+                     MATCH(p.title_ar, p.title_en, p.title_ru)
+                       AGAINST (${expr} IN BOOLEAN MODE) AS score
+                FROM products p
+                LEFT JOIN categories c ON c.id = p.category_id
+               WHERE ${VISIBLE_SQL_P}
+                 AND p.availability = 1
+                 AND MATCH(p.title_ar, p.title_en, p.title_ru)
+                       AGAINST (${expr} IN BOOLEAN MODE)
+               ORDER BY score DESC, p.sort_order ASC, p.id ASC
+               LIMIT ${Prisma.raw(String(CatalogSearchService.CANDIDATES))}
+            `
+            .catch((e: Error) => {
+              this.logger.error(`Title search failed for "${q}": ${e.message}`);
+              return [] as SearchRow[];
+            })
+        : Promise.resolve([] as SearchRow[]),
+      this.skuProductIds(q),
+    ]);
 
-    let rows: SearchRow[];
-    try {
-      // Parameterized: `expr` is bound, never interpolated. The tokens were
-      // already stripped of every boolean-mode operator in booleanExpression(),
-      // so a query like `+admin* -x` cannot smuggle operators into the index.
-      rows = await this.db.$queryRaw<SearchRow[]>`
-        SELECT p.id, p.slug, p.title_ar, p.title_en, p.title_ru, p.thumbnail,
-               c.name_ar AS cat_ar, c.name_en AS cat_en, c.name_ru AS cat_ru,
-               MATCH(p.title_ar, p.title_en, p.title_ru)
-                 AGAINST (${expr} IN BOOLEAN MODE) AS score
-          FROM products p
-          LEFT JOIN categories c ON c.id = p.category_id
-         WHERE ${VISIBLE_SQL_P}
-           AND p.availability = 1
-           AND MATCH(p.title_ar, p.title_en, p.title_ru)
-                 AGAINST (${expr} IN BOOLEAN MODE)
-         ORDER BY score DESC, p.sort_order ASC, p.id ASC
-         LIMIT ${Prisma.raw(String(CatalogSearchService.CANDIDATES))}
-      `;
-    } catch (e) {
-      // Search must degrade, never 500. A missing FULLTEXT index or a parser
-      // rejection is a broken search box, not a broken site — and the user can
-      // still press Enter to reach the filtered listing page.
-      this.logger.error(`Search failed for "${q}": ${(e as Error).message}`);
-      return [];
+    // Fetch full product rows for any SKU-matched ids not already in titleRows.
+    const titleIds = new Set(titleRows.map((r) => Number(r.id)));
+    const extraIds = skuProductIds.filter((id) => !titleIds.has(id));
+
+    let skuRows: SearchRow[] = [];
+    if (extraIds.length > 0) {
+      const idList = Prisma.raw(extraIds.join(','));
+      try {
+        skuRows = await this.db.$queryRaw<SearchRow[]>`
+          SELECT p.id, p.slug, p.title_ar, p.title_en, p.title_ru, p.thumbnail,
+                 c.name_ar AS cat_ar, c.name_en AS cat_en, c.name_ru AS cat_ru,
+                 0 AS score
+            FROM products p
+            LEFT JOIN categories c ON c.id = p.category_id
+           WHERE p.id IN (${idList})
+             AND ${VISIBLE_SQL_P}
+             AND p.availability = 1
+        `;
+      } catch (e) {
+        this.logger.error(`SKU product fetch failed for "${q}": ${(e as Error).message}`);
+      }
     }
+
+    const rows = [...titleRows, ...skuRows];
+    if (rows.length === 0) return [];
 
     return rows
       .map((r) => {
@@ -162,34 +186,66 @@ export class CatalogSearchService {
   async matchIds(qRaw: string): Promise<number[]> {
     const q = this.normalize(qRaw);
     if (q.length < 2) return [];
-    const expr = this.booleanExpression(q);
-    if (!expr) return [];
 
     const v = await this.cache.version('catalog');
     const key = `catalog:v${v}:searchids:${q}`;
 
     return this.cache.getOrLoad(key, CatalogSearchService.TTL, async () => {
-      try {
-        const rows = await this.db.$queryRaw<{ id: number }[]>`
-          SELECT id
-            FROM products
-           WHERE ${VISIBLE_SQL}
-             AND availability = 1
-             AND MATCH(title_ar, title_en, title_ru)
-                   AGAINST (${expr} IN BOOLEAN MODE)
-           LIMIT ${Prisma.raw(String(CatalogSearchService.MATCH_CAP))}
-        `;
-        return rows.map((r) => Number(r.id));
-      } catch (e) {
-        // Loud log, empty result: a broken index must be visible in the logs,
-        // and "no results" is a truthful degraded answer where a silent
-        // full-table LIKE fallback would be a self-inflicted outage under load.
-        this.logger.error(
-          `matchIds failed for "${q}": ${(e as Error).message}`,
-        );
-        return [];
-      }
+      const expr = this.booleanExpression(q);
+
+      const [titleIds, skuIds] = await Promise.all([
+        expr
+          ? this.db
+              .$queryRaw<{ id: number }[]>`
+                SELECT id
+                  FROM products
+                 WHERE ${VISIBLE_SQL}
+                   AND availability = 1
+                   AND MATCH(title_ar, title_en, title_ru)
+                         AGAINST (${expr} IN BOOLEAN MODE)
+                 LIMIT ${Prisma.raw(String(CatalogSearchService.MATCH_CAP))}
+              `
+              .then((rows) => rows.map((r) => Number(r.id)))
+              .catch((e: Error) => {
+                this.logger.error(`matchIds title failed for "${q}": ${e.message}`);
+                return [] as number[];
+              })
+          : Promise.resolve([] as number[]),
+        this.skuProductIds(q),
+      ]);
+
+      // Union, deduplicated.
+      return [...new Set([...titleIds, ...skuIds])];
     });
+  }
+
+  /**
+   * Product IDs whose drop-shipping SKU codes begin with `q`.
+   *
+   * SKU codes are not in the FULLTEXT index, so they need their own lookup.
+   * The unique index on `(code, sale_type, merchant_key)` starts with `code`,
+   * so a prefix LIKE on the lowercased value hits the index and never scans.
+   *
+   * Filtered to `sale_type = 'dropshipping'` because wholesale SKUs are
+   * merchant-private and never appear in the public catalog.
+   *
+   * Returns an empty list on any error — search degrades, never 500s.
+   */
+  private async skuProductIds(q: string): Promise<number[]> {
+    const prefix = q + '%';
+    try {
+      const rows = await this.db.$queryRaw<{ product_id: number }[]>`
+        SELECT DISTINCT product_id
+          FROM product_skus
+         WHERE LOWER(code) LIKE ${prefix}
+           AND sale_type = 'dropshipping'
+         LIMIT ${Prisma.raw(String(CatalogSearchService.MATCH_CAP))}
+      `;
+      return rows.map((r) => Number(r.product_id));
+    } catch (e) {
+      this.logger.error(`SKU code search failed for "${q}": ${(e as Error).message}`);
+      return [];
+    }
   }
 
   /**

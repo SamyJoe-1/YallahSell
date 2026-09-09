@@ -16,7 +16,8 @@ import { Stepper } from "@/components/ui/Stepper";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { PhoneField } from "@/components/orders/PhoneField";
 import { COUNTRIES } from "@/lib/countries";
-import { DIAL_CODES, dialCodeFor } from "@/lib/dial-codes";
+import { dialCodeFor } from "@/lib/dial-codes";
+import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import {
   register,
   saveAdditionalInfo,
@@ -98,9 +99,8 @@ export function RegisterWizard({
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
   const [country, setCountry] = React.useState<SelectOption | null>(null);
-  // Default to the first dial code (Saudi Arabia) so the picker opens showing a
-  // flag and a real prefix, never a bare "+—". The order forms do the same.
-  const [phoneCode, setPhoneCode] = React.useState(DIAL_CODES[0]?.phoneCode ?? "966");
+  // Default to Saudi Arabia so the picker opens showing a flag and real prefix.
+  const [phoneCode, setPhoneCode] = React.useState("966");
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -283,10 +283,11 @@ export function RegisterWizard({
                     onChange={(v) => {
                       const opt = v as SelectOption | null;
                       setCountry(opt);
-                      // Seed the phone prefix from the chosen country when we
-                      // carry a dial code for it; the picker still lets them
-                      // change it.
-                      const d = dialCodeFor(opt?.value);
+                      // Seed the phone prefix from the chosen country.
+                      // dialCodeFor covers the 9 DB countries; world list covers the rest.
+                      const d =
+                        dialCodeFor(opt?.value) ||
+                        (WORLD_DIAL_CODES.find((w) => w.code === opt?.value)?.phoneCode ?? "");
                       if (d) setPhoneCode(d);
                     }}
                     placeholder="Select your country"
@@ -298,7 +299,8 @@ export function RegisterWizard({
                     <PhoneField
                       code={phoneCode}
                       phone={phone}
-                      codes={DIAL_CODES}
+                      codes={WORLD_DIAL_CODES}
+                      showCountryName
                       onCodeChange={setPhoneCode}
                       onPhoneChange={(raw) => setPhone(raw.replace(/\D/g, ""))}
                     />

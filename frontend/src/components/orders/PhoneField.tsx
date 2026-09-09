@@ -4,6 +4,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import type { DialCode } from "@/lib/api/geo";
+import { toFlagEmoji } from "@/lib/world-dial-codes";
 
 /**
  * The phone field: ONE control, two values.
@@ -58,6 +59,7 @@ export function PhoneField({
   phone,
   codes,
   disabled,
+  showCountryName = false,
   onCodeChange,
   onPhoneChange,
 }: {
@@ -65,13 +67,34 @@ export function PhoneField({
   phone: string;
   codes: DialCode[];
   disabled?: boolean;
+  /**
+   * When true the dropdown rows show "+966 Saudi Arabia" instead of just "+966".
+   * Also enables a search input when the list has more than 12 entries.
+   * Used by the sign-up form which carries all world countries.
+   */
+  showCountryName?: boolean;
   onCodeChange: (code: string) => void;
   /** Raw input — the parent normalises a pasted prefix, the server decides. */
   onPhoneChange: (raw: string) => void;
 }) {
   const [open, setOpen] = React.useState(false);
+  const [search, setSearch] = React.useState("");
   const wrap = React.useRef<HTMLDivElement | null>(null);
-  const menuRef = React.useRef<HTMLUListElement | null>(null);
+  const menuRef = React.useRef<HTMLDivElement | null>(null);
+  const searchRef = React.useRef<HTMLInputElement | null>(null);
+
+  const searchable = showCountryName && codes.length > 12;
+
+  const filteredCodes = React.useMemo(() => {
+    if (!searchable || !search.trim()) return codes;
+    const q = search.trim().toLowerCase();
+    return codes.filter(
+      (c) =>
+        c.nameEn.toLowerCase().includes(q) ||
+        c.phoneCode.includes(q) ||
+        c.code.toLowerCase().includes(q),
+    );
+  }, [codes, search, searchable]);
 
   /** Where the portalled menu renders, in viewport (`fixed`) coordinates. */
   const [menu, setMenu] = React.useState<{
@@ -114,19 +137,24 @@ export function PhoneField({
 
     setMenu({
       left: rect.left,
-      // FIXED at 160px (w-40) — the same narrow list it always was. This is
-      // the flag+code picker, not a field the menu should match the width of;
-      // `Math.max(rect.width, 160)` here was the bug that stretched it to the
-      // full Phone control's width the first time this was written.
-      width: 160,
+      // 160px for the compact flag+code picker (9 countries, dashboard).
+      // 280px when country names are shown (world list, sign-up form).
+      width: showCountryName ? 280 : 160,
       top: openUp ? rect.top - GAP - maxHeight : rect.bottom + GAP,
       maxHeight,
     });
   }, []);
 
   React.useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSearch("");
+      return;
+    }
     reposition();
+    if (searchable) {
+      // Give the portal a tick to mount before focusing.
+      setTimeout(() => searchRef.current?.focus(), 0);
+    }
 
     // Close on an outside click or Escape. Pointerdown rather than click so
     // the menu is gone before the field it overlaps receives focus.
@@ -218,14 +246,9 @@ export function PhoneField({
         mounted &&
         menu &&
         createPortal(
-          <ul
+          <div
             ref={menuRef}
-            role="listbox"
-            // `position: fixed` + a portal to <body>: clipped by nothing,
-            // because nothing overflow-hidden or overflow-auto is an ancestor
-            // any more. `left`/`top`/`width`/`maxHeight` are all computed —
-            // see `reposition()` above for the flip-up rule.
-            className="fixed z-[60] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg"
+            className="fixed z-[60] flex flex-col rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] shadow-lg"
             style={{
               left: menu.left,
               top: menu.top,
@@ -233,47 +256,67 @@ export function PhoneField({
               maxHeight: menu.maxHeight,
             }}
           >
-            {codes.map((c) => {
-              const on = c.phoneCode === code;
-              return (
-                <li key={c.countryId}>
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={on}
-                    // The country NAME is the tooltip, not the label: it
-                    // settles the rare "which +97x is this?" without spending
-                    // width on every row.
-                    title={c.nameEn}
-                    onClick={() => {
-                      onCodeChange(c.phoneCode);
-                      setOpen(false);
-                    }}
-                    className={cn(
-                      "flex w-full items-center gap-2 rounded-[var(--radius-xs)] px-2.5 py-2 text-sm",
-                      on
-                        ? "bg-primary-600 text-white"
-                        : "text-[var(--text)] hover:bg-[var(--surface-muted)]",
-                    )}
-                  >
-                    {c.flagSvg && (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={c.flagSvg}
-                        alt=""
-                        width={18}
-                        height={13}
-                        className="rounded-[2px]"
-                      />
-                    )}
-                    <span className="font-semibold tabular-nums">
-                      +{c.phoneCode}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>,
+            {searchable && (
+              <div className="border-b border-[var(--border)] px-2 py-1.5">
+                <input
+                  ref={searchRef}
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search country or code…"
+                  className="w-full rounded-[var(--radius-xs)] bg-[var(--surface-muted)] px-2.5 py-1.5 text-sm text-[var(--text)] outline-none placeholder:text-[var(--text-muted)]"
+                />
+              </div>
+            )}
+            <ul
+              role="listbox"
+              className="min-h-0 flex-1 overflow-y-auto p-1"
+            >
+              {filteredCodes.length === 0 && (
+                <li className="px-3 py-2 text-sm text-[var(--text-muted)]">No results</li>
+              )}
+              {filteredCodes.map((c, idx) => {
+                const on = c.phoneCode === code;
+                // Use SVG flag when available, emoji otherwise
+                const flagEl = c.flagSvg ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img src={c.flagSvg} alt="" width={18} height={13} className="shrink-0 rounded-[2px]" />
+                ) : (
+                  <span className="shrink-0 text-base leading-none" aria-hidden="true">
+                    {toFlagEmoji(c.code)}
+                  </span>
+                );
+                return (
+                  <li key={`${c.code}-${idx}`}>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={on}
+                      title={showCountryName ? undefined : c.nameEn}
+                      onClick={() => {
+                        onCodeChange(c.phoneCode);
+                        setOpen(false);
+                      }}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-[var(--radius-xs)] px-2.5 py-1.5 text-sm",
+                        on
+                          ? "bg-primary-600 text-white"
+                          : "text-[var(--text)] hover:bg-[var(--surface-muted)]",
+                      )}
+                    >
+                      {flagEl}
+                      <span className="font-semibold tabular-nums shrink-0">
+                        +{c.phoneCode}
+                      </span>
+                      {showCountryName && (
+                        <span className="truncate text-xs opacity-80">{c.nameEn}</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>,
           document.body,
         )}
     </div>
