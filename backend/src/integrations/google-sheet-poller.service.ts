@@ -155,6 +155,20 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     private readonly queue: IntakeQueueService,
   ) {}
 
+  /**
+   * The bare spreadsheet id from whatever is stored on the row. New rows are
+   * saved already-bare (see `normalizeSpreadsheetId` in IntegrationsService),
+   * but rows created before that fix hold the full `…/spreadsheets/d/<id>/edit`
+   * URL — handed to the Sheets API verbatim it 404s, which is why a connection
+   * could pass Test (that path always stripped it) yet fail every Fetch. Strip
+   * here too so those existing rows work without a migration.
+   */
+  private sheetId(raw: string | null | undefined): string | null {
+    const r = (raw ?? '').trim();
+    if (!r) return null;
+    return this.oauth.extractSpreadsheetId(r) ?? r;
+  }
+
   onModuleInit(): void {
     if (!this.oauth.configured) {
       GoogleSheetPollerService.logger.log(
@@ -299,7 +313,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         skipped.push({ row: rowNo, reason: why });
       }
     };
-    const sid = cfg.spreadsheetId!;
+    const sid = this.sheetId(cfg.spreadsheetId)!;
     const tab = cfg.sheetName ?? null;
     const lastCol = columnLetter(GoogleSheetPollerService.LAST_DATA_COL);
 
@@ -694,7 +708,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.writer.writeCheckpoints(
         token,
-        row.spreadsheetId,
+        this.sheetId(row.spreadsheetId)!,
         row.sheetName ?? null,
         cols,
         writes,
@@ -788,7 +802,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.writer.writeCheckpoints(
         token,
-        s.spreadsheetId,
+        this.sheetId(s.spreadsheetId)!,
         s.sheetName ?? null,
         cols,
         failed.map((f) => ({ row: f.row, status: '' as const, logs: '' })),

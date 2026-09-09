@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { AuthzService } from '../authz/authz.service';
+import { GoogleOAuthService } from './google-oauth.service';
 import { AppException } from '../common/errors/app.exception';
 import { merchantRef } from '../common/merchant-ref';
 import {
@@ -31,6 +32,27 @@ import {
   type IntegrationListArgs,
   type SkuPickerArgs,
 } from './integrations.models';
+
+/**
+ * The value we persist for a Google Sheet connection: the BARE spreadsheet id,
+ * whatever the merchant pasted. Empty input ⇒ null. A non-empty value that is
+ * neither a `/spreadsheets/d/<id>/…` URL nor a bare id is rejected here so the
+ * form fails loudly instead of saving a row every Fetch will 404 on.
+ */
+function normalizeSpreadsheetId(
+  raw: string | null | undefined,
+  google: GoogleOAuthService,
+): string | null {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return null;
+  const id = google.extractSpreadsheetId(trimmed);
+  if (!id) {
+    throw AppException.validation(
+      'That does not look like a Google Sheets link. Paste the full URL from your browser.',
+    );
+  }
+  return id;
+}
 
 /**
  * GraphQL enum value → the URL/wire spelling, which carries HYPHENS.
@@ -124,6 +146,7 @@ export class IntegrationsService {
     private readonly activity: ActivityService,
     private readonly authz: AuthzService,
     private readonly config: ConfigService,
+    private readonly google: GoogleOAuthService,
   ) {}
 
   // ── Identity & scope ───────────────────────────────────────────────────────
@@ -1145,7 +1168,16 @@ export class IntegrationsService {
           sheetName: string | null;
           oauthAccountId?: bigint | null;
         } = {
-          spreadsheetId: input.spreadsheetId?.trim() || null,
+          // Store the BARE spreadsheet id, never the pasted edit URL. The Test
+          // path strips it (`extractSpreadsheetId`) so it always worked; the
+          // poller/Fetch path used the stored value verbatim and handed Google
+          // `https://docs.google.com/…/edit#gid=0`, which 404s as "No
+          // spreadsheet was found at the saved link" — a connection that
+          // passes Test but fails every Fetch. One canonical form fixes both.
+          spreadsheetId: normalizeSpreadsheetId(
+            input.spreadsheetId,
+            this.google,
+          ),
           sheetName: input.sheetName?.trim() || null,
         };
         // The reusable Google account this sheet reads through (048). Only
