@@ -28,16 +28,16 @@ export const SITE = {
   telegram: "https://t.me/YallahSell",
   /** TODO(owner): the actual intro video ID from the YallahSell channel. */
   youtubeVideoId: "BipizCVXzgo",
-  youtubeChannel: "https://www.youtube.com/channel/UCm9SampX2MEPb4e3vK4s0-Q",
+  youtubeChannel: "https://www.youtube.com/@YallahSell",
 } as const;
 
 export const SOCIAL_LINKS = [
-  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/YallahSellOfficial" },
-  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@YallahSell" },
+  { id: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61594012890613" },
+  { id: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@yallahsell" },
   // { id: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/102389305" },
-  { id: "x", label: "X", href: "https://x.com/YallahSellhq" },
+  { id: "x", label: "X", href: "https://x.com/YallahSell" },
   // { id: "snapchat", label: "Snapchat", href: "https://snapchat.com/t/qMtX8yZ5" },
-  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/YallahSellofficial" },
+  { id: "instagram", label: "Instagram", href: "https://www.instagram.com/yallah.sell/" },
   // { id: "pinterest", label: "Pinterest", href: "https://www.pinterest.com/YallahSellhq" },
   { id: "youtube", label: "YouTube", href: SITE.youtubeChannel },
   { id: "whatsapp", label: "WhatsApp", href: SITE.whatsapp },
