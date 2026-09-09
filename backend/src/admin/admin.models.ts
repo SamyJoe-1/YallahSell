@@ -159,6 +159,53 @@ export class AdminProductPageModel {
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
+// ── Services Requests (catalog Services-tab lead form) ───────────────────────
+
+/**
+ * One row of the "Services Requests" screen.
+ *
+ * `productId` / `countryId` are NULL-able because a lead outlives the listing
+ * that produced it (migration 006: `ON DELETE SET NULL`). `userId` NULL means
+ * GUEST, not unknown — the storefront form is usable without an account by
+ * design; when a signed-in seller happens to submit it, `userLabel` carries
+ * their name. `wantsLogistics` / `wantsCallcenter` stay two booleans, never one
+ * enum — "Full Operation" is the label the UI renders when both are true.
+ */
+@ObjectType('AdminServiceRequestRow')
+export class AdminServiceRequestRowModel {
+  @Field() id!: string;
+  @Field() name!: string;
+  @Field() phone!: string;
+  @Field({ nullable: true }) email?: string;
+  @Field() wantsLogistics!: boolean;
+  @Field() wantsCallcenter!: boolean;
+  /** Staff-written follow-up note (`service_requests.note`). */
+  @Field({ nullable: true }) note?: string;
+  /** `new` | `contacted` | `closed`. */
+  @Field() status!: string;
+  /** Where the lead came from — `product_page` today. */
+  @Field() source!: string;
+  /** UI locale at submission time (`en` / `ar`). */
+  @Field() locale!: string;
+  @Field({ nullable: true }) productId?: string;
+  @Field({ nullable: true }) productTitle?: string;
+  @Field({ nullable: true }) productSlug?: string;
+  @Field({ nullable: true }) countryCode?: string;
+  @Field({ nullable: true }) countryName?: string;
+  /** Set only when a signed-in seller submitted — otherwise a guest lead. */
+  @Field({ nullable: true }) userId?: string;
+  @Field({ nullable: true }) userLabel?: string;
+  @Field() createdAt!: string;
+  @Field() updatedAt!: string;
+}
+
+@ObjectType('AdminServiceRequestPage')
+export class AdminServiceRequestPageModel {
+  @Field(() => [AdminServiceRequestRowModel])
+  rows!: AdminServiceRequestRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
 // ── Countries / exchange rates ───────────────────────────────────────────────
 
 @ObjectType('AdminCountryRow')

@@ -55,6 +55,30 @@ export async function updateCountryFees(
   );
 }
 
+export interface ServiceRequestUpdateInput {
+  id: string;
+  /** `new` | `contacted` | `closed`. Omit to leave unchanged. */
+  status?: string;
+  /** Empty string clears the note; omit to leave it untouched. */
+  note?: string;
+}
+
+/**
+ * "Services Requests" — the one write that screen makes: a status transition,
+ * an internal follow-up note, or both. `service-requests.manage`.
+ */
+export async function updateServiceRequest(
+  input: ServiceRequestUpdateInput,
+): Promise<void> {
+  await gql<{ adminUpdateServiceRequest: boolean }>(
+    `mutation UpdateServiceRequest($input: ServiceRequestUpdateInput!) {
+       adminUpdateServiceRequest(input: $input)
+     }`,
+    { input },
+    { auth: true },
+  );
+}
+
 export interface UpsertLaneInput {
   fromCountryId: number;
   toCountryId: number;

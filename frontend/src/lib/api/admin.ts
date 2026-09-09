@@ -272,6 +272,60 @@ export async function fetchMerchantOptions(): Promise<MerchantOption[]> {
   return res.adminProductForm.merchants;
 }
 
+// ── Services Requests (catalog Services-tab lead form) ───────────────────────
+
+export interface AdminServiceRequestRow {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string | null;
+  wantsLogistics: boolean;
+  wantsCallcenter: boolean;
+  note?: string | null;
+  /** `new` | `contacted` | `closed`. */
+  status: string;
+  source: string;
+  locale: string;
+  productId?: string | null;
+  productTitle?: string | null;
+  productSlug?: string | null;
+  countryCode?: string | null;
+  countryName?: string | null;
+  /** Set only when a signed-in seller submitted — otherwise a guest lead. */
+  userId?: string | null;
+  userLabel?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchServiceRequests(
+  q: URLSearchParams,
+): Promise<TablePage<AdminServiceRequestRow>> {
+  const res = await gql<{
+    adminServiceRequests: { rows: AdminServiceRequestRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminServiceRequests(${LIST_VARS}, $status: String, $service: String,
+                                $countryCode: String, $hasAccount: Boolean) {
+       adminServiceRequests(${LIST_ARGS}, status: $status, service: $service,
+                            countryCode: $countryCode, hasAccount: $hasAccount) {
+         rows { id name phone email wantsLogistics wantsCallcenter note status
+                source locale productId productTitle productSlug
+                countryCode countryName userId userLabel createdAt updatedAt }
+         ${PAGE_INFO}
+       }
+     }`,
+    {
+      ...baseVars(q),
+      status: q.get("status") || undefined,
+      service: q.get("service") || undefined,
+      countryCode: q.get("countryCode") || undefined,
+      hasAccount: bool(q.get("hasAccount")),
+    },
+    { auth: true },
+  );
+  return res.adminServiceRequests;
+}
+
 // ── Countries ────────────────────────────────────────────────────────────────
 
 export interface AdminCountryRow {

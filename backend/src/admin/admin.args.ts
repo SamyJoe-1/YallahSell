@@ -673,6 +673,71 @@ export class AdminContentArgs extends AdminListArgs {
   active?: boolean;
 }
 
+/**
+ * "Services Requests" list (the catalog Services-tab lead form).
+ *
+ * `search` spans name / phone / email — deliberately unindexed columns, which
+ * is fine here: `service_requests` takes one write per storefront submission
+ * and an operator searches it a handful of times a day (migration 006 §"NOT
+ * indexed"). Every other filter is an indexed equality.
+ */
+@ArgsType()
+export class AdminServiceRequestsArgs extends AdminListArgs {
+  /** `service_request_status` — new | contacted | closed. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['new', 'contacted', 'closed'])
+  status?: string;
+
+  /**
+   * Which service was asked for. `logistics` / `callcenter` match the single
+   * boolean; `full` means BOTH were ticked ("Full Operation" in the UI). Not an
+   * enum on the row — the table stores two independent booleans on purpose.
+   */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['logistics', 'callcenter', 'full'])
+  service?: string;
+
+  /** ISO-2 country code the enquiry came from. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  countryCode?: string;
+
+  /** true = submitted while signed in (userId set); false = guest. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  hasAccount?: boolean;
+}
+
+/**
+ * Update one service request from the admin screen — status transition, an
+ * internal follow-up note, or both in one save. Neither field is required: the
+ * dialog sends whichever the operator touched.
+ */
+@InputType()
+export class ServiceRequestUpdateInput {
+  /** `service_requests.id` — BIGINT, so a string on the wire. */
+  @Field(() => ID)
+  @IsNumberString()
+  id!: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsIn(['new', 'contacted', 'closed'])
+  status?: string;
+
+  /** Staff-written. Mirrors the VARCHAR(1000) column; empty string clears it. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
+}
+
 @InputType()
 export class ProductTransitionInput {
   @Field(() => Int) @IsInt() productId!: number;

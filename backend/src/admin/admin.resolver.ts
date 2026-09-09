@@ -12,8 +12,10 @@ import {
   AdminListArgs,
   AdminPermissionsArgs,
   AdminProductsArgs,
+  AdminServiceRequestsArgs,
   AdminRolesArgs,
   AdminUsersArgs,
+  ServiceRequestUpdateInput,
   SetUserRolesInput,
   UpdateCountryCurrencyInput,
   UpdateCountryFeesInput,
@@ -43,6 +45,7 @@ import {
   AdminLanePageModel,
   AdminPermissionPageModel,
   AdminProductPageModel,
+  AdminServiceRequestPageModel,
   RoleOptionModel,
   AdminRolePageModel,
   AdminRoleRowModel,
@@ -280,6 +283,20 @@ export class AdminResolver {
     return perms.has('products.request') && !perms.has('products.manage');
   }
 
+  /**
+   * "Services Requests" — the leads the catalog Services tab captures. Admin
+   * surface only: `service-requests.view` is not in any merchant role, and the
+   * storefront form is a non-auth public surface, so there is no per-merchant
+   * scoping to apply here the way `adminProducts` does.
+   */
+  @Query(() => AdminServiceRequestPageModel)
+  @Permissions('service-requests.view')
+  adminServiceRequests(
+    @Args() args: AdminServiceRequestsArgs,
+  ): Promise<AdminServiceRequestPageModel> {
+    return this.catalog.serviceRequests(args);
+  }
+
   @Query(() => AdminCountryPageModel)
   @Permissions('countries.view')
   adminCountries(
@@ -454,6 +471,20 @@ export class AdminResolver {
   @Permissions('countries.manage')
   adminUpsertLane(@Args('input') input: UpsertLaneInput): Promise<number> {
     return this.writes.upsertLane(input);
+  }
+
+  /**
+   * "Services Requests" — move a lead through its status, and/or set the
+   * internal note. `service-requests.manage` (the same grant Archive uses for
+   * this entity), not `.view`.
+   */
+  @Mutation(() => Boolean)
+  @Permissions('service-requests.manage')
+  async adminUpdateServiceRequest(
+    @Args('input') input: ServiceRequestUpdateInput,
+  ): Promise<boolean> {
+    await this.writes.updateServiceRequest(input);
+    return true;
   }
 
   @Mutation(() => Boolean)
@@ -1190,6 +1221,28 @@ export class AdminResolver {
       { key: 'isPrimary', label: 'Primary', type: 'bool', width: 10 },
       { key: 'createdAt', label: 'Added', type: 'date', width: 20 },
     ],
+    // The catalog Services-tab leads. Wider than the screen: both the raw
+    // booleans and the derived "services" label, the note, the public product
+    // link, and who submitted it.
+    'service-requests': [
+      { key: 'id', label: 'ID', type: 'number', width: 9 },
+      { key: 'name', label: 'Name', width: 22 },
+      { key: 'phone', label: 'Phone', width: 18 },
+      { key: 'email', label: 'Email', width: 28 },
+      { key: 'services', label: 'Services', width: 16 },
+      { key: 'wantsLogistics', label: 'Logistics', type: 'bool', width: 10 },
+      { key: 'wantsCallcenter', label: 'Call centre', type: 'bool', width: 11 },
+      { key: 'product', label: 'Product', width: 32 },
+      { key: 'productUrl', label: 'Product link', width: 46 },
+      { key: 'country', label: 'Country', width: 18 },
+      { key: 'account', label: 'Submitted by', width: 22 },
+      { key: 'status', label: 'Status', width: 12 },
+      { key: 'note', label: 'Internal note', width: 40 },
+      { key: 'source', label: 'Source', width: 14 },
+      { key: 'locale', label: 'Locale', width: 8 },
+      { key: 'createdAt', label: 'Received', type: 'date', width: 20 },
+      { key: 'updatedAt', label: 'Updated', type: 'date', width: 20 },
+    ],
   };
 
   /**
@@ -1296,6 +1349,32 @@ export class AdminResolver {
                   : p.availability
                     ? 'Live'
                     : 'Hidden',
+            })),
+          };
+        };
+      case 'service-requests':
+        return async (page, perPage) => {
+          const r = await this.catalog.serviceRequests(
+            withPage(base as AdminServiceRequestsArgs, page, perPage),
+          );
+          return {
+            total: r.pageInfo.total,
+            rows: r.rows.map((s) => ({
+              ...s,
+              // "Full Operation" is the label for both-ticked; otherwise the
+              // one service asked for. Mirrors the on-screen Services column.
+              services:
+                s.wantsLogistics && s.wantsCallcenter
+                  ? 'Full Operation'
+                  : s.wantsLogistics
+                    ? 'Logistics'
+                    : s.wantsCallcenter
+                      ? 'Call centre'
+                      : '—',
+              product: s.productTitle ?? '—',
+              productUrl: s.productSlug ? productPublicUrl(s.productSlug) : '',
+              country: s.countryName ?? '—',
+              account: s.userLabel ?? 'Guest',
             })),
           };
         };

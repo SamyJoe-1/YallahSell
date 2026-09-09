@@ -179,6 +179,47 @@ export class AdminMutationsService {
     await this.sellRules.invalidate();
   }
 
+  // ── Services Requests ──────────────────────────────────────────────────────
+
+  /**
+   * The only write the "Services Requests" screen makes: move a lead through
+   * `new → contacted → closed`, attach an internal follow-up note, or both.
+   *
+   * `service_requests` is append-only on the PUBLIC side (catalog write path)
+   * and nothing renders it on a storefront page, so there is no `catalog`
+   * version or storefront publish to do here — only `admincount`, which is what
+   * every admin list and count is keyed under.
+   */
+  async updateServiceRequest(input: {
+    id: string;
+    status?: string;
+    note?: string;
+  }): Promise<void> {
+    if (input.status === undefined && input.note === undefined) return;
+
+    const id = BigInt(input.id);
+    const found = await this.db.serviceRequest.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!found) {
+      throw AppException.notFound('That service request no longer exists.');
+    }
+
+    await this.db.serviceRequest.update({
+      where: { id },
+      data: {
+        ...(input.status !== undefined && {
+          status: input.status as Prisma.ServiceRequestUpdateInput['status'],
+        }),
+        // Empty string clears the note; `undefined` leaves it untouched.
+        ...(input.note !== undefined && { note: input.note.trim() || null }),
+      },
+    });
+
+    await this.cache.bumpVersion('admincount');
+  }
+
   // ── Shipping lanes ─────────────────────────────────────────────────────────
 
   async upsertLane(input: {

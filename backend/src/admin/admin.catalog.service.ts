@@ -5,6 +5,7 @@ import {
   AdminCountriesArgs,
   AdminLanesArgs,
   AdminProductsArgs,
+  AdminServiceRequestsArgs,
 } from './admin.args';
 import {
   AdminCountryDetailModel,
@@ -12,6 +13,7 @@ import {
   AdminLanePageModel,
   AdminLaneRowModel,
   AdminProductPageModel,
+  AdminServiceRequestPageModel,
 } from './admin.models';
 import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
@@ -698,5 +700,171 @@ export class AdminCatalogService {
       domestic: l.fromCountryId === countryId,
       skuCount: l._count.skus,
     }));
+  }
+
+  // ── Services Requests ──────────────────────────────────────────────────────
+
+  private static readonly SR_SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.ServiceRequestOrderByWithRelationInput
+  > = {
+    createdAt: (dir) => ({ createdAt: dir }),
+    id: (dir) => ({ id: dir }),
+    name: (dir) => ({ name: dir }),
+    status: (dir) => ({ status: dir }),
+  };
+
+  /**
+   * Parse `AdminListArgs.ids` (checked-rows export) into BigInt — `numericIds`
+   * only yields `number`, and `service_requests.id` is BIGINT UNSIGNED.
+   */
+  private static srIds(ids?: readonly string[]): bigint[] | undefined {
+    const nums = numericIds(ids);
+    return nums?.map((n) => BigInt(n));
+  }
+
+  /**
+   * Cache policy — `admin:v{admincount}:read:service-requests.list:{hash}`,
+   * TTL 24h, orphaned by the `admincount` bump that `updateServiceRequest`
+   * and every archive/restore already perform. No viewer-dependent shape (the
+   * screen is one grant, `service-requests.view`, admin-only), so `[]` caps.
+   *
+   * The resolved date window goes in the key, not the preset name — a "today"
+   * view must not serve yesterday's rows after midnight.
+   */
+  async serviceRequests(
+    args: AdminServiceRequestsArgs,
+  ): Promise<AdminServiceRequestPageModel> {
+    return this.reads.read(
+      'service-requests.list',
+      {
+        args,
+        window: resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo),
+      },
+      [],
+      () => this.loadServiceRequests(args),
+    );
+  }
+
+  private async loadServiceRequests(
+    args: AdminServiceRequestsArgs,
+  ): Promise<AdminServiceRequestPageModel> {
+    const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
+
+    // Archived leads live in the Archive section, never in this list.
+    const where: Prisma.ServiceRequestWhereInput = { deletedAt: null };
+
+    const picked = AdminCatalogService.srIds(args.ids);
+    if (picked) where.id = { in: picked };
+
+    if (!picked && (w.gte || w.lt)) {
+      where.createdAt = {
+        ...(w.gte && { gte: w.gte }),
+        ...(w.lt && { lt: w.lt }),
+      };
+    }
+
+    if (args.status) {
+      where.status = args.status as Prisma.ServiceRequestWhereInput['status'];
+    }
+
+    // Two booleans, not an enum. `full` = both ticked.
+    if (args.service === 'logistics') where.wantsLogistics = true;
+    else if (args.service === 'callcenter') where.wantsCallcenter = true;
+    else if (args.service === 'full') {
+      where.wantsLogistics = true;
+      where.wantsCallcenter = true;
+    }
+
+    if (args.countryCode) {
+      // Uppercased to match the rest of this service (`countries.code` is
+      // written uppercase by AdminCrudService); the collation is `_ci` anyway.
+      where.country = { code: args.countryCode.toUpperCase() };
+    }
+
+    if (args.hasAccount !== undefined) {
+      where.userId = args.hasAccount ? { not: null } : null;
+    }
+
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      where.OR = [
+        { name: { contains: q } },
+        { phone: { contains: q } },
+        { email: { contains: q } },
+      ];
+    }
+
+    const total = await this.counts.count('service-requests', where, () =>
+      this.db.serviceRequest.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.serviceRequest.findMany({
+      where,
+      orderBy: orderBy(
+        AdminCatalogService.SR_SORTS,
+        args.sort,
+        args.dir,
+        'createdAt',
+      ),
+      skip,
+      take,
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        email: true,
+        wantsLogistics: true,
+        wantsCallcenter: true,
+        note: true,
+        status: true,
+        source: true,
+        locale: true,
+        createdAt: true,
+        updatedAt: true,
+        productId: true,
+        countryId: true,
+        userId: true,
+        // Same catalog database since the clone, so these resolve in the one
+        // query — no batched cross-client loader needed (contrast the users
+        // soft-ref elsewhere, which really is a second pool).
+        product: { select: { slug: true, titleEn: true } },
+        country: { select: { code: true, nameEn: true } },
+        users: {
+          select: { first_name: true, last_name: true, username: true },
+        },
+      },
+    });
+
+    return {
+      rows: rows.map((r) => ({
+        id: String(r.id),
+        name: r.name,
+        phone: r.phone,
+        email: r.email ?? undefined,
+        wantsLogistics: r.wantsLogistics,
+        wantsCallcenter: r.wantsCallcenter,
+        note: r.note ?? undefined,
+        status: r.status,
+        source: r.source,
+        locale: r.locale,
+        productId: r.productId != null ? String(r.productId) : undefined,
+        productTitle: r.product?.titleEn ?? undefined,
+        productSlug: r.product?.slug ?? undefined,
+        countryCode: r.country?.code?.toUpperCase() ?? undefined,
+        countryName: r.country?.nameEn ?? undefined,
+        userId: r.userId != null ? String(r.userId) : undefined,
+        userLabel: r.users
+          ? [r.users.first_name, r.users.last_name]
+              .filter(Boolean)
+              .join(' ')
+              .trim() || r.users.username
+          : undefined,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+      pageInfo: info,
+    };
   }
 }

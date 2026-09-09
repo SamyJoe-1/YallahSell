@@ -403,6 +403,33 @@ type AdminRoleRow {
   userCount: Int!
 }
 
+type AdminServiceRequestPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminServiceRequestRow!]!
+}
+
+type AdminServiceRequestRow {
+  countryCode: String
+  countryName: String
+  createdAt: String!
+  email: String
+  id: String!
+  locale: String!
+  name: String!
+  note: String
+  phone: String!
+  productId: String
+  productSlug: String
+  productTitle: String
+  source: String!
+  status: String!
+  updatedAt: String!
+  userId: String
+  userLabel: String
+  wantsCallcenter: Boolean!
+  wantsLogistics: Boolean!
+}
+
 type AdminSkuStockDetail {
   """
   There are older movements than the ones returned — the caller may ask for a larger `limit`.
@@ -1896,6 +1923,7 @@ type Mutation {
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
+  adminUpdateServiceRequest(input: ServiceRequestUpdateInput!): Boolean!
   adminUpsertLane(input: UpsertLaneInput!): Int!
 
   """
@@ -3257,6 +3285,7 @@ type Query {
   adminRole(id: ID!): AdminRoleRow!
   adminRoleOptions: [AdminRoleOption!]!
   adminRoles(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, scope: String, search: String, sort: String): AdminRolePage!
+  adminServiceRequests(countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, hasAccount: Boolean, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, service: String, sort: String, status: String): AdminServiceRequestPage!
   adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
   adminSkuStock(limit: Int, productId: Int!, skuId: ID!): AdminSkuStockDetail!
   adminUser(id: ID!): AdminUserRow!
@@ -3983,6 +4012,12 @@ input ServiceRequestInput {
 type ServiceRequestResult {
   duplicate: Boolean!
   id: String!
+}
+
+input ServiceRequestUpdateInput {
+  id: ID!
+  note: String
+  status: String
 }
 
 type SessionModel {

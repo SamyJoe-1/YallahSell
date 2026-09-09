@@ -21,12 +21,20 @@ import {
   validateValues,
   type FormSchema,
 } from "@/lib/form";
-import { notify } from "@/lib/notify";
+import { notify, popup } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { ProductNav } from "./ProductNav";
 import { fetchProductForm, type ProductFormData } from "@/lib/api/products";
 import { saveProductContent } from "@/lib/api/product-pages";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+
+/**
+ * The catalog storefront app (its own Next app on the products subdomain), the
+ * same constant the Products table's "View" row action opens — so the dialog's
+ * View button can never point at a different host than the rest of the section.
+ */
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
 interface InformationValues extends Record<string, unknown> {
   titleEn: string;
@@ -92,6 +100,7 @@ const INFORMATION_SCHEMA: FormSchema<InformationValues> = {
 export function InformationPage({ productId }: { productId: number }) {
   const user = useDashboardUser();
   const canEdit = (user?.permissions ?? []).includes("products.manage");
+  const router = useAppRouter();
 
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -205,11 +214,31 @@ export function InformationPage({ productId }: { productId: number }) {
         keywords: JSON.stringify(keywords),
       });
       setSaved(true);
-      notify.success("Information saved");
       // Re-read rather than trust local state: the server derived the slug and
       // moved `updatedAt`, and the next save needs the fresh token or it will
       // be refused as a stale edit.
       load();
+
+      // The save IS the next decision — same three-button result dialog the
+      // order create/import flows use (`popup.choose`): View opens the public
+      // catalog page in a new tab, Close just dismisses, Back returns to the
+      // Products table.
+      const publicSlug = slug.trim() || slugify(title.en);
+      const next = await popup.choose({
+        type: "success",
+        title: "Information saved",
+        message: "The product information has been updated.",
+        actions: [
+          { key: "view", label: "View on catalog" },
+          { key: "close", label: "Close", variant: "outline" },
+          { key: "back", label: "Back to products", variant: "ghost" },
+        ],
+      });
+      if (next === "view") {
+        window.open(`${PRODUCTS_URL}/product/${publicSlug}`, "_blank", "noopener");
+      } else if (next === "back") {
+        router.push("/products");
+      }
     } catch (err) {
       const { message, reference } = friendlyMessage(err);
       notify.error(message, { reference: reference ?? undefined });

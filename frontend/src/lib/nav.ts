@@ -132,15 +132,29 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // A toggler since the Services Requests screen landed beside the list:
+        // the catalog Services-tab leads are a Products-domain queue, not their
+        // own top-level section. Same shape as Users (`?group=`) / Orders
+        // (`?view=`) — a header that opens onto children[0] (`/products`).
         key: "products",
         labelKey: "nav.products",
         icon: "products",
-        href: "/products",
         permission: "products.view",
         // Merchant-submitted products only. The counter is scoped server-side
         // by `products.manage`, so a merchant — who holds `products.view` and
         // therefore sees this entry — never gets a number on it.
         badgeKey: "product",
+        children: [
+          { key: "products-all", labelKey: "nav.allProducts", href: "/products" },
+          {
+            // Admin-only: `service-requests.view` is in no merchant role, and
+            // the storefront form that feeds it is a non-auth public surface.
+            key: "products-service-requests",
+            labelKey: "nav.serviceRequests",
+            href: "/service-requests",
+            permission: "service-requests.view",
+          },
+        ],
       },
       {
         // A toggler, not a leaf: the children are ONE page (`/orders`) sliced
