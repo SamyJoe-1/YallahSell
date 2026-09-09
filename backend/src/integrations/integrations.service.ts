@@ -587,6 +587,68 @@ export class IntegrationsService {
     throw AppException.notFound('That integration no longer exists.');
   }
 
+  /**
+   * Load a connection the caller is allowed to act on, or throw the same
+   * not-found the id space would give a stranger. Shared by the Fetch action
+   * and the per-integration intake log — both need "is this mine / am I staff?"
+   * plus the sheet sub-row, and neither should reimplement `assertOwner`.
+   */
+  async assertVisible(
+    id: string,
+    actorId: bigint,
+  ): Promise<{
+    id: string;
+    userId: bigint;
+    type: string;
+    googleSheet: {
+      id: number;
+      oauthAccountId: bigint | null;
+      spreadsheetId: string | null;
+      sheetName: string | null;
+      lastFetchJson: unknown;
+      lastFetchAt: Date | null;
+      lastSyncedAt: Date | null;
+      lastRowImported: number;
+    } | null;
+  }> {
+    const row = await this.db.integration.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        userId: true,
+        type: true,
+        googleSheet: {
+          select: {
+            id: true,
+            oauthAccountId: true,
+            spreadsheetId: true,
+            sheetName: true,
+            lastFetchJson: true,
+            lastFetchAt: true,
+            lastSyncedAt: true,
+            lastRowImported: true,
+          },
+        },
+      },
+    });
+    if (!row) throw AppException.notFound('That integration no longer exists.');
+    await this.assertOwner(row.userId, actorId);
+    return row as never;
+  }
+
+  /** Does this Google account row belong to the caller (or is the caller staff)? */
+  async assertGoogleAccountVisible(
+    accountId: bigint,
+    actorId: bigint,
+  ): Promise<void> {
+    const acc = await this.db.googleOAuthAccount.findUnique({
+      where: { id: accountId },
+      select: { userId: true },
+    });
+    if (!acc) throw AppException.notFound('That Google account is not connected.');
+    await this.assertOwner(acc.userId, actorId);
+  }
+
   // ── Write ──────────────────────────────────────────────────────────────────
 
   /**

@@ -295,6 +295,13 @@ export const PERMISSIONS = [
   ['integrations.view', 'integrations'],
   ['integrations.manage', 'integrations'],
   ['integrations.viewAll', 'integrations'],
+  // Trigger a Google Sheet integration to pull NOW, instead of waiting for the
+  // 10-minute poll. A supervisory act — it reads the whole tab forward from the
+  // cursor and enqueues real orders — so it is its OWN grant, not folded into
+  // `.manage`. Admin/staff hold it by default (the `without(ALL_KEYS, …)` role
+  // sets); a merchant does NOT, but it can be granted to one who runs his own
+  // sheets. No-op on non-sheet connections.
+  ['integrations.fetch', 'integrations'],
   // Split off `.manage` on purpose: a merchant wires up and edits his own store
   // connections (`.manage`), but removing one is a staff-only act. Same shape as
   // the `archive.restore` vs `archive.purge` split — "may change it" and "may

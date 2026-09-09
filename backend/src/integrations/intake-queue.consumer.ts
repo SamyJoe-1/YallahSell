@@ -27,6 +27,15 @@ import {
   IntakeTerminal,
 } from '../orders/order-ingest.service';
 import { IntakeQueueService, type ClaimedJob } from './intake-queue.service';
+import { GoogleSheetPollerService } from './google-sheet-poller.service';
+
+/** One sheet-row outcome to stamp back, accumulated across a drain batch. */
+interface SheetStamp {
+  rows: number[];
+  ref: string | null;
+  outcome: 'success' | 'failed';
+  log?: string;
+}
 
 @Injectable()
 export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
@@ -41,6 +50,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly queue: IntakeQueueService,
     private readonly ingest: OrderIngestService,
+    private readonly sheetPoller: GoogleSheetPollerService,
   ) {}
 
   onModuleInit(): void {
@@ -64,6 +74,9 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
   private async drain(reason: string): Promise<void> {
     if (this.draining) return;
     this.draining = true;
+    // Google Sheet outcomes are batched per sheet-row and flushed once at the
+    // end — one `values.batchUpdate` for a whole drain instead of one per job.
+    const stamps = new Map<number, SheetStamp[]>();
     try {
       let total = 0;
       // Keep pulling while a full batch comes back — a burst clears in one
@@ -71,7 +84,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
       for (;;) {
         const jobs = await this.queue.claimDue(IntakeQueueConsumer.BATCH);
         if (jobs.length === 0) break;
-        for (const job of jobs) await this.process(job);
+        for (const job of jobs) await this.process(job, stamps);
         total += jobs.length;
         if (jobs.length < IntakeQueueConsumer.BATCH) break;
       }
@@ -87,18 +100,83 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.draining = false;
     }
+
+    for (const [sheetRowId, entries] of stamps) {
+      await this.sheetPoller
+        .stampOutcome(sheetRowId, entries)
+        .catch((e: unknown) =>
+          IntakeQueueConsumer.logger.error(
+            `sheet stamp flush failed for gsheet ${sheetRowId}: ${
+              e instanceof Error ? e.message : String(e)
+            }`,
+          ),
+        );
+    }
   }
 
-  private async process(job: ClaimedJob): Promise<void> {
+  private async process(
+    job: ClaimedJob,
+    stamps: Map<number, SheetStamp[]>,
+  ): Promise<void> {
     try {
       await this.ingest.run(job);
       // `run()` flipped the job to `done` inside its own transaction.
+      this.collectStamp(job, stamps, 'success');
     } catch (e) {
       const terminal = e instanceof IntakeTerminal;
-      await this.queue.markFailed(job, {
+      const msg = e instanceof Error ? e.message : String(e);
+      const { dead } = await this.queue.markFailed(job, {
         terminal,
-        error: e instanceof Error ? e.message : String(e),
+        error: msg,
       });
+      // A row is only stamped 'failed' once it is truly done trying. A row
+      // still on the hourly retry cadence stays unmarked.
+      if (dead) this.collectStamp(job, stamps, 'failed', msg);
     }
+  }
+
+  /** Parse the `x-gsheet-*` headers a sheet poll attached and queue a stamp. */
+  private collectStamp(
+    job: ClaimedJob,
+    stamps: Map<number, SheetStamp[]>,
+    outcome: 'success' | 'failed',
+    log?: string,
+  ): void {
+    if (job.source !== 'google_sheet') return;
+    const h = job.headersJson;
+    if (!h || typeof h !== 'object') return;
+    const hdr = h as Record<string, unknown>;
+    const idRaw = hdr['x-gsheet-sheet-id'];
+    const sheetRowId =
+      typeof idRaw === 'string' || typeof idRaw === 'number'
+        ? Number(idRaw)
+        : 0;
+    if (!Number.isInteger(sheetRowId) || sheetRowId <= 0) return;
+    let rows: number[] = [];
+    const rowsRaw = hdr['x-gsheet-rows'];
+    if (typeof rowsRaw === 'string') {
+      try {
+        const parsed = JSON.parse(rowsRaw) as unknown;
+        if (Array.isArray(parsed)) {
+          rows = parsed
+            .map((n) => Number(n))
+            .filter((n) => Number.isInteger(n) && n > 0);
+        }
+      } catch {
+        /* fall through to the single-row header */
+      }
+    }
+    if (rows.length === 0) {
+      const oneRaw = hdr['x-gsheet-row'];
+      const one =
+        typeof oneRaw === 'string' || typeof oneRaw === 'number'
+          ? Number(oneRaw)
+          : 0;
+      if (Number.isInteger(one) && one > 0) rows = [one];
+    }
+    if (rows.length === 0) return;
+    const list = stamps.get(sheetRowId) ?? [];
+    list.push({ rows, ref: null, outcome, log });
+    stamps.set(sheetRowId, list);
   }
 }

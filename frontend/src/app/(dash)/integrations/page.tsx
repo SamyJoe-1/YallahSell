@@ -6,18 +6,51 @@ import { EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cel
 import type { Column, FilterDef } from "@/components/table/types";
 import {
   fetchIntegrations,
+  fetchIntegrationSheet,
+  testIntegration,
   MARKET_LABEL,
   STATE_LABEL,
   STATE_TONE,
   TYPE_LABEL,
   type IntegrationRow,
+  type TestResult,
 } from "@/lib/api/integrations";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
+import { IntakeLogDialog } from "@/components/integrations/IntakeLogDialog";
+import { SheetChecklistDialog } from "@/components/integrations/SheetChecklistDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
+
+const iconProps = {
+  width: 15,
+  height: 15,
+  viewBox: "0 0 20 20",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.6,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+};
+const DownloadIcon = () => (
+  <svg {...iconProps} aria-hidden="true">
+    <path d="M10 3v10m0 0 4-4m-4 4-4-4M4 16h12" />
+  </svg>
+);
+const PulseIcon = () => (
+  <svg {...iconProps} aria-hidden="true">
+    <path d="M2 10h4l2-5 4 10 2-5h4" />
+  </svg>
+);
+const ListIcon = () => (
+  <svg {...iconProps} aria-hidden="true">
+    <path d="M7 5h10M7 10h10M7 15h10M3.5 5h.01M3.5 10h.01M3.5 15h.01" />
+  </svg>
+);
 
 /**
  * Stores → Integrations.
@@ -38,8 +71,65 @@ export default function IntegrationsPage() {
   const { t } = useI18n();
   const router = useAppRouter();
   const remove = useRowDialog<IntegrationRow>();
+  const log = useRowDialog<IntegrationRow>();
+  const check = useRowDialog<IntegrationRow>();
   const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
   const [refreshKey, setRefreshKey] = React.useState(0);
+  const [pendingRow, setPendingRow] = React.useState<string | null>(null);
+  const [testResult, setTestResult] = React.useState<TestResult | null>(null);
+
+  const runTest = React.useCallback(
+    async (r: IntegrationRow) => {
+      setPendingRow(r.id);
+      // A Google Sheet test returns a whole checklist — show it in the dialog,
+      // not a one-line toast. Every other type still gets the toast.
+      const isSheet = r.type === "google_sheet";
+      if (isSheet) {
+        setTestResult(null);
+        check.show(r);
+      }
+      try {
+        const res = await testIntegration(r.id);
+        if (isSheet && res.checks) {
+          setTestResult(res);
+        } else if (res.ok) {
+          notify.success(res.message);
+        } else {
+          notify.error(res.message);
+        }
+        if (res.activated || res.checks) setRefreshKey((k) => k + 1);
+      } catch (e) {
+        notify.error(friendlyMessage(e).message);
+        if (isSheet) check.close();
+      } finally {
+        setPendingRow(null);
+      }
+    },
+    [check],
+  );
+
+  const runFetch = React.useCallback(async (r: IntegrationRow) => {
+    setPendingRow(r.id);
+    try {
+      const res = await fetchIntegrationSheet(r.id);
+      const line =
+        res.skippedCount > 0
+          ? `${res.message} (${res.skippedCount} row${res.skippedCount === 1 ? "" : "s"} skipped)`
+          : res.message;
+      if (res.ok && res.enqueued > 0) {
+        notify.success(line);
+        setRefreshKey((k) => k + 1);
+      } else if (res.ok) {
+        notify.info(line);
+      } else {
+        notify.error(line);
+      }
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    } finally {
+      setPendingRow(null);
+    }
+  }, []);
   const bulkArchive = useBulkArchive<IntegrationRow>({
     entity: "integration",
     permission: "integrations.manage",
@@ -221,6 +311,37 @@ export default function IntegrationsPage() {
             permission: "integrations.manage",
           },
           {
+            key: "fetch",
+            label: "Fetch",
+            icon: <DownloadIcon />,
+            tone: "success",
+            menu: true,
+            // Google Sheet only — nothing to pull for a webhook connection.
+            hidden: (r) => r.type !== "google_sheet",
+            disabled: (r) => pendingRow === r.id,
+            onSelect: (r) => void runFetch(r),
+            permission: "integrations.fetch",
+          },
+          {
+            key: "test",
+            label: "Test",
+            icon: <PulseIcon />,
+            tone: "info",
+            menu: true,
+            disabled: (r) => pendingRow === r.id,
+            onSelect: (r) => void runTest(r),
+            permission: "integrations.manage",
+          },
+          {
+            key: "logs",
+            label: "Logs",
+            icon: <ListIcon />,
+            tone: "default",
+            menu: true,
+            onSelect: log.show,
+            permission: "integrations.view",
+          },
+          {
             key: "archive",
             label: t("act.delete"),
             icon: <TrashIcon />,
@@ -252,6 +373,34 @@ export default function IntegrationsPage() {
         }}
       />
       {bulkArchive.dialog}
+
+      <IntakeLogDialog
+        integrationId={log.row?.id ?? null}
+        name={
+          log.row?.target.storeName ??
+          log.row?.target.spreadsheetId ??
+          log.row?.label ??
+          ""
+        }
+        open={log.open}
+        onClose={log.close}
+      />
+
+      <SheetChecklistDialog
+        result={testResult}
+        connectionId={check.row?.id ?? null}
+        name={
+          check.row?.target.storeName ??
+          check.row?.target.spreadsheetId ??
+          check.row?.label ??
+          ""
+        }
+        open={check.open}
+        onClose={check.close}
+        onRetest={() => {
+          if (check.row) void runTest(check.row);
+        }}
+      />
     </>
   );
 }

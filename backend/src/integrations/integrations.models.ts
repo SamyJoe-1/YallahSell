@@ -262,6 +262,27 @@ export class IntegrationSecretModel {
   @Field() webhookUrl!: string;
 }
 
+/**
+ * One line of the Google Sheet Test checklist (054). The whole point of the
+ * checklist is that a failed sheet names its OWN culprit — credentials vs
+ * access vs tab name vs a bad column vs one malformed row — instead of a single
+ * "it broke" string.
+ */
+@ObjectType('IntegrationSheetCheck')
+export class SheetCheckModel {
+  /** Stable id: 'account' | 'credentials' | 'link' | 'open' | 'tab' | 'read' |
+   *  'write' | 'columns' | 'mapping' | 'validation'. */
+  @Field() id!: string;
+  @Field() label!: string;
+  /** 'pass' | 'fail' | 'warn'. 'warn' does not block the verified badge. */
+  @Field() status!: string;
+  /** One short sentence — what passed, or exactly what to fix. */
+  @Field() detail!: string;
+  /** false ⇒ this check failing does NOT pull the verified badge (row-level
+   *  validation, "columns will be created"). */
+  @Field({ defaultValue: true }) critical!: boolean;
+}
+
 @ObjectType('IntegrationTestResult')
 export class TestResultModel {
   @Field() ok!: boolean;
@@ -271,6 +292,51 @@ export class TestResultModel {
   @Field({ nullable: true }) shopDomain?: string;
   /** True when the connection went live as a result of this test. */
   @Field({ defaultValue: false }) activated!: boolean;
+  /** Google Sheet test: data rows seen in the probe window. */
+  @Field(() => Int, { nullable: true }) rowsSeen?: number;
+  /** Google Sheet test: the real header row read back from the tab. */
+  @Field(() => [String], { nullable: true }) headers?: string[];
+  /** Google Sheet test: mapped columns that are NOT in row 1. */
+  @Field(() => [String], { nullable: true }) missingColumns?: string[];
+  /** Google Sheet test (054): the full checklist, one row per check. */
+  @Field(() => [SheetCheckModel], { nullable: true })
+  checks?: SheetCheckModel[];
+  /** Google Sheet test (054): true ⇒ every critical check passed and the
+   *  connection now carries the verified badge that the cron requires. */
+  @Field({ nullable: true }) verified?: boolean;
+  /** Google Sheet test (054): which writer will keep the sheet in sync —
+   *  'account' (the merchant's grant) or 'service' (the platform account). */
+  @Field({ nullable: true }) writerMode?: string;
+}
+
+/**
+ * The wizard's column auto-fill + pre-save sheet check (053). Reads row 1 of the
+ * linked tab so the mapping can be pre-filled from real column names instead of
+ * typed blind.
+ */
+@ObjectType('SheetHeaders')
+export class SheetHeadersModel {
+  @Field(() => [String]) headers!: string[];
+  @Field(() => Int) dataRows!: number;
+}
+
+/** The outcome of a manual `integrations.fetch` pull (053). */
+@ObjectType('SheetFetchResult')
+export class SheetFetchResultModel {
+  @Field() ok!: boolean;
+  @Field() message!: string;
+  @Field(() => Int) scanned!: number;
+  @Field(() => Int) enqueued!: number;
+  @Field(() => Int) duplicates!: number;
+  @Field(() => Int) skippedCount!: number;
+}
+
+/** The outcome of "Retry failed rows" — clears the in-sheet `fetch_status`
+ *  cell of every row currently stamped 'failed' (054). */
+@ObjectType('SheetRetryResult')
+export class SheetRetryResultModel {
+  @Field(() => Int) cleared!: number;
+  @Field() message!: string;
 }
 
 // ── Args & inputs ────────────────────────────────────────────────────────────

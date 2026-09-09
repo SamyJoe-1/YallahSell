@@ -8,10 +8,12 @@
  * `GoogleOAuthService.verifyState` proves who started the flow, that it is
  * within 10 minutes, and that it has not been used before.
  *
- * Every path ends in a 302 back to the dashboard with a `google=<outcome>`
- * query flag — the Integrations page reads it and shows a toast. No error body
- * is ever rendered here; a raw OAuth error page is a bad look and leaks nothing
- * useful.
+ * Every path ends in a 302 to the frontend `/google-linked` tab with a
+ * `status=<outcome>` flag. That page tells the WIZARD tab it is done (over a
+ * same-origin BroadcastChannel + storage ping) and closes itself — the wizard
+ * never navigates, so no half-filled form is lost. `returnTo` rides along only
+ * for the same-tab fallback when the popup was blocked. No error body is ever
+ * rendered here; a raw OAuth error page is a bad look and leaks nothing useful.
  */
 import { Controller, Get, Logger, Query, Res } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -35,15 +37,15 @@ export class GoogleOAuthController {
     @Query('error') error?: string,
   ): Promise<void> {
     const origin = this.config.get<string[]>('frontendOrigins')?.[0] ?? '';
-    const fallback = '/dashboard/stores/integrations';
+    const fallbackReturn = '/integrations';
 
-    const send = (path: string, flag: string, extra = ''): void => {
-      const sep = path.includes('?') ? '&' : '?';
-      res.redirect(`${origin}${path}${sep}google=${flag}${extra}`);
+    const send = (status: string, returnTo: string, extra = ''): void => {
+      const q = new URLSearchParams({ status, returnTo });
+      res.redirect(`${origin}/google-linked?${q.toString()}${extra}`);
     };
 
-    if (error) return send(fallback, 'denied');
-    if (!code || !state) return send(fallback, 'error');
+    if (error) return send('denied', fallbackReturn);
+    if (!code || !state) return send('error', fallbackReturn);
 
     try {
       const { email, accountId, returnTo } = await this.oauth.handleCallback(
@@ -51,15 +53,15 @@ export class GoogleOAuthController {
         state,
       );
       return send(
-        returnTo || fallback,
         'connected',
+        returnTo || fallbackReturn,
         `&account=${encodeURIComponent(accountId)}&email=${encodeURIComponent(email)}`,
       );
     } catch (e) {
       GoogleOAuthController.logger.warn(
         `callback failed: ${e instanceof Error ? e.message : String(e)}`,
       );
-      return send(fallback, 'error');
+      return send('error', fallbackReturn);
     }
   }
 }

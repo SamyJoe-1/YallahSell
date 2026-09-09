@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 export interface AppConfig {
   port: number;
   nodeEnv: string;
@@ -66,10 +68,25 @@ export interface AppConfig {
     /**
      * OAuth2 authorization-code callback for the Google Sheets integration
      * (047). MUST be a distinct, registered redirect URI — it carries the
-     * offline `spreadsheets.readonly` grant, not a sign-in ID token. Defaults
-     * to the API origin + `/integrations/google/callback`.
+     * offline `spreadsheets` (read+write) grant, not a sign-in ID token.
+     * Defaults to the API origin + `/integrations/google/callback`.
      */
     sheetsCallbackUrl: string;
+    /**
+     * The platform's OWN Google service account (054) — the fallback WRITER for
+     * the checkpoint columns when a merchant's linked account is read-only (an
+     * old `spreadsheets.readonly` grant) or simply not shared with edit rights.
+     * The merchant shares the sheet with `serviceAccountEmail` as an Editor and
+     * the Test screen confirms it. Empty ⇒ only merchant grants can write, and
+     * a read-only grant fails the write check with that instruction.
+     *
+     * Source, in order: `GOOGLE_SERVICE_ACCOUNT_FILE` (a path to the JSON key
+     * Google hands you), then `GOOGLE_SERVICE_ACCOUNT_JSON` (that same JSON
+     * inline, raw or base64). Parsed once at boot; the private key never leaves
+     * this process.
+     */
+    serviceAccountEmail: string;
+    serviceAccountKey: string;
   };
   /**
    * Next.js cache revalidation hook (products storefront). Flushing Redis
@@ -104,6 +121,52 @@ function originOf(raw: string | undefined): string | undefined {
   }
 }
 
+/**
+ * The platform Google service account (054), resolved once at boot from either
+ * `GOOGLE_SERVICE_ACCOUNT_FILE` (a path) or `GOOGLE_SERVICE_ACCOUNT_JSON` (the
+ * key JSON inline, raw or base64). Returns `{ email: '', key: '' }` when
+ * neither is set or the value cannot be parsed — the writer treats that as "no
+ * service account configured" and the Test screen says so. A parse failure is
+ * logged, never thrown: a bad service-account var must not stop the API booting.
+ */
+function loadServiceAccount(): { email: string; key: string } {
+  const blank = { email: '', key: '' };
+  const file = process.env.GOOGLE_SERVICE_ACCOUNT_FILE?.trim();
+  const inline = process.env.GOOGLE_SERVICE_ACCOUNT_JSON?.trim();
+  if (!file && !inline) return blank;
+  try {
+    let text: string;
+    if (file) {
+      // Synchronous read at boot only — the file is a few KB and the app has
+      // nothing to do until config is built.
+      text = readFileSync(file, 'utf8');
+    } else {
+      const raw = inline as string;
+      text = raw.startsWith('{')
+        ? raw
+        : Buffer.from(raw, 'base64').toString('utf8');
+    }
+    const parsed = JSON.parse(text) as {
+      client_email?: string;
+      private_key?: string;
+    };
+    const email = (parsed.client_email ?? '').trim();
+    // Google writes the PEM with literal `\n`; JSON.parse already un-escapes a
+    // real file, but an inline value pasted through a shell may still carry
+    // them — normalise both.
+    const key = (parsed.private_key ?? '').replace(/\\n/g, '\n').trim();
+    if (!email || !key) return blank;
+    return { email, key };
+  } catch (e) {
+    console.warn(
+      `[config] GOOGLE_SERVICE_ACCOUNT could not be loaded: ${
+        e instanceof Error ? e.message : String(e)
+      } — sheet write-back will fall back to merchant grants only.`,
+    );
+    return blank;
+  }
+}
+
 export default (): AppConfig => {
   const port = parseInt(process.env.PORT ?? '4000', 10);
   const publicApiUrl = (
@@ -114,72 +177,79 @@ export default (): AppConfig => {
   ).replace(/\/+$/, '');
 
   return {
-  port,
-  nodeEnv: process.env.NODE_ENV ?? 'development',
-  publicApiUrl,
-  // Two properties, two variables. PRODUCTS_ORIGIN is deliberately separate
-  // from FRONTEND_ORIGIN rather than folded into it: an existing deployment
-  // already has FRONTEND_ORIGIN set to project 1 alone, and if the catalog's
-  // origin lived in that same variable, every such environment would ship with
-  // the catalog's browser calls silently CORS-blocked until someone remembered
-  // to edit it. Both accept a comma-separated list.
-  frontendOrigins: [
-    ...(process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000').split(','),
-    ...(process.env.PRODUCTS_ORIGIN ?? 'http://localhost:3001').split(','),
-  ]
-    .map((o) => o.trim())
-    .filter(Boolean)
-    .filter((o, i, all) => all.indexOf(o) === i),
-  databaseUrl: process.env.DATABASE_URL ?? '',
-  jwt: {
-    accessSecret:
-      process.env.JWT_ACCESS_SECRET ?? 'dev_access_secret_change_me',
-    refreshSecret:
-      process.env.JWT_REFRESH_SECRET ?? 'dev_refresh_secret_change_me',
-    accessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
-    refreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
-  },
-  otp: {
-    ttlSeconds: parseInt(process.env.OTP_TTL_SECONDS ?? '300', 10),
-    length: parseInt(process.env.OTP_LENGTH ?? '6', 10),
-  },
-  // Anything other than an explicit "2" keeps the verified flow — a typo or an
-  // empty value must never silently disable email verification.
-  registrationMode: process.env.REGISTRATION_MODE?.trim() === '2' ? 2 : 1,
-  redisUrl: process.env.REDIS_URL ?? '',
-  kafkaBrokers: process.env.KAFKA_BROKERS ?? '',
-  smtp: {
-    host: process.env.SMTP_HOST ?? '',
-    port: parseInt(process.env.SMTP_PORT ?? '465', 10),
-    user: process.env.SMTP_USER ?? '',
-    password: process.env.SMTP_PASSWORD ?? '',
-    // No SMTP_FROM ⇒ send as the authenticated mailbox (SMTP_USER). That is the
-    // one address guaranteed to pass SPF/DKIM for this account; a hardcoded
-    // vanity domain here just lands mail in spam. Placeholder only when nothing
-    // is configured at all (dev log mode).
-    from:
-      process.env.SMTP_FROM ??
-      (process.env.SMTP_USER
-        ? `YallahSell <${process.env.SMTP_USER}>`
-        : 'YallahSell <no-reply@yallahsell.com>'),
-  },
-  google: {
-    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
-    clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
-    callbackUrl: process.env.GOOGLE_CALLBACK_URL ?? '',
-    sheetsCallbackUrl:
-      process.env.GOOGLE_SHEETS_CALLBACK_URL ??
-      `http://localhost:${parseInt(process.env.PORT ?? '4000', 10)}/integrations/google/callback`,
-  },
-  nextRevalidate: {
-    url: process.env.NEXT_REVALIDATE_URL ?? '',
-    secret: process.env.NEXT_REVALIDATE_SECRET ?? '',
-  },
-  legacyLink: {
-    enabled: process.env.LEGACY_V1_ENABLED === 'true',
-    secret: process.env.LEGACY_LINK_SECRET ?? '',
-    laravelUrl: process.env.LEGACY_LARAVEL_URL ?? 'http://127.0.0.1:8000',
-    ttlSeconds: parseInt(process.env.LEGACY_LINK_TTL_SECONDS ?? '30', 10),
-  },
+    port,
+    nodeEnv: process.env.NODE_ENV ?? 'development',
+    publicApiUrl,
+    // Two properties, two variables. PRODUCTS_ORIGIN is deliberately separate
+    // from FRONTEND_ORIGIN rather than folded into it: an existing deployment
+    // already has FRONTEND_ORIGIN set to project 1 alone, and if the catalog's
+    // origin lived in that same variable, every such environment would ship with
+    // the catalog's browser calls silently CORS-blocked until someone remembered
+    // to edit it. Both accept a comma-separated list.
+    frontendOrigins: [
+      ...(process.env.FRONTEND_ORIGIN ?? 'http://localhost:3000').split(','),
+      ...(process.env.PRODUCTS_ORIGIN ?? 'http://localhost:3001').split(','),
+    ]
+      .map((o) => o.trim())
+      .filter(Boolean)
+      .filter((o, i, all) => all.indexOf(o) === i),
+    databaseUrl: process.env.DATABASE_URL ?? '',
+    jwt: {
+      accessSecret:
+        process.env.JWT_ACCESS_SECRET ?? 'dev_access_secret_change_me',
+      refreshSecret:
+        process.env.JWT_REFRESH_SECRET ?? 'dev_refresh_secret_change_me',
+      accessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
+      refreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
+    },
+    otp: {
+      ttlSeconds: parseInt(process.env.OTP_TTL_SECONDS ?? '300', 10),
+      length: parseInt(process.env.OTP_LENGTH ?? '6', 10),
+    },
+    // Anything other than an explicit "2" keeps the verified flow — a typo or an
+    // empty value must never silently disable email verification.
+    registrationMode: process.env.REGISTRATION_MODE?.trim() === '2' ? 2 : 1,
+    redisUrl: process.env.REDIS_URL ?? '',
+    kafkaBrokers: process.env.KAFKA_BROKERS ?? '',
+    smtp: {
+      host: process.env.SMTP_HOST ?? '',
+      port: parseInt(process.env.SMTP_PORT ?? '465', 10),
+      user: process.env.SMTP_USER ?? '',
+      password: process.env.SMTP_PASSWORD ?? '',
+      // No SMTP_FROM ⇒ send as the authenticated mailbox (SMTP_USER). That is the
+      // one address guaranteed to pass SPF/DKIM for this account; a hardcoded
+      // vanity domain here just lands mail in spam. Placeholder only when nothing
+      // is configured at all (dev log mode).
+      from:
+        process.env.SMTP_FROM ??
+        (process.env.SMTP_USER
+          ? `YallahSell <${process.env.SMTP_USER}>`
+          : 'YallahSell <no-reply@yallahsell.com>'),
+    },
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID ?? '',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? '',
+      callbackUrl: process.env.GOOGLE_CALLBACK_URL ?? '',
+      sheetsCallbackUrl:
+        process.env.GOOGLE_SHEETS_CALLBACK_URL ??
+        `http://localhost:${parseInt(process.env.PORT ?? '4000', 10)}/integrations/google/callback`,
+      ...(() => {
+        const sa = loadServiceAccount();
+        return {
+          serviceAccountEmail: sa.email,
+          serviceAccountKey: sa.key,
+        };
+      })(),
+    },
+    nextRevalidate: {
+      url: process.env.NEXT_REVALIDATE_URL ?? '',
+      secret: process.env.NEXT_REVALIDATE_SECRET ?? '',
+    },
+    legacyLink: {
+      enabled: process.env.LEGACY_V1_ENABLED === 'true',
+      secret: process.env.LEGACY_LINK_SECRET ?? '',
+      laravelUrl: process.env.LEGACY_LARAVEL_URL ?? 'http://127.0.0.1:8000',
+      ttlSeconds: parseInt(process.env.LEGACY_LINK_TTL_SECONDS ?? '30', 10),
+    },
   };
 };

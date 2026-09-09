@@ -188,12 +188,12 @@ export class IntakeQueueService {
   async markFailed(
     job: ClaimedJob,
     opts: { terminal: boolean; error: string },
-  ): Promise<void> {
+  ): Promise<{ dead: boolean }> {
     const current = await this.db.integrationIntakeJob.findUnique({
       where: { id: job.id },
       select: { attempts: true, maxAttempts: true, errorLog: true },
     });
-    if (!current) return;
+    if (!current) return { dead: false };
 
     const attempts = current.attempts + 1;
     const dead = opts.terminal || attempts >= current.maxAttempts;
@@ -227,6 +227,7 @@ export class IntakeQueueService {
         dead ? 'DEAD' : `retry ${attempts}/${current.maxAttempts}`
       }: ${opts.error}`,
     );
+    return { dead };
   }
 
   /* ══════════════════════════════════════════════════════════════════════

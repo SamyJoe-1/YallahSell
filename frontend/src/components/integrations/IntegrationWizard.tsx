@@ -27,6 +27,7 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   fetchIntegration,
   fetchIntegrationFeeProfiles,
+  fetchSheetHeaders,
   isMappedType,
   isPushType,
   rotateIntegrationSecret,
@@ -80,6 +81,13 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [sheetName, setSheetName] = React.useState("");
   // 048 — the reusable Google account this sheet reads through. "" = not linked.
   const [googleAccountId, setGoogleAccountId] = React.useState("");
+  // 053 — row 1 of the linked sheet, once read: drives the mapping auto-fill
+  // and the pre-save "can this account open this sheet?" check.
+  const [sheetHeaders, setSheetHeaders] = React.useState<string[] | null>(null);
+  const [sheetProbe, setSheetProbe] = React.useState<
+    { ok: boolean; msg: string } | null
+  >(null);
+  const [probing, setProbing] = React.useState(false);
   const [mapping, setMapping] = React.useState<{
     fields: MappingLine[];
     products: MappingLine[];
@@ -221,6 +229,57 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     ? "This country has no drop-shipping price list yet — create one before adding the integration."
     : "Pick a profile fee for this connection.";
 
+  /**
+   * Read row 1 of the linked sheet. This IS the pre-save test — it proves the
+   * account still has access and the tab resolves — and it feeds the column
+   * auto-fill. Safe to call as often as wanted; bounded server-side.
+   */
+  const probeSheet = React.useCallback(
+    async (announce: boolean): Promise<void> => {
+      if (!googleAccountId || !spreadsheetId.trim()) {
+        if (announce) {
+          notify.error("Link a Google account and paste the sheet link first.");
+        }
+        return;
+      }
+      setProbing(true);
+      try {
+        const r = await fetchSheetHeaders({
+          googleAccountId,
+          spreadsheetId: spreadsheetId.trim(),
+          sheetName: sheetName.trim() || null,
+        });
+        setSheetHeaders(r.headers);
+        setSheetProbe({
+          ok: true,
+          msg: `Sheet opened — ${r.headers.length} column${
+            r.headers.length === 1 ? "" : "s"
+          }, ${r.dataRows}+ data row${r.dataRows === 1 ? "" : "s"}. Columns auto-filled below; check them.`,
+        });
+      } catch (e) {
+        setSheetHeaders(null);
+        setSheetProbe({ ok: false, msg: friendlyMessage(e).message });
+      } finally {
+        setProbing(false);
+      }
+    },
+    [googleAccountId, spreadsheetId, sheetName],
+  );
+
+  // Auto-probe once the account + link are both set — quietly, so a transient
+  // error just leaves the manual button. Keyed by the inputs so re-linking or
+  // editing the URL re-checks.
+  const probedSig = React.useRef<string>("");
+  React.useEffect(() => {
+    if (type !== "google_sheet") return;
+    if (!googleAccountId || !spreadsheetId.trim()) return;
+    const sig = `${googleAccountId}|${spreadsheetId.trim()}|${sheetName.trim()}`;
+    if (probedSig.current === sig) return;
+    probedSig.current = sig;
+    const id = window.setTimeout(() => void probeSheet(false), 400);
+    return () => window.clearTimeout(id);
+  }, [type, googleAccountId, spreadsheetId, sheetName, probeSheet]);
+
   const pickType = (next: IntegrationType): void => {
     setType(next);
     setTypePicked(true);
@@ -338,6 +397,10 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     }
     if (type === "google_sheet" && !spreadsheetId.trim()) {
       notify.error("Sheet link is required.");
+      return;
+    }
+    if (type === "google_sheet" && !googleAccountId) {
+      notify.error("Link a Google account so the sheet can be read.");
       return;
     }
     if (isMappedType(type) && !mapping) {
@@ -526,8 +589,22 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               t={t}
             />
 
+            {type === "google_sheet" && (
+              <SheetProbe
+                canProbe={Boolean(googleAccountId && spreadsheetId.trim())}
+                probing={probing}
+                result={sheetProbe}
+                onProbe={() => void probeSheet(true)}
+              />
+            )}
+
             {isMappedType(type) && (
-              <MappingEditor value={mapping} onChange={setMapping} typeLabel={t(TYPE_LABEL[type])} />
+              <MappingEditor
+                value={mapping}
+                onChange={setMapping}
+                typeLabel={t(TYPE_LABEL[type])}
+                detectedHeaders={type === "google_sheet" ? sheetHeaders : null}
+              />
             )}
           </section>
         )}
@@ -706,10 +783,9 @@ function SetupFields({
           value={spreadsheetId}
           onChange={setSpreadsheetId}
           placeholder="https://docs.google.com/spreadsheets/d/…"
-          wide
         />
         <TextField
-          label="Sheet name"
+          label="Tab name"
           name="sheetName"
           required={false}
           invalid={false}
@@ -920,11 +996,6 @@ function ProfileFeePicker({
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
         Profile Fees <span className="text-[var(--danger)]">*</span>
-        {locked && (
-          <span className="ml-2 normal-case font-normal text-[var(--text-body)]">
-            (fixed for drop-shipping)
-          </span>
-        )}
       </span>
       <select
         value={value}
@@ -955,6 +1026,65 @@ function ProfileFeePicker({
           </optgroup>
         )}
       </select>
+    </div>
+  );
+}
+
+/**
+ * The Google Sheet pre-save check (053).
+ *
+ * Reading row 1 IS the test: if this account can open this tab, the poller can
+ * too. It runs automatically once the account and link are set; the button is
+ * the manual retry. The result is shown inline — green with the column/row
+ * counts, or red with exactly what to fix (wrong tab name, no access, bad
+ * link).
+ */
+function SheetProbe({
+  canProbe,
+  probing,
+  result,
+  onProbe,
+}: {
+  canProbe: boolean;
+  probing: boolean;
+  result: { ok: boolean; msg: string } | null;
+  onProbe: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-[var(--border)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold">Test the sheet</h2>
+          <p className="mt-1 text-xs text-[var(--text-body)]">
+            Opens the tab with the linked account to confirm it&rsquo;s
+            readable, then fills the column mapping from the real headers.
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          loading={probing}
+          disabled={!canProbe || probing}
+          onClick={onProbe}
+        >
+          {result ? "Test again" : "Test connection"}
+        </Button>
+      </div>
+      {!canProbe ? (
+        <p className="text-xs text-[var(--text-body)]">
+          Link a Google account and paste the sheet link to enable the test.
+        </p>
+      ) : result ? (
+        <p
+          className={`text-xs ${
+            result.ok ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--danger)]"
+          }`}
+        >
+          {result.ok ? "✓ " : "✕ "}
+          {result.msg}
+        </p>
+      ) : null}
     </div>
   );
 }

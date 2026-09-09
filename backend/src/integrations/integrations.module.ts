@@ -14,6 +14,7 @@ import { GoogleOAuthService } from './google-oauth.service';
 import { GoogleOAuthResolver } from './google-oauth.resolver';
 import { GoogleOAuthController } from './google-oauth.controller';
 import { GoogleSheetPollerService } from './google-sheet-poller.service';
+import { GoogleSheetsWriterService } from './google-sheets-writer.service';
 import { WebhookController } from './webhook.controller';
 
 /**
@@ -73,6 +74,7 @@ import { WebhookController } from './webhook.controller';
     IntakePurgeService,
     GoogleOAuthService,
     GoogleOAuthResolver,
+    GoogleSheetsWriterService,
     GoogleSheetPollerService,
   ],
   exports: [IntegrationsService, IntakeQueueService],

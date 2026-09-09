@@ -45,12 +45,17 @@ export function MappingEditor({
   value,
   onChange,
   typeLabel,
+  detectedHeaders,
 }: {
   value: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] } | null;
   onChange: (
     v: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] },
   ) => void;
   typeLabel: string;
+  /** Real column names read from row 1 of a linked Google Sheet (053). When
+   *  present, the editor can pre-fill the mapping instead of the merchant
+   *  typing each name. */
+  detectedHeaders?: string[] | null;
 }) {
   const { t } = useI18n();
 
@@ -72,7 +77,100 @@ export function MappingEditor({
     });
   }, [value, onChange]);
 
+  /**
+   * Auto-fill from the sheet's real headers. Returns the next mapping and how
+   * many canonical slots it filled. `Product`-style headers land on the
+   * line-item SKU (the owner's ruling: that column carries the SKU code);
+   * anything the vocabulary has no slot for — `UTM source`, `Note` — is carried
+   * through as an extra under its own name.
+   */
+  const buildAutofill = React.useCallback(
+    (
+      cur: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] },
+      headers: string[],
+    ) => {
+      const clean = headers.map((h) => h.trim()).filter(Boolean);
+      const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const byNorm = new Map<string, string>();
+      for (const h of clean) if (!byNorm.has(norm(h))) byNorm.set(norm(h), h);
+
+      const pick = (syns: string[]): string => {
+        for (const s of syns) {
+          const hit = byNorm.get(s);
+          if (hit) return hit;
+        }
+        return "";
+      };
+
+      let matched = 0;
+      const used = new Set<string>();
+      const fill = (line: MappingLine, syns: string[]): MappingLine => {
+        const hit = pick(syns);
+        if (hit && !used.has(hit)) {
+          used.add(hit);
+          matched++;
+          return { ...line, parameter: hit };
+        }
+        return line;
+      };
+
+      const fields = cur.fields.map((l) =>
+        fill(l, SYNONYMS[l.key] ?? []),
+      );
+      const products = cur.products.map((l) =>
+        fill(l, PRODUCT_SYNONYMS[l.key] ?? []),
+      );
+
+      // Whatever is left over and non-blank: carry it through as an extra so
+      // "UTM source" / "Note" survive. Skip anything already mapped or already
+      // an extra.
+      const existingExtras = new Set(cur.extras.map((e) => e.parameter.trim()));
+      const leftover = clean.filter(
+        (h) => !used.has(h) && !existingExtras.has(h),
+      );
+      const extras: MappingLine[] = [
+        ...cur.extras,
+        ...leftover.map((h) => ({
+          key: h,
+          labelKey: "intKey.custom",
+          requirement: "optional" as const,
+          parameter: h,
+        })),
+      ];
+
+      return { next: { fields, products, extras }, matched, total: clean.length };
+    },
+    [],
+  );
+
+  // First time headers arrive AND nothing has been mapped yet, apply once so the
+  // common path needs no click. A mapping with any value already set is left
+  // alone — the button re-runs it on demand.
+  const autoAppliedFor = React.useRef<string>("");
+  React.useEffect(() => {
+    if (!value || !detectedHeaders || detectedHeaders.length === 0) return;
+    const sig = detectedHeaders.join("");
+    if (autoAppliedFor.current === sig) return;
+    const allBlank =
+      value.fields.every((l) => !l.parameter.trim()) &&
+      value.products.every((l) => !l.parameter.trim()) &&
+      value.extras.length === 0;
+    if (!allBlank) return;
+    autoAppliedFor.current = sig;
+    onChange(buildAutofill(value, detectedHeaders).next);
+  }, [detectedHeaders, value, onChange, buildAutofill]);
+
   if (!value) return null;
+
+  const applyAutofill = (): void => {
+    if (!detectedHeaders?.length) return;
+    onChange(buildAutofill(value, detectedHeaders).next);
+  };
+
+  const autofillPreview =
+    value && detectedHeaders?.length
+      ? buildAutofill(value, detectedHeaders)
+      : null;
 
   const setLine = (
     group: "fields" | "products" | "extras",
@@ -85,13 +183,36 @@ export function MappingEditor({
 
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-[var(--border)] p-4">
-      <header>
-        <h2 className="text-sm font-semibold">Field mapping</h2>
-        <p className="mt-1 text-xs text-[var(--text-body)]">
+      <header className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Field mapping</h2>
+          {detectedHeaders?.length ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={applyAutofill}
+            >
+              Auto-fill from sheet columns
+            </Button>
+          ) : null}
+        </div>
+        <p className="text-xs text-[var(--text-body)]">
           Tell us what {typeLabel} calls each field. The left column is ours and
           never changes; fill in the names exactly as they appear in your
           payload.
         </p>
+        {detectedHeaders?.length ? (
+          <p className="text-xs text-[var(--text-body)]">
+            Read {detectedHeaders.length} column
+            {detectedHeaders.length === 1 ? "" : "s"} from the sheet
+            {autofillPreview
+              ? ` — auto-fill matches ${autofillPreview.matched} field${
+                  autofillPreview.matched === 1 ? "" : "s"
+                }, the rest are carried through as extras. Confirm or adjust below.`
+              : "."}
+          </p>
+        ) : null}
       </header>
 
       <Rows
@@ -252,3 +373,35 @@ const SEED_PRODUCTS: Array<Omit<MappingLine, "parameter">> = [
   { key: "Pieces", labelKey: "intKey.pieces", requirement: "required" },
   { key: "Price", labelKey: "intKey.price", requirement: "optional", hint: "Left blank, we use the SKU trader price." },
 ];
+
+/**
+ * Header synonyms for auto-fill (053). Values are already normalised —
+ * lowercased, non-alphanumerics stripped — so `"Total Amount"` matches
+ * `totalamount`. Ordered by preference; the first present header wins.
+ *
+ * Tuned to the most common COD sheet layout the owner gave —
+ *   Date | Name | Phone | City | Address | Product | Quantity | Total Amount | UTM source | Note
+ * — plus everyday variants. `Product` deliberately routes to the line-item SKU:
+ * per the owner, that column carries the SKU code, not a description. `UTM
+ * source` / `Note` have no canonical slot and fall through to extras.
+ */
+const SYNONYMS: Record<string, string[]> = {
+  Reference: ["reference", "ref", "orderid", "orderno", "ordernumber", "order", "invoice", "invoiceno"],
+  Name: ["name", "fullname", "customer", "customername", "client", "clientname", "recipient", "buyer"],
+  Phone: ["phone", "phonenumber", "phoneno", "mobile", "mobilenumber", "tel", "telephone", "contact", "whatsapp", "number", "gsm"],
+  City: ["city", "town", "wilaya", "province", "governorate", "state"],
+  Address: ["address", "addressline", "fulladdress", "street", "streetaddress", "deliveryaddress", "location", "addr"],
+  "COD Amount": ["totalamount", "total", "amount", "codamount", "cod", "grandtotal", "ordertotal", "totalprice", "amounttocollect", "collect", "montant", "prix"],
+  Store: ["store", "storename", "shop", "shopname", "brand", "page"],
+  "Product Description": ["productdescription", "productname", "description", "itemname", "designation", "productdetails", "note2"],
+  Area: ["area", "zone", "region", "district", "neighbourhood", "neighborhood", "baladiya"],
+  "Payment Type": ["paymenttype", "payment", "paymentmethod", "paymode", "paymentmode"],
+  Weight: ["weight", "kg", "weightkg", "poids"],
+  Date: ["date", "orderdate", "createdat", "datetime", "timestamp", "day", "createdon"],
+};
+
+const PRODUCT_SYNONYMS: Record<string, string[]> = {
+  SKU: ["sku", "product", "products", "item", "itemcode", "productcode", "articlecode", "article", "ref", "reference", "productref", "code"],
+  Pieces: ["quantity", "qty", "pieces", "count", "units", "unit", "nombre", "quantité", "qte"],
+  Price: ["unitprice", "itemprice", "priceunit", "lineprice", "price", "prixunitaire"],
+};

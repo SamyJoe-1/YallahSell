@@ -102,8 +102,17 @@ export class OrderIngestService {
   /**
    * Turn one queued job into an order. Returns the new order id, or throws
    * `IntakeTerminal` / `IntakeRetryable` for the consumer to record.
+   *
+   * `opts.dryRun` (054) runs every validation step — connection scope, phone,
+   * city, SKU resolution, pricing — and then returns WITHOUT writing anything.
+   * It exists so the Google Sheet Test screen can put a sample row through the
+   * exact same service object a real intake uses and surface the same errors,
+   * before the cron ever touches the sheet. `orderId` is `''` on a dry run.
    */
-  async run(job: IntakeJob): Promise<{ orderId: string }> {
+  async run(
+    job: IntakeJob,
+    opts: { dryRun?: boolean } = {},
+  ): Promise<{ orderId: string }> {
     const body = parseJsonObject(job.rawPayload);
     if (!body) throw new IntakeTerminal('payload is not a JSON object');
 
@@ -336,6 +345,11 @@ export class OrderIngestService {
     if (canonical.provenance.externalRef)
       extra.external_ref = canonical.provenance.externalRef.slice(0, 190);
     if (openDup) extra.duplicate_of = openDup.id.toString();
+
+    /* ── dry run: every check above has passed, write nothing ──────────── */
+    if (opts.dryRun) {
+      return { orderId: '' };
+    }
 
     /* ── 11. THE WRITE — order + lines + job done, one transaction ──────── */
     const created = await this.db.$transaction(

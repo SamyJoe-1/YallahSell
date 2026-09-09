@@ -1,11 +1,22 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { AuthzService } from '../authz/authz.service';
 import { AppException } from '../common/errors/app.exception';
 import { open, SecretBoxError } from '../common/crypto/secret-box';
-import { TestResultModel } from './integrations.models';
+import { SheetCheckModel, TestResultModel } from './integrations.models';
+import { GoogleOAuthService } from './google-oauth.service';
+import {
+  GoogleSheetsWriterService,
+  SheetsHttpError,
+  cellText,
+  columnLetter,
+} from './google-sheets-writer.service';
+import { unmappedColumns } from './google-sheet-poller.service';
+import { OrderIngestService } from '../orders/order-ingest.service';
+import type { MappingDocument } from './integration-keys';
 
 /**
  * Test Connection — proving a store is real, reachable, and not already claimed.
@@ -63,6 +74,9 @@ export class IntegrationVerifyService {
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
     private readonly authz: AuthzService,
+    private readonly google: GoogleOAuthService,
+    private readonly writer: GoogleSheetsWriterService,
+    private readonly ingest: OrderIngestService,
   ) {}
 
   async test(id: string, actorId: bigint): Promise<TestResultModel> {
@@ -304,29 +318,414 @@ export class IntegrationVerifyService {
     };
   }
 
-  /** Google Sheets: connected means we hold a refresh token and a sheet id. */
-  private testGoogleSheet(row: any): TestResultModel {
+  /**
+   * Google Sheets Test (054) — a full checklist, not one string.
+   *
+   * Every link in the chain that the hourly cron depends on is checked in
+   * order, and each one names its OWN culprit on failure: linked account,
+   * credentials, the link resolves to a real spreadsheet id, the account can
+   * open it, the tab name matches, read access, WRITE access (the merchant's
+   * grant OR the platform service account), the three checkpoint columns exist
+   * or can be created, every mapped column is in row 1, and a sample of real
+   * rows passes the SAME order-service validation a live intake runs.
+   *
+   * The verdict drives `integration.verified_at` — the badge the scheduled
+   * poller requires. Every CRITICAL check must pass; a row-level validation
+   * failure is a `warn` and does not block the badge (the owner's ruling: that
+   * is per-order data, not "we cannot process this sheet"). A pass restores a
+   * badge the poller had revoked for a transient error and clears the backoff.
+   */
+  private async testGoogleSheet(row: any): Promise<TestResultModel> {
     const gs = row.googleSheet;
-    if (!gs?.refreshTokenEnc) {
-      return {
-        ok: false,
-        message: 'Connect a Google account first.',
-        activated: false,
-      };
-    }
-    if (!gs.spreadsheetId) {
-      return {
-        ok: false,
-        message: 'Paste the spreadsheet link and the sheet (tab) name.',
-        activated: false,
-      };
-    }
-    return {
-      ok: false,
-      message:
-        'Google Sheets reading is not wired up yet — the sheet and its column mapping are saved and will be used once the importer ships.',
-      activated: false,
+    const checks: SheetCheckModel[] = [];
+    const pass = (id: string, label: string, detail: string): void => {
+      checks.push({ id, label, status: 'pass', detail, critical: true });
     };
+    const fail = (
+      id: string,
+      label: string,
+      detail: string,
+      critical = true,
+    ): void => {
+      checks.push({ id, label, status: 'fail', detail, critical });
+    };
+    const warn = (id: string, label: string, detail: string): void => {
+      checks.push({ id, label, status: 'warn', detail, critical: false });
+    };
+    const finish = async (writerMode?: string): Promise<TestResultModel> => {
+      const verified = checks.every((c) => !c.critical || c.status === 'pass');
+      await this.persistSheetVerdict(
+        row.id,
+        gs?.id,
+        verified,
+        !!row.verifiedAt,
+        checks,
+        writerMode,
+      );
+      const firstBad = checks.find((c) => c.status === 'fail');
+      return {
+        ok: verified,
+        message: verified
+          ? 'Every check passed — this sheet is verified and the hourly sync is active.'
+          : (firstBad?.detail ?? 'Some checks did not pass — see the list.'),
+        activated: false,
+        headers: undefined,
+        checks,
+        verified,
+        writerMode,
+      };
+    };
+
+    /* ── 1. linked account ───────────────────────────────────────────── */
+    if (!gs?.oauthAccountId) {
+      fail(
+        'account',
+        'Google account linked',
+        'No Google account is linked. Connect one and test again.',
+      );
+      return finish();
+    }
+    const meta = await this.google.accountMeta(gs.oauthAccountId as bigint);
+    pass(
+      'account',
+      'Google account linked',
+      `Linked to ${meta?.email ?? 'a Google account'}.`,
+    );
+
+    /* ── 2. credentials still valid ──────────────────────────────────── */
+    let readToken: string;
+    try {
+      readToken = await this.google.accessTokenFor(gs.oauthAccountId as bigint);
+      pass(
+        'credentials',
+        'Google credentials valid',
+        'The stored authorization still works.',
+      );
+    } catch {
+      fail(
+        'credentials',
+        'Google credentials valid',
+        'The Google authorization has expired. Reconnect the account.',
+      );
+      return finish();
+    }
+
+    /* ── 3. the link resolves to a spreadsheet id ────────────────────── */
+    const sid = this.google.extractSpreadsheetId(gs.spreadsheetId ?? '');
+    if (!sid) {
+      fail(
+        'link',
+        'Spreadsheet link is valid',
+        'The saved value is not a Google Sheets link. Paste the full URL from your browser.',
+      );
+      return finish();
+    }
+    pass(
+      'link',
+      'Spreadsheet link is valid',
+      `Reading spreadsheet id ${sid.slice(0, 12)}…`,
+    );
+
+    /* ── 4. the account can open it ──────────────────────────────────── */
+    let sheetMeta;
+    try {
+      sheetMeta = await this.writer.getMeta(readToken, sid);
+      pass(
+        'open',
+        'Spreadsheet opens',
+        `Opened "${sheetMeta.title || 'the spreadsheet'}".`,
+      );
+    } catch (e) {
+      fail(
+        'open',
+        'Spreadsheet opens',
+        this.httpDetail(e, 'The spreadsheet could not be opened.'),
+      );
+      return finish();
+    }
+
+    /* ── 5. the tab name matches ─────────────────────────────────────── */
+    const tab = (gs.sheetName as string | null) ?? null;
+    if (tab) {
+      const hit = sheetMeta.tabs.some(
+        (t) => t.title.trim().toLowerCase() === tab.trim().toLowerCase(),
+      );
+      if (!hit) {
+        const names = sheetMeta.tabs.map((t) => t.title).filter(Boolean);
+        fail(
+          'tab',
+          'Tab name matches',
+          `No tab called "${tab}".` +
+            (names.length ? ` Tabs present: ${names.join(', ')}.` : ''),
+        );
+        return finish();
+      }
+      pass('tab', 'Tab name matches', `Tab "${tab}" found.`);
+    } else {
+      pass('tab', 'Tab name matches', 'Using the first tab.');
+    }
+
+    /* ── 6. read access — the header row ─────────────────────────────── */
+    const lastCol = columnLetter(51);
+    let header: string[];
+    let sampleRows: string[][];
+    try {
+      const rows = await this.writer.readValues(
+        readToken,
+        sid,
+        this.rangeOf(tab, `A1:${lastCol}25`),
+      );
+      header = (rows[0] ?? []).map(cellText);
+      sampleRows = rows.slice(1);
+      if (header.every((h) => h === '')) {
+        fail(
+          'read',
+          'Read access',
+          'Row 1 of the tab is empty — it needs a header naming each column.',
+        );
+        return finish();
+      }
+      pass(
+        'read',
+        'Read access',
+        `Read ${header.filter(Boolean).length} columns and ${sampleRows.filter((r) => r.some((c) => c !== '')).length}+ data rows.`,
+      );
+    } catch (e) {
+      fail(
+        'read',
+        'Read access',
+        this.httpDetail(e, 'The tab could not be read.'),
+      );
+      return finish();
+    }
+
+    /* ── 7. write access — pick a writer, then prove it ──────────────── */
+    const wr = await this.writer.resolveWriter(gs.oauthAccountId as bigint);
+    if (!wr.writer) {
+      fail(
+        'write',
+        'Write access',
+        wr.reason ?? 'No Google account can write to this sheet.',
+      );
+      return finish();
+    }
+    let writeToken: string;
+    try {
+      writeToken =
+        wr.writer.mode === 'account' ? readToken : await wr.writer.token();
+    } catch {
+      fail(
+        'write',
+        'Write access',
+        'The platform service account could not authenticate. Contact support.',
+      );
+      return finish();
+    }
+
+    /* ── 8. the three checkpoint columns exist / can be created ──────── */
+    let cols;
+    try {
+      cols = await this.writer.ensureColumns(writeToken, sid, tab, header);
+    } catch {
+      const share = wr.serviceAccountEmail
+        ? ` Share the sheet with ${wr.serviceAccountEmail} as an Editor, or reconnect the linked account with edit access.`
+        : ' Reconnect the linked Google account with edit access.';
+      fail('write', 'Write access', `Could not write to the sheet.${share}`);
+      return finish();
+    }
+    pass(
+      'write',
+      'Write access',
+      wr.writer.mode === 'account'
+        ? `Writing as ${wr.writer.actor} (the linked account).`
+        : `Writing as the platform service account (${wr.writer.actor}). The sheet is shared with it.`,
+    );
+    if (cols.created) {
+      warn(
+        'columns',
+        'Tracking columns',
+        'Added fetch_status / fetch / fetch_logs to the header row.',
+      );
+    } else {
+      pass(
+        'columns',
+        'Tracking columns',
+        'fetch_status / fetch / fetch_logs are present.',
+      );
+    }
+
+    /* ── 9. every mapped column is in row 1 ─────────────────────────── */
+    const missing = unmappedColumns(
+      gs.columnMapping as MappingDocument,
+      header,
+    );
+    if (missing.length > 0) {
+      fail(
+        'mapping',
+        'Mapped columns present',
+        `The mapping points at column${missing.length === 1 ? '' : 's'} not in row 1: ${missing.join(', ')}. Fix the header or the mapping.`,
+      );
+      return finish(wr.writer.mode);
+    }
+    pass(
+      'mapping',
+      'Mapped columns present',
+      'Every mapped column exists in row 1.',
+    );
+
+    /* ── 10. sample rows through the real order validation (warn only) ── */
+    const groups = this.sampleGroups(header, sampleRows, gs.columnMapping, 5);
+    if (groups.length === 0) {
+      warn(
+        'validation',
+        'Sample row validation',
+        'No data rows to validate yet — add an order and re-test, or hit Fetch.',
+      );
+      return finish(wr.writer.mode);
+    }
+    const failures: string[] = [];
+    for (const g of groups) {
+      try {
+        await this.ingest.run(
+          {
+            id: 0n,
+            integrationId: row.id,
+            source: 'google_sheet',
+            rawPayload: JSON.stringify(g.payload),
+            headersJson: {},
+          },
+          { dryRun: true },
+        );
+      } catch (e) {
+        failures.push(
+          `row ${g.firstRow}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
+    if (failures.length === 0) {
+      pass(
+        'validation',
+        'Sample row validation',
+        `${groups.length} sample order${groups.length === 1 ? '' : 's'} validated cleanly.`,
+      );
+    } else {
+      warn(
+        'validation',
+        'Sample row validation',
+        `${failures.length} of ${groups.length} sample rows would be rejected — ${failures[0]}${failures.length > 1 ? ` (+${failures.length - 1} more)` : ''}. The sheet is still verified; fix the data and those rows import on the next sync.`,
+      );
+    }
+
+    return finish(wr.writer.mode);
+  }
+
+  /** Persist the checklist + set/clear the verified badge for a sheet. */
+  private async persistSheetVerdict(
+    integrationId: string,
+    gsheetRowId: number | undefined,
+    verified: boolean,
+    wasVerified: boolean,
+    checks: SheetCheckModel[],
+    writerMode?: string,
+  ): Promise<void> {
+    // `ck_int_verified` forbids status=1 while verified_at is NULL, so a fail
+    // that clears the badge must also pause the connection. A pass restores the
+    // badge and, ONLY if the connection had never verified before (mirrors the
+    // Shopify claim path), brings it live — a deliberately-paused working sheet
+    // is not silently switched back on by a diagnostic.
+    await this.db.integration
+      .update({
+        where: { id: integrationId },
+        data: verified
+          ? { verifiedAt: new Date(), ...(wasVerified ? {} : { status: true }) }
+          : { verifiedAt: null, status: false },
+      })
+      .catch(() => undefined);
+    await this.cache
+      .bumpVersion(IntegrationVerifyService.NS)
+      .catch(() => undefined);
+
+    if (gsheetRowId) {
+      await this.db.integrationGoogleSheet
+        .update({
+          where: { id: gsheetRowId },
+          data: {
+            verifyJson: {
+              at: new Date().toISOString(),
+              verified,
+              writerMode: writerMode ?? null,
+              checks,
+            } as unknown as Prisma.InputJsonValue,
+            // A fresh pass clears any transient backoff so the next sweep runs.
+            ...(verified ? { nextPollAt: null } : {}),
+          },
+        })
+        .catch(() => undefined);
+    }
+  }
+
+  /** A tab-qualified A1 range. */
+  private rangeOf(tab: string | null, a1: string): string {
+    if (!tab) return a1;
+    return `'${tab.replace(/'/g, "''")}'!${a1}`;
+  }
+
+  /** Turn a Sheets HTTP error into a merchant-readable sentence. */
+  private httpDetail(e: unknown, fallback: string): string {
+    if (e instanceof SheetsHttpError) {
+      if (e.status === 403)
+        return 'The linked Google account cannot open that spreadsheet. Share it with the account, or pick the account that owns it.';
+      if (e.status === 404) return 'No spreadsheet was found at that link.';
+      if (e.status === 429 || e.status >= 500)
+        return 'Google is rate-limiting or unavailable right now — try again in a few minutes.';
+      if (e.status === 400)
+        return 'Google rejected the request — check the tab name.';
+    }
+    if (e instanceof AppException) return e.message;
+    return fallback;
+  }
+
+  /**
+   * Build up to `limit` grouped payloads from the sample rows, the same way the
+   * poller groups (consecutive rows sharing a Reference = one order with lines).
+   */
+  private sampleGroups(
+    header: string[],
+    rows: string[][],
+    mapping: unknown,
+    limit: number,
+  ): Array<{ firstRow: number; payload: Record<string, unknown> }> {
+    const refCol =
+      mapping && typeof mapping === 'object'
+        ? (mapping as Record<string, unknown>).Reference
+        : undefined;
+    const refIdx = typeof refCol === 'string' ? header.indexOf(refCol) : -1;
+
+    const groups: Array<{
+      firstRow: number;
+      head: Record<string, string>;
+      lines: Array<Record<string, string>>;
+      ref: string;
+    }> = [];
+    for (let i = 0; i < rows.length && groups.length <= limit; i++) {
+      const raw = rows[i] ?? [];
+      const rec: Record<string, string> = {};
+      header.forEach((h, c) => {
+        if (h) rec[h] = cellText(raw[c] ?? '');
+      });
+      if (Object.values(rec).every((v) => v === '')) continue;
+      const ref = refIdx >= 0 ? cellText(raw[refIdx] ?? '') : '';
+      const prev = groups[groups.length - 1];
+      if (ref && prev && prev.ref === ref) {
+        prev.lines.push(rec);
+      } else {
+        groups.push({ firstRow: i + 2, head: rec, lines: [rec], ref });
+      }
+    }
+    return groups.slice(0, limit).map((g) => ({
+      firstRow: g.firstRow,
+      payload: { ...g.head, Products: g.lines },
+    }));
   }
 
   /**

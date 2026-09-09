@@ -37,22 +37,49 @@ import { CacheService } from '../cache/cache.service';
 import { seal, open } from '../common/crypto/secret-box';
 import { AppException } from '../common/errors/app.exception';
 
-const SCOPES = [
-  'openid',
-  'email',
-  'https://www.googleapis.com/auth/spreadsheets.readonly',
-];
+/**
+ * FULL read+write `spreadsheets` (054), not `.readonly`. The poller now writes
+ * three checkpoint columns back into the merchant's tab, so a read-only grant
+ * is no longer enough. An account authorized before 054 still holds only
+ * `.readonly` — `scopeHasWrite` detects that and the picker prompts a reconnect;
+ * until then the poller falls back to the platform service account.
+ */
+const WRITE_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+const SCOPES = ['openid', 'email', WRITE_SCOPE];
 const STATE_TTL_MS = 10 * 60 * 1000;
+
+/** Does a stored grant's space-separated scope string include sheet WRITE? */
+export function scopeHasWrite(scopes: string | null | undefined): boolean {
+  if (!scopes) return false;
+  return scopes
+    .split(/\s+/)
+    .some(
+      (s) => s === WRITE_SCOPE || s === 'https://www.googleapis.com/auth/drive',
+    );
+}
 
 export interface GoogleAccountView {
   id: string;
   email: string;
   lastUsedAt: string | null;
+  /** false ⇒ authorized before 054 with `.readonly` only; needs a reconnect
+   *  before its own grant can write the checkpoint columns. */
+  canWrite: boolean;
+}
+
+/** What the writer/verify path needs to know about one stored account. */
+export interface GoogleAccountMeta {
+  id: bigint;
+  email: string;
+  scopes: string;
+  canWrite: boolean;
 }
 
 @Injectable()
 export class GoogleOAuthService {
   private static readonly logger = new Logger(GoogleOAuthService.name);
+  /** Rows pulled by `readSheetHeaders` — a form helper, not the importer. */
+  private static readonly PROBE_ROWS = 50;
 
   constructor(
     private readonly config: ConfigService,
@@ -168,13 +195,29 @@ export class GoogleOAuthService {
     const rows = await this.db.googleOAuthAccount.findMany({
       where: { userId },
       orderBy: [{ lastUsedAt: 'desc' }, { email: 'asc' }],
-      select: { id: true, email: true, lastUsedAt: true },
+      select: { id: true, email: true, lastUsedAt: true, scopes: true },
     });
     return rows.map((r) => ({
       id: r.id.toString(),
       email: r.email,
       lastUsedAt: r.lastUsedAt?.toISOString() ?? null,
+      canWrite: scopeHasWrite(r.scopes),
     }));
+  }
+
+  /** One stored account's identity + whether its own grant can write. */
+  async accountMeta(accountId: bigint): Promise<GoogleAccountMeta | null> {
+    const row = await this.db.googleOAuthAccount.findUnique({
+      where: { id: accountId },
+      select: { id: true, email: true, scopes: true },
+    });
+    if (!row) return null;
+    return {
+      id: row.id,
+      email: row.email,
+      scopes: row.scopes ?? '',
+      canWrite: scopeHasWrite(row.scopes),
+    };
   }
 
   /** Delete a stored account. FK `ON DELETE SET NULL` stops its sheet polls. */
@@ -221,6 +264,114 @@ export class GoogleOAuthService {
       .update({ where: { id: accountId }, data: { lastUsedAt: new Date() } })
       .catch(() => undefined);
     return token;
+  }
+
+  /* ── Reading a sheet for the wizard (test + column auto-fill) ───────── */
+
+  /**
+   * Open a spreadsheet tab with a stored account and report back its header row
+   * and how many data rows it holds. This is the SYNCHRONOUS half of "does my
+   * sheet work?" — it proves the account still has read access, the link is a
+   * real spreadsheet, and the tab name resolves, and it hands the wizard the
+   * real column names so the mapping can be pre-filled instead of typed.
+   *
+   * Bounded on purpose (`A1:Z<PROBE_ROWS>`): this is a form helper, not the
+   * importer. The poller reads the whole tab; this only needs the shape.
+   *
+   * Throws `AppException.validation` with a merchant-readable message on every
+   * failure path — a raw Google error body names our egress IP and means
+   * nothing to the person reading it.
+   */
+  async readSheetHeaders(
+    accountId: bigint,
+    spreadsheetId: string,
+    sheetName: string | null,
+  ): Promise<{ headers: string[]; dataRows: number }> {
+    const id = this.extractSpreadsheetId(spreadsheetId);
+    if (!id) {
+      throw AppException.validation(
+        'That does not look like a Google Sheets link. Paste the full URL from your browser.',
+      );
+    }
+
+    const token = await this.accessTokenFor(accountId);
+    const range = sheetName
+      ? `${encodeURIComponent(sheetName)}!A1:Z${GoogleOAuthService.PROBE_ROWS}`
+      : `A1:Z${GoogleOAuthService.PROBE_ROWS}`;
+    const url =
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}` +
+      `/values/${range}?majorDimension=ROWS`;
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw AppException.validation(
+        'Could not reach Google Sheets. Try again in a moment.',
+      );
+    }
+
+    if (res.status === 403) {
+      throw AppException.validation(
+        'This Google account cannot open that spreadsheet. Share it with the ' +
+          'account (at least Viewer), or pick the account that owns it.',
+      );
+    }
+    if (res.status === 404) {
+      throw AppException.validation(
+        'No spreadsheet found at that link. Check the URL.',
+      );
+    }
+    if (res.status === 400) {
+      throw AppException.validation(
+        sheetName
+          ? `The tab "${sheetName}" was not found in that spreadsheet. Check the tab name (it is case-sensitive).`
+          : 'Google rejected the sheet range. Check the link.',
+      );
+    }
+    if (!res.ok) {
+      throw AppException.validation(
+        `Google Sheets replied ${res.status}. Try again shortly.`,
+      );
+    }
+
+    const data = (await res.json().catch(() => null)) as {
+      values?: unknown[][];
+    } | null;
+    const values = Array.isArray(data?.values) ? data.values : [];
+    const cell = (v: unknown): string =>
+      v == null || typeof v === 'object' ? '' : String(v).trim();
+
+    const headers = (values[0] ?? []).map(cell);
+    if (headers.every((h) => h === '')) {
+      throw AppException.validation(
+        'Row 1 of that tab is empty — it needs a header row naming each column.',
+      );
+    }
+    // Non-blank rows after the header, within the probe window.
+    const dataRows = values
+      .slice(1)
+      .filter((r) => (r ?? []).some((c) => cell(c) !== '')).length;
+
+    return { headers, dataRows };
+  }
+
+  /**
+   * Accept either a bare id or a full `.../spreadsheets/d/<id>/edit#...` URL —
+   * merchants paste whichever their browser gave them. Mirrors the extraction
+   * the poller relies on (`spreadsheetId` is stored as whatever was saved).
+   */
+  extractSpreadsheetId(raw: string): string | null {
+    const s = (raw ?? '').trim();
+    if (!s) return null;
+    const m = s.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+    if (m) return m[1];
+    // A bare id: Google's are 40+ chars of the id alphabet and nothing else.
+    if (/^[a-zA-Z0-9-_]{20,}$/.test(s)) return s;
+    return null;
   }
 
   /* ── state signing ─────────────────────────────────────────────────── */

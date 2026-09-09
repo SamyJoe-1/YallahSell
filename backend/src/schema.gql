@@ -1255,6 +1255,14 @@ type IntegrationSecret {
   webhookUrl: String!
 }
 
+type IntegrationSheetCheck {
+  critical: Boolean!
+  detail: String!
+  id: String!
+  label: String!
+  status: String!
+}
+
 type IntegrationSku {
   active: Boolean!
   code: String!
@@ -1288,9 +1296,15 @@ type IntegrationTarget {
 
 type IntegrationTestResult {
   activated: Boolean!
+  checks: [IntegrationSheetCheck!]
+  headers: [String!]
   message: String!
+  missingColumns: [String!]
   ok: Boolean!
+  rowsSeen: Int
   shopDomain: String
+  verified: Boolean
+  writerMode: String
 }
 
 """Which external platform a connection talks to."""
@@ -1987,6 +2001,7 @@ type Mutation {
   Acknowledge one section ("I saw it"). Writes ONE watermark row, not one per item. Returns false when the viewer may not see that counter.
   """
   dismissSectionBadge(section: SignalSection!): Boolean!
+  fetchIntegrationSheet(id: ID!): SheetFetchResult!
 
   """
   Flush a cache group (optionally one item), re-warm the backend caches, then revalidate the storefront — in that order.
@@ -2098,6 +2113,7 @@ type Mutation {
   """
   resetWallets: Int!
   retryIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
+  retryIntegrationSheetRows(id: ID!): SheetRetryResult!
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
@@ -3356,6 +3372,8 @@ type Query {
   intakeJobs(integrationId: ID, page: Int! = 1, perPage: Int! = 25, search: String, source: IntakeJobSource, status: IntakeJobStatus): IntakeJobPage!
   integration(id: ID!): IntegrationDetail!
   integrationFeeProfiles(countryId: Int!, market: IntegrationMarket!): [IntegrationFeeProfileOption!]!
+  integrationIntakeLog(integrationId: ID!, limit: Int = 25): [IntakeJob!]!
+  integrationSheetHeaders(googleAccountId: ID!, sheetName: String, spreadsheetId: String!): SheetHeaders!
   integrationSkuPicker(countryId: Int!, limit: Int! = 50, market: IntegrationMarket!, search: String, userId: ID): [IntegrationSku!]!
   integrations(countryId: Int, market: IntegrationMarket, page: Int! = 1, perPage: Int! = 25, search: String, state: IntegrationState, type: IntegrationType, userId: ID): IntegrationPage!
 
@@ -4057,6 +4075,25 @@ input SetWalletTxnStatusInput {
   note: String
   status: WalletTxnStatus!
   txnId: ID!
+}
+
+type SheetFetchResult {
+  duplicates: Int!
+  enqueued: Int!
+  message: String!
+  ok: Boolean!
+  scanned: Int!
+  skippedCount: Int!
+}
+
+type SheetHeaders {
+  dataRows: Int!
+  headers: [String!]!
+}
+
+type SheetRetryResult {
+  cleared: Int!
+  message: String!
 }
 
 """

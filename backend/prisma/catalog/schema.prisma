@@ -1050,6 +1050,27 @@ model IntegrationGoogleSheet {
   /// modified time.
   lastRowImported    Int           @default(0) @map("last_row_imported") @db.UnsignedInt
   lastSyncedAt       DateTime?     @map("last_synced_at") @db.Timestamp(0)
+  /// DISPLAY cache (053): a small JSON summary of the most recent poll of this
+  /// sheet — scanned / new / skipped counts, the row cursor before & after, and
+  /// a few per-row skip reasons. Written by the scheduled poller AND the manual
+  /// "Fetch" action; read by the per-integration log popup. NEVER a source of
+  /// truth — `lastRowImported` and `integration_intake_job` stay authoritative.
+  lastFetchJson      Json?         @map("last_fetch_json")
+  lastFetchAt        DateTime?     @map("last_fetch_at") @db.Timestamp(0)
+  /// 054 — per-sheet backoff cursor. A Google 429 / 5xx sets this to
+  /// now()+10min AND clears `integration.verified_at`; the scheduled sweep
+  /// skips a sheet whose `next_poll_at` is still in the future. NULL = due now.
+  nextPollAt         DateTime?     @map("next_poll_at") @db.Timestamp(0)
+  /// 054 — the last Test run's structured checklist (one {id,label,status,
+  /// detail} per check) + the resolved writer mode. DISPLAY for the wizard and
+  /// the table; `integration.verified_at` is the actual cron gate.
+  verifyJson         Json?         @map("verify_json")
+  /// 054 — the poller's own bookkeeping: writer used ('account' | 'service'),
+  /// the column letters of the three checkpoint columns (`fetch_status` /
+  /// `fetch` / `fetch_logs`) + a signature of the header row they were resolved
+  /// against, and the row numbers stamped 'failed' (so a later pass re-reads
+  /// JUST those cells). NEVER a source of truth.
+  syncStateJson      Json?         @map("sync_state_json")
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt          DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   integrations       Integration[]

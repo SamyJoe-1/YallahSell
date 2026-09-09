@@ -1,22 +1,62 @@
 /**
- * The Google Sheets poller (048) — the PULL door into the intake queue.
+ * The Google Sheets poller (048 → rewritten 054) — the PULL door into the
+ * intake queue, and now a TWO-WAY sync.
  *
  * ═════════════════════════════════════════════════════════════════════════════
  * WHY A POLLER AND NOT A WEBHOOK
  * ═════════════════════════════════════════════════════════════════════════════
- * A spreadsheet cannot call us. So every few minutes this reads each linked
- * sheet from `lastRowImported` forward, turns each new row (or group of rows
- * sharing a Reference) into one `integration_intake_job`, and advances the
- * cursor. From there it is the SAME pipeline as every other source: the
- * consumer claims the job, `sheetAdapter` reshapes it, `OrderIngestService`
- * writes the order.
+ * A spreadsheet cannot call us. So this reads each VERIFIED linked sheet, turns
+ * each new row (or group of rows sharing a Reference) into one
+ * `integration_intake_job`, and — the 054 change — writes the outcome back into
+ * three columns it owns in the merchant's own tab:
  *
- * ▲ `lastRowImported` only ever moves FORWARD. We never re-read a row, so a row
- *   edited after import is not re-imported — the same contract the old app's
- *   row-cursor had. `uq_intake_event` is the backstop if a poll overlaps.
+ *   fetch_status   ''  = untouched   ·  'success' = imported  ·  'failed' = rejected
+ *   fetch          the timestamp the row imported at (written with 'success')
+ *   fetch_logs     one short sentence naming why a row was rejected
+ *
+ * ═════════════════════════════════════════════════════════════════════════════
+ * THE `fetch_status` CELL IS THE AUTHORITY — the row cursor is only a speed hack
+ * ═════════════════════════════════════════════════════════════════════════════
+ * Designed for a sheet that grows ~2k rows/day → ~800k/year. Three lanes, none
+ * of which ever rescans the whole tab:
+ *
+ *   NEW ROWS   — a bounded tail window `A{cursor+1}:{end}` via `lastRowImported`.
+ *                At 2k/day that is <100 rows an hour.
+ *   CORRECTNESS— every row in that window is enqueued ONLY if its `fetch_status`
+ *                cell is empty. `uq_intake_event` is the DB backstop: a row seen
+ *                twice before its job finishes lands as a duplicate, not a
+ *                second order.
+ *   RETRIES    — the row numbers we previously stamped 'failed' are kept in
+ *                `sync_state_json`. Each pass re-reads JUST those cells; a row
+ *                whose merchant cleared the `fetch_status` is re-enqueued (with a
+ *                fresh event id so it passes `uq_intake_event`) and dropped from
+ *                the failed list.
+ *
+ * WRITE-BACK is one `values.batchUpdate` per pass (Sheets allows 60 writes/min;
+ * we do ≤1/hour/sheet). The `success` / `failed` stamp itself is written LATER,
+ * by the intake consumer when the job finishes — so `fetch` is the real import
+ * time and a row that is still retrying is left unmarked.
+ *
+ * ═════════════════════════════════════════════════════════════════════════════
+ * VERIFICATION GATES THE CRON (owner's ruling)
+ * ═════════════════════════════════════════════════════════════════════════════
+ * The scheduled sweep only touches a sheet with `integration.verified_at` set —
+ * a Test has proved credentials, read access, WRITE access (the linked account
+ * or the platform service account), the tab name, the mapped columns and a
+ * sample row. A CRITICAL failure discovered mid-poll REVOKES that badge and the
+ * sheet goes dormant until a human re-tests:
+ *
+ *   revoke — bad/again-unreadable spreadsheet id, 404 link, 403 lost access,
+ *            tab vanished, mapped column missing, cannot write the checkpoint
+ *            columns, Google 429 / 5xx (the owner's list).
+ *   NOT    — an empty tab, a single row failing order validation.
+ *
+ * A 429 / 5xx additionally sets `next_poll_at = now + 10min` and schedules a
+ * one-shot retry at that time (not the next hourly tick) — "don't pretend the
+ * job is done". If that retry succeeds AND the badge was revoked only for the
+ * rate limit, it is restored with no human needed.
  *
  * An interval, not a cron (doctrine §2.4) — same as every other timer here.
- * Skipped entirely when Google OAuth is not configured on the server.
  */
 
 import {
@@ -27,23 +67,91 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Prisma } from '../prisma/catalog/generated';
+import { CacheService } from '../cache/cache.service';
 import { GoogleOAuthService } from './google-oauth.service';
 import { IntakeQueueService } from './intake-queue.service';
 import { invertMapping, type MappingDocument } from './integration-keys';
+import {
+  GoogleSheetsWriterService,
+  SheetsHttpError,
+  cellText,
+  columnLetter,
+  headerSignature,
+  type CheckpointColumns,
+  type WriterMode,
+} from './google-sheets-writer.service';
+
+/** What one poll of one sheet did — persisted to `last_fetch_json`, and also
+ *  the return of the manual "Fetch" action. */
+export interface SheetFetchSummary {
+  ok: boolean;
+  /** Merchant-readable one-liner. */
+  message: string;
+  reason: string;
+  /** Non-blank data rows seen in the read window. */
+  scanned: number;
+  /** Orders (row groups) newly enqueued this run. */
+  enqueued: number;
+  /** Groups already in the queue (`uq_intake_event`) — a re-poll, not new. */
+  duplicates: number;
+  /** Rows skipped, with why. Capped so one bad tab can't bloat the column. */
+  skipped: Array<{ row: number; reason: string }>;
+  cursorBefore: number;
+  cursorAfter: number;
+  at: string;
+  /** true ⇒ this poll pulled the verified badge. */
+  revoked?: boolean;
+  /** true ⇒ this poll restored a badge revoked only for a transient error. */
+  reVerified?: boolean;
+}
+
+/** `sync_state_json` — the poller's own bookkeeping. NEVER a source of truth. */
+interface SyncState {
+  writerMode?: WriterMode;
+  cols?: { status: number; fetch: number; logs: number };
+  headerSig?: string;
+  /** 1-based sheet rows currently stamped 'failed', with a retry counter so a
+   *  cleared-but-unedited row still gets past `uq_intake_event`. */
+  failed?: Array<{ row: number; ref: string | null; tries: number }>;
+  /** Why the badge was last revoked — a transient reason self-heals. */
+  revokedReason?: string;
+}
+
+type SheetCfg = {
+  id: number;
+  oauthAccountId: bigint | null;
+  spreadsheetId: string | null;
+  sheetName: string | null;
+  columnMapping: unknown;
+  lastRowImported: number;
+  syncStateJson: unknown;
+};
 
 @Injectable()
 export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
   private static readonly logger = new Logger(GoogleSheetPollerService.name);
-  private static readonly TICK_MS = 10 * 60_000;
-  /** Rows read per integration per tick — a generous ceiling. */
-  private static readonly MAX_ROWS = 5_000;
+  /** Hourly (owner: "we fetch the orders from sheet hourly"). */
+  private static readonly TICK_MS = 60 * 60_000;
+  /** A Google 429 / 5xx: retry THIS sheet in 10 minutes, not next tick. */
+  private static readonly RATE_LIMIT_BACKOFF_MS = 10 * 60_000;
+  /** Rows read per sheet per tick from the new-row tail. Bounded on purpose. */
+  private static readonly WINDOW = 3_000;
+  /** Failed rows re-checked for a cleared status per tick. */
+  private static readonly MAX_FAILED_RECHECK = 200;
+  /** Per-row skip reasons kept in the summary — the rest are counted only. */
+  private static readonly MAX_SKIP_SAMPLES = 25;
+  private static readonly LAST_DATA_COL = 51; // 'AZ' — checkpoint cols included
 
   private timer?: NodeJS.Timeout;
+  private backoffTimer?: NodeJS.Timeout;
   private polling = false;
 
   constructor(
     private readonly db: CatalogPrismaService,
+    private readonly cache: CacheService,
     private readonly oauth: GoogleOAuthService,
+    private readonly writer: GoogleSheetsWriterService,
     private readonly queue: IntakeQueueService,
   ) {}
 
@@ -64,39 +172,34 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.backoffTimer) clearTimeout(this.backoffTimer);
   }
 
-  /** Public so a "sync now" button can trigger it later. */
+  /* ══════════════════════════════════════════════════════════════════════
+   * SCHEDULED SWEEP — verified sheets that are due
+   * ══════════════════════════════════════════════════════════════════════ */
+
   async poll(reason: string): Promise<void> {
     if (this.polling) return;
     this.polling = true;
+    let rateLimited = false;
     try {
+      const now = new Date();
       const rows = await this.db.integration.findMany({
         where: {
           type: 'google_sheet',
           status: true,
           deletedAt: null,
+          verifiedAt: { not: null }, // ← the badge gate
           googleSheet: {
             is: {
               oauthAccountId: { not: null },
               spreadsheetId: { not: null },
+              OR: [{ nextPollAt: null }, { nextPollAt: { lte: now } }],
             },
           },
         },
-        select: {
-          id: true,
-          googleSheetId: true,
-          googleSheet: {
-            select: {
-              id: true,
-              oauthAccountId: true,
-              spreadsheetId: true,
-              sheetName: true,
-              columnMapping: true,
-              lastRowImported: true,
-            },
-          },
-        },
+        select: this.rowSelect,
       });
 
       let enqueued = 0;
@@ -104,19 +207,12 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         const s = row.googleSheet;
         if (!s?.oauthAccountId || !s.spreadsheetId) continue;
         try {
-          enqueued += await this.pollOne(row.id, {
-            gsheetRowId: s.id,
-            oauthAccountId: s.oauthAccountId,
-            spreadsheetId: s.spreadsheetId,
-            sheetName: s.sheetName,
-            columnMapping: s.columnMapping as unknown as MappingDocument,
-            lastRow: s.lastRowImported,
-          });
+          const summary = await this.pollOne(row.id, s);
+          enqueued += summary.enqueued;
+          if (summary.reason === 'rate-limited') rateLimited = true;
         } catch (e) {
           GoogleSheetPollerService.logger.error(
-            `sheet poll failed for integration ${row.id}: ${
-              e instanceof Error ? e.message : String(e)
-            }`,
+            `sheet poll failed for integration ${row.id}: ${errText(e)}`,
           );
         }
       }
@@ -128,115 +224,819 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.polling = false;
     }
+
+    // Honour "try again after 10 minutes" precisely — a one-shot, not a second
+    // interval, and only when something was actually rate-limited.
+    if (rateLimited && !this.backoffTimer) {
+      this.backoffTimer = setTimeout(() => {
+        this.backoffTimer = undefined;
+        void this.poll('rate-limit-retry');
+      }, GoogleSheetPollerService.RATE_LIMIT_BACKOFF_MS);
+      this.backoffTimer.unref();
+    }
   }
 
-  /* ── one sheet ───────────────────────────────────────────────────────── */
+  /* ══════════════════════════════════════════════════════════════════════
+   * MANUAL "Fetch" — one sheet, on demand, bypasses the due/verified gate
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  async pollIntegration(
+    integrationId: string,
+    reason: string,
+  ): Promise<SheetFetchSummary> {
+    const row = await this.db.integration.findFirst({
+      where: { id: integrationId, deletedAt: null, type: 'google_sheet' },
+      select: this.rowSelect,
+    });
+    if (!row) {
+      return blankSummary(
+        'no-integration',
+        'That Google Sheet connection no longer exists.',
+      );
+    }
+    const s = row.googleSheet;
+    if (!s?.oauthAccountId) {
+      return blankSummary(
+        'no-account',
+        'Link a Google account to this connection first.',
+      );
+    }
+    if (!s.spreadsheetId) {
+      return blankSummary('no-sheet', 'Add the spreadsheet link first.');
+    }
+
+    try {
+      return await this.pollOne(integrationId, s);
+    } catch (e) {
+      GoogleSheetPollerService.logger.error(
+        `manual fetch failed for integration ${integrationId} (${reason}): ${errText(
+          e,
+        )}`,
+      );
+      const summary = blankSummary(
+        'error',
+        'The sheet could not be read. Try again shortly.',
+        s.lastRowImported,
+      );
+      await this.persist(s.id, summary, s.lastRowImported, null);
+      return summary;
+    }
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * ONE SHEET
+   * ══════════════════════════════════════════════════════════════════════ */
 
   private async pollOne(
     integrationId: string,
-    cfg: {
-      gsheetRowId: number;
-      oauthAccountId: bigint;
-      spreadsheetId: string;
-      sheetName: string | null;
-      columnMapping: MappingDocument;
-      lastRow: number;
-    },
-  ): Promise<number> {
-    const token = await this.oauth.accessTokenFor(cfg.oauthAccountId);
-    const range = cfg.sheetName
-      ? `${encodeURIComponent(cfg.sheetName)}!A1:Z${GoogleSheetPollerService.MAX_ROWS}`
-      : `A1:Z${GoogleSheetPollerService.MAX_ROWS}`;
-    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
-      cfg.spreadsheetId,
-    )}/values/${range}?majorDimension=ROWS`;
+    cfg: SheetCfg,
+  ): Promise<SheetFetchSummary> {
+    const cursorBefore = cfg.lastRowImported;
+    const state = readSyncState(cfg.syncStateJson);
+    const skipped: Array<{ row: number; reason: string }> = [];
+    const noteSkip = (rowNo: number, why: string): void => {
+      if (skipped.length < GoogleSheetPollerService.MAX_SKIP_SAMPLES) {
+        skipped.push({ row: rowNo, reason: why });
+      }
+    };
+    const sid = cfg.spreadsheetId!;
+    const tab = cfg.sheetName ?? null;
+    const lastCol = columnLetter(GoogleSheetPollerService.LAST_DATA_COL);
 
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Sheets API ${res.status}: ${body.slice(0, 200)}`);
+    /* ── 1. who can write? (critical if nobody) ───────────────────────── */
+    const res = await this.writer.resolveWriter(cfg.oauthAccountId);
+    if (!res.writer) {
+      return this.critical(
+        integrationId,
+        cfg,
+        state,
+        'no-writer',
+        res.reason ??
+          'No Google account can write the tracking columns to this sheet.',
+        cursorBefore,
+      );
     }
-    const data = (await res.json()) as { values?: unknown[][] };
-    const values = Array.isArray(data.values) ? data.values : [];
-    if (values.length < 2) return 0; // header only, or empty
+    const writerMode = res.writer.mode;
 
-    // A Sheets cell is a string/number/boolean or absent — never an object.
-    // Coerce defensively so a surprise shape becomes '' instead of
-    // '[object Object]'.
-    const cell = (v: unknown): string =>
-      v == null || typeof v === 'object' ? '' : String(v).trim();
+    /* ── 2. tokens ───────────────────────────────────────────────────── */
+    let readToken: string;
+    let writeToken: string;
+    try {
+      readToken = await this.oauth.accessTokenFor(cfg.oauthAccountId!);
+      writeToken =
+        writerMode === 'account' ? readToken : await res.writer.token();
+    } catch (e) {
+      return this.critical(
+        integrationId,
+        cfg,
+        state,
+        'auth',
+        'The Google authorization for this sheet has expired. Reconnect the account.',
+        cursorBefore,
+        errText(e),
+      );
+    }
 
-    const header = (values[0] ?? []).map(cell);
-    // Data row N (1-based, matching the operator's own row numbers) is
-    // values[N-1]; row 1 is the header, so the first data row is 2.
-    const firstNew = Math.max(cfg.lastRow + 1, 2);
-    if (firstNew > values.length) return 0;
+    /* ── 3. open the spreadsheet + confirm the tab ────────────────────── */
+    let meta;
+    try {
+      meta = await this.writer.getMeta(readToken, sid);
+    } catch (e) {
+      return this.fromHttp(integrationId, cfg, state, e, cursorBefore);
+    }
+    if (tab) {
+      const hit = meta.tabs.some(
+        (t) => t.title.trim().toLowerCase() === tab.trim().toLowerCase(),
+      );
+      if (!hit) {
+        const names = meta.tabs.map((t) => t.title).filter(Boolean);
+        return this.critical(
+          integrationId,
+          cfg,
+          state,
+          'tab-missing',
+          `The tab "${tab}" is not in this spreadsheet anymore.` +
+            (names.length ? ` Tabs present: ${names.join(', ')}.` : ''),
+          cursorBefore,
+        );
+      }
+    }
 
-    const { fields, products } = invertMapping(cfg.columnMapping);
+    /* ── 4. header row + mapped-column check (critical) ───────────────── */
+    let header: string[];
+    try {
+      const rows = await this.writer.readValues(
+        readToken,
+        sid,
+        rangeOf(tab, `A1:${lastCol}1`),
+      );
+      header = (rows[0] ?? []).map(cellText);
+    } catch (e) {
+      return this.fromHttp(integrationId, cfg, state, e, cursorBefore);
+    }
+    if (header.every((h) => h === '')) {
+      return this.critical(
+        integrationId,
+        cfg,
+        state,
+        'no-header',
+        'Row 1 of that tab is empty — it needs a header row naming each column.',
+        cursorBefore,
+      );
+    }
+    const mapping = cfg.columnMapping as MappingDocument;
+    const missing = unmappedColumns(mapping, header);
+    if (missing.length > 0) {
+      return this.critical(
+        integrationId,
+        cfg,
+        state,
+        'mapping-missing',
+        `The sheet is missing column${missing.length === 1 ? '' : 's'} the ` +
+          `mapping needs: ${missing.join(', ')}. Fix the header or the mapping, then re-test.`,
+        cursorBefore,
+      );
+    }
+
+    /* ── 5. ensure the checkpoint columns exist (this IS the write probe) ─ */
+    let cols: CheckpointColumns;
+    try {
+      cols = await this.writer.ensureColumns(writeToken, sid, tab, header);
+    } catch (e) {
+      if (
+        e instanceof SheetsHttpError &&
+        (e.status === 429 || e.status >= 500)
+      ) {
+        return this.rateLimited(integrationId, cfg, state, cursorBefore);
+      }
+      const shareHint = res.serviceAccountEmail
+        ? ` Share the sheet with ${res.serviceAccountEmail} as an Editor, or reconnect the linked account with edit access.`
+        : ' Reconnect the linked Google account with edit access.';
+      return this.critical(
+        integrationId,
+        cfg,
+        state,
+        'no-write',
+        `The tracking columns (fetch_status / fetch / fetch_logs) could not be written.${shareHint}`,
+        cursorBefore,
+        errText(e),
+      );
+    }
+
+    /* ── 6. read the NEW-ROW tail window ─────────────────────────────── */
+    const firstNew = Math.max(cursorBefore + 1, 2);
+    const windowEnd = firstNew + GoogleSheetPollerService.WINDOW;
+    let windowRows: string[][];
+    try {
+      windowRows = await this.writer.readValues(
+        readToken,
+        sid,
+        rangeOf(tab, `A${firstNew}:${lastCol}${windowEnd}`),
+      );
+    } catch (e) {
+      return this.fromHttp(integrationId, cfg, state, e, cursorBefore);
+    }
+    const lastRowSeen = Math.max(
+      cursorBefore,
+      firstNew - 1 + windowRows.length,
+    );
+
+    /* ── 7. re-check rows previously stamped 'failed' for a cleared status ─ */
+    const reclaimed: Array<{ row: number; cells: string[] }> = [];
+    const stillFailed: NonNullable<SyncState['failed']> = [];
+    const failedList = (state.failed ?? []).slice(
+      0,
+      GoogleSheetPollerService.MAX_FAILED_RECHECK,
+    );
+    if (failedList.length > 0) {
+      const ranges = failedList.map((f) =>
+        rangeOf(tab, `A${f.row}:${lastCol}${f.row}`),
+      );
+      try {
+        const got = await this.writer.batchGet(readToken, sid, ranges);
+        failedList.forEach((f, i) => {
+          const cells = got[ranges[i]]?.[0] ?? [];
+          const statusCell = cellText(cells[cols.status] ?? '');
+          if (statusCell === '') {
+            reclaimed.push({ row: f.row, cells });
+          } else {
+            stillFailed.push(f);
+          }
+        });
+      } catch {
+        // A transient read failure on the retry lane must not fail the whole
+        // poll — the new-row lane is what matters. Keep them all.
+        stillFailed.push(...failedList);
+      }
+    }
+    // Failed rows beyond the recheck cap this pass are carried untouched.
+    for (const f of (state.failed ?? []).slice(
+      GoogleSheetPollerService.MAX_FAILED_RECHECK,
+    )) {
+      stillFailed.push(f);
+    }
+
+    /* ── 8. build records → group by Reference ───────────────────────── */
+    const { fields } = invertMapping(mapping);
     const refHeader =
       [...fields].find(([, k]) => k === 'Reference')?.[0] ?? null;
     const refIdx = refHeader ? header.indexOf(refHeader) : -1;
 
-    // Build `{ header: cell }` records, grouping consecutive rows that share a
-    // non-empty Reference into one order with a `Products` array.
-    type Rec = Record<string, string>;
     interface Group {
       firstRow: number;
-      head: Rec;
-      lines: Rec[];
+      rows: number[];
+      head: Record<string, string>;
+      lines: Array<Record<string, string>>;
+      /** set for a reclaimed failed group — its retry counter. */
+      retry?: number;
     }
     const groups: Group[] = [];
-    for (let i = firstNew - 1; i < values.length; i++) {
-      const raw = values[i] ?? [];
-      const rec: Rec = {};
-      header.forEach((h, c) => {
-        if (h) rec[h] = cell(raw[c]);
-      });
-      if (Object.values(rec).every((v) => v === '')) continue; // blank row
+    let scanned = 0;
 
-      const ref = refIdx >= 0 ? cell(raw[refIdx]) : '';
+    const ingestRow = (
+      rowNo: number,
+      raw: string[],
+      opts: { reclaimedRetry?: number },
+    ): void => {
+      const rec: Record<string, string> = {};
+      header.forEach((h, c) => {
+        if (h) rec[h] = cellText(raw[c] ?? '');
+      });
+      if (Object.values(rec).every((v) => v === '')) {
+        noteSkip(rowNo, 'blank row');
+        return;
+      }
+      // Respect the marker: a non-empty status is "already handled" unless this
+      // row was explicitly reclaimed (merchant cleared it).
+      const statusCell = cellText(raw[cols.status] ?? '');
+      if (statusCell !== '' && opts.reclaimedRetry === undefined) {
+        noteSkip(rowNo, `already ${statusCell}`);
+        return;
+      }
+      scanned++;
+      const ref = refIdx >= 0 ? cellText(raw[refIdx] ?? '') : '';
       const prev = groups[groups.length - 1];
-      if (ref && prev && prev.head[refHeader ?? ''] === ref) {
+      if (
+        ref &&
+        prev &&
+        opts.reclaimedRetry === undefined &&
+        prev.retry === undefined &&
+        (prev.head[refHeader ?? ''] ?? '') === ref
+      ) {
+        prev.rows.push(rowNo);
         prev.lines.push(rec);
       } else {
-        groups.push({ firstRow: i + 1, head: rec, lines: [rec] });
+        groups.push({
+          firstRow: rowNo,
+          rows: [rowNo],
+          head: rec,
+          lines: [rec],
+          retry: opts.reclaimedRetry,
+        });
       }
+    };
+
+    for (const r of reclaimed) {
+      const f = failedList.find((x) => x.row === r.row);
+      ingestRow(r.row, r.cells, { reclaimedRetry: (f?.tries ?? 0) + 1 });
     }
-    if (groups.length === 0) return 0;
+    for (let i = 0; i < windowRows.length; i++) {
+      ingestRow(firstNew + i, windowRows[i] ?? [], {});
+    }
 
-    // `products` map means the sheet has per-line columns; expose them as a
-    // `Products` array so `sheetAdapter` reads lines, not the envelope.
+    /* ── 9. enqueue ─────────────────────────────────────────────────── */
+    const { products } = invertMapping(mapping);
     const hasLineCols = products.size > 0;
-
     let enqueued = 0;
+    let duplicates = 0;
+
     for (const g of groups) {
       const payload: Record<string, unknown> = { ...g.head };
       if (hasLineCols) payload.Products = g.lines;
-
       const body = JSON.stringify(payload);
       const digest = createHash('sha1').update(body).digest('hex').slice(0, 8);
-      const eventId = `gsheet:${cfg.spreadsheetId}:${cfg.sheetName ?? ''}:r${g.firstRow}:${digest}`;
+      const retrySuffix = g.retry ? `:retry${g.retry}` : '';
+      const eventId = `gsheet:${sid}:${tab ?? ''}:r${g.firstRow}:${digest}${retrySuffix}`;
 
       const outcome = await this.queue.enqueue({
         integrationId,
         source: 'google_sheet',
         eventId,
         rawPayload: body,
-        headers: { 'x-gsheet-row': String(g.firstRow) },
+        headers: {
+          'x-gsheet-row': String(g.firstRow),
+          'x-gsheet-rows': JSON.stringify(g.rows),
+          'x-gsheet-sheet-id': String(cfg.id),
+        },
       });
       if (outcome === 'queued') enqueued++;
+      else duplicates++;
     }
 
-    // Advance the cursor to the last row we looked at — forward only.
-    const lastRowSeen = values.length;
-    await this.db.integrationGoogleSheet.update({
-      where: { id: cfg.gsheetRowId },
-      data: { lastRowImported: lastRowSeen, lastSyncedAt: new Date() },
-    });
+    /* ── 10. persist trace + sync state; clear any transient revoke ───── */
+    const wasTransientRevoke =
+      state.revokedReason === 'rate-limited' || state.revokedReason === 'auth';
+    let reVerified = false;
+    if (wasTransientRevoke) {
+      // The revoke set `status = false` too (ck_int_verified forbids
+      // status=1 + verified_at NULL). A transient heal restores both — the
+      // poller only ever un-verified what it itself broke here.
+      await this.db.integration
+        .update({
+          where: { id: integrationId },
+          data: { verifiedAt: new Date(), status: true },
+        })
+        .catch(() => undefined);
+      await this.cache.bumpVersion('int').catch(() => undefined);
+      reVerified = true;
+    }
 
-    return enqueued;
+    const summary: SheetFetchSummary = {
+      ok: true,
+      message:
+        enqueued > 0
+          ? `${enqueued} order${enqueued === 1 ? '' : 's'} queued from ${scanned} row${scanned === 1 ? '' : 's'}.`
+          : scanned > 0
+            ? `Read ${scanned} row${scanned === 1 ? '' : 's'} — already queued, nothing new.`
+            : 'No new rows since the last sync.',
+      reason: enqueued > 0 ? 'imported' : scanned > 0 ? 'duplicate' : 'no-new',
+      scanned,
+      enqueued,
+      duplicates,
+      skipped,
+      cursorBefore,
+      cursorAfter: lastRowSeen,
+      at: new Date().toISOString(),
+      reVerified: reVerified || undefined,
+    };
+
+    const nextState: SyncState = {
+      writerMode,
+      cols: { status: cols.status, fetch: cols.fetch, logs: cols.logs },
+      headerSig: cols.headerSig,
+      failed: stillFailed.length ? stillFailed : undefined,
+      revokedReason: undefined,
+    };
+    await this.persist(cfg.id, summary, lastRowSeen, nextState);
+    return summary;
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * OUTCOME WRITE-BACK — called by the intake consumer when a job finishes
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Stamp `success` / `failed` on the sheet rows of one integration, batched.
+   * `success` rows also get `fetch` = now and drop out of the failed list;
+   * `failed` rows get `fetch_logs` = the reason and join the failed list so a
+   * later poll re-checks whether the merchant cleared them.
+   */
+  async stampOutcome(
+    sheetRowId: number,
+    entries: Array<{
+      rows: number[];
+      ref: string | null;
+      outcome: 'success' | 'failed';
+      log?: string;
+    }>,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const row = await this.db.integrationGoogleSheet.findUnique({
+      where: { id: sheetRowId },
+      select: {
+        id: true,
+        oauthAccountId: true,
+        spreadsheetId: true,
+        sheetName: true,
+        syncStateJson: true,
+      },
+    });
+    if (!row?.spreadsheetId || !row.oauthAccountId) return;
+
+    const state = readSyncState(row.syncStateJson);
+    const res = await this.writer.resolveWriter(row.oauthAccountId);
+    if (!res.writer || !state.cols) {
+      // No cached column map yet, or no writer — the next full poll will do it.
+      GoogleSheetPollerService.logger.warn(
+        `stampOutcome: sheet ${sheetRowId} not ready (writer=${!!res.writer}, cols=${!!state.cols}) — deferred to next poll`,
+      );
+      return;
+    }
+
+    let token: string;
+    try {
+      token =
+        res.writer.mode === 'account'
+          ? await this.oauth.accessTokenFor(row.oauthAccountId)
+          : await res.writer.token();
+    } catch {
+      return;
+    }
+
+    const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const cols: CheckpointColumns = {
+      status: state.cols.status,
+      fetch: state.cols.fetch,
+      logs: state.cols.logs,
+      created: false,
+      headerSig: state.headerSig ?? '',
+    };
+    const writes = entries.flatMap((e) =>
+      e.rows.map((r) => ({
+        row: r,
+        status: e.outcome,
+        fetch: e.outcome === 'success' ? now : '',
+        logs:
+          e.outcome === 'failed' ? (e.log ?? 'Rejected.').slice(0, 200) : '',
+      })),
+    );
+
+    try {
+      await this.writer.writeCheckpoints(
+        token,
+        row.spreadsheetId,
+        row.sheetName ?? null,
+        cols,
+        writes,
+      );
+    } catch (e) {
+      GoogleSheetPollerService.logger.error(
+        `stampOutcome: write failed for sheet ${sheetRowId}: ${errText(e)}`,
+      );
+      return;
+    }
+
+    // Update the failed list.
+    const failed = new Map(
+      (state.failed ?? []).map((f) => [f.row, f] as const),
+    );
+    for (const e of entries) {
+      for (const r of e.rows) {
+        if (e.outcome === 'success') failed.delete(r);
+        else if (!failed.has(r))
+          failed.set(r, { row: r, ref: e.ref, tries: 0 });
+      }
+    }
+    const nextFailed = [...failed.values()];
+    await this.db.integrationGoogleSheet
+      .update({
+        where: { id: sheetRowId },
+        data: {
+          syncStateJson: {
+            ...state,
+            failed: nextFailed.length ? nextFailed : undefined,
+          } as unknown as Prisma.InputJsonValue,
+        },
+      })
+      .catch(() => undefined);
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * "Retry failed rows" — blank the fetch_status cell of every stamped row
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Clear the `fetch_status` cell of every row this sheet currently has
+   * stamped 'failed'. The cells are left in `sync_state_json.failed` on
+   * purpose — the next poll's retry lane re-reads them, sees the empty status,
+   * and re-enqueues each with a fresh event id. One `values.batchUpdate`.
+   */
+  async clearFailedRows(
+    integrationId: string,
+  ): Promise<{ cleared: number; message: string }> {
+    const row = await this.db.integration.findFirst({
+      where: { id: integrationId, deletedAt: null, type: 'google_sheet' },
+      select: this.rowSelect,
+    });
+    const s = row?.googleSheet;
+    if (!s?.spreadsheetId || !s.oauthAccountId) {
+      return {
+        cleared: 0,
+        message: 'That Google Sheet connection is not ready.',
+      };
+    }
+    const state = readSyncState(s.syncStateJson);
+    const failed = state.failed ?? [];
+    if (failed.length === 0 || !state.cols) {
+      return { cleared: 0, message: 'No failed rows to retry.' };
+    }
+
+    const resw = await this.writer.resolveWriter(s.oauthAccountId);
+    if (!resw.writer) {
+      return {
+        cleared: 0,
+        message: resw.reason ?? 'No account can write to this sheet.',
+      };
+    }
+    let token: string;
+    try {
+      token =
+        resw.writer.mode === 'account'
+          ? await this.oauth.accessTokenFor(s.oauthAccountId)
+          : await resw.writer.token();
+    } catch {
+      return { cleared: 0, message: 'Could not authenticate to the sheet.' };
+    }
+
+    const cols: CheckpointColumns = {
+      status: state.cols.status,
+      fetch: state.cols.fetch,
+      logs: state.cols.logs,
+      created: false,
+      headerSig: state.headerSig ?? '',
+    };
+    try {
+      await this.writer.writeCheckpoints(
+        token,
+        s.spreadsheetId,
+        s.sheetName ?? null,
+        cols,
+        failed.map((f) => ({ row: f.row, status: '' as const, logs: '' })),
+      );
+    } catch (e) {
+      return {
+        cleared: 0,
+        message: `Could not clear the rows: ${errText(e)}`,
+      };
+    }
+    return {
+      cleared: failed.length,
+      message: `Cleared ${failed.length} failed row${failed.length === 1 ? '' : 's'}. They re-import on the next sync.`,
+    };
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * helpers
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  private readonly rowSelect = {
+    id: true,
+    googleSheet: {
+      select: {
+        id: true,
+        oauthAccountId: true,
+        spreadsheetId: true,
+        sheetName: true,
+        columnMapping: true,
+        lastRowImported: true,
+        syncStateJson: true,
+      },
+    },
+  } as const;
+
+  /** One write: advance the cursor (forward only), stamp the trace + state. */
+  private async persist(
+    gsheetRowId: number,
+    summary: SheetFetchSummary,
+    cursorAfter: number,
+    state: SyncState | null,
+  ): Promise<void> {
+    await this.db.integrationGoogleSheet
+      .update({
+        where: { id: gsheetRowId },
+        data: {
+          lastRowImported: Math.max(cursorAfter, 0),
+          lastSyncedAt: new Date(),
+          lastFetchJson: summary as unknown as Prisma.InputJsonValue,
+          lastFetchAt: new Date(),
+          nextPollAt:
+            summary.reason === 'rate-limited'
+              ? new Date(
+                  Date.now() + GoogleSheetPollerService.RATE_LIMIT_BACKOFF_MS,
+                )
+              : null,
+          ...(state
+            ? { syncStateJson: state as unknown as Prisma.InputJsonValue }
+            : {}),
+        },
+      })
+      .catch((e: unknown) => {
+        GoogleSheetPollerService.logger.error(
+          `could not persist fetch trace for gsheet ${gsheetRowId}: ${errText(e)}`,
+        );
+      });
+  }
+
+  /** Pull the verified badge, persist the reason, return a failed summary. */
+  private async critical(
+    integrationId: string,
+    cfg: SheetCfg,
+    state: SyncState,
+    reason: string,
+    message: string,
+    cursor: number,
+    logExtra?: string,
+  ): Promise<SheetFetchSummary> {
+    GoogleSheetPollerService.logger.error(
+      `integration ${integrationId}: sheet UNVERIFIED (${reason}) — ${message}${
+        logExtra ? ` [${logExtra}]` : ''
+      }`,
+    );
+    // `ck_int_verified` (CHECK status=0 OR verified_at IS NOT NULL) forbids
+    // clearing the badge while the connection is on — so a revoke also pauses
+    // it. That is the intended state: dormant until a human re-tests.
+    await this.db.integration
+      .update({
+        where: { id: integrationId },
+        data: { verifiedAt: null, status: false },
+      })
+      .catch(() => undefined);
+    await this.cache.bumpVersion('int').catch(() => undefined);
+
+    const summary: SheetFetchSummary = {
+      ok: false,
+      message,
+      reason,
+      scanned: 0,
+      enqueued: 0,
+      duplicates: 0,
+      skipped: [],
+      cursorBefore: cursor,
+      cursorAfter: cursor,
+      at: new Date().toISOString(),
+      revoked: true,
+    };
+    await this.persist(cfg.id, summary, cursor, {
+      ...state,
+      revokedReason: reason,
+    });
+    return summary;
+  }
+
+  private async rateLimited(
+    integrationId: string,
+    cfg: SheetCfg,
+    state: SyncState,
+    cursor: number,
+  ): Promise<SheetFetchSummary> {
+    return this.critical(
+      integrationId,
+      cfg,
+      state,
+      'rate-limited',
+      'Google rate-limited the request. The sync will retry automatically in 10 minutes.',
+      cursor,
+    );
+  }
+
+  private async fromHttp(
+    integrationId: string,
+    cfg: SheetCfg,
+    state: SyncState,
+    e: unknown,
+    cursor: number,
+  ): Promise<SheetFetchSummary> {
+    if (e instanceof SheetsHttpError) {
+      if (e.status === 429 || e.status >= 500) {
+        return this.rateLimited(integrationId, cfg, state, cursor);
+      }
+      if (e.status === 403) {
+        return this.critical(
+          integrationId,
+          cfg,
+          state,
+          'no-access',
+          'The linked Google account can no longer open this spreadsheet. Re-share it or reconnect the account.',
+          cursor,
+          e.message,
+        );
+      }
+      if (e.status === 404) {
+        return this.critical(
+          integrationId,
+          cfg,
+          state,
+          'not-found',
+          'No spreadsheet was found at the saved link.',
+          cursor,
+          e.message,
+        );
+      }
+      if (e.status === 400) {
+        return this.critical(
+          integrationId,
+          cfg,
+          state,
+          'bad-range',
+          'Google rejected the sheet range — check the tab name.',
+          cursor,
+          e.message,
+        );
+      }
+    }
+    return this.critical(
+      integrationId,
+      cfg,
+      state,
+      'error',
+      'The sheet could not be read. Re-test the connection.',
+      cursor,
+      errText(e),
+    );
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * free functions
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+function rangeOf(tab: string | null, a1: string): string {
+  if (!tab) return a1;
+  return `'${tab.replace(/'/g, "''")}'!${a1}`;
+}
+
+function readSyncState(raw: unknown): SyncState {
+  if (!raw || typeof raw !== 'object') return {};
+  return raw;
+}
+
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+function blankSummary(
+  reason: string,
+  message: string,
+  cursor = 0,
+): SheetFetchSummary {
+  return {
+    ok: reason === 'empty' || reason === 'no-new',
+    message,
+    reason,
+    scanned: 0,
+    enqueued: 0,
+    duplicates: 0,
+    skipped: [],
+    cursorBefore: cursor,
+    cursorAfter: cursor,
+    at: new Date().toISOString(),
+  };
+}
+
+/**
+ * The "their column" names the stored mapping references, minus the ones
+ * actually present in the sheet's header row (case-insensitive, trimmed).
+ * Exported so `IntegrationVerifyService` runs the identical check.
+ */
+export function unmappedColumns(
+  mapping: MappingDocument | null | undefined,
+  headers: string[],
+): string[] {
+  if (!mapping || typeof mapping !== 'object') return [];
+  const present = new Set(
+    headers.map((h) => h.trim().toLowerCase()).filter(Boolean),
+  );
+  const want = new Set<string>();
+  for (const [, val] of Object.entries(mapping)) {
+    if (typeof val === 'string') {
+      if (val.trim()) want.add(val.trim());
+    } else if (val && typeof val === 'object') {
+      for (const sub of Object.values(val)) {
+        if (typeof sub === 'string' && sub.trim()) want.add(sub.trim());
+      }
+    }
+  }
+  return [...want].filter((c) => !present.has(c.toLowerCase()));
+}
+
+export { headerSignature };

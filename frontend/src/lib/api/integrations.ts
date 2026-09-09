@@ -276,22 +276,154 @@ export async function rotateIntegrationSecret(
   return res.rotateIntegrationSecret;
 }
 
+/** One line of the Google Sheet Test checklist (054). */
+export interface SheetCheck {
+  id: string;
+  label: string;
+  status: "pass" | "fail" | "warn";
+  detail: string;
+  critical: boolean;
+}
+
 export interface TestResult {
   ok: boolean;
   message: string;
   shopDomain?: string | null;
   activated: boolean;
+  /** Google Sheet: data rows seen, real header row, mapped columns not in row 1. */
+  rowsSeen?: number | null;
+  headers?: string[] | null;
+  missingColumns?: string[] | null;
+  /** Google Sheet (054): the full checklist, one row per link in the chain. */
+  checks?: SheetCheck[] | null;
+  /** Google Sheet (054): true ⇒ every critical check passed; the connection
+   *  now carries the verified badge the hourly cron requires. */
+  verified?: boolean | null;
+  /** Google Sheet (054): 'account' (merchant grant) | 'service' (platform). */
+  writerMode?: string | null;
 }
 
 export async function testIntegration(id: string): Promise<TestResult> {
   const res = await gql<{ testIntegration: TestResult }>(
     `mutation TestIntegration($id: ID!) {
-       testIntegration(id: $id) { ok message shopDomain activated }
+       testIntegration(id: $id) {
+         ok message shopDomain activated rowsSeen headers missingColumns
+         verified writerMode
+         checks { id label status detail critical }
+       }
      }`,
     { id },
     { auth: true },
   );
   return res.testIntegration;
+}
+
+/**
+ * Read row 1 of a linked Google Sheet — powers the wizard's column auto-fill
+ * and the pre-save "can this account open this sheet?" check. Throws (friendly
+ * message) when the account cannot read the sheet or the tab name is wrong.
+ */
+export interface SheetHeaders {
+  headers: string[];
+  dataRows: number;
+}
+
+export async function fetchSheetHeaders(input: {
+  googleAccountId: string;
+  spreadsheetId: string;
+  sheetName?: string | null;
+}): Promise<SheetHeaders> {
+  const res = await gql<{ integrationSheetHeaders: SheetHeaders }>(
+    `query IntegrationSheetHeaders($googleAccountId: ID!, $spreadsheetId: String!, $sheetName: String) {
+       integrationSheetHeaders(googleAccountId: $googleAccountId, spreadsheetId: $spreadsheetId, sheetName: $sheetName) {
+         headers dataRows
+       }
+     }`,
+    {
+      googleAccountId: input.googleAccountId,
+      spreadsheetId: input.spreadsheetId,
+      sheetName: input.sheetName ?? null,
+    },
+    { auth: true },
+  );
+  return res.integrationSheetHeaders;
+}
+
+/** Manual "Fetch" — pull a Google Sheet connection now. `integrations.fetch`. */
+export interface SheetFetchResult {
+  ok: boolean;
+  message: string;
+  scanned: number;
+  enqueued: number;
+  duplicates: number;
+  skippedCount: number;
+}
+
+export async function fetchIntegrationSheet(
+  id: string,
+): Promise<SheetFetchResult> {
+  const res = await gql<{ fetchIntegrationSheet: SheetFetchResult }>(
+    `mutation FetchIntegrationSheet($id: ID!) {
+       fetchIntegrationSheet(id: $id) {
+         ok message scanned enqueued duplicates skippedCount
+       }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.fetchIntegrationSheet;
+}
+
+/** "Retry failed rows" (054) — clears the in-sheet `fetch_status` cell of every
+ *  row currently stamped 'failed' so the next sync re-imports it. */
+export interface SheetRetryResult {
+  cleared: number;
+  message: string;
+}
+
+export async function retryIntegrationSheetRows(
+  id: string,
+): Promise<SheetRetryResult> {
+  const res = await gql<{ retryIntegrationSheetRows: SheetRetryResult }>(
+    `mutation RetryIntegrationSheetRows($id: ID!) {
+       retryIntegrationSheetRows(id: $id) { cleared message }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.retryIntegrationSheetRows;
+}
+
+/** One row of the per-connection intake log (the merchant-facing 047 slice). */
+export interface IntakeLogRow {
+  id: string;
+  source: string;
+  status: "pending" | "retrying" | "dead" | "done";
+  eventId: string;
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  lastError: string | null;
+  orderId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchIntegrationIntakeLog(
+  integrationId: string,
+  limit = 25,
+): Promise<IntakeLogRow[]> {
+  const res = await gql<{ integrationIntakeLog: IntakeLogRow[] }>(
+    `query IntegrationIntakeLog($integrationId: ID!, $limit: Int) {
+       integrationIntakeLog(integrationId: $integrationId, limit: $limit) {
+         id source status eventId attempts maxAttempts nextAttemptAt
+         lastError orderId createdAt updatedAt
+       }
+     }`,
+    { integrationId, limit },
+    { auth: true },
+  );
+  return res.integrationIntakeLog;
 }
 
 /**
