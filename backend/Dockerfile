@@ -21,14 +21,14 @@ WORKDIR /app
 # lockfile changes, not on every code edit. npm ci is the slow step.
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --ignore-scripts
+    npm ci --ignore-scripts --legacy-peer-deps
 
 # ── Stage 2: production dependency tree ──────────────────────────────────────
 FROM node:${NODE_VERSION} AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev --ignore-scripts
+    npm ci --omit=dev --ignore-scripts --legacy-peer-deps
 
 # ── Stage 3: build ───────────────────────────────────────────────────────────
 FROM node:${NODE_VERSION} AS build
