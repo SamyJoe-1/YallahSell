@@ -58,7 +58,12 @@ const TABS: Array<{ key: Tab; labelKey: MessageKey; sections: string[] }> = [
   { key: "all", labelKey: "notif.all", sections: [] },
   { key: "order", labelKey: "notif.orders", sections: ["order"] },
   { key: "product", labelKey: "notif.products", sections: ["product", "sku"] },
-  { key: "system", labelKey: "notif.system", sections: ["system", "security", "banner", "collection", "user"] },
+  // `invoice` MUST be here: the backend's unread-count bucketing folds every
+  // non-order/non-product prefix into `system` (unreadCounts, the `else`
+  // branch), so if this tab did not request `invoice.*` its pill would count
+  // rows it then refuses to show — "26 over an empty list", the exact failure
+  // candidateIds warns about.
+  { key: "system", labelKey: "notif.system", sections: ["system", "security", "banner", "collection", "user", "invoice"] },
 ];
 
 /** Icon per type. Falls back rather than throwing on a type shipped later. */
@@ -79,6 +84,17 @@ const ICONS: Record<string, IconName> = {
   "order.confirmed": "check",
   "order.delivered": "delivery",
   "security.new_device": "lock",
+  "security.access_link": "lock",
+  // Invoices (046) / Wallets (052). Approve → check, reject → x, money moved
+  // → coins, a pending request → wallet, the fleet-wide zeroing → refresh.
+  "invoice.request_submitted": "wallet",
+  "invoice.request_approved": "check",
+  "invoice.request_rejected": "x",
+  "invoice.payment_recorded": "coins",
+  "invoice.withdrawal_submitted": "wallet",
+  "invoice.withdrawal_approved": "check",
+  "invoice.withdrawal_rejected": "x",
+  "invoice.wallet_reset": "refresh",
   "system.announcement": "bell",
 };
 
