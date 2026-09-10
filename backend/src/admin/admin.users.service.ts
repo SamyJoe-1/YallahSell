@@ -5,9 +5,25 @@ import { AuthzService } from '../authz/authz.service';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
+import { CacheService } from '../cache/cache.service';
 import { AdminUsersArgs } from './admin.args';
 import { AdminUserPageModel, AdminUserRowModel } from './admin.models';
 import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
+
+/**
+ * Roles whose holders may be picked as an account manager — "moderation or
+ * above". Holding `users.assignManager` is the real rule; these are the roles
+ * that carry that grant by seed (permissions.mjs), and matching on the role key
+ * keeps the picker query a single indexed `some` instead of an effective-
+ * permission resolve per candidate.
+ */
+const MANAGER_ROLE_KEYS = ['moderation', 'admin', 'super-admin', 'developer'];
+
+/** Cached operator directory for the Assign-account-manager picker. Identity
+ *  tier — a role change is rare and already busts this key (see
+ *  AdminCrudService). */
+const ACCT_MGR_KEY = 'adm:acctmgr:all';
+const ACCT_MGR_TTL = 86_400;
 
 /**
  * The Users list.
@@ -40,7 +56,72 @@ export class AdminUsersService {
     private readonly authz: AuthzService,
     private readonly counts: AdminCountService,
     private readonly reads: AdminReadCacheService,
+    private readonly cache: CacheService,
   ) {}
+
+  /**
+   * Active staff who may be set as a user's account manager — the Assign
+   * dialog's picker, and the allow-list `assignAccountManager` validates
+   * against. Cached as one 24h identity-tier document.
+   */
+  async accountManagerOptions(): Promise<Array<{ id: string; label: string }>> {
+    return this.cache.getOrLoad(ACCT_MGR_KEY, ACCT_MGR_TTL, async () => {
+      const rows = await this.prisma.user.findMany({
+        where: {
+          deletedAt: null,
+          active: true,
+          roles: { some: { role: { key: { in: MANAGER_ROLE_KEYS } } } },
+        },
+        select: { id: true, firstName: true, lastName: true, username: true },
+        orderBy: [{ firstName: 'asc' }, { username: 'asc' }],
+        take: 500,
+      });
+      return rows.map((u) => ({
+        id: String(u.id),
+        label: `${u.firstName} ${u.lastName}`.trim() || u.username,
+      }));
+    });
+  }
+
+  /** True iff `id` is one of the assignable account managers. */
+  async isAssignableAccountManager(id: bigint): Promise<boolean> {
+    const options = await this.accountManagerOptions();
+    return options.some((o) => o.id === id.toString());
+  }
+
+  /**
+   * id → display name for whatever account managers a page of rows references.
+   * Starts from the cached picker directory; any id not in it (manager since
+   * archived or moved off an eligible role) is resolved with one extra query so
+   * the column still shows a name instead of `#<id>`.
+   */
+  private async managerLabelMap(
+    rows: Array<{ accountManagerId: bigint | null }>,
+  ): Promise<Map<string, string>> {
+    const wanted = new Set(
+      rows.flatMap((r) => (r.accountManagerId ? [String(r.accountManagerId)] : [])),
+    );
+    if (wanted.size === 0) return new Map();
+
+    const map = new Map<string, string>();
+    for (const o of await this.accountManagerOptions()) {
+      if (wanted.has(o.id)) map.set(o.id, o.label);
+    }
+    const missing = [...wanted].filter((id) => !map.has(id));
+    if (missing.length) {
+      const extra = await this.prisma.user.findMany({
+        where: { id: { in: missing.map((s) => BigInt(s)) } },
+        select: { id: true, firstName: true, lastName: true, username: true },
+      });
+      for (const u of extra) {
+        map.set(
+          String(u.id),
+          `${u.firstName} ${u.lastName}`.trim() || u.username,
+        );
+      }
+    }
+    return map;
+  }
 
   /** Whitelisted sorts. Anything else falls back to `createdAt`. */
   private static readonly SORTS: Record<
@@ -109,8 +190,10 @@ export class AdminUsersService {
           select: AdminUsersService.ROW_SELECT,
         });
 
+        const managers = await this.managerLabelMap(rows);
+
         return {
-          rows: rows.map((u) => this.toRow(u, canViewPii)),
+          rows: rows.map((u) => this.toRow(u, canViewPii, managers)),
           pageInfo: info,
         };
       },
@@ -156,7 +239,8 @@ export class AdminUsersService {
         // Caching negatives here would mean a user created seconds after
         // someone mistyped their id stays "not found" for a day.
         if (!user) throw AppException.notFound('That user does not exist.');
-        return this.toRow(user, canViewPii);
+        const managers = await this.managerLabelMap([user]);
+        return this.toRow(user, canViewPii, managers);
       },
     );
   }
@@ -184,6 +268,7 @@ export class AdminUsersService {
     twoFactorEmail: true,
     createdAt: true,
     roleId: true,
+    accountManagerId: true,
     profile: { select: { storeName: true } },
     roles: {
       select: {
@@ -212,6 +297,7 @@ export class AdminUsersService {
       twoFactorEmail: boolean;
       createdAt: Date;
       roleId: bigint | null;
+      accountManagerId: bigint | null;
       profile: { storeName: string | null } | null;
       roles: Array<{
         roleId: bigint;
@@ -220,6 +306,7 @@ export class AdminUsersService {
       _count: { permissions: number };
     },
     canViewPii: boolean,
+    managers?: Map<string, string>,
   ): AdminUserRowModel {
     // Primary role first, then the rest alphabetically — so the chip that
     // matters is always in the same position and the row doesn't reshuffle.
@@ -256,6 +343,10 @@ export class AdminUsersService {
       })),
       overrideCount: u._count.permissions,
       storeName: u.profile?.storeName ?? undefined,
+      accountManagerId: u.accountManagerId ? String(u.accountManagerId) : undefined,
+      accountManagerLabel: u.accountManagerId
+        ? (managers?.get(String(u.accountManagerId)) ?? undefined)
+        : undefined,
       createdAt: u.createdAt.toISOString(),
     };
   }

@@ -39,6 +39,7 @@ import {
   PermissionInput,
   RoleInput,
   UserInput,
+  AssignAccountManagerInput,
 } from './admin.args';
 import {
   AdminCountryPageModel,
@@ -48,6 +49,7 @@ import {
   AdminProductPageModel,
   AdminServiceRequestPageModel,
   RoleOptionModel,
+  AccountManagerOptionModel,
   AdminRolePageModel,
   AdminRoleRowModel,
   AdminUserPageModel,
@@ -434,6 +436,13 @@ export class AdminResolver {
     return this.access.roleOptions();
   }
 
+  /** Staff who may be picked as an account manager — the Assign dialog's list. */
+  @Query(() => [AccountManagerOptionModel])
+  @Permissions('users.assignManager')
+  adminAccountManagerOptions(): Promise<AccountManagerOptionModel[]> {
+    return this.users.accountManagerOptions();
+  }
+
   @Query(() => [String])
   @Permissions('permissions.view')
   adminPermissionGroups(): Promise<string[]> {
@@ -640,6 +649,25 @@ export class AdminResolver {
    * dangerous act than editing a profile, and is routinely delegated to
    * support/ops without handing over the whole user-edit form.
    */
+  /**
+   * Bulk "Assign / Unassign account manager" from the Users list. `managerId`
+   * null clears it. Returns how many rows actually changed (non-merchant
+   * selections are skipped). `users.assignManager` — the same grant that makes
+   * a user eligible to BE an account manager.
+   */
+  @Mutation(() => Int)
+  @Permissions('users.assignManager')
+  adminAssignAccountManager(
+    @Args('input') input: AssignAccountManagerInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    return this.crud.assignAccountManager(
+      me.id,
+      input.userIds.map((s) => BigInt(s)),
+      input.managerId ? BigInt(input.managerId) : null,
+    );
+  }
+
   @Mutation(() => Boolean)
   @Permissions('users.setStatus')
   adminSetUserActive(

@@ -90,6 +90,11 @@ model User {
   emailVerifiedAt DateTime?  @map("email_verified_at")
   phone           String?    @db.VarChar(32)
   phoneVerifiedAt DateTime?  @map("phone_verified_at")
+  /// Who is the Account Manager of this user. Plain scalar, NOT a self-FK (same
+  /// reason `deletedBy` is bare — a cycle on `users`). Set only by the Users
+  /// list's bulk "Assign account manager" action; NULL = nobody assigned.
+  /// Mirrors `orders.agent_id`.
+  accountManagerId BigInt?   @map("account_manager_id")
   countryCode     String?    @map("country_code") @db.Char(2) // ISO-3166 alpha-2
   password        String?    @db.VarChar(255) // argon2 hash; null for OAuth-only users
   status          UserStatus @default(draft)

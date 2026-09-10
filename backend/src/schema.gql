@@ -2,6 +2,11 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+type AccountManagerOption {
+  id: String!
+  label: String!
+}
+
 type ActivityLogRow {
   action: String!
   actorId: String
@@ -430,6 +435,11 @@ type AdminServiceRequestRow {
   wantsLogistics: Boolean!
 }
 
+input AdminSetPasswordInput {
+  newPassword: String!
+  userId: ID!
+}
+
 type AdminSkuStockDetail {
   """
   There are older movements than the ones returned — the caller may ask for a larger `limit`.
@@ -475,6 +485,8 @@ type AdminUserPage {
 }
 
 type AdminUserRow {
+  accountManagerId: String
+  accountManagerLabel: String
   active: Boolean!
   avatar: String
   countryCode: String
@@ -576,6 +588,11 @@ type Area {
   id: ID!
   nameAr: String!
   nameEn: String!
+}
+
+input AssignAccountManagerInput {
+  managerId: ID
+  userIds: [ID!]!
 }
 
 input AssignOrdersInput {
@@ -815,6 +832,11 @@ type CategoryTile {
   productsCount: Int!
   productsCountRounded: Int!
   slug: String!
+}
+
+input ChangeMyPasswordInput {
+  newPassword: String!
+  oldPassword: String!
 }
 
 type City {
@@ -1909,6 +1931,7 @@ type Mutation {
   adminAdjustSkuStock(input: SkuStockInput!, productId: Int!): AdminStockSku!
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
+  adminAssignAccountManager(input: AssignAccountManagerInput!): Int!
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
@@ -1932,6 +1955,7 @@ type Mutation {
   adminSaveUserProfile(input: SaveProfileInput!): ID!
   adminSetProductAvailability(available: Boolean!, productId: Int!): Boolean!
   adminSetUserActive(active: Boolean!, userId: ID!): Boolean!
+  adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
   adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
@@ -1960,6 +1984,7 @@ type Mutation {
   Move up to 200 orders to one status. Per-order: `moved`, `skipped` (not a legal edge from where it is), or `failed` (legal but refused). No order rolls back another.
   """
   bulkTransitionOrders(input: BulkTransitionOrdersInput!): BulkTransitionResult!
+  changeMyPassword(input: ChangeMyPasswordInput!): OkResult!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
 
@@ -3277,6 +3302,7 @@ type PurgePreviewModel {
 }
 
 type Query {
+  adminAccountManagerOptions: [AccountManagerOption!]!
   adminActivityActors(search: String): [AdminActivityActor!]!
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!

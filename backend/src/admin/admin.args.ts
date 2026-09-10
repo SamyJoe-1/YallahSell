@@ -404,6 +404,19 @@ export class SetUserRolesInput {
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() primaryRoleId?: string;
 }
 
+/**
+ * Bulk "Assign / Unassign account manager" from the Users list.
+ * `managerId` null → clear it on every selected user.
+ */
+@InputType()
+export class AssignAccountManagerInput {
+  @Field(() => [ID]) @IsArray() @ArrayNotEmpty() @IsString({ each: true })
+  userIds!: string[];
+
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString()
+  managerId?: string | null;
+}
+
 // ── Create / edit inputs, one per section ────────────────────────────────────
 //
 // Every field below is validated to match the COLUMN it lands in — length,

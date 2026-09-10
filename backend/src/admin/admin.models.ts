@@ -83,7 +83,19 @@ export class AdminUserRowModel {
   /** Count of ABAC overrides — a non-zero value means "role alone is a lie". */
   @Field(() => Int) overrideCount!: number;
   @Field({ nullable: true }) storeName?: string;
+  /** `account_manager_id` — the assigned account manager, NULL when none. */
+  @Field({ nullable: true }) accountManagerId?: string;
+  /** That manager's display name (staff, not PII). NULL when unassigned or the
+   *  manager row was archived. */
+  @Field({ nullable: true }) accountManagerLabel?: string;
   @Field() createdAt!: string;
+}
+
+/** One assignable account manager, for the Assign dialog's picker. */
+@ObjectType('AccountManagerOption')
+export class AccountManagerOptionModel {
+  @Field() id!: string;
+  @Field() label!: string;
 }
 
 @ObjectType('AdminUserPage')

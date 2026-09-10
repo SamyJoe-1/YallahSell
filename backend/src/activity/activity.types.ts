@@ -150,6 +150,11 @@ export type ActivityAction =
   | 'user.access_link_minted'
   | 'user.access_link_used'
   | 'user.password_changed'
+  // Bulk "Assign / Unassign account manager" from the Users list. Its own verb
+  // for the same reason as the kill-switch above: "who put this merchant under
+  // which manager, and when?" is a distinct audit question.
+  | 'user.account_manager_assigned'
+  | 'user.account_manager_cleared'
   | 'role.permissions_changed'
   | 'country.rate_changed'
   | 'cache.flushed'

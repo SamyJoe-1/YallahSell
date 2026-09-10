@@ -721,6 +721,8 @@ export class AdminCrudService {
     // the orders module into admin for one string. Mirrors the same DEL in
     // AdminMutationsService.setUserRoles.
     await this.cache.del('ord:agents:all');
+    // Same story for the Users list's account-manager picker (adm:acctmgr:all).
+    await this.cache.del('adm:acctmgr:all');
 
     this.activity.record({
       action: input.id ? 'user.updated' : 'user.created',
@@ -903,6 +905,9 @@ export class AdminCrudService {
       `auth:v${v}:profile:u${uid}`,
     );
     await this.cache.bumpVersion('admincount');
+    // Disabling / re-enabling moves the user in or out of the pickers that only
+    // list active staff.
+    await this.cache.del('ord:agents:all', 'adm:acctmgr:all');
 
     this.activity.record({
       action: active ? 'user.enabled' : 'user.disabled',
@@ -929,6 +934,112 @@ export class AdminCrudService {
     });
 
     return true;
+  }
+
+  /**
+   * Bulk "Assign / Unassign account manager" from the Users list.
+   *
+   * Mirror of `OrderMutationsService.assign`: one `updateMany`, no transaction,
+   * last-writer-wins — a re-assign is a legitimate correction and there is no
+   * per-row precondition to race on. `managerId` null clears it.
+   *
+   * Guards (server-authoritative; the UI hides the action but never decides):
+   *   • the manager must be an eligible account manager (active, role
+   *     "moderation or above" — the `users.assignManager` holders);
+   *   • only MERCHANT rows may receive one — an admin account has no account
+   *     manager. Non-merchant ids in the selection are silently skipped, and
+   *     the returned count is how many actually changed.
+   */
+  async assignAccountManager(
+    actorId: bigint | null,
+    userIds: bigint[],
+    managerId: bigint | null,
+  ): Promise<number> {
+    if (managerId !== null) {
+      const mgr = await this.prisma.user.findFirst({
+        where: {
+          id: managerId,
+          deletedAt: null,
+          active: true,
+          roles: {
+            some: {
+              role: {
+                key: { in: ['moderation', 'admin', 'super-admin', 'developer'] },
+              },
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (!mgr) {
+        throw AppException.validation(
+          'That user is not an eligible account manager.',
+        );
+      }
+      // A user cannot be their own account manager.
+      userIds = userIds.filter((id) => id !== managerId);
+    }
+
+    // Resolve the selection down to the rows this actually changes — live
+    // MERCHANT rows only (merchant is the one `scope: 'user'` role) — so the
+    // audit trail and the returned count reflect reality, never the raw
+    // selection.
+    const targets = await this.prisma.user.findMany({
+      where: {
+        id: { in: userIds },
+        deletedAt: null,
+        roles: { some: { role: { scope: 'user' } } },
+      },
+      select: { id: true },
+    });
+    const targetIds = targets.map((t) => t.id);
+    if (targetIds.length === 0) return 0;
+
+    const affected = await this.prisma.user.updateMany({
+      where: { id: { in: targetIds } },
+      data: { accountManagerId: managerId },
+    });
+
+    if (affected.count > 0) {
+      await this.cache.bumpVersion('admincount');
+      const label =
+        managerId === null
+          ? null
+          : (
+              await this.prisma.user.findUnique({
+                where: { id: managerId },
+                select: { firstName: true, lastName: true, username: true },
+              })
+            );
+      const targetLabel = label
+        ? `${label.firstName} ${label.lastName}`.trim() || label.username
+        : null;
+
+      for (const id of targetIds) {
+        this.activity.record({
+          action:
+            managerId === null
+              ? 'user.account_manager_cleared'
+              : 'user.account_manager_assigned',
+          entityType: 'user',
+          entityId: String(id),
+          entityLabel: String(id),
+          summary:
+            managerId === null
+              ? 'Account manager cleared'
+              : `Account manager set to ${targetLabel ?? `user ${managerId}`}`,
+          diff: {
+            accountManagerId: [
+              null,
+              managerId === null ? null : managerId.toString(),
+            ],
+          },
+          actorId,
+        });
+      }
+    }
+
+    return affected.count;
   }
 
   /** Admin sets any user's password — no old password required. */

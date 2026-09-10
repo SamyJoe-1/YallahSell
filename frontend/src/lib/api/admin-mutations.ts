@@ -376,6 +376,26 @@ export async function setUserActive(
 }
 
 /**
+ * Bulk "Assign / Unassign account manager" from the Users list. `managerId`
+ * null clears it on every selected user. Returns how many rows actually
+ * changed — non-merchant selections are skipped server-side. Guarded by
+ * `users.assignManager`.
+ */
+export async function assignAccountManager(
+  userIds: string[],
+  managerId: string | null,
+): Promise<number> {
+  const res = await gql<{ adminAssignAccountManager: number }>(
+    `mutation AssignAccountManager($input: AssignAccountManagerInput!) {
+       adminAssignAccountManager(input: $input)
+     }`,
+    { input: { userIds, managerId } },
+    { auth: true },
+  );
+  return res.adminAssignAccountManager;
+}
+
+/**
  * "Access Link" — mint a 5-minute, single-use URL that signs its holder
  * straight into `userId`'s account. Returns the full URL; the caller copies it
  * to the clipboard. Server-guarded by `users.accessLink` (super-admin +

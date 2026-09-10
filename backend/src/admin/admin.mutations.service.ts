@@ -391,5 +391,7 @@ export class AdminMutationsService {
     // literal on purpose — one 12-char string is not worth importing the orders
     // module into admin.
     await this.cache.del('ord:agents:all');
+    // Same story for the Users list's account-manager picker (adm:acctmgr:all).
+    await this.cache.del('adm:acctmgr:all');
   }
 }

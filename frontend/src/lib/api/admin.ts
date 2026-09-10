@@ -75,7 +75,27 @@ export interface AdminUserRow {
   roles: RoleChip[];
   overrideCount: number;
   storeName?: string | null;
+  /** Assigned account manager (staff). NULL when none. */
+  accountManagerId?: string | null;
+  accountManagerLabel?: string | null;
   createdAt: string;
+}
+
+export interface AccountManagerOption {
+  id: string;
+  label: string;
+}
+
+/** Staff who may be picked as an account manager — the Assign dialog's list. */
+export async function fetchAccountManagers(): Promise<AccountManagerOption[]> {
+  const res = await gql<{ adminAccountManagerOptions: AccountManagerOption[] }>(
+    `query AdminAccountManagerOptions {
+       adminAccountManagerOptions { id label }
+     }`,
+    {},
+    { auth: true },
+  );
+  return res.adminAccountManagerOptions;
 }
 
 export async function fetchUsers(
@@ -88,7 +108,8 @@ export async function fetchUsers(
                   active: $active, countryCode: $countryCode, verified: $verified) {
          rows { id username firstName lastName email phone avatar countryCode
                 status active emailVerified phoneVerified twoFactorEmail overrideCount
-                storeName createdAt roles { id key name scope } }
+                storeName accountManagerId accountManagerLabel createdAt
+                roles { id key name scope } }
          ${PAGE_INFO}
        }
      }`,
@@ -117,7 +138,8 @@ export async function fetchUser(id: string): Promise<AdminUserRow> {
        adminUser(id: $id) {
          id username firstName lastName email phone avatar countryCode
          status active emailVerified phoneVerified twoFactorEmail overrideCount
-         storeName createdAt roles { id key name scope }
+         storeName accountManagerId accountManagerLabel createdAt
+         roles { id key name scope }
        }
      }`,
     { id },

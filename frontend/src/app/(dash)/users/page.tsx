@@ -13,9 +13,19 @@ import {
   TwoLine,
 } from "@/components/table/cells";
 import { CountryFlag } from "@/lib/flag";
-import type { Column, FilterDef, FilterOption } from "@/components/table/types";
+import type {
+  Column,
+  FilterDef,
+  FilterOption,
+  BulkAction,
+} from "@/components/table/types";
 import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
-import { setUserActive, mintAccessLink } from "@/lib/api/admin-mutations";
+import {
+  setUserActive,
+  mintAccessLink,
+  assignAccountManager,
+} from "@/lib/api/admin-mutations";
+import { AssignAccountManagerDialog } from "./AssignAccountManagerDialog";
 import { notify } from "@/lib/notify";
 import { groupFor, USER_GROUPS } from "@/lib/dashboard/user-groups";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -180,6 +190,22 @@ export default function UsersPage() {
           ),
       },
       {
+        // Directly after Contact. Display-only — who the account manager of
+        // this user is. "-" when nobody is assigned; the manager's name
+        // otherwise (falls back to `#id` if that staff row was archived).
+        key: "accountManager",
+        label: t("col.accountManager"),
+        secondary: true,
+        render: (u) =>
+          u.accountManagerId ? (
+            <span className="text-xs">
+              {u.accountManagerLabel ?? `#${u.accountManagerId}`}
+            </span>
+          ) : (
+            <span className="text-xs text-[var(--text-muted)]">-</span>
+          ),
+      },
+      {
         key: "roles",
         sortable: true,
         label: t("col.roles"),
@@ -298,6 +324,40 @@ export default function UsersPage() {
     onDone: refresh,
   });
 
+  // Account manager — bulk-only, mirrors Orders' Assign / Unassign pair.
+  // "Assign" opens the picker dialog; "Unassign" clears in one call, no dialog.
+  const [assignMgrFor, setAssignMgrFor] = React.useState<string[] | null>(null);
+  const unassignManagers = React.useCallback(
+    async (rows: AdminUserRow[]): Promise<void> => {
+      try {
+        const n = await assignAccountManager(
+          rows.map((r) => r.id),
+          null,
+        );
+        notify.success(t("users.assignMgrCleared", { n }));
+        refresh();
+      } catch (e) {
+        notify.error((e as Error).message);
+      }
+    },
+    [t, refresh],
+  );
+  const bulkActions: Array<BulkAction<AdminUserRow>> = [
+    bulkArchive.action,
+    {
+      key: "assign-manager",
+      label: t("users.assignManager"),
+      permission: "users.assignManager",
+      onSelect: (rows) => setAssignMgrFor(rows.map((r) => r.id)),
+    },
+    {
+      key: "unassign-manager",
+      label: t("users.unassignManager"),
+      permission: "users.assignManager",
+      onSelect: unassignManagers,
+    },
+  ];
+
   // The group pins roleKeys; the user's own role filter still applies on top.
   const load = React.useCallback(
     (q: URLSearchParams) => {
@@ -325,7 +385,7 @@ export default function UsersPage() {
       rowKey={(u) => u.id}
       load={load}
       refreshKey={refreshKey}
-      bulkActions={[bulkArchive.action]}
+      bulkActions={bulkActions}
       headerActions={[
         {
           key: "create",
@@ -469,6 +529,14 @@ export default function UsersPage() {
       })()}
 
       {bulkArchive.dialog}
+
+      <AssignAccountManagerDialog
+        key={`assign-mgr:${assignMgrFor?.join(",") ?? "none"}`}
+        open={assignMgrFor !== null}
+        userIds={assignMgrFor ?? []}
+        onClose={() => setAssignMgrFor(null)}
+        onDone={refresh}
+      />
     </>
   );
 }

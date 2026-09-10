@@ -166,6 +166,13 @@ export const PERMISSIONS = [
   // actor's. Every mint and every redemption is written to `access_links` +
   // AuthActivity, and the target is notified by bell + email on redemption.
   ['users.accessLink', 'users'],
+  // The Users list's bulk "Assign / Unassign account manager" action
+  // (`adminAssignAccountManager`). Not locked anywhere below, so it flows to
+  // developer / super-admin / admin / moderation — "moderation or above".
+  // Holding this grant ALSO makes a user eligible to be picked as an account
+  // manager. Enforced but not seeded until you run
+  // `node scripts/sync-permissions.mjs` — see the `users.setStatus` note above.
+  ['users.assignManager', 'users'],
   ['roles.view', 'roles'], ['roles.manage', 'roles'],
   ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
   ['countries.view', 'countries'], ['countries.manage', 'countries'],
