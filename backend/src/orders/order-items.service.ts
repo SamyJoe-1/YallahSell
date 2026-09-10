@@ -377,6 +377,10 @@ export class OrderItemsService {
         unitPrice = null;
       } else if (input.kind === 'free_gift') {
         unitPrice = new Prisma.Decimal(0);
+      } else if (input.kind === 'cross_sell') {
+        // Price is fixed on the SKU→SKU edge (036); ignore any client-supplied
+        // unitPrice — the merchant has no repricing authority here.
+        unitPrice = crossSellPrice;
       } else if (override !== null) {
         unitPrice = await this.vetOverride(
           override,
@@ -384,9 +388,6 @@ export class OrderItemsService {
           sku.countryId,
           traderPrice,
         );
-      } else if (input.kind === 'cross_sell') {
-        // The price is on the edge found during eligibility above.
-        unitPrice = crossSellPrice;
       } else {
         // up_sell
         const priced = await this.sellPrices.resolve(
