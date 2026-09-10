@@ -8,6 +8,7 @@ import {
   registerEnumType,
 } from '@nestjs/graphql';
 import {
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -325,5 +326,8 @@ export class BankAccountInput {
   @IsInt()
   @Min(1)
   countryId?: number;
-  @Field({ defaultValue: false }) isPrimary!: boolean;
+  @Field({ defaultValue: false })
+  @IsOptional()
+  @IsBoolean()
+  isPrimary!: boolean;
 }
