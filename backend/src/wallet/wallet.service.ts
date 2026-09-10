@@ -145,7 +145,7 @@ export class WalletService {
       args.dateTo ?? '',
     ].join('|');
 
-    return this.cache.getOrLoad(
+    const page = await this.cache.getOrLoad(
       walletListKey(sig),
       WALLET_LIST_TTL,
       async () => {
@@ -162,6 +162,7 @@ export class WalletService {
         return { rows: rows.map((r) => this.toRow(r)), pageInfo: info };
       },
     );
+    return WalletService.hydratePage(page);
   }
 
   // ── Admin feed: every user's transactions ──────────────────────────────────
@@ -215,7 +216,7 @@ export class WalletService {
       args.dateTo ?? '',
     ].join('|');
 
-    return this.cache.getOrLoad(
+    const page = await this.cache.getOrLoad(
       walletListKey(sig),
       WALLET_LIST_TTL,
       async () => {
@@ -251,6 +252,7 @@ export class WalletService {
         };
       },
     );
+    return WalletService.hydratePage(page);
   }
 
   // ── Detail drawer ───────────────────────────────────────────────────────────
@@ -463,6 +465,25 @@ export class WalletService {
       createdAt: r.createdAt,
       decidedAt: r.decidedAt ?? null,
     };
+  }
+
+  /**
+   * Re-class the Date fields on a grid page AFTER the cache has handed it back.
+   * A cache MISS stores `toRow`'s output as JSON, so a HIT returns `createdAt` /
+   * `decidedAt` as ISO strings — and the `DateTime` scalar only serialises
+   * `instanceof Date` (it throws for `createdAt`, which is non-nullable). Runs
+   * on both hit and miss so the wire shape is identical either way; on a miss
+   * `new Date(aDate)` is a cheap no-op copy.
+   */
+  private static hydratePage<
+    T extends { rows: { createdAt: unknown; decidedAt: unknown }[] },
+  >(page: T): T {
+    for (const r of page.rows) {
+      r.createdAt = new Date(r.createdAt as string | Date);
+      r.decidedAt =
+        r.decidedAt == null ? null : new Date(r.decidedAt as string | Date);
+    }
+    return page;
   }
 
   /**
