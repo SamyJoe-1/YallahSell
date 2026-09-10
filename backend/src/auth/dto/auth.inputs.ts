@@ -138,6 +138,30 @@ export class LogoutInput {
 }
 
 @InputType()
+export class ChangeMyPasswordInput {
+  @Field() @IsString() @IsNotEmpty() oldPassword!: string;
+
+  @Field()
+  @Matches(PASSWORD_RULE, {
+    message:
+      'Password must be at least 8 characters and include upper, lower and a number.',
+  })
+  newPassword!: string;
+}
+
+@InputType()
+export class AdminSetUserPasswordInput {
+  @Field(() => String) @IsString() @IsNotEmpty() userId!: string;
+
+  @Field()
+  @Matches(PASSWORD_RULE, {
+    message:
+      'Password must be at least 8 characters and include upper, lower and a number.',
+  })
+  newPassword!: string;
+}
+
+@InputType()
 export class RedeemAccessLinkInput {
   // 64 hex chars (32 random bytes). Bounded so a garbage payload is rejected
   // by validation before it ever reaches a DB lookup.

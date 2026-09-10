@@ -13,6 +13,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsNumberString,
   IsOptional,
   IsString,
@@ -1137,4 +1138,18 @@ export class SkuStockInput {
   @Field(() => Int) @IsInt() @Min(0) expectedStock!: number;
   /** Why. Free text, recorded on the activity entry — never on the row. */
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) reason?: string;
+}
+
+const PASSWORD_RULE = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/;
+
+@InputType()
+export class AdminSetPasswordInput {
+  @Field(() => ID) @IsString() @IsNotEmpty() userId!: string;
+
+  @Field()
+  @Matches(PASSWORD_RULE, {
+    message:
+      'Password must be at least 8 characters and include upper, lower and a number.',
+  })
+  newPassword!: string;
 }

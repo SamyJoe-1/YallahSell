@@ -412,7 +412,7 @@ const USER: CascadePlan = {
       table: 'products',
       label: 'Seller-owned products',
       db: 'catalog',
-      where: "owner_seller_id = :root AND supply_model = 'seller_owned'",
+      where: 'owner_seller_id = :root',
     },
     {
       table: 'product_skus',

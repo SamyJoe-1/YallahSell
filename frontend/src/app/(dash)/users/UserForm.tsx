@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { SelectField, SwitchField, TextField } from "@/components/form/Field";
+import { SelectField, SwitchField, TextField, FieldShell } from "@/components/form/Field";
 import { DraftNotice } from "@/components/form/DraftNotice";
 import {
   email as emailRule,
@@ -17,7 +17,7 @@ import {
   type FormSchema,
 } from "@/lib/form";
 import { notify } from "@/lib/notify";
-import { saveUser, setUserPermissionOverrides } from "@/lib/api/admin-mutations";
+import { adminSetUserPassword, saveUser, setUserPermissionOverrides } from "@/lib/api/admin-mutations";
 import {
   fetchRoleOptions,
   fetchUser,
@@ -26,6 +26,8 @@ import {
   type RoleChip,
 } from "@/lib/api/admin";
 import { fetchUserProfile, type UserProfile } from "@/lib/api/profile";
+import { PhoneField } from "@/components/orders/PhoneField";
+import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import { ProfileInformation } from "@/components/profile/ProfileInformation";
 import { PermissionOverridesPanel, RolesMultiSelect } from "./UserAccessPanel";
 
@@ -72,7 +74,8 @@ interface UserValues extends Record<string, unknown> {
   firstName: string;
   lastName: string;
   email: string;
-  phone: string;
+  phoneCode: string;
+  phoneNumber: string;
   countryCode: string;
   status: string;
   twoFactorEmail: boolean;
@@ -87,7 +90,8 @@ const SCHEMA: FormSchema<UserValues> = {
   // deliberately loose — the authority on "is this deliverable" is the
   // verification email, not a regex.
   email: { label: "Email", rules: [required(), emailRule(), maxLength(191)] },
-  phone: { label: "Phone", rules: [maxLength(32)] },
+  phoneCode: { label: "Phone code", rules: [] },
+  phoneNumber: { label: "Phone", rules: [maxLength(30)] },
   countryCode: { label: "Country", rules: [exactLength(2)] },
   status: { label: "Status", rules: [] },
   twoFactorEmail: { label: "Email two-factor", rules: [] },
@@ -99,7 +103,8 @@ const EMPTY: UserValues = {
   firstName: "",
   lastName: "",
   email: "",
-  phone: "",
+  phoneCode: "",
+  phoneNumber: "",
   countryCode: "",
   status: "draft",
   twoFactorEmail: true,
@@ -107,13 +112,30 @@ const EMPTY: UserValues = {
   roleIds: new Set(),
 };
 
+/** Split a stored phone string like "+96612345678" into code + number. */
+function splitPhone(stored: string): { code: string; number: string } {
+  if (!stored.startsWith("+")) return { code: "", number: stored };
+  const digits = stored.slice(1);
+  const sorted = [...WORLD_DIAL_CODES].sort(
+    (a, b) => b.phoneCode.length - a.phoneCode.length,
+  );
+  for (const c of sorted) {
+    if (digits.startsWith(c.phoneCode)) {
+      return { code: c.phoneCode, number: digits.slice(c.phoneCode.length) };
+    }
+  }
+  return { code: "", number: digits };
+}
+
 function seed(row: AdminUserRow | null): UserValues {
   if (!row) return { ...EMPTY, roleIds: new Set() };
+  const { code, number } = splitPhone(row.phone ?? "");
   return {
     firstName: row.firstName ?? "",
     lastName: row.lastName ?? "",
     email: row.email ?? "",
-    phone: row.phone ?? "",
+    phoneCode: code,
+    phoneNumber: number,
     countryCode: row.countryCode ?? "",
     status: row.status ?? "draft",
     twoFactorEmail: row.twoFactorEmail ?? true,
@@ -147,6 +169,12 @@ export function UserForm({ userId }: { userId?: string }) {
   const [overrideIds, setOverrideIds] = React.useState<string[] | null>(null);
   const [overridesBusy, setOverridesBusy] = React.useState(false);
 
+  // Admin set-password (edit mode only)
+  const [pwNew, setPwNew] = React.useState("");
+  const [pwConfirm, setPwConfirm] = React.useState("");
+  const [pwBusy, setPwBusy] = React.useState(false);
+  const [pwError, setPwError] = React.useState<string | null>(null);
+
   const form = useEntityForm<UserValues>({
     initial: EMPTY,
     schema: SCHEMA,
@@ -162,12 +190,15 @@ export function UserForm({ userId }: { userId?: string }) {
       const ids = new Set(v.roleIds);
       if (v.primaryRoleId) ids.add(v.primaryRoleId);
 
+      const phone = v.phoneCode
+        ? `+${v.phoneCode}${v.phoneNumber.trim()}`
+        : v.phoneNumber.trim();
       await saveUser({
         ...(userId ? { id: userId } : {}),
         firstName: v.firstName.trim(),
         lastName: v.lastName.trim(),
         email: v.email.trim().toLowerCase(),
-        phone: v.phone.trim() || undefined,
+        phone: phone || undefined,
         countryCode: v.countryCode.trim().toUpperCase() || undefined,
         status: v.status,
         twoFactorEmail: v.twoFactorEmail,
@@ -258,6 +289,27 @@ export function UserForm({ userId }: { userId?: string }) {
       notify.error(e instanceof Error ? e.message : "Could not save the overrides.");
     } finally {
       setOverridesBusy(false);
+    }
+  };
+
+  const saveAdminPassword = async (): Promise<void> => {
+    if (!pwNew.trim()) { setPwError("Enter a new password"); return; }
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(pwNew)) {
+      setPwError("Min 8 chars, upper, lower and a number");
+      return;
+    }
+    if (pwNew !== pwConfirm) { setPwError("Passwords do not match"); return; }
+    setPwError(null);
+    setPwBusy(true);
+    try {
+      await adminSetUserPassword(userId!, pwNew);
+      notify.success("Password updated.");
+      setPwNew("");
+      setPwConfirm("");
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Could not update password.");
+    } finally {
+      setPwBusy(false);
     }
   };
 
@@ -392,13 +444,16 @@ export function UserForm({ userId }: { userId?: string }) {
                 onChange={(v) => form.setValue("email", v)}
                 maxLength={191}
               />
-              <TextField
-                {...form.field("phone")}
-                mode="tel"
-                value={form.values.phone}
-                onChange={(v) => form.setValue("phone", v)}
-                maxLength={32}
-              />
+              <FieldShell label="Phone">
+                <PhoneField
+                  code={form.values.phoneCode}
+                  phone={form.values.phoneNumber}
+                  codes={WORLD_DIAL_CODES}
+                  showCountryName
+                  onCodeChange={(v) => form.setValue("phoneCode", v)}
+                  onPhoneChange={(v) => form.setValue("phoneNumber", v)}
+                />
+              </FieldShell>
               <TextField
                 {...form.field("countryCode")}
                 value={form.values.countryCode}
@@ -480,6 +535,40 @@ export function UserForm({ userId }: { userId?: string }) {
       </div>
 
       {isEdit && (
+        <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
+          <h2 className="font-display text-base font-bold text-[var(--text-strong)]">
+            Set password
+          </h2>
+          <p className="mt-1 text-xs text-[var(--text-muted)]">
+            Override this user&apos;s password directly — no current password required.
+          </p>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <AdminPasswordInput
+              label="New password *"
+              value={pwNew}
+              onChange={setPwNew}
+              disabled={pwBusy}
+            />
+            <AdminPasswordInput
+              label="Confirm new password *"
+              value={pwConfirm}
+              onChange={setPwConfirm}
+              disabled={pwBusy}
+            />
+          </div>
+          {pwError && (
+            <p className="mt-2 text-xs text-danger">{pwError}</p>
+          )}
+          <div className="mt-3 flex justify-end">
+            <Button size="sm" onClick={() => void saveAdminPassword()} disabled={pwBusy}>
+              {pwBusy && <Spinner />}
+              Set password
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {isEdit && (
         <PermissionOverridesPanel
           roles={roles}
           roleIds={form.values.roleIds}
@@ -491,6 +580,53 @@ export function UserForm({ userId }: { userId?: string }) {
       )}
       </>
       )}
+    </div>
+  );
+}
+
+function AdminPasswordInput({
+  label,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+}) {
+  const [show, setShow] = React.useState(false);
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-semibold text-[var(--text-body)]">{label}</span>
+      <span className="relative flex items-center">
+        <input
+          type={show ? "text" : "password"}
+          value={value}
+          disabled={disabled}
+          autoComplete="new-password"
+          onChange={(e) => onChange(e.target.value)}
+          className="h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] pe-9 ps-3 text-sm text-[var(--text)] outline-none transition focus:border-primary-500 focus:ring-2 focus:ring-[var(--ring)]/30 disabled:cursor-not-allowed disabled:bg-[var(--surface-muted)]"
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => setShow((v) => !v)}
+          className="absolute end-2.5 text-[var(--text-muted)] hover:text-[var(--text)]"
+          aria-label={show ? "Hide" : "Show"}
+        >
+          {show ? (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22"/>
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          )}
+        </button>
+      </span>
     </div>
   );
 }

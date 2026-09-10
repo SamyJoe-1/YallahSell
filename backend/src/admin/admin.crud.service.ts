@@ -931,6 +931,36 @@ export class AdminCrudService {
     return true;
   }
 
+  /** Admin sets any user's password — no old password required. */
+  async setUserPassword(
+    userId: string,
+    newPassword: string,
+    actorId: bigint | null,
+  ): Promise<void> {
+    const argon2 = await import('argon2');
+    const uid = BigInt(userId);
+    const hash = await argon2.hash(newPassword);
+    const user = await this.prisma.user.findFirst({
+      where: { id: uid, deletedAt: null },
+      select: { email: true },
+    });
+    if (!user) throw AppException.notFound('User not found.');
+
+    await this.prisma.user.update({ where: { id: uid }, data: { password: hash } });
+
+    const v = await this.cache.version('authz');
+    await this.cache.del(`auth:v${v}:me:u${uid}`);
+
+    this.activity.record({
+      action: 'user.password_changed',
+      entityType: 'user',
+      entityId: userId,
+      entityLabel: user.email,
+      summary: `Admin set password for ${user.email}`,
+      actorId,
+    });
+  }
+
   /**
    * "You cannot act on someone more privileged than you."
    *

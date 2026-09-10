@@ -6,6 +6,7 @@ import { CurrentUser, requestMeta } from './decorators/current-user.decorator';
 import type { AuthContextUser } from './auth.types';
 import {
   AdditionalInfoInput,
+  ChangeMyPasswordInput,
   GoogleLoginInput,
   IdentityInput,
   LoginInput,
@@ -186,6 +187,22 @@ export class AuthResolver {
   ): Promise<OkResult> {
     await this.auth.logoutAll(user.id, requestMeta(ctx.req));
     return ok('Signed out of all devices.');
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async changeMyPassword(
+    @Args('input') input: ChangeMyPasswordInput,
+    @CurrentUser() user: AuthContextUser,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.changeMyPassword(
+      user.id,
+      input.oldPassword,
+      input.newPassword,
+      requestMeta(ctx.req),
+    );
+    return ok('Password updated.');
   }
 
   @Query(() => AuthUser)

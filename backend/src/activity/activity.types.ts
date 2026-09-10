@@ -149,6 +149,7 @@ export type ActivityAction =
   // are separate facts the audit trail is read to reconstruct after the event.
   | 'user.access_link_minted'
   | 'user.access_link_used'
+  | 'user.password_changed'
   | 'role.permissions_changed'
   | 'country.rate_changed'
   | 'cache.flushed'

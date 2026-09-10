@@ -203,6 +203,20 @@ export async function me(): Promise<AuthUser> {
   return me;
 }
 
+/** Change own password — old password must match. */
+export async function changeMyPassword(
+  oldPassword: string,
+  newPassword: string,
+): Promise<void> {
+  await gql<{ changeMyPassword: { ok: boolean } }>(
+    `mutation ChangeMyPassword($input: ChangeMyPasswordInput!) {
+       changeMyPassword(input: $input) { ok }
+     }`,
+    { input: { oldPassword, newPassword } },
+    { auth: true },
+  );
+}
+
 export async function logout(): Promise<void> {
   const refreshToken = authStore.refresh;
   if (refreshToken) {

@@ -35,6 +35,7 @@ import {
   CollectionInput,
   CountryInput,
   LaneInput,
+  AdminSetPasswordInput,
   PermissionInput,
   RoleInput,
   UserInput,
@@ -611,6 +612,16 @@ export class AdminResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
     return this.crud.saveUser(input, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('users.manage')
+  async adminSetUserPassword(
+    @Args('input') input: AdminSetPasswordInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.crud.setUserPassword(input.userId, input.newPassword, me.id);
+    return true;
   }
 
   @Mutation(() => Boolean)

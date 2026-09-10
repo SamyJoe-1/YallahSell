@@ -322,6 +322,20 @@ export async function saveUser(input: UserInput): Promise<string> {
   return res.adminSaveUser;
 }
 
+/** Admin sets any user's password directly — no old password required. */
+export async function adminSetUserPassword(
+  userId: string,
+  newPassword: string,
+): Promise<void> {
+  await gql<{ adminSetUserPassword: boolean }>(
+    `mutation AdminSetUserPassword($input: AdminSetPasswordInput!) {
+       adminSetUserPassword(input: $input)
+     }`,
+    { input: { userId, newPassword } },
+    { auth: true },
+  );
+}
+
 /**
  * FULL REPLACEMENT of a user's permission overrides — the caller sends the
  * complete desired set (like `roleIds` on `UserInput`), not an add/remove

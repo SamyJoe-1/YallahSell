@@ -1041,6 +1041,48 @@ export class AuthService {
     });
   }
 
+  /** Authenticated user changes their own password — old password required. */
+  async changeMyPassword(
+    userId: bigint,
+    oldPassword: string,
+    newPassword: string,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    if (!user.password || !(await argon2.verify(user.password, oldPassword))) {
+      throw new AppException(
+        ErrorCode.INVALID_CREDENTIALS,
+        'Current password is incorrect.',
+      );
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { password: await argon2.hash(newPassword) },
+    });
+    await this.invalidateMe(userId);
+    await this.log(userId, AuthEvent.password_changed, meta, { via: 'self' });
+  }
+
+  /** Admin sets any user's password directly — no old password check. */
+  async adminSetUserPassword(
+    targetId: bigint,
+    newPassword: string,
+    actorId: bigint,
+    meta: RequestMeta,
+  ): Promise<void> {
+    await this.prisma.user.update({
+      where: { id: targetId },
+      data: { password: await argon2.hash(newPassword) },
+    });
+    await this.invalidateMe(targetId);
+    // Don't revoke sessions — admin changing a password is usually a support
+    // action; the user is expected to log in again with the new one.
+    await this.log(targetId, AuthEvent.password_changed, meta, {
+      via: 'admin',
+      actorId: String(actorId),
+    });
+  }
+
   async me(userId: bigint): Promise<AuthUser> {
     // Cache-first (doctrine): the refresh-spammer costs one Redis GET, zero
     // SQL. JSON round-trip stringifies Date — revive before returning so the

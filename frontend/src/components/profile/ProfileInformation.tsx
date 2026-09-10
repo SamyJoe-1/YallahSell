@@ -20,12 +20,31 @@ import { GraphQLError } from "@/lib/graphql";
 import { friendlyMessage } from "@/lib/useResource";
 import { SocialIcon } from "./social-icons";
 import { ProfileMediaField } from "./ProfileMediaField";
+import { PhoneField } from "@/components/orders/PhoneField";
+import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
+import { changeMyPassword } from "@/lib/api/auth";
 import {
   fetchSocialPlatforms,
   saveProfile,
   type SocialPlatformOption,
   type UserProfile,
 } from "@/lib/api/profile";
+
+/** Split a stored phone string like "+96612345678" into code + number. */
+function splitPhone(stored: string): { code: string; number: string } {
+  if (!stored.startsWith("+")) return { code: "", number: stored };
+  const digits = stored.slice(1);
+  // Try longest codes first so "+1268" matches "1268" (Antigua) over "1" (US)
+  const sorted = [...WORLD_DIAL_CODES].sort(
+    (a, b) => b.phoneCode.length - a.phoneCode.length,
+  );
+  for (const c of sorted) {
+    if (digits.startsWith(c.phoneCode)) {
+      return { code: c.phoneCode, number: digits.slice(c.phoneCode.length) };
+    }
+  }
+  return { code: "", number: digits };
+}
 
 interface ProfileValues extends Record<string, unknown> {
   firstName: string;
@@ -126,11 +145,27 @@ export function ProfileInformation({
   const [lastName, setLastName] = React.useState(profile.lastName ?? "");
   const [username, setUsername] = React.useState(profile.username);
   const [email, setEmail] = React.useState(profile.email ?? "");
-  const [phone, setPhone] = React.useState(profile.phone ?? "");
+  const [phoneCode, setPhoneCode] = React.useState(
+    () => splitPhone(profile.phone ?? "").code,
+  );
+  const [phoneNumber, setPhoneNumber] = React.useState(
+    () => splitPhone(profile.phone ?? "").number,
+  );
   const [countryCode, setCountryCode] = React.useState(profile.countryCode ?? "");
   const [avatar, setAvatar] = React.useState(profile.avatar ?? "");
   const [banner, setBanner] = React.useState(profile.banner ?? "");
   const [storeName, setStoreName] = React.useState(profile.storeName ?? "");
+
+  // Password-change state (own account only)
+  const [pwOld, setPwOld] = React.useState("");
+  const [pwNew, setPwNew] = React.useState("");
+  const [pwConfirm, setPwConfirm] = React.useState("");
+  const [pwBusy, setPwBusy] = React.useState(false);
+  const [pwErrors, setPwErrors] = React.useState<{
+    old?: string;
+    new?: string;
+    confirm?: string;
+  }>({});
 
   /** platform key → url. The form's working copy of the whole set. */
   const [links, setLinks] = React.useState<Record<string, string>>(() =>
@@ -162,7 +197,9 @@ export function ProfileInformation({
     setLastName(profile.lastName ?? "");
     setUsername(profile.username);
     setEmail(profile.email ?? "");
-    setPhone(profile.phone ?? "");
+    const split = splitPhone(profile.phone ?? "");
+    setPhoneCode(split.code);
+    setPhoneNumber(split.number);
     setCountryCode(profile.countryCode ?? "");
     setAvatar(profile.avatar ?? "");
     setBanner(profile.banner ?? "");
@@ -180,7 +217,39 @@ export function ProfileInformation({
       .catch(() => notify.warning("Could not load the list of social networks."));
   }, []);
 
+  const savePassword = async (): Promise<void> => {
+    const errs: typeof pwErrors = {};
+    if (!pwOld.trim()) errs.old = "Required";
+    if (!pwNew.trim()) errs.new = "Required";
+    else if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(pwNew))
+      errs.new = "Min 8 chars, upper, lower and a number";
+    if (!pwConfirm.trim()) errs.confirm = "Required";
+    else if (pwNew !== pwConfirm) errs.confirm = "Passwords do not match";
+    setPwErrors(errs);
+    if (Object.keys(errs).length) return;
+
+    setPwBusy(true);
+    try {
+      await changeMyPassword(pwOld, pwNew);
+      notify.success("Password updated.");
+      setPwOld("");
+      setPwNew("");
+      setPwConfirm("");
+      setPwErrors({});
+    } catch (err) {
+      const { message } = friendlyMessage(err);
+      if (/current password/i.test(message)) {
+        setPwErrors({ old: message });
+      } else {
+        notify.error(message);
+      }
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
   const save = async (): Promise<void> => {
+    const phone = phoneCode ? `+${phoneCode}${phoneNumber.trim()}` : phoneNumber.trim();
     const found = validateValues(buildProfileSchema(profile.canEditIdentity), {
       firstName,
       lastName,
@@ -325,14 +394,17 @@ export function ProfileInformation({
           maxLength={191}
         />
 
-        <TextField
-          label="Phone"
-          mode="tel"
-          value={phone}
-          onChange={setPhone}
-          disabled={ro}
-          maxLength={32}
-        />
+        <FieldShell label="Phone">
+          <PhoneField
+            code={phoneCode}
+            phone={phoneNumber}
+            codes={WORLD_DIAL_CODES}
+            showCountryName
+            disabled={ro}
+            onCodeChange={setPhoneCode}
+            onPhoneChange={setPhoneNumber}
+          />
+        </FieldShell>
         <TextField
           label="Country"
           value={countryCode}
@@ -383,6 +455,49 @@ export function ProfileInformation({
           </Button>
         </div>
       )}
+
+      {/* PASSWORD — own account only. Admin sets passwords from the user edit page. */}
+      {profile.isSelf && (section === "all" || section === "identity") && (
+        <Section
+          title="Password"
+          hint="Enter your current password to confirm it's you, then set a new one."
+        >
+          <PasswordField
+            label="Current password *"
+            value={pwOld}
+            onChange={setPwOld}
+            error={pwErrors.old}
+            disabled={pwBusy}
+          />
+          <PasswordField
+            label="New password *"
+            value={pwNew}
+            onChange={setPwNew}
+            error={pwErrors.new}
+            hint="Min 8 chars, upper, lower, number"
+            disabled={pwBusy}
+          />
+          <PasswordField
+            label="Confirm new password *"
+            value={pwConfirm}
+            onChange={setPwConfirm}
+            error={pwErrors.confirm}
+            disabled={pwBusy}
+          />
+          <div className="flex items-center gap-3 sm:col-span-2">
+            <Button size="sm" onClick={() => void savePassword()} disabled={pwBusy}>
+              {pwBusy && <Spinner />}
+              Update password
+            </Button>
+            <a
+              href="/forgot-password"
+              className="text-xs text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text-body)]"
+            >
+              Forgot current password?
+            </a>
+          </div>
+        </Section>
+      )}
     </div>
   );
 }
@@ -404,6 +519,56 @@ function Section({
       {hint && <p className="mt-1 text-xs text-[var(--text-muted)]">{hint}</p>}
       <div className="mt-4 grid gap-4 sm:grid-cols-2">{children}</div>
     </section>
+  );
+}
+
+function PasswordField({
+  label,
+  value,
+  onChange,
+  error,
+  hint,
+  disabled,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string;
+  hint?: string;
+  disabled?: boolean;
+}) {
+  const [show, setShow] = React.useState(false);
+  return (
+    <FieldShell label={label} error={error} hint={hint}>
+      <span className="relative flex items-center">
+        <input
+          type={show ? "text" : "password"}
+          value={value}
+          disabled={disabled}
+          autoComplete="current-password"
+          onChange={(e) => onChange(e.target.value)}
+          className={`${fieldClass} pe-9`}
+        />
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={() => setShow((v) => !v)}
+          className="absolute end-2.5 text-[var(--text-muted)] hover:text-[var(--text)]"
+          aria-label={show ? "Hide" : "Show"}
+        >
+          {show ? (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22"/>
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+              <circle cx="12" cy="12" r="3"/>
+            </svg>
+          )}
+        </button>
+      </span>
+    </FieldShell>
   );
 }
 
