@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/Button";
 import { SearchSelectField } from "@/components/form/Field";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
-import { fetchCountries, fetchUsers, type AdminCountryRow } from "@/lib/api/admin";
+import { fetchUsers } from "@/lib/api/admin";
+import { fetchCountryPicks, type CountryPick } from "@/lib/api/geo";
 import { saveBankAccount, type BankAccountRow } from "@/lib/api/invoices";
+import { useI18n } from "@/lib/i18n";
 
 /**
  * Add / edit a bank account (046).
@@ -29,11 +31,12 @@ export function BankAccountModal({
   onClose: () => void;
   onDone: () => void;
 }) {
+  const { locale } = useI18n();
   const isEdit = row !== null;
   const [merchants, setMerchants] = React.useState<
     { id: string; label: string }[]
   >([]);
-  const [countries, setCountries] = React.useState<AdminCountryRow[]>([]);
+  const [countries, setCountries] = React.useState<CountryPick[]>([]);
 
   const [userId, setUserId] = React.useState("");
   const [bankName, setBankName] = React.useState("");
@@ -44,9 +47,11 @@ export function BankAccountModal({
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
-    const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
-    fetchCountries(q)
-      .then((p) => setCountries(p.rows))
+    // The auth-only `countries` query — NOT `adminCountries`, which is
+    // `@Permissions('countries.view')` and renders empty for a merchant
+    // opening this from their own dashboard.
+    fetchCountryPicks()
+      .then(setCountries)
       .catch(() => setCountries([]));
   }, []);
 
@@ -166,7 +171,7 @@ export function BankAccountModal({
           onChange={setCountryId}
           options={countries.map((c) => ({
             value: String(c.id),
-            label: c.name,
+            label: locale === "ar" ? c.nameAr : c.nameEn,
           }))}
           placeholder="—"
         />
