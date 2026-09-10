@@ -112,24 +112,36 @@ const EMPTY: UserValues = {
   roleIds: new Set(),
 };
 
-/** Split a stored phone string like "+96612345678" into code + number. */
-function splitPhone(stored: string): { code: string; number: string } {
-  if (!stored.startsWith("+")) return { code: "", number: stored };
-  const digits = stored.slice(1);
+/** Split a stored phone like "+96612345678" into code + number. Falls back to
+ *  countryCode (ISO-3166 alpha-2) to auto-select the dial code for legacy data
+ *  that was stored without a "+" prefix. */
+function splitPhone(
+  stored: string,
+  countryCode?: string | null,
+): { code: string; number: string } {
   const sorted = [...WORLD_DIAL_CODES].sort(
     (a, b) => b.phoneCode.length - a.phoneCode.length,
   );
-  for (const c of sorted) {
-    if (digits.startsWith(c.phoneCode)) {
-      return { code: c.phoneCode, number: digits.slice(c.phoneCode.length) };
+  if (stored.startsWith("+")) {
+    const digits = stored.slice(1);
+    for (const c of sorted) {
+      if (digits.startsWith(c.phoneCode)) {
+        return { code: c.phoneCode, number: digits.slice(c.phoneCode.length) };
+      }
     }
+    return { code: "", number: digits };
   }
-  return { code: "", number: digits };
+  const fallback = countryCode
+    ? (WORLD_DIAL_CODES.find(
+        (c) => c.code.toUpperCase() === countryCode.toUpperCase(),
+      )?.phoneCode ?? "")
+    : "";
+  return { code: fallback, number: stored };
 }
 
 function seed(row: AdminUserRow | null): UserValues {
   if (!row) return { ...EMPTY, roleIds: new Set() };
-  const { code, number } = splitPhone(row.phone ?? "");
+  const { code, number } = splitPhone(row.phone ?? "", row.countryCode);
   return {
     firstName: row.firstName ?? "",
     lastName: row.lastName ?? "",

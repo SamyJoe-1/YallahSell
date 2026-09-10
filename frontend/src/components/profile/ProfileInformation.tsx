@@ -30,20 +30,43 @@ import {
   type UserProfile,
 } from "@/lib/api/profile";
 
-/** Split a stored phone string like "+96612345678" into code + number. */
-function splitPhone(stored: string): { code: string; number: string } {
-  if (!stored.startsWith("+")) return { code: "", number: stored };
-  const digits = stored.slice(1);
-  // Try longest codes first so "+1268" matches "1268" (Antigua) over "1" (US)
+/**
+ * Split a stored phone string into dial code + subscriber number.
+ *
+ * Three cases:
+ *   "+96612345678" → code "966", number "12345678"   (new format with prefix)
+ *   "12345678"     → code from countryCode fallback   (legacy, no prefix)
+ *   ""             → code from countryCode fallback   (not set yet)
+ *
+ * `countryCode` (ISO-3166 alpha-2, e.g. "MA") is used as a fallback when the
+ * stored value has no "+" — it finds the matching dial code so the picker is
+ * pre-selected instead of showing "+—".
+ */
+function splitPhone(
+  stored: string,
+  countryCode?: string | null,
+): { code: string; number: string } {
   const sorted = [...WORLD_DIAL_CODES].sort(
     (a, b) => b.phoneCode.length - a.phoneCode.length,
   );
-  for (const c of sorted) {
-    if (digits.startsWith(c.phoneCode)) {
-      return { code: c.phoneCode, number: digits.slice(c.phoneCode.length) };
+
+  if (stored.startsWith("+")) {
+    const digits = stored.slice(1);
+    for (const c of sorted) {
+      if (digits.startsWith(c.phoneCode)) {
+        return { code: c.phoneCode, number: digits.slice(c.phoneCode.length) };
+      }
     }
+    return { code: "", number: digits };
   }
-  return { code: "", number: digits };
+
+  // No "+" prefix — use the profile's country code to pick a default dial code.
+  const fallback = countryCode
+    ? (WORLD_DIAL_CODES.find(
+        (c) => c.code.toUpperCase() === countryCode.toUpperCase(),
+      )?.phoneCode ?? "")
+    : "";
+  return { code: fallback, number: stored };
 }
 
 interface ProfileValues extends Record<string, unknown> {
@@ -146,10 +169,10 @@ export function ProfileInformation({
   const [username, setUsername] = React.useState(profile.username);
   const [email, setEmail] = React.useState(profile.email ?? "");
   const [phoneCode, setPhoneCode] = React.useState(
-    () => splitPhone(profile.phone ?? "").code,
+    () => splitPhone(profile.phone ?? "", profile.countryCode).code,
   );
   const [phoneNumber, setPhoneNumber] = React.useState(
-    () => splitPhone(profile.phone ?? "").number,
+    () => splitPhone(profile.phone ?? "", profile.countryCode).number,
   );
   const [countryCode, setCountryCode] = React.useState(profile.countryCode ?? "");
   const [avatar, setAvatar] = React.useState(profile.avatar ?? "");
@@ -197,7 +220,7 @@ export function ProfileInformation({
     setLastName(profile.lastName ?? "");
     setUsername(profile.username);
     setEmail(profile.email ?? "");
-    const split = splitPhone(profile.phone ?? "");
+    const split = splitPhone(profile.phone ?? "", profile.countryCode);
     setPhoneCode(split.code);
     setPhoneNumber(split.number);
     setCountryCode(profile.countryCode ?? "");
