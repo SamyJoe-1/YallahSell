@@ -290,6 +290,36 @@ export class OrderMutationsService {
           // Unpacking and grading a returned parcel — the return leg only.
           if (to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.rto_unpacking');
+          // Per order handling: fires once at any terminal status —
+          // cancelled, delivered, or returned.
+          if (to === 'cancelled' || to === 'delivered' || to === 'returned')
+            await this.apply.accrueFee(tx, ctx, 'order.handling');
+          // Per confirmed order: fires at confirmed AND at delivered so that
+          // order types which skip `confirmed` still get charged. The unique
+          // constraint on order_fees silently deduplicates a double-fire when
+          // an order went through both statuses in the same epoch.
+          if (to === 'delivered')
+            await this.apply.accrueFee(tx, ctx, 'order.confirmed');
+          // Up-sell and cross-sell: charged per UNIT, not per DB row.
+          // We read the items here (inside the same tx) so the qty is the
+          // committed set for this epoch. uq_fees_event deduplicates when an
+          // order passes through both `confirmed` and `delivered`.
+          if (to === 'confirmed' || to === 'delivered') {
+            const items = await tx.orderItem.findMany({
+              where: { orderId: order.id },
+              select: { kind: true, qty: true },
+            });
+            const upsellQty = items
+              .filter((i) => i.kind === 'up_sell')
+              .reduce((s, i) => s + i.qty, 0);
+            const crosssellQty = items
+              .filter((i) => i.kind === 'cross_sell')
+              .reduce((s, i) => s + i.qty, 0);
+            if (upsellQty > 0)
+              await this.apply.accrueUnitFee(tx, ctx, 'order.upsell', upsellQty);
+            if (crosssellQty > 0)
+              await this.apply.accrueUnitFee(tx, ctx, 'order.crosssell', crosssellQty);
+          }
 
           this.activity.record({
             action: 'order.status_changed',
@@ -798,10 +828,14 @@ export class OrderMutationsService {
         },
       });
 
-      // The billable event is the CONTACT, charged once per order per epoch —
-      // `uq_fees_event` makes the twelfth call free without anybody counting.
+      // The billable event is the CONTACT — charged per event, every time.
+      // `phone` maps to the stable fee key `contact.call` (named after the
+      // event, not the channel). `accruePerEventFee` accumulates additively:
+      // twelve calls → one fee row holding 12× the per-call rate.
       const ctx: ApplyContext = { ...order, type, status: from };
-      await this.apply.accrueFee(tx, ctx, `contact.${input.channel}`);
+      const contactFeeKey =
+        input.channel === 'phone' ? 'contact.call' : `contact.${input.channel}`;
+      await this.apply.accruePerEventFee(tx, ctx, contactFeeKey);
 
       if (next && canTransition(type, from, next)) {
         statusMoved = true;

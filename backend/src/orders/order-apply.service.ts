@@ -690,6 +690,114 @@ export class OrderApplyService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
+   * Accrue a per-unit fee: charges `rate × qty` once per (order, epoch, key).
+   *
+   * Used for up-sell and cross-sell where the charge is the per-unit rate
+   * multiplied by the total units sold, not a flat event fee. The unique
+   * constraint still deduplicates — safe to call at both `confirmed` and
+   * `delivered` without double-charging.
+   */
+  async accrueUnitFee(
+    tx: Tx,
+    order: ApplyContext,
+    feeKey: string,
+    qty: number,
+  ): Promise<void> {
+    if (order.feeProfileId === null || qty <= 0) return;
+
+    const option = findFeeOption(feeKey);
+    if (!option) {
+      OrderApplyService.logger.error(
+        `Unknown fee key "${feeKey}" — not accrued (order ${order.id})`,
+      );
+      return;
+    }
+
+    const profile = await tx.profileFee.findUnique({
+      where: { id: order.feeProfileId },
+      select: { details: true },
+    });
+    if (!profile) return;
+
+    const details = profile.details as Record<
+      string,
+      Record<string, string>
+    > | null;
+    const raw = details?.[option.group]?.[feeKey];
+    if (raw === undefined) return;
+
+    try {
+      await tx.orderFee.create({
+        data: {
+          orderId: order.id,
+          epoch: order.epoch,
+          feeKey,
+          amount: new Prisma.Decimal(raw).mul(qty),
+          label: option.label,
+        },
+      });
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === DUPLICATE_KEY
+      ) {
+        return;
+      }
+      throw e;
+    }
+  }
+
+  /**
+   * Accrue a per-event fee using an additive upsert.
+   *
+   * Unlike `accrueFee` (which fires once per order per epoch), this adds the
+   * rate to the running total each time it is called. Used for contact events
+   * — phone calls, emails, WhatsApp messages — where every event is billable,
+   * not just the first one. Twelve calls → one fee row with 12× the rate.
+   *
+   * `ON DUPLICATE KEY UPDATE amount = amount + rate` is atomic inside the
+   * transaction so two concurrent calls on the same order never race.
+   */
+  async accruePerEventFee(
+    tx: Tx,
+    order: ApplyContext,
+    feeKey: string,
+  ): Promise<void> {
+    if (order.feeProfileId === null) return;
+
+    const option = findFeeOption(feeKey);
+    if (!option) {
+      OrderApplyService.logger.error(
+        `Unknown fee key "${feeKey}" — not accrued (order ${order.id})`,
+      );
+      return;
+    }
+
+    const profile = await tx.profileFee.findUnique({
+      where: { id: order.feeProfileId },
+      select: { details: true },
+    });
+    if (!profile) return;
+
+    const details = profile.details as Record<
+      string,
+      Record<string, string>
+    > | null;
+    const raw = details?.[option.group]?.[feeKey];
+    if (raw === undefined) return;
+
+    const rate = new Prisma.Decimal(raw);
+    const { id: orderId, epoch } = order;
+    const label = option.label;
+
+    await tx.$executeRaw`
+      INSERT INTO order_fees (order_id, epoch, fee_key, amount, label)
+      VALUES (${orderId}, ${epoch}, ${feeKey}, ${rate}, ${label})
+      ON DUPLICATE KEY UPDATE amount = amount + ${rate}
+    `;
+  }
+
+  /**
    * Move money at the billing point.
    *
    * Only ever sums fees at the order's CURRENT epoch — which is why Reset needs
