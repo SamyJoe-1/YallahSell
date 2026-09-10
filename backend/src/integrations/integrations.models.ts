@@ -115,6 +115,8 @@ export class IntegrationTargetModel {
   @Field({ nullable: true }) googleAccountEmail?: string;
   @Field({ nullable: true }) spreadsheetId?: string;
   @Field({ nullable: true }) sheetName?: string;
+  /** Human-readable spreadsheet file title, set after the first successful Test run. */
+  @Field({ nullable: true }) spreadsheetTitle?: string;
   @Field({ defaultValue: false }) hasRefreshToken!: boolean;
   @Field(() => Int, { defaultValue: 0 }) lastRowImported!: number;
   @Field({ nullable: true }) lastSyncedAt?: string;

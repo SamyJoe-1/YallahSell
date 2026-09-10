@@ -1290,6 +1290,7 @@ type IntegrationTarget {
   sheetName: String
   shopDomain: String
   spreadsheetId: String
+  spreadsheetTitle: String
   storeName: String
   storefrontUrl: String
 }

@@ -1035,6 +1035,10 @@ model IntegrationGoogleSheet {
   /// The `/d/<id>/` segment of the sheet URL, and the TAB within it.
   spreadsheetId      String?       @map("spreadsheet_id") @db.VarChar(128)
   sheetName          String?       @map("sheet_name") @db.VarChar(160)
+  /// Human-readable spreadsheet FILE title from the Sheets API (`properties.title`).
+  /// NULL until the first successful Test run. Shown in the integrations list
+  /// instead of the raw spreadsheetId hash.
+  spreadsheetTitle   String?       @map("spreadsheet_title") @db.VarChar(255)
   /// Ours-to-his, same direction and same editor component as
   /// `IntegrationCustom.document`: his "Product" column may be headed `SKU`,
   /// `Item`, or an Arabic heading.

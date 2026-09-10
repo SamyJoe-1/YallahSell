@@ -403,6 +403,7 @@ export class IntegrationsService {
         undefined,
       spreadsheetId: r.googleSheet?.spreadsheetId ?? undefined,
       sheetName: r.googleSheet?.sheetName ?? undefined,
+      spreadsheetTitle: (r.googleSheet?.spreadsheetTitle as string | null | undefined) ?? undefined,
       hasRefreshToken: !!r.googleSheet?.refreshTokenEnc,
       lastRowImported: r.googleSheet?.lastRowImported ?? 0,
       lastSyncedAt: r.googleSheet?.lastSyncedAt?.toISOString() ?? undefined,

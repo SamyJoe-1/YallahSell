@@ -34,7 +34,8 @@ import { IntakeJobSourceGql, IntakeJobStatusGql } from './intake-queue.models';
 
 export interface EnqueueInput {
   integrationId: string;
-  source: IntakeSource;
+  /** partner_rest bypasses the queue entirely — never enqueue it. */
+  source: Exclude<IntakeSource, 'partner_rest'>;
   /** Stable across a source's retries of one event. */
   eventId: string;
   rawPayload: string;

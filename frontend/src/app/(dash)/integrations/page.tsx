@@ -152,23 +152,29 @@ export default function IntegrationsPage() {
         // The STORE NAME is the connection's identity (049). The "Note" is an
         // optional reminder and is deliberately not a column.
         render: (r) => {
-          const name =
-            r.target.storeName ||
-            r.target.shopDomain ||
-            r.target.spreadsheetId ||
-            "—";
+          // For Google Sheets: prefer the spreadsheet file title (stored in
+          // r.label after first verify), fall back to the spreadsheetId. The
+          // sheet tab name is shown as the subtitle in both cases.
+          // For Google Sheets: prefer the spreadsheet file title (stored in
+          // r.target.spreadsheetTitle after first verify), fall back to id.
+          // The sheet tab name is shown as the subtitle.
+          const isSheet = r.type === "google_sheet";
+          const name = isSheet
+            ? (r.target.spreadsheetTitle || r.target.spreadsheetId || "—")
+            : (r.target.storeName || r.target.shopDomain || r.target.spreadsheetId || "—");
           // Store names are free text and some run long enough to shove every
           // other column off a laptop screen. Cap the visible text at 15 chars
           // with an ellipsis; the full value stays reachable on hover.
           const MAX = 15;
           const shown = name.length > MAX ? `${name.slice(0, MAX)}…` : name;
-          const sub =
-            r.target.shopDomain && r.target.shopDomain !== name
-              ? r.target.shopDomain
-              : null;
+          const sub = isSheet
+            ? (r.target.sheetName ?? null)
+            : (r.target.shopDomain && r.target.shopDomain !== name
+                ? r.target.shopDomain
+                : null);
           return (
             <span className="flex items-center gap-2">
-              <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} />
+              <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} showCode={false} />
               <span className="flex flex-col">
                 <span
                   className="font-medium"

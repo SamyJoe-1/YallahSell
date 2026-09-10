@@ -27,6 +27,8 @@ export interface IntegrationTarget {
   googleAccountEmail?: string | null;
   spreadsheetId?: string | null;
   sheetName?: string | null;
+  /** Human-readable file title from the Sheets API — populated after first Test run. */
+  spreadsheetTitle?: string | null;
   hasRefreshToken: boolean;
   lastRowImported: number;
   lastSyncedAt?: string | null;
@@ -103,7 +105,7 @@ const ROW_FIELDS = `
   userId userName
   target {
     storeName storefrontUrl shopDomain
-    googleAccountId googleAccountEmail spreadsheetId sheetName hasRefreshToken
+    googleAccountId googleAccountEmail spreadsheetId sheetName spreadsheetTitle hasRefreshToken
     lastRowImported lastSyncedAt
   }
   webhookPath secretRotatedAt productCount ordersReceived

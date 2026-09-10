@@ -338,6 +338,9 @@ export class IntegrationVerifyService {
   private async testGoogleSheet(row: any): Promise<TestResultModel> {
     const gs = row.googleSheet;
     const checks: SheetCheckModel[] = [];
+    // Captured from getMeta() on success — saved to DB so the list can show
+    // "My Orders Sheet" instead of the raw spreadsheetId hash.
+    let capturedTitle: string | undefined;
     const pass = (id: string, label: string, detail: string): void => {
       checks.push({ id, label, status: 'pass', detail, critical: true });
     };
@@ -361,6 +364,7 @@ export class IntegrationVerifyService {
         !!row.verifiedAt,
         checks,
         writerMode,
+        capturedTitle,
       );
       const firstBad = checks.find((c) => c.status === 'fail');
       return {
@@ -430,6 +434,7 @@ export class IntegrationVerifyService {
     let sheetMeta;
     try {
       sheetMeta = await this.writer.getMeta(readToken, sid);
+      if (sheetMeta.title) capturedTitle = sheetMeta.title;
       pass(
         'open',
         'Spreadsheet opens',
@@ -627,6 +632,7 @@ export class IntegrationVerifyService {
     wasVerified: boolean,
     checks: SheetCheckModel[],
     writerMode?: string,
+    spreadsheetTitle?: string,
   ): Promise<void> {
     // `ck_int_verified` forbids status=1 while verified_at is NULL, so a fail
     // that clears the badge must also pause the connection. A pass restores the
@@ -656,6 +662,9 @@ export class IntegrationVerifyService {
               writerMode: writerMode ?? null,
               checks,
             } as unknown as Prisma.InputJsonValue,
+            // Persist the spreadsheet file name so the integrations list can
+            // show it instead of the raw spreadsheetId hash.
+            ...(spreadsheetTitle ? { spreadsheetTitle } : {}),
             // A fresh pass clears any transient backoff so the next sweep runs.
             ...(verified ? { nextPollAt: null } : {}),
           },

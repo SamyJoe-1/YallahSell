@@ -17,12 +17,15 @@ export { sheetAdapter, type SheetAdapterConfig } from './sheet.adapter';
 
 import type { IntakeSource } from './canonical-order';
 
+/** Intake sources that can arrive via the DB queue (partner_rest bypasses the queue). */
+type QueuedIntakeSource = Exclude<IntakeSource, 'partner_rest'>;
+
 /**
  * Webhook URL segment → intake source. The route carries the OLD app's
  * hyphenated spelling (`easy-order`); this is the one place that translation
  * lives on the ingress side.
  */
-export const SOURCE_FROM_URL: Record<string, IntakeSource> = {
+export const SOURCE_FROM_URL: Record<string, QueuedIntakeSource> = {
   shopify: 'shopify',
   'easy-order': 'easy_order',
   custom: 'custom',
@@ -30,7 +33,7 @@ export const SOURCE_FROM_URL: Record<string, IntakeSource> = {
 };
 
 /** Prisma enum wire value (`easy-order`) → intake source. */
-export const SOURCE_FROM_DB: Record<string, IntakeSource> = {
+export const SOURCE_FROM_DB: Record<string, QueuedIntakeSource> = {
   shopify: 'shopify',
   'easy-order': 'easy_order',
   custom: 'custom',

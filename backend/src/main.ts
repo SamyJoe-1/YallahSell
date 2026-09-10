@@ -1,6 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import express from 'express';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { PartnerApiModule } from './partner-api/partner-api.module';
 import path from 'node:path';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -195,6 +197,31 @@ async function bootstrap() {
     },
   );
   app.enableShutdownHooks();
+
+  // ── Partner API — OpenAPI JSON spec ───────────────────────────────────────
+  // The HTML docs UI lives in the Next.js frontend at /partner/docs.
+  // This endpoint only serves the machine-readable spec the UI fetches.
+  const swaggerDoc = SwaggerModule.createDocument(
+    app,
+    new DocumentBuilder()
+      .setTitle('YallahSell Partner API')
+      .setDescription(
+        'API for platform integrations.\n\n' +
+        '**Authentication:** Use the webhook token you received when you created ' +
+        'your integration. Click **Authorize** → enter it under `partnerToken`.\n\n' +
+        '**Rate limit:** 200 requests / minute per integration.',
+      )
+      .setVersion('1.0')
+      .addBearerAuth(
+        { type: 'http', scheme: 'bearer', bearerFormat: 'token', description: 'Your integration webhook token.' },
+        'partnerToken',
+      )
+      .build(),
+    { include: [PartnerApiModule] },
+  );
+  app.use('/partner/openapi.json', (_req: unknown, res: { json: (d: unknown) => void }) => {
+    res.json(swaggerDoc);
+  });
 
   // Never lose buffered records on a clean exit: both pipelines batch writes,
   // and the entries most worth keeping are the ones written just before the

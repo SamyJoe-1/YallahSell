@@ -29,7 +29,13 @@
 
 /** Which door the order came through. */
 export type IntakeSource =
-  'shopify' | 'easy_order' | 'custom' | 'google_sheet' | 'excel';
+  | 'shopify'
+  | 'easy_order'
+  | 'custom'
+  | 'google_sheet'
+  | 'excel'
+  /** Canonical-field bulk insert via the Partner REST API — no mapping layer. */
+  | 'partner_rest';
 
 /** One cart line, still in the source's own words. */
 export interface CanonicalLine {

@@ -37,6 +37,7 @@ import { StockReportModule } from './stock-report/stock-report.module';
 import { GeoModule } from './geo/geo.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
+import { PartnerApiModule } from './partner-api/partner-api.module';
 
 @Module({
   imports: [
@@ -95,6 +96,7 @@ import { HealthModule } from './health/health.module';
     PerfModule,
     LoggingModule,
     HealthModule,
+    PartnerApiModule,
   ],
 })
 export class AppModule {}

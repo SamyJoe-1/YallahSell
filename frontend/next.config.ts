@@ -68,6 +68,12 @@ const nextConfig: NextConfig = {
        * "the file could not be downloaded" long after the export succeeded.
        */
       { source: "/api/:path*", destination: `${API_ORIGIN}/:path*` },
+      /**
+       * Partner REST API + Swagger docs — proxied so partners hit the main
+       * domain (yallahsell.com/partner/docs, yallahsell.com/partner/orders, …)
+       * instead of a separate API subdomain or port.
+       */
+      { source: "/partner/:path*", destination: `${API_ORIGIN}/partner/:path*` },
     ];
   },
 };

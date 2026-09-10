@@ -70,9 +70,13 @@ export function MappingEditor({
    */
   React.useEffect(() => {
     if (value) return;
+    // Pre-fill with the most common parameter name for each canonical key so
+    // the merchant doesn't stare at a blank form. Same logic as the Google
+    // Sheet auto-fill — they can change any value freely. An integration whose
+    // platform DOES match these defaults needs zero editing.
     onChange({
-      fields: SEED_FIELDS.map((f) => ({ ...f, parameter: "" })),
-      products: SEED_PRODUCTS.map((f) => ({ ...f, parameter: "" })),
+      fields: SEED_FIELDS.map((f) => ({ ...f, parameter: DEFAULT_PARAMS[f.key] ?? "" })),
+      products: SEED_PRODUCTS.map((f) => ({ ...f, parameter: DEFAULT_PARAMS[f.key] ?? "" })),
       extras: [],
     });
   }, [value, onChange]);
@@ -404,4 +408,28 @@ const PRODUCT_SYNONYMS: Record<string, string[]> = {
   SKU: ["sku", "product", "products", "item", "itemcode", "productcode", "articlecode", "article", "ref", "reference", "productref", "code"],
   Pieces: ["quantity", "qty", "pieces", "count", "units", "unit", "nombre", "quantité", "qte"],
   Price: ["unitprice", "itemprice", "priceunit", "lineprice", "price", "prixunitaire"],
+};
+
+/**
+ * Sensible default parameter names for each canonical key — used when the
+ * merchant creates a custom platform integration and has no detected headers to
+ * auto-fill from. These are the most common REST API field names for each slot;
+ * the merchant can edit any value freely before saving.
+ */
+const DEFAULT_PARAMS: Record<string, string> = {
+  Reference:           "reference",
+  Name:                "name",
+  Phone:               "phone",
+  City:                "city",
+  Address:             "address",
+  "COD Amount":        "total_amount",
+  Store:               "store",
+  "Product Description": "description",
+  Area:                "area",
+  "Payment Type":      "payment_type",
+  Weight:              "weight",
+  Date:                "date",
+  SKU:                 "sku",
+  Pieces:              "quantity",
+  Price:               "price",
 };

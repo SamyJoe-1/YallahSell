@@ -60,6 +60,9 @@ import {
   parseJsonObject,
   sheetAdapter,
   shopifyAdapter,
+  str,
+  num,
+  cleanPhone,
   type CanonicalOrder,
   type IntakeSource,
 } from '../integrations/adapters';
@@ -183,7 +186,8 @@ export class OrderIngestService {
     if (
       job.source === 'google_sheet' ||
       job.source === 'excel' ||
-      job.source === 'custom'
+      job.source === 'custom' ||
+      job.source === 'partner_rest'
     ) {
       OrderIngestService.assertRequired(canonical);
     }
@@ -593,6 +597,42 @@ export class OrderIngestService {
               .join(' · ') || null,
           source,
         });
+      }
+      case 'partner_rest': {
+        // Canonical schema from the Partner REST API. Field names are fixed and
+        // documented in Swagger — no mapping document involved. The body is
+        // pre-built by PartnerApiService.bulkInsert() from validated DTOs.
+        const rawLines: unknown[] = Array.isArray(body.products)
+          ? (body.products as unknown[])
+          : [];
+        return {
+          clientName: str(body.name),
+          phone: cleanPhone(body.phone),
+          phoneCodeHint: null,
+          city: str(body.city),
+          area: str(body.area),
+          address: str(body.address),
+          nationalAddress: null,
+          lat: null,
+          lng: null,
+          codAmount: num(body.amount),
+          lines: rawLines.map((li) => {
+            const line = li as Record<string, unknown>;
+            const qty = Number(line.quantity);
+            return {
+              sku: str(line.sku),
+              quantity: Number.isInteger(qty) && qty > 0 ? qty : 1,
+              unitPrice: num(line.price),
+            };
+          }),
+          provenance: {
+            source: 'custom',
+            storeUrl: str(body.store),
+            utmSource: null,
+            externalRef: str(body.reference),
+          },
+          extras: {},
+        };
       }
     }
   }
