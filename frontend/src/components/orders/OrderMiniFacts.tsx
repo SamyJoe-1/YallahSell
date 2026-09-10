@@ -296,6 +296,9 @@ export function MiniFinance({
       ]
     : [
         { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
+        ...(Number(m.productCost) > 0
+          ? [{ label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" as const }]
+          : []),
         {
           label: t("orders.merchantProfit"),
           value: money(m.merchantNet),

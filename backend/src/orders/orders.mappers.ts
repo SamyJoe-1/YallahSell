@@ -278,11 +278,16 @@ export class OrdersMapper {
         occurredAt: c.occurredAt ?? c.createdAt,
         createdAt: c.createdAt,
       })),
-      fees: (o.fees ?? []).map((f: any) => ({
-        feeKey: f.feeKey,
-        label: f.label,
-        amount: f.amount.toFixed(2),
-      })),
+      // Filter to the CURRENT epoch only. After a Reset the epoch increments,
+      // but old rows stay in order_fees — showing all epochs duplicates every
+      // fee the order carried before the reset.
+      fees: (o.fees ?? [])
+        .filter((f: any) => f.epoch === o.epoch)
+        .map((f: any) => ({
+          feeKey: f.feeKey,
+          label: f.label,
+          amount: f.amount.toFixed(2),
+        })),
 
       money: {
         primaryTotal: o.primaryTotal.toFixed(2),
@@ -332,11 +337,13 @@ export class OrdersMapper {
         primaryProfit: d.projected.marketerPrimaryNet.toFixed(2),
         totalProfit: d.projected.payout.toFixed(2),
         platformShare: d.projected.companyLiftNet.toFixed(2),
-        // Non-drop Merchant block: order value net of every profile fee owed.
-        merchantNet: (() => {
-          const payable = o.finalTotal ?? d.totals.grandTotal;
-          return (o.feesTotal ? payable.minus(o.feesTotal) : payable).toFixed(2);
-        })(),
+        // Non-drop Merchant block: payout (sell price − product cost, from
+        // settle()) minus every profile fee that was charged. Using `payable`
+        // (the raw sell price) here was wrong — it skipped the product cost
+        // deduction that settle() already bakes into `payout`.
+        merchantNet: d.projected.payout
+          .minus(o.feesTotal ?? 0)
+          .toFixed(2),
       },
 
       nextStatuses: d.nextStatuses as OrderDetailModel['nextStatuses'],

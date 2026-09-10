@@ -263,47 +263,39 @@ export class OrderMutationsService {
           // Side effects run against the NEW status, so the apply service can ask
           // "is this my stock point / billing point" without being told.
           const ctx: ApplyContext = { ...order, type, status: to };
-          // Carries any low-stock alerts the decrement crossed a band on, plus the
-          // "succeeded, but this SKU is down to 4" warnings the caller shows beside
-          // the success toast.
-          const outcome = await this.apply.onStatusEntered(tx, ctx, actorId);
-          staged = outcome.staged;
-          warnings = outcome.warnings;
 
-          // Status transitions that are themselves billable events on a
-          // logistic / full-operation profile. Accrued AFTER the move so a
-          // failed transition charges nothing; each is charged once per order
-          // per epoch by uq_fees_event, so a re-entry or retry is free.
+          // ▲ FEES MUST BE ACCRUED BEFORE onStatusEntered.
+          //
+          // `settleFinance` (called inside `onStatusEntered` at the billing
+          // point) sums order_fees for the current epoch and posts that total
+          // to the ledger. Any fee accrued AFTER it runs is invisible to the
+          // settlement — feesTotal ends up wrong, the ledger misses the
+          // charge, and the wallet reflects nothing. Accruing first is safe:
+          // uq_fees_event makes each key idempotent, and a failed transition
+          // rolls back the whole transaction including any fee row that was
+          // written, so a rejected move charges nothing.
           if (to === 'confirmed')
             await this.apply.accrueFee(tx, ctx, 'order.confirmed');
           if (to === 'delivered')
             await this.apply.accrueFee(tx, ctx, 'order.delivered');
           if (to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.returned');
-          // Fulfilment (packing the parcel) physically happens on entry to
-          // `wfd`, but some order types never pass through `wfd` — accruing it
-          // there silently skipped the fee for them. Charge it on the terminal
-          // outcome instead: an order reaches exactly one of delivered/returned
-          // per epoch, so this still bills once, and never misses a type.
+          // Fulfilment: charge at the terminal outcome so order types that
+          // skip `wfd` are never missed. Exactly one of delivered/returned per
+          // epoch, so this still bills once.
           if (to === 'delivered' || to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
-          // Unpacking and grading a returned parcel — the return leg only.
+          // Unpacking a returned parcel — the return leg only.
           if (to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.rto_unpacking');
-          // Per order handling: fires once at any terminal status —
-          // cancelled, delivered, or returned.
+          // Per order handling: once at any terminal status.
           if (to === 'cancelled' || to === 'delivered' || to === 'returned')
             await this.apply.accrueFee(tx, ctx, 'order.handling');
-          // Per confirmed order: fires at confirmed AND at delivered so that
-          // order types which skip `confirmed` still get charged. The unique
-          // constraint on order_fees silently deduplicates a double-fire when
-          // an order went through both statuses in the same epoch.
+          // Per confirmed order: fires at confirmed AND at delivered (for
+          // order types that skip confirmed). uq_fees_event deduplicates.
           if (to === 'delivered')
             await this.apply.accrueFee(tx, ctx, 'order.confirmed');
-          // Up-sell and cross-sell: charged per UNIT, not per DB row.
-          // We read the items here (inside the same tx) so the qty is the
-          // committed set for this epoch. uq_fees_event deduplicates when an
-          // order passes through both `confirmed` and `delivered`.
+          // Up-sell and cross-sell: per UNIT, not per DB row.
           if (to === 'confirmed' || to === 'delivered') {
             const items = await tx.orderItem.findMany({
               where: { orderId: order.id },
@@ -320,6 +312,12 @@ export class OrderMutationsService {
             if (crosssellQty > 0)
               await this.apply.accrueUnitFee(tx, ctx, 'order.crosssell', crosssellQty);
           }
+
+          // NOW settle: stock gate + settleFinance see the complete fee set.
+          // Carries any low-stock alerts the decrement crossed a band on.
+          const outcome = await this.apply.onStatusEntered(tx, ctx, actorId);
+          staged = outcome.staged;
+          warnings = outcome.warnings;
 
           this.activity.record({
             action: 'order.status_changed',
