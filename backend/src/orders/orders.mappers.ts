@@ -337,13 +337,25 @@ export class OrdersMapper {
         primaryProfit: d.projected.marketerPrimaryNet.toFixed(2),
         totalProfit: d.projected.payout.toFixed(2),
         platformShare: d.projected.companyLiftNet.toFixed(2),
-        // Non-drop Merchant block: payout (sell price − product cost, from
-        // settle()) minus every profile fee that was charged. Using `payable`
-        // (the raw sell price) here was wrong — it skipped the product cost
-        // deduction that settle() already bakes into `payout`.
-        merchantNet: d.projected.payout
-          .minus(o.feesTotal ?? 0)
-          .toFixed(2),
+        // Non-drop Merchant block: payout minus fees.
+        // Settled orders → use feesTotal (epoch-correct, stored at billing).
+        // Projected orders → sum accrued fees from epoch-filtered o.fees.
+        // Cancelled orders → no revenue, net = −(accrued fees).
+        merchantNet: (() => {
+          const accrued = (o.fees ?? [])
+            .filter((f: any) => f.epoch === o.epoch)
+            .reduce(
+              (s: Prisma.Decimal, f: any) => s.plus(f.amount),
+              new Prisma.Decimal(0),
+            );
+          if (o.status === 'cancelled') {
+            return accrued.negated().toFixed(2);
+          }
+          if (d.settled && o.feesTotal != null) {
+            return d.projected.payout.minus(o.feesTotal).toFixed(2);
+          }
+          return d.projected.payout.minus(accrued).toFixed(2);
+        })(),
       },
 
       nextStatuses: d.nextStatuses as OrderDetailModel['nextStatuses'],

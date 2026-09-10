@@ -748,6 +748,8 @@ const en = {
   "orders.primaryProfit": "Primary Profit",
   "orders.totalProfit": "Total Profit",
   "orders.merchantProfit": "Profit",
+  "orders.expectedProfit": "Expected Profit",
+  "orders.merchantInvoice": "Invoice",
   "orders.platformShare": "Platform Share",
 
   "orders.tile.primary": "Primary",
@@ -1696,6 +1698,8 @@ const ar: Record<MessageKey, string> = {
   "orders.primaryProfit": "الربح الأساسي",
   "orders.totalProfit": "إجمالي الربح",
   "orders.merchantProfit": "الربح",
+  "orders.expectedProfit": "الربح المتوقع",
+  "orders.merchantInvoice": "فاتورة",
   "orders.platformShare": "حصة المنصّة",
 
   "orders.tile.primary": "الأساسي",

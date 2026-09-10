@@ -300,7 +300,11 @@ export function MiniFinance({
           ? [{ label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" as const }]
           : []),
         {
-          label: t("orders.merchantProfit"),
+          label: !m.isSettled && order.status !== "cancelled"
+            ? t("orders.expectedProfit")
+            : Number(m.merchantNet) < 0 || order.status === "cancelled"
+              ? t("orders.merchantInvoice")
+              : t("orders.merchantProfit"),
           value: money(m.merchantNet),
           tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
           big: true,
