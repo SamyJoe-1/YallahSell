@@ -13,6 +13,7 @@ import {
   TwoLine,
 } from "@/components/table/cells";
 import { CountryFlag } from "@/lib/flag";
+import { Avatar } from "@/components/profile/Avatar";
 import type {
   Column,
   FilterDef,
@@ -151,11 +152,15 @@ export default function UsersPage() {
         render: (u) => {
           return (
             <span className="flex min-w-0 items-center gap-2">
-              {/* The country flag lives here now — the standalone Country
-                  column was removed. Renders the SVG from /public/flags, which
-                  is the only thing that actually draws a flag on Windows;
-                  falls back to the emoji for any code without an asset. */}
-              <CountryFlag code={u.countryCode} className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15" size={22} />
+              {/* Avatar with a generated-initials fallback for the (majority
+                  of) users who never uploaded a picture — see Avatar.tsx. */}
+              <Avatar
+                src={u.avatar}
+                firstName={u.firstName}
+                lastName={u.lastName}
+                username={u.username}
+                size={28}
+              />
               <TwoLine
                 primary={
                   // The name is the obvious thing to click to open someone, so
@@ -184,7 +189,12 @@ export default function UsersPage() {
         secondary: true,
         render: (u) =>
           u.email ? (
-            <TwoLine primary={<span className="text-xs">{u.email}</span>} secondary={u.phone ?? undefined} />
+            <span className="flex min-w-0 items-center gap-2">
+              {/* Same flag that used to live in the User column — moved here
+                  since it identifies the contact (email/phone), not the person. */}
+              <CountryFlag code={u.countryCode} className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15" size={18} />
+              <TwoLine primary={<span className="text-xs">{u.email}</span>} secondary={u.phone ?? undefined} />
+            </span>
           ) : (
             <Pill title={t("cell.hidden")}>{t("cell.hidden")}</Pill>
           ),
