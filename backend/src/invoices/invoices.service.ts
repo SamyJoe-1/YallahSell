@@ -141,7 +141,7 @@ export class InvoicesService {
       search,
     ].join('|');
 
-    return this.cache.getOrLoad(
+    const page = await this.cache.getOrLoad(
       `inv:v${v}:list:${sig}`,
       InvoicesService.LIST_TTL,
       async () => {
@@ -233,6 +233,29 @@ export class InvoicesService {
         return { rows, pageInfo: info };
       },
     );
+
+    // A cache HIT round-trips this page through `JSON.stringify`/`parse`
+    // (CacheService.getOrLoad), which turns `openRequest.createdAt`/`decidedAt`
+    // from a `Date` into a plain ISO string. The `DateTime` scalar's
+    // `serialize()` only accepts `instanceof Date` — anything else silently
+    // becomes null on these non-nullable fields and blows up the whole
+    // response (same hazard as OrdersMapper.toPage). Normalise unconditionally
+    // so a hit and a miss produce the same wire shape.
+    return {
+      ...page,
+      rows: page.rows.map((r) => ({
+        ...r,
+        openRequest: r.openRequest
+          ? {
+              ...r.openRequest,
+              createdAt: new Date(r.openRequest.createdAt),
+              decidedAt: r.openRequest.decidedAt
+                ? new Date(r.openRequest.decidedAt)
+                : null,
+            }
+          : null,
+      })),
+    };
   }
 
   // ── Merchant: my own invoice ─────────────────────────────────────────────

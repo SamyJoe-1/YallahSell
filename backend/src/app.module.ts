@@ -40,6 +40,7 @@ import { GeoModule } from './geo/geo.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
 import { HealthModule } from './health/health.module';
 import { PartnerApiModule } from './partner-api/partner-api.module';
+import { DateTimeScalar } from './common/graphql/date-time.scalar';
 
 @Module({
   imports: [
@@ -102,5 +103,6 @@ import { PartnerApiModule } from './partner-api/partner-api.module';
     HealthModule,
     PartnerApiModule,
   ],
+  providers: [DateTimeScalar],
 })
 export class AppModule {}
