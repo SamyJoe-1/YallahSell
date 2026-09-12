@@ -14,6 +14,7 @@ import { Select, type SelectOption } from "@/components/ui/Select";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { Stepper } from "@/components/ui/Stepper";
 import { OtpInput } from "@/components/ui/OtpInput";
+import { PasswordToggle } from "@/components/ui/PasswordToggle";
 import { PhoneField } from "@/components/orders/PhoneField";
 import { COUNTRIES } from "@/lib/countries";
 import { dialCodeFor } from "@/lib/dial-codes";
@@ -315,9 +316,7 @@ export function RegisterWizard({
                     onChange={(e) => setPassword(e.target.value)}
                     error={fieldErr.password}
                     rightSlot={
-                      <button type="button" onClick={() => setShowPw((s) => !s)} className="px-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)]">
-                        {showPw ? "Hide" : "Show"}
-                      </button>
+                      <PasswordToggle visible={showPw} onToggle={() => setShowPw((s) => !s)} />
                     }
                   />
                   <Checkbox

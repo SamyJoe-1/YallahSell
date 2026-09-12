@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/Button";
 import { Checkbox } from "@/components/ui/Checkbox";
 import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
+import { PasswordToggle } from "@/components/ui/PasswordToggle";
 import { authConfig, login, loginWithGoogle, verifyLoginOtp } from "@/lib/api/auth";
 import { GraphQLError } from "@/lib/graphql";
 
@@ -191,13 +192,7 @@ export function LoginForm() {
             onChange={(e) => setPassword(e.target.value)}
             required
             rightSlot={
-              <button
-                type="button"
-                onClick={() => setShowPw((s) => !s)}
-                className="px-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
-              >
-                {showPw ? "Hide" : "Show"}
-              </button>
+              <PasswordToggle visible={showPw} onToggle={() => setShowPw((s) => !s)} />
             }
           />
           <div className="flex items-center justify-between">

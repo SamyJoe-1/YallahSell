@@ -365,15 +365,40 @@ export function Navbar({
         >
           {t("shell.profile")}
         </DropdownItem>
-        <DropdownItem
-          icon={<Icon name="settings" size={14} />}
-          onClick={() => {
-            setProfileOpen(false);
-            router.push("/dashboard/settings");
-          }}
-        >
-          {t("nav.settings")}
-        </DropdownItem>
+        {user?.roleKey === "merchant" ? (
+          <>
+            <DropdownItem
+              icon={<Icon name="wallet" size={14} />}
+              onClick={() => {
+                setProfileOpen(false);
+                router.push("/wallet");
+              }}
+            >
+              {t("nav.wallet")}
+            </DropdownItem>
+            <DropdownItem
+              icon={<Icon name="orders" size={14} />}
+              onClick={() => {
+                setProfileOpen(false);
+                router.push("/orders");
+              }}
+            >
+              {t("nav.orders")}
+            </DropdownItem>
+          </>
+        ) : (
+          user?.permissions.includes("settings.manage") && (
+            <DropdownItem
+              icon={<Icon name="settings" size={14} />}
+              onClick={() => {
+                setProfileOpen(false);
+                router.push("/dashboard/settings");
+              }}
+            >
+              {t("nav.settings")}
+            </DropdownItem>
+          )
+        )}
         {/* Mobile-only: theme switch lives here to save navbar space */}
         <div className="flex items-center justify-between px-3 py-2 md:hidden">
           <span className="text-[13px] font-semibold text-[var(--text-body)]">{t("shell.theme")}</span>

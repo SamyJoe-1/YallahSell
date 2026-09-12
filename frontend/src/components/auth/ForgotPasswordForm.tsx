@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
+import { PasswordToggle } from "@/components/ui/PasswordToggle";
 import {
   requestPasswordReset,
   verifyPasswordResetCode,
@@ -145,13 +146,7 @@ export function ForgotPasswordForm() {
               onChange={(e) => setPassword(e.target.value)}
               hint="At least 8 characters with upper, lower and a number."
               rightSlot={
-                <button
-                  type="button"
-                  onClick={() => setShowPw((s) => !s)}
-                  className="px-2 text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
-                >
-                  {showPw ? "Hide" : "Show"}
-                </button>
+                <PasswordToggle visible={showPw} onToggle={() => setShowPw((s) => !s)} />
               }
             />
             <Input
@@ -161,6 +156,9 @@ export function ForgotPasswordForm() {
               placeholder="••••••••"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
+              rightSlot={
+                <PasswordToggle visible={showPw} onToggle={() => setShowPw((s) => !s)} />
+              }
             />
 
             <Button
