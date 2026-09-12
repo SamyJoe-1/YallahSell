@@ -22,6 +22,10 @@ import {
   type NotificationUnreadCounts,
 } from "@/lib/api/notifications";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import {
+  fireBrowserNotification,
+  requestNotificationPermission,
+} from "@/lib/notifications/browserPush";
 
 /**
  * The notification panel.
@@ -258,8 +262,12 @@ export function useNotifications() {
 
   // The live stream. One subscription for the whole dashboard, opened once.
   React.useEffect(() => {
+    // Same lifetime as the subscription below — ask once per dashboard
+    // session, not once per event.
+    requestNotificationPermission();
     return subscribeToNotifications(
       (n) => {
+        fireBrowserNotification(n);
         setUnread((u) => u + 1);
         // The tab pills are server truth, not derived from `items` — a live
         // arrival has to re-ask for them. (`refreshCount` is stable.)
