@@ -17,11 +17,20 @@ ARG NODE_VERSION=22-bookworm-slim
 FROM node:${NODE_VERSION} AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-# `--omit=dev` drops Playwright, which is only ever used by scripts/capture.mjs
-# on a developer's machine. Without this the image pulls a browser automation
-# framework it will never run.
+# Full install, devDependencies included — `next build` itself needs Tailwind,
+# @tailwindcss/postcss and TypeScript, all of which are devDependencies here.
+# Building with `--omit=dev` (an earlier version of this file did) fails with
+# "Cannot find module '@tailwindcss/postcss'" the moment webpack/Turbopack
+# tries to process globals.css.
+#
+# This does NOT leak Playwright (or any other devDependency) into the final
+# image: the runtime stage below copies only `.next/standalone`, which Next's
+# `output: "standalone"` trace already narrows down to the exact runtime
+# dependencies actually imported by a route — never the full node_modules
+# from this stage. Playwright is imported by nothing under `src/`, so it is
+# never traced in, regardless of how it was installed.
 RUN --mount=type=cache,target=/root/.npm \
-    npm ci --omit=dev
+    npm ci
 
 # ── Stage 2: build ───────────────────────────────────────────────────────────
 FROM node:${NODE_VERSION} AS build
