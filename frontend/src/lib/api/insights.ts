@@ -1,0 +1,186 @@
+import { gql } from "../graphql";
+import type { ExportJob } from "./exports";
+import type { ReportFilterInput } from "./reports";
+
+/**
+ * Insights & performance — the operational view, wired to the real `insights`
+ * query.
+ *
+ * ONE request returns everything the page draws. It takes the SAME
+ * `ReportFilterInput` as `/reports` — the two pages carry an identical filter
+ * bar, and a second input type is a second place for them to drift.
+ *
+ * Money is a STRING end to end (DECIMAL columns; a JS number loses cents).
+ * Parse with `Number(...)` only where a chart needs a plottable value.
+ *
+ * RATES ARE FRACTIONS (0..1), never pre-scaled percentages — `pct()` scales.
+ */
+
+export interface InsightsSummary {
+  /** Products live on the marketplace: dropshipping AND admin-accepted. */
+  marketplaceProducts: number;
+  productsTotal: number;
+
+  /** Every order in the window EXCEPT pending — the rate denominator. */
+  handled: number;
+  handledPrev: number;
+
+  delivered: number;
+  deliveryRate: number;
+  deliveryRatePrev: number;
+
+  returned: number;
+  returnRate: number;
+  returnRatePrev: number;
+
+  calls: number;
+  callsPrev: number;
+  callsPhone: number;
+  callsWhatsapp: number;
+  callsEmail: number;
+
+  confirmationRate: number;
+  /** answered ÷ (answered + no answer). `sent` is excluded from both parts. */
+  answerRate: number;
+  answered: number;
+  noAnswer: number;
+  sent: number;
+
+  /** Orders nobody has started on. The one number that should be zero. */
+  pending: number;
+}
+
+export interface InsightsTrendBucket {
+  key: string;
+  label: string;
+  orders: number;
+  handled: number;
+  confirmed: number;
+  delivered: number;
+  returned: number;
+  /** wfd + dip — with a carrier, not yet settled. */
+  inTransit: number;
+  calls: number;
+}
+
+export interface InsightsStatusGroup {
+  key: string;
+  label: string;
+  /** The raw `orders.status` values summed into this row. */
+  statuses: string[];
+  count: number;
+  share: number;
+}
+
+export interface InsightsAgent {
+  agentId: string;
+  name: string;
+  username: string;
+  avatar?: string | null;
+
+  answered: number;
+  noAnswer: number;
+  /** answered + no answer, NOT the raw contact count. */
+  calls: number;
+  answerRate: number;
+
+  orders: number;
+  handled: number;
+  confirmed: number;
+  confirmRate: number;
+  delivered: number;
+  deliveryRate: number;
+
+  revenue: string;
+}
+
+export interface InsightsCallCell {
+  /** 0 = Sunday … 6 = Saturday. */
+  weekday: number;
+  /** 0–23, UTC. */
+  hour: number;
+  calls: number;
+  answered: number;
+}
+
+export interface InsightsPayload {
+  displayCurrency: string;
+  displayCurrencySymbol: string;
+  converted: boolean;
+  grain: string;
+  summary: InsightsSummary;
+  trend: InsightsTrendBucket[];
+  statusGroups: InsightsStatusGroup[];
+  agents: InsightsAgent[];
+  /** Sparse: only the hours that saw a contact. The page expands the grid. */
+  callLoad: InsightsCallCell[];
+}
+
+const INSIGHTS_QUERY = `
+  query Insights($filter: ReportFilterInput!) {
+    insights(filter: $filter) {
+      displayCurrency
+      displayCurrencySymbol
+      converted
+      grain
+      summary {
+        marketplaceProducts productsTotal
+        handled handledPrev
+        delivered deliveryRate deliveryRatePrev
+        returned returnRate returnRatePrev
+        calls callsPrev callsPhone callsWhatsapp callsEmail
+        confirmationRate answerRate answered noAnswer sent
+        pending
+      }
+      trend { key label orders handled confirmed delivered returned inTransit calls }
+      statusGroups { key label statuses count share }
+      agents {
+        agentId name username avatar
+        answered noAnswer calls answerRate
+        orders handled confirmed confirmRate delivered deliveryRate
+        revenue
+      }
+      callLoad { weekday hour calls answered }
+    }
+  }`;
+
+export async function fetchInsights(
+  filter: ReportFilterInput,
+): Promise<InsightsPayload> {
+  const res = await gql<{ insights: InsightsPayload }>(
+    INSIGHTS_QUERY,
+    { filter },
+    { auth: true },
+  );
+  return res.insights;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Export — the same register → poll → download-once shape as `/reports`, on its
+// own endpoint (`/insights/exports/:id`) so the two documents cannot collide.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const EXPORT_FIELDS = `id status percent rowsDone rowsTotal filename downloadUrl error windowLabel`;
+
+export async function startInsightsExport(
+  filter: ReportFilterInput,
+  format: "XLSX" | "PDF",
+): Promise<ExportJob> {
+  const res = await gql<{ insightsStartExport: ExportJob }>(
+    `mutation StartInsightsExport($filter: ReportFilterInput!, $format: ReportExportFormat!) {
+       insightsStartExport(filter: $filter, format: $format) { ${EXPORT_FIELDS} }
+     }`,
+    { filter, format },
+    { auth: true },
+  );
+  return res.insightsStartExport;
+}
+
+export async function pollInsightsExportJob(id: string): Promise<ExportJob> {
+  const res = await gql<{ insightsExportJob: ExportJob }>(
+    `query InsightsExportJob($id: ID!) { insightsExportJob(id: $id) { ${EXPORT_FIELDS} } }`,
+    { id },
+    { auth: true },
+  );
+  return res.insightsExportJob;
+}

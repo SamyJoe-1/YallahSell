@@ -89,7 +89,12 @@ import { ActivityService } from '../activity/activity.service';
 import { GeoService } from '../geo/geo.service';
 import { CacheService } from '../cache/cache.service';
 import { ActorLabelService } from './actor-label.service';
-import { ORDER_COUNTS_NS, REPORTS_CACHE_NS } from './orders.cache';
+import {
+  INSIGHTS_CACHE_NS,
+  AGENT_PERF_CACHE_NS,
+  ORDER_COUNTS_NS,
+  REPORTS_CACHE_NS,
+} from './orders.cache';
 import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
 import {
   OrderCreateService,
@@ -706,6 +711,8 @@ export class OrderImportService {
     // Imported orders enter the reporting window regardless of status — orphan
     // every cached report so the Orders card and trend pick them up.
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
+    void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+    void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
 
     for (const s of staged) {
       const hit = written.get(s.key)!;

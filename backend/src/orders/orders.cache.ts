@@ -83,6 +83,30 @@ export const ORDER_COUNTS_NS = 'ordcounts';
  * Its own 6h TTL is the backstop, not the freshness mechanism.
  */
 export const REPORTS_CACHE_NS = 'reports';
+
+/**
+ * The Insights section's cache namespace (see InsightsService).
+ *
+ * SEPARATE FROM `reports` on purpose. Insights counts CONTACTS as well as
+ * orders, so a logged call changes the calls card, the answer rate, the
+ * leaderboard and the heat map even when the order never leaves `pending` —
+ * a write that changes nothing at all on Reports. Bumping one namespace for
+ * both would throw away every cached money report on every phone call.
+ *
+ * So: every site that bumps `REPORTS_CACHE_NS` bumps this too, and
+ * `logContact` bumps THIS ONE ALONE.
+ */
+export const INSIGHTS_CACHE_NS = 'insights';
+
+/**
+ * The Agent performance section's cache namespace (see AgentsPerformanceService).
+ *
+ * Same two-bump pattern as `INSIGHTS_CACHE_NS`: every site that bumps
+ * `REPORTS_CACHE_NS` bumps this too, and `logContact` bumps it ALONE — a call
+ * logged against an order that stays `pending` still moves this page's answer
+ * rate and per-agent rows.
+ */
+export const AGENT_PERF_CACHE_NS = 'agentperf';
 export const orderCountsKey = (version: number, signature: string): string =>
   `ord:counts:v${version}:${signature}`;
 export const ORDER_COUNTS_TTL = 5 * 60;

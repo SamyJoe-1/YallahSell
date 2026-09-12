@@ -52,7 +52,12 @@ import { SignalsService } from '../signals/signals.service';
 import { OrderCreateService, type IntakeContext } from './order-create.service';
 import { newReference, saleTypeFor } from './order-intake';
 import { normalisePhoneLoose, PhoneError, type NormalisedPhone } from './phone';
-import { ORDER_COUNTS_NS, REPORTS_CACHE_NS } from './orders.cache';
+import {
+  INSIGHTS_CACHE_NS,
+  AGENT_PERF_CACHE_NS,
+  ORDER_COUNTS_NS,
+  REPORTS_CACHE_NS,
+} from './orders.cache';
 import type { OrderType } from './order-status';
 import {
   customAdapter,
@@ -479,6 +484,8 @@ export class OrderIngestService {
     /* ── 12. Post-commit, best-effort ──────────────────────────────────── */
     void this.cache.bumpVersion(ORDER_COUNTS_NS);
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
+    void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+    void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
     this.activity.record({
       action: 'order.created',
       entityType: 'order',

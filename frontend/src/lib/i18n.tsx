@@ -427,8 +427,8 @@ const en = {
   "cell.wholesale": "Services",
 
   // ── Reporting · Reports / Insights / Analytics ─────────────────────────────
-  "nav.reports": "Reports",
-  "nav.reportsOverview": "Reports",
+  "nav.reports": "Analytics",
+  "nav.reportsOverview": "Analytics",
   "nav.stockManagement": "Stock Management",
   "page.reports": "Reports",
   "page.insights": "Insights & performance",
@@ -1410,8 +1410,8 @@ const ar: Record<MessageKey, string> = {
   "cell.wholesale": "الخدمات",
 
   // ── التقارير · التقارير / الرؤى / التحليلات ────────────────────────────────
-  "nav.reports": "التقارير",
-  "nav.reportsOverview": "التقارير",
+  "nav.reports": "التحليلات",
+  "nav.reportsOverview": "التحليلات",
   "nav.stockManagement": "إدارة المخزون",
   "page.reports": "التقارير",
   "page.insights": "الرؤى والأداء",

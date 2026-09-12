@@ -68,10 +68,30 @@ export function FilterPanel({
     }
   }, [open, state]);
 
+  const applyRef = React.useRef<() => void>(() => {});
+  applyRef.current = () => {
+    onApply(draft, { preset, from: from || undefined, to: to || undefined });
+    onClose();
+  };
+
   React.useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        onClose();
+        return;
+      }
+      // Enter applies — unless a dropdown (react-select, or the async combobox
+      // via its own stopPropagation) already consumed it to pick an option.
+      // React 17+ forwards SyntheticEvent.preventDefault() to the native
+      // event, and React's own delegated listener runs before this bubbles to
+      // window, so `defaultPrevented` here reflects that.
+      if (e.key === "Enter" && !e.defaultPrevented) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        if (tag === "TEXTAREA") return;
+        e.preventDefault();
+        applyRef.current();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

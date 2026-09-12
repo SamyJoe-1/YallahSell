@@ -44,7 +44,13 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
-import { ORDER_COUNTS_NS, REPORTS_CACHE_NS, orderCacheKey } from './orders.cache';
+import {
+  INSIGHTS_CACHE_NS,
+  AGENT_PERF_CACHE_NS,
+  ORDER_COUNTS_NS,
+  REPORTS_CACHE_NS,
+  orderCacheKey,
+} from './orders.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -173,6 +179,8 @@ export class OrderMutationsService {
       // revenue, margin, the rates. Orphan them all; the 6h TTL is only a
       // backstop. One INCR, no wildcard scan (see orders.cache.ts).
       await this.cache.bumpVersion(REPORTS_CACHE_NS);
+      await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+      await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
     }
   }
 
@@ -711,7 +719,11 @@ export class OrderMutationsService {
     await Promise.all(orderIds.map((id) => this.invalidate(id)));
     // Assignment moves `agent_id` and `assigned_at` — both are Reports filter
     // dimensions (agent filter, ASSIGNED date-type), so orphan the reports too.
-    if (affected.count > 0) void this.cache.bumpVersion(REPORTS_CACHE_NS);
+    if (affected.count > 0) {
+      void this.cache.bumpVersion(REPORTS_CACHE_NS);
+      void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+      void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    }
 
     // One timeline entry per order — an agent opening one order must see "you
     // were assigned this" on its own history, not a batch summary filed
@@ -876,6 +888,16 @@ export class OrderMutationsService {
 
     this.notifications.publish(contactStaged);
     await this.invalidate(input.orderId, statusMoved);
+    /**
+     * Insights counts the CONTACT itself — the calls card, the answer rate, the
+     * leaderboard and the call-load grid all move on a logged call even when
+     * the order never leaves `pending` and `invalidate` therefore bumps
+     * nothing. Reports displays none of those, which is exactly why this is a
+     * separate namespace: one INCR here would otherwise throw away every
+     * cached money report on every phone call.
+     */
+    void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+    void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
   }
 
   // ───────────────────────────────────────────────────────────────────────────

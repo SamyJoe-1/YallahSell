@@ -1,0 +1,152 @@
+import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
+
+/**
+ * Insights & performance — the OPERATIONAL view.
+ *
+ * Reports answers "how much did we make". This answers "where is it leaking":
+ * which status bucket orders are stuck in, which agent closes calls, how the
+ * fulfilment outcome mix moves over the window, and when the phones ring.
+ *
+ * It reuses `ReportFilterInput` verbatim — the two pages carry the SAME filter
+ * bar (window, date type, markets, product, merchant, agent), and a second copy
+ * of that input type is a second place for the two to drift apart.
+ *
+ * MONEY IS A STRING (DECIMAL columns; a Float loses cents). `Float` is only for
+ * rates in 0..1; `Int` only for counts.
+ */
+
+@ObjectType()
+export class InsightsSummaryModel {
+  // ── Card 1 — Marketplace ──────────────────────────────────────────────────
+  /** Products live on the marketplace: `is_dropshipping` AND `accepted_admin`. */
+  @Field(() => Int) marketplaceProducts!: number;
+  /** Every non-deleted product, marketplace or wholesale — the denominator. */
+  @Field(() => Int) productsTotal!: number;
+
+  // ── Card 2 / 3 — the two settlement rates ─────────────────────────────────
+  /**
+   * Every order in the window EXCEPT `pending`. This is the denominator both
+   * rates are taken over: a pending order has not been touched yet, so counting
+   * it against delivery would report the backlog as a failure.
+   */
+  @Field(() => Int) handled!: number;
+  @Field(() => Int) handledPrev!: number;
+
+  @Field(() => Int) delivered!: number;
+  @Field(() => Float) deliveryRate!: number;
+  @Field(() => Float) deliveryRatePrev!: number;
+
+  @Field(() => Int) returned!: number;
+  @Field(() => Float) returnRate!: number;
+  @Field(() => Float) returnRatePrev!: number;
+
+  // ── Card 4 — Calls ────────────────────────────────────────────────────────
+  /** Every contact logged against a matched order, all three channels. */
+  @Field(() => Int) calls!: number;
+  @Field(() => Int) callsPrev!: number;
+  @Field(() => Int) callsPhone!: number;
+  @Field(() => Int) callsWhatsapp!: number;
+  @Field(() => Int) callsEmail!: number;
+
+  // ── Operational health gauges ─────────────────────────────────────────────
+  /** Reached confirmation (confirmed/wfd/dip/delivered/returned) ÷ `handled`. */
+  @Field(() => Float) confirmationRate!: number;
+  /**
+   * answered ÷ (answered + no_answer). `sent` is EXCLUDED: a WhatsApp message
+   * that was delivered but never replied to is not a call that went unanswered,
+   * and folding it into the denominator drags every agent's rate down by a
+   * number that says nothing about the agent.
+   */
+  @Field(() => Float) answerRate!: number;
+  @Field(() => Int) answered!: number;
+  @Field(() => Int) noAnswer!: number;
+  @Field(() => Int) sent!: number;
+
+  /** Orders still at `pending` — nobody has started on them. Should be 0. */
+  @Field(() => Int) pending!: number;
+}
+
+@ObjectType()
+export class InsightsTrendBucketModel {
+  @Field() key!: string;
+  @Field() label!: string;
+
+  @Field(() => Int) orders!: number;
+  /** Orders in this bucket that are not `pending`. */
+  @Field(() => Int) handled!: number;
+  /** Reached confirmation. */
+  @Field(() => Int) confirmed!: number;
+  @Field(() => Int) delivered!: number;
+  @Field(() => Int) returned!: number;
+  /** `wfd` + `dip` — with a carrier, not yet settled. */
+  @Field(() => Int) inTransit!: number;
+  /** Contacts logged against orders whose chosen date falls in this bucket. */
+  @Field(() => Int) calls!: number;
+}
+
+/**
+ * One row of the status breakdown. The ten order statuses folded into the seven
+ * groups an operator actually steers by, each carrying the raw statuses behind
+ * it so the grouping is auditable rather than magic.
+ */
+@ObjectType()
+export class InsightsStatusGroupModel {
+  @Field() key!: string;
+  @Field() label!: string;
+  /** The raw `orders.status` values summed into this row. */
+  @Field(() => [String]) statuses!: string[];
+  @Field(() => Int) count!: number;
+  /** `count` ÷ all orders in the window. */
+  @Field(() => Float) share!: number;
+}
+
+@ObjectType()
+export class InsightsAgentModel {
+  @Field(() => ID) agentId!: string;
+  @Field() name!: string;
+  @Field() username!: string;
+  @Field({ nullable: true }) avatar?: string;
+
+  // Calls — `sent` excluded from both parts of the rate.
+  @Field(() => Int) answered!: number;
+  @Field(() => Int) noAnswer!: number;
+  /** answered + no_answer. NOT the row count: `sent` is not a reachable call. */
+  @Field(() => Int) calls!: number;
+  @Field(() => Float) answerRate!: number;
+
+  // Orders this agent is assigned to, within the same window and filters.
+  @Field(() => Int) orders!: number;
+  @Field(() => Int) handled!: number;
+  @Field(() => Int) confirmed!: number;
+  @Field(() => Float) confirmRate!: number;
+  @Field(() => Int) delivered!: number;
+  @Field(() => Float) deliveryRate!: number;
+
+  /** Grand total of this agent's DELIVERED orders, in `displayCurrency`. */
+  @Field() revenue!: string;
+}
+
+/** One cell of the call-load grid. Sparse: only hours that saw a contact. */
+@ObjectType()
+export class InsightsCallCellModel {
+  /** 0 = Sunday … 6 = Saturday. */
+  @Field(() => Int) weekday!: number;
+  /** 0–23, UTC — the column the connection stores timestamps in. */
+  @Field(() => Int) hour!: number;
+  @Field(() => Int) calls!: number;
+  @Field(() => Int) answered!: number;
+}
+
+@ObjectType()
+export class InsightsPayloadModel {
+  @Field() displayCurrency!: string;
+  @Field() displayCurrencySymbol!: string;
+  @Field() converted!: boolean;
+  @Field() grain!: string;
+
+  @Field(() => InsightsSummaryModel) summary!: InsightsSummaryModel;
+  @Field(() => [InsightsTrendBucketModel]) trend!: InsightsTrendBucketModel[];
+  @Field(() => [InsightsStatusGroupModel]) statusGroups!: InsightsStatusGroupModel[];
+  @Field(() => [InsightsAgentModel]) agents!: InsightsAgentModel[];
+  @Field(() => [InsightsCallCellModel]) callLoad!: InsightsCallCellModel[];
+}

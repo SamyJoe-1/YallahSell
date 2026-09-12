@@ -1,0 +1,323 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { CacheService } from '../cache/cache.service';
+import { AppException } from '../common/errors/app.exception';
+import {
+  PdfDocumentService,
+  type PdfSection,
+} from '../export/pdf-document.service';
+import { ExportJobModel } from '../admin/admin.models';
+import { ReportFilterInput } from '../reports/reports.models';
+import { InsightsService } from './insights.service';
+import { InsightsPayloadModel } from './insights.models';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+interface JobState {
+  id: string;
+  ownerId: string;
+  status: 'ready' | 'failed';
+  filename: string;
+  windowLabel: string;
+  error?: string;
+}
+
+/**
+ * Insights -> the real PDF export.
+ *
+ * The same service object as `ReportsExportService`, for the same reason: a
+ * report PDF is a document built from the payload the page renders, not a
+ * screenshot of the page. Dense tables, every figure, every row — the charts
+ * are the screen's job.
+ *
+ * Generation is synchronous inside `start()` (the payload is one bounded object
+ * — a few hundred buckets, 50 agents, 168 heat-map cells), so the job is
+ * `ready` the moment the mutation returns. The Redis-backed registry exists
+ * only so the download is a one-shot authenticated GET rather than base64
+ * inside a GraphQL string.
+ */
+@Injectable()
+export class InsightsExportService {
+  private readonly logger = new Logger(InsightsExportService.name);
+  private static readonly NS = 'insexp';
+  private static readonly TTL_SEC = 1800;
+  private readonly dir = join(process.cwd(), 'storage', 'exports');
+
+  /**
+   * In-process mirror of the job registry. Redis is the real store (so a poll
+   * or a download can land on any pod); this is the single-node fallback with
+   * Redis down — the file is already local to this process. Same TTL.
+   */
+  private readonly local = new Map<string, { state: JobState; at: number }>();
+
+  constructor(
+    private readonly insights: InsightsService,
+    private readonly pdf: PdfDocumentService,
+    private readonly cache: CacheService,
+  ) {}
+
+  private key(id: string): string {
+    return `${InsightsExportService.NS}:job:${id}`;
+  }
+
+  private async putState(state: JobState): Promise<void> {
+    this.local.set(state.id, { state, at: Date.now() });
+    await this.cache.set(this.key(state.id), state, InsightsExportService.TTL_SEC);
+  }
+
+  private async getState(id: string): Promise<JobState | null> {
+    const hit = await this.cache.get<JobState>(this.key(id));
+    if (hit) return hit;
+    const local = this.local.get(id);
+    if (!local) return null;
+    if (Date.now() - local.at > InsightsExportService.TTL_SEC * 1000) {
+      this.local.delete(id);
+      return null;
+    }
+    return local.state;
+  }
+
+  async start(
+    ownerId: bigint,
+    filter: ReportFilterInput,
+  ): Promise<ExportJobModel> {
+    const id = randomUUID();
+    const scope =
+      filter.countryIds && filter.countryIds.length
+        ? filter.countryIds.slice(0, 4).join('-')
+        : 'all';
+    const filename = `Insights_${filter.from}_${filter.to}_${scope}.pdf`;
+    const windowLabel = `${filter.from} -> ${filter.to}`;
+
+    try {
+      const payload = await this.insights.insights(filter);
+      const buf = await this.pdf.render({
+        title: 'YallahSell — Insights & performance',
+        meta: this.metaLines(filter, payload),
+        sections: this.sections(payload),
+      });
+      await mkdir(this.dir, { recursive: true });
+      await writeFile(join(this.dir, `${id}.pdf`), buf);
+      const state: JobState = {
+        id,
+        ownerId: String(ownerId),
+        status: 'ready',
+        filename,
+        windowLabel,
+      };
+      await this.putState(state);
+      return this.toModel(state);
+    } catch (e) {
+      this.logger.error(
+        `insights export ${id} failed: ${e instanceof Error ? e.stack : String(e)}`,
+      );
+      const state: JobState = {
+        id,
+        ownerId: String(ownerId),
+        status: 'failed',
+        filename,
+        windowLabel,
+        error: 'The insights PDF could not be generated. Please try again.',
+      };
+      await this.putState(state);
+      return this.toModel(state);
+    }
+  }
+
+  async job(id: string, ownerId: bigint): Promise<ExportJobModel> {
+    const state = await this.getState(id);
+    if (!state) throw AppException.notFound('Export job not found or expired.');
+    if (state.ownerId !== String(ownerId)) throw AppException.forbidden();
+    return this.toModel(state);
+  }
+
+  /** Read the finished file once, then delete it. */
+  async take(
+    id: string,
+    ownerId: bigint,
+  ): Promise<{ buf: Buffer; filename: string }> {
+    const state = await this.getState(id);
+    if (!state) throw AppException.notFound('Export job not found or expired.');
+    if (state.ownerId !== String(ownerId)) throw AppException.forbidden();
+    if (state.status !== 'ready') {
+      throw AppException.validation('Export is not ready.');
+    }
+    const buf = await readFile(join(this.dir, `${id}.pdf`));
+    void unlink(join(this.dir, `${id}.pdf`)).catch(() => undefined);
+    return { buf, filename: state.filename };
+  }
+
+  // -- document shape -------------------------------------------------------
+
+  private metaLines(
+    filter: ReportFilterInput,
+    p: InsightsPayloadModel,
+  ): string[] {
+    return [
+      `Window: ${filter.from} to ${filter.to}  ·  date type: ${filter.dateField}  ·  grain: ${p.grain}`,
+      `Markets: ${filter.countryIds && filter.countryIds.length ? filter.countryIds.join(', ') : 'All'}` +
+        `${filter.merchantId ? `  ·  merchant #${filter.merchantId}` : ''}` +
+        `${filter.productId ? `  ·  product #${filter.productId}` : ''}` +
+        `${filter.agentId ? `  ·  agent #${filter.agentId}` : ''}`,
+      `Currency: ${p.displayCurrencySymbol} (${p.displayCurrency})${p.converted ? ' (converted from mixed local currencies)' : ''}`,
+      'Rates are taken over orders that are NOT pending. Times are UTC.',
+      `Generated: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+    ];
+  }
+
+  private sections(p: InsightsPayloadModel): PdfSection[] {
+    const cur = p.displayCurrency;
+    const rate = (n: number): string => `${(n * 100).toFixed(1)}%`;
+    const s = p.summary;
+
+    return [
+      {
+        heading: 'Headline',
+        columns: [
+          { header: 'Metric', width: '*' },
+          { header: 'Value', align: 'right', width: 110 },
+          { header: 'Basis', width: 200 },
+        ],
+        rows: [
+          [
+            'Marketplace products',
+            s.marketplaceProducts,
+            `of ${s.productsTotal} products on file`,
+          ],
+          [
+            'Delivery rate',
+            rate(s.deliveryRate),
+            `${s.delivered} delivered of ${s.handled} non-pending orders`,
+          ],
+          [
+            'Return rate',
+            rate(s.returnRate),
+            `${s.returned} returned of ${s.handled} non-pending orders`,
+          ],
+          [
+            'Contacts logged',
+            s.calls,
+            `phone ${s.callsPhone} · WhatsApp ${s.callsWhatsapp} · email ${s.callsEmail}`,
+          ],
+          [
+            'Confirmation rate',
+            rate(s.confirmationRate),
+            'reached confirmation ÷ non-pending',
+          ],
+          [
+            'Answer rate',
+            rate(s.answerRate),
+            `${s.answered} answered / ${s.noAnswer} no answer (sent excluded)`,
+          ],
+          ['Untouched orders', s.pending, 'still pending — nobody has started'],
+        ],
+      },
+      {
+        heading: 'Status breakdown',
+        note: 'Every order in the window, folded into the seven groups the operation is steered by.',
+        columns: [
+          { header: 'Group', width: '*' },
+          { header: 'Statuses', width: 160 },
+          { header: 'Orders', align: 'right' },
+          { header: 'Share', align: 'right' },
+        ],
+        rows: p.statusGroups.map((g) => [
+          g.label,
+          g.statuses.join(', '),
+          g.count,
+          rate(g.share),
+        ]),
+      },
+      {
+        heading: 'Outcomes over time',
+        columns: [
+          { header: 'Bucket', width: 'auto' },
+          { header: 'Orders', align: 'right' },
+          { header: 'Non-pending', align: 'right' },
+          { header: 'Confirmed', align: 'right' },
+          { header: 'In transit', align: 'right' },
+          { header: 'Delivered', align: 'right' },
+          { header: 'Returned', align: 'right' },
+          { header: 'Deliv. rate', align: 'right' },
+        ],
+        rows: p.trend.map((b) => [
+          b.label,
+          b.orders,
+          b.handled,
+          b.confirmed,
+          b.inTransit,
+          b.delivered,
+          b.returned,
+          rate(b.handled > 0 ? b.delivered / b.handled : 0),
+        ]),
+      },
+      {
+        heading: 'Call-centre leaderboard',
+        note: 'Calls exclude `sent` (a one-way message is not a call that went unanswered). Revenue is the grand total of this agent’s delivered orders.',
+        columns: [
+          { header: 'Agent', width: '*' },
+          { header: 'Username', width: 90 },
+          { header: 'Answered', align: 'right' },
+          { header: 'Calls', align: 'right' },
+          { header: 'Answer rate', align: 'right' },
+          { header: 'Confirmed', align: 'right' },
+          { header: 'Conf. rate', align: 'right' },
+          { header: 'Delivered', align: 'right' },
+          { header: 'Deliv. rate', align: 'right' },
+          { header: `Revenue (${cur})`, align: 'right' },
+        ],
+        rows: p.agents.map((a) => [
+          a.name,
+          a.username,
+          a.answered,
+          a.calls,
+          rate(a.answerRate),
+          a.confirmed,
+          rate(a.confirmRate),
+          a.delivered,
+          rate(a.deliveryRate),
+          a.revenue,
+        ]),
+      },
+      {
+        heading: 'Call load by hour and weekday (UTC)',
+        note: 'One row per weekday, one column per hour. Blank = no contact logged in that hour.',
+        columns: [
+          { header: 'Day', width: 'auto' },
+          ...Array.from({ length: 24 }, (_, h) => ({
+            header: String(h).padStart(2, '0'),
+            align: 'right' as const,
+          })),
+        ],
+        rows: WEEKDAYS.map((day, wd) =>
+          [
+            day,
+            ...Array.from({ length: 24 }, (_, h) => {
+              const cell = p.callLoad.find(
+                (c) => c.weekday === wd && c.hour === h,
+              );
+              return cell ? cell.calls : '';
+            }),
+          ],
+        ),
+      },
+    ];
+  }
+
+  private toModel(s: JobState): ExportJobModel {
+    return {
+      id: s.id,
+      status: s.status,
+      percent: s.status === 'ready' ? 100 : 0,
+      rowsDone: 0,
+      rowsTotal: 0,
+      filename: s.filename,
+      downloadUrl:
+        s.status === 'ready' ? `/insights/exports/${s.id}` : undefined,
+      error: s.error,
+      windowLabel: s.windowLabel,
+    };
+  }
+}

@@ -295,7 +295,7 @@ export default function ReportsPage() {
   return (
     <div className="cs-report pb-10">
       <ReportHeader
-        title="Reports"
+        title="Analytics"
         compact
         data={data}
         buildSheets={buildSheets}

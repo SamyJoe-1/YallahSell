@@ -5,227 +5,291 @@ import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard } from "@/components/analytics/ChartCard";
 import { PagedTable, type PagedColumn } from "@/components/analytics/PagedTable";
+import { RateCell } from "@/components/analytics/RateCell";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
-import { exportNotes, type Sheet } from "@/lib/analytics/export";
+import { Avatar } from "@/components/profile/Avatar";
+import type { Sheet } from "@/lib/analytics/export";
+import { fetchDialCodes } from "@/lib/api/geo";
 import {
-  agentDailyPerformance,
-  bandOf,
-  rollupByAgent,
-  rollupByDate,
-  type AgentDayRow,
-  type AgentTotalRow,
-  type DateTotalRow,
-} from "@/lib/analytics/agents";
-import { shortDay, weekdayOf } from "@/lib/analytics/range";
-import { delta, duration, money, num, pct, ratio } from "@/lib/analytics/format";
-import { useAgentFilters } from "./useAgentFilters";
-import { AgentFilterControls, Avatar } from "./AgentFilterControls";
-import { AttainmentCell, BandChip } from "./Attainment";
+  fetchAgentsPerformance,
+  pollAgentsPerformanceExportJob,
+  startAgentsPerformanceExport,
+  type AgentPerfAgent,
+  type AgentPerfDate,
+  type AgentPerfDetail,
+  type AgentPerfPayload,
+} from "@/lib/api/agents-performance";
+import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
 
 /**
- * AGENT PERFORMANCE — the target board.
+ * AGENT PERFORMANCE — the roster view, wired to real orders + order_contacts.
  *
- * Three views of ONE row set (`AgentDayRow[]`), which is the point: the agent
- * scorecard, the daily desk numbers and the agent x day detail are the same
- * data grouped three ways, so they cannot disagree. Group by agent to answer
- * "who", by date to answer "when", and the detail grid to answer "which day did
- * this go wrong".
- *
- * PROTOTYPE: rows come from `lib/analytics/agents.ts`. Actuals are a partition
- * of the same daily totals the rest of the dashboard reports; only the targets
- * are new. See that file for how the quota is planned.
+ * One row set, three grains: byAgent (the scorecard), byDate (the desk
+ * board), detail (agent x day). All three come off the same request, so they
+ * cannot disagree.
  */
 export default function AgentsPerformancePage() {
   const data = useReportFilters();
-  const { filters, range, prevRange } = data;
-  const people = useAgentFilters();
+  const { apiInput } = data;
 
-  /** Every (agent, day) in the window — the single source for all three tables. */
-  const allRows = React.useMemo(
-    () => agentDailyPerformance(filters.countries, range),
-    [filters.countries, range],
+  const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
+  React.useEffect(() => {
+    fetchDialCodes()
+      .then((list) => setCodeToId(new Map(list.map((d) => [d.code, d.countryId]))))
+      .catch(() => undefined);
+  }, []);
+
+  const [payload, setPayload] = React.useState<AgentPerfPayload | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const countryIds = React.useMemo(
+    () =>
+      apiInput.countryCodes
+        .map((c) => codeToId.get(c))
+        .filter((n): n is number => typeof n === "number"),
+    [apiInput.countryCodes, codeToId],
   );
+  const ready = apiInput.countryCodes.length === 0 || codeToId.size > 0;
 
-  /**
-   * The same rows for the preceding window, used only for the KPI deltas.
-   * Deliberately NOT narrowed by the people controls: "attainment is up 4%" has
-   * to mean the desk, or filtering to one agent silently redefines what the
-   * arrow is comparing without changing its label.
-   */
-  const prevRows = React.useMemo(
-    () => agentDailyPerformance(filters.countries, prevRange),
-    [filters.countries, prevRange],
-  );
+  const queryKey = JSON.stringify({
+    from: apiInput.from,
+    to: apiInput.to,
+    df: apiInput.dateField,
+    cc: countryIds,
+    m: apiInput.merchantId ?? null,
+    p: apiInput.productId ?? null,
+    a: apiInput.agentId ?? null,
+  });
 
-  /**
-   * The people filters are applied ONCE, here, and all three tables read the
-   * result. Filtering inside each table would be three chances for the
-   * scorecard, the daily board and the detail grid to be describing different
-   * subsets of the roster while sitting on the same screen.
-   *
-   * The attainment band is deliberately evaluated PER DAY here — a band filter
-   * means "show me the days that went badly", and re-testing it per grouping
-   * would make the agent table and the detail grid disagree about who is in it.
-   */
-  /**
-   * WHO is in scope — agent, team, level, search. Deliberately separate from
-   * the attainment band below, because the two are different kinds of filter:
-   * this one picks a COHORT of people (and so applies to the comparison window
-   * too), while the band picks ROWS BY RESULT inside the window on screen.
-   */
-  const inCohort = React.useCallback(
-    (r: AgentDayRow): boolean => {
-      const q = people.query.trim().toLowerCase();
-      if (people.agents.length > 0 && !people.agents.includes(r.agentId)) return false;
-      if (people.teams.length > 0 && !people.teams.includes(r.team)) return false;
-      if (people.seniorities.length > 0 && !people.seniorities.includes(r.seniority)) return false;
-      if (q && !`${r.agent} ${r.agentId} ${r.team} ${r.seniority}`.toLowerCase().includes(q)) return false;
-      return true;
-    },
-    [people.agents, people.teams, people.seniorities, people.query],
-  );
+  React.useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchAgentsPerformance({
+      from: apiInput.from,
+      to: apiInput.to,
+      dateField: apiInput.dateField,
+      countryIds: countryIds.length ? countryIds : undefined,
+      merchantId: apiInput.merchantId,
+      productId: apiInput.productId,
+      agentId: apiInput.agentId,
+    })
+      .then((p) => {
+        if (alive) setPayload(p);
+      })
+      .catch((e: Error) => {
+        if (alive) setError(e.message || "Could not load agent performance.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey, ready]);
 
-  /**
-   * The people filters are applied ONCE, here, and all three tables read the
-   * result. Filtering inside each table would be three chances for the
-   * scorecard, the daily board and the detail grid to describe different
-   * subsets of the roster while sitting on the same screen.
-   */
-  const rows = React.useMemo(() => {
-    const bandSet = new Set<string>(people.bands);
-    return allRows.filter(
-      (r) =>
-        inCohort(r) &&
-        (bandSet.size === 0 || bandSet.has(bandOf(ratio(r.confirmed, r.targetConfirmed)))),
-    );
-  }, [allRows, inCohort, people.bands]);
+  const cur = payload?.displayCurrency ?? "USD";
+  const curSym = payload?.displayCurrencySymbol ?? undefined;
+  const m = (v: number | string, o?: { compact?: boolean }): string =>
+    fmtMoney(v, cur, { ...o, symbol: curSym });
 
-  /**
-   * The comparison window, narrowed to the same COHORT but never to the band.
-   *
-   * Like-for-like matters: comparing the Gulf desk this month against the whole
-   * platform last month is a delta that measures the filter, not performance.
-   * The band is excluded because a band filter selects rows BY the quantity
-   * these cards measure — see `bandActive` below, which drops the deltas
-   * entirely rather than printing a tautology.
-   */
-  const prevCohortRows = React.useMemo(() => prevRows.filter(inCohort), [prevRows, inCohort]);
-  const bandActive = people.bands.length > 0;
+  const s = payload?.summary;
+  const trend = React.useMemo(() => payload?.trend ?? [], [payload]);
+  const labels = React.useMemo(() => trend.map((b) => b.label), [trend]);
+  const byAgent = React.useMemo(() => payload?.byAgent ?? [], [payload]);
+  const byDate = React.useMemo(() => payload?.byDate ?? [], [payload]);
+  const detail = React.useMemo(() => payload?.detail ?? [], [payload]);
 
-  const byAgent = React.useMemo(() => rollupByAgent(rows), [rows]);
-  const byDate = React.useMemo(() => rollupByDate(rows), [rows]);
+  const resetKey = `${apiInput.from}|${apiInput.to}|${queryKey}`;
 
-  const totals = React.useMemo(() => sumRows(rows), [rows]);
-  const prevTotals = React.useMemo(() => sumRows(prevCohortRows), [prevCohortRows]);
+  const buildSheets = React.useCallback((): Sheet[] => {
+    if (!payload) return [];
+    const notes = [
+      `YallahSell — Agent performance`,
+      `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
+      `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
+      `Currency: ${payload.displayCurrencySymbol} (${payload.displayCurrency})${payload.converted ? " (converted)" : ""}`,
+      `Rates are taken over each agent's non-pending orders. No target/quota column — none is recorded in the database.`,
+      `Generated: ${new Date().toLocaleString("en-GB")}`,
+    ];
+    const sm = payload.summary;
+    return [
+      {
+        name: "Summary",
+        notes,
+        columns: [
+          { header: "Metric", width: 20 },
+          { header: "Value", width: 16 },
+        ],
+        rows: [
+          ["Active agents", sm.activeAgents],
+          ["Confirm rate", pct(sm.confirmRate)],
+          ["Delivery rate", pct(sm.deliveryRate)],
+          ["Answer rate", pct(sm.answerRate)],
+          [`Revenue (${payload.displayCurrency})`, Number(sm.revenue)],
+        ],
+      },
+      {
+        name: "By agent",
+        notes,
+        columns: [
+          { header: "Agent ID", width: 10 },
+          { header: "Agent", width: 22 },
+          { header: "Username", width: 16 },
+          { header: "Days active", width: 12, format: "int" },
+          { header: "Answered", width: 11, format: "int" },
+          { header: "Reachable", width: 11, format: "int" },
+          { header: "Answer rate", width: 13, format: "percent" },
+          { header: "Confirmed", width: 12, format: "int" },
+          { header: "Handled", width: 11, format: "int" },
+          { header: "Confirm rate", width: 13, format: "percent" },
+          { header: "Delivered", width: 12, format: "int" },
+          { header: "Delivery rate", width: 14, format: "percent" },
+          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+        ],
+        rows: byAgent.map((a) => [
+          a.agentId,
+          a.name,
+          a.username,
+          a.daysActive,
+          a.answered,
+          a.answered + a.noAnswer,
+          a.answerRate,
+          a.confirmed,
+          a.handled,
+          a.confirmRate,
+          a.delivered,
+          a.deliveryRate,
+          Number(a.revenue),
+        ]),
+      },
+      {
+        name: "By date",
+        notes,
+        columns: [
+          { header: "Date", width: 12 },
+          { header: "Active agents", width: 14, format: "int" },
+          { header: "Answered", width: 11, format: "int" },
+          { header: "Answer rate", width: 13, format: "percent" },
+          { header: "Confirmed", width: 12, format: "int" },
+          { header: "Handled", width: 11, format: "int" },
+          { header: "Confirm rate", width: 13, format: "percent" },
+          { header: "Delivered", width: 12, format: "int" },
+          { header: "Delivery rate", width: 14, format: "percent" },
+          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+        ],
+        rows: byDate.map((d) => [
+          d.date,
+          d.activeAgents,
+          d.answered,
+          d.answerRate,
+          d.confirmed,
+          d.handled,
+          d.confirmRate,
+          d.delivered,
+          d.deliveryRate,
+          Number(d.revenue),
+        ]),
+      },
+      {
+        name: "Agent by day",
+        notes,
+        columns: [
+          { header: "Date", width: 12 },
+          { header: "Agent ID", width: 10 },
+          { header: "Agent", width: 22 },
+          { header: "Answered", width: 11, format: "int" },
+          { header: "Confirmed", width: 12, format: "int" },
+          { header: "Delivered", width: 12, format: "int" },
+          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
+        ],
+        rows: detail.map((r) => [
+          r.date,
+          r.agentId,
+          r.name,
+          r.answered,
+          r.confirmed,
+          r.delivered,
+          Number(r.revenue),
+        ]),
+      },
+    ];
+  }, [payload, apiInput, byAgent, byDate, detail]);
 
-  const attainment = ratio(totals.confirmed, totals.target);
-  const prevAttainment = ratio(prevTotals.confirmed, prevTotals.target);
-  const revenueAttainment = ratio(totals.revenue, totals.targetRevenue);
-  const prevRevenueAttainment = ratio(prevTotals.revenue, prevTotals.targetRevenue);
-  const onTargetRate = ratio(totals.daysOnTarget, Math.max(1, rows.length));
-  const prevOnTargetRate = ratio(prevTotals.daysOnTarget, Math.max(1, prevCohortRows.length));
-  const agentsOnTarget = byAgent.filter((a) => a.confirmed >= a.targetConfirmed).length;
-  const best = byAgent
-    .slice()
-    .sort((a, b) => ratio(b.confirmed, b.targetConfirmed) - ratio(a.confirmed, a.targetConfirmed))[0];
+  /* -- columns -------------------------------------------------------------- */
 
-  /**
-   * A single string that changes whenever the row set does. Every table takes
-   * it as `resetKey` so paging returns to page 1 — being left on page 9 of a
-   * result that now has two pages shows an empty table and reads as a bug.
-   */
-  const resetKey = `${range.from}|${range.to}|${filters.countries.join(",")}|${people.key}`;
-
-  /* -- columns ------------------------------------------------------------ */
-
-  const agentColumns: Array<PagedColumn<AgentTotalRow>> = [
+  const agentColumns: Array<PagedColumn<AgentPerfAgent>> = [
     {
       key: "agent",
       label: "Agent",
       width: "16rem",
-      sortValue: (a) => a.agent,
+      sortValue: (a) => a.name,
       render: (a) => (
-        <span className="flex items-center gap-2">
-          <Avatar name={a.agent} size={26} />
+        <span className="flex min-w-0 items-center gap-2">
+          <Avatar src={a.avatar} username={a.username} firstName={a.name.split(" ")[0]} lastName={a.name.split(" ").slice(1).join(" ")} size={28} />
           <span className="flex min-w-0 flex-col">
-            <span className="truncate font-semibold text-[var(--text)]">{a.agent}</span>
-            <span className="text-[10.5px] text-[var(--text-muted)]">
-              {a.agentId} · {a.team} · {a.seniority}
-            </span>
+            <span className="truncate font-semibold text-[var(--text)]">{a.name}</span>
+            <span className="truncate text-[10.5px] text-[var(--text-muted)]">@{a.username}</span>
           </span>
         </span>
       ),
     },
     {
+      key: "days",
+      label: "Days active",
+      align: "end",
+      secondary: true,
+      sortValue: (a) => a.daysActive,
+      render: (a) => <span className="tabular-nums text-[var(--text-muted)]">{a.daysActive}</span>,
+    },
+    {
       key: "calls",
-      label: "Answered / dialled",
+      label: "Answered / reachable",
       align: "end",
       secondary: true,
       sortValue: (a) => a.answered,
       render: (a) => (
-        <span className="tabular-nums">
-          {num(a.answered)}
-          <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.calls)}</span>
+        <span className="flex flex-col items-end leading-tight">
+          <span className="tabular-nums">
+            {num(a.answered)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.answered + a.noAnswer)}</span>
+          </span>
+          <RateCell value={a.answerRate} denom={a.answered + a.noAnswer} className="text-[11px] font-semibold" />
         </span>
       ),
-      bar: (a) => a.calls,
+      bar: (a) => a.answered + a.noAnswer,
     },
     {
       key: "confirmed",
       label: "Confirmed",
       align: "end",
       sortValue: (a) => a.confirmed,
-      render: (a) => <span className="font-semibold tabular-nums">{num(a.confirmed)}</span>,
+      render: (a) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums">
+            {num(a.confirmed)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.handled)}</span>
+          </span>
+          <RateCell value={a.confirmRate} denom={a.handled} className="text-[11px] font-semibold" />
+        </span>
+      ),
       bar: (a) => a.confirmed,
     },
     {
-      key: "target",
-      label: "Target",
+      key: "delivered",
+      label: "Delivered",
       align: "end",
-      secondary: true,
-      sortValue: (a) => a.targetConfirmed,
-      render: (a) => <span className="tabular-nums text-[var(--text-muted)]">{num(a.targetConfirmed)}</span>,
-    },
-    {
-      key: "attainment",
-      label: "Attainment",
-      align: "end",
-      width: "9rem",
-      sortValue: (a) => ratio(a.confirmed, a.targetConfirmed),
-      render: (a) => <AttainmentCell actual={a.confirmed} target={a.targetConfirmed} />,
-    },
-    {
-      key: "onTarget",
-      label: "Days on target",
-      align: "end",
-      secondary: true,
-      sortValue: (a) => ratio(a.daysOnTarget, a.days),
+      sortValue: (a) => a.delivered,
       render: (a) => (
-        <span className="tabular-nums">
-          {a.daysOnTarget}
-          <span className="text-[11px] text-[var(--text-muted)]"> / {a.days}</span>
-        </span>
-      ),
-    },
-    {
-      key: "conv",
-      label: "Conversion",
-      align: "end",
-      secondary: true,
-      sortValue: (a) => ratio(a.confirmed, a.answered),
-      render: (a) => (
-        <span className="tabular-nums text-[var(--text-muted)]">{pct(ratio(a.confirmed, a.answered))}</span>
-      ),
-    },
-    {
-      key: "talk",
-      label: "Avg talk",
-      align: "end",
-      secondary: true,
-      sortValue: (a) => ratio(a.talkMinutes, a.answered),
-      render: (a) => (
-        <span className="tabular-nums text-[var(--text-muted)]">
-          {duration(ratio(a.talkMinutes, a.answered))}
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-medium tabular-nums">
+            {num(a.delivered)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.handled)}</span>
+          </span>
+          <RateCell value={a.deliveryRate} denom={a.handled} className="text-[11px] font-semibold" />
         </span>
       ),
     },
@@ -233,83 +297,73 @@ export default function AgentsPerformancePage() {
       key: "revenue",
       label: "Revenue",
       align: "end",
-      sortValue: (a) => a.revenue,
-      render: (a) => <span className="font-bold tabular-nums text-[var(--text)]">{money(a.revenue)}</span>,
-      bar: (a) => a.revenue,
+      sortValue: (a) => Number(a.revenue),
+      render: (a) => <span className="font-bold tabular-nums text-[var(--text)]">{m(a.revenue)}</span>,
+      bar: (a) => Number(a.revenue),
     },
   ];
 
-  const dateColumns: Array<PagedColumn<DateTotalRow>> = [
+  const dateColumns: Array<PagedColumn<AgentPerfDate>> = [
     {
       key: "date",
       label: "Date",
-      width: "9rem",
+      width: "8rem",
       sortValue: (d) => d.date,
-      render: (d) => (
-        <span className="flex flex-col">
-          <span className="font-semibold text-[var(--text)]">{shortDay(d.date)}</span>
-          <span className="text-[10.5px] text-[var(--text-muted)]">
-            {weekdayOf(d.date)} · {d.date}
-          </span>
-        </span>
-      ),
+      render: (d) => <span className="font-semibold text-[var(--text)]">{d.date}</span>,
     },
     {
       key: "agents",
-      label: "Agents",
+      label: "Active agents",
       align: "end",
       secondary: true,
-      sortValue: (d) => d.agents,
-      render: (d) => <span className="tabular-nums text-[var(--text-muted)]">{d.agents}</span>,
+      sortValue: (d) => d.activeAgents,
+      render: (d) => <span className="tabular-nums text-[var(--text-muted)]">{d.activeAgents}</span>,
     },
     {
       key: "calls",
-      label: "Answered / dialled",
+      label: "Answered / reachable",
       align: "end",
       secondary: true,
       sortValue: (d) => d.answered,
       render: (d) => (
-        <span className="tabular-nums">
-          {num(d.answered)}
-          <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.calls)}</span>
+        <span className="flex flex-col items-end leading-tight">
+          <span className="tabular-nums">
+            {num(d.answered)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.answered + d.noAnswer)}</span>
+          </span>
+          <RateCell value={d.answerRate} denom={d.answered + d.noAnswer} className="text-[11px] font-semibold" />
         </span>
       ),
-      bar: (d) => d.calls,
+      bar: (d) => d.answered + d.noAnswer,
     },
     {
       key: "confirmed",
       label: "Confirmed",
       align: "end",
       sortValue: (d) => d.confirmed,
-      render: (d) => <span className="font-semibold tabular-nums">{num(d.confirmed)}</span>,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums">
+            {num(d.confirmed)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+          </span>
+          <RateCell value={d.confirmRate} denom={d.handled} className="text-[11px] font-semibold" />
+        </span>
+      ),
       bar: (d) => d.confirmed,
     },
     {
-      key: "target",
-      label: "Target",
+      key: "delivered",
+      label: "Delivered",
       align: "end",
-      secondary: true,
-      sortValue: (d) => d.targetConfirmed,
-      render: (d) => <span className="tabular-nums text-[var(--text-muted)]">{num(d.targetConfirmed)}</span>,
-    },
-    {
-      key: "attainment",
-      label: "Attainment",
-      align: "end",
-      width: "9rem",
-      sortValue: (d) => ratio(d.confirmed, d.targetConfirmed),
-      render: (d) => <AttainmentCell actual={d.confirmed} target={d.targetConfirmed} />,
-    },
-    {
-      key: "onTarget",
-      label: "Agents on target",
-      align: "end",
-      secondary: true,
-      sortValue: (d) => ratio(d.agentsOnTarget, d.agents),
+      sortValue: (d) => d.delivered,
       render: (d) => (
-        <span className="tabular-nums">
-          {d.agentsOnTarget}
-          <span className="text-[11px] text-[var(--text-muted)]"> / {d.agents}</span>
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-medium tabular-nums">
+            {num(d.delivered)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+          </span>
+          <RateCell value={d.deliveryRate} denom={d.handled} className="text-[11px] font-semibold" />
         </span>
       ),
     },
@@ -317,51 +371,43 @@ export default function AgentsPerformancePage() {
       key: "revenue",
       label: "Revenue",
       align: "end",
-      sortValue: (d) => d.revenue,
-      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{money(d.revenue)}</span>,
-      bar: (d) => d.revenue,
+      sortValue: (d) => Number(d.revenue),
+      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{m(d.revenue)}</span>,
+      bar: (d) => Number(d.revenue),
     },
   ];
 
-  const detailColumns: Array<PagedColumn<AgentDayRow>> = [
+  const detailColumns: Array<PagedColumn<AgentPerfDetail>> = [
     {
       key: "date",
       label: "Date",
-      width: "7.5rem",
+      width: "7rem",
       sortValue: (r) => r.date,
-      render: (r) => (
-        <span className="flex flex-col">
-          <span className="font-semibold text-[var(--text)]">{shortDay(r.date)}</span>
-          <span className="text-[10.5px] text-[var(--text-muted)]">{weekdayOf(r.date)}</span>
-        </span>
-      ),
+      render: (r) => <span className="font-semibold text-[var(--text)]">{r.date}</span>,
     },
     {
       key: "agent",
       label: "Agent",
       width: "14rem",
-      sortValue: (r) => r.agent,
+      sortValue: (r) => r.name,
       render: (r) => (
-        <span className="flex items-center gap-2">
-          <Avatar name={r.agent} />
+        <span className="flex min-w-0 items-center gap-2">
+          <Avatar src={r.avatar} username={r.username} firstName={r.name.split(" ")[0]} lastName={r.name.split(" ").slice(1).join(" ")} size={24} />
           <span className="flex min-w-0 flex-col">
-            <span className="truncate font-medium text-[var(--text)]">{r.agent}</span>
-            <span className="text-[10.5px] text-[var(--text-muted)]">{r.team}</span>
+            <span className="truncate font-medium text-[var(--text)]">{r.name}</span>
+            <span className="truncate text-[10.5px] text-[var(--text-muted)]">@{r.username}</span>
           </span>
         </span>
       ),
     },
     {
       key: "calls",
-      label: "Answered / dialled",
+      label: "Answered",
       align: "end",
       secondary: true,
       sortValue: (r) => r.answered,
       render: (r) => (
-        <span className="tabular-nums">
-          {num(r.answered)}
-          <span className="text-[11px] text-[var(--text-muted)]"> / {num(r.calls)}</span>
-        </span>
+        <RateCell value={r.answerRate} denom={r.answered + r.noAnswer} className="tabular-nums" />
       ),
     },
     {
@@ -373,307 +419,133 @@ export default function AgentsPerformancePage() {
       bar: (r) => r.confirmed,
     },
     {
-      key: "target",
-      label: "Target",
+      key: "delivered",
+      label: "Delivered",
       align: "end",
-      sortValue: (r) => r.targetConfirmed,
-      render: (r) => <span className="tabular-nums text-[var(--text-muted)]">{num(r.targetConfirmed)}</span>,
-    },
-    {
-      key: "attainment",
-      label: "Attainment",
-      align: "end",
-      width: "8rem",
-      sortValue: (r) => ratio(r.confirmed, r.targetConfirmed),
-      render: (r) => <AttainmentCell actual={r.confirmed} target={r.targetConfirmed} compact />,
-    },
-    {
-      key: "band",
-      label: "Result",
-      align: "end",
-      secondary: true,
-      sortValue: (r) => ratio(r.confirmed, r.targetConfirmed),
-      render: (r) => <BandChip actual={r.confirmed} target={r.targetConfirmed} />,
+      sortValue: (r) => r.delivered,
+      render: (r) => <span className="tabular-nums text-[var(--text-muted)]">{num(r.delivered)}</span>,
     },
     {
       key: "revenue",
       label: "Revenue",
       align: "end",
-      sortValue: (r) => r.revenue,
-      render: (r) => <span className="font-semibold tabular-nums text-[var(--text)]">{money(r.revenue)}</span>,
-      bar: (r) => r.revenue,
+      sortValue: (r) => Number(r.revenue),
+      render: (r) => <span className="font-semibold tabular-nums text-[var(--text)]">{m(r.revenue)}</span>,
+      bar: (r) => Number(r.revenue),
     },
   ];
-
-  /* -- export ------------------------------------------------------------- */
-
-  const buildSheets = React.useCallback((): Sheet[] => {
-    const notes = exportNotes("Agent performance", filters, range);
-    const scope = [
-      people.agents.length > 0 ? `Agents: ${people.agents.join(", ")}` : null,
-      people.teams.length > 0 ? `Teams: ${people.teams.join(", ")}` : null,
-      people.seniorities.length > 0 ? `Levels: ${people.seniorities.join(", ")}` : null,
-      people.bands.length > 0 ? `Attainment: ${people.bands.join(", ")}` : null,
-      people.query.trim() ? `Search: ${people.query.trim()}` : null,
-    ].filter(Boolean) as string[];
-    // The people filters go in the sheet header too — a workbook that says
-    // "Agent performance, August" but silently holds only the Gulf desk is a
-    // workbook someone will reconcile against the wrong total.
-    const allNotes = scope.length > 0 ? [...notes, scope.join(" · ")] : notes;
-
-    return [
-      {
-        name: "By agent",
-        notes: allNotes,
-        columns: [
-          { header: "Agent ID", width: 10 },
-          { header: "Agent", width: 22 },
-          { header: "Team", width: 12 },
-          { header: "Level", width: 10 },
-          { header: "Days", width: 8, format: "int" },
-          { header: "Dialled", width: 11, format: "int" },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Target", width: 11, format: "int" },
-          { header: "Attainment", width: 12, format: "percent" },
-          { header: "Days on target", width: 14, format: "int" },
-          { header: "Conversion", width: 12, format: "percent" },
-          { header: "Avg talk (min)", width: 14, format: "int" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Target revenue", width: 15, format: "money" },
-          { header: "SLA", width: 10, format: "percent" },
-        ],
-        rows: byAgent.map((a) => [
-          a.agentId,
-          a.agent,
-          a.team,
-          a.seniority,
-          a.days,
-          a.calls,
-          a.answered,
-          a.confirmed,
-          a.targetConfirmed,
-          ratio(a.confirmed, a.targetConfirmed),
-          a.daysOnTarget,
-          ratio(a.confirmed, a.answered),
-          Number(ratio(a.talkMinutes, a.answered).toFixed(1)),
-          a.revenue,
-          a.targetRevenue,
-          a.sla,
-        ]),
-      },
-      {
-        name: "By date",
-        notes: allNotes,
-        columns: [
-          { header: "Date", width: 12, format: "date" },
-          { header: "Weekday", width: 10 },
-          { header: "Agents", width: 9, format: "int" },
-          { header: "Dialled", width: 11, format: "int" },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Target", width: 11, format: "int" },
-          { header: "Attainment", width: 12, format: "percent" },
-          { header: "Agents on target", width: 16, format: "int" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Target revenue", width: 15, format: "money" },
-        ],
-        rows: byDate.map((d) => [
-          d.date,
-          weekdayOf(d.date),
-          d.agents,
-          d.calls,
-          d.answered,
-          d.confirmed,
-          d.targetConfirmed,
-          ratio(d.confirmed, d.targetConfirmed),
-          d.agentsOnTarget,
-          d.revenue,
-          d.targetRevenue,
-        ]),
-      },
-      {
-        name: "Agent by day",
-        notes: allNotes,
-        columns: [
-          { header: "Date", width: 12, format: "date" },
-          { header: "Agent ID", width: 10 },
-          { header: "Agent", width: 22 },
-          { header: "Team", width: 12 },
-          { header: "Dialled", width: 11, format: "int" },
-          { header: "Answered", width: 11, format: "int" },
-          { header: "Confirmed", width: 12, format: "int" },
-          { header: "Target", width: 11, format: "int" },
-          { header: "Attainment", width: 12, format: "percent" },
-          { header: "Revenue", width: 14, format: "money" },
-        ],
-        rows: rows.map((r) => [
-          r.date,
-          r.agentId,
-          r.agent,
-          r.team,
-          r.calls,
-          r.answered,
-          r.confirmed,
-          r.targetConfirmed,
-          ratio(r.confirmed, r.targetConfirmed),
-          r.revenue,
-        ]),
-      },
-    ];
-  }, [filters, range, people, byAgent, byDate, rows]);
 
   return (
     <div className="cs-report pb-10">
       <ReportHeader
         title="Agent performance"
-        description="Confirmed orders against quota, by agent and by day. Targets come from the planned day, so a quiet Tuesday is still a miss."
+        compact
         data={data}
         buildSheets={buildSheets}
         exportBase="Agent-performance"
-        extra={<AgentFilterControls filters={people} countries={filters.countries} />}
+        server={{ start: startAgentsPerformanceExport, poll: pollAgentsPerformanceExportJob }}
       />
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Desk attainment"
-          sub="confirmed vs quota"
-          tone={attainment >= 1 ? "success" : attainment >= 0.85 ? "amber" : "danger"}
-          value={pct(attainment, 0)}
-          hasDelta={!bandActive}
-          delta={delta(attainment, prevAttainment)}
-          footnote={`${num(totals.confirmed)} confirmed against a ${num(totals.target)} target`}
-        />
-        <StatCard
-          label="Agent-days on quota"
-          sub={`${agentsOnTarget} of ${byAgent.length} agents over the window`}
-          tone={onTargetRate >= 0.5 ? "success" : "amber"}
-          value={pct(onTargetRate, 0)}
-          hasDelta={!bandActive}
-          delta={delta(onTargetRate, prevOnTargetRate)}
-          footnote={`${num(totals.daysOnTarget)} of ${num(rows.length)} agent-days hit quota`}
-        />
-        <StatCard
-          label="Top performer"
-          sub={best ? `${best.team} · ${best.seniority}` : "—"}
-          tone="violet"
-          value={best ? best.agent : "—"}
-          hasDelta={false}
-          footnote={
-            best
-              ? `${pct(ratio(best.confirmed, best.targetConfirmed), 0)} of quota · ${money(best.revenue)}`
-              : "No agent in scope"
-          }
-        />
-        <StatCard
-          label="Revenue vs plan"
-          sub="delivered"
-          tone={revenueAttainment >= 1 ? "success" : "amber"}
-          value={money(totals.revenue)}
-          hasDelta={!bandActive}
-          delta={delta(revenueAttainment, prevRevenueAttainment)}
-          footnote={`plan ${money(totals.targetRevenue)} · ${pct(revenueAttainment, 0)} attained`}
-        />
-      </div>
-
-      {bandActive && (
-        <p className="mt-2 text-[11.5px] text-[var(--text-muted)]">
-          An attainment band is active, so these totals cover only the agent-days
-          in that band — and the period comparison is hidden, because filtering
-          rows by their result and then comparing that result to another period
-          measures the filter rather than the desk.
-        </p>
+      {error && (
+        <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+          {error}
+        </div>
       )}
 
-      <div className="mt-3 grid grid-cols-1 gap-3">
-        <ChartCard
-          title="Agent scorecard"
-          description="Grouped by agent — one row per person for the whole window. Attainment bars stop at the quota, so 100% is the same position down the column."
-          footer="Sort any column. Targets are per-agent quotas, not an equal split — a Lead carries a stretch factor a first-month junior does not."
-        >
-          <PagedTable
-            rows={byAgent}
-            columns={agentColumns}
-            rowKey={(a) => a.agentId}
-            defaultSort={{ key: "attainment", dir: "desc" }}
-            defaultPageSize={10}
-            numbered
-            minWidth={980}
-            noun="agents"
-            resetKey={resetKey}
-            empty="No agent matches these filters."
+      <div
+        className={
+          loading
+            ? "pointer-events-none opacity-60 transition-opacity"
+            : "transition-opacity"
+        }
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Active agents"
+            tone="brand"
+            value={s ? compact(s.activeAgents) : "—"}
+            delta={s ? delta(s.activeAgents, s.activeAgentsPrev) : null}
+            trend={trend.map((b) => b.activeAgents)}
+            trendLabels={labels}
+            format={compact}
           />
-        </ChartCard>
+          <StatCard
+            label="Answer rate"
+            sub="sent excluded"
+            tone="violet"
+            value={s ? pct(s.answerRate) : "—"}
+            delta={s ? delta(s.answerRate, s.answerRatePrev) : null}
+            trend={trend.map((b) => (b.answered + b.noAnswer > 0 ? b.answered / (b.answered + b.noAnswer) : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Confirm rate"
+            sub="pending excluded"
+            tone="success"
+            value={s ? pct(s.confirmRate) : "—"}
+            delta={s ? delta(s.confirmRate, s.confirmRatePrev) : null}
+            trend={trend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Revenue"
+            sub="delivered"
+            tone="amber"
+            value={s ? m(s.revenue, { compact: true }) : "—"}
+            delta={s ? delta(Number(s.revenue), Number(s.revenuePrev)) : null}
+            trend={trend.map((b) => Number(b.revenue))}
+            trendLabels={labels}
+            format={(n) => m(n, { compact: true })}
+          />
+        </div>
 
-        <ChartCard
-          title="Daily desk performance"
-          description="Grouped by date — one row per day in the window, newest first. On “This month” that is one row per day of the month."
-          footer="Weekends carry a higher plan than mid-week: the target follows the demand curve rather than being a flat daily number."
-        >
-          <PagedTable
-            rows={byDate}
-            columns={dateColumns}
-            rowKey={(d) => d.date}
-            defaultSort={{ key: "date", dir: "desc" }}
-            defaultPageSize={10}
-            minWidth={900}
-            noun="days"
-            resetKey={resetKey}
-            empty="No day matches these filters."
-          />
-        </ChartCard>
+        <div className="mt-3 grid grid-cols-1 gap-3">
+          <ChartCard title="Agent scorecard">
+            <PagedTable
+              rows={byAgent}
+              columns={agentColumns}
+              rowKey={(a) => a.agentId}
+              defaultSort={{ key: "confirmed", dir: "desc" }}
+              defaultPageSize={10}
+              numbered
+              minWidth={880}
+              noun="agents"
+              resetKey={resetKey}
+              empty="No agent in this window."
+            />
+          </ChartCard>
 
-        <ChartCard
-          title="Agent by day"
-          description={`Every agent-day in the window — ${num(rows.length)} rows. This is the grid you open when a day looks wrong and you need to know whose day it was.`}
-          footer="Filter by attainment band to jump straight to the misses, then sort by date to see whether they cluster."
-        >
-          <PagedTable
-            rows={rows}
-            columns={detailColumns}
-            rowKey={(r) => `${r.date}|${r.agentId}`}
-            defaultSort={{ key: "date", dir: "desc" }}
-            defaultPageSize={25}
-            minWidth={880}
-            noun="agent-days"
-            resetKey={resetKey}
-            empty="No agent-day matches these filters."
-          />
-        </ChartCard>
+          <ChartCard title="Daily desk performance">
+            <PagedTable
+              rows={byDate}
+              columns={dateColumns}
+              rowKey={(d) => d.date}
+              defaultSort={{ key: "date", dir: "desc" }}
+              defaultPageSize={10}
+              minWidth={820}
+              noun="days"
+              resetKey={resetKey}
+              empty="No day in this window."
+            />
+          </ChartCard>
+
+          <ChartCard title="Agent by day">
+            <PagedTable
+              rows={detail}
+              columns={detailColumns}
+              rowKey={(r) => `${r.date}|${r.agentId}`}
+              defaultSort={{ key: "date", dir: "desc" }}
+              defaultPageSize={25}
+              minWidth={780}
+              noun="rows"
+              resetKey={resetKey}
+              empty="No agent-day in this window."
+            />
+          </ChartCard>
+        </div>
       </div>
     </div>
-  );
-}
-
-/**
- * Window totals for a set of agent-days.
- *
- * A named function rather than an inline reduce because BOTH windows are summed
- * here — a hand-rolled second copy for the comparison period is exactly how a
- * delta ends up measuring two subtly different things.
- */
-function sumRows(rows: AgentDayRow[]) {
-  return rows.reduce(
-    (acc, r) => {
-      acc.confirmed += r.confirmed;
-      acc.target += r.targetConfirmed;
-      acc.revenue += r.revenue;
-      acc.targetRevenue += r.targetRevenue;
-      acc.calls += r.calls;
-      acc.answered += r.answered;
-      acc.talk += r.talkMinutes;
-      if (r.confirmed >= r.targetConfirmed) acc.daysOnTarget += 1;
-      return acc;
-    },
-    {
-      confirmed: 0,
-      target: 0,
-      revenue: 0,
-      targetRevenue: 0,
-      calls: 0,
-      answered: 0,
-      talk: 0,
-      daysOnTarget: 0,
-    },
   );
 }

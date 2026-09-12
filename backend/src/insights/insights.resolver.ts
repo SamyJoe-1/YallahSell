@@ -1,0 +1,92 @@
+import { Args, ID, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { UseGuards } from '@nestjs/common';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { AuthzService } from '../authz/authz.service';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AppException } from '../common/errors/app.exception';
+import { ExportJobModel } from '../admin/admin.models';
+import {
+  ReportExportFormat,
+  ReportFilterInput,
+} from '../reports/reports.models';
+import { InsightsService } from './insights.service';
+import { InsightsExportService } from './insights-export.service';
+import { InsightsPayloadModel } from './insights.models';
+
+/**
+ * Insights & performance — one read query, plus the PDF export job.
+ *
+ * SAME TWO GRANTS AS REPORTS, resolved HERE rather than by the guard:
+ *   reports.view     staff — platform totals; `merchantId` is a free filter.
+ *   reports.viewOwn  merchant — the same page, `merchantId` FORCED to `me.id`.
+ *
+ * One grant for the whole reporting section is deliberate (see
+ * prisma/permissions.mjs): these are views of one aggregate, and a role that
+ * may read revenue but not the delivery rate behind it is a role nobody has
+ * asked for. `.view` wins when a caller somehow holds both.
+ */
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+export class InsightsResolver {
+  constructor(
+    private readonly service: InsightsService,
+    private readonly exports: InsightsExportService,
+    private readonly authz: AuthzService,
+  ) {}
+
+  private async scopeFilter(
+    filter: ReportFilterInput,
+    me: AuthContextUser,
+  ): Promise<ReportFilterInput> {
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    if (perms.has('reports.view')) return filter;
+    if (perms.has('reports.viewOwn')) {
+      return { ...filter, merchantId: String(me.id) };
+    }
+    throw AppException.forbidden();
+  }
+
+  @Query(() => InsightsPayloadModel, {
+    description:
+      'Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-centre leaderboard and the call-load grid. Same filter input and same grants as `report`.',
+  })
+  async insights(
+    @Args('filter') filter: ReportFilterInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<InsightsPayloadModel> {
+    return this.service.insights(await this.scopeFilter(filter, me));
+  }
+
+  @Mutation(() => ExportJobModel, {
+    description:
+      'Generate a structured PDF of the current insights view (every figure, every row). xlsx is produced client-side.',
+  })
+  async insightsStartExport(
+    @Args('filter') filter: ReportFilterInput,
+    @Args('format', { type: () => ReportExportFormat })
+    format: ReportExportFormat,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    if (format !== ReportExportFormat.PDF) {
+      throw AppException.validation(
+        'Only PDF is generated server-side; xlsx is built in the browser.',
+      );
+    }
+    return this.exports.start(me.id, await this.scopeFilter(filter, me));
+  }
+
+  @Query(() => ExportJobModel, {
+    description: 'Poll an insights export job started with insightsStartExport.',
+  })
+  insightsExportJob(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    // No extra grant check: a job id only ever comes from `insightsStartExport`
+    // (which enforces the scope), and `exports.job` is owner-scoped — it throws
+    // for anyone but the caller who started it.
+    return this.exports.job(id, me.id);
+  }
+}

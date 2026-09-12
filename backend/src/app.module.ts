@@ -33,6 +33,8 @@ import { PricingModule } from './pricing/pricing.module';
 import { WalletModule } from './wallet/wallet.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { ReportsModule } from './reports/reports.module';
+import { InsightsModule } from './insights/insights.module';
+import { AgentsPerformanceModule } from './agents-performance/agents-performance.module';
 import { StockReportModule } from './stock-report/stock-report.module';
 import { GeoModule } from './geo/geo.module';
 import { CacheAdminModule } from './cache-admin/cache-admin.module';
@@ -90,6 +92,8 @@ import { PartnerApiModule } from './partner-api/partner-api.module';
     WalletModule,
     InvoicesModule,
     ReportsModule,
+    InsightsModule,
+    AgentsPerformanceModule,
     StockReportModule,
     GeoModule,
     CacheAdminModule,

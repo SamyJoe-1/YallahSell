@@ -511,6 +511,99 @@ input AdvanceOrderDispatchInput {
   to: OrderDispatchStage!
 }
 
+type AgentPerfAgentModel {
+  agentId: ID!
+  answerRate: Float!
+  answered: Int!
+  avatar: String
+  confirmRate: Float!
+  confirmed: Int!
+  daysActive: Int!
+  delivered: Int!
+  deliveryRate: Float!
+  handled: Int!
+  name: String!
+  noAnswer: Int!
+  orders: Int!
+  revenue: String!
+  username: String!
+}
+
+type AgentPerfDateModel {
+  activeAgents: Int!
+  answerRate: Float!
+  answered: Int!
+  confirmRate: Float!
+  confirmed: Int!
+  date: String!
+  delivered: Int!
+  deliveryRate: Float!
+  handled: Int!
+  noAnswer: Int!
+  orders: Int!
+  revenue: String!
+}
+
+type AgentPerfDetailModel {
+  agentId: ID!
+  answerRate: Float!
+  answered: Int!
+  avatar: String
+  confirmRate: Float!
+  confirmed: Int!
+  date: String!
+  delivered: Int!
+  deliveryRate: Float!
+  handled: Int!
+  name: String!
+  noAnswer: Int!
+  orders: Int!
+  revenue: String!
+  username: String!
+}
+
+type AgentPerfPayloadModel {
+  byAgent: [AgentPerfAgentModel!]!
+  byDate: [AgentPerfDateModel!]!
+  converted: Boolean!
+  detail: [AgentPerfDetailModel!]!
+  displayCurrency: String!
+  displayCurrencySymbol: String!
+  grain: String!
+  summary: AgentPerfSummaryModel!
+  trend: [AgentPerfTrendBucketModel!]!
+}
+
+type AgentPerfSummaryModel {
+  activeAgents: Int!
+  activeAgentsPrev: Int!
+  answerRate: Float!
+  answerRatePrev: Float!
+  answered: Int!
+  confirmRate: Float!
+  confirmRatePrev: Float!
+  confirmed: Int!
+  delivered: Int!
+  deliveryRate: Float!
+  deliveryRatePrev: Float!
+  handled: Int!
+  noAnswer: Int!
+  revenue: String!
+  revenuePrev: String!
+}
+
+type AgentPerfTrendBucketModel {
+  activeAgents: Int!
+  answered: Int!
+  confirmed: Int!
+  delivered: Int!
+  handled: Int!
+  key: String!
+  label: String!
+  noAnswer: Int!
+  revenue: String!
+}
+
 type AppLogEntryModel {
   code: String!
   contextJson: String
@@ -1147,6 +1240,87 @@ input ImportOrdersInput {
   Phones (E.164) imported by EARLIER chunks of this same file. Echoed back from each chunk’s `importedPhones` — this is what makes the in-file duplicate check work across a chunk boundary with no server-side session.
   """
   seenPhones: [String!]
+}
+
+type InsightsAgentModel {
+  agentId: ID!
+  answerRate: Float!
+  answered: Int!
+  avatar: String
+  calls: Int!
+  confirmRate: Float!
+  confirmed: Int!
+  delivered: Int!
+  deliveryRate: Float!
+  handled: Int!
+  name: String!
+  noAnswer: Int!
+  orders: Int!
+  revenue: String!
+  username: String!
+}
+
+type InsightsCallCellModel {
+  answered: Int!
+  calls: Int!
+  hour: Int!
+  weekday: Int!
+}
+
+type InsightsPayloadModel {
+  agents: [InsightsAgentModel!]!
+  callLoad: [InsightsCallCellModel!]!
+  converted: Boolean!
+  displayCurrency: String!
+  displayCurrencySymbol: String!
+  grain: String!
+  statusGroups: [InsightsStatusGroupModel!]!
+  summary: InsightsSummaryModel!
+  trend: [InsightsTrendBucketModel!]!
+}
+
+type InsightsStatusGroupModel {
+  count: Int!
+  key: String!
+  label: String!
+  share: Float!
+  statuses: [String!]!
+}
+
+type InsightsSummaryModel {
+  answerRate: Float!
+  answered: Int!
+  calls: Int!
+  callsEmail: Int!
+  callsPhone: Int!
+  callsPrev: Int!
+  callsWhatsapp: Int!
+  confirmationRate: Float!
+  delivered: Int!
+  deliveryRate: Float!
+  deliveryRatePrev: Float!
+  handled: Int!
+  handledPrev: Int!
+  marketplaceProducts: Int!
+  noAnswer: Int!
+  pending: Int!
+  productsTotal: Int!
+  returnRate: Float!
+  returnRatePrev: Float!
+  returned: Int!
+  sent: Int!
+}
+
+type InsightsTrendBucketModel {
+  calls: Int!
+  confirmed: Int!
+  delivered: Int!
+  handled: Int!
+  inTransit: Int!
+  key: String!
+  label: String!
+  orders: Int!
+  returned: Int!
 }
 
 type IntakeJob {
@@ -1971,6 +2145,11 @@ type Mutation {
   advanceOrderDispatch(input: AdvanceOrderDispatchInput!): Boolean!
 
   """
+  Generate a structured PDF of the current agent performance view. xlsx is produced client-side.
+  """
+  agentsPerformanceStartExport(filter: ReportFilterInput!, format: ReportExportFormat!): ExportJob!
+
+  """
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
   """
   assignOrders(input: AssignOrdersInput!): Int!
@@ -2038,6 +2217,11 @@ type Mutation {
   Phase 2: import one chunk of grouped rows. Eight statements regardless of chunk size. Each chunk is its own transaction — partial success is intended.
   """
   importOrders(input: ImportOrdersInput!): OrderImportResult!
+
+  """
+  Generate a structured PDF of the current insights view (every figure, every row). xlsx is produced client-side.
+  """
+  insightsStartExport(filter: ReportFilterInput!, format: ReportExportFormat!): ExportJob!
 
   """
   Log a contact attempt. May move the order by itself: answered → processing, no-answer → no_answer, and the 9th consecutive miss cancels with reason 56.
@@ -3339,6 +3523,16 @@ type Query {
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
   """
   adminWalletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+
+  """
+  Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
+  """
+  agentsPerformance(filter: ReportFilterInput!): AgentPerfPayloadModel!
+
+  """
+  Poll an agent performance export job started with agentsPerformanceStartExport.
+  """
+  agentsPerformanceExportJob(id: ID!): ExportJob!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
@@ -3395,6 +3589,14 @@ type Query {
   A ready Google consent URL. Navigate the browser to it; Google redirects back to /integrations/google/callback which stores the grant and bounces to `returnTo`.
   """
   googleAuthorizeUrl(returnTo: String): String!
+
+  """
+  Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-centre leaderboard and the call-load grid. Same filter input and same grants as `report`.
+  """
+  insights(filter: ReportFilterInput!): InsightsPayloadModel!
+
+  """Poll an insights export job started with insightsStartExport."""
+  insightsExportJob(id: ID!): ExportJob!
   intakeJob(id: ID!): IntakeJobDetail
   intakeJobs(integrationId: ID, page: Int! = 1, perPage: Int! = 25, search: String, source: IntakeJobSource, status: IntakeJobStatus): IntakeJobPage!
   integration(id: ID!): IntegrationDetail!

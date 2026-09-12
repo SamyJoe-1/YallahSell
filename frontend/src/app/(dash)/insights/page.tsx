@@ -3,503 +3,660 @@
 import * as React from "react";
 import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
-import { ChartCard } from "@/components/analytics/ChartCard";
+import { ChartCard, Segmented } from "@/components/analytics/ChartCard";
 import { RankTable } from "@/components/analytics/RankTable";
+import { StatusBreakdown } from "@/components/analytics/StatusBreakdown";
+import { BAND, RateCell, bandClass } from "@/components/analytics/RateCell";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
+import { Avatar } from "@/components/profile/Avatar";
+import { BarChart, HeatMap, LineChart, RadialGauge, STATUS_COLOR } from "@/components/charts";
+import type { Sheet } from "@/lib/analytics/export";
+import { fetchDialCodes } from "@/lib/api/geo";
 import {
-  BarChart,
-  FunnelChart,
-  HeatMap,
-  LineChart,
-  RadialGauge,
-  SERIES,
-  STATUS_COLOR,
-} from "@/components/charts";
-import { exportNotes, type Sheet } from "@/lib/analytics/export";
-import {
-  agentPerformance,
-  bucketTotals,
-  carrierPerformance,
-  callHeatmap,
-  type AgentRow,
-  type CarrierRow,
-} from "@/lib/analytics/mock";
-import { compact, delta, duration, money, num, pct, ratio } from "@/lib/analytics/format";
+  fetchInsights,
+  pollInsightsExportJob,
+  startInsightsExport,
+  type InsightsAgent,
+  type InsightsPayload,
+  type InsightsTrendBucket,
+} from "@/lib/api/insights";
+import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
 
 /**
- * INSIGHTS & PERFORMANCE — the operational view.
+ * INSIGHTS & PERFORMANCE — the operational view, wired to real order data.
  *
- * Reports answers "how much did we make". This page answers "where is it
- * leaking": which step of the funnel loses the most, which agents convert,
- * which carrier is quietly eating the margin in returns. Every panel is about
- * a RATE, not a total, because that is what an operator can actually act on.
+ * Reports answers "how much did we make". This answers "where is it leaking":
+ * which pile the orders are sitting in, which agent closes calls, how the
+ * fulfilment outcomes move, and when the phones ring. Every panel is about a
+ * RATE or a BACKLOG, not a total, because that is what an operator can act on.
+ *
+ * One request (`fetchInsights`) returns everything on the page — same filter
+ * bar, same window resolution and same export control as `/reports`, because
+ * they are two views of one aggregate and a second filter implementation is a
+ * second set of numbers that disagree.
+ *
+ * MONEY is reported in the orders' own currency; when the selection spans more
+ * than one it is converted to USD (`payload.displayCurrency` / `.converted`).
  */
 
 const HOURS = Array.from({ length: 24 }, (_, h) => `${h}`.padStart(2, "0"));
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
+type HeatMetric = "calls" | "answered";
+
 export default function InsightsPage() {
   const data = useReportFilters();
-  const { filters, range, buckets, rows, totals, prevTotals } = data;
+  const { apiInput } = data;
+  const [heatMetric, setHeatMetric] = React.useState<HeatMetric>("calls");
 
-  const series = React.useMemo(() => bucketTotals(buckets, rows), [buckets, rows]);
-  const agents = React.useMemo(
-    () => agentPerformance(filters.countries, range),
-    [filters.countries, range],
+  // The country filter travels as ISO codes (shared with the sibling pages);
+  // the API wants ids. Wait for the map before firing so a filtered load never
+  // silently drops its markets. Same handshake as `/reports`.
+  const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
+  React.useEffect(() => {
+    fetchDialCodes()
+      .then((list) => setCodeToId(new Map(list.map((d) => [d.code, d.countryId]))))
+      .catch(() => undefined);
+  }, []);
+
+  const [payload, setPayload] = React.useState<InsightsPayload | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const countryIds = React.useMemo(
+    () =>
+      apiInput.countryCodes
+        .map((c) => codeToId.get(c))
+        .filter((n): n is number => typeof n === "number"),
+    [apiInput.countryCodes, codeToId],
   );
-  const carriers = React.useMemo(
-    () => carrierPerformance(filters.countries, range),
-    [filters.countries, range],
+  const ready = apiInput.countryCodes.length === 0 || codeToId.size > 0;
+
+  const queryKey = JSON.stringify({
+    from: apiInput.from,
+    to: apiInput.to,
+    df: apiInput.dateField,
+    cc: countryIds,
+    m: apiInput.merchantId ?? null,
+    p: apiInput.productId ?? null,
+    a: apiInput.agentId ?? null,
+  });
+
+  React.useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchInsights({
+      from: apiInput.from,
+      to: apiInput.to,
+      dateField: apiInput.dateField,
+      countryIds: countryIds.length ? countryIds : undefined,
+      merchantId: apiInput.merchantId,
+      productId: apiInput.productId,
+      agentId: apiInput.agentId,
+    })
+      .then((p) => {
+        if (alive) setPayload(p);
+      })
+      .catch((e: Error) => {
+        if (alive) setError(e.message || "Could not load the insights.");
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey, ready]);
+
+  const cur = payload?.displayCurrency ?? "USD";
+  const curSym = payload?.displayCurrencySymbol ?? undefined;
+  const m = (v: number | string, o?: { compact?: boolean }): string =>
+    fmtMoney(v, cur, { ...o, symbol: curSym });
+
+  const s = payload?.summary;
+  const trend: InsightsTrendBucket[] = React.useMemo(
+    () => payload?.trend ?? [],
+    [payload],
   );
-  const heat = React.useMemo(() => callHeatmap(filters.countries, range), [filters.countries, range]);
+  const labels = React.useMemo(() => trend.map((b) => b.label), [trend]);
 
-  /* Rates, each with its previous-period counterpart for the delta chips. */
-  const confirmRate = ratio(totals.confirmed, totals.orders);
-  const prevConfirmRate = ratio(prevTotals.confirmed, prevTotals.orders);
-  const settled = totals.delivered + totals.returned;
-  const deliveryRate = ratio(totals.delivered, settled);
-  const prevDeliveryRate = ratio(prevTotals.delivered, prevTotals.delivered + prevTotals.returned);
-  const returnRate = ratio(totals.returned, settled);
-  const prevReturnRate = ratio(prevTotals.returned, prevTotals.delivered + prevTotals.returned);
-  const answerRate = ratio(totals.answered, totals.calls);
-  const avgTalk = ratio(totals.talkMinutes, totals.answered);
-  const prevAvgTalk = ratio(prevTotals.talkMinutes, prevTotals.answered);
-  const callsPerOrder = ratio(totals.calls, totals.confirmed);
-  const returnCost = totals.returned * ratio(totals.shippingCost, Math.max(1, totals.shipped)) * 2;
+  /**
+   * The scorecard reads NEWEST FIRST while the chart beside it reads oldest to
+   * newest, and that is deliberate. A chart is a shape you read left to right;
+   * a table is a lookup, and the row anyone opens this page for is the most
+   * recent one. Left ascending, the first eight rows of a 30-day window are the
+   * eight days furthest from today — which on a young account is eight rows of
+   * zeros and nothing else.
+   */
+  const recentFirst = React.useMemo(() => [...trend].reverse(), [trend]);
 
-  const labels = buckets.map((b) => b.label);
+  /** The sparse call grid expanded to the full 7 x 24 the heat map draws. */
+  const heat = React.useMemo(() => {
+    const grid: number[][] = Array.from({ length: 7 }, () =>
+      Array.from({ length: 24 }, () => 0),
+    );
+    for (const c of payload?.callLoad ?? []) {
+      if (c.weekday < 0 || c.weekday > 6 || c.hour < 0 || c.hour > 23) continue;
+      grid[c.weekday][c.hour] = heatMetric === "calls" ? c.calls : c.answered;
+    }
+    return grid;
+  }, [payload, heatMetric]);
 
-  /** The bar the leaderboard is coloured against — see the Conversion column. */
-  const teamAverage = ratio(totals.confirmed, totals.answered);
 
   const buildSheets = React.useCallback((): Sheet[] => {
-    const notes = exportNotes("Insights & performance", filters, range);
+    if (!payload) return [];
+    const notes = [
+      `YallahSell — Insights & performance`,
+      `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
+      `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
+      `Currency: ${payload.displayCurrencySymbol} (${payload.displayCurrency})${payload.converted ? " (converted)" : ""}`,
+      `Rates are taken over orders that are NOT pending. Call times are UTC.`,
+      `Generated: ${new Date().toLocaleString("en-GB")}`,
+    ];
+    const sm = payload.summary;
     return [
       {
-        name: "Funnel",
+        name: "Summary",
         notes,
         columns: [
-          { header: "Stage", width: 20 },
-          { header: "Count", width: 13, format: "int" },
-          { header: "Step conversion", width: 16, format: "percent" },
-          { header: "Overall conversion", width: 18, format: "percent" },
+          { header: "Metric", width: 26 },
+          { header: "Value", width: 16 },
+          { header: "Basis", width: 44 },
         ],
-        rows: (() => {
-          const stages: Array<[string, number]> = [
-            ["Visits", totals.visits],
-            ["Add to cart", totals.addToCart],
-            ["Checkout started", totals.checkout],
-            ["Leads captured", totals.leads],
-            ["Confirmed", totals.confirmed],
-            ["Shipped", totals.shipped],
-            ["Delivered", totals.delivered],
-          ];
-          const top = stages[0][1];
-          return stages.map(([name, value], i) => [
-            name,
-            value,
-            i === 0 ? 1 : ratio(value, stages[i - 1][1]),
-            ratio(value, top),
-          ]);
-        })(),
+        rows: [
+          ["Marketplace products", sm.marketplaceProducts, `of ${sm.productsTotal} products on file`],
+          // Rates go in PRE-FORMATTED on this sheet. Its "Value" column holds
+          // counts and rates side by side, so it carries no cell format — and a
+          // raw 0.0666 in a column of whole numbers is read as six-hundredths of
+          // an order, not as 6.7%. The typed columns on the other sheets keep
+          // their fractions, where the percent format does the scaling.
+          ["Delivery rate", pct(sm.deliveryRate), `${sm.delivered} delivered of ${sm.handled} non-pending`],
+          ["Return rate", pct(sm.returnRate), `${sm.returned} returned of ${sm.handled} non-pending`],
+          ["Contacts logged", sm.calls, `phone ${sm.callsPhone} · WhatsApp ${sm.callsWhatsapp} · email ${sm.callsEmail}`],
+          ["Confirmation rate", pct(sm.confirmationRate), "reached confirmation ÷ non-pending"],
+          ["Answer rate", pct(sm.answerRate), `${sm.answered} answered / ${sm.noAnswer} no answer (sent excluded)`],
+          ["Untouched orders", sm.pending, "still pending — nobody has started"],
+        ],
+      },
+      {
+        name: "Status breakdown",
+        notes,
+        columns: [
+          { header: "Group", width: 18 },
+          { header: "Statuses", width: 26 },
+          { header: "Orders", width: 11, format: "int" },
+          { header: "Share", width: 11, format: "percent" },
+        ],
+        rows: payload.statusGroups.map((g) => [
+          g.label,
+          g.statuses.join(", "),
+          g.count,
+          g.share,
+        ]),
+      },
+      {
+        name: "Outcomes over time",
+        notes,
+        columns: [
+          { header: "Bucket", width: 14 },
+          { header: "Orders", width: 11, format: "int" },
+          { header: "Non-pending", width: 13, format: "int" },
+          { header: "Confirmed", width: 12, format: "int" },
+          { header: "In transit", width: 12, format: "int" },
+          { header: "Delivered", width: 12, format: "int" },
+          { header: "Returned", width: 11, format: "int" },
+          { header: "Delivery rate", width: 14, format: "percent" },
+          { header: "Return rate", width: 13, format: "percent" },
+        ],
+        rows: payload.trend.map((b) => [
+          b.label,
+          b.orders,
+          b.handled,
+          b.confirmed,
+          b.inTransit,
+          b.delivered,
+          b.returned,
+          b.handled > 0 ? b.delivered / b.handled : 0,
+          b.handled > 0 ? b.returned / b.handled : 0,
+        ]),
       },
       {
         name: "Agents",
         notes,
         columns: [
-          { header: "Agent", width: 22 },
-          { header: "Team", width: 12 },
-          { header: "Calls", width: 11, format: "int" },
+          { header: "Agent", width: 24 },
+          { header: "Username", width: 18 },
           { header: "Answered", width: 12, format: "int" },
+          { header: "Calls", width: 11, format: "int" },
           { header: "Answer rate", width: 13, format: "percent" },
           { header: "Confirmed", width: 12, format: "int" },
-          { header: "Conversion", width: 13, format: "percent" },
-          { header: "Avg talk (min)", width: 14, format: "int" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "SLA", width: 10, format: "percent" },
-        ],
-        rows: agents.map((a) => [
-          a.name,
-          a.team,
-          a.calls,
-          a.answered,
-          ratio(a.answered, a.calls),
-          a.confirmed,
-          ratio(a.confirmed, a.answered),
-          Number(a.avgTalk.toFixed(1)),
-          a.revenue,
-          a.sla,
-        ]),
-      },
-      {
-        name: "Carriers",
-        notes,
-        columns: [
-          { header: "Carrier", width: 18 },
+          { header: "Confirm rate", width: 14, format: "percent" },
           { header: "Delivered", width: 12, format: "int" },
-          { header: "In transit", width: 12, format: "int" },
-          { header: "Returned", width: 11, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
-          { header: "On time", width: 11, format: "percent" },
-          { header: "Avg days", width: 11, format: "int" },
-          { header: "Cost / parcel", width: 14, format: "money" },
+          { header: `Revenue (${payload.displayCurrency})`, width: 16, format: "money" },
         ],
-        rows: carriers.map((c) => [
-          c.name,
-          c.delivered,
-          c.inTransit,
-          c.returned,
-          ratio(c.delivered, c.delivered + c.returned),
-          c.onTime,
-          Number(c.avgDays.toFixed(1)),
-          Number(c.costPerParcel.toFixed(2)),
+        rows: payload.agents.map((a) => [
+          a.name,
+          a.username,
+          a.answered,
+          a.calls,
+          a.answerRate,
+          a.confirmed,
+          a.confirmRate,
+          a.delivered,
+          a.deliveryRate,
+          Number(a.revenue),
         ]),
       },
       {
         name: "Call load",
         notes,
         columns: [
-          { header: "Weekday", width: 12 },
+          { header: "Weekday (UTC)", width: 14 },
           ...HOURS.map((h) => ({ header: `${h}:00`, width: 8, format: "int" as const })),
         ],
-        rows: heat.map((row, i) => [WEEKDAYS[i], ...row]),
+        rows: WEEKDAYS.map((day, wd) => [
+          day,
+          ...Array.from({ length: 24 }, (_, hr) => {
+            const cell = payload.callLoad.find(
+              (c) => c.weekday === wd && c.hour === hr,
+            );
+            return cell ? cell.calls : 0;
+          }),
+        ]),
       },
     ];
-  }, [filters, range, totals, agents, carriers, heat]);
+  }, [payload, apiInput]);
 
   return (
     <div className="cs-report pb-10">
       <ReportHeader
         title="Insights & performance"
-        description="Where the funnel leaks and who closes it — conversion, fulfilment and call-centre performance for the selected window."
+        compact
         data={data}
         buildSheets={buildSheets}
         exportBase="Insights"
+        server={{ start: startInsightsExport, poll: pollInsightsExportJob }}
       />
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Confirmation rate"
-          sub="leads to confirmed"
-          tone="brand"
-          value={pct(confirmRate)}
-          delta={delta(confirmRate, prevConfirmRate)}
-          trend={series.map((t) => ratio(t.confirmed, t.orders))}
-          footnote={`${num(totals.cancelled)} leads never made it past the call`}
-        />
-        <StatCard
-          label="Delivery rate"
-          sub="of settled parcels"
-          tone="success"
-          value={pct(deliveryRate)}
-          delta={delta(deliveryRate, prevDeliveryRate)}
-          trend={series.map((t) => ratio(t.delivered, t.delivered + t.returned))}
-          footnote={`${compact(Math.max(0, totals.shipped - settled))} parcels still in transit`}
-        />
-        <StatCard
-          label="Return rate"
-          sub="refused or undeliverable"
-          tone="danger"
-          value={pct(returnRate)}
-          delta={delta(returnRate, prevReturnRate)}
-          invertDelta
-          trend={series.map((t) => ratio(t.returned, t.delivered + t.returned))}
-          footnote={`~${money(returnCost)} of round-trip shipping burned`}
-        />
-        <StatCard
-          label="Average handling time"
-          sub="per answered call"
-          tone="violet"
-          value={duration(avgTalk)}
-          delta={delta(avgTalk, prevAvgTalk)}
-          invertDelta
-          trend={series.map((t) => ratio(t.talkMinutes, t.answered))}
-          footnote={`${callsPerOrder.toFixed(1)} calls per confirmed order`}
-        />
-      </div>
+      {error && (
+        <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+          {error}
+        </div>
+      )}
 
-      <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-[1fr_1.15fr]">
-        <ChartCard
-          title="Conversion funnel"
-          description="Every stage as a share of the traffic that entered it, and of the traffic that entered the funnel."
-          footer="The biggest single drop is the one worth a week of work; the rest are worth a meeting."
-        >
-          <FunnelChart
+      <div
+        className={
+          loading
+            ? "pointer-events-none opacity-60 transition-opacity"
+            : "transition-opacity"
+        }
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Marketplace"
+            sub="dropshipping products"
+            tone="brand"
+            hasDelta={false}
+            value={s ? compact(s.marketplaceProducts) : "—"}
+            trend={trend.map(() => s?.marketplaceProducts ?? 0)}
+            trendLabels={labels}
             format={compact}
-            stages={[
-              { label: "Visits", value: totals.visits, color: SERIES[4], hint: "storefront" },
-              { label: "Add to cart", value: totals.addToCart, color: SERIES[0] },
-              { label: "Checkout started", value: totals.checkout, color: SERIES[3] },
-              { label: "Leads captured", value: totals.leads, color: SERIES[7], hint: "order form" },
-              { label: "Confirmed", value: totals.confirmed, color: STATUS_COLOR.confirmed, hint: "call centre" },
-              { label: "Shipped", value: totals.shipped, color: STATUS_COLOR.shipped },
-              { label: "Delivered", value: totals.delivered, color: STATUS_COLOR.delivered, hint: "cash in" },
-            ]}
           />
-        </ChartCard>
+          <StatCard
+            label="Delivery rate"
+            sub="pending excluded"
+            tone="success"
+            value={s ? pct(s.deliveryRate) : "—"}
+            delta={s ? delta(s.deliveryRate, s.deliveryRatePrev) : null}
+            trend={trend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Return rate"
+            sub="pending excluded"
+            tone="danger"
+            invertDelta
+            value={s ? pct(s.returnRate) : "—"}
+            delta={s ? delta(s.returnRate, s.returnRatePrev) : null}
+            trend={trend.map((b) => (b.handled > 0 ? b.returned / b.handled : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Calls"
+            sub="phone, WhatsApp, email"
+            tone="violet"
+            value={s ? compact(s.calls) : "—"}
+            delta={s ? delta(s.calls, s.callsPrev) : null}
+            trend={trend.map((b) => b.calls)}
+            trendLabels={labels}
+            format={compact}
+          />
+        </div>
 
-        <div className="grid grid-cols-1 gap-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-[1fr_1.15fr]">
           <ChartCard
-            title="Operational health"
-            description="The four rates the operation is steered by. Colour is against target, not against last week."
+            title="Order status breakdown"
           >
-            <div className="grid grid-cols-2 gap-3 py-1 sm:grid-cols-4">
-              <RadialGauge
-                value={confirmRate}
-                label="Confirmation"
-                caption="target 70%"
-                thresholds={{ bad: 0.5, good: 0.7 }}
-              />
-              <RadialGauge
-                value={deliveryRate}
-                label="Delivery"
-                caption="target 80%"
-                thresholds={{ bad: 0.65, good: 0.8 }}
-              />
-              <RadialGauge
-                value={answerRate}
-                label="Answer rate"
-                caption="target 85%"
-                thresholds={{ bad: 0.7, good: 0.85 }}
-              />
-              <RadialGauge
-                value={returnRate}
-                label="Returns"
-                caption="keep under 18%"
-                invert
-                thresholds={{ good: 0.18, bad: 0.28 }}
-              />
-            </div>
+            <StatusBreakdown
+              groups={payload?.statusGroups ?? []}
+              loading={loading}
+            />
           </ChartCard>
 
+          <div className="grid grid-cols-1 gap-3">
+            <ChartCard
+              title="Operational health"
+            >
+              <div className="grid grid-cols-2 gap-3 py-1 sm:grid-cols-4">
+                <RadialGauge
+                  value={s?.confirmationRate ?? 0}
+                  label="Confirmation"
+                  caption="higher is better"
+                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                />
+                <RadialGauge
+                  value={s?.deliveryRate ?? 0}
+                  label="Delivery"
+                  caption="higher is better"
+                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                />
+                <RadialGauge
+                  value={s?.answerRate ?? 0}
+                  label="Answer rate"
+                  caption="sent excluded"
+                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                />
+                <RadialGauge
+                  value={s?.returnRate ?? 0}
+                  label="Returns"
+                  caption="lower is better"
+                  invert
+                  thresholds={{ good: BAND.bad, bad: BAND.good }}
+                />
+              </div>
+            </ChartCard>
+
+            <ChartCard
+              title="Confirmation and delivery over time"
+            >
+              <LineChart
+                height={188}
+                labels={labels}
+                formatY={(n) => `${(n * 100).toFixed(0)}%`}
+                ariaLabel="Confirmation and delivery rate over time"
+                series={[
+                  {
+                    key: "confirm",
+                    label: "Confirmation rate",
+                    values: trend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0)),
+                    color: STATUS_COLOR.confirmed,
+                    area: true,
+                    format: (n) => pct(n),
+                  },
+                  {
+                    key: "delivery",
+                    label: "Delivery rate",
+                    values: trend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0)),
+                    color: STATUS_COLOR.delivered,
+                    format: (n) => pct(n),
+                  },
+                ]}
+              />
+            </ChartCard>
+          </div>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-3">
           <ChartCard
-            title="Confirmation and delivery over time"
-            description="Two rates on one 0–100% axis; they are directly comparable, so they belong on the same scale."
+            title="Call-centre leaderboard"
           >
-            <LineChart
-              height={188}
-              labels={labels}
-              formatY={(n) => `${(n * 100).toFixed(0)}%`}
-              ariaLabel="Confirmation and delivery rate over time"
-              series={[
+            <RankTable
+              ranked
+              rows={payload?.agents ?? []}
+              rowKey={(a: InsightsAgent) => a.agentId}
+              limit={8}
+              columns={[
                 {
-                  key: "confirm",
-                  label: "Confirmation rate",
-                  values: series.map((t) => ratio(t.confirmed, t.orders)),
-                  color: STATUS_COLOR.confirmed,
-                  area: true,
-                  format: (n) => pct(n),
+                  key: "agent",
+                  label: "Agent",
+                  render: (a: InsightsAgent) => (
+                    <span className="flex min-w-0 items-center gap-2">
+                      <Avatar
+                        src={a.avatar}
+                        username={a.username}
+                        firstName={a.name.split(" ")[0]}
+                        lastName={a.name.split(" ").slice(1).join(" ")}
+                        size={28}
+                      />
+                      <span className="flex min-w-0 flex-col">
+                        <span className="truncate font-semibold text-[var(--text)]">
+                          {a.name}
+                        </span>
+                        <span className="truncate text-[10.5px] text-[var(--text-muted)]">
+                          @{a.username}
+                        </span>
+                      </span>
+                    </span>
+                  ),
+                },
+                {
+                  key: "calls",
+                  label: "Calls",
+                  align: "end",
+                  render: (a: InsightsAgent) => (
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="tabular-nums text-[var(--text-muted)]">
+                        {num(a.answered)}
+                        <span className="text-[11px]"> / {num(a.calls)}</span>
+                      </span>
+                      <RateCell
+                        value={a.answerRate}
+                        denom={a.calls}
+                        className="text-[11px] font-semibold"
+                      />
+                    </span>
+                  ),
+                  bar: (a: InsightsAgent) => a.calls,
+                },
+                {
+                  key: "confirmed",
+                  label: "Confirmed",
+                  align: "end",
+                  render: (a: InsightsAgent) => (
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="font-medium tabular-nums">
+                        {num(a.confirmed)}
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {" "}
+                          / {num(a.handled)}
+                        </span>
+                      </span>
+                      <RateCell
+                        value={a.confirmRate}
+                        denom={a.handled}
+                        className="text-[11px] font-semibold"
+                      />
+                    </span>
+                  ),
+                  bar: (a: InsightsAgent) => a.confirmed,
                 },
                 {
                   key: "delivery",
-                  label: "Delivery rate",
-                  values: series.map((t) => ratio(t.delivered, t.delivered + t.returned)),
-                  color: STATUS_COLOR.delivered,
-                  format: (n) => pct(n),
-                },
-              ]}
-            />
-          </ChartCard>
-        </div>
-      </div>
-
-      <div className="mt-3 grid grid-cols-1 gap-3">
-        <ChartCard
-          title="Call-centre leaderboard"
-          description={`Ranked by confirmed orders. Conversion is against ANSWERED calls — ranking on dialled calls rewards spraying the list. Coloured against the ${pct(teamAverage)} team average.`}
-          footer={`${agents.length} agents active in this window · full table on the "Agents" sheet.`}
-        >
-          <RankTable
-            ranked
-            rows={agents}
-            rowKey={(a: AgentRow) => a.name}
-            limit={6}
-            columns={[
-              {
-                key: "agent",
-                label: "Agent",
-                render: (a: AgentRow) => (
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-semibold text-[var(--text)]">{a.name}</span>
-                    <span className="text-[10.5px] text-[var(--text-muted)]">{a.team} desk</span>
-                  </span>
-                ),
-              },
-              {
-                key: "calls",
-                label: "Calls",
-                align: "end",
-                render: (a: AgentRow) => (
-                  <span className="tabular-nums text-[var(--text-muted)]">
-                    {num(a.answered)}
-                    <span className="text-[11px]"> / {num(a.calls)}</span>
-                  </span>
-                ),
-                bar: (a: AgentRow) => a.calls,
-              },
-              {
-                key: "confirmed",
-                label: "Confirmed",
-                align: "end",
-                render: (a: AgentRow) => <span className="font-medium tabular-nums">{num(a.confirmed)}</span>,
-                bar: (a: AgentRow) => a.confirmed,
-              },
-              {
-                key: "conv",
-                label: "Conversion",
-                align: "end",
-                render: (a: AgentRow) => {
-                  const r = ratio(a.confirmed, a.answered);
-                  /**
-                   * Banded against the PLATFORM average for this window, not
-                   * against a fixed 70%. A COD desk needs three-odd answered
-                   * calls per confirmation, so the real rate sits near 40% —
-                   * a hard band painted the whole leaderboard red, which tells
-                   * a supervisor nothing about who to coach.
-                   */
-                  const tone =
-                    r >= teamAverage * 1.12
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : r >= teamAverage * 0.9
-                        ? "text-amber-600 dark:text-amber-400"
-                        : "text-red-600 dark:text-red-400";
-                  return <span className={`font-semibold tabular-nums ${tone}`}>{pct(r)}</span>;
-                },
-              },
-              {
-                key: "talk",
-                label: "Avg talk",
-                align: "end",
-                render: (a: AgentRow) => (
-                  <span className="tabular-nums text-[var(--text-muted)]">{duration(a.avgTalk)}</span>
-                ),
-              },
-              {
-                key: "revenue",
-                label: "Revenue",
-                align: "end",
-                render: (a: AgentRow) => (
-                  <span className="font-bold tabular-nums text-[var(--text)]">{money(a.revenue)}</span>
-                ),
-                bar: (a: AgentRow) => a.revenue,
-              },
-            ]}
-          />
-        </ChartCard>
-
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          <ChartCard
-            title="Carrier outcomes"
-            description="Parcels handed to each delivery company, and what came of them."
-          >
-            <BarChart
-              height={236}
-              stacked
-              labels={carriers.map((c) => c.name)}
-              formatY={compact}
-              ariaLabel="Parcel outcomes per carrier"
-              series={[
-                {
-                  key: "delivered",
-                  label: "Delivered",
-                  values: carriers.map((c) => c.delivered),
-                  color: STATUS_COLOR.delivered,
-                },
-                {
-                  key: "transit",
-                  label: "In transit",
-                  values: carriers.map((c) => c.inTransit),
-                  color: STATUS_COLOR.shipped,
-                },
-                {
-                  key: "returned",
-                  label: "Returned",
-                  values: carriers.map((c) => c.returned),
-                  color: STATUS_COLOR.returned,
-                },
-              ]}
-            />
-          </ChartCard>
-
-          <ChartCard
-            title="Carrier scorecard"
-            description="On-time is measured against each lane's promised window, not a flat number of days."
-          >
-            <RankTable
-              rows={carriers}
-              rowKey={(c: CarrierRow) => c.name}
-              columns={[
-                {
-                  key: "name",
-                  label: "Carrier",
-                  render: (c: CarrierRow) => (
-                    <span className="font-semibold text-[var(--text)]">{c.name}</span>
-                  ),
-                },
-                {
-                  key: "rate",
                   label: "Delivery",
                   align: "end",
-                  render: (c: CarrierRow) => (
-                    <span className="font-semibold tabular-nums">
-                      {pct(ratio(c.delivered, c.delivered + c.returned))}
-                    </span>
-                  ),
-                  bar: (c: CarrierRow) => ratio(c.delivered, c.delivered + c.returned),
-                },
-                {
-                  key: "ontime",
-                  label: "On time",
-                  align: "end",
-                  render: (c: CarrierRow) => (
-                    <span
-                      className={
-                        c.onTime >= 0.9
-                          ? "tabular-nums text-emerald-600 dark:text-emerald-400"
-                          : c.onTime >= 0.78
-                            ? "tabular-nums text-amber-600 dark:text-amber-400"
-                            : "tabular-nums text-red-600 dark:text-red-400"
-                      }
-                    >
-                      {pct(c.onTime)}
+                  render: (a: InsightsAgent) => (
+                    <span className="flex flex-col items-end leading-tight">
+                      <span className="font-medium tabular-nums">
+                        {num(a.delivered)}
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          {" "}
+                          / {num(a.handled)}
+                        </span>
+                      </span>
+                      <RateCell
+                        value={a.deliveryRate}
+                        denom={a.handled}
+                        className="text-[11px] font-semibold"
+                      />
                     </span>
                   ),
                 },
                 {
-                  key: "days",
-                  label: "Avg days",
+                  key: "revenue",
+                  label: "Revenue",
                   align: "end",
-                  render: (c: CarrierRow) => (
-                    <span className="tabular-nums text-[var(--text-muted)]">{c.avgDays.toFixed(1)}</span>
+                  render: (a: InsightsAgent) => (
+                    <span className="font-bold tabular-nums text-[var(--text)]">
+                      {m(a.revenue)}
+                    </span>
                   ),
-                },
-                {
-                  key: "cost",
-                  label: "Cost / parcel",
-                  align: "end",
-                  render: (c: CarrierRow) => (
-                    <span className="font-medium tabular-nums">{money(c.costPerParcel, true)}</span>
-                  ),
+                  bar: (a: InsightsAgent) => Number(a.revenue),
                 },
               ]}
             />
           </ChartCard>
-        </div>
 
-        <ChartCard
-          title="Call load by hour and weekday"
-          description="Where the phones actually ring — the input to a staffing roster, not a vanity chart."
-          footer="One hue, varying in intensity: a busy hour is not a bad hour, so a red-to-green ramp would be lying."
-        >
-          <HeatMap
-            values={heat}
-            rowLabels={WEEKDAYS}
-            colLabels={HOURS}
-            colLabelStep={2}
-            format={(n) => `${num(n)} calls`}
-            ariaLabel="Calls by hour and weekday"
-          />
-        </ChartCard>
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <ChartCard
+              title="Fulfilment outcomes"
+            >
+              <BarChart
+                height={236}
+                stacked
+                labels={labels}
+                formatY={compact}
+                ariaLabel="Parcel outcomes per period"
+                series={[
+                  {
+                    key: "delivered",
+                    label: "Delivered",
+                    values: trend.map((b) => b.delivered),
+                    color: STATUS_COLOR.delivered,
+                  },
+                  {
+                    key: "transit",
+                    label: "In transit",
+                    values: trend.map((b) => b.inTransit),
+                    color: STATUS_COLOR.shipped,
+                  },
+                  {
+                    key: "returned",
+                    label: "Returned",
+                    values: trend.map((b) => b.returned),
+                    color: STATUS_COLOR.returned,
+                  },
+                ]}
+              />
+            </ChartCard>
+
+            <ChartCard
+              title="Fulfilment scorecard"
+            >
+              <RankTable
+                rows={recentFirst}
+                rowKey={(b: InsightsTrendBucket) => b.key}
+                limit={8}
+                columns={[
+                  {
+                    key: "period",
+                    label: "Period",
+                    render: (b: InsightsTrendBucket) => (
+                      <span className="font-semibold text-[var(--text)]">{b.label}</span>
+                    ),
+                  },
+                  {
+                    key: "delivered",
+                    label: "Delivered",
+                    align: "end",
+                    render: (b: InsightsTrendBucket) => (
+                      <span className="tabular-nums">{num(b.delivered)}</span>
+                    ),
+                  },
+                  {
+                    key: "transit",
+                    label: "In transit",
+                    align: "end",
+                    render: (b: InsightsTrendBucket) => (
+                      <span className="tabular-nums text-[var(--text-muted)]">
+                        {num(b.inTransit)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "returned",
+                    label: "Returned",
+                    align: "end",
+                    render: (b: InsightsTrendBucket) => (
+                      <span className="tabular-nums text-[var(--text-muted)]">
+                        {num(b.returned)}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: "rate",
+                    label: "Deliv. rate",
+                    align: "end",
+                    render: (b: InsightsTrendBucket) => (
+                      <RateCell
+                        value={b.handled > 0 ? b.delivered / b.handled : 0}
+                        denom={b.handled}
+                        className="font-semibold"
+                      />
+                    ),
+                    bar: (b: InsightsTrendBucket) =>
+                      b.handled > 0 ? b.delivered / b.handled : 0,
+                  },
+                  {
+                    key: "rto",
+                    label: "Return rate",
+                    align: "end",
+                    render: (b: InsightsTrendBucket) => (
+                      <RateCell
+                        value={b.handled > 0 ? b.returned / b.handled : 0}
+                        denom={b.handled}
+                        invert
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </ChartCard>
+          </div>
+
+          <ChartCard
+            title="When the phones ring"
+            actions={
+              <Segmented
+                value={heatMetric}
+                onChange={setHeatMetric}
+                ariaLabel="Heat map metric"
+                options={[
+                  { value: "calls", label: "All contacts" },
+                  { value: "answered", label: "Answered" },
+                ]}
+              />
+            }
+          >
+            <HeatMap
+              values={heat}
+              rowLabels={WEEKDAYS}
+              colLabels={HOURS}
+              colLabelStep={2}
+              format={(n) =>
+                heatMetric === "calls"
+                  ? `${num(n)} contacts logged`
+                  : `${num(n)} answered`
+              }
+              ariaLabel="Contacts logged by hour and weekday, UTC"
+            />
+          </ChartCard>
+        </div>
       </div>
     </div>
   );

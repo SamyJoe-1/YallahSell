@@ -20,6 +20,7 @@ import {
   type ReportFilterInput,
 } from "@/lib/api/reports";
 import { fetchDialCodes } from "@/lib/api/geo";
+import type { ExportJob } from "@/lib/api/exports";
 import type { ReportFilters, ResolvedRange } from "@/lib/analytics/types";
 
 interface Props {
@@ -41,6 +42,16 @@ interface Props {
    * print-to-PDF until their own data is wired.
    */
   reportInput?: Omit<ReportFilterInput, "countryIds"> & { countryCodes: string[] };
+  /**
+   * Which server-side export to drive when `reportInput` is set. Defaults to
+   * the `/reports` pair; `/insights` passes its own, because the two produce
+   * DIFFERENT documents from the same filter and a shared endpoint would have
+   * to guess which one the caller meant.
+   */
+  server?: {
+    start: (input: ReportFilterInput, format: ReportExportFormat) => Promise<ExportJob>;
+    poll: (id: string) => Promise<ExportJob>;
+  };
   /**
    * Render the trigger as a small outline button that matches the filter row's
    * "Filters" control, instead of the standalone solid primary button. Used by
@@ -66,6 +77,7 @@ export function ExportMenu({
   range,
   base,
   reportInput,
+  server,
   compact,
 }: Props) {
   const [open, setOpen] = React.useState(false);
@@ -105,12 +117,14 @@ export function ExportMenu({
   const runServerExport = async (format: ReportExportFormat): Promise<void> => {
     const input = serverInput();
     if (!input) throw new Error("Server export is not available on this page.");
-    let job = await startReportExport(input, format);
+    const start = server?.start ?? startReportExport;
+    const poll = server?.poll ?? pollReportExportJob;
+    let job = await start(input, format);
     // Poll until the job resolves. The engine caps runtime server-side; this
     // just needs a sane ceiling so a wedged job does not spin forever.
     for (let i = 0; i < 150 && (job.status === "queued" || job.status === "running"); i++) {
       await new Promise((r) => setTimeout(r, 800));
-      job = await pollReportExportJob(job.id);
+      job = await poll(job.id);
     }
     if (job.status !== "ready" || !job.downloadUrl) {
       throw new Error(job.error ?? "The export did not finish.");

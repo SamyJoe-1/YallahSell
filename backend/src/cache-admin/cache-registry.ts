@@ -437,6 +437,32 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     inspect: async (ctx) => [`rpt:v${await ctx.version('reports')}:*`],
     impact: 'low',
   },
+  {
+    id: 'insights',
+    label: 'Insights & performance',
+    description:
+      'Every cached /insights payload — one key per filter signature (`ins:v{N}:{sig}`). Its own namespace beside Reports because a logged CALL invalidates this and not that; bumped by every order status write and every contact, so this button is for after a direct SQL edit. One atomic version bump regardless of key count.',
+    strategy: {
+      kind: 'version',
+      ns: 'insights',
+      orphanPrefixes: ['ins'],
+    },
+    inspect: async (ctx) => [`ins:v${await ctx.version('insights')}:*`],
+    impact: 'low',
+  },
+  {
+    id: 'agentperf',
+    label: 'Agent performance',
+    description:
+      'Every cached /agents-performance payload — one key per filter signature (`agp:v{N}:{sig}`). Its own namespace beside Reports/Insights for the same reason: a logged CALL invalidates this and not Reports. Bumped by every order status write, every agent assignment and every contact; this button is for after a direct SQL edit. One atomic version bump regardless of key count.',
+    strategy: {
+      kind: 'version',
+      ns: 'agentperf',
+      orphanPrefixes: ['agp'],
+    },
+    inspect: async (ctx) => [`agp:v${await ctx.version('agentperf')}:*`],
+    impact: 'low',
+  },
 
   // ── Integrations ──────────────────────────────────────────────────────────
   {

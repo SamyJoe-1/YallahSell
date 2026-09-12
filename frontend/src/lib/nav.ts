@@ -94,9 +94,13 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         // REPORTING — the sidebar's first visible row: the "how are we doing"
         // question, and every section below it is a "change something" answer.
-        // Four pages, ONE grant (`reports.view`): they are four views of the
-        // same aggregate, and a role that may read revenue but not the
-        // conversion rate behind it is a role nobody has asked for.
+        // Labelled "Analytics" (was "Reports") by owner request. Three pages,
+        // ONE grant (`reports.view`): they are three views of the same
+        // aggregate, and a role that may read revenue but not the delivery
+        // rate behind it is a role nobody has asked for. The standalone
+        // `/analytics` prototype page is off the sidebar (still reachable
+        // directly, same as `dashboard` above) — it duplicated Insights
+        // without real data behind it.
         key: "reports",
         labelKey: "nav.reports",
         icon: "analytics",
@@ -105,7 +109,6 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
           { key: "reports-stock", labelKey: "nav.stockManagement", href: "/stock-management" },
           { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
-          { key: "reports-analytics", labelKey: "nav.analytics", href: "/analytics" },
           {
             key: "reports-agents",
             labelKey: "nav.agentPerformance",

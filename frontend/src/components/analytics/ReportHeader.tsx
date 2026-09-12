@@ -28,6 +28,11 @@ interface Props {
    * prototype sibling pages keep the titled header.
    */
   compact?: boolean;
+  /**
+   * Server-side export pair. Omitted = `/reports`; `/insights` passes its own
+   * so the PDF it downloads is the insights document, not the money report.
+   */
+  server?: React.ComponentProps<typeof ExportMenu>["server"];
 }
 
 /**
@@ -47,6 +52,7 @@ export function ReportHeader({
   exportBase,
   extra,
   compact,
+  server,
 }: Props) {
   const { filters, range } = data;
 
@@ -57,6 +63,7 @@ export function ReportHeader({
       range={range}
       base={exportBase}
       reportInput={data.apiInput}
+      server={server}
       compact={compact}
     />
   );
