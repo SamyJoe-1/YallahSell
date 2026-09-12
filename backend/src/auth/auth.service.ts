@@ -369,6 +369,13 @@ export class AuthService {
       },
       include: { role: true },
     });
+    // Every admin-side user write bumps `admincount` (AdminCrudService et al.)
+    // so the cached Users list picks it up — a public signup creates a users
+    // row too and was the one path that never bumped it, so a brand-new
+    // account was invisible on /users for up to the 24h TTL while the
+    // signals-driven "N new" badge (a separate, uncached path) updated
+    // instantly. See AdminReadCacheService's invalidation note.
+    await this.cache.bumpVersion('admincount');
 
     if (input.ref?.trim()) {
       // TTL matches the registration token below — the code must survive
@@ -626,6 +633,7 @@ export class AuthService {
       },
       include: { role: true },
     });
+    await this.cache.bumpVersion('admincount');
     this.announceNewUser(created, 'legacy');
     return created;
   }
@@ -780,6 +788,7 @@ export class AuthService {
       },
       include: { role: true },
     });
+    await this.cache.bumpVersion('admincount');
     await this.log(created.id, AuthEvent.register, meta, { via: 'google' });
     this.announceNewUser(created, 'google');
     return this.finalizeLogin(created, meta);
