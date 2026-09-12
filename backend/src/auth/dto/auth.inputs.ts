@@ -41,8 +41,10 @@ export class RegisterInput {
 
   @Field() @IsBoolean() acceptTerms!: boolean;
 
-  /** `?ref=CODE` from the register page. Looked up against `referrals` on the
-   * legacy app at bridge time; an unknown or missing code is not an error. */
+  /** `?ref=CODE` from the register page. While the legacy bridge is enabled,
+   * looked up against `referrals` on the legacy app at bridge time; while it's
+   * disabled, looked up locally against `referral_codes` at registration.
+   * Either way, an unknown or missing code is not an error. */
   @Field({ nullable: true })
   @IsOptional()
   @IsString()

@@ -136,6 +136,13 @@ model User {
   /// scalar: a FK here would make `users` reference itself, and the resulting
   /// cycle blocks the very restore path these columns exist to enable.
   deletedBy    BigInt?   @map("deleted_by")
+  /// The user whose `referral_codes` row this account signed up through.
+  /// Bare scalar — same reason as `deletedBy`/`accountManagerId`: a FK here
+  /// self-cycles `users`. Resolved once at registration (no-legacy mode
+  /// only, see AuthService.register) and never touched again; an unknown or
+  /// missing code silently leaves this NULL. NOT INDEXED (doctrine §5):
+  /// display-only for now, no listing filters/joins on it yet.
+  referredBy   BigInt?   @map("referred_by")
   /// The cascade that archived this user, or NULL when they were archived on
   /// their own. Restore replays exactly one batch — see SoftDeleteService.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
@@ -153,6 +160,7 @@ model User {
   accessLinks     AccessLink[]     @relation("AccessLinkTarget")
   notifications   Notification[]
   deletionBatches DeletionBatch[]  @relation("DeletionActor")
+  referralCodes   ReferralCode[]   @relation("ReferralCodeOwner")
 
   @@index([roleId])
   @@index([status])
@@ -512,6 +520,29 @@ model AccessLink {
   @@index([targetUserId, consumedAt])
   @@index([expiresAt])
   @@map("access_links")
+}
+
+/// Hand-curated allow-list of referral codes: the owner inserts a row for a
+/// specific person directly in the database, no admin UI. Checked once, at
+/// registration, only while the legacy bridge is disabled (`legacyLink.enabled
+/// === false`) — see AuthService.register. An unknown/missing code is not an
+/// error; `users.referred_by` simply stays NULL.
+///
+/// `ownerUserId` is a real FK (unlike `users.referred_by`): this table isn't
+/// `users`, so pointing back into it doesn't create the self-cycle the bare
+/// scalars on `User` exist to avoid. Cascade on delete — a code owned by an
+/// archived/removed user is meaningless.
+model ReferralCode {
+  id          BigInt   @id @default(autoincrement())
+  /// The exact string a signup's `?ref=` must match. Case-sensitive, no
+  /// normalization — the owner controls both the code and who it's given to.
+  code        String   @unique @db.VarChar(64)
+  ownerUserId BigInt   @map("owner_user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  owner User @relation("ReferralCodeOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+
+  @@map("referral_codes")
 }
 
 // ── Auth activity log (security settings page + audit) ───────────────────────

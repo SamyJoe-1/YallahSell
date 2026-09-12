@@ -120,6 +120,21 @@ export class AuthService {
     return `auth:pendingRef:u${userId}`;
   }
 
+  /**
+   * Local counterpart to the legacy `?ref=` bridge above — only consulted
+   * while `legacyLink.enabled` is false. `referral_codes` is a hand-curated
+   * allow-list (the owner inserts rows directly in the database for specific
+   * people, no admin UI/generator), so a miss is a normal outcome: the code
+   * was never issued, not an error. Returns the code owner's id, or null.
+   */
+  private async resolveReferrer(code: string): Promise<bigint | null> {
+    const referral = await this.prisma.referralCode.findUnique({
+      where: { code },
+      select: { ownerUserId: true },
+    });
+    return referral?.ownerUserId ?? null;
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   private maskEmail(email: string): string {
@@ -352,6 +367,13 @@ export class AuthService {
     const passwordHash = await argon2.hash(input.password);
     const roleId = await this.defaultRoleId();
     const instant = this.instantRegistration;
+    // Only resolved locally when the legacy bridge is off — while it's on,
+    // `?ref=` keeps flowing to the old app's own `referrals` table below,
+    // untouched.
+    const referredBy =
+      !this.legacyLink.enabled && input.ref?.trim()
+        ? await this.resolveReferrer(input.ref.trim())
+        : null;
 
     const user = await this.prisma.user.create({
       data: {
@@ -365,6 +387,7 @@ export class AuthService {
         status: instant ? UserStatus.active : UserStatus.draft,
         twoFactorEmail: !instant,
         roleId,
+        referredBy,
         ...(roleId ? { roles: { create: { roleId } } } : {}),
       },
       include: { role: true },

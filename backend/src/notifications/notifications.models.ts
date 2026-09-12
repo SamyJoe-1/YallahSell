@@ -32,6 +32,7 @@ const SECTIONS = [
   'collection',
   'security',
   'system',
+  'invoice',
 ] as const;
 
 /**
