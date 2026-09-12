@@ -1136,6 +1136,16 @@ export class SoftDeleteService {
         ? this.cache.bumpVersion(ORDER_COUNTS_NS)
         : Promise.resolve(),
     ]);
+    // Two picker caches are bare literal keys, NOT version-namespaced (see
+    // cache-registry.ts) — a namespace bump above does not orphan them.
+    // Archiving/restoring a user can add or drop them from the Orders
+    // "Assign" agent list or the Users "Assign account manager" picker, so
+    // both must be cleared explicitly here — the same DEL that
+    // AdminCrudService.saveUser/setUserActive already do on every other
+    // user write. Scoped to `user`: no other entity feeds either picker.
+    if (rootType === 'user') {
+      await this.cache.del('ord:agents:all', 'adm:acctmgr:all');
+    }
     // Over-tagging is cheap (see StorefrontPublisherService) — every
     // archive/restore/purge nudges the storefront's landing-page cache too,
     // so a deleted page's URL goes dark immediately instead of after its

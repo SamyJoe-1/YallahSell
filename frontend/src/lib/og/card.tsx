@@ -157,3 +157,280 @@ export function ogClamp(text: string, max = 120): string {
   const cut = clean.slice(0, max);
   return `${cut.slice(0, cut.lastIndexOf(" "))}…`;
 }
+
+/**
+ * Homepage share card — deliberately not `ogCard`.
+ *
+ * Every other route gets the generic title/subtitle card; the homepage is the
+ * one link that gets shared cold (WhatsApp, DMs), so it mirrors the actual
+ * hero section (badge, headline, CTAs, flag row, video thumbnail) instead of
+ * a plain text slab — a recognizable screenshot converts better than a
+ * generic dark card.
+ */
+const FLAG_CODES = ["sa", "ae", "kw", "qa", "bh", "om"] as const;
+
+/** Play triangle — inline SVG data URI (Satori's CSS border-triangle trick renders as a solid box, not a triangle). */
+const PLAY_TRIANGLE =
+  "data:image/svg+xml;base64," +
+  Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 2 L22 12 L4 22 Z" fill="#161a20"/></svg>',
+  ).toString("base64");
+
+const fileCache = new Map<string, string | null>();
+function fileDataUri(relPath: string, mime: string): string | null {
+  if (fileCache.has(relPath)) return fileCache.get(relPath) ?? null;
+  let uri: string | null;
+  try {
+    const file = path.join(process.cwd(), "public", relPath);
+    uri = `data:${mime};base64,${fs.readFileSync(file).toString("base64")}`;
+  } catch {
+    uri = null;
+  }
+  fileCache.set(relPath, uri);
+  return uri;
+}
+
+export interface HeroOgCardProps {
+  badge: string;
+  title: string;
+  titleAccent: string;
+  subtitle: string;
+  ctaPrimary: string;
+  ctaSecondary: string;
+  statSupport: { value: string; label: string };
+  statSellers: { value: string; label: string };
+}
+
+export function heroOgCard({
+  badge,
+  title,
+  titleAccent,
+  subtitle,
+  ctaPrimary,
+  ctaSecondary,
+  statSupport,
+  statSellers,
+}: HeroOgCardProps) {
+  const logo = logoDataUri();
+  const poster = fileDataUri("hero_thumb.jpg", "image/jpeg");
+  const flags = FLAG_CODES.map((code) => fileDataUri(`flags/${code}.svg`, "image/svg+xml"));
+
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          padding: "56px 64px",
+          backgroundColor: "#0b0f14",
+          backgroundImage:
+            "radial-gradient(900px 500px at 8% -10%, rgba(37,99,255,0.42), transparent 70%), radial-gradient(700px 460px at 100% 110%, rgba(250,156,27,0.28), transparent 65%)",
+          fontFamily: "sans-serif",
+        }}
+      >
+        {logo ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={logo} alt="" height={34} style={{ objectFit: "contain" }} />
+        ) : (
+          <div style={{ display: "flex", fontSize: 28, fontWeight: 700, color: "#eef3f7" }}>
+            YallahSell
+          </div>
+        )}
+
+        <div style={{ display: "flex", flex: 1, alignItems: "center", marginTop: 20 }}>
+          {/* Copy column */}
+          <div style={{ display: "flex", flexDirection: "column", width: 640 }}>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                alignSelf: "flex-start",
+                padding: "8px 16px",
+                borderRadius: 999,
+                backgroundColor: "rgba(37,99,255,0.16)",
+                border: "1px solid rgba(96,150,255,0.45)",
+                fontSize: 14,
+                fontWeight: 700,
+                letterSpacing: 1,
+                textTransform: "uppercase",
+                color: "#9dbcff",
+              }}
+            >
+              {badge}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                marginTop: 22,
+                fontSize: 52,
+                fontWeight: 800,
+                lineHeight: 1.1,
+                color: "#ffffff",
+              }}
+            >
+              <span style={{ display: "flex" }}>{title}</span>
+              <span style={{ display: "flex", color: "#ffb642" }}>{titleAccent}</span>
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                marginTop: 18,
+                fontSize: 21,
+                lineHeight: 1.4,
+                color: "#9fb0c0",
+                maxWidth: 560,
+              }}
+            >
+              {subtitle}
+            </div>
+
+            <div style={{ display: "flex", gap: 14, marginTop: 26 }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  backgroundColor: "#ffb642",
+                  color: "#161a20",
+                  borderRadius: 12,
+                  padding: "14px 24px",
+                  fontSize: 19,
+                  fontWeight: 800,
+                }}
+              >
+                {ctaPrimary} →
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  border: "1px solid rgba(255,255,255,0.25)",
+                  color: "#eef3f7",
+                  borderRadius: 12,
+                  padding: "14px 24px",
+                  fontSize: 19,
+                  fontWeight: 700,
+                }}
+              >
+                {ctaSecondary}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 8, marginTop: 26 }}>
+              {flags.map((src, i) =>
+                src ? (
+                  <img
+                    key={FLAG_CODES[i]}
+                    src={src}
+                    alt=""
+                    width={38}
+                    height={27}
+                    style={{ borderRadius: 5, objectFit: "cover" }}
+                  />
+                ) : null,
+              )}
+            </div>
+          </div>
+
+          {/* Video card */}
+          <div
+            style={{
+              display: "flex",
+              position: "relative",
+              width: 430,
+              height: 400,
+              marginLeft: "auto",
+              borderRadius: 24,
+              overflow: "hidden",
+              border: "1px solid rgba(255,255,255,0.14)",
+              ...(poster
+                ? {
+                    backgroundImage: `linear-gradient(to top, rgba(11,15,20,0.55), rgba(11,15,20,0.05)), url(${poster})`,
+                    backgroundSize: "cover",
+                    backgroundPosition: "center",
+                  }
+                : { backgroundColor: "#151b24" }),
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                position: "absolute",
+                top: "42%",
+                left: "42%",
+                width: 76,
+                height: 76,
+                borderRadius: 999,
+                backgroundColor: "#ffb642",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={PLAY_TRIANGLE} alt="" width={26} height={26} style={{ marginLeft: 4 }} />
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                position: "absolute",
+                top: 18,
+                left: 18,
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 14px",
+                borderRadius: 999,
+                backgroundColor: "rgba(15,20,26,0.75)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                fontSize: 15,
+                fontWeight: 700,
+                color: "#eef3f7",
+              }}
+            >
+              {statSupport.value} {statSupport.label}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                position: "absolute",
+                bottom: 18,
+                right: 18,
+                alignItems: "center",
+                gap: 8,
+                padding: "8px 14px",
+                borderRadius: 999,
+                backgroundColor: "rgba(15,20,26,0.75)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                fontSize: 15,
+                fontWeight: 700,
+                color: "#eef3f7",
+              }}
+            >
+              <span style={{ display: "flex", color: "#ffb642" }}>{statSellers.value}</span>
+              {statSellers.label}
+            </div>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            fontSize: 20,
+            color: "#7d8fa1",
+          }}
+        >
+          <div style={{ display: "flex" }}>Saudi Arabia · UAE · Kuwait · Qatar · Bahrain · Oman</div>
+          <div style={{ display: "flex", color: "#eef3f7", fontWeight: 600 }}>yallahsell.com</div>
+        </div>
+      </div>
+    ),
+    OG_SIZE,
+  );
+}

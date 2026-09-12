@@ -193,7 +193,24 @@ export default function UsersPage() {
               {/* Same flag that used to live in the User column — moved here
                   since it identifies the contact (email/phone), not the person. */}
               <CountryFlag code={u.countryCode} className="shrink-0 rounded-[2px] ring-1 ring-black/10 dark:ring-white/15" size={18} />
-              <TwoLine primary={<span className="text-xs">{u.email}</span>} secondary={u.phone ?? undefined} />
+              <TwoLine
+                primary={<span className="text-xs">{u.email}</span>}
+                secondary={
+                  u.phone ? (
+                    // wa.me wants digits only, no leading "+".
+                    <a
+                      href={`https://wa.me/${u.phone.replace(/[^\d]/g, "")}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="hover:text-[var(--color-primary)] hover:underline"
+                      title={t("cell.whatsapp")}
+                    >
+                      {u.phone}
+                    </a>
+                  ) : undefined
+                }
+              />
             </span>
           ) : (
             <Pill title={t("cell.hidden")}>{t("cell.hidden")}</Pill>
