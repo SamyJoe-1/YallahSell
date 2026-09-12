@@ -18,9 +18,10 @@ import { InsightsPayloadModel } from './insights.models';
 /**
  * Insights & performance — one read query, plus the PDF export job.
  *
- * SAME TWO GRANTS AS REPORTS, resolved HERE rather than by the guard:
- *   reports.view     staff — platform totals; `merchantId` is a free filter.
- *   reports.viewOwn  merchant — the same page, `merchantId` FORCED to `me.id`.
+ * SAME THREE GRANTS AS REPORTS, resolved HERE rather than by the guard:
+ *   reports.view          staff — platform totals; `merchantId` is a free filter.
+ *   reports.viewOwn       merchant — the same page, `merchantId` FORCED to `me.id`.
+ *   reports.viewOwnAgent  agent/supervisor — the same page, `agentId` FORCED to `me.id`.
  *
  * One grant for the whole reporting section is deliberate (see
  * prisma/permissions.mjs): these are views of one aggregate, and a role that
@@ -44,6 +45,9 @@ export class InsightsResolver {
     if (perms.has('reports.view')) return filter;
     if (perms.has('reports.viewOwn')) {
       return { ...filter, merchantId: String(me.id) };
+    }
+    if (perms.has('reports.viewOwnAgent')) {
+      return { ...filter, agentId: String(me.id) };
     }
     throw AppException.forbidden();
   }

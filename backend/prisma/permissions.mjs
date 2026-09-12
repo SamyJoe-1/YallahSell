@@ -205,8 +205,16 @@ export const PERMISSIONS = [
   //                    the "Merchant" filter is gone for him because there is
   //                    only ever one answer. The resolver picks the scope from
   //                    whichever key the caller holds (`.view` wins).
+  //   reports.viewOwnAgent  the SAME pages, force-scoped to the caller's own
+  //                    agent_id (o.agent_id = me). For the Agent and Supervisor
+  //                    roles: both can have orders assigned directly to them
+  //                    (see OPERATOR_ROLE_KEYS in orders.service.ts), so both
+  //                    get their own numbers on this grant. The "Merchant" AND
+  //                    "Agent" filters are both gone for holders of this key —
+  //                    there is only ever one answer (themselves).
   ['reports.view', 'reports'],
   ['reports.viewOwn', 'reports'],
+  ['reports.viewOwnAgent', 'reports'],
   // ── Catalog content (dashboard sections) ───────────────────────────────────
   // Split view/manage like every pair above: "can see the category tree" and
   // "can rename a category the whole storefront navigates by" are not the same

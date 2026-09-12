@@ -18,8 +18,9 @@ import { AgentPerfPayloadModel } from './agents-performance.models';
 /**
  * Agent performance — one read query, plus the PDF export job.
  *
- * SAME TWO GRANTS AS REPORTS/INSIGHTS: `reports.view` (staff, free merchant
- * filter) / `reports.viewOwn` (merchant, `merchantId` forced to `me.id`).
+ * SAME THREE GRANTS AS REPORTS/INSIGHTS: `reports.view` (staff, free merchant
+ * filter) / `reports.viewOwn` (merchant, `merchantId` forced to `me.id`) /
+ * `reports.viewOwnAgent` (agent/supervisor, `agentId` forced to `me.id`).
  */
 @Resolver()
 @UseGuards(GqlAuthGuard, PermissionsGuard)
@@ -38,6 +39,9 @@ export class AgentsPerformanceResolver {
     if (perms.has('reports.view')) return filter;
     if (perms.has('reports.viewOwn')) {
       return { ...filter, merchantId: String(me.id) };
+    }
+    if (perms.has('reports.viewOwnAgent')) {
+      return { ...filter, agentId: String(me.id) };
     }
     throw AppException.forbidden();
   }

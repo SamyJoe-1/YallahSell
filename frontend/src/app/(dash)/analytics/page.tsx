@@ -4,480 +4,562 @@ import * as React from "react";
 import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard, Segmented } from "@/components/analytics/ChartCard";
-import { RankTable } from "@/components/analytics/RankTable";
+import { StatusBreakdown } from "@/components/analytics/StatusBreakdown";
+import { BAND, RateCell } from "@/components/analytics/RateCell";
+import { PagedTable, type PagedColumn } from "@/components/analytics/PagedTable";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
-import { DonutChart, HeatMap, LineChart, SERIES } from "@/components/charts";
-import { CountryFlag } from "@/lib/flag";
-import { exportNotes, type Sheet } from "@/lib/analytics/export";
+import { BarChart, HeatMap, LineChart, RadialGauge, STATUS_COLOR } from "@/components/charts";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
+import type { Sheet } from "@/lib/analytics/export";
+import { fetchDialCodes } from "@/lib/api/geo";
 import {
-  bucketTotals,
-  categorySplit,
-  channelBreakdown,
-  cohortRetention,
-  deviceSplit,
-  marketTotals,
-  type ChannelRow,
-} from "@/lib/analytics/mock";
-import { compact, delta, money, moneyCompact, pct, ratio } from "@/lib/analytics/format";
+  fetchInsights,
+  type InsightsPayload,
+  type InsightsTrendBucket,
+} from "@/lib/api/insights";
+import {
+  fetchAgentsPerformance,
+  pollAgentsPerformanceExportJob,
+  startAgentsPerformanceExport,
+  type AgentPerfDate,
+  type AgentPerfPayload,
+} from "@/lib/api/agents-performance";
+import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
 
 /**
- * ANALYTICS — the acquisition view.
+ * ANALYTICS (personal) — the agent/supervisor's own scorecard.
  *
- * Reports is money, Insights is operations, this is DEMAND: where traffic comes
- * from, what it costs, what it converts into, and whether the buyers it brings
- * ever come back. The unit of analysis here is the visitor, not the order.
+ * `/insights` and `/agents-performance` are the staff-wide views (every agent,
+ * ranked). This is the SAME two queries (`insights`, `agentsPerformance`),
+ * forced server-side to `agentId = me.id` by the `reports.viewOwnAgent`
+ * permission — one person's own orders, calls, rates and revenue. No new
+ * chart/table primitives: every panel below is copy-pasted from those two
+ * pages, minus the panels that only make sense when ranking MULTIPLE agents
+ * (the call-centre leaderboard, the agent scorecard, the agent-by-day table).
  */
 
-type AcqMetric = "visits" | "orders" | "revenue";
+const HOURS = Array.from({ length: 24 }, (_, h) => `${h}`.padStart(2, "0"));
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-const ACQ_META: Record<AcqMetric, { label: string; color: string; format: (n: number) => string }> = {
-  visits: { label: "Visits", color: SERIES[4], format: compact },
-  orders: { label: "Orders", color: SERIES[3], format: compact },
-  revenue: { label: "Revenue", color: SERIES[0], format: moneyCompact },
-};
+type HeatMetric = "calls" | "answered";
 
-export default function AnalyticsPage() {
+export default function MyAnalyticsPage() {
+  const user = useDashboardUser();
+  const myId = user?.id;
+
   const data = useReportFilters();
-  const { filters, range, buckets, rows, totals, prevTotals } = data;
-  const [metric, setMetric] = React.useState<AcqMetric>("visits");
+  const { apiInput } = data;
+  const [heatMetric, setHeatMetric] = React.useState<HeatMetric>("calls");
 
-  const series = React.useMemo(() => bucketTotals(buckets, rows), [buckets, rows]);
-  const channels = React.useMemo(
-    () => channelBreakdown(filters.countries, range),
-    [filters.countries, range],
+  // Same country-code → id handshake as `/insights` and `/agents-performance`.
+  const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
+  React.useEffect(() => {
+    fetchDialCodes()
+      .then((list) => setCodeToId(new Map(list.map((d) => [d.code, d.countryId]))))
+      .catch(() => undefined);
+  }, []);
+
+  const countryIds = React.useMemo(
+    () =>
+      apiInput.countryCodes
+        .map((c) => codeToId.get(c))
+        .filter((n): n is number => typeof n === "number"),
+    [apiInput.countryCodes, codeToId],
   );
-  const devices = React.useMemo(() => deviceSplit(filters.countries, range), [filters.countries, range]);
-  const categories = React.useMemo(
-    () => categorySplit(filters.countries, range),
-    [filters.countries, range],
+  const codesReady = apiInput.countryCodes.length === 0 || codeToId.size > 0;
+  const ready = codesReady && !!myId;
+
+  const queryKey = JSON.stringify({
+    from: apiInput.from,
+    to: apiInput.to,
+    df: apiInput.dateField,
+    cc: countryIds,
+    p: apiInput.productId ?? null,
+    me: myId ?? null,
+  });
+
+  const [insightsPayload, setInsightsPayload] = React.useState<InsightsPayload | null>(null);
+  const [insightsLoading, setInsightsLoading] = React.useState(true);
+  const [insightsError, setInsightsError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    setInsightsLoading(true);
+    setInsightsError(null);
+    fetchInsights({
+      from: apiInput.from,
+      to: apiInput.to,
+      dateField: apiInput.dateField,
+      countryIds: countryIds.length ? countryIds : undefined,
+      productId: apiInput.productId,
+      // Forced to the caller — this page never shows an Agent filter.
+      agentId: myId,
+    })
+      .then((p) => {
+        if (alive) setInsightsPayload(p);
+      })
+      .catch((e: Error) => {
+        if (alive) setInsightsError(e.message || "Could not load your insights.");
+      })
+      .finally(() => {
+        if (alive) setInsightsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey, ready]);
+
+  const [agentPerfPayload, setAgentPerfPayload] = React.useState<AgentPerfPayload | null>(null);
+  const [agentPerfLoading, setAgentPerfLoading] = React.useState(true);
+  const [agentPerfError, setAgentPerfError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!ready) return;
+    let alive = true;
+    setAgentPerfLoading(true);
+    setAgentPerfError(null);
+    fetchAgentsPerformance({
+      from: apiInput.from,
+      to: apiInput.to,
+      dateField: apiInput.dateField,
+      countryIds: countryIds.length ? countryIds : undefined,
+      productId: apiInput.productId,
+      // Forced to the caller — this page never shows an Agent filter.
+      agentId: myId,
+    })
+      .then((p) => {
+        if (alive) setAgentPerfPayload(p);
+      })
+      .catch((e: Error) => {
+        if (alive) setAgentPerfError(e.message || "Could not load your performance.");
+      })
+      .finally(() => {
+        if (alive) setAgentPerfLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey, ready]);
+
+  const loading = insightsLoading || agentPerfLoading;
+  const error = insightsError ?? agentPerfError;
+
+  const curAP = agentPerfPayload?.displayCurrency ?? "USD";
+  const curSymAP = agentPerfPayload?.displayCurrencySymbol ?? undefined;
+  const mAP = (v: number | string, o?: { compact?: boolean }): string =>
+    fmtMoney(v, curAP, { ...o, symbol: curSymAP });
+
+  const s = insightsPayload?.summary;
+  const sp = agentPerfPayload?.summary;
+  const trend: InsightsTrendBucket[] = React.useMemo(
+    () => insightsPayload?.trend ?? [],
+    [insightsPayload],
   );
-  const cohorts = React.useMemo(
-    () => cohortRetention(filters.countries, range),
-    [filters.countries, range],
-  );
-  const markets = React.useMemo(
-    () => marketTotals(filters.countries, range.days),
-    [filters.countries, range.days],
+  const labels = React.useMemo(() => trend.map((b) => b.label), [trend]);
+  const apTrend = React.useMemo(() => agentPerfPayload?.trend ?? [], [agentPerfPayload]);
+  const byDate = React.useMemo(() => agentPerfPayload?.byDate ?? [], [agentPerfPayload]);
+
+  const myOrders = React.useMemo(
+    () => trend.reduce((sum, b) => sum + b.orders, 0),
+    [trend],
   );
 
-  const conversion = ratio(totals.orders, totals.visits);
-  const prevConversion = ratio(prevTotals.orders, prevTotals.visits);
-  const cartRate = ratio(totals.addToCart, totals.visits);
-  const abandonment = 1 - ratio(totals.leads, Math.max(1, totals.checkout));
-  const prevAbandonment = 1 - ratio(prevTotals.leads, Math.max(1, prevTotals.checkout));
-  const rps = ratio(totals.revenue, totals.visits);
-  const prevRps = ratio(prevTotals.revenue, prevTotals.visits);
-  const cac = ratio(totals.adSpend, totals.delivered);
-  const prevCac = ratio(prevTotals.adSpend, prevTotals.delivered);
-  const roas = ratio(totals.revenue, totals.adSpend);
+  /** The sparse call grid expanded to the full 7 x 24 the heat map draws. */
+  const heat = React.useMemo(() => {
+    const grid: number[][] = Array.from({ length: 7 }, () =>
+      Array.from({ length: 24 }, () => 0),
+    );
+    for (const c of insightsPayload?.callLoad ?? []) {
+      if (c.weekday < 0 || c.weekday > 6 || c.hour < 0 || c.hour > 23) continue;
+      grid[c.weekday][c.hour] = heatMetric === "calls" ? c.calls : c.answered;
+    }
+    return grid;
+  }, [insightsPayload, heatMetric]);
 
-  const labels = buckets.map((b) => b.label);
-  const cohortLabels = React.useMemo(
-    () => cohorts[0]?.cells.map((_, i) => (i === 0 ? "M0" : `M${i}`)) ?? [],
-    [cohorts],
-  );
+  const resetKey = `${apiInput.from}|${apiInput.to}|${queryKey}`;
 
   const buildSheets = React.useCallback((): Sheet[] => {
-    const notes = exportNotes("Analytics", filters, range);
+    if (!insightsPayload || !agentPerfPayload) return [];
+    const notes = [
+      `YallahSell — My analytics`,
+      user ? `Agent: ${user.firstName} ${user.lastName} (@${user.username})` : undefined,
+      `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
+      `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
+      `Currency: ${agentPerfPayload.displayCurrencySymbol} (${agentPerfPayload.displayCurrency})${agentPerfPayload.converted ? " (converted)" : ""}`,
+      `Rates are taken over non-pending orders assigned to this agent.`,
+      `Generated: ${new Date().toLocaleString("en-GB")}`,
+    ].filter((n): n is string => !!n);
+
+    const sm = agentPerfPayload.summary;
+    const si = insightsPayload.summary;
+
     return [
       {
-        name: "Channels",
+        name: "Summary",
         notes,
         columns: [
-          { header: "Channel", width: 20 },
-          { header: "Visits", width: 12, format: "int" },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Conversion", width: 13, format: "percent" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Ad spend", width: 13, format: "money" },
-          { header: "ROAS", width: 10, format: "int" },
-          { header: "Revenue share", width: 15, format: "percent" },
+          { header: "Metric", width: 22 },
+          { header: "Value", width: 16 },
         ],
-        rows: channels.map((c) => [
-          c.name,
-          c.visits,
-          c.orders,
-          ratio(c.orders, c.visits),
-          c.revenue,
-          c.spend || null,
-          c.spend > 0 ? Number(ratio(c.revenue, c.spend).toFixed(2)) : null,
-          ratio(c.revenue, totals.revenue),
+        rows: [
+          ["My orders", myOrders],
+          ["Delivery rate", pct(sm.deliveryRate)],
+          ["Confirm rate", pct(sm.confirmRate)],
+          ["Answer rate", pct(sm.answerRate)],
+          ["Return rate", pct(si.returnRate)],
+          [`Revenue (${agentPerfPayload.displayCurrency})`, Number(sm.revenue)],
+        ],
+      },
+      {
+        name: "By date",
+        notes,
+        columns: [
+          { header: "Date", width: 12 },
+          { header: "Answered", width: 11, format: "int" },
+          { header: "Answer rate", width: 13, format: "percent" },
+          { header: "Confirmed", width: 12, format: "int" },
+          { header: "Handled", width: 11, format: "int" },
+          { header: "Confirm rate", width: 13, format: "percent" },
+          { header: "Delivered", width: 12, format: "int" },
+          { header: "Delivery rate", width: 14, format: "percent" },
+          { header: `Revenue (${agentPerfPayload.displayCurrency})`, width: 16, format: "money" },
+        ],
+        rows: byDate.map((d) => [
+          d.date,
+          d.answered,
+          d.answerRate,
+          d.confirmed,
+          d.handled,
+          d.confirmRate,
+          d.delivered,
+          d.deliveryRate,
+          Number(d.revenue),
         ]),
       },
       {
-        name: "Traffic daily",
+        name: "Status breakdown",
         notes,
         columns: [
-          { header: "Date", width: 12, format: "date" },
-          { header: "Visits", width: 12, format: "int" },
-          { header: "Add to cart", width: 13, format: "int" },
-          { header: "Checkout", width: 12, format: "int" },
+          { header: "Group", width: 18 },
+          { header: "Statuses", width: 26 },
           { header: "Orders", width: 11, format: "int" },
-          { header: "Conversion", width: 13, format: "percent" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Revenue / visit", width: 15, format: "money" },
-        ],
-        rows: rows.map((r) => [
-          r.date,
-          r.visits,
-          r.addToCart,
-          r.checkout,
-          r.orders,
-          ratio(r.orders, r.visits),
-          r.revenue,
-          Number(ratio(r.revenue, r.visits).toFixed(3)),
-        ]),
-      },
-      {
-        name: "Geography",
-        notes,
-        columns: [
-          { header: "Market", width: 22 },
-          { header: "Code", width: 8 },
-          { header: "Visits", width: 12, format: "int" },
-          { header: "Orders", width: 11, format: "int" },
-          { header: "Conversion", width: 13, format: "percent" },
-          { header: "Revenue", width: 14, format: "money" },
-          { header: "Revenue / visit", width: 15, format: "money" },
-        ],
-        rows: markets.map((m) => [
-          m.name,
-          m.code,
-          m.totals.visits,
-          m.totals.orders,
-          ratio(m.totals.orders, m.totals.visits),
-          m.totals.revenue,
-          Number(ratio(m.totals.revenue, m.totals.visits).toFixed(3)),
-        ]),
-      },
-      {
-        name: "Cohorts",
-        notes,
-        columns: [
-          { header: "Cohort", width: 14 },
-          { header: "Buyers", width: 11, format: "int" },
-          ...cohortLabels.map((l) => ({ header: l, width: 9, format: "percent" as const })),
-        ],
-        rows: cohorts.map((c) => [c.cohort, c.size, ...c.cells]),
-      },
-      {
-        name: "Categories",
-        notes,
-        columns: [
-          { header: "Category", width: 20 },
-          { header: "Revenue", width: 14, format: "money" },
           { header: "Share", width: 11, format: "percent" },
         ],
-        rows: categories.map((c) => [c.name, c.value, ratio(c.value, totals.revenue)]),
+        rows: insightsPayload.statusGroups.map((g) => [
+          g.label,
+          g.statuses.join(", "),
+          g.count,
+          g.share,
+        ]),
+      },
+      {
+        name: "Call load",
+        notes,
+        columns: [
+          { header: "Weekday (UTC)", width: 14 },
+          ...HOURS.map((h) => ({ header: `${h}:00`, width: 8, format: "int" as const })),
+        ],
+        rows: WEEKDAYS.map((day, wd) => [
+          day,
+          ...Array.from({ length: 24 }, (_, hr) => {
+            const cell = insightsPayload.callLoad.find(
+              (c) => c.weekday === wd && c.hour === hr,
+            );
+            return cell ? cell.calls : 0;
+          }),
+        ]),
       },
     ];
-  }, [filters, range, rows, channels, markets, cohorts, cohortLabels, categories, totals]);
+  }, [insightsPayload, agentPerfPayload, apiInput, myOrders, byDate, user]);
+
+  const dateColumns: Array<PagedColumn<AgentPerfDate>> = [
+    {
+      key: "date",
+      label: "Date",
+      width: "8rem",
+      sortValue: (d) => d.date,
+      render: (d) => <span className="font-semibold text-[var(--text)]">{d.date}</span>,
+    },
+    {
+      key: "calls",
+      label: "Answered / reachable",
+      align: "end",
+      secondary: true,
+      sortValue: (d) => d.answered,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="tabular-nums">
+            {num(d.answered)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.answered + d.noAnswer)}</span>
+          </span>
+          <RateCell value={d.answerRate} denom={d.answered + d.noAnswer} className="text-[11px] font-semibold" />
+        </span>
+      ),
+      bar: (d) => d.answered + d.noAnswer,
+    },
+    {
+      key: "confirmed",
+      label: "Confirmed",
+      align: "end",
+      sortValue: (d) => d.confirmed,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-semibold tabular-nums">
+            {num(d.confirmed)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+          </span>
+          <RateCell value={d.confirmRate} denom={d.handled} className="text-[11px] font-semibold" />
+        </span>
+      ),
+      bar: (d) => d.confirmed,
+    },
+    {
+      key: "delivered",
+      label: "Delivered",
+      align: "end",
+      sortValue: (d) => d.delivered,
+      render: (d) => (
+        <span className="flex flex-col items-end leading-tight">
+          <span className="font-medium tabular-nums">
+            {num(d.delivered)}
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+          </span>
+          <RateCell value={d.deliveryRate} denom={d.handled} className="text-[11px] font-semibold" />
+        </span>
+      ),
+    },
+    {
+      key: "revenue",
+      label: "Revenue",
+      align: "end",
+      sortValue: (d) => Number(d.revenue),
+      render: (d) => <span className="font-bold tabular-nums text-[var(--text)]">{mAP(d.revenue)}</span>,
+      bar: (d) => Number(d.revenue),
+    },
+  ];
 
   return (
     <div className="cs-report pb-10">
       <ReportHeader
         title="Analytics"
-        description="Where demand comes from and what it is worth — traffic, channel efficiency, geography and repeat behaviour."
+        compact
         data={data}
         buildSheets={buildSheets}
-        exportBase="Analytics"
+        exportBase="My-analytics"
+        server={{ start: startAgentsPerformanceExport, poll: pollAgentsPerformanceExportJob }}
       />
 
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard
-          label="Visits"
-          sub="storefront sessions"
-          tone="sky"
-          value={compact(totals.visits)}
-          delta={delta(totals.visits, prevTotals.visits)}
-          trend={series.map((t) => t.visits)}
-          footnote={`${pct(cartRate)} reached a cart`}
-        />
-        <StatCard
-          label="Conversion rate"
-          sub="visit to order"
-          tone="brand"
-          value={pct(conversion, 2)}
-          delta={delta(conversion, prevConversion)}
-          trend={series.map((t) => ratio(t.orders, t.visits))}
-          footnote={`${compact(totals.orders)} orders from ${compact(totals.visits)} visits`}
-        />
-        <StatCard
-          label="Checkout abandonment"
-          sub="started, never submitted"
-          tone="danger"
-          value={pct(abandonment)}
-          delta={delta(abandonment, prevAbandonment)}
-          invertDelta
-          trend={series.map((t) => 1 - ratio(t.leads, Math.max(1, t.checkout)))}
-          footnote={`${compact(Math.max(0, totals.checkout - totals.leads))} carts left on the form`}
-        />
-        <StatCard
-          label="Revenue per visit"
-          sub="delivered revenue"
-          tone="success"
-          value={money(rps, true)}
-          delta={delta(rps, prevRps)}
-          trend={series.map((t) => ratio(t.revenue, t.visits))}
-          footnote={`ROAS ${roas.toFixed(2)}x on ${moneyCompact(totals.adSpend)} spend`}
-        />
-        <StatCard
-          label="Acquisition cost"
-          sub="per delivered order"
-          tone="amber"
-          value={money(cac, true)}
-          delta={delta(cac, prevCac)}
-          invertDelta
-          trend={series.map((t) => ratio(t.adSpend, t.delivered))}
-          footnote={`vs ${money(ratio(totals.revenue, totals.delivered), true)} average order`}
-        />
-      </div>
+      {error && (
+        <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
+          {error}
+        </div>
+      )}
 
-      <div className="mt-3 grid grid-cols-1 gap-3">
-        <ChartCard
-          title="Traffic and conversion"
-          description="Volume against the rate it converts at. A traffic spike that flattens the orange line bought the wrong visitors."
-          actions={
-            <Segmented
-              value={metric}
-              onChange={setMetric}
-              ariaLabel="Volume metric"
-              options={[
-                { value: "visits", label: "Visits" },
-                { value: "orders", label: "Orders" },
-                { value: "revenue", label: "Revenue" },
-              ]}
-            />
-          }
-        >
-          <LineChart
-            height={296}
-            labels={labels}
-            formatY={ACQ_META[metric].format}
-            formatY2={(n) => `${(n * 100).toFixed(1)}%`}
-            ariaLabel={`${ACQ_META[metric].label} and conversion rate`}
-            series={[
-              {
-                key: "volume",
-                label: ACQ_META[metric].label,
-                values: series.map((t) => t[metric]),
-                color: ACQ_META[metric].color,
-                area: true,
-                format: ACQ_META[metric].format,
-              },
-              {
-                key: "conversion",
-                label: "Conversion rate (right axis)",
-                values: series.map((t) => ratio(t.orders, t.visits)),
-                color: SERIES[2],
-                axis: "right",
-                format: (n) => pct(n, 2),
-              },
-            ]}
+      <div
+        className={
+          loading
+            ? "pointer-events-none opacity-60 transition-opacity"
+            : "transition-opacity"
+        }
+      >
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-5">
+          <StatCard
+            label="My orders"
+            sub="this window"
+            tone="brand"
+            hasDelta={false}
+            value={insightsPayload ? compact(myOrders) : "—"}
+            trend={trend.map((b) => b.orders)}
+            trendLabels={labels}
+            format={compact}
           />
-        </ChartCard>
+          <StatCard
+            label="Delivery rate"
+            sub="pending excluded"
+            tone="success"
+            value={sp ? pct(sp.deliveryRate) : "—"}
+            delta={sp ? delta(sp.deliveryRate, sp.deliveryRatePrev) : null}
+            trend={apTrend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Confirm rate"
+            sub="pending excluded"
+            tone="violet"
+            value={sp ? pct(sp.confirmRate) : "—"}
+            delta={sp ? delta(sp.confirmRate, sp.confirmRatePrev) : null}
+            trend={apTrend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Answer rate"
+            sub="sent excluded"
+            tone="sky"
+            value={sp ? pct(sp.answerRate) : "—"}
+            delta={sp ? delta(sp.answerRate, sp.answerRatePrev) : null}
+            trend={apTrend.map((b) => (b.answered + b.noAnswer > 0 ? b.answered / (b.answered + b.noAnswer) : 0))}
+            trendLabels={labels}
+            format={(n) => pct(n)}
+          />
+          <StatCard
+            label="Revenue"
+            sub="delivered"
+            tone="amber"
+            value={sp ? mAP(sp.revenue, { compact: true }) : "—"}
+            delta={sp ? delta(Number(sp.revenue), Number(sp.revenuePrev)) : null}
+            trend={apTrend.map((b) => Number(b.revenue))}
+            trendLabels={labels}
+            format={(n) => mAP(n, { compact: true })}
+          />
+        </div>
 
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-[1.4fr_1fr]">
-          <ChartCard
-            title="Acquisition channels"
-            description="Ranked by revenue. ROAS is blank for channels with no media spend — dividing by zero would crown them."
-            footer="Organic and direct carry no spend, so they cannot be compared on ROAS. Compare them on revenue share instead."
-          >
-            <RankTable
-              rows={channels}
-              rowKey={(c: ChannelRow) => c.name}
-              columns={[
-                {
-                  key: "channel",
-                  label: "Channel",
-                  render: (c: ChannelRow) => (
-                    <span className="font-semibold text-[var(--text)]">{c.name}</span>
-                  ),
-                },
-                {
-                  key: "visits",
-                  label: "Visits",
-                  align: "end",
-                  render: (c: ChannelRow) => <span className="tabular-nums">{compact(c.visits)}</span>,
-                  bar: (c: ChannelRow) => c.visits,
-                },
-                {
-                  key: "cr",
-                  label: "CR",
-                  align: "end",
-                  render: (c: ChannelRow) => (
-                    <span className="tabular-nums text-[var(--text-muted)]">
-                      {pct(ratio(c.orders, c.visits), 2)}
-                    </span>
-                  ),
-                },
-                {
-                  key: "spend",
-                  label: "Spend",
-                  align: "end",
-                  render: (c: ChannelRow) =>
-                    c.spend > 0 ? (
-                      <span className="tabular-nums text-[var(--text-muted)]">{money(c.spend)}</span>
-                    ) : (
-                      <span className="text-[11px] text-[var(--text-muted)]">—</span>
-                    ),
-                },
-                {
-                  key: "roas",
-                  label: "ROAS",
-                  align: "end",
-                  render: (c: ChannelRow) => {
-                    if (c.spend <= 0) return <span className="text-[11px] text-[var(--text-muted)]">n/a</span>;
-                    const r = ratio(c.revenue, c.spend);
-                    return (
-                      <span
-                        className={
-                          r >= 3
-                            ? "font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"
-                            : r >= 1.8
-                              ? "font-semibold tabular-nums text-amber-600 dark:text-amber-400"
-                              : "font-semibold tabular-nums text-red-600 dark:text-red-400"
-                        }
-                      >
-                        {r.toFixed(2)}x
-                      </span>
-                    );
-                  },
-                },
-                {
-                  key: "revenue",
-                  label: "Revenue",
-                  align: "end",
-                  render: (c: ChannelRow) => (
-                    <span className="font-bold tabular-nums text-[var(--text)]">{money(c.revenue)}</span>
-                  ),
-                  bar: (c: ChannelRow) => c.revenue,
-                },
-              ]}
+        <div className="mt-3 grid grid-cols-1 gap-3 xl:grid-cols-[1fr_1.15fr]">
+          <ChartCard title="Order status breakdown">
+            <StatusBreakdown
+              groups={insightsPayload?.statusGroups ?? []}
+              loading={loading}
             />
           </ChartCard>
 
           <div className="grid grid-cols-1 gap-3">
-            <ChartCard title="Devices" description="Session share by device class.">
-              <DonutChart
-                size={150}
-                format={compact}
-                centerLabel="Sessions"
-                ariaLabel="Sessions by device"
-                data={devices.map((d, i) => ({
-                  label: d.name,
-                  value: d.value,
-                  color: [SERIES[0], SERIES[4], SERIES[3]][i],
-                }))}
-              />
+            <ChartCard title="Operational health">
+              <div className="grid grid-cols-2 gap-3 py-1 sm:grid-cols-4">
+                <RadialGauge
+                  value={s?.confirmationRate ?? 0}
+                  label="Confirmation"
+                  caption="higher is better"
+                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                />
+                <RadialGauge
+                  value={s?.deliveryRate ?? 0}
+                  label="Delivery"
+                  caption="higher is better"
+                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                />
+                <RadialGauge
+                  value={s?.answerRate ?? 0}
+                  label="Answer rate"
+                  caption="sent excluded"
+                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                />
+                <RadialGauge
+                  value={s?.returnRate ?? 0}
+                  label="Returns"
+                  caption="lower is better"
+                  invert
+                  thresholds={{ good: BAND.bad, bad: BAND.good }}
+                />
+              </div>
             </ChartCard>
-            <ChartCard title="Revenue by category" description="Which shelves actually carry the window.">
-              <DonutChart
-                size={150}
-                format={moneyCompact}
-                centerValue={moneyCompact(totals.revenue)}
-                centerLabel="Revenue"
-                ariaLabel="Revenue by category"
-                data={categories.map((c) => ({ label: c.name, value: c.value }))}
+
+            <ChartCard title="Confirmation and delivery over time">
+              <LineChart
+                height={188}
+                labels={labels}
+                formatY={(n) => `${(n * 100).toFixed(0)}%`}
+                ariaLabel="Confirmation and delivery rate over time"
+                series={[
+                  {
+                    key: "confirm",
+                    label: "Confirmation rate",
+                    values: trend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0)),
+                    color: STATUS_COLOR.confirmed,
+                    area: true,
+                    format: (n) => pct(n),
+                  },
+                  {
+                    key: "delivery",
+                    label: "Delivery rate",
+                    values: trend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0)),
+                    color: STATUS_COLOR.delivered,
+                    format: (n) => pct(n),
+                  },
+                ]}
               />
             </ChartCard>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          <ChartCard
-            title="Repeat purchase cohorts"
-            description="Of the buyers acquired in a month, what share bought again N months later."
-            footer="Blank cells are months that have not happened yet — drawn empty rather than as 0%, which would invent a cliff."
-          >
-            <HeatMap
-              values={cohorts.map((c) => c.cells)}
-              rowLabels={cohorts.map((c) => c.cohort)}
-              colLabels={cohortLabels}
-              color="#8b5cf6"
-              format={(n) => pct(n)}
-              ariaLabel="Cohort retention"
-            />
-          </ChartCard>
+        <div className="mt-3 grid grid-cols-1 gap-3">
+          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+            <ChartCard title="Fulfilment outcomes">
+              <BarChart
+                height={236}
+                stacked
+                labels={labels}
+                formatY={compact}
+                ariaLabel="Parcel outcomes per period"
+                series={[
+                  {
+                    key: "delivered",
+                    label: "Delivered",
+                    values: trend.map((b) => b.delivered),
+                    color: STATUS_COLOR.delivered,
+                  },
+                  {
+                    key: "transit",
+                    label: "In transit",
+                    values: trend.map((b) => b.inTransit),
+                    color: STATUS_COLOR.shipped,
+                  },
+                  {
+                    key: "returned",
+                    label: "Returned",
+                    values: trend.map((b) => b.returned),
+                    color: STATUS_COLOR.returned,
+                  },
+                ]}
+              />
+            </ChartCard>
 
-          <ChartCard
-            title="Geography"
-            description="Traffic, conversion and yield per market — the yield column is what decides where the next ad dollar goes."
-          >
-            <RankTable
-              ranked
-              rows={markets}
-              rowKey={(m) => m.code}
-              limit={6}
-              columns={[
-                {
-                  key: "market",
-                  label: "Market",
-                  render: (m) => (
-                    <span className="flex items-center gap-2">
-                      <CountryFlag code={m.code} size={16} className="rounded-[2px]" />
-                      <span className="font-semibold text-[var(--text)]">{m.name}</span>
-                    </span>
-                  ),
-                },
-                {
-                  key: "visits",
-                  label: "Visits",
-                  align: "end",
-                  render: (m) => <span className="tabular-nums">{compact(m.totals.visits)}</span>,
-                  bar: (m) => m.totals.visits,
-                },
-                {
-                  key: "cr",
-                  label: "CR",
-                  align: "end",
-                  render: (m) => (
-                    <span className="tabular-nums text-[var(--text-muted)]">
-                      {pct(ratio(m.totals.orders, m.totals.visits), 2)}
-                    </span>
-                  ),
-                },
-                {
-                  key: "yield",
-                  label: "Rev / visit",
-                  align: "end",
-                  render: (m) => (
-                    <span className="font-bold tabular-nums text-[var(--text)]">
-                      {money(ratio(m.totals.revenue, m.totals.visits), true)}
-                    </span>
-                  ),
-                  bar: (m) => ratio(m.totals.revenue, m.totals.visits),
-                },
-                {
-                  key: "revenue",
-                  label: "Revenue",
-                  align: "end",
-                  render: (m) => (
-                    <span className="tabular-nums text-[var(--text-muted)]">{money(m.totals.revenue)}</span>
-                  ),
-                },
-              ]}
+            <ChartCard
+              title="When the phones ring"
+              actions={
+                <Segmented
+                  value={heatMetric}
+                  onChange={setHeatMetric}
+                  ariaLabel="Heat map metric"
+                  options={[
+                    { value: "calls", label: "All contacts" },
+                    { value: "answered", label: "Answered" },
+                  ]}
+                />
+              }
+            >
+              <HeatMap
+                values={heat}
+                rowLabels={WEEKDAYS}
+                colLabels={HOURS}
+                colLabelStep={2}
+                format={(n) =>
+                  heatMetric === "calls"
+                    ? `${num(n)} contacts logged`
+                    : `${num(n)} answered`
+                }
+                ariaLabel="My contacts logged by hour and weekday, UTC"
+              />
+            </ChartCard>
+          </div>
+
+          <ChartCard title="My daily performance">
+            <PagedTable
+              rows={byDate}
+              columns={dateColumns}
+              rowKey={(d) => d.date}
+              defaultSort={{ key: "date", dir: "desc" }}
+              defaultPageSize={10}
+              minWidth={720}
+              noun="days"
+              resetKey={resetKey}
+              empty="No day in this window."
             />
           </ChartCard>
         </div>
-
-        <ChartCard
-          title="Funnel volumes over time"
-          description="Visits, carts, checkouts and orders on one axis — the gaps between the lines are the leaks."
-        >
-          <LineChart
-            height={252}
-            labels={labels}
-            formatY={compact}
-            ariaLabel="Funnel volumes over time"
-            series={[
-              { key: "visits", label: "Visits", values: series.map((t) => t.visits), color: SERIES[4], area: true },
-              { key: "cart", label: "Add to cart", values: series.map((t) => t.addToCart), color: SERIES[0] },
-              { key: "checkout", label: "Checkout", values: series.map((t) => t.checkout), color: SERIES[3] },
-              { key: "orders", label: "Orders", values: series.map((t) => t.orders), color: SERIES[1] },
-            ]}
-          />
-        </ChartCard>
       </div>
     </div>
   );

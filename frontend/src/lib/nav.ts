@@ -207,6 +207,18 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned", permission: "orders.status.advance" },
         ],
       },
+      {
+        // A single page, own numbers only (agent_id = me), for the agent and
+        // supervisor roles — the only two roles granted `reports.viewOwnAgent`.
+        // Reuses the same `insights`/`agentsPerformance` queries as the staff
+        // `/insights` and `/agents-performance` pages, forced server-side to
+        // one agent, so it is a leaf, not a toggler.
+        key: "analytics-mine",
+        labelKey: "nav.myAnalytics",
+        icon: "analytics",
+        href: "/analytics",
+        permission: "reports.viewOwnAgent",
+      },
     ],
   },
   {

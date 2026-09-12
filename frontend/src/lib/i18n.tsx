@@ -435,6 +435,7 @@ const en = {
   "page.analytics": "Analytics",
   "nav.agentPerformance": "Agent performance",
   "page.agentPerformance": "Agent performance",
+  "nav.myAnalytics": "Analytics",
 
   // ── Finance · Profile Fees ─────────────────────────────────────────────────
   "nav.profileFees": "Profile fees",
@@ -1418,6 +1419,7 @@ const ar: Record<MessageKey, string> = {
   "page.analytics": "التحليلات",
   "nav.agentPerformance": "أداء الوكلاء",
   "page.agentPerformance": "أداء الوكلاء",
+  "nav.myAnalytics": "تحليلاتي",
 
   // ── المالية · ملفات الرسوم ─────────────────────────────────────────────────
   "nav.profileFees": "ملفات الرسوم",

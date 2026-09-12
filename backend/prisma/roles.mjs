@@ -155,6 +155,8 @@ const supervisorPerms = [
   'orders.create',
   'orders.import',
   'orders.export',
+  'reports.viewOwnAgent',
+  // Sees only HIS OWN numbers on the new Agent-analytics page (agent_id = me).
 ];
 
 /**
@@ -183,6 +185,8 @@ const agentPerms = [
   'orders.client.edit',
   'orders.create',
   'orders.export',
+  'reports.viewOwnAgent',
+  // Sees only HIS OWN numbers on the new Agent-analytics page (agent_id = me).
 ];
 
 /**
