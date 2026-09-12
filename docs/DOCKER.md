@@ -357,3 +357,125 @@ docker run --rm -v clickshare_backend_logs:/data -v "$PWD:/backup" \
 
 MySQL is outside the stack and keeps whatever backup process it already has —
 verify that process still runs after this migration.
+
+---
+
+## 8. The documentation site (`doc.yallahsell.com`)
+
+A fourth Next.js service, `document`, added to the same stack. It is the
+simplest container here and the only one with **no dependencies at all** — no
+backend, no Redis, no MySQL. Every page is prerendered at build time from the
+typed content registry in `document/src/content`, so the container is a static
+file server with a router in front of it.
+
+That is a deliberate operational property. Documentation is what people reach
+for **when the platform is misbehaving**; a docs site that calls the API is
+unavailable at exactly the moment it is most wanted.
+
+### 8.1 Ports
+
+| Where | Port |
+|---|---|
+| Inside the container | `3002` |
+| Published on the host | `127.0.0.1:3017` |
+| `npm run dev` on your machine | `3003` |
+
+`3002` was taken on the development machine, which is why the local dev port
+and the container port differ. Nothing depends on them matching: nginx talks to
+the published host port, never to the container's.
+
+### 8.2 Add one variable to the root `.env`
+
+The compose file reads `DOCS_DOMAIN` the same way it already reads
+`APP_DOMAIN` and `PRODUCTS_DOMAIN`:
+
+```
+DOCS_DOMAIN=doc.yallahsell.com
+```
+
+`NEXT_PUBLIC_PREFS_COOKIE_DOMAIN` must already be `.yallahsell.com` for the
+shared theme and language cookie to reach all three subdomains. If it is unset
+or host-only, a reader who picks dark mode in the docs arrives at the dashboard
+in light mode.
+
+### 8.3 nginx
+
+The edge is the system nginx on the host, not a container in this stack, so
+this block goes in `/etc/nginx/sites-enabled/` beside the two that already
+exist:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name doc.yallahsell.com;
+
+    # Same certbot flow as the other two hosts.
+    ssl_certificate     /etc/letsencrypt/live/doc.yallahsell.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/doc.yallahsell.com/privkey.pem;
+
+    location / {
+        proxy_pass         http://127.0.0.1:3017;
+        proxy_http_version 1.1;
+        proxy_set_header   Host              $host;
+        proxy_set_header   X-Real-IP         $remote_addr;
+        proxy_set_header   X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header   X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+There is **no `/graphql` or `/uploads` block** here, unlike the other two
+hosts. This site talks to no backend, and adding those locations would open a
+path to the API from a domain that has no reason to reach it.
+
+Point the DNS `A` record for `doc` at the same server, then issue the
+certificate:
+
+```bash
+sudo certbot --nginx -d doc.yallahsell.com
+```
+
+### 8.4 Deploy
+
+The service is part of the default stack, so the commands in section 3 already
+cover it. To build and start just this one:
+
+```bash
+docker compose up -d --build document
+```
+
+Local development, the whole stack including the docs:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
+Or just the docs site, without Docker:
+
+```bash
+npm run dev --prefix document
+```
+
+### 8.5 Screenshots are generated, not pasted
+
+Every screenshot on the site is produced by a script against a **running local
+platform**, signed in as the seeded merchant:
+
+```bash
+node document/scripts/capture.mjs
+node document/scripts/capture-flows.mjs
+```
+
+They need the dashboard on `:3000`, the storefront on `:3001` and the API on
+`:4000`, and they drive the Chrome already installed on the machine — no
+browser is downloaded. Playwright is a **devDependency of `document` only** and
+`npm ci --omit=dev` keeps it out of the image.
+
+The reason this is a script rather than a folder of images someone pasted in:
+eighty screenshots of a product that ships every week are eighty things that go
+stale, and by hand they are never all re-taken. When a screen changes, re-run
+the script for that section:
+
+```bash
+node document/scripts/capture.mjs orders
+```

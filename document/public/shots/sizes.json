@@ -1,0 +1,134 @@
+{
+  "account/profile.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "marketplace/all-products.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "marketplace/home.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "money/bank-accounts.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "money/invoices.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "money/wallet.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/create.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/delivered.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/import.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/list.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/pending.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/returned.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "orders/shipping.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "products/create.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "products/list.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "products/wizard-1-basic.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "products/wizard-2-media.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "products/wizard-3-markets.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "products/wizard-4-review.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "reports/overview.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "reports/stock-management.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "start/dropshipping.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "start/forgot-password.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "start/get-started.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "start/login.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "start/register.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "start/yallahcare.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "start/yallahship.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "stores/integration-create.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "stores/integrations.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "stores/landing-1.png": {
+    "w": 2160,
+    "h": 1350
+  },
+  "stores/landing-create.png": {
+    "w": 1785,
+    "h": 1254
+  },
+  "stores/landing-pages.png": {
+    "w": 1785,
+    "h": 1254
+  }
+}

@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+/* Manual dark mode via a `.dark` class on <html> — same convention as the
+   dashboard and the storefront, so the shared theme cookie means the same
+   thing on all three properties. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+  Design tokens lifted 1:1 from the dashboard's globals.css. This file adds no
+  colours of its own: a documentation site that invents a palette stops looking
+  like the product it documents, and every screenshot on the page then reads as
+  a foreign object.
+*/
+@theme {
+  /* Brand — Cobalt */
+  --color-primary-50: #eff4ff;
+  --color-primary-100: #dbe8ff;
+  --color-primary-200: #bfd7fe;
+  --color-primary-300: #93bbfd;
+  --color-primary-400: #5f94fb;
+  --color-primary-500: #3b70f6;
+  --color-primary-600: #2563ff;
+  --color-primary-700: #1d4fd6;
+  --color-primary-800: #1e42ab;
+  --color-primary-900: #1d3a87;
+  --color-primary-950: #142454;
+
+  /* Brand — Amber */
+  --color-accent-50: #fff8eb;
+  --color-accent-100: #ffedc7;
+  --color-accent-200: #ffdd94;
+  --color-accent-300: #ffca61;
+  --color-accent-400: #ffb642;
+  --color-accent-500: #fa9c1b;
+  --color-accent-600: #de7d0e;
+  --color-accent-700: #b85f0c;
+  --color-accent-800: #934a11;
+  --color-accent-900: #7a3e12;
+  --color-accent-950: #461f06;
+
+  /* Neutral — cool slate */
+  --color-neutral-0: #ffffff;
+  --color-neutral-50: #f7f9fb;
+  --color-neutral-100: #eef2f6;
+  --color-neutral-200: #e2e8f0;
+  --color-neutral-300: #cbd5e1;
+  --color-neutral-400: #94a3b8;
+  --color-neutral-500: #64748b;
+  --color-neutral-600: #475569;
+  --color-neutral-700: #334155;
+  --color-neutral-800: #1e293b;
+  --color-neutral-900: #0f172a;
+  --color-neutral-950: #020617;
+
+  --color-success: #16a34a;
+  --color-info: #0ea5e9;
+  --color-warning: #f59e0b;
+  --color-danger: #ef4444;
+
+  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-arabic: var(--font-tajawal), var(--font-poppins), sans-serif;
+
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+/* Semantic surfaces — light. Every one of these is redefined under `.dark`
+   below; nothing in the app may reference a raw palette step directly. */
+:root {
+  color-scheme: light;
+
+  --surface-page: #f2f5f8;
+  --surface-card: #ffffff;
+  --surface-sunken: #eef1f5;
+  --surface-code: #f7f9fb;
+
+  --text-heading: #1d262e;
+  --text-body: #3e4c58;
+  --text-muted: #64748b;
+  --text-faint: #9aa8b5;
+
+  --border: #e2e8f0;
+  --border-strong: #c9d2db;
+  --border-subtle: #eef1f5;
+
+  --brand: var(--color-primary-600);
+  --brand-hover: var(--color-primary-700);
+  --brand-soft: var(--color-primary-50);
+  --brand-grad: linear-gradient(135deg, #3b70f6 0%, #2563ff 55%, #1d4fd6 100%);
+  --text-on-brand: #ffffff;
+  --ring: var(--color-primary-500);
+
+  /* Highlight tints — the only decorative colour in the body copy. Four of
+     them, each with a fixed meaning (see components/doc/Hl.tsx). More than
+     four and a highlight stops carrying information. */
+  --hl-key-bg: #dbe8ff;
+  --hl-key-fg: #1d3a87;
+  --hl-warn-bg: #ffedc7;
+  --hl-warn-fg: #7a3e12;
+  --hl-good-bg: #dcfce7;
+  --hl-good-fg: #14532d;
+  --hl-bad-bg: #fee2e2;
+  --hl-bad-fg: #7f1d1d;
+
+  --sidebar-w: 230px;
+  --topbar-h: 60px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --surface-page: #0b0f14;
+  --surface-card: #0d1b2a;
+  --surface-sunken: #142639;
+  --surface-code: #0a141f;
+
+  --text-heading: #e6edf3;
+  --text-body: #c3d0dc;
+  --text-muted: #93a4b5;
+  --text-faint: #6b7d8e;
+
+  --border: #1f3247;
+  --border-strong: #2b4159;
+  --border-subtle: #16273a;
+
+  --brand: var(--color-primary-500);
+  --brand-hover: var(--color-primary-400);
+  --brand-soft: rgba(37, 99, 255, 0.14);
+  --ring: var(--color-primary-400);
+
+  --hl-key-bg: rgba(37, 99, 255, 0.22);
+  --hl-key-fg: #bfd7fe;
+  --hl-warn-bg: rgba(250, 156, 27, 0.2);
+  --hl-warn-fg: #ffdd94;
+  --hl-good-bg: rgba(22, 163, 74, 0.2);
+  --hl-good-fg: #86efac;
+  --hl-bad-bg: rgba(239, 68, 68, 0.2);
+  --hl-bad-fg: #fca5a5;
+}
+
+html {
+  scroll-behavior: smooth;
+  /* Anchor links land under the sticky topbar instead of behind it. */
+  scroll-padding-top: calc(var(--topbar-h) + 24px);
+}
+
+body {
+  background: var(--surface-page);
+  color: var(--text-body);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Arabic sets its own face — Poppins carries no Arabic glyphs. Scoped to the
+   dir attribute so the switcher alone changes it, with no class plumbing. */
+[dir="rtl"] body {
+  font-family: var(--font-arabic);
+}
+
+::selection {
+  background: var(--brand);
+  color: var(--text-on-brand);
+}
+
+/* Thin scrollbars inside the sidebar and code blocks. */
+.doc-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.doc-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.doc-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+.doc-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* A screenshot is the one element on the page that must never be restyled —
+   it is evidence. The frame is all we add: a hairline and a radius so it
+   reads as a captured surface rather than as part of the page. */
+.doc-shot {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

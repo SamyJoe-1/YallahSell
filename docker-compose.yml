@@ -9,9 +9,12 @@
 #   nginx (host) ──┬─ https://{APP_DOMAIN}      → 127.0.0.1:3016 → frontend:3000
 #                   │                /graphql    → 127.0.0.1:4000 → backend:4000
 #                   │                /uploads    → 127.0.0.1:4000 → backend:4000
-#                   └─ https://{PRODUCTS_DOMAIN} → 127.0.0.1:3015 → products-frontend:3001
-#                                    /graphql    → 127.0.0.1:4000 → backend:4000
-#                                    /uploads    → 127.0.0.1:4000 → backend:4000
+#                   ├─ https://{PRODUCTS_DOMAIN} → 127.0.0.1:3015 → products-frontend:3001
+#                   │                /graphql    → 127.0.0.1:4000 → backend:4000
+#                   │                /uploads    → 127.0.0.1:4000 → backend:4000
+#                   └─ https://{DOCS_DOMAIN}     → 127.0.0.1:3017 → document:3002
+#                                    (nothing else — the docs site talks to no
+#                                     backend at all; see its Dockerfile)
 #
 # The 127.0.0.1:PORT bindings nginx proxies to come from
 # docker-compose.override.yml (loaded automatically alongside this file) —
@@ -249,6 +252,32 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+    networks: [edge]
+    logging: *default-logging
+
+  # ── Documentation ──────────────────────────────────────────────────────────
+  # The merchant docs (doc.yallahsell.com). Depends on NOTHING: no backend, no
+  # redis, no database. Every page is prerendered at build time, so this
+  # container stays up and useful during an API outage — which is when people
+  # actually go looking for documentation.
+  document:
+    build:
+      context: ./document
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_DOCS_URL: https://${DOCS_DOMAIN}
+        NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN}
+        NEXT_PUBLIC_PRODUCTS_URL: https://${PRODUCTS_DOMAIN}
+        # Must match the other two apps or a reader's theme and language do not
+        # survive the click from the docs into the dashboard.
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
+    image: clickshare/document:${TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3002"
+      HOSTNAME: 0.0.0.0
     networks: [edge]
     logging: *default-logging
 

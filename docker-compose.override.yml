@@ -8,3 +8,6 @@ services:
   products-frontend:
     ports:
       - "127.0.0.1:3015:3001"
+  document:
+    ports:
+      - "127.0.0.1:3017:3002"

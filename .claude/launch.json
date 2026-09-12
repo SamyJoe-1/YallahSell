@@ -4,7 +4,12 @@
     {
       "name": "backend",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "start:dev", "--prefix", "backend"],
+      "runtimeArgs": [
+        "run",
+        "start:dev",
+        "--prefix",
+        "backend"
+      ],
       "port": 4000,
       "autoPort": false
     },
@@ -30,6 +35,18 @@
         "products-frontend"
       ],
       "port": 3001,
+      "autoPort": true
+    },
+    {
+      "name": "document",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "document"
+      ],
+      "port": 3003,
       "autoPort": true
     }
   ]

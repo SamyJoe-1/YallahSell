@@ -1,0 +1,18 @@
+# Next.js
+/.next/
+/out/
+
+# Dependencies
+/node_modules/
+
+# Scratch space for one-off capture debugging. The real capture scripts
+# (scripts/capture.mjs, scripts/capture-flows.mjs) are committed; anything a
+# session leaves behind while debugging them is not.
+/scripts/_tmp/
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store

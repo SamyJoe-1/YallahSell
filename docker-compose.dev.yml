@@ -59,6 +59,21 @@ services:
     ports:
       - "3001:3001"
 
+  document:
+    build:
+      args:
+        NEXT_PUBLIC_DOCS_URL: http://localhost:3003
+        NEXT_PUBLIC_APP_URL: http://localhost:3000
+        NEXT_PUBLIC_PRODUCTS_URL: http://localhost:3001
+        # Host-only cookie: both dev apps are on localhost (cookies are not
+        # partitioned by port, so it is already shared), and a ".yallahsell.com"
+        # left in the root .env would bake a cookie the browser rejects here.
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ""
+    ports:
+      # 3003 on the host so it matches `npm run dev` in document/ and any link
+      # you already have open keeps working whichever way you started it.
+      - "3003:3002"
+
   redis:
     ports:
       # Exposed so you can inspect keys with redis-cli / RedisInsight while
