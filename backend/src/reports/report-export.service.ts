@@ -95,13 +95,13 @@ export class ReportsExportService {
       filter.countryIds && filter.countryIds.length
         ? filter.countryIds.slice(0, 4).join('-')
         : 'all';
-    const filename = `Reports_${filter.from}_${filter.to}_${scope}.pdf`;
+    const filename = `Analytics_${filter.from}_${filter.to}_${scope}.pdf`;
     const windowLabel = `${filter.from} → ${filter.to}`;
 
     try {
       const payload = await this.reports.report(filter);
       const buf = await this.pdf.render({
-        title: 'YallahSell — Reports',
+        title: 'YallahSell — Analytics',
         meta: this.metaLines(filter, payload),
         sections: this.sections(payload),
       });

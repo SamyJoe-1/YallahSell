@@ -115,7 +115,7 @@ export default function ReportsPage() {
   const buildSheets = React.useCallback((): Sheet[] => {
     if (!payload) return [];
     const notes = [
-      `YallahSell — Reports`,
+      `YallahSell — Analytics`,
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
       `Currency: ${payload.displayCurrencySymbol} (${payload.displayCurrency})${payload.converted ? " (converted)" : ""}`,
@@ -299,7 +299,7 @@ export default function ReportsPage() {
         compact
         data={data}
         buildSheets={buildSheets}
-        exportBase="Reports"
+        exportBase="Analytics"
       />
 
       {error && (
