@@ -362,12 +362,10 @@ export class AuthService {
         phone: phone ?? null,
         countryCode: input.countryCode?.toUpperCase() ?? null,
         password: passwordHash,
-        // Mode 2 has no verification step to graduate out of `draft`, so the
-        // account is born active. `emailVerifiedAt` stays null either way —
-        // nothing proved the address in mode 2.
         status: instant ? UserStatus.active : UserStatus.draft,
         twoFactorEmail: !instant,
         roleId,
+        ...(roleId ? { roles: { create: { roleId } } } : {}),
       },
       include: { role: true },
     });
@@ -624,6 +622,7 @@ export class AuthService {
         // hurdle on top of it for an existing employee's first new-site login.
         twoFactorEmail: false,
         roleId,
+        ...(roleId ? { roles: { create: { roleId } } } : {}),
       },
       include: { role: true },
     });
@@ -770,6 +769,7 @@ export class AuthService {
         status: UserStatus.active,
         twoFactorEmail: true,
         roleId,
+        ...(roleId ? { roles: { create: { roleId } } } : {}),
         oauthAccounts: {
           create: {
             provider: 'google',
