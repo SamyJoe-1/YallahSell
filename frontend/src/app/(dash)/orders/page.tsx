@@ -379,16 +379,21 @@ export default function OrdersPage() {
   // the DataTable chip row shows names, not raw ids.
   const asyncLabels = React.useRef<Map<string, string>>(new Map());
 
-  // Agent id → name for the Agent column (viewAll only). Declared before the
-  // column memo that reads it.
+  // Agent id → name for the Agent column, and the same list as options for
+  // the Agent filter (both viewAll-only). Declared before the column/filter
+  // memos that read them.
   const [agentNames, setAgentNames] = React.useState<Record<string, string>>({});
+  const [agentOptions, setAgentOptions] = React.useState<
+    Array<{ value: string; label: string }>
+  >([]);
   React.useEffect(() => {
     if (!canAssign) return;
     let cancelled = false;
     fetchOrderAgents()
       .then((list) => {
-        if (!cancelled)
-          setAgentNames(Object.fromEntries(list.map((a) => [a.id, a.label])));
+        if (cancelled) return;
+        setAgentNames(Object.fromEntries(list.map((a) => [a.id, a.label])));
+        setAgentOptions(list.map((a) => ({ value: a.id, label: a.label })));
       })
       .catch(() => undefined);
     return () => {
@@ -435,6 +440,7 @@ export default function OrdersPage() {
         countryId: num(v.countryId),
         cityId: (v.cityId as string) || undefined,
         merchantId: (v.merchantId as string) || undefined,
+        agentId: (v.agentId as string) || undefined,
         cancelReasonId: num(v.cancelReasonId),
         productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
         skuIds: arr(v.skuIds).length ? arr(v.skuIds) : undefined,
@@ -631,29 +637,13 @@ export default function OrdersPage() {
             <span className="text-xs text-[var(--text-muted)]">-</span>
           ),
       });
-    }
 
-    cols.push(
-      // Calls — tone purely by call count: 0 danger, 1–3 warning, 4–8 normal,
-      // 9+ success. Reads "N/9".
-      {
-        key: "calls",
-        sortable: true,
-        label: t("col.calls"),
-        align: "end",
-        render: (o) => (
-          <Pill tone={callsTone(o.callAttempts)} title={t("orders.noAnswerStreak")}>
-            <span className="tabular-nums">
-              {o.callAttempts}/{STREAK_LIMIT}
-            </span>
-          </Pill>
-        ),
-      },
       // Merchant — replaces the Type column (type now rides under the status).
       // `merchantLabel` is `#<id>` for everyone and `#<id> <username>` only for
       // a `users.viewPii` holder — the server decides, this just splits the
-      // string it was handed onto two lines.
-      {
+      // string it was handed onto two lines. Staff-only, same as Agent: a
+      // merchant's own orders are all theirs, so the column is a no-op for them.
+      cols.push({
         key: "merchant",
         label: t("col.merchant"),
         secondary: true,
@@ -671,6 +661,24 @@ export default function OrdersPage() {
             />
           );
         },
+      });
+    }
+
+    cols.push(
+      // Calls — tone purely by call count: 0 danger, 1–3 warning, 4–8 normal,
+      // 9+ success. Reads "N/9".
+      {
+        key: "calls",
+        sortable: true,
+        label: t("col.calls"),
+        align: "end",
+        render: (o) => (
+          <Pill tone={callsTone(o.callAttempts)} title={t("orders.noAnswerStreak")}>
+            <span className="tabular-nums">
+              {o.callAttempts}/{STREAK_LIMIT}
+            </span>
+          </Pill>
+        ),
       },
       {
         key: "createdAt",
@@ -797,6 +805,13 @@ export default function OrdersPage() {
               resolveLabel: resolve("m"),
               placeholder: t("orders.filter.marketer"),
             },
+            {
+              key: "agentId",
+              label: t("orders.col.agent"),
+              kind: "select" as const,
+              searchable: true,
+              options: agentOptions,
+            },
           ]
         : []),
       {
@@ -886,6 +901,7 @@ export default function OrdersPage() {
     locale,
     showStats,
     canAssign,
+    agentOptions,
     countries,
     cancelReasons,
     loadMarketers,
