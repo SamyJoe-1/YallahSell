@@ -787,14 +787,18 @@ export default function OrdersPage() {
         kind: "select",
         options: TYPES.map((ty) => ({ value: ty, label: TYPE_LABEL[ty] })),
       },
-      {
-        key: "merchantId",
-        label: t("orders.filter.marketer"),
-        kind: "asyncselect",
-        loadOptions: loadMarketers,
-        resolveLabel: resolve("m"),
-        placeholder: t("orders.filter.marketer"),
-      },
+      ...(canAssign
+        ? [
+            {
+              key: "merchantId",
+              label: t("orders.filter.marketer"),
+              kind: "asyncselect" as const,
+              loadOptions: loadMarketers,
+              resolveLabel: resolve("m"),
+              placeholder: t("orders.filter.marketer"),
+            },
+          ]
+        : []),
       {
         key: "productIds",
         label: t("orders.filter.product"),
@@ -881,6 +885,7 @@ export default function OrdersPage() {
     t,
     locale,
     showStats,
+    canAssign,
     countries,
     cancelReasons,
     loadMarketers,
