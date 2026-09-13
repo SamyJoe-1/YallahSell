@@ -65,8 +65,14 @@ export function MappingEditor({
   React.useEffect(() => {
     if (value) return;
     onChange({
-      fields: SEED_FIELDS.map((f) => ({ ...f, parameter: "" })),
-      products: SEED_PRODUCTS.map((f) => ({ ...f, parameter: "" })),
+      fields: SEED_FIELDS.map((f) => ({
+        ...f,
+        parameter: f.requirement === "required" ? (DEFAULT_PARAMS[f.key] ?? "") : "",
+      })),
+      products: SEED_PRODUCTS.map((f) => ({
+        ...f,
+        parameter: f.requirement === "required" ? (DEFAULT_PARAMS[f.key] ?? "") : "",
+      })),
       extras: [],
     });
   }, [value, onChange]);
