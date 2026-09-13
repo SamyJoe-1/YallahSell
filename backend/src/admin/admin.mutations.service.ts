@@ -384,6 +384,12 @@ export class AdminMutationsService {
 
     await this.authz.invalidateUserPerms(userId);
 
+    // me() embeds roleKey and permissions with a 24h TTL. A role change must
+    // be visible on the next page load, not the next day. The key shares the
+    // authz version so we build it the same way AuthService does.
+    const v = await this.cache.version('authz');
+    await this.cache.del(`auth:v${v}:me:u${userId}`);
+
     // The Orders "Assign" picker caches the operator directory for 24h under
     // this key (see orders.cache.ts ORDER_AGENTS_KEY). A role change can add or
     // remove someone from that list, so drop it here rather than make a newly
