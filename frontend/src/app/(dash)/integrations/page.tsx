@@ -23,6 +23,7 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
 import { IntakeLogDialog } from "@/components/integrations/IntakeLogDialog";
 import { SheetChecklistDialog } from "@/components/integrations/SheetChecklistDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 
@@ -52,6 +53,8 @@ const ListIcon = () => (
   </svg>
 );
 
+const MERCHANT_ROLES = new Set(["seller", "merchant"]);
+
 /**
  * Stores → Integrations.
  *
@@ -70,6 +73,8 @@ const ListIcon = () => (
 export default function IntegrationsPage() {
   const { t } = useI18n();
   const router = useAppRouter();
+  const me = useDashboardUser();
+  const isMerchant = MERCHANT_ROLES.has(me?.roleKey ?? "");
   const remove = useRowDialog<IntegrationRow>();
   const log = useRowDialog<IntegrationRow>();
   const check = useRowDialog<IntegrationRow>();
@@ -130,6 +135,7 @@ export default function IntegrationsPage() {
       setPendingRow(null);
     }
   }, []);
+
   const bulkArchive = useBulkArchive<IntegrationRow>({
     entity: "integration",
     permission: "integrations.manage",
@@ -152,9 +158,6 @@ export default function IntegrationsPage() {
         // The STORE NAME is the connection's identity (049). The "Note" is an
         // optional reminder and is deliberately not a column.
         render: (r) => {
-          // For Google Sheets: prefer the spreadsheet file title (stored in
-          // r.label after first verify), fall back to the spreadsheetId. The
-          // sheet tab name is shown as the subtitle in both cases.
           // For Google Sheets: prefer the spreadsheet file title (stored in
           // r.target.spreadsheetTitle after first verify), fall back to id.
           // The sheet tab name is shown as the subtitle.
@@ -297,6 +300,85 @@ export default function IntegrationsPage() {
     [t, countries],
   );
 
+  // Merchant: 3 direct buttons — Test | Edit | Logs. No archive.
+  // Admin/staff: original layout — Test direct, Edit+Fetch+Logs in Options menu, Archive direct.
+  const rowActions = isMerchant
+    ? [
+        {
+          key: "test",
+          label: "Test",
+          icon: <PulseIcon />,
+          tone: "success" as const,
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: (r: IntegrationRow) => void runTest(r),
+          permission: "integrations.manage",
+        },
+        {
+          key: "edit",
+          label: t("act.edit"),
+          icon: <EditIcon />,
+          tone: "primary" as const,
+          onSelect: (r: IntegrationRow) => router.push(`/integrations/${r.id}/edit`),
+          permission: "integrations.manage",
+        },
+        {
+          key: "logs",
+          label: "Logs",
+          icon: <ListIcon />,
+          tone: "default" as const,
+          onSelect: log.show,
+          permission: "integrations.view",
+        },
+      ]
+    : [
+        {
+          key: "edit",
+          label: t("act.edit"),
+          icon: <EditIcon />,
+          tone: "primary" as const,
+          menu: true,
+          onSelect: (r: IntegrationRow) => router.push(`/integrations/${r.id}/edit`),
+          permission: "integrations.manage",
+        },
+        {
+          key: "fetch",
+          label: "Fetch",
+          icon: <DownloadIcon />,
+          tone: "success" as const,
+          menu: true,
+          hidden: (r: IntegrationRow) => r.type !== "google_sheet",
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: (r: IntegrationRow) => void runFetch(r),
+          permission: "integrations.fetch",
+        },
+        {
+          key: "test",
+          label: "Test",
+          icon: <PulseIcon />,
+          tone: "success" as const,
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: (r: IntegrationRow) => void runTest(r),
+          permission: "integrations.manage",
+        },
+        {
+          key: "logs",
+          label: "Logs",
+          icon: <ListIcon />,
+          tone: "default" as const,
+          menu: true,
+          onSelect: log.show,
+          permission: "integrations.view",
+        },
+        {
+          key: "archive",
+          label: t("act.delete"),
+          icon: <TrashIcon />,
+          tone: "danger" as const,
+          onSelect: remove.show,
+          permission: "integrations.manage",
+        },
+      ];
+
   return (
     <>
       <DataTable<IntegrationRow>
@@ -307,7 +389,7 @@ export default function IntegrationsPage() {
         load={fetchIntegrations}
         showDate={false}
         refreshKey={refreshKey}
-      bulkActions={[bulkArchive.action]}
+        bulkActions={isMerchant ? [] : [bulkArchive.action]}
         headerActions={[
           {
             key: "add",
@@ -317,78 +399,32 @@ export default function IntegrationsPage() {
             permission: "integrations.manage",
           },
         ]}
-        rowActions={[
-          {
-            key: "edit",
-            label: t("act.edit"),
-            icon: <EditIcon />,
-            tone: "primary",
-            menu: true,
-            onSelect: (r) => router.push(`/integrations/${r.id}/edit`),
-            permission: "integrations.manage",
-          },
-          {
-            key: "fetch",
-            label: "Fetch",
-            icon: <DownloadIcon />,
-            tone: "success",
-            menu: true,
-            // Google Sheet only — nothing to pull for a webhook connection.
-            hidden: (r) => r.type !== "google_sheet",
-            disabled: (r) => pendingRow === r.id,
-            onSelect: (r) => void runFetch(r),
-            permission: "integrations.fetch",
-          },
-          {
-            key: "test",
-            label: "Test",
-            icon: <PulseIcon />,
-            tone: "success",
-            disabled: (r) => pendingRow === r.id,
-            onSelect: (r) => void runTest(r),
-            permission: "integrations.manage",
-          },
-          {
-            key: "logs",
-            label: "Logs",
-            icon: <ListIcon />,
-            tone: "default",
-            menu: true,
-            onSelect: log.show,
-            permission: "integrations.view",
-          },
-          {
-            key: "archive",
-            label: t("act.delete"),
-            icon: <TrashIcon />,
-            tone: "danger",
-            onSelect: remove.show,
-            permission: "integrations.manage",
-          },
-        ]}
+        rowActions={rowActions}
       />
 
       {/* The SHARED archive dialog, unlike Profile Fees' bespoke one: an
           integration IS soft-deleted (cascade plan `integration`), so the
           promise this dialog makes — that it can be restored from Archive — is
-          true here. */}
-      <ArchiveDialog
-        entity="integration"
-        id={remove.row?.id ?? null}
-        name={
-          remove.row?.target.storeName ??
-          remove.row?.target.shopDomain ??
-          remove.row?.label ??
-          ""
-        }
-        open={remove.open}
-        onClose={remove.close}
-        onDone={() => {
-          remove.close();
-          setRefreshKey((k) => k + 1);
-        }}
-      />
-      {bulkArchive.dialog}
+          true here. Admin only — merchants have no archive action. */}
+      {!isMerchant && (
+        <ArchiveDialog
+          entity="integration"
+          id={remove.row?.id ?? null}
+          name={
+            remove.row?.target.storeName ??
+            remove.row?.target.shopDomain ??
+            remove.row?.label ??
+            ""
+          }
+          open={remove.open}
+          onClose={remove.close}
+          onDone={() => {
+            remove.close();
+            setRefreshKey((k) => k + 1);
+          }}
+        />
+      )}
+      {!isMerchant && bulkArchive.dialog}
 
       <IntakeLogDialog
         integrationId={log.row?.id ?? null}
