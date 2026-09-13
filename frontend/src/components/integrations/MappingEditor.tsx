@@ -46,6 +46,7 @@ export function MappingEditor({
   onChange,
   typeLabel,
   detectedHeaders,
+  awaitHeaders,
 }: {
   value: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] } | null;
   onChange: (
@@ -56,6 +57,16 @@ export function MappingEditor({
    *  present, the editor can pre-fill the mapping instead of the merchant
    *  typing each name. */
   detectedHeaders?: string[] | null;
+  /**
+   * True for a platform whose real column/field names WILL be known shortly
+   * (Google Sheets) — as opposed to a custom REST platform, where nothing but
+   * a guessed common name is ever available. See the seed effect below for
+   * why this matters: guessing here for a sheet integration plants a
+   * plausible-looking value that doesn't match that merchant's actual header
+   * row, and `IntegrationVerifyService.testGoogleSheet`'s "Mapped columns
+   * present" check then fails on a field the merchant never touched.
+   */
+  awaitHeaders?: boolean;
 }) {
   const { t } = useI18n();
 
@@ -67,19 +78,32 @@ export function MappingEditor({
    * screen for no reason. The server still validates every key against its own
    * registry on save, so this copy can only ever be a rendering concern — a
    * stale entry here produces a validation error, never a bad document.
+   *
+   * When `awaitHeaders` is set, leave every parameter BLANK instead of
+   * guessing: the effect below runs the REAL header-matched auto-fill the
+   * moment the sheet's columns arrive, and it only does so while every field
+   * is still blank. Guessing here for a sheet integration used to win that
+   * race — the guess made the form "not blank" before the real headers ever
+   * loaded, so the true auto-fill silently never ran, and optional fields
+   * were left pointing at plausible column names (`reference`, `weight`,
+   * `price`, …) the merchant's actual sheet never had. That is what made
+   * "Mapped columns present" fail on fields the merchant thought he'd
+   * ignored.
    */
   React.useEffect(() => {
     if (value) return;
-    // Pre-fill with the most common parameter name for each canonical key so
-    // the merchant doesn't stare at a blank form. Same logic as the Google
-    // Sheet auto-fill — they can change any value freely. An integration whose
-    // platform DOES match these defaults needs zero editing.
     onChange({
-      fields: SEED_FIELDS.map((f) => ({ ...f, parameter: DEFAULT_PARAMS[f.key] ?? "" })),
-      products: SEED_PRODUCTS.map((f) => ({ ...f, parameter: DEFAULT_PARAMS[f.key] ?? "" })),
+      fields: SEED_FIELDS.map((f) => ({
+        ...f,
+        parameter: awaitHeaders ? "" : (DEFAULT_PARAMS[f.key] ?? ""),
+      })),
+      products: SEED_PRODUCTS.map((f) => ({
+        ...f,
+        parameter: awaitHeaders ? "" : (DEFAULT_PARAMS[f.key] ?? ""),
+      })),
       extras: [],
     });
-  }, [value, onChange]);
+  }, [value, onChange, awaitHeaders]);
 
   /**
    * Auto-fill from the sheet's real headers. Returns the next mapping and how
@@ -166,9 +190,28 @@ export function MappingEditor({
 
   if (!value) return null;
 
+  /**
+   * The button re-derives the WHOLE mapping from the sheet's real columns
+   * rather than patching gaps in whatever is currently there. Patching would
+   * leave a stale guess in place for any field the headers don't match (a
+   * field is only ever overwritten when `hit` is found — see `fill()` above),
+   * which is exactly the state an already-broken/pre-053 integration is stuck
+   * in: the button would fix `Pieces` but leave `Reference`, `Weight`, `Price`
+   * — none of which are in this merchant's sheet — still pointing at the old
+   * guessed names, and verification would keep failing on those. Starting
+   * from a blank slate every time means "not found in the sheet" always
+   * clears the field instead of leaving it stale.
+   */
   const applyAutofill = (): void => {
     if (!detectedHeaders?.length) return;
-    onChange(buildAutofill(value, detectedHeaders).next);
+    const blank = {
+      fields: SEED_FIELDS.map((f) => ({ ...f, parameter: "" })),
+      products: SEED_PRODUCTS.map((f) => ({ ...f, parameter: "" })),
+      // Extras are the merchant's own — re-deriving fields/products must not
+      // discard one he typed in by hand.
+      extras: value.extras,
+    };
+    onChange(buildAutofill(blank, detectedHeaders).next);
   };
 
   const autofillPreview =

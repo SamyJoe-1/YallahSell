@@ -604,6 +604,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                 onChange={setMapping}
                 typeLabel={t(TYPE_LABEL[type])}
                 detectedHeaders={type === "google_sheet" ? sheetHeaders : null}
+                awaitHeaders={type === "google_sheet"}
               />
             )}
           </section>
