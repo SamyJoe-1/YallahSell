@@ -69,6 +69,16 @@ async function bootstrap() {
   installProcessGuards();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  // TRUST EXACTLY ONE PROXY HOP (the host nginx in front of us — see
+  // docker-compose.yml header). Without this, Express leaves `req.ip` as the
+  // socket address and any client-supplied `X-Forwarded-For` is taken at face
+  // value: an attacker could spoof the header to dodge the per-IP auth/landing
+  // rate limits and poison every audit log and security notification that
+  // records an IP. With `trust proxy = 1`, Express derives `req.ip` from the
+  // LAST XFF entry (the one nginx appended), which the client cannot forge, and
+  // ignores any extra hops the client tried to prepend.
+  app.set('trust proxy', 1);
+
   /*
     THE JSON BODY LIMIT — the media upload's real ceiling.
 

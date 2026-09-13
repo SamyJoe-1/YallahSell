@@ -102,8 +102,9 @@ export class TokenService {
   }
 
   async verifyAccess(token: string): Promise<AccessPayload> {
+    let payload: AccessPayload;
     try {
-      return await this.jwt.verifyAsync<AccessPayload>(token, {
+      payload = await this.jwt.verifyAsync<AccessPayload>(token, {
         secret: this.config.getOrThrow<string>('jwt.accessSecret'),
       });
     } catch {
@@ -112,6 +113,21 @@ export class TokenService {
         'Access token invalid or expired',
       );
     }
+
+    // ▲ CRITICAL BOUNDARY. `signPurposeToken` (registration / login_2fa /
+    // password_reset) signs with the SAME accessSecret, so a purpose token has a
+    // valid signature here. Those tokens carry `purpose`, never `type: 'access'`
+    // — without this check the login 2FA *challenge* token (handed out BEFORE
+    // the OTP is entered), the 2h registration token, and the password-reset
+    // token each work as a full-access bearer, silently bypassing 2FA and email
+    // verification. Only a genuine session access token is accepted as one.
+    if (payload.type !== 'access') {
+      throw new AppException(
+        ErrorCode.TOKEN_EXPIRED,
+        'Access token invalid or expired',
+      );
+    }
+    return payload;
   }
 
   /** Short-lived purpose token (registration flow / login 2FA challenge). */

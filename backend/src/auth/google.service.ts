@@ -28,10 +28,15 @@ export class GoogleService {
 
   async verify(idToken: string): Promise<GoogleProfile> {
     const clientId = this.config.get<string>('google.clientId');
-    const isProd = this.config.get<string>('nodeEnv') === 'production';
+    // Fail CLOSED unless we are *explicitly* in a dev/test environment. The old
+    // check was `!== 'production'`, so an unset or misspelled NODE_ENV in prod
+    // silently skipped signature verification — a forged, unsigned JWT would
+    // have authenticated as any email. Only 'development'/'test' opt in.
+    const env = this.config.get<string>('nodeEnv') ?? 'development';
+    const unverifiedAllowed = env === 'development' || env === 'test';
 
     if (!clientId) {
-      if (isProd) {
+      if (!unverifiedAllowed) {
         throw new AppException(
           ErrorCode.INTERNAL,
           'Google sign-in is not configured.',

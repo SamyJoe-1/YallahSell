@@ -19,6 +19,7 @@ import { SignalsService } from '../signals/signals.service';
 import { ActivityService } from '../activity/activity.service';
 import { TokenService, RequestMeta } from './token.service';
 import { GoogleService } from './google.service';
+import { AuthThrottleService } from './auth-throttle.service';
 import { MailService } from '../mail/mail.service';
 import {
   accessLinkRedisKey,
@@ -67,6 +68,7 @@ export class AuthService {
     private readonly notifications: NotificationsService,
     private readonly signals: SignalsService,
     private readonly google: GoogleService,
+    private readonly throttle: AuthThrottleService,
     private readonly config: ConfigService,
     private readonly cache: CacheService,
     private readonly legacyLink: LegacyLinkService,
@@ -329,6 +331,10 @@ export class AuthService {
       throw AppException.validation(
         'You must accept the Terms and Privacy Policy.',
       );
+
+    // Account-creation flood control: 10 sign-ups / hour from one IP. Legit
+    // even on shared NAT; well below scripted account farming.
+    await this.throttle.hit('register:ip', meta.ip, 10, 3600);
 
     const email = input.email.trim().toLowerCase();
     const phone = input.phone?.trim() || undefined;
@@ -662,11 +668,20 @@ export class AuthService {
   }
 
   async login(input: LoginInput, meta: RequestMeta): Promise<LoginResult> {
+    // Brute-force mitigation (defence-in-depth; fails open if Redis is down):
+    //  · 30 attempts / 5 min from one IP — single-source flood control.
+    //  · 10 WRONG attempts / 15 min against one identifier, cleared on success —
+    //    slows targeted credential stuffing without letting one bad password
+    //    from an honest user march toward a lockout.
+    await this.throttle.hit('login:ip', meta.ip, 30, 300);
+    await this.throttle.tooManyFailures('login', input.identifier, 10);
+
     let user = await this.findByIdentifier(input.identifier);
 
     if (user && user.password) {
       const ok = await argon2.verify(user.password, input.password);
       if (!ok) {
+        await this.throttle.recordFailure('login', input.identifier, 900);
         await this.log(user.id, AuthEvent.login_failed, meta);
         throw new AppException(
           ErrorCode.INVALID_CREDENTIALS,
@@ -681,6 +696,7 @@ export class AuthService {
         input.password,
       );
       if (!legacy) {
+        await this.throttle.recordFailure('login', input.identifier, 900);
         await this.log(user?.id ?? null, AuthEvent.login_failed, meta, {
           identifier: input.identifier,
         });
@@ -691,6 +707,10 @@ export class AuthService {
       }
       user = await this.upsertFromLegacy(legacy, user);
     }
+
+    // Credentials proved good — clear the identifier's failure counter so the
+    // next honest login is never charged for earlier typos.
+    await this.throttle.clearFailures('login', input.identifier);
 
     if (
       user.status === UserStatus.suspended ||
@@ -737,6 +757,9 @@ export class AuthService {
     input: VerifyLoginOtpInput,
     meta: RequestMeta,
   ): Promise<LoginResult> {
+    // The OTP itself is attempt-capped per code (OtpService.MAX_ATTEMPTS); this
+    // caps how fast someone can churn fresh challenge tokens from one IP.
+    await this.throttle.hit('otp:ip', meta.ip, 30, 300);
     const userId = await this.tokens.verifyPurposeToken(
       input.challengeToken,
       LOGIN_2FA_PURPOSE,
@@ -758,6 +781,7 @@ export class AuthService {
     input: GoogleLoginInput,
     meta: RequestMeta,
   ): Promise<AuthPayload> {
+    await this.throttle.hit('google:ip', meta.ip, 30, 300);
     const profile = await this.google.verify(input.idToken);
     const email = profile.email.trim().toLowerCase();
 
@@ -857,6 +881,9 @@ export class AuthService {
     rawToken: string,
     meta: RequestMeta,
   ): Promise<AuthPayload> {
+    // A one-time token is unguessable (32 random bytes), but the redeem door is
+    // public — cap probing at 20 tries / 5 min per IP so it cannot be swept.
+    await this.throttle.hit('accesslink:ip', meta.ip, 20, 300);
     // Fast path — remove the advisory key. A miss here is not fatal: Redis may
     // be down or the key may have been evicted; the DB update below decides.
     await this.cache.getDel(accessLinkRedisKey(rawToken)).catch(() => null);
@@ -995,6 +1022,11 @@ export class AuthService {
    */
   async requestPasswordReset(email: string, meta: RequestMeta): Promise<void> {
     const normalized = email.trim().toLowerCase();
+    // Cap reset-email generation: 10/hour per IP and 5/hour per address. Stops
+    // using the endpoint as a mail bomb while staying invisible to enumeration
+    // (the method resolves OK regardless of whether the account exists).
+    await this.throttle.hit('pwreset:ip', meta.ip, 10, 3600);
+    await this.throttle.hit('pwreset:email', normalized, 5, 3600);
     const user = await this.prisma.user.findUnique({
       where: { email: normalized },
     });
@@ -1023,6 +1055,7 @@ export class AuthService {
     code: string,
     meta: RequestMeta,
   ): Promise<{ resetToken: string }> {
+    await this.throttle.hit('pwverify:ip', meta.ip, 30, 300);
     const normalized = email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({
       where: { email: normalized },

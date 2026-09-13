@@ -8,6 +8,7 @@ import { formatGraphqlError } from './common/graphql/format-error';
 import { diagnosticsPlugin } from './common/graphql/diagnostics.plugin';
 import { perfPlugin } from './common/graphql/perf.plugin';
 import { loggingPlugin } from './common/graphql/logging.plugin';
+import { depthLimitRule, nodeLimitRule } from './common/graphql/query-guards';
 import { PerfModule } from './perf/perf.module';
 import { LoggingModule } from './logging/logging.module';
 import { SettingsModule } from './settings/settings.module';
@@ -63,7 +64,16 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
           : join(process.cwd(), 'src/schema.gql'),
       sortSchema: true,
       playground: false,
-      introspection: true,
+      // Introspection off in production: the storefront and dashboard use
+      // build-time codegen, not a runtime schema dump, so nothing legitimate
+      // needs it live — and leaving it on hands an attacker the full internal
+      // schema (every admin mutation, every field) for free. Kept on in dev,
+      // where codegen/tooling reads it.
+      introspection: process.env.NODE_ENV !== 'production',
+      // Shape guards against unauthenticated amplification/DoS — see
+      // query-guards.ts. Run before execution, so an abusive document is
+      // rejected at parse cost, not resolver cost.
+      validationRules: [depthLimitRule(), nodeLimitRule()],
       context: ({ req, res }: { req: unknown; res: unknown }) => ({ req, res }),
       formatError: formatGraphqlError,
       // loggingPlugin first: it fills the correlation context (operation,

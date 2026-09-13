@@ -167,8 +167,39 @@ function loadServiceAccount(): { email: string; key: string } {
   }
 }
 
+/**
+ * Dev-only JWT secret fallbacks. Convenient locally, catastrophic in
+ * production: a process booted with `NODE_ENV=production` and no secret would
+ * sign every token under a value that is in this repo's git history — anyone
+ * could forge an access token for any user. So in production a missing OR
+ * still-default secret is a hard boot failure, exactly like SECRETS_KEY. Compose
+ * already enforces the vars with `:?required`; this closes the same hole for a
+ * bare `node dist/main.js` that skips compose.
+ */
+const DEV_ACCESS_SECRET = 'dev_access_secret_change_me';
+const DEV_REFRESH_SECRET = 'dev_refresh_secret_change_me';
+
+function resolveJwtSecret(
+  envVar: 'JWT_ACCESS_SECRET' | 'JWT_REFRESH_SECRET',
+  devFallback: string,
+  isProd: boolean,
+): string {
+  const raw = process.env[envVar];
+  if (isProd) {
+    if (!raw || raw === devFallback) {
+      throw new Error(
+        `${envVar} must be set to a strong, unique value in production ` +
+          `(the dev default is public). Generate one with: openssl rand -base64 48`,
+      );
+    }
+    return raw;
+  }
+  return raw ?? devFallback;
+}
+
 export default (): AppConfig => {
   const port = parseInt(process.env.PORT ?? '4000', 10);
+  const isProd = (process.env.NODE_ENV ?? 'development') === 'production';
   const publicApiUrl = (
     process.env.PUBLIC_API_URL ??
     originOf(process.env.GOOGLE_SHEETS_CALLBACK_URL) ??
@@ -195,10 +226,16 @@ export default (): AppConfig => {
       .filter((o, i, all) => all.indexOf(o) === i),
     databaseUrl: process.env.DATABASE_URL ?? '',
     jwt: {
-      accessSecret:
-        process.env.JWT_ACCESS_SECRET ?? 'dev_access_secret_change_me',
-      refreshSecret:
-        process.env.JWT_REFRESH_SECRET ?? 'dev_refresh_secret_change_me',
+      accessSecret: resolveJwtSecret(
+        'JWT_ACCESS_SECRET',
+        DEV_ACCESS_SECRET,
+        isProd,
+      ),
+      refreshSecret: resolveJwtSecret(
+        'JWT_REFRESH_SECRET',
+        DEV_REFRESH_SECRET,
+        isProd,
+      ),
       accessTtl: process.env.JWT_ACCESS_TTL ?? '15m',
       refreshTtl: process.env.JWT_REFRESH_TTL ?? '30d',
     },
