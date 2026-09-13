@@ -15,10 +15,16 @@ import { Icon } from "./icons";
 
 /* ── Session context: one me() call for the whole dashboard ─────────── */
 const DashboardUserContext = React.createContext<AuthUser | null>(null);
+const DashboardUserRefreshContext = React.createContext<() => void>(() => {});
 
 /** Current signed-in user (guarded — the shell redirects before null leaks). */
 export function useDashboardUser(): AuthUser | null {
   return React.useContext(DashboardUserContext);
+}
+
+/** Re-fetches me() and updates the navbar/shell user state. Call after profile save. */
+export function useRefreshDashboardUser(): () => void {
+  return React.useContext(DashboardUserRefreshContext);
 }
 
 const SIDEBAR_KEY = "cs-sidebar-collapsed";
@@ -64,6 +70,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const [notifOpen, setNotifOpen] = React.useState(false);
   const notifications = useNotifications();
   const badges = useSidebarBadges();
+
+  const fetchUser = React.useCallback(() => {
+    me().then(setUser).catch(() => {});
+  }, []);
 
   // Auth guard — single me() for every dashboard page.
   React.useEffect(() => {
@@ -126,6 +136,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const permissions = user?.permissions ?? [];
 
   return (
+    <DashboardUserRefreshContext.Provider value={fetchUser}>
     <DashboardUserContext.Provider value={user}>
       {/* `cs-shell-*` markers exist for ONE reason: the print stylesheet. The
           shell is a fixed-height flex column wrapping a scroll container, and a
@@ -196,6 +207,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         />
       </div>
     </DashboardUserContext.Provider>
+    </DashboardUserRefreshContext.Provider>
   );
 }
 

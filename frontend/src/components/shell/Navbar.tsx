@@ -325,12 +325,20 @@ export function Navbar({
               WebkitBackdropFilter: "var(--glass-blur)",
             }}
           >
-            <span
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11.5px] font-bold text-white"
-              style={{ background: "var(--brand-grad)" }}
-            >
-              {initials || "…"}
-            </span>
+            {user?.avatar ? (
+              <img
+                src={user.avatar}
+                alt={fullName || "avatar"}
+                className="h-8 w-8 shrink-0 rounded-full object-cover"
+              />
+            ) : (
+              <span
+                className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-[11.5px] font-bold text-white"
+                style={{ background: "var(--brand-grad)" }}
+              >
+                {initials || "…"}
+              </span>
+            )}
             <span className="hidden max-w-28 truncate pe-1 text-[12.5px] font-bold text-[var(--text-heading)] sm:block">
               {fullName || "…"}
             </span>

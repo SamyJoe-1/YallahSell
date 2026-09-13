@@ -31,6 +31,7 @@ import {
   type SocialPlatformOption,
   type UserProfile,
 } from "@/lib/api/profile";
+import { useRefreshDashboardUser } from "@/components/shell/DashboardShell";
 
 /**
  * Split a stored phone string into dial code + subscriber number.
@@ -202,6 +203,7 @@ export function ProfileInformation({
   );
 
   const [platforms, setPlatforms] = React.useState<SocialPlatformOption[]>([]);
+  const refreshDashboardUser = useRefreshDashboardUser();
   const [busy, setBusy] = React.useState(false);
   const [socialBusy, setSocialBusy] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
@@ -311,6 +313,7 @@ export function ProfileInformation({
       }
 
       notify.success("Profile saved.");
+      refreshDashboardUser();
       onSaved();
     } catch (err) {
       const rule =
