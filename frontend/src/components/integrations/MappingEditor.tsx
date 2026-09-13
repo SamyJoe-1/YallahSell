@@ -46,7 +46,6 @@ export function MappingEditor({
   onChange,
   typeLabel,
   detectedHeaders,
-  awaitHeaders,
 }: {
   value: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] } | null;
   onChange: (
@@ -54,56 +53,23 @@ export function MappingEditor({
   ) => void;
   typeLabel: string;
   /** Real column names read from row 1 of a linked Google Sheet (053). When
-   *  present, the editor can pre-fill the mapping instead of the merchant
-   *  typing each name. */
+   *  present, the auto-fill button matches them against the canonical vocabulary. */
   detectedHeaders?: string[] | null;
-  /**
-   * True for a platform whose real column/field names WILL be known shortly
-   * (Google Sheets) — as opposed to a custom REST platform, where nothing but
-   * a guessed common name is ever available. See the seed effect below for
-   * why this matters: guessing here for a sheet integration plants a
-   * plausible-looking value that doesn't match that merchant's actual header
-   * row, and `IntegrationVerifyService.testGoogleSheet`'s "Mapped columns
-   * present" check then fails on a field the merchant never touched.
-   */
-  awaitHeaders?: boolean;
 }) {
   const { t } = useI18n();
 
-  /**
-   * Seed the editor when creating.
-   *
-   * The vocabulary is duplicated here rather than fetched because it is a FORM
-   * LAYOUT, and a form that cannot render until a round trip returns is a blank
-   * screen for no reason. The server still validates every key against its own
-   * registry on save, so this copy can only ever be a rendering concern — a
-   * stale entry here produces a validation error, never a bad document.
-   *
-   * When `awaitHeaders` is set, leave every parameter BLANK instead of
-   * guessing: the effect below runs the REAL header-matched auto-fill the
-   * moment the sheet's columns arrive, and it only does so while every field
-   * is still blank. Guessing here for a sheet integration used to win that
-   * race — the guess made the form "not blank" before the real headers ever
-   * loaded, so the true auto-fill silently never ran, and optional fields
-   * were left pointing at plausible column names (`reference`, `weight`,
-   * `price`, …) the merchant's actual sheet never had. That is what made
-   * "Mapped columns present" fail on fields the merchant thought he'd
-   * ignored.
-   */
+  // Seed the editor with every parameter blank. DEFAULT_PARAMS are shown as
+  // placeholder hints only — they are never pre-saved. The merchant fills in
+  // only the fields that exist in their source; any field left blank is simply
+  // not mapped and is ignored on ingest.
   React.useEffect(() => {
     if (value) return;
     onChange({
-      fields: SEED_FIELDS.map((f) => ({
-        ...f,
-        parameter: awaitHeaders ? "" : (DEFAULT_PARAMS[f.key] ?? ""),
-      })),
-      products: SEED_PRODUCTS.map((f) => ({
-        ...f,
-        parameter: awaitHeaders ? "" : (DEFAULT_PARAMS[f.key] ?? ""),
-      })),
+      fields: SEED_FIELDS.map((f) => ({ ...f, parameter: "" })),
+      products: SEED_PRODUCTS.map((f) => ({ ...f, parameter: "" })),
       extras: [],
     });
-  }, [value, onChange, awaitHeaders]);
+  }, [value, onChange]);
 
   /**
    * Auto-fill from the sheet's real headers. Returns the next mapping and how
@@ -363,6 +329,14 @@ function Rows({
       <div className="mt-2 flex flex-col gap-2">
         {lines.map((line, i) => {
           const isRequired = line.requirement === "required";
+          // Show the common field name as a greyed-out placeholder example.
+          // It is never pre-filled — the merchant types it only if they want it.
+          const exampleName = DEFAULT_PARAMS[line.key];
+          const placeholder = isRequired
+            ? `e.g. ${exampleName ?? line.key.toLowerCase()}`
+            : exampleName
+              ? `e.g. ${exampleName} (optional)`
+              : "optional";
           return (
             <div key={line.key} className="grid grid-cols-[1fr_1fr] items-start gap-2">
               <div className="flex flex-col pt-2">
@@ -382,7 +356,7 @@ function Rows({
               <Input
                 aria-label={`Their field name for ${t(line.labelKey as MessageKey)}`}
                 value={line.parameter}
-                placeholder={isRequired ? "required" : "optional"}
+                placeholder={placeholder}
                 onChange={(e) => onEdit(i, { parameter: e.target.value })}
               />
             </div>
