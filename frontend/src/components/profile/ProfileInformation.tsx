@@ -22,6 +22,8 @@ import { SocialIcon } from "./social-icons";
 import { ProfileMediaField } from "./ProfileMediaField";
 import { PhoneField } from "@/components/orders/PhoneField";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
+import { Select, type SelectOption } from "@/components/ui/Select";
+import { COUNTRIES } from "@/lib/countries";
 import { changeMyPassword } from "@/lib/api/auth";
 import {
   fetchSocialPlatforms,
@@ -78,6 +80,11 @@ interface ProfileValues extends Record<string, unknown> {
   countryCode: string;
   storeName: string;
 }
+
+const countryOptions: SelectOption[] = COUNTRIES.map((c) => ({
+  value: c.code,
+  label: c.name,
+}));
 
 /**
  * `canEditIdentity` is a schema INPUT, not a branch inside the save.
@@ -183,7 +190,6 @@ export function ProfileInformation({
   const [pwOld, setPwOld] = React.useState("");
   const [pwNew, setPwNew] = React.useState("");
   const [pwConfirm, setPwConfirm] = React.useState("");
-  const [pwBusy, setPwBusy] = React.useState(false);
   const [pwErrors, setPwErrors] = React.useState<{
     old?: string;
     new?: string;
@@ -197,6 +203,7 @@ export function ProfileInformation({
 
   const [platforms, setPlatforms] = React.useState<SocialPlatformOption[]>([]);
   const [busy, setBusy] = React.useState(false);
+  const [socialBusy, setSocialBusy] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
 
   /*
@@ -240,38 +247,7 @@ export function ProfileInformation({
       .catch(() => notify.warning("Could not load the list of social networks."));
   }, []);
 
-  const savePassword = async (): Promise<void> => {
-    const errs: typeof pwErrors = {};
-    if (!pwOld.trim()) errs.old = "Required";
-    if (!pwNew.trim()) errs.new = "Required";
-    else if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(pwNew))
-      errs.new = "Min 8 chars, upper, lower and a number";
-    if (!pwConfirm.trim()) errs.confirm = "Required";
-    else if (pwNew !== pwConfirm) errs.confirm = "Passwords do not match";
-    setPwErrors(errs);
-    if (Object.keys(errs).length) return;
-
-    setPwBusy(true);
-    try {
-      await changeMyPassword(pwOld, pwNew);
-      notify.success("Password updated.");
-      setPwOld("");
-      setPwNew("");
-      setPwConfirm("");
-      setPwErrors({});
-    } catch (err) {
-      const { message } = friendlyMessage(err);
-      if (/current password/i.test(message)) {
-        setPwErrors({ old: message });
-      } else {
-        notify.error(message);
-      }
-    } finally {
-      setPwBusy(false);
-    }
-  };
-
-  const save = async (): Promise<void> => {
+  const saveIdentity = async (): Promise<void> => {
     const phone = phoneCode ? `+${phoneCode}${phoneNumber.trim()}` : phoneNumber.trim();
     const found = validateValues(buildProfileSchema(profile.canEditIdentity), {
       firstName,
@@ -283,7 +259,19 @@ export function ProfileInformation({
       storeName,
     });
     setErrors(failuresToErrors(found));
-    if (!reportValidation(found)) return;
+
+    // Validate password fields only when user is changing the password
+    const changingPassword = profile.isSelf && pwNew.trim().length > 0;
+    const pwErrs: typeof pwErrors = {};
+    if (changingPassword) {
+      if (!pwOld.trim()) pwErrs.old = "Required";
+      if (!pwNew.trim()) pwErrs.new = "Required";
+      if (!pwConfirm.trim()) pwErrs.confirm = "Required";
+      else if (pwNew !== pwConfirm) pwErrs.confirm = "Passwords do not match";
+    }
+    setPwErrors(pwErrs);
+
+    if (!reportValidation(found) || Object.keys(pwErrs).length) return;
 
     setBusy(true);
     try {
@@ -294,34 +282,37 @@ export function ProfileInformation({
           lastName: lastName.trim(),
           phone: phone.trim() || undefined,
           avatar: avatar.trim() || undefined,
-          // Both picture columns are sent on EVERY save, empty string included.
-          // `undefined` reaches the server as "not sent", and the service reads
-          // that as `|| null` — so an omitted field and a cleared one already
-          // mean the same thing here, and sending the empty string keeps the
-          // two paths identical rather than relying on that coincidence.
           banner: banner.trim() || undefined,
           countryCode: countryCode.trim().toUpperCase() || undefined,
           storeName: storeName.trim(),
-          // Sent ONLY when the viewer may change them. Omitted means "leave
-          // alone" on the server, which is what a locked field should do.
           ...(profile.canEditIdentity
             ? { username: username.trim().toLowerCase(), email: email.trim().toLowerCase() }
             : {}),
-          // Always sent, always the complete set — an omitted `socials` means
-          // "don't touch them", and clearing the last link has to be able to
-          // reach the server as an empty array.
-          socials: Object.entries(links).map(([platform, url]) => ({
-            platform,
-            url: url.trim(),
-          })),
         },
         profile.isSelf,
       );
+
+      if (changingPassword) {
+        try {
+          await changeMyPassword(pwOld, pwNew);
+          setPwOld("");
+          setPwNew("");
+          setPwConfirm("");
+          setPwErrors({});
+        } catch (err) {
+          const { message } = friendlyMessage(err);
+          if (/current password/i.test(message)) {
+            setPwErrors({ old: message });
+          } else {
+            notify.error(message);
+          }
+          // Profile was already saved — still call onSaved
+        }
+      }
+
       notify.success("Profile saved.");
       onSaved();
     } catch (err) {
-      // A handle or an address the server already knows is a FIELD problem, so
-      // it lands on that field rather than in a generic failure notice.
       const rule =
         err instanceof GraphQLError
           ? PROFILE_SERVER_FIELDS.find((r) => r.match.test(err.message))
@@ -335,6 +326,31 @@ export function ProfileInformation({
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  const saveSocials = async (): Promise<void> => {
+    setSocialBusy(true);
+    try {
+      await saveProfile(
+        {
+          ...(profile.isSelf ? {} : { userId: profile.id }),
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          socials: Object.entries(links).map(([platform, url]) => ({
+            platform,
+            url: url.trim(),
+          })),
+        },
+        profile.isSelf,
+      );
+      notify.success("Social links saved.");
+      onSaved();
+    } catch (err) {
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
+    } finally {
+      setSocialBusy(false);
     }
   };
 
@@ -361,164 +377,162 @@ export function ProfileInformation({
   return (
     <div className="space-y-4">
       {(section === "all" || section === "identity") && (
-      <Section
-        title="Identity"
-        hint={
-          profile.canEditIdentity
-            ? "The handle and the email address are the account's identity — changing them is logged."
-            : "The handle and the email address can only be changed by an administrator."
-        }
-      >
-        {section === "all" && mediaField}
+        <Section
+          title="Identity"
+          hint={
+            profile.canEditIdentity
+              ? "The handle and the email address are the account's identity — changing them is logged."
+              : "The handle and the email address can only be changed by an administrator."
+          }
+        >
+          {section === "all" && <div className="sm:col-span-2">{mediaField}</div>}
 
-        <TextField
-          label="First name"
-          name="firstName"
-          required
-          value={firstName}
-          onChange={setFirstName}
-          disabled={ro}
-          error={errors.firstName}
-          maxLength={120}
-        />
-        <TextField
-          label="Last name"
-          name="lastName"
-          required
-          value={lastName}
-          onChange={setLastName}
-          disabled={ro}
-          error={errors.lastName}
-          maxLength={120}
-        />
+          {/* Col 1: First Name + Last Name side by side | Col 2: Username + Email stacked */}
+          <div className="grid grid-cols-2 gap-2">
+            <TextField
+              label="First name"
+              name="firstName"
+              required
+              value={firstName}
+              onChange={setFirstName}
+              disabled={ro}
+              error={errors.firstName}
+              maxLength={120}
+            />
+            <TextField
+              label="Last name"
+              name="lastName"
+              required
+              value={lastName}
+              onChange={setLastName}
+              disabled={ro}
+              error={errors.lastName}
+              maxLength={120}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <TextField
+              label="Username"
+              name="username"
+              value={username}
+              onChange={(v) => setUsername(v.toLowerCase())}
+              disabled={ro || !profile.canEditIdentity}
+              error={errors.username}
+              hint={profile.canEditIdentity ? undefined : "Read-only."}
+              maxLength={60}
+            />
+            <TextField
+              label="Email"
+              name="email"
+              mode="email"
+              value={email}
+              onChange={setEmail}
+              disabled={ro || !profile.canEditIdentity}
+              error={errors.email}
+              hint={profile.canEditIdentity ? undefined : "Read-only."}
+              maxLength={191}
+            />
+          </div>
 
-        <TextField
-          label="Username"
-          name="username"
-          value={username}
-          onChange={(v) => setUsername(v.toLowerCase())}
-          // Locked for its owner, open to an admin. `disabled` rather than
-          // `readOnly` so the control is skipped by tabbing and announced as
-          // unavailable, instead of inviting a caret that cannot type.
-          disabled={ro || !profile.canEditIdentity}
-          error={errors.username}
-          hint={profile.canEditIdentity ? "Lowercase, unique." : "Read-only."}
-          maxLength={60}
-        />
-        <TextField
-          label="Email"
-          name="email"
-          mode="email"
-          value={email}
-          onChange={setEmail}
-          disabled={ro || !profile.canEditIdentity}
-          error={errors.email}
-          hint={profile.canEditIdentity ? "Unique." : "Read-only."}
-          maxLength={191}
-        />
+          {/* Full row: Country + Phone */}
+          <FieldShell label="Country">
+            <Select
+              options={countryOptions}
+              value={countryOptions.find((o) => o.value === countryCode) ?? null}
+              onChange={(v) => setCountryCode((v as SelectOption | null)?.value ?? "")}
+              placeholder="Select country"
+              isSearchable
+              isDisabled={ro}
+            />
+          </FieldShell>
+          <FieldShell label="Phone">
+            <PhoneField
+              code={phoneCode}
+              phone={phoneNumber}
+              codes={WORLD_DIAL_CODES}
+              showCountryName
+              disabled={ro}
+              onCodeChange={setPhoneCode}
+              onPhoneChange={setPhoneNumber}
+            />
+          </FieldShell>
 
-        <FieldShell label="Phone">
-          <PhoneField
-            code={phoneCode}
-            phone={phoneNumber}
-            codes={WORLD_DIAL_CODES}
-            showCountryName
-            disabled={ro}
-            onCodeChange={setPhoneCode}
-            onPhoneChange={setPhoneNumber}
-          />
-        </FieldShell>
-        <TextField
-          label="Country"
-          value={countryCode}
-          onChange={(v) => setCountryCode(v.toUpperCase().slice(0, 2))}
-          disabled={ro}
-          hint="ISO code, e.g. MA"
-          maxLength={2}
-        />
-        <TextField
-          label="Store name"
-          wide
-          value={storeName}
-          onChange={setStoreName}
-          disabled={ro}
-          hint="Shown next to the handle on the preview. Optional."
-          maxLength={191}
-        />
-      </Section>
+          {/* Password row — own account only */}
+          {profile.isSelf && (section === "all" || section === "identity") && (
+            <>
+              <PasswordField
+                label="Current password *"
+                labelRight={
+                  <a
+                    href="/forgot-password"
+                    className="text-xs text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text-body)]"
+                  >
+                    Forgot password?
+                  </a>
+                }
+                value={pwOld}
+                onChange={setPwOld}
+                error={pwErrors.old}
+                disabled={busy}
+              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <PasswordField
+                  label="New password *"
+                  value={pwNew}
+                  onChange={setPwNew}
+                  error={pwErrors.new}
+                  disabled={busy}
+                />
+                <PasswordField
+                  label="Retype password *"
+                  value={pwConfirm}
+                  onChange={setPwConfirm}
+                  error={pwErrors.confirm}
+                  disabled={busy}
+                />
+              </div>
+            </>
+          )}
+
+          {/* Save row */}
+          {!ro && (
+            <div className="sm:col-span-2 flex justify-center pt-1">
+              <Button size="sm" onClick={() => void saveIdentity()} disabled={busy}>
+                {busy && <Spinner />}
+                Save
+              </Button>
+            </div>
+          )}
+        </Section>
       )}
 
       {(section === "all" || section === "avatar-social") && (
-      <Section
-        title={section === "avatar-social" ? "Avatar & social links" : "Social links"}
-      >
-        {section === "avatar-social" && mediaField}
-        {platforms.map((p) => (
-          <SocialField
-            key={p.key}
-            platform={p}
-            value={links[p.key] ?? ""}
-            disabled={ro}
-            onChange={(v) => setLinks((s) => ({ ...s, [p.key]: v }))}
-          />
-        ))}
-        {platforms.length === 0 && (
-          <p className="text-sm text-[var(--text-muted)] sm:col-span-2">
-            Loading networks…
-          </p>
-        )}
-      </Section>
-      )}
-
-      {!ro && (
-        <div className="flex justify-end gap-2">
-          <Button size="sm" onClick={() => void save()} disabled={busy}>
-            {busy && <Spinner />}
-            Save changes
-          </Button>
-        </div>
-      )}
-
-      {/* PASSWORD — own account only. Admin sets passwords from the user edit page. */}
-      {profile.isSelf && (section === "all" || section === "identity") && (
         <Section
-          title="Password"
-          hint="Enter your current password to confirm it's you, then set a new one."
+          title={section === "avatar-social" ? "Avatar & social links" : "Social links"}
         >
-          <PasswordField
-            label="Current password *"
-            value={pwOld}
-            onChange={setPwOld}
-            error={pwErrors.old}
-            disabled={pwBusy}
-          />
-          <PasswordField
-            label="New password *"
-            value={pwNew}
-            onChange={setPwNew}
-            error={pwErrors.new}
-            hint="Min 8 chars, upper, lower, number"
-            disabled={pwBusy}
-          />
-          <PasswordField
-            label="Confirm new password *"
-            value={pwConfirm}
-            onChange={setPwConfirm}
-            error={pwErrors.confirm}
-            disabled={pwBusy}
-          />
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <Button size="sm" onClick={() => void savePassword()} disabled={pwBusy}>
-              {pwBusy && <Spinner />}
-              Update password
-            </Button>
-            <a
-              href="/forgot-password"
-              className="text-xs text-[var(--text-muted)] underline underline-offset-2 hover:text-[var(--text-body)]"
-            >
-              Forgot current password?
-            </a>
-          </div>
+          {section === "avatar-social" && mediaField}
+          {platforms.map((p) => (
+            <SocialField
+              key={p.key}
+              platform={p}
+              value={links[p.key] ?? ""}
+              disabled={ro}
+              onChange={(v) => setLinks((s) => ({ ...s, [p.key]: v }))}
+            />
+          ))}
+          {platforms.length === 0 && (
+            <p className="text-sm text-[var(--text-muted)] sm:col-span-2">
+              Loading networks…
+            </p>
+          )}
+          {!ro && (
+            <div className="sm:col-span-2 flex justify-center pt-1">
+              <Button size="sm" onClick={() => void saveSocials()} disabled={socialBusy}>
+                {socialBusy && <Spinner />}
+                Save social links
+              </Button>
+            </div>
+          )}
         </Section>
       )}
     </div>
@@ -540,13 +554,14 @@ function Section({
         {title}
       </h2>
       {hint && <p className="mt-1 text-xs text-[var(--text-muted)]">{hint}</p>}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">{children}</div>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">{children}</div>
     </section>
   );
 }
 
 function PasswordField({
   label,
+  labelRight,
   value,
   onChange,
   error,
@@ -554,6 +569,7 @@ function PasswordField({
   disabled,
 }: {
   label: string;
+  labelRight?: React.ReactNode;
   value: string;
   onChange: (v: string) => void;
   error?: string;
@@ -562,7 +578,7 @@ function PasswordField({
 }) {
   const [show, setShow] = React.useState(false);
   return (
-    <FieldShell label={label} error={error} hint={hint}>
+    <FieldShell label={label} labelRight={labelRight} error={error} hint={hint}>
       <span className="relative flex items-center">
         <input
           type={show ? "text" : "password"}

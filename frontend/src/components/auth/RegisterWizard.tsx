@@ -27,6 +27,7 @@ import {
   resendEmailOtp,
 } from "@/lib/api/auth";
 import { GraphQLError } from "@/lib/graphql";
+import { useRedirectIfAuthenticated } from "@/lib/auth-store";
 import type { AuthPayload } from "@/lib/api/auth";
 import { LegalModal } from "@/components/legal/LegalModal";
 import type { LegalDocKey } from "@/lib/marketing/content";
@@ -89,6 +90,7 @@ export function RegisterWizard({
   refCode?: string;
 }) {
   const router = useAppRouter();
+  useRedirectIfAuthenticated(router);
   const [steps, setSteps] = React.useState(mode === 2 ? SINGLE_STEP : STEPS);
   const [[step, dir], setStep] = React.useState<[number, number]>([0, 0]);
   const [loading, setLoading] = React.useState(false);

@@ -55,37 +55,26 @@ export function ProfileMediaField({
 }) {
   return (
     <div className="sm:col-span-2">
-      <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
-        <BannerSlot
-          value={banner}
-          onChange={onBannerChange}
-          username={username}
-          disabled={disabled}
-        />
-
-        <div className="px-5 pb-5">
-          {/* The same negative offset the preview card uses. If the editor
-              overlapped by a different amount, every user would set their
-              picture against one crop and publish another. */}
-          <div className="-mt-12 flex flex-wrap items-end gap-4 sm:-mt-14">
-            <AvatarSlot
-              value={avatar}
-              onChange={onAvatarChange}
-              username={username}
-              firstName={firstName}
-              lastName={lastName}
-              disabled={disabled}
-            />
-            <div className="min-w-0 flex-1 pb-1">
-              <p className="text-sm font-semibold text-[var(--text-strong)]">
-                Profile picture &amp; cover
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-                JPG, PNG or WebP — 2MB for the picture, 4MB for the cover.
-                Nothing is stored on the account until you save.
-              </p>
-            </div>
-          </div>
+      {/* pb-[52px] = half the 104px avatar, making room for the overhang */}
+      <div className="relative pb-[52px]">
+        <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+          <BannerSlot
+            value={banner}
+            onChange={onBannerChange}
+            username={username}
+            disabled={disabled}
+          />
+        </div>
+        {/* Avatar center sits exactly on the card's bottom edge */}
+        <div className="absolute bottom-0 start-5 z-10">
+          <AvatarSlot
+            value={avatar}
+            onChange={onAvatarChange}
+            username={username}
+            firstName={firstName}
+            lastName={lastName}
+            disabled={disabled}
+          />
         </div>
       </div>
     </div>
@@ -150,12 +139,6 @@ function BannerSlot({
           on the start edge… which is exactly where the avatar goes — so it is
           hidden below `sm`, where the card is narrow enough for them to
           collide. */}
-      {!value && (
-        <p className="pointer-events-none absolute bottom-3 start-4 hidden text-[11px] font-medium text-white/85 drop-shadow sm:block">
-          Generated from your handle — upload your own to replace it
-        </p>
-      )}
-
       <FileInput ref={inputRef} onFile={onFile} />
     </div>
   );
@@ -211,7 +194,7 @@ function AvatarSlot({
         disabled={disabled || busy}
         aria-label={value ? "Replace the profile picture" : "Upload a profile picture"}
         title={value ? "Replace the profile picture" : "Upload a profile picture"}
-        className="absolute bottom-0 end-0 grid h-9 w-9 place-items-center rounded-full bg-[var(--color-primary)] text-white shadow-[var(--shadow-sm)] ring-2 ring-[var(--surface)] transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60"
+        className="absolute bottom-0 end-0 grid h-9 w-9 place-items-center rounded-full bg-black/60 text-white shadow-[var(--shadow-sm)] ring-2 ring-[var(--surface)] transition hover:bg-black/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-40"
       >
         <CameraIcon />
       </button>

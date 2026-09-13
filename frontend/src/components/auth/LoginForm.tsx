@@ -12,6 +12,7 @@ import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { PasswordToggle } from "@/components/ui/PasswordToggle";
 import { authConfig, login, loginWithGoogle, verifyLoginOtp } from "@/lib/api/auth";
+import { useRedirectIfAuthenticated } from "@/lib/auth-store";
 import { GraphQLError } from "@/lib/graphql";
 
 // Google Identity Services puts its API on window.google once gsi/client loads.
@@ -34,6 +35,7 @@ declare global {
 
 export function LoginForm() {
   const router = useAppRouter();
+  useRedirectIfAuthenticated(router);
   const [identifier, setIdentifier] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPw, setShowPw] = React.useState(false);

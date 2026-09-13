@@ -1,5 +1,7 @@
 "use client";
 
+import * as React from "react";
+
 /**
  * Client-side session storage. Access token is short-lived (15m); refresh token
  * rotates on every use. NOTE: for production these should move to httpOnly,
@@ -47,3 +49,17 @@ export const authStore = {
     return !!this.access;
   },
 };
+
+/**
+ * Guard for auth-only pages (login/register): if a session already exists,
+ * bounce to the dashboard before the form ever renders. Pure client-side
+ * check (one localStorage read) — tokens aren't in a cookie yet, so there's
+ * no way to do this server-side without the httpOnly-cookie migration noted
+ * above.
+ */
+export function useRedirectIfAuthenticated(router: { replace: (href: string) => void }) {
+  React.useEffect(() => {
+    if (authStore.isAuthenticated) router.replace("/dashboard");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+}
