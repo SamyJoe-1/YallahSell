@@ -12,6 +12,7 @@ import { GeoService } from '../geo/geo.service';
 import { ConfigService } from '@nestjs/config';
 import { AppException } from '../common/errors/app.exception';
 import { assertActorOutranksTarget } from '../authz/rank';
+import { USER_SCOPE_ALLOWED_PERMISSIONS } from '../authz/user-scope-permissions';
 import {
   ACCESS_LINK_TTL_SEC,
   accessLinkRedisKey,
@@ -500,6 +501,27 @@ export class AdminCrudService {
       scope: input.scope as 'admin' | 'user',
       description: input.description ?? null,
     };
+
+    // A user-scope role (merchant, and whatever joins it) may only ever hold
+    // the permissions merchants are meant to have. Without this, a role edit
+    // — through the UI or a direct DB write — can attach a staff-exclusive
+    // key like `users.view` to `merchant` with nothing to catch it, and every
+    // holder of that role gets it instantly on the next cache miss. See
+    // USER_SCOPE_ALLOWED_PERMISSIONS for the incident this closes.
+    if (data.scope === 'user' && input.permissionIds && input.permissionIds.length > 0) {
+      const requested = await this.prisma.permission.findMany({
+        where: { id: { in: input.permissionIds.map((p) => BigInt(p)) } },
+        select: { key: true },
+      });
+      const disallowed = requested
+        .map((p) => p.key)
+        .filter((key) => !USER_SCOPE_ALLOWED_PERMISSIONS.has(key));
+      if (disallowed.length > 0) {
+        throw AppException.validation(
+          `A user-scope role cannot hold staff-only permission${disallowed.length === 1 ? '' : 's'}: ${disallowed.join(', ')}.`,
+        );
+      }
+    }
 
     const roleId = await this.prisma.$transaction(async (tx) => {
       const role = input.id

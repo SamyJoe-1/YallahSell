@@ -165,11 +165,15 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
          ${data}, ${input.actorId ?? null}, ${input.actorLabel ?? null})
     `;
 
-    // LAST_INSERT_ID() is per-connection, and a Prisma interactive transaction
-    // is pinned to one connection — so this is the id of the row above and
-    // cannot be another request's insert. (Outside a transaction it is still
-    // safe for the same reason: the pool hands out one connection per query
-    // chain, and this pair runs back-to-back on it.)
+    // LAST_INSERT_ID() is per-connection. An interactive transaction is
+    // pinned to one connection for its whole lifetime, so this is guaranteed
+    // to be the id of the row inserted above. `stage` must therefore never be
+    // called with the bare client outside a transaction — two independent
+    // top-level raw queries on a pooled client are NOT guaranteed to land on
+    // the same connection, and a miss here does not throw: it silently
+    // returns some OTHER connection's last auto-increment value, and the
+    // INSERT below attaches this event's targets to a stranger's row instead
+    // (see NotificationsService.emit).
     const [{ id }] = await tx.$queryRaw<{ id: bigint }[]>`
       SELECT LAST_INSERT_ID() AS id
     `;
@@ -215,10 +219,23 @@ export class NotificationsService implements OnModuleInit, OnModuleDestroy {
     for (const s of staged) this.bus.broadcast(s);
   }
 
-  /** The non-transactional emit — write and announce. */
+  /**
+   * The non-transactional emit — write and announce.
+   *
+   * "Non-transactional" describes the CALLER, not this write: `stage` still
+   * runs inside its own single-statement-pair transaction here, because
+   * `LAST_INSERT_ID()` is only trustworthy pinned to one connection (see the
+   * comment in `stage`). Without this wrapper, `db.$executeRaw` then
+   * `db.$queryRaw` back-to-back on the bare client can be dispatched to two
+   * different pooled connections under concurrent load, handing `stage` some
+   * OTHER row's id — which is then written as THIS event's id into
+   * `notification_targets`, addressing it to this call's target user. That is
+   * exactly how a brand-new account ends up "targeted" on a days-old,
+   * unrelated security alert: not a permission leak, a connection-pinning one.
+   */
   async emit(input: NotificationInput): Promise<void> {
     try {
-      const staged = await this.stage(this.db, input);
+      const staged = await this.db.$transaction((tx) => this.stage(tx, input));
       this.publish([staged]);
     } catch (e) {
       // A notification must never be the reason a banner failed to save. The
