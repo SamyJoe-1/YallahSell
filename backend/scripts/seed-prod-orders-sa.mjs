@@ -255,6 +255,21 @@ async function main() {
   const CALLCENTER_FEE = Number(fee.callcenter_fee);
   console.log(`SA fees: delivery=${DELIVERY_FEE} rto=${RTO_FEE} callcenter=${CALLCENTER_FEE}`);
 
+  // ── Cancellation reasons — ck_orders_cancel_reason requires a non-NULL
+  //    cancel_reason_id on every `cancelled` row. type=0 is the cancellation
+  //    category (id 56 = the no-answer-streak auto-cancel, reused below for
+  //    orders this script demotes for lack of stock). ────────────────────────
+  const cancelReasons = await conn.query(
+    'SELECT id FROM reasons WHERE type = 0 AND active = 1 AND deleted_at IS NULL',
+  );
+  if (cancelReasons.length === 0) {
+    console.error('No active cancellation reasons (reasons.type=0) — cannot seed a `cancelled` status without violating ck_orders_cancel_reason.');
+    await conn.end();
+    process.exit(1);
+  }
+  const CANCEL_REASON_IDS = cancelReasons.map((r) => r.id);
+  console.log(`Cancel reasons: ${CANCEL_REASON_IDS.length} active.`);
+
   // ── Resolve live SKU rows ────────────────────────────────────────────────
   const skuIds = SKU_POOL.map(([id]) => id);
   const rows = await conn.query(
@@ -311,6 +326,7 @@ async function main() {
           deliveryFee: DELIVERY_FEE,
           rtoFee: RTO_FEE,
           callcenterFee: CALLCENTER_FEE,
+          cancelReasonIds: CANCEL_REASON_IDS,
         });
         if (order) manifest.orders.push(order);
       }
@@ -350,7 +366,7 @@ function planDayCounts(days, total) {
 }
 
 async function insertOneOrder(conn, ctx) {
-  const { dayDate, age, skus, merchant, deliveryFee, rtoFee, callcenterFee } = ctx;
+  const { dayDate, age, skus, merchant, deliveryFee, rtoFee, callcenterFee, cancelReasonIds } = ctx;
   const status = weightedPick(statusWeightsForAge(age));
   const wantsStock = STOCK_STATUSES.has(status);
   const createdAt = clampNow(addHours(dayDate, 8 + Math.random() * 15)); // 08:00-23:00
@@ -420,6 +436,8 @@ async function insertOneOrder(conn, ctx) {
     ?? (effectiveStatus === 'duplicated' ? clampNow(addHours(createdAt, Math.random() * 6)) : null);
   const updatedAt = closedAt ?? stockAppliedAt ?? confirmedAt ?? createdAt;
   const financeSettledAt = (isDelivered || isReturned) ? (deliveredAt ?? returnedAt) : null;
+  // ck_orders_cancel_reason: NOT NULL whenever status = 'cancelled', NULL otherwise.
+  const cancelReasonId = effectiveStatus === 'cancelled' ? pick(cancelReasonIds) : null;
 
   let marketerPrimaryNet = null, marketerLiftNet = null, companyLiftNet = null;
   if (isDelivered) {
@@ -446,7 +464,7 @@ async function insertOneOrder(conn, ctx) {
         client_name, client_phone, client_phone_code, client_phone_e164, client_city,
         primary_total, lift_total, grand_total, primary_cost_total, lift_cost_total, free_gift_cost,
         delivery_fee, rto_fee, callcenter_fee, lift_split_bp,
-        marketer_primary_net, marketer_lift_net, company_lift_net,
+        marketer_primary_net, marketer_lift_net, company_lift_net, cancel_reason_id,
         confirmed_at, stock_applied_at, finance_settled_at, delivered_at, cancelled_at, returned_at, closed_at,
         created_at, updated_at)
      VALUES (?,?,?,?,?,?,0,
@@ -454,7 +472,7 @@ async function insertOneOrder(conn, ctx) {
              ?,?,'966',?,?,
              ?,?,?,?,?,0,
              ?,?,?,5000,
-             ?,?,?,
+             ?,?,?,?,
              ?,?,?,?,?,?,?,
              ?,?)`,
     [
@@ -462,7 +480,7 @@ async function insertOneOrder(conn, ctx) {
       clientName, clientPhone, clientPhoneE164, clientCity,
       primaryTotal, liftTotal, grandTotal, primaryCostTotal, liftCostTotal,
       snapDeliveryFee, snapRtoFee, snapCallcenterFee,
-      marketerPrimaryNet, marketerLiftNet, companyLiftNet,
+      marketerPrimaryNet, marketerLiftNet, companyLiftNet, cancelReasonId,
       confirmedAt, stockAppliedAt, financeSettledAt,
       deliveredAt, cancelledAt, returnedAt, closedAt,
       createdAt, updatedAt,
