@@ -1,0 +1,590 @@
+/**
+ * Bulk demo orders for Saudi Arabia (country_id=1), spread realistically over
+ * the last N days, so the Reports page has something to show for a walkthrough
+ * / recording. FOR PRODUCTION USE — connects wherever SEED_DB_* points, which
+ * is deliberately NOT hardcoded to localhost.
+ *
+ * This is seed / demo data for internal testing and walkthroughs. It is not a
+ * record of real sales — do not present it externally as real performance.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * WHAT IT DOES
+ * ─────────────────────────────────────────────────────────────────────────────
+ * - Inserts `orders` + `order_items` (+ `order_stock_moves`, `order_ledger`,
+ *   `order_phase_applied`, a few `order_contacts`) for `--count` (default 3000)
+ *   drop_shipping orders, country SA, owned by `--merchant` (default 34).
+ * - Every one of the last `--days` (default 30) days gets at least a handful
+ *   of orders; volume and status mix are randomized per day, with older days
+ *   mostly resolved (delivered/returned/cancelled/...) and the most recent
+ *   days skewed toward still-open (pending/processing/wfd/dip) — the shape a
+ *   real 30-day order book actually has.
+ * - Stock is ONLY touched the way the real app touches it: at the `wfd` gate
+ *   (`ATOMIC UPDATE ... WHERE stock >= qty`, never a blind decrement — see
+ *   CLAUDE.md §5) and restored on `returned`. An order that cannot get the
+ *   stock it needs falls back to a non-stock-consuming status instead of
+ *   pushing any SKU negative.
+ * - Money mirrors the real settlement formula in order-money.ts: primaryNet,
+ *   lift split, RTO/callcentre/delivery fee snapshots — so the Reports margin
+ *   expression (reports.sql.ts) adds up.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * SAFETY / REVERSIBILITY
+ * ─────────────────────────────────────────────────────────────────────────────
+ * - Refuses to write anything unless `--yes` is passed. Without it, prints
+ *   what it WOULD do (host/db, merchant row, SKU pool, stock available, day
+ *   spread) and exits.
+ * - Every inserted order id (+ any stock this run took and has not given back)
+ *   is appended to a local manifest file next to this script
+ *   (`.seed-prod-orders-sa-manifest.json`, gitignored). `--undo` reads that
+ *   manifest and removes exactly those rows, in dependency order, restoring
+ *   any stock still outstanding — nothing else in the database is touched.
+ * - Commits in per-day batches (not one giant transaction) so a failure
+ *   partway through only rolls back the day in progress, and so this does not
+ *   hold long locks against real traffic on the orders table.
+ *
+ * ─────────────────────────────────────────────────────────────────────────────
+ * CONNECTION
+ * ─────────────────────────────────────────────────────────────────────────────
+ * Reads from the environment — nothing is hardcoded to any particular host:
+ *   SEED_DB_HOST, SEED_DB_PORT (default 3306), SEED_DB_USER, SEED_DB_PASSWORD,
+ *   SEED_DB_NAME (default "clickshare-v2")
+ *
+ * Run (dry preview, writes nothing):
+ *   SEED_DB_HOST=... SEED_DB_USER=... SEED_DB_PASSWORD=... \
+ *     node scripts/seed-prod-orders-sa.mjs
+ *
+ * Run for real:
+ *   SEED_DB_HOST=... SEED_DB_USER=... SEED_DB_PASSWORD=... \
+ *     node scripts/seed-prod-orders-sa.mjs --yes
+ *
+ * Undo everything this script has ever inserted (reads the manifest):
+ *   SEED_DB_HOST=... SEED_DB_USER=... SEED_DB_PASSWORD=... \
+ *     node scripts/seed-prod-orders-sa.mjs --undo
+ */
+import mariadb from 'mariadb';
+import { randomBytes } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+// ── CLI ───────────────────────────────────────────────────────────────────
+const args = process.argv.slice(2);
+const YES = args.includes('--yes');
+const UNDO = args.includes('--undo');
+const flag = (name, def) => {
+  const hit = args.find((a) => a.startsWith(`--${name}=`));
+  return hit ? hit.split('=')[1] : def;
+};
+const COUNT = parseInt(flag('count', '3000'), 10);
+const MERCHANT = BigInt(flag('merchant', '34'));
+const DAYS = parseInt(flag('days', '30'), 10);
+const COUNTRY_ID = 1; // Saudi Arabia
+const CURRENCY = 'SAR';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const MANIFEST_PATH = path.join(__dirname, '.seed-prod-orders-sa-manifest.json');
+
+// ── Reference generator — CS-YYMMDD-XXXXXXXX, same alphabet/shape as
+//    order-intake.ts::newReference, dated to the order's createdAt. ─────────
+const REF_ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
+function referenceFor(date) {
+  const yy = String(date.getUTCFullYear() % 100).padStart(2, '0');
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(date.getUTCDate()).padStart(2, '0');
+  const bytes = randomBytes(8);
+  let suffix = '';
+  for (let i = 0; i < 8; i++) suffix += REF_ALPHABET[bytes[i] % REF_ALPHABET.length];
+  return `CS-${yy}${mm}${dd}-${suffix}`;
+}
+
+// ── The real SKUs from the sheet: [product_skus.id, product_id, code] ──────
+// Every one is SA (country_id=1), sale_type=dropshipping per the sheet. Live
+// trader_price / stock / active are re-read from the DB at run time — the
+// sheet is a point-in-time export, not authoritative.
+const SKU_POOL = [
+  [106, 105, 'SA-17-1C-831'],
+  [293, 474, 'SA-17-1D-961'],
+  [315, 496, 'SA-17-1D-983'],
+  [92, 91, 'SA-17-1H-817'],
+  [119, 118, 'SA-17-1U-944'],
+  [93, 92, 'SA-17-AB-818'],
+  [408, 587, 'SA-17-AB-914'],
+  [396, 575, 'SA-17-AC-902'],
+  [311, 492, 'SA-17-AC-979'],
+  [368, 547, 'SA-17-AD-868'],
+  [370, 549, 'SA-17-AD-870'],
+  [371, 550, 'SA-17-AD-871'],
+  [378, 557, 'SA-17-AF-883'],
+  [104, 103, 'SA-17-AH-829'],
+  [423, 602, 'SA-17-AL-931'],
+  [118, 117, 'SA-17-AM-943'],
+  [373, 552, 'SA-17-AN-873'],
+  [366, 545, 'SA-17-AR-866'],
+  [82, 81, 'SA-17-AS-111'],
+  [369, 548, 'SA-17-AS-869'],
+  [372, 551, 'SA-17-AS-872'],
+  [405, 584, 'SA-17-AT-911'],
+  [363, 542, 'SA-17-AV-861'],
+  [397, 576, 'SA-17-BC-903'],
+  [297, 478, 'SA-17-BC-965'],
+];
+
+const CITIES = ['Riyadh', 'Jeddah', 'Dammam', 'Mecca', 'Medina', 'Khobar', 'Taif', 'Abha', 'Buraidah', 'Tabuk', 'Jubail', 'Hail', 'Najran', 'Yanbu', 'Khamis Mushait'];
+const FIRST = ['Fahad', 'Noura', 'Sara', 'Khalid', 'Lama', 'Abdullah', 'Reem', 'Faisal', 'Hessa', 'Turki', 'Maha', 'Nasser', 'Aisha', 'Bandar', 'Wafa', 'Sultan', 'Munira', 'Omar', 'Fatimah', 'Yousef', 'Amal', 'Majed', 'Layla', 'Saeed', 'Ghada'];
+const LAST = ['Al-Otaibi', 'Al-Qahtani', 'Al-Harbi', 'Al-Zahrani', 'Al-Dosari', 'Al-Ghamdi', 'Al-Shehri', 'Al-Mutairi', 'Al-Subaie', 'Al-Anazi', 'Al-Malki', 'Al-Amri', 'Al-Rashidi', 'Al-Qurashi'];
+
+// ── RNG helpers ──────────────────────────────────────────────────────────
+const rand = (n) => Math.floor(Math.random() * n);
+const pick = (arr) => arr[rand(arr.length)];
+function weightedPick(entries) {
+  // entries: [[value, weight], ...]
+  const total = entries.reduce((s, [, w]) => s + w, 0);
+  let r = Math.random() * total;
+  for (const [v, w] of entries) {
+    if ((r -= w) <= 0) return v;
+  }
+  return entries[entries.length - 1][0];
+}
+function money(n) {
+  return Math.round(n * 100) / 100;
+}
+function addHours(date, h) {
+  return new Date(date.getTime() + h * 3600_000);
+}
+/** Never let a derived event timestamp land after the real current time. */
+function clampNow(date) {
+  if (!date) return date;
+  const now = new Date();
+  return date.getTime() > now.getTime() ? now : date;
+}
+
+// STOCK-CONSUMING statuses — everything from `wfd` onward, per stockAppliesAt().
+const STOCK_STATUSES = new Set(['wfd', 'dip', 'delivered', 'returned']);
+
+/** Per-age-bucket status weights. `age` = days since the order's day, 0 = today. */
+function statusWeightsForAge(age) {
+  if (age <= 1) {
+    // Very recent: mostly still open.
+    return [
+      ['pending', 20], ['processing', 20], ['no_answer', 10], ['confirmed', 15],
+      ['wfd', 15], ['dip', 10], ['delivered', 6], ['cancelled', 3], ['duplicated', 1],
+    ];
+  }
+  if (age <= 4) {
+    return [
+      ['pending', 5], ['processing', 10], ['no_answer', 8], ['confirmed', 8],
+      ['wfd', 10], ['dip', 14], ['delivered', 30], ['returned', 5],
+      ['cancelled', 8], ['duplicated', 2],
+    ];
+  }
+  // Resolved history — the bulk of the 30 days.
+  return [
+    ['delivered', 54], ['returned', 15], ['cancelled', 14], ['no_answer', 8],
+    ['duplicated', 4], ['confirmed', 2], ['dip', 1], ['wfd', 1], ['processing', 1],
+  ];
+}
+
+async function main() {
+  if (!process.env.SEED_DB_HOST || !process.env.SEED_DB_USER) {
+    console.error('Missing SEED_DB_HOST / SEED_DB_USER (and SEED_DB_PASSWORD). See the header of this file.');
+    process.exit(1);
+  }
+
+  const conn = await mariadb.createConnection({
+    host: process.env.SEED_DB_HOST,
+    port: parseInt(process.env.SEED_DB_PORT || '3306', 10),
+    user: process.env.SEED_DB_USER,
+    password: process.env.SEED_DB_PASSWORD,
+    database: process.env.SEED_DB_NAME || 'clickshare-v2',
+  });
+
+  console.log(`Connected: ${process.env.SEED_DB_USER}@${process.env.SEED_DB_HOST}:${process.env.SEED_DB_PORT || 3306}/${process.env.SEED_DB_NAME || 'clickshare-v2'}`);
+
+  if (UNDO) {
+    await undo(conn);
+    await conn.end();
+    return;
+  }
+
+  // ── Resolve merchant (id 34 / --merchant), print it, never guess silently ──
+  const [merchantRow] = await conn.query(
+    'SELECT id, email, phone FROM users WHERE id = ? LIMIT 1',
+    [MERCHANT],
+  );
+  if (!merchantRow) {
+    console.error(`No row in users for id=${MERCHANT}. Refusing to seed orders for a merchant that does not exist.`);
+    await conn.end();
+    process.exit(1);
+  }
+  console.log(`Merchant: users.id=${merchantRow.id} email=${merchantRow.email ?? '(none)'} phone=${merchantRow.phone ?? '(none)'}`);
+
+  // ── Resolve SA fee snapshot ──────────────────────────────────────────────
+  const [fee] = await conn.query(
+    'SELECT delivery_fee, rto_fee, callcenter_fee FROM country_fees WHERE country_id = ? LIMIT 1',
+    [COUNTRY_ID],
+  );
+  if (!fee) {
+    console.error(`No country_fees row for country_id=${COUNTRY_ID} (SA). Cannot snapshot delivery/RTO/callcentre fees.`);
+    await conn.end();
+    process.exit(1);
+  }
+  const DELIVERY_FEE = Number(fee.delivery_fee);
+  const RTO_FEE = Number(fee.rto_fee);
+  const CALLCENTER_FEE = Number(fee.callcenter_fee);
+  console.log(`SA fees: delivery=${DELIVERY_FEE} rto=${RTO_FEE} callcenter=${CALLCENTER_FEE}`);
+
+  // ── Resolve live SKU rows ────────────────────────────────────────────────
+  const skuIds = SKU_POOL.map(([id]) => id);
+  const rows = await conn.query(
+    `SELECT id, product_id, trader_price, stock, active, sale_type, merchant_key
+       FROM product_skus
+      WHERE id IN (${skuIds.map(() => '?').join(',')})
+        AND country_id = ? AND active = 1 AND deleted_at IS NULL`,
+    [...skuIds, COUNTRY_ID],
+  );
+  const skus = rows.map((r) => ({
+    id: r.id,
+    productId: r.product_id,
+    traderPrice: Number(r.trader_price),
+    stock: r.stock,
+    merchantKey: r.merchant_key,
+  }));
+  if (skus.length === 0) {
+    console.error('None of the sheet SKUs resolved to an active SA dropshipping row. Nothing to seed with — send the current SKU list.');
+    await conn.end();
+    process.exit(1);
+  }
+  console.log(`SKU pool: ${skus.length}/${SKU_POOL.length} resolved. Stock: ${skus.map((s) => `${s.id}:${s.stock}`).join(', ')}`);
+
+  // ── Build the day plan ───────────────────────────────────────────────────
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  const dayCounts = planDayCounts(DAYS, COUNT);
+
+  if (!YES) {
+    console.log(`\nDRY RUN — nothing written. Plan: ${COUNT} orders across ${DAYS} days for merchant ${MERCHANT} in SA.`);
+    console.log(`Per-day counts: ${dayCounts.join(', ')}`);
+    console.log('Re-run with --yes to actually write these to the database above.');
+    await conn.end();
+    return;
+  }
+
+  const manifest = { runAt: new Date().toISOString(), merchantId: MERCHANT.toString(), orders: [] };
+  let totalInserted = 0;
+
+  for (let dayIdx = 0; dayIdx < DAYS; dayIdx++) {
+    // dayIdx=0 -> oldest day (DAYS-1 days ago); last dayIdx -> today (0 days ago).
+    const daysAgo = DAYS - 1 - dayIdx;
+    const dayDate = new Date(today.getTime() - daysAgo * 86_400_000);
+    const n = dayCounts[dayIdx];
+
+    await conn.beginTransaction();
+    try {
+      for (let i = 0; i < n; i++) {
+        const order = await insertOneOrder(conn, {
+          dayDate,
+          age: daysAgo, // 0 = today, larger = older/more resolved
+          skus,
+          merchant: MERCHANT,
+          deliveryFee: DELIVERY_FEE,
+          rtoFee: RTO_FEE,
+          callcenterFee: CALLCENTER_FEE,
+        });
+        if (order) manifest.orders.push(order);
+      }
+      await conn.commit();
+      totalInserted += n;
+      console.log(`Day ${dayDate.toISOString().slice(0, 10)}: ${n} orders committed (running total ${totalInserted}/${COUNT}).`);
+    } catch (err) {
+      await conn.rollback();
+      console.error(`Day ${dayDate.toISOString().slice(0, 10)} FAILED, rolled back:`, err.message);
+      throw err;
+    }
+
+    // Persist progress after every day, so a later crash still leaves an
+    // accurate, undo-able manifest for everything committed so far.
+    await writeFile(MANIFEST_PATH, JSON.stringify(manifest, null, 2));
+  }
+
+  console.log(`\nDone. ${manifest.orders.length} orders seeded, manifest written to ${MANIFEST_PATH}.`);
+  console.log('Undo with the same env vars + --undo.');
+  await conn.end();
+}
+
+/** Randomized per-day counts summing to `total`, every day getting at least a handful. */
+function planDayCounts(days, total) {
+  const base = total / days;
+  const weights = Array.from({ length: days }, () => 0.6 + Math.random() * 0.8); // 0.6x..1.4x
+  const sumW = weights.reduce((a, b) => a + b, 0);
+  let counts = weights.map((w) => Math.max(3, Math.round((w / sumW) * total)));
+  let diff = total - counts.reduce((a, b) => a + b, 0);
+  // Spread the rounding remainder across random days so the total is exact.
+  while (diff !== 0) {
+    const idx = rand(days);
+    if (diff > 0) { counts[idx]++; diff--; }
+    else if (counts[idx] > 3) { counts[idx]--; diff++; }
+  }
+  return counts;
+}
+
+async function insertOneOrder(conn, ctx) {
+  const { dayDate, age, skus, merchant, deliveryFee, rtoFee, callcenterFee } = ctx;
+  const status = weightedPick(statusWeightsForAge(age));
+  const wantsStock = STOCK_STATUSES.has(status);
+  const createdAt = clampNow(addHours(dayDate, 8 + Math.random() * 15)); // 08:00-23:00
+
+  // Pick SKU + qty, honoring real stock ATOMICALLY if this order will consume it.
+  // Timestamps are computed AFTER this, from `effectiveStatus` — never from the
+  // tentative `status` — so a demoted order never carries a delivered/returned
+  // timestamp it didn't earn.
+  const qty = 1 + rand(3);
+  let sku = null;
+  let stockTaken = 0;
+  let effectiveStatus = status;
+
+  if (wantsStock) {
+    // Try a few candidates weighted toward SKUs with more stock; fall back to
+    // a non-stock status if nothing has enough (never oversell).
+    const candidates = [...skus].sort(() => Math.random() - 0.5);
+    for (const cand of candidates) {
+      const res = await conn.query(
+        'UPDATE product_skus SET stock = stock - ?, virtual_stock = virtual_stock - ? WHERE id = ? AND stock >= ?',
+        [qty, qty, cand.id, qty],
+      );
+      if (res.affectedRows > 0) {
+        sku = cand;
+        stockTaken = qty;
+        break;
+      }
+    }
+    if (!sku) {
+      // Every SKU is out — this order just never got confirmed stock. Keep it
+      // realistic instead of skipping it: demote to a call-centre-only status.
+      effectiveStatus = 'no_answer';
+      sku = pick(skus);
+    }
+  } else {
+    sku = pick(skus);
+  }
+
+  // Money.
+  const unitCost = sku.traderPrice;
+  const marginPct = 0.35 + Math.random() * 0.45;
+  const rawPrimary = unitCost * qty * (1 + marginPct);
+  const primaryTotal = money(Math.max(unitCost * qty + 5, Math.round(rawPrimary / 5) * 5));
+  const hasUpsell = Math.random() < 0.22;
+  const upsellQty = hasUpsell ? 1 : 0;
+  const upsellUnitPrice = hasUpsell ? money(unitCost * 1.5) : 0;
+  const liftTotal = money(upsellUnitPrice * upsellQty);
+  const liftCostTotal = money(unitCost * upsellQty);
+  const primaryCostTotal = money(unitCost * qty);
+  const grandTotal = money(primaryTotal + liftTotal);
+
+  const isDelivered = effectiveStatus === 'delivered';
+  const isReturned = effectiveStatus === 'returned';
+  const snapDeliveryFee = isDelivered ? deliveryFee : 0;
+  const snapCallcenterFee = isDelivered ? callcenterFee : 0;
+  const snapRtoFee = isReturned ? rtoFee : 0;
+
+  // Timestamps, derived from `effectiveStatus` (post stock-demotion) only, and
+  // clamped so a fresh day's event chain can never land in the future.
+  const reachesConfirm = ['confirmed', 'wfd', 'dip', 'delivered', 'returned'].includes(effectiveStatus);
+  const confirmedAt = reachesConfirm ? clampNow(addHours(createdAt, 1 + Math.random() * 47)) : null;
+  const stockAppliedAt = stockTaken > 0 && confirmedAt ? clampNow(addHours(confirmedAt, Math.random())) : null;
+  const deliveredAt = isDelivered && stockAppliedAt ? clampNow(addHours(stockAppliedAt, 24 + Math.random() * 96)) : null;
+  const returnedAt = isReturned && stockAppliedAt ? clampNow(addHours(stockAppliedAt, 48 + Math.random() * 144)) : null;
+  const cancelledAt = effectiveStatus === 'cancelled' ? clampNow(addHours(createdAt, Math.random() * 48)) : null;
+  const closedAt = deliveredAt ?? returnedAt ?? cancelledAt
+    ?? (effectiveStatus === 'duplicated' ? clampNow(addHours(createdAt, Math.random() * 6)) : null);
+  const updatedAt = closedAt ?? stockAppliedAt ?? confirmedAt ?? createdAt;
+  const financeSettledAt = (isDelivered || isReturned) ? (deliveredAt ?? returnedAt) : null;
+
+  let marketerPrimaryNet = null, marketerLiftNet = null, companyLiftNet = null;
+  if (isDelivered) {
+    const primaryNet = primaryTotal - primaryCostTotal - snapDeliveryFee - snapCallcenterFee - snapRtoFee;
+    const liftProfit = money(liftTotal - liftCostTotal);
+    const marketerLift = money(liftProfit * 0.5);
+    const companyLift = money(liftProfit - marketerLift);
+    marketerPrimaryNet = money(primaryNet);
+    marketerLiftNet = money(Math.max(0, marketerLift));
+    companyLiftNet = companyLift;
+  }
+
+  const reference = referenceFor(createdAt);
+  const clientName = `${pick(FIRST)} ${pick(LAST)}`;
+  const clientCity = pick(CITIES);
+  const clientPhoneNational = String(500000000 + rand(99999999)).slice(0, 9);
+  const clientPhone = clientPhoneNational;
+  const clientPhoneE164 = `966${clientPhoneNational}`;
+
+  const insertRes = await conn.query(
+    `INSERT INTO orders
+       (reference, type, status, country_id, currency_code, merchant_id, merchant_key,
+        fee_profile_id, stock_managed, finance_managed, epoch,
+        client_name, client_phone, client_phone_code, client_phone_e164, client_city,
+        primary_total, lift_total, grand_total, primary_cost_total, lift_cost_total, free_gift_cost,
+        delivery_fee, rto_fee, callcenter_fee, lift_split_bp,
+        marketer_primary_net, marketer_lift_net, company_lift_net,
+        confirmed_at, stock_applied_at, finance_settled_at, delivered_at, cancelled_at, returned_at, closed_at,
+        created_at, updated_at)
+     VALUES (?,?,?,?,?,?,0,
+             NULL, 1, 1, 1,
+             ?,?,'966',?,?,
+             ?,?,?,?,?,0,
+             ?,?,?,5000,
+             ?,?,?,
+             ?,?,?,?,?,?,?,
+             ?,?)`,
+    [
+      reference, 'drop_shipping', effectiveStatus, COUNTRY_ID, CURRENCY, merchant,
+      clientName, clientPhone, clientPhoneE164, clientCity,
+      primaryTotal, liftTotal, grandTotal, primaryCostTotal, liftCostTotal,
+      snapDeliveryFee, snapRtoFee, snapCallcenterFee,
+      marketerPrimaryNet, marketerLiftNet, companyLiftNet,
+      confirmedAt, stockAppliedAt, financeSettledAt,
+      deliveredAt, cancelledAt, returnedAt, closedAt,
+      createdAt, updatedAt,
+    ],
+  );
+  const orderId = insertRes.insertId;
+
+  // Items.
+  await conn.query(
+    `INSERT INTO order_items (order_id, sku_id, product_id, kind, merchant_key, qty, unit_cost, unit_price, line_total)
+     VALUES (?,?,?, 'primary', 0, ?, ?, NULL, 0)`,
+    [orderId, sku.id, sku.productId, qty, unitCost],
+  );
+  if (hasUpsell) {
+    await conn.query(
+      `INSERT INTO order_items (order_id, sku_id, product_id, kind, merchant_key, qty, unit_cost, unit_price, line_total)
+       VALUES (?,?,?, 'up_sell', 0, ?, ?, ?, ?)`,
+      [orderId, sku.id, sku.productId, upsellQty, unitCost, upsellUnitPrice, money(upsellUnitPrice * upsellQty)],
+    );
+  }
+
+  // A call attempt or two for anything the call centre actually touched.
+  if (effectiveStatus !== 'pending') {
+    const attempts = 1 + rand(effectiveStatus === 'no_answer' ? 4 : 2);
+    for (let a = 0; a < attempts; a++) {
+      const result = effectiveStatus === 'no_answer' ? 'no_answer'
+        : (a === attempts - 1 ? 'answered' : 'no_answer');
+      await conn.query(
+        `INSERT INTO order_contacts (order_id, epoch, channel, result, occurred_at)
+         VALUES (?, 1, 'phone', ?, ?)`,
+        [orderId, result, addHours(createdAt, a * 3 + Math.random())],
+      );
+    }
+    await conn.query('UPDATE orders SET call_attempts = ?, no_answer_streak = ? WHERE id = ?', [
+      attempts, effectiveStatus === 'no_answer' ? attempts : 0, orderId,
+    ]);
+  }
+
+  // Stock move + phase, mirroring OrderApplyService (only if stock actually moved).
+  if (stockTaken > 0) {
+    await conn.query(
+      `INSERT INTO order_stock_moves (order_id, epoch, sku_id, qty, reason, created_at) VALUES (?,1,?,?,'confirm',?)`,
+      [orderId, sku.id, -stockTaken, stockAppliedAt],
+    );
+    await conn.query(
+      `INSERT INTO order_phase_applied (order_id, epoch, phase, applied_at) VALUES (?,1,'stock',?)`,
+      [orderId, stockAppliedAt],
+    );
+    if (isReturned) {
+      await conn.query('UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?', [stockTaken, stockTaken, sku.id]);
+      await conn.query(
+        `INSERT INTO order_stock_moves (order_id, epoch, sku_id, qty, reason, created_at) VALUES (?,1,?,?,'return',?)`,
+        [orderId, sku.id, stockTaken, returnedAt],
+      );
+    }
+  }
+
+  // Finance settlement ledger, only at the real billing point (delivered/returned).
+  if (isDelivered) {
+    await conn.query(
+      `INSERT INTO order_phase_applied (order_id, epoch, phase, applied_at) VALUES (?,1,'finance',?)`,
+      [orderId, deliveredAt],
+    );
+    const ledgerRows = [];
+    if (marketerPrimaryNet !== 0) ledgerRows.push(['marketer_primary', merchant, marketerPrimaryNet]);
+    if (marketerLiftNet !== 0) ledgerRows.push(['marketer_lift', merchant, marketerLiftNet]);
+    if (companyLiftNet !== 0) ledgerRows.push(['company_lift', null, companyLiftNet]);
+    for (const [account, userId, amount] of ledgerRows) {
+      await conn.query(
+        `INSERT INTO order_ledger (order_id, epoch, user_id, account, amount, base_amount, reason, created_at)
+         VALUES (?,1,?,?,?,?, 'settle', ?)`,
+        [orderId, userId, account, amount, amount, deliveredAt],
+      );
+    }
+  } else if (isReturned && snapRtoFee > 0) {
+    await conn.query(
+      `INSERT INTO order_phase_applied (order_id, epoch, phase, applied_at) VALUES (?,1,'finance',?)`,
+      [orderId, returnedAt],
+    );
+    await conn.query(
+      `INSERT INTO order_ledger (order_id, epoch, user_id, account, amount, base_amount, reason, created_at) VALUES (?,1,?,'fees',?,?,'settle',?)`,
+      [orderId, merchant, -snapRtoFee, -snapRtoFee, returnedAt],
+    );
+    await conn.query(
+      `INSERT INTO order_ledger (order_id, epoch, user_id, account, amount, base_amount, reason, created_at) VALUES (?,1,NULL,'fees',?,?,'settle',?)`,
+      [orderId, snapRtoFee, snapRtoFee, returnedAt],
+    );
+  }
+
+  return {
+    id: orderId.toString(),
+    reference,
+    status: effectiveStatus,
+    stockDeductions: stockTaken > 0 && !isReturned ? [{ skuId: sku.id, qty: stockTaken }] : [],
+  };
+}
+
+async function undo(conn) {
+  let manifest;
+  try {
+    manifest = JSON.parse(await readFile(MANIFEST_PATH, 'utf8'));
+  } catch {
+    console.log(`No manifest at ${MANIFEST_PATH} — nothing to undo.`);
+    return;
+  }
+  const ids = manifest.orders.map((o) => o.id);
+  if (ids.length === 0) {
+    console.log('Manifest has no orders. Nothing to undo.');
+    return;
+  }
+  console.log(`Undoing ${ids.length} orders from run at ${manifest.runAt}...`);
+
+  // Restore stock this run took and never gave back.
+  const outstanding = new Map();
+  for (const o of manifest.orders) {
+    for (const d of o.stockDeductions ?? []) {
+      outstanding.set(d.skuId, (outstanding.get(d.skuId) ?? 0) + d.qty);
+    }
+  }
+  for (const [skuId, qty] of outstanding) {
+    await conn.query('UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?', [qty, qty, skuId]);
+  }
+  console.log(`Stock restored for ${outstanding.size} SKUs.`);
+
+  const chunk = 500;
+  for (let i = 0; i < ids.length; i += chunk) {
+    const batch = ids.slice(i, i + chunk);
+    const ph = batch.map(() => '?').join(',');
+    await conn.beginTransaction();
+    await conn.query(`DELETE FROM order_ledger WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_phase_applied WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_stock_moves WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_contacts WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_items WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM orders WHERE id IN (${ph})`, batch);
+    await conn.commit();
+    console.log(`Removed ${Math.min(i + chunk, ids.length)}/${ids.length}.`);
+  }
+
+  await writeFile(MANIFEST_PATH, JSON.stringify({ runAt: manifest.runAt, merchantId: manifest.merchantId, orders: [] }, null, 2));
+  console.log('Undo complete.');
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

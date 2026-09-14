@@ -36,6 +36,7 @@ __pycache__/
 
 # Misc local scratch
 *.local
+backend/scripts/.seed-prod-orders-sa-manifest.json
 
 /prompt
 /prompt_2
