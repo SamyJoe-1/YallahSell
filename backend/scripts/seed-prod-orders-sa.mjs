@@ -53,9 +53,12 @@
  * production database (docker-compose.yml), so running this INSIDE the
  * backend container needs no credentials typed anywhere:
  *
- *   docker compose exec backend npm run seed:orders-sa              (dry run)
- *   docker compose exec backend npm run seed:orders-sa -- --yes     (writes)
- *   docker compose exec backend npm run seed:orders-sa -- --undo    (reverts)
+ *   docker compose exec backend npm run seed:orders-sa                 (dry run)
+ *   docker compose exec backend npm run seed:orders-sa -- --yes        (writes)
+ *   docker compose exec backend npm run seed:orders-sa -- --undo       (reverts, from the manifest)
+ *   docker compose exec backend npm run seed:orders-sa -- --reconcile  (reverts EVERY order under
+ *                                                                        --merchant, no manifest needed —
+ *                                                                        only safe if that id is seed-only)
  *
  * Running it outside the container (e.g. from this repo on your machine)
  * works the same way — just export DATABASE_URL first:
@@ -97,6 +100,7 @@ function connOpts() {
 const args = process.argv.slice(2);
 const YES = args.includes('--yes');
 const UNDO = args.includes('--undo');
+const RECONCILE = args.includes('--reconcile');
 const flag = (name, def) => {
   const hit = args.find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.split('=')[1] : def;
@@ -184,6 +188,11 @@ function money(n) {
 function addHours(date, h) {
   return new Date(date.getTime() + h * 3600_000);
 }
+/** Belt-and-braces: any stray BigInt (mariadb's native type for BIGINT columns)
+ *  must never crash a manifest write — that's exactly what stranded day 1. */
+function toJson(value) {
+  return JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? Number(v) : v), 2);
+}
 /** Never let a derived event timestamp land after the real current time. */
 function clampNow(date) {
   if (!date) return date;
@@ -224,6 +233,12 @@ async function main() {
 
   if (UNDO) {
     await undo(conn);
+    await conn.end();
+    return;
+  }
+
+  if (RECONCILE) {
+    await reconcile(conn, MERCHANT);
     await conn.end();
     return;
   }
@@ -341,7 +356,7 @@ async function main() {
 
     // Persist progress after every day, so a later crash still leaves an
     // accurate, undo-able manifest for everything committed so far.
-    await writeFile(MANIFEST_PATH, JSON.stringify(manifest, null, 2));
+    await writeFile(MANIFEST_PATH, toJson(manifest));
   }
 
   console.log(`\nDone. ${manifest.orders.length} orders seeded, manifest written to ${MANIFEST_PATH}.`);
@@ -574,7 +589,9 @@ async function insertOneOrder(conn, ctx) {
     id: orderId.toString(),
     reference,
     status: effectiveStatus,
-    stockDeductions: stockTaken > 0 && !isReturned ? [{ skuId: sku.id, qty: stockTaken }] : [],
+    // mariadb returns BIGINT columns (product_skus.id) as JS BigInt, which
+    // JSON.stringify cannot serialize — cast to Number (SKU ids are small).
+    stockDeductions: stockTaken > 0 && !isReturned ? [{ skuId: Number(sku.id), qty: stockTaken }] : [],
   };
 }
 
@@ -620,8 +637,72 @@ async function undo(conn) {
     console.log(`Removed ${Math.min(i + chunk, ids.length)}/${ids.length}.`);
   }
 
-  await writeFile(MANIFEST_PATH, JSON.stringify({ runAt: manifest.runAt, merchantId: manifest.merchantId, orders: [] }, null, 2));
+  await writeFile(MANIFEST_PATH, toJson({ runAt: manifest.runAt, merchantId: manifest.merchantId, orders: [] }));
   console.log('Undo complete.');
+}
+
+/**
+ * Recovery path for when the manifest cannot be trusted (e.g. this script
+ * crashed writing it, after a day's orders had already committed — exactly
+ * what stranded 122 orders on 2026-08-16). Rebuilds the "what did this script
+ * insert" answer from the DATABASE ITSELF instead of the manifest: every
+ * order under `--merchant` (default 34) IS this script's output, because that
+ * id is a dedicated seed/test account and nothing else writes orders for it.
+ *
+ * Computes outstanding stock the same way `undo` does, but from
+ * `order_stock_moves` (SUM(qty) per SKU; negative = still taken) rather than
+ * from manifest entries, then deletes every row exactly like `undo`.
+ *
+ * NOT run automatically — only via `--reconcile`, and only sensible if you
+ * are certain `--merchant` is seed-only. If it is ever used for a real
+ * merchant too, do not run this.
+ */
+async function reconcile(conn, merchant) {
+  const orders = await conn.query('SELECT id FROM orders WHERE merchant_id = ?', [merchant]);
+  const ids = orders.map((o) => o.id);
+  if (ids.length === 0) {
+    console.log(`No orders found for merchant ${merchant}. Nothing to reconcile.`);
+    return;
+  }
+  console.log(`Found ${ids.length} orders for merchant ${merchant}. Reconciling assumes ALL of them are this script's output (merchant ${merchant} is a seed-only account) — every one of them will be DELETED and any outstanding stock restored.`);
+
+  const chunk = 500;
+  const outstanding = new Map();
+  for (let i = 0; i < ids.length; i += chunk) {
+    const batch = ids.slice(i, i + chunk);
+    const ph = batch.map(() => '?').join(',');
+    const moves = await conn.query(
+      `SELECT sku_id, SUM(qty) AS net FROM order_stock_moves WHERE order_id IN (${ph}) GROUP BY sku_id`,
+      batch,
+    );
+    for (const m of moves) {
+      const net = Number(m.net); // confirm=-qty, return=+qty; negative net = still outstanding
+      if (net < 0) outstanding.set(Number(m.sku_id), (outstanding.get(Number(m.sku_id)) ?? 0) - net);
+    }
+  }
+  for (const [skuId, qty] of outstanding) {
+    await conn.query('UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?', [qty, qty, skuId]);
+  }
+  console.log(`Stock restored for ${outstanding.size} SKUs.`);
+
+  for (let i = 0; i < ids.length; i += chunk) {
+    const batch = ids.slice(i, i + chunk);
+    const ph = batch.map(() => '?').join(',');
+    await conn.beginTransaction();
+    await conn.query(`DELETE FROM order_ledger WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_phase_applied WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_stock_moves WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_contacts WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM order_items WHERE order_id IN (${ph})`, batch);
+    await conn.query(`DELETE FROM orders WHERE id IN (${ph})`, batch);
+    await conn.commit();
+    console.log(`Removed ${Math.min(i + chunk, ids.length)}/${ids.length}.`);
+  }
+
+  // Clear any manifest too, so a later --undo doesn't try to act on rows that
+  // no longer exist.
+  await writeFile(MANIFEST_PATH, toJson({ runAt: null, merchantId: merchant.toString(), orders: [] }));
+  console.log('Reconcile complete.');
 }
 
 main().catch((err) => {
