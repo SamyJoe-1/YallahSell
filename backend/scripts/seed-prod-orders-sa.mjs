@@ -1,8 +1,10 @@
 /**
  * Bulk demo orders for Saudi Arabia (country_id=1), spread realistically over
  * the last N days, so the Reports page has something to show for a walkthrough
- * / recording. FOR PRODUCTION USE — connects wherever SEED_DB_* points, which
- * is deliberately NOT hardcoded to localhost.
+ * / recording. FOR PRODUCTION USE — reads `DATABASE_URL`, same single
+ * app-datasource variable every other script here uses (catalog-migrate.mjs),
+ * so it connects wherever the running backend actually connects, with nothing
+ * hardcoded to localhost.
  *
  * This is seed / demo data for internal testing and walkthroughs. It is not a
  * record of real sales — do not present it externally as real performance.
@@ -45,27 +47,51 @@
  * ─────────────────────────────────────────────────────────────────────────────
  * CONNECTION
  * ─────────────────────────────────────────────────────────────────────────────
- * Reads from the environment — nothing is hardcoded to any particular host:
- *   SEED_DB_HOST, SEED_DB_PORT (default 3306), SEED_DB_USER, SEED_DB_PASSWORD,
- *   SEED_DB_NAME (default "clickshare-v2")
+ * Reads `DATABASE_URL` (mysql://user:pass@host:port/db) from the environment,
+ * or from backend/.env if it's not already set — exactly what
+ * catalog-migrate.mjs does. On the live stack that variable is already the
+ * production database (docker-compose.yml), so running this INSIDE the
+ * backend container needs no credentials typed anywhere:
  *
- * Run (dry preview, writes nothing):
- *   SEED_DB_HOST=... SEED_DB_USER=... SEED_DB_PASSWORD=... \
- *     node scripts/seed-prod-orders-sa.mjs
+ *   docker compose exec backend npm run seed:orders-sa              (dry run)
+ *   docker compose exec backend npm run seed:orders-sa -- --yes     (writes)
+ *   docker compose exec backend npm run seed:orders-sa -- --undo    (reverts)
  *
- * Run for real:
- *   SEED_DB_HOST=... SEED_DB_USER=... SEED_DB_PASSWORD=... \
- *     node scripts/seed-prod-orders-sa.mjs --yes
- *
- * Undo everything this script has ever inserted (reads the manifest):
- *   SEED_DB_HOST=... SEED_DB_USER=... SEED_DB_PASSWORD=... \
- *     node scripts/seed-prod-orders-sa.mjs --undo
+ * Running it outside the container (e.g. from this repo on your machine)
+ * works the same way — just export DATABASE_URL first:
+ *   DATABASE_URL='mysql://user:pass@host:3306/clickshare-v2' \
+ *     node scripts/seed-prod-orders-sa.mjs [--yes|--undo]
  */
 import mariadb from 'mariadb';
+import dotenv from 'dotenv';
 import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+dotenv.config({ path: path.join(ROOT, '.env') });
+
+function connOpts() {
+  const raw = process.env.DATABASE_URL;
+  if (!raw) {
+    console.error(
+      'DATABASE_URL is not set (checked the environment and backend/.env). ' +
+        'Run this inside the backend container (docker compose exec backend ...) ' +
+        'where it is already configured, or export it yourself first.',
+    );
+    process.exit(1);
+  }
+  const url = new URL(raw);
+  return {
+    host: url.hostname === 'localhost' ? '127.0.0.1' : url.hostname,
+    port: Number(url.port || 3306),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database: decodeURIComponent(url.pathname.replace(/^\//, '')),
+  };
+}
 
 // ── CLI ───────────────────────────────────────────────────────────────────
 const args = process.argv.slice(2);
@@ -82,7 +108,14 @@ const COUNTRY_ID = 1; // Saudi Arabia
 const CURRENCY = 'SAR';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const MANIFEST_PATH = path.join(__dirname, '.seed-prod-orders-sa-manifest.json');
+// `/app/storage` is the one path the container mounts as a persisted named
+// volume (backend_storage — see docker-compose.yml). The scripts/ directory
+// is baked into the image and is gone on the next `docker compose up --build`,
+// which would silently strand this run's manifest (and with it, --undo).
+// Falls back to sitting next to this script for a non-container run.
+const MANIFEST_PATH = existsSync('/app/storage')
+  ? '/app/storage/seed-prod-orders-sa-manifest.json'
+  : path.join(__dirname, '.seed-prod-orders-sa-manifest.json');
 
 // ── Reference generator — CS-YYMMDD-XXXXXXXX, same alphabet/shape as
 //    order-intake.ts::newReference, dated to the order's createdAt. ─────────
@@ -185,20 +218,9 @@ function statusWeightsForAge(age) {
 }
 
 async function main() {
-  if (!process.env.SEED_DB_HOST || !process.env.SEED_DB_USER) {
-    console.error('Missing SEED_DB_HOST / SEED_DB_USER (and SEED_DB_PASSWORD). See the header of this file.');
-    process.exit(1);
-  }
-
-  const conn = await mariadb.createConnection({
-    host: process.env.SEED_DB_HOST,
-    port: parseInt(process.env.SEED_DB_PORT || '3306', 10),
-    user: process.env.SEED_DB_USER,
-    password: process.env.SEED_DB_PASSWORD,
-    database: process.env.SEED_DB_NAME || 'clickshare-v2',
-  });
-
-  console.log(`Connected: ${process.env.SEED_DB_USER}@${process.env.SEED_DB_HOST}:${process.env.SEED_DB_PORT || 3306}/${process.env.SEED_DB_NAME || 'clickshare-v2'}`);
+  const opts = connOpts();
+  const conn = await mariadb.createConnection(opts);
+  console.log(`Connected: ${opts.user}@${opts.host}:${opts.port}/${opts.database}`);
 
   if (UNDO) {
     await undo(conn);

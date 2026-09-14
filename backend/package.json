@@ -31,6 +31,7 @@
     "purge:verify": "ts-node -r tsconfig-paths/register src/cli/purge-verify.ts",
     "catalog:migrate": "node scripts/catalog-migrate.mjs",
     "catalog:migrate:status": "node scripts/catalog-migrate.mjs --status",
+    "seed:orders-sa": "node scripts/seed-prod-orders-sa.mjs",
     "perms:grant": "node scripts/grant-super-admin.mjs",
     "perms:sync": "node scripts/sync-permissions.mjs",
     "roles:sync": "node scripts/sync-roles.mjs",
