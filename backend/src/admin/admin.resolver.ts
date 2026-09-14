@@ -510,8 +510,9 @@ export class AdminResolver {
   @Permissions('roles.manage')
   async adminDeleteRole(
     @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
-    await this.writes.deleteRole(BigInt(id));
+    await this.writes.deleteRole(BigInt(id), me.id);
     return true;
   }
 
@@ -519,8 +520,9 @@ export class AdminResolver {
   @Permissions('permissions.manage')
   async adminDeletePermission(
     @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
-    await this.writes.deletePermission(BigInt(id));
+    await this.writes.deletePermission(BigInt(id), me.id);
     return true;
   }
 

@@ -73,6 +73,11 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
   private lastDropWarn = 0;
 
   private sinks: ActivitySink[] = [];
+  /**
+   * Kept separately from `sinks` for `recordCritical` — see there for why a
+   * security-relevant change cannot go through the batched/Kafka path at all.
+   */
+  private direct!: DirectActivitySink;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -81,6 +86,7 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit(): Promise<void> {
     const direct = new DirectActivitySink(this.prisma);
+    this.direct = direct;
     const brokers = this.config.get<string>('kafkaBrokers') ?? '';
 
     if (brokers) {
@@ -238,6 +244,55 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
   /** Test/CLI hook: force a synchronous drain. Never call on a request path. */
   async flushNow(): Promise<void> {
     await this.flush();
+  }
+
+  /**
+   * For the handful of actions where losing the audit row is itself the
+   * incident — role and permission grants. `record()` is fire-and-forget by
+   * design (rule A above) and, under load, `deliver()`'s preferred sink is
+   * Kafka: a message can leave the API successfully and still never reach
+   * `activity_log`, because a separate consumer drains it into MySQL on its
+   * own schedule and that pipeline is deliberately allowed to fall behind or
+   * drop under saturation (see activity.consumer.ts) — an acceptable trade for
+   * "who edited this banner", not for "who can now see every user's data".
+   *
+   * This writes straight to MySQL, awaited, bypassing the buffer and Kafka
+   * both. It is slower and it is called on maybe a few requests a day
+   * platform-wide (role edits are not a hot path — doctrine §5, cold paths
+   * may be slow), so paying one extra round trip here to make the write
+   * durable before the mutation returns is the correct trade, not a
+   * performance regression.
+   */
+  async recordCritical(
+    input: ActivityInput,
+    ctx?: { ip?: string; requestId?: string },
+  ): Promise<void> {
+    const event: ActivityEvent = {
+      eventId: randomUUID(),
+      occurredAt: new Date(),
+      actorId: input.actorId ?? null,
+      actorLabel: input.actorLabel ?? null,
+      action: input.action,
+      entityType: input.entityType,
+      entityId: input.entityId == null ? null : String(input.entityId),
+      entityLabel: input.entityLabel ?? null,
+      summary: input.summary ?? null,
+      diffJson: truncateDiff(input.diff),
+      ip: ctx?.ip ?? null,
+      requestId: ctx?.requestId ?? null,
+    };
+    try {
+      await this.direct.deliver([event]);
+    } catch (e) {
+      // Even the direct write failed (MySQL down). Spill to disk like a
+      // dropped batched event would — recoverable, at least, rather than
+      // silently gone — and surface it loudly: this is the audit trail for
+      // "who can see what," so a failure here should page somebody.
+      this.drop(event);
+      ActivityService.logger.error(
+        `CRITICAL activity write failed for action "${input.action}" — spilled to disk: ${(e as Error).message}`,
+      );
+    }
   }
 
   /** Producer health for the admin diagnostics page. */

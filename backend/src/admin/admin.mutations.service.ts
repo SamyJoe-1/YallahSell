@@ -7,6 +7,7 @@ import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { SellRulesService } from '../pricing/sell-rules.service';
 import { AppException } from '../common/errors/app.exception';
+import { ActivityService } from '../activity/activity.service';
 
 /**
  * Admin writes.
@@ -34,6 +35,7 @@ export class AdminMutationsService {
     private readonly authz: AuthzService,
     private readonly storefront: StorefrontPublisherService,
     private readonly sellRules: SellRulesService,
+    private readonly activity: ActivityService,
   ) {}
 
   /**
@@ -297,10 +299,10 @@ export class AdminMutationsService {
 
   // ── Access control ─────────────────────────────────────────────────────────
 
-  async deleteRole(id: bigint): Promise<void> {
+  async deleteRole(id: bigint, actorId: bigint | null): Promise<void> {
     const role = await this.prisma.role.findUnique({
       where: { id },
-      select: { isSystem: true, _count: { select: { members: true } } },
+      select: { key: true, name: true, isSystem: true, _count: { select: { members: true } } },
     });
     if (!role) throw AppException.notFound('Role not found.');
     if (role.isSystem) {
@@ -317,9 +319,25 @@ export class AdminMutationsService {
     // versioned bump rather than a per-user delete — there is no bounded list
     // of affected users to iterate.
     await this.authz.invalidateAllPerms();
+
+    // recordCritical — see ActivityService.recordCritical. Deleting a role is
+    // as security-relevant as editing one; the audit trail for "who can see
+    // what" must not skip the removal half of that story.
+    // `.purged`, not `.deleted` — there is no soft-delete/archive step for a
+    // role (see `role._count.members > 0` guard above), this is a hard
+    // `DELETE`, and `.purged` is the vocabulary's verb for "irreversible,
+    // this row is the only surviving evidence it existed."
+    await this.activity.recordCritical({
+      action: 'role.purged',
+      entityType: 'role',
+      entityId: String(id),
+      entityLabel: role.name,
+      summary: `Deleted role ${role.name} (${role.key})`,
+      actorId,
+    });
   }
 
-  async deletePermission(id: bigint): Promise<void> {
+  async deletePermission(id: bigint, actorId: bigint | null): Promise<void> {
     const perm = await this.prisma.permission.findUnique({
       where: { id },
       select: {
@@ -336,6 +354,15 @@ export class AdminMutationsService {
     }
     await this.prisma.permission.delete({ where: { id } });
     await this.authz.invalidateAllPerms();
+
+    await this.activity.recordCritical({
+      action: 'permission.purged',
+      entityType: 'permission',
+      entityId: String(id),
+      entityLabel: perm.key,
+      summary: `Deleted permission ${perm.key}`,
+      actorId,
+    });
   }
 
   /**
@@ -364,6 +391,18 @@ export class AdminMutationsService {
       );
     }
 
+    // Snapshot for the audit row — keys, not just ids, so the log reads
+    // without a join. Taken before the write so a diff of "before vs after"
+    // is possible even though the write itself replaces the set wholesale.
+    const [target, before] = await Promise.all([
+      this.prisma.user.findUnique({ where: { id: userId }, select: { email: true, username: true } }),
+      this.prisma.userRole.findMany({
+        where: { userId },
+        select: { role: { select: { key: true } } },
+      }),
+    ]);
+    const beforeKeys = before.map((r) => r.role.key);
+
     await this.prisma.$transaction(async (tx) => {
       const found = await tx.role.count({ where: { id: { in: unique } } });
       if (found !== unique.length) {
@@ -383,6 +422,25 @@ export class AdminMutationsService {
     });
 
     await this.authz.invalidateUserPerms(userId);
+
+    // recordCritical — see ActivityService.recordCritical. This is the
+    // single mutation that decides which permissions a user actually holds;
+    // it is the audit row this whole hardening pass exists to guarantee.
+    const afterRoles = await this.prisma.role.findMany({
+      where: { id: { in: unique } },
+      select: { key: true },
+    });
+    // `user.roles_changed` — existed in the vocabulary unused; see the note
+    // on `role.permissions_changed` in admin.crud.service.ts.
+    await this.activity.recordCritical({
+      action: 'user.roles_changed',
+      entityType: 'user',
+      entityId: String(userId),
+      entityLabel: target?.email ?? target?.username ?? String(userId),
+      summary: `Set roles for ${target?.email ?? `user #${userId}`}: [${beforeKeys.join(', ')}] → [${afterRoles.map((r) => r.key).join(', ')}]`,
+      actorId,
+      diff: { roles: [beforeKeys, afterRoles.map((r) => r.key)] },
+    });
 
     // me() embeds roleKey and permissions with a 24h TTL. A role change must
     // be visible on the next page load, not the next day. The key shares the

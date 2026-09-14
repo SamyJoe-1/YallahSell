@@ -7,6 +7,7 @@ import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ActivityService } from '../activity/activity.service';
+import type { ActivityAction } from '../activity/activity.types';
 import { TokenService } from '../auth/token.service';
 import { GeoService } from '../geo/geo.service';
 import { ConfigService } from '@nestjs/config';
@@ -566,8 +567,23 @@ export class AdminCrudService {
     await this.authz.invalidateAllPerms();
     await this.cache.bumpVersion('admincount');
 
-    this.activity.record({
-      action: input.id ? 'role.updated' : 'role.created',
+    // recordCritical, not record: a role's permission set is a security
+    // boundary, not a banner's copy. See ActivityService.recordCritical for
+    // why this specific action cannot ride the batched/Kafka path — this is
+    // the audit trail for exactly the class of incident that closing this
+    // path exists to make traceable next time.
+    // A permission-list edit gets its OWN verb, not `.updated`: it existed
+    // unused in the vocabulary (see activity.types.ts) — nothing ever called
+    // this specific line, which is exactly why the trail had nothing to show
+    // for the incident that motivated this file. Name/description-only edits
+    // still file as the generic lifecycle verb.
+    const action: ActivityAction = input.permissionIds
+      ? 'role.permissions_changed'
+      : input.id
+        ? 'role.updated'
+        : 'role.created';
+    await this.activity.recordCritical({
+      action,
       entityType: 'role',
       entityId: String(roleId),
       entityLabel: input.name,
@@ -623,7 +639,9 @@ export class AdminCrudService {
     await this.authz.invalidateAllPerms();
     await this.cache.bumpVersion('admincount');
 
-    this.activity.record({
+    // recordCritical — see the note on saveRole; the permission vocabulary
+    // itself is the same security boundary a role's grants are.
+    await this.activity.recordCritical({
       action: input.id ? 'permission.updated' : 'permission.created',
       entityType: 'permission',
       entityId: String(row.id),
