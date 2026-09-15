@@ -172,6 +172,11 @@ export class AdminCatalogService {
       if (args.saleType === 'dropshipping') where.isDropshipping = true;
       if (args.saleType === 'wholesale') where.isWholesale = true;
     }
+    // The product-level assignment (`product_traders`), not a per-SKU one —
+    // matches what the Basic Info step's Assigned Traders checklist sets.
+    if (args.traderId) {
+      where.traders = { some: { traderId: args.traderId } };
+    }
     if (args.inStock !== undefined) {
       where.offers = {
         ...(where.offers as Prisma.ProductCountryOfferListRelationFilter),
@@ -228,6 +233,7 @@ export class AdminCatalogService {
             },
           },
         },
+        traders: { select: { trader: { select: { id: true, name: true, code: true } } } },
       },
     });
 
@@ -257,6 +263,11 @@ export class AdminCatalogService {
           code: o.country.code.toUpperCase(),
           name: o.country.nameEn,
           flagSvg: o.country.flagSvg || undefined,
+        })),
+        traders: (p.traders ?? []).map((pt) => ({
+          id: pt.trader.id,
+          name: pt.trader.name,
+          code: pt.trader.code,
         })),
         skuCount: p.offers.reduce((n, o) => n + o.skuCount, 0),
         availableUnits: p.offers.reduce((n, o) => n + o.availableUnits, 0),

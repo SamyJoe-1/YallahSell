@@ -116,6 +116,12 @@ export function InformationPage({ productId }: { productId: number }) {
   /** `products.badge` — one of `PRODUCT_BADGES` by value, or "" for none. */
   const [badge, setBadge] = React.useState("");
   /**
+   * Traders assigned to this product (`product_traders`). Drives the
+   * `{country}-{trader}-…` prefix on a brand-new SKU's generated code —
+   * never touches an already-stored SKU.
+   */
+  const [traderIds, setTraderIds] = React.useState<number[]>([]);
+  /**
    * Sale type (012) and the price gate (017) are EDITED on the Markets & SKUs
    * tab now, not here — they belong next to the two sale-type cards and the
    * money they gate. They are still loaded and echoed back unchanged in this
@@ -151,6 +157,7 @@ export function InformationPage({ productId }: { productId: number }) {
         setSlugTouched(Boolean(p.slug));
         setCategoryId(p.categoryId ? String(p.categoryId) : "");
         setBadge(p.badge ?? "");
+        setTraderIds(p.traderIds ?? []);
         setIsDropshipping(p.isDropshipping);
         setIsWholesale(p.isWholesale);
         setShowPrice(p.showPrice);
@@ -212,6 +219,11 @@ export function InformationPage({ productId }: { productId: number }) {
         thumbnail: thumbnail.trim() || undefined,
         images,
         keywords: JSON.stringify(keywords),
+        // Always sent, even empty — this page OWNS the assignment, so
+        // unchecking every trader must actually clear it rather than being
+        // mistaken for "this caller doesn't touch traders" (see the input's
+        // "absent = leave alone, empty = unassign all" contract).
+        traderIds,
       });
       setSaved(true);
       // Re-read rather than trust local state: the server derived the slug and
@@ -332,6 +344,41 @@ export function InformationPage({ productId }: { productId: number }) {
             ]}
           />
         </div>
+
+        {/* Assigned Traders. Only a brand-new SKU's generated code picks up
+            the assignment made here — an already-stored SKU's code is never
+            rewritten. */}
+        {data.traders.length > 0 && (
+          <fieldset className="mt-4">
+            <legend className="mb-1.5 text-xs font-medium text-[var(--text-label)]">
+              Assigned Traders
+            </legend>
+            <div className="flex flex-wrap gap-3">
+              {data.traders.map((tr) => (
+                <label
+                  key={tr.id}
+                  className="flex cursor-pointer items-center gap-2 text-sm"
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-[var(--border)] accent-[var(--color-primary)]"
+                    checked={traderIds.includes(tr.id)}
+                    disabled={!canEdit}
+                    onChange={(e) => {
+                      setTraderIds((prev) =>
+                        e.target.checked
+                          ? [...prev, tr.id]
+                          : prev.filter((id) => id !== tr.id),
+                      );
+                    }}
+                  />
+                  <span className="font-mono text-xs font-semibold">{tr.code}</span>
+                  <span>{tr.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         <Divider>Media</Divider>
 

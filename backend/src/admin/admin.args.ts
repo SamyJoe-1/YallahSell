@@ -267,6 +267,12 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsOptional()
   @IsIn(['dropshipping', 'wholesale'])
   saleType?: string;
+
+  /** Products with this trader assigned (the join table, not per-SKU). */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  traderId?: number;
 }
 
 @ArgsType()
@@ -1051,6 +1057,15 @@ export class ProductContentInput {
    * cannot silently hide a product's price.
    */
   @Field({ defaultValue: true }) @IsBoolean() showPrice: boolean = true;
+
+  /**
+   * Traders assigned to this product (`product_traders`). Undefined leaves
+   * the join table untouched — same "omitted means don't touch" rule as
+   * everything else on this input. Setting a trader here never retroactively
+   * changes any already-stored SKU's code; only a brand-new SKU picks it up.
+   */
+  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @IsInt({ each: true })
+  traderIds?: number[];
 }
 
 /**

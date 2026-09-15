@@ -980,7 +980,27 @@ export class AdminProductService {
       // costs, where it sells, or whether it is live.
     };
 
-    await this.db.product.update({ where: { id: input.id }, data });
+    await this.db.$transaction(async (tx) => {
+      await tx.product.update({ where: { id: input.id }, data });
+
+      // Sync the trader assignments when the caller provides them — same
+      // rule and shape as `save()`. Absent = leave current assignments
+      // alone; empty array = unassign all. This never touches any already-
+      // stored SKU: only a brand-new SKU created after this reads the join
+      // table for its code prefix.
+      if (input.traderIds !== undefined) {
+        const incoming = [...new Set(input.traderIds)];
+        await tx.productTrader.deleteMany({
+          where: { productId: input.id, traderId: { notIn: incoming } },
+        });
+        if (incoming.length > 0) {
+          await tx.productTrader.createMany({
+            data: incoming.map((traderId) => ({ productId: input.id, traderId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+    });
     await this.invalidate();
 
     this.activity.record({

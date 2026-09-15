@@ -99,6 +99,8 @@ export interface SaveProductContentInput {
   images: string[];
   video?: string;
   keywords?: string;
+  /** Traders assigned to this product (join table) — new SKUs only carry the prefix. */
+  traderIds?: number[];
 }
 
 export async function saveProductContent(input: SaveProductContentInput): Promise<number> {

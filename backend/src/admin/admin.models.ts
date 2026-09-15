@@ -171,6 +171,8 @@ export class AdminProductRowModel {
   /** Same countries as `countryCodes`, carrying the display name + flag the
    *  Markets column renders. */
   @Field(() => [AdminProductMarketModel]) markets!: AdminProductMarketModel[];
+  /** Traders assigned to this product (step 1's checklist) — the list row's own copy, not a lookup. */
+  @Field(() => [AdminTraderOptionModel]) traders!: AdminTraderOptionModel[];
   @Field(() => Int) skuCount!: number;
   @Field(() => Int) availableUnits!: number;
   /**

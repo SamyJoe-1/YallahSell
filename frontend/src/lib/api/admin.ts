@@ -222,6 +222,8 @@ export interface AdminProductRow {
   countryCodes: string[];
   /** The same countries, carrying the name + flag the Markets column renders. */
   markets: Array<{ code: string; name: string; flagSvg?: string | null }>;
+  /** Traders assigned to this product (step 1's checklist) — the Markets column's label. */
+  traders: Array<{ id: number; name: string; code: string }>;
   skuCount: number;
   availableUnits: number;
   /**
@@ -244,12 +246,12 @@ export async function fetchProducts(
   }>(
     `query AdminProducts(${LIST_VARS}, $countryCode: String,
                          $availability: Boolean, $inStock: Boolean,
-                         $saleType: String, $merchantId: String) {
+                         $saleType: String, $merchantId: String, $traderId: Int) {
        adminProducts(${LIST_ARGS}, countryCode: $countryCode,
                      availability: $availability, inStock: $inStock,
-                     saleType: $saleType, merchantId: $merchantId) {
+                     saleType: $saleType, merchantId: $merchantId, traderId: $traderId) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
-                status countryCodes markets { code name flagSvg }
+                status countryCodes markets { code name flagSvg } traders { id name code }
                 skuCount availableUnits fromPrice currencyCode currencySymbol createdAt }
          ${PAGE_INFO}
        }
@@ -263,6 +265,7 @@ export async function fetchProducts(
       // A STRING on the wire: user ids are BIGINT and a JS number stops being
       // exact above 2^53.
       merchantId: q.get("merchantId") || undefined,
+      traderId: q.get("traderId") ? Number(q.get("traderId")) : undefined,
     },
     { auth: true },
   );

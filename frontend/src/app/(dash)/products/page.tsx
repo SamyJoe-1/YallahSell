@@ -17,8 +17,10 @@ import {
   fetchCountries,
   fetchMerchantOptions,
   fetchProducts,
+  fetchTraders,
   type AdminCountryRow,
   type AdminProductRow,
+  type AdminTraderRow,
   type MerchantOption,
 } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
@@ -163,6 +165,16 @@ export default function ProductsPage() {
       .catch(() => setCountries([]));
   }, []);
 
+  // The trader filter's options. Same shallow, cached-server-side list the
+  // Traders page itself renders.
+  const [traders, setTraders] = React.useState<AdminTraderRow[]>([]);
+  React.useEffect(() => {
+    const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
+    fetchTraders(q)
+      .then((p) => setTraders(p.rows))
+      .catch(() => setTraders([]));
+  }, []);
+
   const columns: Array<Column<AdminProductRow>> = React.useMemo(
     () => [
       { key: "id",
@@ -212,29 +224,39 @@ export default function ProductsPage() {
         // country name rides in the tooltip. Softly rounded (not a pill) with a
         // hairline ring so a white flag still has an edge.
         render: (p) => (
-          <ChipRow
-            items={p.markets.map((m) => ({
-              key: m.code,
-              title: m.name,
-              node: (
-                <span title={m.name} className="inline-flex">
-                  {m.flagSvg ? (
-                    // 20px static flag SVG; next/image buys nothing at this size.
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={m.flagSvg}
-                      alt={m.name}
-                      width={20}
-                      height={15}
-                      className="h-[15px] w-5 rounded-[3px] object-cover ring-1 ring-black/10 dark:ring-white/15"
-                    />
-                  ) : (
-                    <span className="text-xs font-semibold">{m.code}</span>
-                  )}
-                </span>
-              ),
-            }))}
-          />
+          <div className="flex flex-col gap-0.5">
+            {p.traders.length > 0 && (
+              <span
+                title={p.traders.map((tr) => tr.name).join(", ")}
+                className="max-w-[10rem] truncate text-[11px] font-medium text-[var(--text-muted)]"
+              >
+                {p.traders.map((tr) => tr.name).join(", ")}
+              </span>
+            )}
+            <ChipRow
+              items={p.markets.map((m) => ({
+                key: m.code,
+                title: m.name,
+                node: (
+                  <span title={m.name} className="inline-flex">
+                    {m.flagSvg ? (
+                      // 20px static flag SVG; next/image buys nothing at this size.
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={m.flagSvg}
+                        alt={m.name}
+                        width={20}
+                        height={15}
+                        className="h-[15px] w-5 rounded-[3px] object-cover ring-1 ring-black/10 dark:ring-white/15"
+                      />
+                    ) : (
+                      <span className="text-xs font-semibold">{m.code}</span>
+                    )}
+                  </span>
+                ),
+              }))}
+            />
+          </div>
         ),
       },
       {
@@ -340,10 +362,19 @@ export default function ProductsPage() {
         searchable: true,
         options: merchants.map((m) => ({ value: m.id, label: m.label })),
       },
+      // "Products this trader is assigned to" — the product-level assignment
+      // from step 1's checklist, not a per-SKU one.
+      {
+        key: "traderId",
+        label: t("nav.traders"),
+        kind: "select",
+        searchable: true,
+        options: traders.map((tr) => ({ value: String(tr.id), label: `${tr.code} · ${tr.name}` })),
+      },
       { key: "availability", label: t("col.listed"), kind: "bool" },
       stock,
     ];
-  }, [t, merchants, countries, isMerchant]);
+  }, [t, merchants, traders, countries, isMerchant]);
 
   // ── Header actions ───────────────────────────────────────────────────────
   // Merchant: "Add product" (into the same form staff use, gated on
