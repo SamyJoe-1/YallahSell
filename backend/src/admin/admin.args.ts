@@ -278,6 +278,14 @@ export class AdminCountriesArgs extends AdminListArgs {
 }
 
 @ArgsType()
+export class AdminTradersArgs extends AdminListArgs {
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+}
+
+@ArgsType()
 export class AdminLanesArgs extends AdminListArgs {
   @Field({ nullable: true })
   @IsOptional()
@@ -447,6 +455,26 @@ export class AssignAccountManagerInput {
  * Exchange Rates screen sets the real ones, so nothing downstream ever reads a
  * NULL currency.
  */
+@InputType()
+export class TraderInput {
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
+  /**
+   * Display name. No uniqueness constraint in the DB — two traders may have
+   * the same name as long as their codes differ (the code is the UNIQUE key).
+   */
+  @Field() @IsString() @MaxLength(120) name!: string;
+  /**
+   * 1–3 uppercase letters. UNIQUE in the database. Uppercased server-side
+   * before the write — "xyz" and "XYZ" are the same trader, and accepting
+   * both would let the join table silently fan out under two codes.
+   */
+  @Field()
+  @IsString()
+  @Matches(/^[A-Za-z]{1,3}$/, { message: 'code must be 1–3 letters' })
+  code!: string;
+  @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+}
+
 @InputType()
 export class CountryInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
@@ -816,6 +844,13 @@ export class ProductSkuInput {
   @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) virtualStock: number = 0;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() shippingLaneId?: number;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+  /**
+   * Which of the product's assigned traders this drop-shipping row belongs to
+   * — drives the `{country}-{trader}-…` code prefix client-side. Refused on a
+   * wholesale row the same way `merchantId` is required there: traders are a
+   * drop-shipping concept. NULL is legal — a row need not name a trader.
+   */
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
 }
 
 @InputType()
@@ -929,6 +964,17 @@ export class ProductInput {
   @Field(() => [ProductOfferInput], { defaultValue: [] })
   @IsOptional()
   offers: ProductOfferInput[] = [];
+
+  /**
+   * IDs of traders assigned to this product. When provided, the join table is
+   * synced to exactly this set. Absent means "leave the current assignments
+   * alone", so older clients that do not send this field do not wipe traders.
+   */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @IsInt({ each: true })
+  traderIds?: number[];
 }
 
 // ── The three dedicated product pages ────────────────────────────────────────
@@ -1057,6 +1103,8 @@ export class ProductMarketSkuInput {
    */
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) stock?: number;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) virtualStock?: number;
+  /** Same field as `ProductSkuInput.traderId` — see there. */
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
 }
 
 @InputType()

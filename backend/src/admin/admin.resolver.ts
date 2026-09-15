@@ -14,9 +14,11 @@ import {
   AdminProductsArgs,
   AdminServiceRequestsArgs,
   AdminRolesArgs,
+  AdminTradersArgs,
   AdminUsersArgs,
   ServiceRequestUpdateInput,
   SetUserRolesInput,
+  TraderInput,
   UpdateCountryCurrencyInput,
   UpdateCountryFeesInput,
   UpsertLaneInput,
@@ -48,6 +50,7 @@ import {
   AdminPermissionPageModel,
   AdminProductPageModel,
   AdminServiceRequestPageModel,
+  AdminTraderPageModel,
   RoleOptionModel,
   AccountManagerOptionModel,
   AdminRolePageModel,
@@ -328,6 +331,24 @@ export class AdminResolver {
     @Args() args: AdminLanesArgs,
   ): Promise<AdminLanePageModel> {
     return this.catalog.lanes(args);
+  }
+
+  // ── Traders / Sellers ──────────────────────────────────────────────────────
+
+  @Query(() => AdminTraderPageModel)
+  @Permissions('traders.view')
+  adminTraders(
+    @Args() args: AdminTradersArgs,
+  ): Promise<AdminTraderPageModel> {
+    return this.catalog.traders(args);
+  }
+
+  @Mutation(() => Int)
+  @Permissions('traders.manage')
+  adminSaveTrader(
+    @Args('input') input: TraderInput,
+  ): Promise<number> {
+    return this.writes.saveTrader(input);
   }
 
   /**

@@ -104,6 +104,32 @@ export class AdminUserPageModel {
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
+// ── Traders / Sellers ────────────────────────────────────────────────────────
+
+@ObjectType('AdminTraderRow')
+export class AdminTraderRowModel {
+  @Field(() => Int) id!: number;
+  @Field() name!: string;
+  @Field() code!: string;
+  @Field() active!: boolean;
+  @Field() createdAt!: string;
+  @Field() updatedAt!: string;
+}
+
+@ObjectType('AdminTraderPage')
+export class AdminTraderPageModel {
+  @Field(() => [AdminTraderRowModel]) rows!: AdminTraderRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+/** Minimal option for pickers (product form trader assignment). */
+@ObjectType('AdminTraderOption')
+export class AdminTraderOptionModel {
+  @Field(() => Int) id!: number;
+  @Field() name!: string;
+  @Field() code!: string;
+}
+
 // ── Products ─────────────────────────────────────────────────────────────────
 
 /** One country a product is offered in — the Markets column shows the flag
@@ -690,6 +716,8 @@ export class AdminProductSkuModel {
    * row. Null when the row is drop-shipping, or when the merchant is gone.
    */
   @Field({ nullable: true }) merchantName?: string;
+  /** Which trader this SKU's stock comes from. Null on legacy/unassigned rows. */
+  @Field(() => Int, { nullable: true }) traderId?: number;
 }
 
 @ObjectType('AdminProductOffer')
@@ -751,6 +779,8 @@ export class AdminProductFormModel {
    */
   @Field() updatedAt!: string;
   @Field(() => [AdminProductOfferModel]) offers!: AdminProductOfferModel[];
+  /** IDs of traders assigned to this product. */
+  @Field(() => [Int]) traderIds!: number[];
 }
 
 /**
@@ -953,6 +983,11 @@ export class AdminProductFormDataModel {
    * round trip the moment somebody ticks Wholesale, mid-typing.
    */
   @Field(() => [AdminMerchantOptionModel]) merchants!: AdminMerchantOptionModel[];
+  /**
+   * Traders assigned to this product. Used by the SKU picker to let the admin
+   * select a trader when creating a new SKU.
+   */
+  @Field(() => [AdminTraderOptionModel]) traders!: AdminTraderOptionModel[];
 }
 
 // ── Activity log (dashboard-wide audit trail) ───────────────────────────────

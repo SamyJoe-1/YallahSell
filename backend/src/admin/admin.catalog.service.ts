@@ -6,6 +6,7 @@ import {
   AdminLanesArgs,
   AdminProductsArgs,
   AdminServiceRequestsArgs,
+  AdminTradersArgs,
 } from './admin.args';
 import {
   AdminCountryDetailModel,
@@ -14,6 +15,7 @@ import {
   AdminLaneRowModel,
   AdminProductPageModel,
   AdminServiceRequestPageModel,
+  AdminTraderPageModel,
 } from './admin.models';
 import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
@@ -525,6 +527,74 @@ export class AdminCatalogService {
       deliveryFee: row.fees?.deliveryFee.toFixed(2),
       rtoFee: row.fees?.rtoFee.toFixed(2),
       callcenterFee: row.fees?.callcenterFee.toFixed(2),
+    };
+  }
+
+  // ── Traders / Sellers ─────────────────────────────────────────────────────
+
+  private static readonly TRADER_SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.TraderOrderByWithRelationInput
+  > = {
+    name: (dir) => ({ name: dir }),
+    code: (dir) => ({ code: dir }),
+    active: (dir) => ({ active: dir }),
+    createdAt: (dir) => ({ createdAt: dir }),
+  };
+
+  /**
+   * Cache policy — TTL 24h, `admincount` namespace. Traders are reference data;
+   * any catalog write (which bumps `admincount`) immediately invalidates this.
+   */
+  async traders(args: AdminTradersArgs): Promise<AdminTraderPageModel> {
+    return this.reads.read('traders.list', args, [], () =>
+      this.loadTraders(args),
+    );
+  }
+
+  private async loadTraders(
+    args: AdminTradersArgs,
+  ): Promise<AdminTraderPageModel> {
+    const where: Prisma.TraderWhereInput = {
+      deletedAt: null,
+      ...(args.active !== undefined ? { active: args.active } : {}),
+      ...(args.search?.trim()
+        ? {
+            OR: [
+              { name: { contains: args.search.trim() } },
+              { code: { contains: args.search.trim() } },
+            ],
+          }
+        : {}),
+    };
+
+    const total = await this.counts.count('traders', where, () =>
+      this.db.trader.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.trader.findMany({
+      where,
+      orderBy: orderBy(
+        AdminCatalogService.TRADER_SORTS,
+        args.sort,
+        args.dir,
+        'name',
+      ),
+      skip,
+      take,
+    });
+
+    return {
+      rows: rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        code: r.code,
+        active: r.active,
+        createdAt: r.createdAt.toISOString(),
+        updatedAt: r.updatedAt.toISOString(),
+      })),
+      pageInfo: info,
     };
   }
 

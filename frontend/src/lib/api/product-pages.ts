@@ -136,6 +136,8 @@ export interface MarketSkuInput {
   merchantId?: string;
   /** Real units. Present only for a `products.stock` holder — see above. */
   stock?: number;
+  /** Which of the product's assigned traders this row belongs to. Drop-shipping only. */
+  traderId?: number;
 }
 
 export interface MarketOfferInput {

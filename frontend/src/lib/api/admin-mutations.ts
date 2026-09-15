@@ -153,6 +153,22 @@ export async function setUserRoles(input: {
  * `updateCountryCurrency`/`updateCountryFees` on their own screens. See the
  * server-side `CountryInput` docblock for why.
  */
+export interface TraderInput {
+  id?: number;
+  name: string;
+  code: string;
+  active: boolean;
+}
+
+export async function saveTrader(input: TraderInput): Promise<number> {
+  const res = await gql<{ adminSaveTrader: number }>(
+    `mutation SaveTrader($input: TraderInput!) { adminSaveTrader(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveTrader;
+}
+
 export interface CountryInput {
   id?: number;
   nameAr: string;

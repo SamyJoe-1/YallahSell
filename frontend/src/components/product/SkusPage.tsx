@@ -155,6 +155,10 @@ export function SkusPage({ productId }: { productId: number }) {
   const [groups, setGroups] = React.useState<VarietyGroupDraft[]>([]);
   const [offers, setOffers] = React.useState<ProductOfferForm[]>([]);
   const [title, setTitle] = React.useState("");
+  /** The one trader whose code a generated SKU carries — see ProductForm's twin. */
+  const traderCode = data?.traders.find((tr) =>
+    (data.product?.traderIds ?? []).includes(tr.id),
+  )?.code;
   const [updatedAt, setUpdatedAt] = React.useState<string | undefined>();
   /**
    * The product's own flag, not derived from the rows. Now editable from
@@ -333,7 +337,7 @@ export function SkusPage({ productId }: { productId: number }) {
       // mint the shared container the same way `OfferEditor.addMarket` does.
       const withCountry = prev.some((o) => o.countryId === countryId)
         ? prev
-        : [...prev, makeOfferDraft(countryId, data, title, prev.length)];
+        : [...prev, makeOfferDraft(countryId, data, title, prev.length, traderCode)];
       return withCountry.map((o) => {
         if (o.countryId !== countryId) return o;
         // Idempotent: adding a merchant who already has rows here is a no-op
@@ -447,6 +451,10 @@ export function SkusPage({ productId }: { productId: number }) {
               traderPrice: s.traderPrice ?? o.defaultTraderPrice,
               shippingLaneId: o.laneId,
               active: true,
+              // Never sent for a wholesale row — traders are a drop-shipping
+              // concept (see `AdminProductService.writeOffer`, which also
+              // null-guards this server-side).
+              traderId: s.saleType === "wholesale" ? undefined : s.traderId,
               // Stock rides along ONLY for a `products.stock` holder; the
               // server discards it otherwise (see saveMarkets). Omitted for
               // everyone else so an existing row's count is left untouched.
@@ -540,6 +548,7 @@ export function SkusPage({ productId }: { productId: number }) {
           onAddMerchant={addMerchant}
           onRemoveMerchant={removeMerchant}
           onWholesalePatch={patchWholesaleSku}
+          traderCode={traderCode}
         />
       </section>
 

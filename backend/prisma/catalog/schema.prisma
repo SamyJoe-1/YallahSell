@@ -243,6 +243,8 @@ model Product {
   /// 041. Sellers' own public pages for this product. CASCADE — a deleted
   /// product cannot leave live landing pages pointing at nothing.
   landingPages    LandingPage[]
+  /// Traders assigned to this product (057). Many-to-many via product_traders.
+  traders         ProductTrader[]
 
   @@index([deletedAt], map: "idx_products_deleted")
   @@index([deletedBatch], map: "idx_products_batch")
@@ -258,6 +260,41 @@ model Product {
   @@index([updatedAt], map: "idx_products_updated_at")
   @@fulltext([titleAr, titleEn, titleRu], map: "ft_products_titles")
   @@map("products")
+}
+
+// ── Traders / Sellers (057) ──────────────────────────────────────────────────
+
+/// A supplier / seller identity. Products may have multiple traders assigned;
+/// SKUs may be pinned to one. A short `code` (1-3 uppercase chars) is used by
+/// the UI as a SKU code prefix helper — the server stores only the FK and
+/// never enforces the format.
+model Trader {
+  id        Int            @id @default(autoincrement()) @db.UnsignedInt
+  name      String         @db.VarChar(120)
+  code      String         @unique(map: "uq_traders_code") @db.VarChar(3)
+  active    Boolean        @default(true)
+  createdAt DateTime       @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
+  deletedAt DateTime?      @map("deleted_at") @db.DateTime(3)
+
+  products  ProductTrader[]
+  skus      ProductSku[]
+
+  @@index([active], map: "idx_traders_active")
+  @@index([deletedAt], map: "idx_traders_deleted")
+  @@map("traders")
+}
+
+/// Many-to-many join: which traders are assigned to which products.
+model ProductTrader {
+  productId Int     @map("product_id") @db.UnsignedInt
+  traderId  Int     @map("trader_id") @db.UnsignedInt
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_pt_product")
+  trader    Trader  @relation(fields: [traderId], references: [id], onDelete: Cascade, map: "fk_pt_trader")
+
+  @@id([productId, traderId])
+  @@index([traderId], map: "idx_pt_trader")
+  @@map("product_traders")
 }
 
 /// Editorial grouping, orthogonal to Category. A product belongs to exactly one
@@ -491,6 +528,13 @@ model ProductSku {
   /// silently missing from the live database ever since 012 was first run by
   /// hand. See the repair block in 012_sale_types_wholesale.sql.
   merchantId                                BigInt?              @map("merchant_id")
+  /// Which trader supplies this SKU (057). NULL on legacy / unassigned rows —
+  /// existing SKUs are never retroactively assigned. When a new drop-shipping
+  /// SKU is created for a product that has traders, the admin picks one; the
+  /// UI then pre-fills the SKU code prefix (`{ISO2}-{CODE}-{rest}`) as a
+  /// helper, but the server stores only this FK and never enforces the format.
+  traderId                                  Int?                 @map("trader_id") @db.UnsignedInt
+  trader                                    Trader?              @relation(fields: [traderId], references: [id], onDelete: SetNull, map: "fk_sku_trader")
   /// NULL-collapsed mirror of `merchantId` (0 = no merchant), for exactly the
   /// reason `ownerKey` exists: MySQL treats NULLs as DISTINCT in a UNIQUE
   /// index, so `merchantId` alone in the key would allow unlimited duplicate
@@ -594,6 +638,7 @@ model ProductSku {
   @@index([productId, countryId, ownerKey, active], map: "idx_sku_product_country")
   @@index([ownerSellerId, active, productId], map: "idx_sku_owner")
   @@index([merchantId, active, productId], map: "idx_sku_merchant")
+  @@index([traderId], map: "idx_sku_trader")
   @@index([countryId, productId], map: "idx_sku_offer")
   @@map("product_skus")
 }

@@ -222,6 +222,63 @@ export class AdminMutationsService {
     await this.cache.bumpVersion('admincount');
   }
 
+  // ── Traders / Sellers ──────────────────────────────────────────────────────
+
+  /**
+   * Create or update a trader.
+   *
+   * `code` is uppercased and truncated to 3 chars before the write — accepting
+   * "xyz" and "XYZ" as different traders is how the SKU prefix picker ends up
+   * generating two rows for the same supplier. The DB's `uq_traders_code`
+   * unique index is the authority; this normalisation prevents the duplicate
+   * from ever reaching it.
+   */
+  async saveTrader(input: {
+    id?: number;
+    name: string;
+    code: string;
+    active: boolean;
+  }): Promise<number> {
+    const code = input.code.toUpperCase().slice(0, 3);
+
+    let id: number;
+    if (input.id) {
+      const found = await this.db.trader.findUnique({
+        where: { id: input.id },
+        select: { id: true },
+      });
+      if (!found) throw AppException.notFound('That trader does not exist.');
+
+      const row = await this.db.trader.update({
+        where: { id: input.id },
+        data: { name: input.name.trim(), code, active: input.active },
+        select: { id: true },
+      });
+      id = row.id;
+    } else {
+      // Duplicate-code check before the insert so the user gets a sentence
+      // instead of a driver error naming an index. The UNIQUE constraint is still
+      // the authority — this makes it friendly, not replaces it.
+      const clash = await this.db.trader.findFirst({
+        where: { code },
+        select: { id: true },
+      });
+      if (clash) {
+        throw AppException.validation(
+          `A trader with code "${code}" already exists.`,
+        );
+      }
+      const row = await this.db.trader.create({
+        data: { name: input.name.trim(), code, active: input.active },
+        select: { id: true },
+      });
+      id = row.id;
+    }
+
+    await this.invalidateCatalog();
+    return id;
+  }
+
   // ── Shipping lanes ─────────────────────────────────────────────────────────
 
   async upsertLane(input: {

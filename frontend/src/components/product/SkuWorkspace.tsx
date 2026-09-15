@@ -211,7 +211,7 @@ export function SkuWorkspace({
   );
 }
 
-/** One combination, in the queue: label, code, stock, confirm. */
+/** One combination, in the queue: label, code, stock, trader, confirm. */
 function ScenarioRow({
   label,
   sku,

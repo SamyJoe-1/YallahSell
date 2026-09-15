@@ -39,6 +39,8 @@ export interface ProductSkuForm {
   merchantId?: string;
   /** Resolved server-side for display. Never sent back on save. */
   merchantName?: string;
+  /** Trader assigned to this SKU — only on drop-shipping rows (new SKUs). */
+  traderId?: number;
 }
 
 export interface ProductOfferForm {
@@ -113,6 +115,8 @@ export interface ProductForm {
   /** Echoed back on save; the server refuses if the row moved meanwhile. */
   updatedAt: string;
   offers: ProductOfferForm[];
+  /** Traders assigned to this product (by ID). */
+  traderIds: number[];
 }
 
 export interface ProductFormData {
@@ -128,6 +132,8 @@ export interface ProductFormData {
   lanes: Array<{ id: number; fromCountryId: number; toCountryId: number; label: string }>;
   /** Who a wholesale SKU may be attributed to. See AdminMerchantOption. */
   merchants: Array<{ id: string; label: string; username?: string | null }>;
+  /** Traders available for SKU assignment on this product. */
+  traders: Array<{ id: number; name: string; code: string }>;
 }
 
 const FORM_QUERY = `
@@ -149,14 +155,16 @@ const FORM_QUERY = `
           skus {
             id code varietyKey traderPrice stock virtualStock
             shippingLaneId active ownerSellerId
-            saleType merchantId merchantName
+            saleType merchantId merchantName traderId
           }
         }
+        traderIds
       }
       categories { id label }
       countries { id code name currencyCode currencySymbol }
       lanes { id fromCountryId toCountryId label }
       merchants { id label username }
+      traders { id name code }
     }
   }
 `;
@@ -200,6 +208,8 @@ export interface SaveProductInput {
   isDropshipping: boolean;
   isWholesale: boolean;
   keywords?: string;
+  /** Traders assigned to this product. */
+  traderIds?: number[];
   offers: Array<
     Omit<
       ProductOfferForm,

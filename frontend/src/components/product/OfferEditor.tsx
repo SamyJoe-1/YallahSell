@@ -52,6 +52,7 @@ export function OfferEditor({
   onAddMerchant,
   onRemoveMerchant,
   onWholesalePatch,
+  traderCode,
 }: {
   offers: ProductOfferForm[];
   onChange: (o: ProductOfferForm[]) => void;
@@ -99,6 +100,13 @@ export function OfferEditor({
     merchantId: string | undefined,
     next: { code?: string; traderPrice?: string; stock?: number },
   ) => void;
+  /**
+   * The product's assigned trader's code (1-3 letters, picked once on step 1
+   * — Basic Info). Never a per-row choice: every code this editor generates
+   * simply carries it as an extra segment. No trader assigned = old format,
+   * unchanged.
+   */
+  traderCode?: string;
 }) {
   const keys = React.useMemo(() => combinations(groups), [groups]);
   const hasVariants = groups.length > 0;
@@ -137,7 +145,7 @@ export function OfferEditor({
 
   const addMarket = (countryId: number, seed: { laneId?: number } = {}): void => {
     if (!countryId) return;
-    const base = makeOfferDraft(countryId, lookups, titleEn, offers.length);
+    const base = makeOfferDraft(countryId, lookups, titleEn, offers.length, traderCode);
     const laneId = seed.laneId ?? base.laneId;
     const withSeed: ProductOfferForm = {
       ...base,
@@ -161,7 +169,7 @@ export function OfferEditor({
       shipsFromCountryId: lane?.fromCountryId ?? countryId,
       // The code encodes the country, so a country change that kept the old
       // code would ship a KWT-prefixed SKU to Qatar.
-      baseSku: generateSkuCode(country?.code ?? "", titleEn),
+      baseSku: generateSkuCode(country?.code ?? "", titleEn, undefined, traderCode),
     });
   };
 
@@ -627,6 +635,8 @@ export function makeOfferDraft(
   lookups: ProductFormData,
   titleEn: string,
   sortOrder: number,
+  /** The product's assigned trader's code (step 1) — see `generateSkuCode`. */
+  traderCode?: string,
 ): ProductOfferForm {
   const lane = pickLane(lookups.lanes, countryId);
   const country = lookups.countries.find((c) => c.id === countryId);
@@ -634,7 +644,7 @@ export function makeOfferDraft(
     countryId,
     shipsFromCountryId: lane?.fromCountryId ?? countryId,
     laneId: lane?.id,
-    baseSku: generateSkuCode(country?.code ?? "", titleEn),
+    baseSku: generateSkuCode(country?.code ?? "", titleEn, undefined, traderCode),
     baseStock: 0,
     basePrice: "",
     discountPct: "",
@@ -992,6 +1002,11 @@ export function reconcileSkus(
           ? existing.code
           : offer.baseSku,
       traderPrice: offer.defaultTraderPrice,
+      // Carried over, never rederived — this is a manual per-row pick (the
+      // trader select in OfferEditor / ScenarioRow), and every OTHER field
+      // change on the offer runs through this function. Dropping it here
+      // would silently un-set the trader on the next unrelated edit.
+      traderId: existing?.traderId,
       stock,
       // Display stock IS real stock. See the file docblock.
       virtualStock: stock,

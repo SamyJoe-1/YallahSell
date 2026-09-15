@@ -157,6 +157,12 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/service-requests",
             permission: "service-requests.view",
           },
+          {
+            key: "products-traders",
+            labelKey: "nav.traders",
+            href: "/traders",
+            permission: "traders.view",
+          },
         ],
       },
       {

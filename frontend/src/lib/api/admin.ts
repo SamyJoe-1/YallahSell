@@ -425,6 +425,35 @@ export async function fetchCountry(id: number): Promise<AdminCountryDetail> {
   return res.adminCountry;
 }
 
+// ── Traders ──────────────────────────────────────────────────────────────────
+
+export interface AdminTraderRow {
+  id: string;
+  name: string;
+  code: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchTraders(
+  q: URLSearchParams,
+): Promise<TablePage<AdminTraderRow>> {
+  const res = await gql<{
+    adminTraders: { rows: AdminTraderRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminTraders(${LIST_VARS}, $active: Boolean) {
+       adminTraders(${LIST_ARGS}, active: $active) {
+         rows { id name code active createdAt updatedAt }
+         ${PAGE_INFO}
+       }
+     }`,
+    { ...baseVars(q), active: bool(q.get("active")) },
+    { auth: true },
+  );
+  return res.adminTraders;
+}
+
 // ── Shipping lanes ───────────────────────────────────────────────────────────
 
 export interface LaneOrigin {

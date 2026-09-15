@@ -52,6 +52,12 @@ export interface ProductDraft {
   groups: VarietyGroupDraft[];
   offers: ProductOfferForm[];
   keywords: string[];
+  /**
+   * Trader IDs assigned to this product. Added after v2 — an older draft
+   * simply lacks the key, and the form reads a missing value as [] (no
+   * traders), which is the safe default.
+   */
+  traderIds: number[];
 }
 
 export const DRAFT_VERSION = 2;

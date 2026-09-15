@@ -319,6 +319,14 @@ export function ProductForm({ productId }: { productId?: number }) {
   const [offers, setOffers] = React.useState<ProductOfferForm[]>([]);
   const [keywords, setKeywords] = React.useState<string[]>([]);
   const [updatedAt, setUpdatedAt] = React.useState<string | undefined>();
+  /** Trader IDs assigned to this product. Governs which traders appear in the SKU picker. */
+  const [traderIds, setTraderIds] = React.useState<number[]>([]);
+  /**
+   * The one trader whose code a generated SKU carries — the first assigned
+   * on step 1. Traders are picked ONCE, there, never per SKU; a product with
+   * more than one assigned trader still generates against the first.
+   */
+  const traderCode = data?.traders.find((tr) => traderIds.includes(tr.id))?.code;
   /** Set the moment the slug is typed in — auto-derivation stops for good. */
   const [slugTouched, setSlugTouched] = React.useState(false);
 
@@ -342,6 +350,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     setGroups(d.groups);
     setOffers(d.offers);
     setKeywords(d.keywords);
+    setTraderIds(d.traderIds ?? []);
     // A draft saved under the 5-step staff layout can name step 4; a merchant
     // only has four steps. Clamp so a stale draft cannot land him on a step
     // that renders nothing.
@@ -379,6 +388,7 @@ export function ProductForm({ productId }: { productId?: number }) {
             setOffers(p.offers.map((o) => hydrateOffer(o, d)));
             setKeywords(parseKeywords(p.keywords));
             setUpdatedAt(p.updatedAt);
+            setTraderIds(p.traderIds ?? []);
           } else {
             // Create mode has no row to hydrate from, so a discarded draft
             // must fall back to these blanks explicitly — otherwise the
@@ -397,6 +407,7 @@ export function ProductForm({ productId }: { productId?: number }) {
             setOffers([]);
             setKeywords([]);
             setUpdatedAt(undefined);
+            setTraderIds([]);
             setStep(0);
           }
 
@@ -463,6 +474,7 @@ export function ProductForm({ productId }: { productId?: number }) {
         groups,
         offers,
         keywords,
+        traderIds,
       });
     }, 400);
     return () => window.clearTimeout(id);
@@ -482,6 +494,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     groups,
     offers,
     keywords,
+    traderIds,
   ]);
 
   const discardDraft = (): void => {
@@ -547,6 +560,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     );
   };
 
+
   /**
    * Give a merchant wholesale rows for every combination of one market.
    *
@@ -573,7 +587,7 @@ export function ProductForm({ productId }: { productId?: number }) {
       // mint the shared container the same way `addMarket` does, then attach.
       const withCountry = prev.some((o) => o.countryId === countryId)
         ? prev
-        : [...prev, makeOfferDraft(countryId, data, title.en, prev.length)];
+        : [...prev, makeOfferDraft(countryId, data, title.en, prev.length, traderCode)];
       return withCountry.map((o) => {
         if (o.countryId !== countryId) return o;
         if (o.skus.some((s) => s.saleType === "wholesale" && s.merchantId === merchantId)) {
@@ -855,6 +869,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     thumbnail: thumbnail.trim() || undefined,
     images,
     keywords: serializeKeywords(keywords),
+    traderIds: traderIds.length > 0 ? traderIds : undefined,
     // No UI for either. The columns are NOT NULL and the input type requires
     // them, so they are pinned here rather than offered as a question nobody
     // in operations should be answering.
@@ -896,6 +911,12 @@ export function ProductForm({ productId }: { productId?: number }) {
           // does not fail — it silently updates a DIFFERENT row.
           saleType: s.saleType,
           merchantId: s.saleType === "wholesale" ? s.merchantId : undefined,
+          // Only new drop-shipping rows get a traderId — existing SKUs are
+          // never retroactively re-assigned (business rule).
+          traderId:
+            s.saleType !== "wholesale" && !s.id && s.traderId
+              ? s.traderId
+              : undefined,
         })),
     })),
   });
@@ -1123,6 +1144,39 @@ export function ProductForm({ productId }: { productId?: number }) {
                 ]}
               />
             )}
+            {/* Assigned Traders — staff only. Determines which traders appear
+                in the SKU picker on the Variants step. A merchant never sees
+                this: he has no traders and his SKUs carry no trader prefix. */}
+            {!merchantMode && data.traders.length > 0 && (
+              <fieldset className="col-span-full">
+                <legend className="mb-1.5 text-xs font-medium text-[var(--text-label)]">
+                  Assigned Traders
+                </legend>
+                <div className="flex flex-wrap gap-3">
+                  {data.traders.map((tr) => (
+                    <label
+                      key={tr.id}
+                      className="flex cursor-pointer items-center gap-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-[var(--border)] accent-[var(--color-primary)]"
+                        checked={traderIds.includes(tr.id)}
+                        onChange={(e) => {
+                          setTraderIds((prev) =>
+                            e.target.checked
+                              ? [...prev, tr.id]
+                              : prev.filter((id) => id !== tr.id),
+                          );
+                        }}
+                      />
+                      <span className="font-mono text-xs font-semibold">{tr.code}</span>
+                      <span>{tr.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
           </div>
         )}
 
@@ -1188,6 +1242,7 @@ export function ProductForm({ productId }: { productId?: number }) {
                   onAddMerchant={addMerchant}
                   onRemoveMerchant={removeMerchant}
                   onWholesalePatch={patchWholesaleSku}
+                  traderCode={traderCode}
                 />
               )}
             </div>

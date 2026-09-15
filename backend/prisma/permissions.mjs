@@ -362,6 +362,13 @@ export const PERMISSIONS = [
   // `activity` group so the Permissions screen lists it beside Archive under
   // the Access Control area it is reached from.
   ['activity.view', 'activity'],
+  // ── Traders / Sellers (057) ────────────────────────────────────────────────
+  // Same view/manage split as every other reference-data section. A trader is
+  // a supplier identity tied to products and SKUs — reading the list is routine
+  // catalog maintenance; creating or editing one changes what is shown on SKU
+  // pickers across the whole platform.
+  ['traders.view', 'traders'],
+  ['traders.manage', 'traders'],
 ];
 
 export const SELLER_PERMS = [

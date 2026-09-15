@@ -213,7 +213,7 @@ export class AdminProductService {
       `admin:v${v}:productform:lookups:${canViewPii ? 'pii' : 'nopii'}`,
       AdminProductService.LOOKUP_TTL,
       async () => {
-        const [categories, countries, lanes, merchants] = await Promise.all([
+        const [categories, countries, lanes, merchants, tradersAll] = await Promise.all([
           this.db.category.findMany({
             where: { deletedAt: null },
             select: { id: true, nameEn: true },
@@ -266,6 +266,14 @@ export class AdminProductService {
             // adminUsers rather than a bigger list shipped to every form.
             take: 500,
           }),
+          // Active traders for the SKU picker. Fetched alongside the other
+          // reference data so no extra round trip is needed when the product
+          // form opens on a product that has traders assigned.
+          this.db.trader.findMany({
+            where: { deletedAt: null, active: true },
+            select: { id: true, name: true, code: true },
+            orderBy: { name: 'asc' },
+          }),
         ]);
 
         return {
@@ -288,6 +296,7 @@ export class AdminProductService {
             label: merchantRef(m.id, m.username, canViewPii),
             username: m.username,
           })),
+          traders: tradersAll.map((t) => ({ id: t.id, name: t.name, code: t.code })),
         };
       },
     );
@@ -314,6 +323,9 @@ export class AdminProductService {
             },
           },
         },
+        // Trader assignments for the product. Used to pre-tick the trader
+        // picker on the form and to list which traders supply this product.
+        traders: { select: { traderId: true } },
       },
     });
     if (!row) throw AppException.notFound('That product does not exist.');
@@ -359,6 +371,7 @@ export class AdminProductService {
         merchantId: s.merchantId === null ? undefined : String(s.merchantId),
         merchantName:
           s.merchantId === null ? undefined : merchantNames.get(String(s.merchantId)),
+        traderId: s.traderId ?? undefined,
       })),
     }));
 
@@ -392,6 +405,7 @@ export class AdminProductService {
       statusLabel: LABELS[status],
       updatedAt: row.updatedAt.toISOString(),
       offers,
+      traderIds: (row.traders ?? []).map((pt) => pt.traderId),
     };
   }
 
@@ -657,6 +671,33 @@ export class AdminProductService {
         // `products.price`/`compare_at_price` — see the docblock on
         // `syncTopLevelPrice` for why it must never come from client input.
         await this.syncTopLevelPrice(tx, product.id);
+
+        // Sync the trader assignments when the caller provides them (057).
+        // Absent = leave current assignments alone; empty array = unassign all.
+        // Done inside the transaction so a failed offer/SKU write cannot leave
+        // trader assignments in a half-saved state.
+        if (input.traderIds !== undefined) {
+          const incoming = [...new Set(input.traderIds)];
+          // Remove any assignment not in the new set.
+          await tx.productTrader.deleteMany({
+            where: {
+              productId: product.id,
+              traderId: { notIn: incoming },
+            },
+          });
+          // Create missing ones (existing rows survive thanks to deleteMany above).
+          if (incoming.length > 0) {
+            await tx.productTrader.createMany({
+              data: incoming.map((traderId) => ({
+                productId: product.id,
+                traderId,
+              })),
+              // A second save with the same list must be idempotent — skip any
+              // that already exist rather than failing on the composite PK.
+              skipDuplicates: true,
+            });
+          }
+        }
 
         return product.id;
       },
@@ -1751,6 +1792,15 @@ export class AdminProductService {
       const skuData = {
         varietyJson: sku.varietyJson,
         traderPrice: sku.traderPrice ?? null,
+        // OMITTED, not defaulted, when the caller sent no traderId at all —
+        // same shape as `stock` below. A save that doesn't mention this row's
+        // trader must leave it alone; writing `null` here on every plain save
+        // is how an existing SKU's trader assignment gets silently erased.
+        // Drop-shipping only — a wholesale row is a merchant's own goods, not
+        // one of ours to attribute to a trader.
+        ...(sku.traderId === undefined
+          ? {}
+          : { traderId: sku.saleType === 'wholesale' ? null : sku.traderId }),
         // OMITTED, not defaulted, when the caller does not own stock. Writing
         // `stock: 0` here because the markets page never sent one is how a
         // catalog edit silently empties a warehouse.

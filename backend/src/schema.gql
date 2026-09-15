@@ -273,6 +273,7 @@ type AdminProductForm {
   titleAr: String!
   titleEn: String!
   titleRu: String!
+  traderIds: [Int!]!
   updatedAt: String!
   varieties: String
   video: String
@@ -284,6 +285,7 @@ type AdminProductFormData {
   lanes: [AdminLaneOption!]!
   merchants: [AdminMerchantOption!]!
   product: AdminProductForm
+  traders: [AdminTraderOption!]!
 }
 
 type AdminProductHeader {
@@ -369,6 +371,7 @@ type AdminProductSku {
   saleType: String!
   shippingLaneId: Int
   stock: Int!
+  traderId: Int
   traderPrice: String
   varietyKey: String!
   virtualStock: Int!
@@ -477,6 +480,26 @@ type AdminStockSku {
   varietyJson: String
   varietyKey: String!
   virtualStock: Int!
+}
+
+type AdminTraderOption {
+  code: String!
+  id: Int!
+  name: String!
+}
+
+type AdminTraderPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminTraderRow!]!
+}
+
+type AdminTraderRow {
+  active: Boolean!
+  code: String!
+  createdAt: String!
+  id: Int!
+  name: String!
+  updatedAt: String!
 }
 
 type AdminUserPage {
@@ -2123,6 +2146,7 @@ type Mutation {
   adminSaveProductContent(input: ProductContentInput!): Int!
   adminSaveProductMarkets(input: ProductMarketsInput!): Int!
   adminSaveRole(input: RoleInput!): ID!
+  adminSaveTrader(input: TraderInput!): Int!
   adminSaveUser(input: UserInput!): ID!
   adminSaveUserProfile(input: SaveProfileInput!): ID!
   adminSetProductAvailability(available: Boolean!, productId: Int!): Boolean!
@@ -3283,6 +3307,7 @@ input ProductInput {
   titleAr: String!
   titleEn: String!
   titleRu: String!
+  traderIds: [Int!]
   updatedAt: String
   varieties: String
   video: String
@@ -3312,6 +3337,7 @@ input ProductMarketSkuInput {
   saleType: String! = "dropshipping"
   shippingLaneId: Int
   stock: Int
+  traderId: Int
   traderPrice: String
   varietyKey: String! = ""
   virtualStock: Int
@@ -3388,6 +3414,7 @@ input ProductSkuInput {
   saleType: String! = "dropshipping"
   shippingLaneId: Int
   stock: Int! = 0
+  traderId: Int
   traderPrice: String
   varietyKey: String! = ""
   virtualStock: Int! = 0
@@ -3513,6 +3540,7 @@ type Query {
   adminServiceRequests(countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, hasAccount: Boolean, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, service: String, sort: String, status: String): AdminServiceRequestPage!
   adminShippingLanes(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, toCountryCode: String): AdminLanePage!
   adminSkuStock(limit: Int, productId: Int!, skuId: ID!): AdminSkuStockDetail!
+  adminTraders(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminTraderPage!
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
   adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
@@ -4524,6 +4552,13 @@ enum StockSkuSortField {
 enum StockSortDir {
   ASC
   DESC
+}
+
+input TraderInput {
+  active: Boolean! = true
+  code: String!
+  id: Int
+  name: String!
 }
 
 input TransitionOrderInput {
