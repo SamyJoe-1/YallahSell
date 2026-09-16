@@ -3261,6 +3261,7 @@ input ProductContentInput {
   isWholesale: Boolean! = false
   keywords: String
   showPrice: Boolean! = true
+  showRequest: Boolean! = true
   slug: String
   thumbnail: String
   titleAr: String!
@@ -3351,6 +3352,7 @@ input ProductMarketsInput {
   isWholesale: Boolean!
   offers: [ProductMarketOfferInput!]! = []
   showPrice: Boolean! = true
+  showRequest: Boolean! = true
   updatedAt: String
   varieties: String
 }

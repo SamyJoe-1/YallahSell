@@ -173,6 +173,7 @@ export function SkusPage({ productId }: { productId: number }) {
    * here from the Information tab: it belongs with Sale type, next to the money.
    */
   const [showPrice, setShowPrice] = React.useState(true);
+  const [showRequest, setShowRequest] = React.useState(true);
 
   const load = React.useCallback(() => {
     fetchProductForm(productId)
@@ -185,6 +186,7 @@ export function SkusPage({ productId }: { productId: number }) {
         setIsWholesale(p.isWholesale);
         setIsDropshipping(p.isDropshipping);
         setShowPrice(p.showPrice);
+        // setShowRequest(p.showRequest);
         setGroups(parseVarieties(p.varieties));
         setOffers(p.offers.map((o) => hydrateOffer(o, d)));
         setUpdatedAt(p.updatedAt);
@@ -422,6 +424,7 @@ export function SkusPage({ productId }: { productId: number }) {
         isDropshipping,
         isWholesale,
         showPrice,
+        showRequest,
         offers: offers.map((o) => ({
           id: o.id,
           countryId: o.countryId,
@@ -525,6 +528,13 @@ export function SkusPage({ productId }: { productId: number }) {
           checked={showPrice}
           disabled={!canEdit}
           onChange={(e) => setShowPrice(e.target.checked)}
+        />
+        <Checkbox
+          className="mb-3"
+          label="Show stock on marketplace"
+          checked={showRequest}
+          disabled={!canEdit}
+          onChange={(e) => setShowRequest(e.target.checked)}
         />
         <OfferEditor
           offers={offers}

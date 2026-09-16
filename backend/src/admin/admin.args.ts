@@ -1057,6 +1057,11 @@ export class ProductContentInput {
    * cannot silently hide a product's price.
    */
   @Field({ defaultValue: true }) @IsBoolean() showPrice: boolean = true;
+  /**
+   * Whole-product stock visibility gate. Off ⇒ the storefront hides stock
+   * everywhere this product sells, unless a SKU overrides via ProductSku.showRequest.
+   */
+  @Field({ defaultValue: true }) @IsBoolean() showRequest: boolean = true;
 
   /**
    * Traders assigned to this product (`product_traders`). Undefined leaves
@@ -1180,6 +1185,11 @@ export class ProductMarketsInput {
    * silently hide a product's price.
    */
   @Field({ defaultValue: true }) @IsBoolean() showPrice: boolean = true;
+  /**
+   * Whole-product stock visibility gate. Off ⇒ the storefront hides stock
+   * everywhere this product sells, unless a SKU overrides via ProductSku.showRequest.
+   */
+  @Field({ defaultValue: true }) @IsBoolean() showRequest: boolean = true;
   @Field(() => [ProductMarketOfferInput], { defaultValue: [] })
   @IsOptional()
   offers: ProductMarketOfferInput[] = [];

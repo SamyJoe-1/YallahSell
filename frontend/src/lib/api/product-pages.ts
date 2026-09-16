@@ -95,6 +95,8 @@ export interface SaveProductContentInput {
   /** Whole-product default for the price gate (017). Always sent — same
    *  reasoning as isDropshipping/isWholesale above. */
   showPrice: boolean;
+  /** Whole-product stock visibility gate. Always sent — same reasoning. */
+  showRequest: boolean;
   thumbnail?: string;
   images: string[];
   video?: string;
@@ -176,6 +178,8 @@ export interface SaveProductMarketsInput {
    * column default and silently un-hide a product's price.
    */
   showPrice: boolean;
+  /** "Show stock on marketplace" — same gate, always sent. */
+  showRequest: boolean;
   offers: MarketOfferInput[];
 }
 

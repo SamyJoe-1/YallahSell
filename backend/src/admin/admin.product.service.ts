@@ -974,6 +974,10 @@ export class AdminProductService {
       // above: whether a price is shown is a property of the product's
       // description of itself, not a commercial term like the SKU price.
       showPrice: input.showPrice,
+      // The product-level stock gate — same reasoning as showPrice above:
+      // whether stock is displayed is a property of the product's
+      // description of itself, not a stock/price field on a SKU.
+      showRequest: input.showRequest,
       // Absent, and structurally unable to be present: `status`,
       // `availability`, `price`, `varieties`, and every offer/SKU column. This
       // page owns the product's DESCRIPTION of itself, nothing about what it
