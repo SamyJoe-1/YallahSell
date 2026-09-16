@@ -550,7 +550,7 @@ async function insertOneOrder(conn, ctx) {
 
   // Money.
   const unitCost = sku.traderPrice;
-  const marginPct = 0.2 + Math.random() * 0.2; // strictly 20%-40%, never above or below
+  const marginPct = 0.45 + Math.random() * 0.2; // strictly 45%-65%, never above or below
   const rawPrimary = unitCost * qty * (1 + marginPct);
   const primaryTotal = money(
     Math.max(unitCost * qty + 5, Math.round(rawPrimary / 5) * 5),
