@@ -13,7 +13,7 @@
  * WHAT IT DOES
  * ─────────────────────────────────────────────────────────────────────────────
  * - Inserts `orders` + `order_items` (+ `order_stock_moves`, `order_ledger`,
- *   `order_phase_applied`, a few `order_contacts`) for `--count` (default 3000)
+ *   `order_phase_applied`, a few `order_contacts`) for `--count` (default 2792)
  *   drop_shipping orders, country SA, owned by `--merchant` (default 34).
  * - Every one of the last `--days` (default 30) days gets at least a handful
  *   of orders; volume and status mix are randomized per day, with older days
@@ -105,7 +105,7 @@ const flag = (name, def) => {
   const hit = args.find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.split('=')[1] : def;
 };
-const COUNT = parseInt(flag('count', '3000'), 10);
+const COUNT = parseInt(flag('count', '2792'), 10);
 const MERCHANT = BigInt(flag('merchant', '34'));
 const DAYS = parseInt(flag('days', '30'), 10);
 const COUNTRY_ID = 1; // Saudi Arabia
@@ -130,7 +130,8 @@ function referenceFor(date) {
   const dd = String(date.getUTCDate()).padStart(2, '0');
   const bytes = randomBytes(8);
   let suffix = '';
-  for (let i = 0; i < 8; i++) suffix += REF_ALPHABET[bytes[i] % REF_ALPHABET.length];
+  for (let i = 0; i < 8; i++)
+    suffix += REF_ALPHABET[bytes[i] % REF_ALPHABET.length];
   return `CS-${yy}${mm}${dd}-${suffix}`;
 }
 
@@ -166,9 +167,66 @@ const SKU_POOL = [
   [297, 478, 'SA-17-BC-965'],
 ];
 
-const CITIES = ['Riyadh', 'Jeddah', 'Dammam', 'Mecca', 'Medina', 'Khobar', 'Taif', 'Abha', 'Buraidah', 'Tabuk', 'Jubail', 'Hail', 'Najran', 'Yanbu', 'Khamis Mushait'];
-const FIRST = ['Fahad', 'Noura', 'Sara', 'Khalid', 'Lama', 'Abdullah', 'Reem', 'Faisal', 'Hessa', 'Turki', 'Maha', 'Nasser', 'Aisha', 'Bandar', 'Wafa', 'Sultan', 'Munira', 'Omar', 'Fatimah', 'Yousef', 'Amal', 'Majed', 'Layla', 'Saeed', 'Ghada'];
-const LAST = ['Al-Otaibi', 'Al-Qahtani', 'Al-Harbi', 'Al-Zahrani', 'Al-Dosari', 'Al-Ghamdi', 'Al-Shehri', 'Al-Mutairi', 'Al-Subaie', 'Al-Anazi', 'Al-Malki', 'Al-Amri', 'Al-Rashidi', 'Al-Qurashi'];
+const CITIES = [
+  'Riyadh',
+  'Jeddah',
+  'Dammam',
+  'Mecca',
+  'Medina',
+  'Khobar',
+  'Taif',
+  'Abha',
+  'Buraidah',
+  'Tabuk',
+  'Jubail',
+  'Hail',
+  'Najran',
+  'Yanbu',
+  'Khamis Mushait',
+];
+const FIRST = [
+  'Fahad',
+  'Noura',
+  'Sara',
+  'Khalid',
+  'Lama',
+  'Abdullah',
+  'Reem',
+  'Faisal',
+  'Hessa',
+  'Turki',
+  'Maha',
+  'Nasser',
+  'Aisha',
+  'Bandar',
+  'Wafa',
+  'Sultan',
+  'Munira',
+  'Omar',
+  'Fatimah',
+  'Yousef',
+  'Amal',
+  'Majed',
+  'Layla',
+  'Saeed',
+  'Ghada',
+];
+const LAST = [
+  'Al-Otaibi',
+  'Al-Qahtani',
+  'Al-Harbi',
+  'Al-Zahrani',
+  'Al-Dosari',
+  'Al-Ghamdi',
+  'Al-Shehri',
+  'Al-Mutairi',
+  'Al-Subaie',
+  'Al-Anazi',
+  'Al-Malki',
+  'Al-Amri',
+  'Al-Rashidi',
+  'Al-Qurashi',
+];
 
 // ── RNG helpers ──────────────────────────────────────────────────────────
 const rand = (n) => Math.floor(Math.random() * n);
@@ -191,7 +249,11 @@ function addHours(date, h) {
 /** Belt-and-braces: any stray BigInt (mariadb's native type for BIGINT columns)
  *  must never crash a manifest write — that's exactly what stranded day 1. */
 function toJson(value) {
-  return JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? Number(v) : v), 2);
+  return JSON.stringify(
+    value,
+    (_k, v) => (typeof v === 'bigint' ? Number(v) : v),
+    2,
+  );
 }
 /** Never let a derived event timestamp land after the real current time. */
 function clampNow(date) {
@@ -208,28 +270,51 @@ function statusWeightsForAge(age) {
   if (age <= 1) {
     // Very recent: mostly still open.
     return [
-      ['pending', 20], ['processing', 20], ['no_answer', 10], ['confirmed', 15],
-      ['wfd', 15], ['dip', 10], ['delivered', 6], ['cancelled', 3], ['duplicated', 1],
+      ['pending', 20],
+      ['processing', 20],
+      ['no_answer', 10],
+      ['confirmed', 15],
+      ['wfd', 15],
+      ['dip', 10],
+      ['delivered', 6],
+      ['cancelled', 3],
+      ['duplicated', 1],
     ];
   }
   if (age <= 4) {
     return [
-      ['pending', 5], ['processing', 10], ['no_answer', 8], ['confirmed', 8],
-      ['wfd', 10], ['dip', 14], ['delivered', 30], ['returned', 5],
-      ['cancelled', 8], ['duplicated', 2],
+      ['pending', 5],
+      ['processing', 10],
+      ['no_answer', 8],
+      ['confirmed', 8],
+      ['wfd', 10],
+      ['dip', 14],
+      ['delivered', 30],
+      ['returned', 5],
+      ['cancelled', 8],
+      ['duplicated', 2],
     ];
   }
   // Resolved history — the bulk of the 30 days.
   return [
-    ['delivered', 54], ['returned', 15], ['cancelled', 14], ['no_answer', 8],
-    ['duplicated', 4], ['confirmed', 2], ['dip', 1], ['wfd', 1], ['processing', 1],
+    ['delivered', 54],
+    ['returned', 15],
+    ['cancelled', 14],
+    ['no_answer', 8],
+    ['duplicated', 4],
+    ['confirmed', 2],
+    ['dip', 1],
+    ['wfd', 1],
+    ['processing', 1],
   ];
 }
 
 async function main() {
   const opts = connOpts();
   const conn = await mariadb.createConnection(opts);
-  console.log(`Connected: ${opts.user}@${opts.host}:${opts.port}/${opts.database}`);
+  console.log(
+    `Connected: ${opts.user}@${opts.host}:${opts.port}/${opts.database}`,
+  );
 
   if (UNDO) {
     await undo(conn);
@@ -249,11 +334,15 @@ async function main() {
     [MERCHANT],
   );
   if (!merchantRow) {
-    console.error(`No row in users for id=${MERCHANT}. Refusing to seed orders for a merchant that does not exist.`);
+    console.error(
+      `No row in users for id=${MERCHANT}. Refusing to seed orders for a merchant that does not exist.`,
+    );
     await conn.end();
     process.exit(1);
   }
-  console.log(`Merchant: users.id=${merchantRow.id} email=${merchantRow.email ?? '(none)'} phone=${merchantRow.phone ?? '(none)'}`);
+  console.log(
+    `Merchant: users.id=${merchantRow.id} email=${merchantRow.email ?? '(none)'} phone=${merchantRow.phone ?? '(none)'}`,
+  );
 
   // ── Resolve SA fee snapshot ──────────────────────────────────────────────
   const [fee] = await conn.query(
@@ -261,14 +350,18 @@ async function main() {
     [COUNTRY_ID],
   );
   if (!fee) {
-    console.error(`No country_fees row for country_id=${COUNTRY_ID} (SA). Cannot snapshot delivery/RTO/callcentre fees.`);
+    console.error(
+      `No country_fees row for country_id=${COUNTRY_ID} (SA). Cannot snapshot delivery/RTO/callcentre fees.`,
+    );
     await conn.end();
     process.exit(1);
   }
   const DELIVERY_FEE = Number(fee.delivery_fee);
   const RTO_FEE = Number(fee.rto_fee);
   const CALLCENTER_FEE = Number(fee.callcenter_fee);
-  console.log(`SA fees: delivery=${DELIVERY_FEE} rto=${RTO_FEE} callcenter=${CALLCENTER_FEE}`);
+  console.log(
+    `SA fees: delivery=${DELIVERY_FEE} rto=${RTO_FEE} callcenter=${CALLCENTER_FEE}`,
+  );
 
   // ── Cancellation reasons — ck_orders_cancel_reason requires a non-NULL
   //    cancel_reason_id on every `cancelled` row. type=0 is the cancellation
@@ -278,7 +371,9 @@ async function main() {
     'SELECT id FROM reasons WHERE type = 0 AND active = 1 AND deleted_at IS NULL',
   );
   if (cancelReasons.length === 0) {
-    console.error('No active cancellation reasons (reasons.type=0) — cannot seed a `cancelled` status without violating ck_orders_cancel_reason.');
+    console.error(
+      'No active cancellation reasons (reasons.type=0) — cannot seed a `cancelled` status without violating ck_orders_cancel_reason.',
+    );
     await conn.end();
     process.exit(1);
   }
@@ -289,9 +384,9 @@ async function main() {
   const skuIds = SKU_POOL.map(([id]) => id);
   const rows = await conn.query(
     `SELECT id, product_id, trader_price, stock, active, sale_type, merchant_key
-       FROM product_skus
-      WHERE id IN (${skuIds.map(() => '?').join(',')})
-        AND country_id = ? AND active = 1 AND deleted_at IS NULL`,
+     FROM product_skus
+     WHERE id IN (${skuIds.map(() => '?').join(',')})
+       AND country_id = ? AND active = 1 AND deleted_at IS NULL`,
     [...skuIds, COUNTRY_ID],
   );
   const skus = rows.map((r) => ({
@@ -302,11 +397,15 @@ async function main() {
     merchantKey: r.merchant_key,
   }));
   if (skus.length === 0) {
-    console.error('None of the sheet SKUs resolved to an active SA dropshipping row. Nothing to seed with — send the current SKU list.');
+    console.error(
+      'None of the sheet SKUs resolved to an active SA dropshipping row. Nothing to seed with — send the current SKU list.',
+    );
     await conn.end();
     process.exit(1);
   }
-  console.log(`SKU pool: ${skus.length}/${SKU_POOL.length} resolved. Stock: ${skus.map((s) => `${s.id}:${s.stock}`).join(', ')}`);
+  console.log(
+    `SKU pool: ${skus.length}/${SKU_POOL.length} resolved. Stock: ${skus.map((s) => `${s.id}:${s.stock}`).join(', ')}`,
+  );
 
   // ── Build the day plan ───────────────────────────────────────────────────
   const today = new Date();
@@ -314,14 +413,22 @@ async function main() {
   const dayCounts = planDayCounts(DAYS, COUNT);
 
   if (!YES) {
-    console.log(`\nDRY RUN — nothing written. Plan: ${COUNT} orders across ${DAYS} days for merchant ${MERCHANT} in SA.`);
+    console.log(
+      `\nDRY RUN — nothing written. Plan: ${COUNT} orders across ${DAYS} days for merchant ${MERCHANT} in SA.`,
+    );
     console.log(`Per-day counts: ${dayCounts.join(', ')}`);
-    console.log('Re-run with --yes to actually write these to the database above.');
+    console.log(
+      'Re-run with --yes to actually write these to the database above.',
+    );
     await conn.end();
     return;
   }
 
-  const manifest = { runAt: new Date().toISOString(), merchantId: MERCHANT.toString(), orders: [] };
+  const manifest = {
+    runAt: new Date().toISOString(),
+    merchantId: MERCHANT.toString(),
+    orders: [],
+  };
   let totalInserted = 0;
 
   for (let dayIdx = 0; dayIdx < DAYS; dayIdx++) {
@@ -347,10 +454,15 @@ async function main() {
       }
       await conn.commit();
       totalInserted += n;
-      console.log(`Day ${dayDate.toISOString().slice(0, 10)}: ${n} orders committed (running total ${totalInserted}/${COUNT}).`);
+      console.log(
+        `Day ${dayDate.toISOString().slice(0, 10)}: ${n} orders committed (running total ${totalInserted}/${COUNT}).`,
+      );
     } catch (err) {
       await conn.rollback();
-      console.error(`Day ${dayDate.toISOString().slice(0, 10)} FAILED, rolled back:`, err.message);
+      console.error(
+        `Day ${dayDate.toISOString().slice(0, 10)} FAILED, rolled back:`,
+        err.message,
+      );
       throw err;
     }
 
@@ -359,7 +471,9 @@ async function main() {
     await writeFile(MANIFEST_PATH, toJson(manifest));
   }
 
-  console.log(`\nDone. ${manifest.orders.length} orders seeded, manifest written to ${MANIFEST_PATH}.`);
+  console.log(
+    `\nDone. ${manifest.orders.length} orders seeded, manifest written to ${MANIFEST_PATH}.`,
+  );
   console.log('Undo with the same env vars + --undo.');
   await conn.end();
 }
@@ -374,14 +488,28 @@ function planDayCounts(days, total) {
   // Spread the rounding remainder across random days so the total is exact.
   while (diff !== 0) {
     const idx = rand(days);
-    if (diff > 0) { counts[idx]++; diff--; }
-    else if (counts[idx] > 3) { counts[idx]--; diff++; }
+    if (diff > 0) {
+      counts[idx]++;
+      diff--;
+    } else if (counts[idx] > 3) {
+      counts[idx]--;
+      diff++;
+    }
   }
   return counts;
 }
 
 async function insertOneOrder(conn, ctx) {
-  const { dayDate, age, skus, merchant, deliveryFee, rtoFee, callcenterFee, cancelReasonIds } = ctx;
+  const {
+    dayDate,
+    age,
+    skus,
+    merchant,
+    deliveryFee,
+    rtoFee,
+    callcenterFee,
+    cancelReasonIds,
+  } = ctx;
   const status = weightedPick(statusWeightsForAge(age));
   const wantsStock = STOCK_STATUSES.has(status);
   const createdAt = clampNow(addHours(dayDate, 8 + Math.random() * 15)); // 08:00-23:00
@@ -422,9 +550,11 @@ async function insertOneOrder(conn, ctx) {
 
   // Money.
   const unitCost = sku.traderPrice;
-  const marginPct = 0.35 + Math.random() * 0.45;
+  const marginPct = 0.2 + Math.random() * 0.2; // strictly 20%-40%, never above or below
   const rawPrimary = unitCost * qty * (1 + marginPct);
-  const primaryTotal = money(Math.max(unitCost * qty + 5, Math.round(rawPrimary / 5) * 5));
+  const primaryTotal = money(
+    Math.max(unitCost * qty + 5, Math.round(rawPrimary / 5) * 5),
+  );
   const hasUpsell = Math.random() < 0.22;
   const upsellQty = hasUpsell ? 1 : 0;
   const upsellUnitPrice = hasUpsell ? money(unitCost * 1.5) : 0;
@@ -441,22 +571,56 @@ async function insertOneOrder(conn, ctx) {
 
   // Timestamps, derived from `effectiveStatus` (post stock-demotion) only, and
   // clamped so a fresh day's event chain can never land in the future.
-  const reachesConfirm = ['confirmed', 'wfd', 'dip', 'delivered', 'returned'].includes(effectiveStatus);
-  const confirmedAt = reachesConfirm ? clampNow(addHours(createdAt, 1 + Math.random() * 47)) : null;
-  const stockAppliedAt = stockTaken > 0 && confirmedAt ? clampNow(addHours(confirmedAt, Math.random())) : null;
-  const deliveredAt = isDelivered && stockAppliedAt ? clampNow(addHours(stockAppliedAt, 24 + Math.random() * 96)) : null;
-  const returnedAt = isReturned && stockAppliedAt ? clampNow(addHours(stockAppliedAt, 48 + Math.random() * 144)) : null;
-  const cancelledAt = effectiveStatus === 'cancelled' ? clampNow(addHours(createdAt, Math.random() * 48)) : null;
-  const closedAt = deliveredAt ?? returnedAt ?? cancelledAt
-    ?? (effectiveStatus === 'duplicated' ? clampNow(addHours(createdAt, Math.random() * 6)) : null);
+  const reachesConfirm = [
+    'confirmed',
+    'wfd',
+    'dip',
+    'delivered',
+    'returned',
+  ].includes(effectiveStatus);
+  const confirmedAt = reachesConfirm
+    ? clampNow(addHours(createdAt, 1 + Math.random() * 47))
+    : null;
+  const stockAppliedAt =
+    stockTaken > 0 && confirmedAt
+      ? clampNow(addHours(confirmedAt, Math.random()))
+      : null;
+  const deliveredAt =
+    isDelivered && stockAppliedAt
+      ? clampNow(addHours(stockAppliedAt, 24 + Math.random() * 96))
+      : null;
+  const returnedAt =
+    isReturned && stockAppliedAt
+      ? clampNow(addHours(stockAppliedAt, 48 + Math.random() * 144))
+      : null;
+  const cancelledAt =
+    effectiveStatus === 'cancelled'
+      ? clampNow(addHours(createdAt, Math.random() * 48))
+      : null;
+  const closedAt =
+    deliveredAt ??
+    returnedAt ??
+    cancelledAt ??
+    (effectiveStatus === 'duplicated'
+      ? clampNow(addHours(createdAt, Math.random() * 6))
+      : null);
   const updatedAt = closedAt ?? stockAppliedAt ?? confirmedAt ?? createdAt;
-  const financeSettledAt = (isDelivered || isReturned) ? (deliveredAt ?? returnedAt) : null;
+  const financeSettledAt =
+    isDelivered || isReturned ? (deliveredAt ?? returnedAt) : null;
   // ck_orders_cancel_reason: NOT NULL whenever status = 'cancelled', NULL otherwise.
-  const cancelReasonId = effectiveStatus === 'cancelled' ? pick(cancelReasonIds) : null;
+  const cancelReasonId =
+    effectiveStatus === 'cancelled' ? pick(cancelReasonIds) : null;
 
-  let marketerPrimaryNet = null, marketerLiftNet = null, companyLiftNet = null;
+  let marketerPrimaryNet = null,
+    marketerLiftNet = null,
+    companyLiftNet = null;
   if (isDelivered) {
-    const primaryNet = primaryTotal - primaryCostTotal - snapDeliveryFee - snapCallcenterFee - snapRtoFee;
+    const primaryNet =
+      primaryTotal -
+      primaryCostTotal -
+      snapDeliveryFee -
+      snapCallcenterFee -
+      snapRtoFee;
     const liftProfit = money(liftTotal - liftCostTotal);
     const marketerLift = money(liftProfit * 0.5);
     const companyLift = money(liftProfit - marketerLift);
@@ -474,14 +638,14 @@ async function insertOneOrder(conn, ctx) {
 
   const insertRes = await conn.query(
     `INSERT INTO orders
-       (reference, type, status, country_id, currency_code, merchant_id, merchant_key,
-        fee_profile_id, stock_managed, finance_managed, epoch,
-        client_name, client_phone, client_phone_code, client_phone_e164, client_city,
-        primary_total, lift_total, grand_total, primary_cost_total, lift_cost_total, free_gift_cost,
-        delivery_fee, rto_fee, callcenter_fee, lift_split_bp,
-        marketer_primary_net, marketer_lift_net, company_lift_net, cancel_reason_id,
-        confirmed_at, stock_applied_at, finance_settled_at, delivered_at, cancelled_at, returned_at, closed_at,
-        created_at, updated_at)
+     (reference, type, status, country_id, currency_code, merchant_id, merchant_key,
+      fee_profile_id, stock_managed, finance_managed, epoch,
+      client_name, client_phone, client_phone_code, client_phone_e164, client_city,
+      primary_total, lift_total, grand_total, primary_cost_total, lift_cost_total, free_gift_cost,
+      delivery_fee, rto_fee, callcenter_fee, lift_split_bp,
+      marketer_primary_net, marketer_lift_net, company_lift_net, cancel_reason_id,
+      confirmed_at, stock_applied_at, finance_settled_at, delivered_at, cancelled_at, returned_at, closed_at,
+      created_at, updated_at)
      VALUES (?,?,?,?,?,?,0,
              NULL, 1, 1, 1,
              ?,?,'966',?,?,
@@ -491,14 +655,37 @@ async function insertOneOrder(conn, ctx) {
              ?,?,?,?,?,?,?,
              ?,?)`,
     [
-      reference, 'drop_shipping', effectiveStatus, COUNTRY_ID, CURRENCY, merchant,
-      clientName, clientPhone, clientPhoneE164, clientCity,
-      primaryTotal, liftTotal, grandTotal, primaryCostTotal, liftCostTotal,
-      snapDeliveryFee, snapRtoFee, snapCallcenterFee,
-      marketerPrimaryNet, marketerLiftNet, companyLiftNet, cancelReasonId,
-      confirmedAt, stockAppliedAt, financeSettledAt,
-      deliveredAt, cancelledAt, returnedAt, closedAt,
-      createdAt, updatedAt,
+      reference,
+      'drop_shipping',
+      effectiveStatus,
+      COUNTRY_ID,
+      CURRENCY,
+      merchant,
+      clientName,
+      clientPhone,
+      clientPhoneE164,
+      clientCity,
+      primaryTotal,
+      liftTotal,
+      grandTotal,
+      primaryCostTotal,
+      liftCostTotal,
+      snapDeliveryFee,
+      snapRtoFee,
+      snapCallcenterFee,
+      marketerPrimaryNet,
+      marketerLiftNet,
+      companyLiftNet,
+      cancelReasonId,
+      confirmedAt,
+      stockAppliedAt,
+      financeSettledAt,
+      deliveredAt,
+      cancelledAt,
+      returnedAt,
+      closedAt,
+      createdAt,
+      updatedAt,
     ],
   );
   const orderId = insertRes.insertId;
@@ -513,7 +700,15 @@ async function insertOneOrder(conn, ctx) {
     await conn.query(
       `INSERT INTO order_items (order_id, sku_id, product_id, kind, merchant_key, qty, unit_cost, unit_price, line_total)
        VALUES (?,?,?, 'up_sell', 0, ?, ?, ?, ?)`,
-      [orderId, sku.id, sku.productId, upsellQty, unitCost, upsellUnitPrice, money(upsellUnitPrice * upsellQty)],
+      [
+        orderId,
+        sku.id,
+        sku.productId,
+        upsellQty,
+        unitCost,
+        upsellUnitPrice,
+        money(upsellUnitPrice * upsellQty),
+      ],
     );
   }
 
@@ -521,17 +716,22 @@ async function insertOneOrder(conn, ctx) {
   if (effectiveStatus !== 'pending') {
     const attempts = 1 + rand(effectiveStatus === 'no_answer' ? 4 : 2);
     for (let a = 0; a < attempts; a++) {
-      const result = effectiveStatus === 'no_answer' ? 'no_answer'
-        : (a === attempts - 1 ? 'answered' : 'no_answer');
+      const result =
+        effectiveStatus === 'no_answer'
+          ? 'no_answer'
+          : a === attempts - 1
+            ? 'answered'
+            : 'no_answer';
       await conn.query(
         `INSERT INTO order_contacts (order_id, epoch, channel, result, occurred_at)
          VALUES (?, 1, 'phone', ?, ?)`,
         [orderId, result, addHours(createdAt, a * 3 + Math.random())],
       );
     }
-    await conn.query('UPDATE orders SET call_attempts = ?, no_answer_streak = ? WHERE id = ?', [
-      attempts, effectiveStatus === 'no_answer' ? attempts : 0, orderId,
-    ]);
+    await conn.query(
+      'UPDATE orders SET call_attempts = ?, no_answer_streak = ? WHERE id = ?',
+      [attempts, effectiveStatus === 'no_answer' ? attempts : 0, orderId],
+    );
   }
 
   // Stock move + phase, mirroring OrderApplyService (only if stock actually moved).
@@ -545,7 +745,10 @@ async function insertOneOrder(conn, ctx) {
       [orderId, stockAppliedAt],
     );
     if (isReturned) {
-      await conn.query('UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?', [stockTaken, stockTaken, sku.id]);
+      await conn.query(
+        'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
+        [stockTaken, stockTaken, sku.id],
+      );
       await conn.query(
         `INSERT INTO order_stock_moves (order_id, epoch, sku_id, qty, reason, created_at) VALUES (?,1,?,?,'return',?)`,
         [orderId, sku.id, stockTaken, returnedAt],
@@ -560,9 +763,12 @@ async function insertOneOrder(conn, ctx) {
       [orderId, deliveredAt],
     );
     const ledgerRows = [];
-    if (marketerPrimaryNet !== 0) ledgerRows.push(['marketer_primary', merchant, marketerPrimaryNet]);
-    if (marketerLiftNet !== 0) ledgerRows.push(['marketer_lift', merchant, marketerLiftNet]);
-    if (companyLiftNet !== 0) ledgerRows.push(['company_lift', null, companyLiftNet]);
+    if (marketerPrimaryNet !== 0)
+      ledgerRows.push(['marketer_primary', merchant, marketerPrimaryNet]);
+    if (marketerLiftNet !== 0)
+      ledgerRows.push(['marketer_lift', merchant, marketerLiftNet]);
+    if (companyLiftNet !== 0)
+      ledgerRows.push(['company_lift', null, companyLiftNet]);
     for (const [account, userId, amount] of ledgerRows) {
       await conn.query(
         `INSERT INTO order_ledger (order_id, epoch, user_id, account, amount, base_amount, reason, created_at)
@@ -591,7 +797,10 @@ async function insertOneOrder(conn, ctx) {
     status: effectiveStatus,
     // mariadb returns BIGINT columns (product_skus.id) as JS BigInt, which
     // JSON.stringify cannot serialize — cast to Number (SKU ids are small).
-    stockDeductions: stockTaken > 0 && !isReturned ? [{ skuId: Number(sku.id), qty: stockTaken }] : [],
+    stockDeductions:
+      stockTaken > 0 && !isReturned
+        ? [{ skuId: Number(sku.id), qty: stockTaken }]
+        : [],
   };
 }
 
@@ -618,7 +827,10 @@ async function undo(conn) {
     }
   }
   for (const [skuId, qty] of outstanding) {
-    await conn.query('UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?', [qty, qty, skuId]);
+    await conn.query(
+      'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
+      [qty, qty, skuId],
+    );
   }
   console.log(`Stock restored for ${outstanding.size} SKUs.`);
 
@@ -627,17 +839,39 @@ async function undo(conn) {
     const batch = ids.slice(i, i + chunk);
     const ph = batch.map(() => '?').join(',');
     await conn.beginTransaction();
-    await conn.query(`DELETE FROM order_ledger WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_phase_applied WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_stock_moves WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_contacts WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_items WHERE order_id IN (${ph})`, batch);
+    await conn.query(
+      `DELETE FROM order_ledger WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_phase_applied WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_stock_moves WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_contacts WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_items WHERE order_id IN (${ph})`,
+      batch,
+    );
     await conn.query(`DELETE FROM orders WHERE id IN (${ph})`, batch);
     await conn.commit();
     console.log(`Removed ${Math.min(i + chunk, ids.length)}/${ids.length}.`);
   }
 
-  await writeFile(MANIFEST_PATH, toJson({ runAt: manifest.runAt, merchantId: manifest.merchantId, orders: [] }));
+  await writeFile(
+    MANIFEST_PATH,
+    toJson({
+      runAt: manifest.runAt,
+      merchantId: manifest.merchantId,
+      orders: [],
+    }),
+  );
   console.log('Undo complete.');
 }
 
@@ -658,13 +892,20 @@ async function undo(conn) {
  * merchant too, do not run this.
  */
 async function reconcile(conn, merchant) {
-  const orders = await conn.query('SELECT id FROM orders WHERE merchant_id = ?', [merchant]);
+  const orders = await conn.query(
+    'SELECT id FROM orders WHERE merchant_id = ?',
+    [merchant],
+  );
   const ids = orders.map((o) => o.id);
   if (ids.length === 0) {
-    console.log(`No orders found for merchant ${merchant}. Nothing to reconcile.`);
+    console.log(
+      `No orders found for merchant ${merchant}. Nothing to reconcile.`,
+    );
     return;
   }
-  console.log(`Found ${ids.length} orders for merchant ${merchant}. Reconciling assumes ALL of them are this script's output (merchant ${merchant} is a seed-only account) — every one of them will be DELETED and any outstanding stock restored.`);
+  console.log(
+    `Found ${ids.length} orders for merchant ${merchant}. Reconciling assumes ALL of them are this script's output (merchant ${merchant} is a seed-only account) — every one of them will be DELETED and any outstanding stock restored.`,
+  );
 
   const chunk = 500;
   const outstanding = new Map();
@@ -677,11 +918,18 @@ async function reconcile(conn, merchant) {
     );
     for (const m of moves) {
       const net = Number(m.net); // confirm=-qty, return=+qty; negative net = still outstanding
-      if (net < 0) outstanding.set(Number(m.sku_id), (outstanding.get(Number(m.sku_id)) ?? 0) - net);
+      if (net < 0)
+        outstanding.set(
+          Number(m.sku_id),
+          (outstanding.get(Number(m.sku_id)) ?? 0) - net,
+        );
     }
   }
   for (const [skuId, qty] of outstanding) {
-    await conn.query('UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?', [qty, qty, skuId]);
+    await conn.query(
+      'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
+      [qty, qty, skuId],
+    );
   }
   console.log(`Stock restored for ${outstanding.size} SKUs.`);
 
@@ -689,11 +937,26 @@ async function reconcile(conn, merchant) {
     const batch = ids.slice(i, i + chunk);
     const ph = batch.map(() => '?').join(',');
     await conn.beginTransaction();
-    await conn.query(`DELETE FROM order_ledger WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_phase_applied WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_stock_moves WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_contacts WHERE order_id IN (${ph})`, batch);
-    await conn.query(`DELETE FROM order_items WHERE order_id IN (${ph})`, batch);
+    await conn.query(
+      `DELETE FROM order_ledger WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_phase_applied WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_stock_moves WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_contacts WHERE order_id IN (${ph})`,
+      batch,
+    );
+    await conn.query(
+      `DELETE FROM order_items WHERE order_id IN (${ph})`,
+      batch,
+    );
     await conn.query(`DELETE FROM orders WHERE id IN (${ph})`, batch);
     await conn.commit();
     console.log(`Removed ${Math.min(i + chunk, ids.length)}/${ids.length}.`);
@@ -701,7 +964,10 @@ async function reconcile(conn, merchant) {
 
   // Clear any manifest too, so a later --undo doesn't try to act on rows that
   // no longer exist.
-  await writeFile(MANIFEST_PATH, toJson({ runAt: null, merchantId: merchant.toString(), orders: [] }));
+  await writeFile(
+    MANIFEST_PATH,
+    toJson({ runAt: null, merchantId: merchant.toString(), orders: [] }),
+  );
   console.log('Reconcile complete.');
 }
 
