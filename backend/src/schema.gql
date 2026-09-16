@@ -265,6 +265,7 @@ type AdminProductForm {
   offers: [AdminProductOffer!]!
   price: String
   showPrice: Boolean!
+  showRequest: Boolean!
   slug: String!
   sortOrder: Int!
   status: String!

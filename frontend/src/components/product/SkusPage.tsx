@@ -186,7 +186,7 @@ export function SkusPage({ productId }: { productId: number }) {
         setIsWholesale(p.isWholesale);
         setIsDropshipping(p.isDropshipping);
         setShowPrice(p.showPrice);
-        // setShowRequest(p.showRequest);
+        setShowRequest(p.showRequest);
         setGroups(parseVarieties(p.varieties));
         setOffers(p.offers.map((o) => hydrateOffer(o, d)));
         setUpdatedAt(p.updatedAt);

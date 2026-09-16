@@ -400,6 +400,7 @@ export class AdminProductService {
       isDropshipping: row.isDropshipping,
       isWholesale: row.isWholesale,
       showPrice: row.showPrice,
+      showRequest: row.showRequest,
       sortOrder: row.sortOrder,
       status,
       statusLabel: LABELS[status],
@@ -1096,6 +1097,7 @@ export class AdminProductService {
             isDropshipping: input.isDropshipping,
             isWholesale: input.isWholesale,
             showPrice: input.showPrice,
+            showRequest: input.showRequest,
           },
         });
 

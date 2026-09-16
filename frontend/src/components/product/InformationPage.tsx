@@ -133,6 +133,7 @@ export function InformationPage({ productId }: { productId: number }) {
   const [isDropshipping, setIsDropshipping] = React.useState(true);
   const [isWholesale, setIsWholesale] = React.useState(false);
   const [showPrice, setShowPrice] = React.useState(true);
+  const [showRequest, setShowRequest] = React.useState(true);
   const [thumbnail, setThumbnail] = React.useState("");
   const [images, setImages] = React.useState<string[]>([]);
   const [keywords, setKeywords] = React.useState<string[]>([]);
@@ -161,6 +162,7 @@ export function InformationPage({ productId }: { productId: number }) {
         setIsDropshipping(p.isDropshipping);
         setIsWholesale(p.isWholesale);
         setShowPrice(p.showPrice);
+        setShowRequest(p.showRequest);
         setThumbnail(p.thumbnail ?? "");
         setImages(p.images);
         setKeywords(parseKeywords(p.keywords));
@@ -216,6 +218,7 @@ export function InformationPage({ productId }: { productId: number }) {
         isDropshipping,
         isWholesale,
         showPrice,
+        showRequest,
         thumbnail: thumbnail.trim() || undefined,
         images,
         keywords: JSON.stringify(keywords),

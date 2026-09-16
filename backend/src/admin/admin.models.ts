@@ -770,6 +770,8 @@ export class AdminProductFormModel {
   @Field() isWholesale!: boolean;
   /** Whole-product default for the price gate (017) — see ProductContentInput. */
   @Field() showPrice!: boolean;
+  /** Whole-product stock visibility gate — see ProductContentInput. */
+  @Field() showRequest!: boolean;
   @Field(() => Int) sortOrder!: number;
   /** Read-only here. Status moves ONLY through adminTransitionProduct. */
   @Field() status!: string;
