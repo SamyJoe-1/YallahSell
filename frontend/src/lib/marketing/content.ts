@@ -27,7 +27,7 @@ export const SITE = {
   /** TODO(owner): real Telegram community invite link. */
   telegram: "https://t.me/YallahSell",
   /** TODO(owner): the actual intro video ID from the YallahSell channel. */
-  youtubeVideoId: "BipizCVXzgo",
+  youtubeVideoId: "aK30TEhE0Pk",
   youtubeChannel: "https://www.youtube.com/@YallahSell",
 } as const;
 
