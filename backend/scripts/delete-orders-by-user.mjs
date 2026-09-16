@@ -180,6 +180,7 @@ async function main() {
       `DELETE FROM order_items WHERE order_id IN (${ph})`,
       batch,
     );
+    await conn.query(`DELETE FROM wallet_txn WHERE order_id IN (${ph})`, batch);
     await conn.query(`DELETE FROM orders WHERE id IN (${ph})`, batch);
     await conn.commit();
     console.log(`Removed ${Math.min(i + chunk, ids.length)}/${ids.length}.`);
