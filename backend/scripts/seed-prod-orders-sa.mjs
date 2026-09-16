@@ -389,16 +389,28 @@ async function main() {
        AND country_id = ? AND active = 1 AND deleted_at IS NULL`,
     [...skuIds, COUNTRY_ID],
   );
-  const skus = rows.map((r) => ({
+  const resolved = rows.map((r) => ({
     id: r.id,
     productId: r.product_id,
     traderPrice: Number(r.trader_price),
     stock: r.stock,
     merchantKey: r.merchant_key,
   }));
+  // A trader_price of 0 (or negative/junk) makes the margin math meaningless:
+  // rawPrimary = unitCost * qty * (1 + marginPct) is 0 regardless of marginPct,
+  // so the order falls through to the flat "+5" floor and, once delivery/
+  // callcenter fees are subtracted, settles negative — no margin setting can
+  // fix that. Exclude these SKUs instead of silently seeding loss-making orders.
+  const skus = resolved.filter((s) => s.traderPrice > 0);
+  const excluded = resolved.filter((s) => s.traderPrice <= 0);
+  if (excluded.length > 0) {
+    console.warn(
+      `Excluding ${excluded.length} SKU(s) with trader_price <= 0 (would force negative-margin orders regardless of marginPct): ${excluded.map((s) => `${s.id}(price=${s.traderPrice})`).join(', ')}`,
+    );
+  }
   if (skus.length === 0) {
     console.error(
-      'None of the sheet SKUs resolved to an active SA dropshipping row. Nothing to seed with — send the current SKU list.',
+      'None of the sheet SKUs resolved to an active SA dropshipping row with a usable (>0) trader_price. Nothing to seed with — check trader_price on these SKUs or send an updated SKU list.',
     );
     await conn.end();
     process.exit(1);
@@ -548,10 +560,14 @@ async function insertOneOrder(conn, ctx) {
     sku = pick(skus);
   }
 
-  // Money.
+  // Money. Target is a FLAT profit amount in SAR (not a %) once delivered:
+  // primaryTotal - primaryCostTotal - deliveryFee - callcenterFee lands in
+  // [45, 65] SAR. Built from the actual fee snapshot so it's a real number,
+  // not a percentage that can collapse to nothing on a low/zero-cost SKU.
   const unitCost = sku.traderPrice;
-  const marginPct = 0.45 + Math.random() * 0.2; // strictly 45%-65%, never above or below
-  const rawPrimary = unitCost * qty * (1 + marginPct);
+  const targetProfit = 45 + Math.random() * 20; // flat 45-65 SAR, never above or below
+  const rawPrimary =
+    unitCost * qty + deliveryFee + callcenterFee + targetProfit;
   const primaryTotal = money(
     Math.max(unitCost * qty + 5, Math.round(rawPrimary / 5) * 5),
   );
