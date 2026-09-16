@@ -531,7 +531,7 @@ export function SkusPage({ productId }: { productId: number }) {
         />
         <Checkbox
           className="mb-3"
-          label="Show stock on marketplace"
+          label="Show stock on request"
           checked={showRequest}
           disabled={!canEdit}
           onChange={(e) => setShowRequest(e.target.checked)}
