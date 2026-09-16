@@ -213,6 +213,7 @@ export class CatalogProductService {
         badgeColor: true,
         availability: true,
         showPrice: true,
+        showRequest: true,
         category: {
           select: { slug: true, nameAr: true, nameEn: true, nameRu: true },
         },
@@ -276,7 +277,6 @@ export class CatalogProductService {
                 traderPrice: true,
                 virtualStock: true,
                 showPrice: true,
-                onRequest: true,
                 // 007: the lane this SKU actually travels. NULL = inherit the
                 // offer's. `shipsFromCountryId` is deliberately NOT selected —
                 // it is the deprecated column and reading it here is what let
@@ -404,12 +404,14 @@ export class CatalogProductService {
             cur,
             sym,
           ),
-          // "On request" (023): never report a real count while nobody has
-          // ever saved one — a brand-new SKU's `virtualStock = 0` must not
-          // read as "sold out".
-          stock: s.onRequest ? 0 : s.virtualStock,
-          inStock: s.onRequest ? false : s.virtualStock > 0,
-          onRequest: s.onRequest,
+          // "On request" is the PRODUCT'S call (`products.show_request`), not
+          // the per-SKU bookkeeping flag (`product_skus.on_request` — set by
+          // 023 to mark "no figure ever saved" and never meant to drive the
+          // storefront label). TRUE hides the real count for every SKU on
+          // this product and shows "On Request" instead.
+          stock: row.showRequest ? 0 : s.virtualStock,
+          inStock: row.showRequest ? false : s.virtualStock > 0,
+          onRequest: row.showRequest,
           // SKU override wins when set; otherwise inherit the product's
           // default (017). Resolved here, once, so no client re-implements
           // the inheritance rule.
