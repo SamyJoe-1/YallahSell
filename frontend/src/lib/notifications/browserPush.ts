@@ -61,12 +61,6 @@ export function fireBrowserNotification(n: LiveNotification): void {
       // in-app bell already reflects the arrival, so this is not fatal.
     });
 
-  if (typeof document !== "undefined" && document.visibilityState === "visible" && document.hasFocus()) {
-    // User is already looking at the tab that just updated its own bell —
-    // an OS popup on top of that is noise, not signal.
-    return;
-  }
-
   if (!("Notification" in window) || Notification.permission !== "granted") return;
 
   try {
