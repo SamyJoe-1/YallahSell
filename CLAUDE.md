@@ -1,4 +1,4 @@
-# CLAUDE.md — Clickshare (new version)
+# CLAUDE.md — Clickshare
 
 > This file is the source of truth for how we work on this project. Every agent,
 > skill, and session must obey it. It encodes the owner's engineering doctrine.
@@ -8,19 +8,11 @@
 
 ## 1. What this project is
 
-`clickshare_new` is a **ground-up rebuild** of an existing large COD
-(cash-on-delivery) e-commerce / dropshipping / call-center / fulfillment &
-logistics platform.
-
-- **Old version (reference only, do NOT edit):** `C:\Users\pc\Clickshare`
-  - Stack: Laravel 11 + Livewire 3 + Bootstrap + Vite (MySQL).
-  - It is the behavioral spec. When in doubt about "what should this do?",
-    read the old code first — it is battle-tested business logic.
-  - A knowledge graph of the old app exists at
-    `C:\Users\pc\Clickshare\graphify-out\GRAPH_REPORT.md` — use it to navigate.
-- **New version (this repo):** decoupled architecture, two folders:
-  - `frontend/` → **Next.js (App Router) + TypeScript + Tailwind + shadcn/ui**
-  - `backend/`  → **NestJS + TypeScript + Prisma + MySQL**
+`clickshare_new` is a large COD (cash-on-delivery) e-commerce / dropshipping /
+call-center / fulfillment & logistics platform. Decoupled architecture, two
+folders:
+- `frontend/` → **Next.js (App Router) + TypeScript + Tailwind + shadcn/ui**
+- `backend/`  → **NestJS + TypeScript + Prisma + MySQL**
 - **Database:** MySQL is **fixed and cannot be changed.** We reuse the existing
   MySQL schema/data. Introspect it with Prisma (`prisma db pull`) — do not
   invent a new schema without explicit instruction. Two separate Prisma schemas
@@ -35,7 +27,7 @@ logistics platform.
   fan-out paths (activity log, integration intake) — not everywhere; check the
   relevant section before assuming a write needs a topic.
 
-### Domain (from the old app)
+### Domain
 Core entities: **Orders** (status logs, tracking, processing, price changes,
 discounts), **Leads / Call Center** (calls, logs, comments, missed leads),
 **Cold Sales** (calls, invoices), **Products / SKUs** (cross-sell, up-sell,
@@ -76,6 +68,27 @@ which is far cheaper than re-discovering them by grepping):
 For the full design rationale on any of these, check
 `C:\Users\pc\.claude\projects\C--Users-pc-clickshare-new\memory\MEMORY.md` first —
 it's a curated index and almost always cheaper than reading source.
+
+---
+
+## 1.2 Codebase structure lookups (graphify) — check before wide reads
+
+This project's knowledge graph lives at `graphify-out/graph.json` (repo root).
+
+Before reading multiple files to understand code structure, relationships,
+or "what connects to what," query the graph first via
+`graphify query "<question>"`, `graphify path "<A>" "<B>"`, or
+`graphify explain "<Name>"`. Only fall back to reading raw files directly
+if the graph doesn't have the answer or `graph.json` is missing/stale.
+
+This is in addition to, not instead of, `MEMORY.md` above — check `MEMORY.md`
+for a section that's already built and documented; use the graph for
+structural questions (imports, call paths, "who touches this table/service")
+that aren't already written up there.
+
+> Owner note: keep the graph current with `graphify . --update` (cheap,
+> only re-extracts changed files) after meaningful changes — Claude has no
+> way to know the graph has gone stale.
 
 ---
 
@@ -323,7 +336,5 @@ The framework matters less than these decisions. Apply all of them.
 
 ## 10. Reference shortcuts
 
-- Old app root: `C:\Users\pc\Clickshare`
-- Old app knowledge graph: `C:\Users\pc\Clickshare\graphify-out\GRAPH_REPORT.md`
-- When migrating a feature, read the old Laravel model + Livewire component +
-  routes for that domain before writing the new NestJS/Next.js version.
+- Knowledge graph: `graphify-out/graph.json` (see §1.2 for when to query it
+  vs. read source directly)

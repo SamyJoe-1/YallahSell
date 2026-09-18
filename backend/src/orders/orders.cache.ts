@@ -57,12 +57,15 @@ export const orderCacheKey = (id: bigint | string): string => `ord:one:${id}`;
 export const ORDER_TTL = 60;
 
 /**
- * A page of the queue. The filter signature is IN THE KEY — never the caller's
- * user id, which would shred the hit rate. Scope (whose orders am I allowed to
- * see) is part of the signature because it changes the result set.
+ * A page of the queue. The filter signature AND the list version are IN THE
+ * KEY — the version is bumped by every status-moving write so the next list
+ * fetch misses the cache and reads fresh data. Old keys expire by their 30s
+ * TTL (no wildcard scan). The caller's user id is never in the key — it would
+ * shred the hit rate; scope is part of the signature instead.
  */
-export const orderListKey = (signature: string): string =>
-  `ord:list:${signature}`;
+export const ORDER_LIST_NS = 'ordlist';
+export const orderListKey = (version: number, signature: string): string =>
+  `ord:list:v${version}:${signature}`;
 export const ORDER_LIST_TTL = 30;
 
 /**

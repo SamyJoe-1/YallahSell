@@ -48,6 +48,7 @@ import {
   INSIGHTS_CACHE_NS,
   AGENT_PERF_CACHE_NS,
   ORDER_COUNTS_NS,
+  ORDER_LIST_NS,
   REPORTS_CACHE_NS,
   orderCacheKey,
 } from './orders.cache';
@@ -174,6 +175,12 @@ export class OrderMutationsService {
   private async invalidate(id: bigint, countsMoved = false): Promise<void> {
     await this.cache.del(orderCacheKey(id));
     if (countsMoved) {
+      // Bump the list namespace so the next queue fetch gets a new key (cache
+      // miss → fresh query). Old ord:list:v* keys expire by their 30s TTL —
+      // no wildcard scan. Without this bump the DataTable re-fetches after a
+      // bulk status change and gets the still-live 30s list, showing stale
+      // statuses until the TTL expires.
+      await this.cache.bumpVersion(ORDER_LIST_NS);
       await this.cache.bumpVersion(ORDER_COUNTS_NS);
       // A status move changes what every cached report sums — delivered count,
       // revenue, margin, the rates. Orphan them all; the 6h TTL is only a

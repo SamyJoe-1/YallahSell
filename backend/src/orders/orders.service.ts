@@ -48,6 +48,7 @@ import {
   ORDER_COUNTS_NS,
   ORDER_COUNTS_TTL,
   ORDER_FILTER_OPT_TTL,
+  ORDER_LIST_NS,
   ORDER_LIST_TTL,
   ORDER_TTL,
   orderCacheKey,
@@ -550,7 +551,8 @@ export class OrdersService {
    * status strip keep the hot path off MySQL between writes.
    */
   async list(viewer: Viewer, f: OrderListFilter) {
-    const key = orderListKey(this.signature(viewer, f));
+    const listVer = await this.cache.version(ORDER_LIST_NS);
+    const key = orderListKey(listVer, this.signature(viewer, f));
 
     return this.cache.getOrLoad(key, ORDER_LIST_TTL, async () => {
       const where = this.whereFor(viewer, f);
