@@ -108,7 +108,7 @@ Nothing else — no select lib, no carousel lib, no animation lib.
 
 | Area | Routes / components |
 |---|---|
-| Routes | `/`, `/all-products`, `/category/[slug]`, `/collection/[slug]`, `/country/[slug]`, `/product/[slug]`, `/api/revalidate` |
+| Routes | `/`, `/all-products`, `/category/[slug]`, `/collection/[slug]`, `/country/[slug]`, `/product/[slug]`, `/lp/[slug]` (landing pages), `/ar/*` (Arabic-prefixed mirror of the above), `/api/revalidate` |
 | Home | `HomeView`, `HeroSlider`, `MarqueeRail`, `Sections` |
 | Listing | `ListingView`, `FacetLanding`, `ProductCard` |
 | Product | `ProductView`, `ProductGallery`, `ImageLightbox`, `VarietyPicker`, `SpecPanel`, `CostPanel`, `RoiCalculator`, `ServicesPanel`, `TipsPanel`, `Assurance`, `Collapse`, `Tooltip`, `InfoTip` |

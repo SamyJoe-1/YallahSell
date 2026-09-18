@@ -23,7 +23,17 @@ logistics platform.
   - `backend/`  → **NestJS + TypeScript + Prisma + MySQL**
 - **Database:** MySQL is **fixed and cannot be changed.** We reuse the existing
   MySQL schema/data. Introspect it with Prisma (`prisma db pull`) — do not
-  invent a new schema without explicit instruction.
+  invent a new schema without explicit instruction. Two separate Prisma schemas
+  exist: the main app DB and a cloned **catalog** DB (`backend/prisma/catalog/`,
+  deliberately drifting from the shared e-global copy — see
+  [[catalog-db-separation]] in memory).
+- **API shape:** the actual contract mechanism is **GraphQL** (`backend/src/schema.gql`,
+  NestJS resolvers), not REST/OpenAPI. §6's "contract-first" principle still
+  applies — the schema is written/reviewed before resolvers — just via GraphQL
+  SDL instead of Swagger.
+- **Cache:** Redis-backed, see §5.1. **Queue/events:** Kafka is used for select
+  fan-out paths (activity log, integration intake) — not everywhere; check the
+  relevant section before assuming a write needs a topic.
 
 ### Domain (from the old app)
 Core entities: **Orders** (status logs, tracking, processing, price changes,
@@ -33,11 +43,39 @@ dimensions, media, drafts, history, performance), **Marketers / affiliates**,
 **Delivery Companies & Logistics**, **Warehouses / Warehousing**,
 **Wallet / Payouts / Transactions**, **Companies / Operators**,
 **Integrations** (Shopify, Google Sheets), **Roles & Permissions**,
-**Notifications** (realtime via Reverb/Pusher today).
+**Notifications** (realtime via SSE today, not Reverb/Pusher — see below).
 
-> ⚠️ The app is **not** being coded yet. This `.claude/` setup exists so that
-> the moment we start building, the tooling and rules are ready. Do not scaffold
-> application code unless explicitly asked.
+---
+
+## 1.1 Current build status (update this when a section ships)
+
+The app is **actively being built** — this is not a greenfield/planning-only
+repo anymore. Sections already implemented (read the linked memory file before
+touching one — it has the real design decisions, gotchas, and file locations,
+which is far cheaper than re-discovering them by grepping):
+
+| Section | State |
+|---|---|
+| Auth (login/register, sessions, refresh) | Built. Redirect-loop-on-broken-backend fixed 2026-09-18. |
+| Dashboard shell (nav, i18n ar/en+RTL, roles) | Built. |
+| Products (list, create/edit, variants+SKUs, pricing, cross/up-sell) | Built. Variant auto-SKU generation fixed 2026-09-18. Product-list column truncation added 2026-09-18. |
+| Orders (create, bulk import, finance card, ledger) | Built. |
+| Stock management (`/stock-management`) | Built; merchant-visibility rework + `my_products_skus` table shipped 2026-09-18. |
+| Wallet / Invoices (`/wallets`) | Built. |
+| Reports (`/reports`) + Insights (`/insights`) | Built; now on merchant dashboards too, unified rate denominator, new red/warning/green bands, revenue-tab upsell/cross-sell lines — all shipped 2026-09-18. |
+| Agent performance (`/agents-performance`) | Built. |
+| Stores/Integrations (Shopify, Google Sheets, intake pipeline) | Built. |
+| Landing Pages (merchant-built public COD pages) | Built. |
+| Notifications (SSE delivery, bell, browser push) | Built; native Windows OS toast still under investigation as of 2026-09-18 (browser-side logic looks correct — likely an OS/Chromium-side or permission-scope issue, diagnostic logs are in `frontend/src/lib/notifications/browserPush.ts`). |
+| Navbar quick-search | Built; role-based redirect (admin→edit page, merchant→marketplace view) shipped 2026-09-18. |
+| Docs site (`document/`, merchant-facing) | Built. |
+| Marketing site (public home/services) | Built. |
+| Mail/SMTP | Built; SMTP auth was failing (535) as of last check — verify before relying on it. |
+| Soft delete, activity log, currency-glyph system, SEO entity graph, cache-flush CLI/dashboard | Built (infra-level, cross-cutting). |
+
+For the full design rationale on any of these, check
+`C:\Users\pc\.claude\projects\C--Users-pc-clickshare-new\memory\MEMORY.md` first —
+it's a curated index and almost always cheaper than reading source.
 
 ---
 

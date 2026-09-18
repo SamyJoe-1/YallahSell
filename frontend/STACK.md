@@ -59,7 +59,7 @@ Marketing site + authenticated seller/admin dashboard. Port 3000.
 | Guard | `DashboardShell` — single `me()` call per dashboard mount, redirect to `/login` on failure |
 | Session context | `useDashboardUser()` React context |
 | Screens | `(auth)/login`, `(auth)/register` (4-step wizard), `(auth)/forgot-password` (4 screens: email → OTP → new password → success) |
-| Google sign-in | Button present, **not wired** (needs `GOOGLE_CLIENT_ID` + Google Identity SDK) |
+| Google sign-in | Wired — `components/auth/LoginForm.tsx` + `lib/api/auth.ts`, ID token verified server-side; `google-linked` route handles the linked-account state |
 | Known gap | Tokens in localStorage; httpOnly cookies tracked as a follow-up |
 
 ## Authorization (client side)
@@ -74,8 +74,8 @@ Marketing site + authenticated seller/admin dashboard. Port 3000.
 
 | Concern | Stack |
 |---|---|
-| In-app notifications | `components/shell/NotificationsPanel.tsx` + `useNotifications()` — polled from the API, unread badge counters |
-| Realtime | **None** — no WebSocket/SSE/Pusher client |
+| In-app notifications | `components/shell/NotificationsPanel.tsx` + `useNotifications()`, unread badge counters |
+| Realtime | **SSE**, hand-rolled — `lib/api/notifications.ts` reads the backend's `/notifications/stream` via `fetch` + `ReadableStream` (not `EventSource`, which cannot send the Bearer token) with its own reconnect/backoff |
 | Toasts & modals | `lib/notify.ts` — **framework-free module store**, not a React context, callable from outside React (GraphQL client, failed refresh, dead boundary) |
 | API | `notify.error/success/info`, `popup.error`, `await popup.confirm(...)` |
 | Coalescing | Identical messages within a window collapse into one (prevents 12 toasts per outage) |
@@ -139,6 +139,6 @@ Marketing site + authenticated seller/admin dashboard. Port 3000.
 |---|---|
 | Lint | ESLint ^9 + `eslint-config-next` 16.2.10 |
 | Types | `@types/node` ^20, `@types/react` ^19, `@types/react-dom` ^19 |
-| Dev server | `next dev` (Turbopack) on port 3000 |
+| Dev server | `next dev --webpack` on port 3000 (Webpack, not Turbopack) |
 | Container | `frontend/Dockerfile`, image `clickshare/frontend` |
 | Edge | Caddy 2 (`{$APP_DOMAIN}` → `frontend:3000`) |

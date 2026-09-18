@@ -1,7 +1,15 @@
 # Docker deployment
 
-How the three services run in containers, and how that differs from the
-PM2 workflow it replaces.
+How the containerized services run, and how that differs from the PM2
+workflow it replaces.
+
+**The edge is not in this repo.** TLS termination and routing are a system
+nginx running directly on the host (`/etc/nginx/sites-enabled/*`) — it predates
+this Docker setup and also fronts the legacy Laravel app on the same box.
+There is no Caddy container; an earlier iteration of this stack used Caddy as
+the edge, but it was removed (`docker-compose.yml`'s header comment is the
+living source of truth for the current topology). `docker-compose.override.yml`
+publishes each app on `127.0.0.1:<port>` and nginx proxies to those ports.
 
 ---
 
@@ -10,26 +18,38 @@ PM2 workflow it replaces.
 ```
                     internet
                        │
-                 ┌─────▼─────┐   ports 80/443 — the ONLY published ports
-                 │   caddy   │   TLS (auto Let's Encrypt) + routing
+                 ┌─────▼─────┐   host nginx — ports 80/443, TLS via certbot
+                 │   nginx   │   (system service, not a container here)
                  └─────┬─────┘
-        ┌──────────────┼──────────────┐
-        │              │              │
-  {APP_DOMAIN}   /graphql on     {PRODUCTS_DOMAIN}
-        │        both domains          │
-  ┌─────▼─────┐  ┌─────▼─────┐  ┌──────▼──────────┐
-  │ frontend  │  │  backend  │  │products-frontend│
-  │   :3000   │  │   :4000   │  │      :3001      │
-  └───────────┘  └──┬─────┬──┘  └─────────────────┘
-                    │     │
-              ┌─────▼──┐  └────────► MySQL  (OUTSIDE Docker —
-              │ redis  │              the server's own instance)
-              └────────┘
+   ┌───────────┬───────┼────────────┬──────────────┐
+   │           │       │            │              │
+{APP_DOMAIN} {PRODUCTS_DOMAIN}  {DOCS_DOMAIN}   /graphql, /uploads
+   │           │       │            │        on APP_DOMAIN & PRODUCTS_DOMAIN
+127.0.0.1:3016 127.0.0.1:3015  127.0.0.1:3017      127.0.0.1:4000
+   │           │                    │                    │
+┌──▼──────┐ ┌──▼──────────────┐ ┌──▼─────────┐    ┌──────▼──────┐
+│frontend │ │products-frontend│ │  document  │    │   backend   │
+│  :3000  │ │      :3001      │ │   :3002    │    │   :4000     │
+└─────────┘ └─────────────────┘ └────────────┘    └──┬───────┬──┘
+                                                       │       │
+                                                 ┌─────▼──┐ ┌──▼────────────┐
+                                                 │ redis  │ │ excel-exporter│
+                                                 └────────┘ │ :4010 (internal│
+                                                             │  only, no port│
+                                                             │  published)   │
+                                                             └───────────────┘
+                                                       │
+                                                       └──► MySQL (OUTSIDE
+                                                            Docker — the
+                                                            server's own
+                                                            instance)
 ```
 
-Only Caddy publishes ports. The three app containers and Redis sit on a private
-bridge network and have **no public attack surface at all** — you cannot reach
-`:4000` from the internet even if you wanted to.
+Only nginx (on the host) is reachable from the internet. Every container binds
+to `127.0.0.1` only via `docker-compose.override.yml` — there is **no public
+attack surface at all** from the containers themselves, and `excel-exporter`
+has no published port at any layer (reached only over the compose network as
+`http://excel-exporter:4010`).
 
 MySQL stays outside the stack deliberately. It holds live data that predates
 this rebuild; a container and a volume are not the right custodians for it, and
@@ -43,16 +63,17 @@ a mistyped `docker volume rm` should never be able to reach it.
 cp .env.example .env
 ```
 
-Fill in `.env` — at minimum `APP_DOMAIN`, `PRODUCTS_DOMAIN`, `ACME_EMAIL`, both
-`DATABASE_URL`s, the two JWT secrets, and `NEXT_REVALIDATE_SECRET`. Generate
-each secret with:
+Fill in `.env` — at minimum `APP_DOMAIN`, `PRODUCTS_DOMAIN`, `DOCS_DOMAIN`,
+`DATABASE_URL`, the two JWT secrets, `SECRETS_KEY`, and
+`NEXT_REVALIDATE_SECRET`. Generate each secret with:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-Point both domains' DNS A records at the server **before** the first `up` —
-Caddy requests certificates on boot and Let's Encrypt rate-limits failures.
+Point each domain's DNS A record at the server, and issue certificates with
+`certbot` against the host nginx **before** relying on HTTPS — this repo's
+compose stack does not manage TLS or certificates.
 
 ```bash
 docker compose up -d --build
@@ -228,8 +249,9 @@ Fixed by resolving the endpoint per execution context
 (`frontend/src/lib/api-url.ts`, `products-frontend/src/lib/site.ts`):
 
 - **Browser** → relative `/graphql`. There is no host to configure, so there is
-  nothing to bake, so one image is correct everywhere. Caddy forwards it in
-  production; a `rewrites()` entry in each `next.config.ts` forwards it in dev.
+  nothing to bake, so one image is correct everywhere. The host nginx forwards
+  it in production; a `rewrites()` entry in each `next.config.ts` forwards it
+  in dev.
 - **Server** (Server Components, ISR, sitemap) → `INTERNAL_GRAPHQL_URL`, which
   has no `NEXT_PUBLIC_` prefix and is therefore read at run time. It points
   straight at `http://backend:4000/graphql`, skipping the proxy hop.
@@ -256,17 +278,19 @@ explicitly.
 
 ### 5.3 Logs and uploads must be volumes
 
-Three paths are written to local disk:
+Paths written to local disk by the backend:
 
 | Path | What | Volume |
 |---|---|---|
 | `/data/logs/app` | classified JSONL feeding the admin log dashboard | `backend_logs` |
 | `/data/logs/perf` | perf telemetry | `backend_logs` |
-| `/app/uploads/kyc` | KYC documents from registration | `backend_uploads` |
+| `/app/uploads` | KYC documents from registration | `backend_uploads` |
+| `/app/storage` | product/country media served under `/uploads/...`, and generated admin export files | `backend_storage` |
 
 Without the volumes, `docker compose down` **permanently deletes every KYC
-document and the entire log history**. The container filesystem does not
-survive recreation, and recreation is routine — every deploy does it.
+document, every uploaded media file, generated export, and the entire log
+history**. The container filesystem does not survive recreation, and
+recreation is routine — every deploy does it.
 
 `APP_LOG_DIR` / `PERF_LOG_DIR` are set in the backend Dockerfile so both
 pipelines land under one mount point.
@@ -303,7 +327,8 @@ Two endpoints, and conflating them causes outages:
   not a correctness one — reads fall through to MySQL). Use it to gate a deploy.
   **Never** wire it to a restart policy.
 
-Both return 404 through Caddy — they are for the daemon, not the internet.
+Neither is routed through the host nginx — they are for the daemon and for
+manual `curl` on the box, not the internet.
 
 ---
 
@@ -321,14 +346,15 @@ MySQL) or the real address. Then check MySQL's `bind-address`: bound to
 `127.0.0.1` it refuses the container's connection outright. It needs
 `0.0.0.0`, plus a grant allowing the Docker subnet.
 
-**Caddy will not issue certificates.** DNS must resolve to this server and ports
-80/443 must be reachable from outside before Caddy asks. Check
-`docker compose logs caddy`. Repeated failures hit Let's Encrypt's rate limit —
-test against their staging endpoint first if you are iterating.
+**nginx will not issue certificates.** DNS must resolve to this server and
+ports 80/443 must be reachable from outside before `certbot` asks. Repeated
+failures hit Let's Encrypt's rate limit — test against their staging endpoint
+first if you are iterating. TLS/certbot are managed on the host, outside this
+compose stack.
 
 **Frontend calls `localhost:4000` in production.** §5.1. The image was built
-before the same-origin change, or Caddy is not routing `/graphql`. Confirm with
-`curl -I https://$APP_DOMAIN/graphql`.
+before the same-origin change, or the host nginx is not routing `/graphql` to
+`127.0.0.1:4000`. Confirm with `curl -I https://$APP_DOMAIN/graphql`.
 
 **Disk filling up.**
 ```bash
@@ -342,13 +368,17 @@ backup first (§7).
 
 ## 7. Backups
 
-Docker does **not** back anything up for you. Two things in this stack hold data
-that cannot be rebuilt from git:
+Docker does **not** back anything up for you. Three volumes in this stack hold
+data that cannot be rebuilt from git:
 
 ```bash
 # KYC uploads
 docker run --rm -v clickshare_backend_uploads:/data -v "$PWD:/backup" \
   alpine tar czf /backup/uploads-$(date +%F).tar.gz -C /data .
+
+# Product/country media + generated exports
+docker run --rm -v clickshare_backend_storage:/data -v "$PWD:/backup" \
+  alpine tar czf /backup/storage-$(date +%F).tar.gz -C /data .
 
 # Application logs
 docker run --rm -v clickshare_backend_logs:/data -v "$PWD:/backup" \

@@ -41,9 +41,15 @@ Declared once in `backend/src/cache-admin/cache-registry.ts`. The CLI and the
 dashboard both render themselves from it, so they cannot drift from reality.
 **Adding a new cached slice means adding a group there — nothing else.**
 
+Run `npm run cache:ls` for the current, complete list — the registry has grown
+well beyond the catalog groups below as more sections shipped (orders, wallet,
+reports, insights, agent performance, integrations, landing pages, and more
+each have their own group). The table here is illustrative of the two
+strategies, not an exhaustive list:
+
 | Target | What it holds | Strategy |
 |---|---|---|
-| `all` | everything below | cascade |
+| `all` | everything in the registry | cascade |
 | `catalog` | whole catalog namespace | version bump (O(1)) |
 | `catalog.home` | homepage document per locale | pattern |
 | `catalog.lists` | product-list pages + counts | pattern |

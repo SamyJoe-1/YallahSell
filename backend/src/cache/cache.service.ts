@@ -186,8 +186,16 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     if (!this.up || !this.redis || keys.length === 0) return;
     try {
       await this.redis.del(...keys);
-    } catch {
-      /* best-effort; TTL is the safety net */
+    } catch (e) {
+      // Connection is "up" but this specific command still failed (timeout,
+      // transient blip, cluster failover) — the write commits, but a reader
+      // keeps serving the pre-write value until its TTL. That's the exact
+      // "changed on save, stale for a few minutes" symptom, and without this
+      // log it is invisible: `up` never flips, so the connection-level error
+      // handler above never fires. Log it loudly per doctrine §5.1.
+      this.logger.warn(
+        `cache.del failed for [${keys.join(', ')}] — reader falls back to TTL: ${(e as Error).message}`,
+      );
     }
   }
 
@@ -202,8 +210,12 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     if (!this.up || !this.redis) return;
     try {
       await this.redis.incr(`ver:${ns}`);
-    } catch {
-      /* best-effort */
+    } catch (e) {
+      // Same reasoning as `del` above: this namespace's readers keep serving
+      // the pre-write version key until its own TTL, silently, unless logged.
+      this.logger.warn(
+        `cache.bumpVersion failed for "${ns}" — reader falls back to TTL: ${(e as Error).message}`,
+      );
     }
   }
 

@@ -55,7 +55,7 @@ API server for the platform. Serves both frontends.
 | Refresh token | 30d, **rotating**, stateful row in `user_sessions`, stored hashed (`node:crypto` sha-256) |
 | Purpose tokens | short-lived signed tokens for password-reset step gating |
 | Session metadata | IP + user-agent captured per session |
-| Google OAuth | `auth/google.service.ts` — **stub**, not provisioned |
+| Google OAuth | `auth/google.service.ts` — wired: ID token verified server-side via `google-auth-library` when `GOOGLE_CLIENT_ID` is set; unverified decode fallback for local dev only |
 | Token service | `auth/token.service.ts` |
 
 ## OTP / verification
@@ -99,8 +99,8 @@ API server for the platform. Serves both frontends.
 |---|---|
 | Service | `notifications/notifications.service.ts` |
 | Transport | **Direct MySQL write** to the `notification` table via Prisma |
-| Realtime push | **None wired** — no WebSocket/SSE/Pusher/Reverb in this codebase |
-| Queue | **None wired** — Kafka is the documented future producer/consumer path, not present |
+| Realtime push | **Server-Sent Events** — `GET /notifications/stream` (`notifications/notifications.controller.ts`) + `NotificationsBus`; per-user stream cap, bounded lifetime, heartbeat; frontend reads it via `fetch`/`ReadableStream` (not `EventSource`, which cannot send a Bearer header) |
+| Queue | Kafka is **wired but optional** — `KAFKA_BROKERS` unset degrades activity logging and the integration intake queue to an in-process/direct sink (`activity/activity.consumer.ts`, `activity/activity.sinks.ts`, `integrations/intake-queue.service.ts`) |
 | Typed emitters | `emit()` generic + `newDeviceLogin()` (`security.new_device`) |
 
 ## Mail
@@ -108,8 +108,8 @@ API server for the platform. Serves both frontends.
 | Concern | Stack |
 |---|---|
 | Service | `mail/mail.service.ts` |
-| Transport (dev) | Console logging via Nest `Logger` — including OTP codes |
-| Transport (prod) | **Not wired** — nodemailer + Hostinger SMTP is the planned swap; gated on `smtp.host` config |
+| Transport (dev) | Console logging via Nest `Logger` — including OTP codes, when `smtp.host` is unset |
+| Transport (prod) | **Wired** — `nodemailer` (`mail/mail.transport.ts`), gated on `smtp.host`; branded HTML templates; `npm run mail:test` / `mail:render` / `mail:diagnose` CLIs |
 
 ## Validation & errors
 
