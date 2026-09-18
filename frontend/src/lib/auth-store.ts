@@ -52,14 +52,37 @@ export const authStore = {
 
 /**
  * Guard for auth-only pages (login/register): if a session already exists,
- * bounce to the dashboard before the form ever renders. Pure client-side
- * check (one localStorage read) — tokens aren't in a cookie yet, so there's
- * no way to do this server-side without the httpOnly-cookie migration noted
- * above.
+ * bounce to the dashboard before the form ever renders.
+ *
+ * A token in storage is not proof of a live session — it only proves a
+ * session existed at some point. Redirecting on that alone is what caused
+ * the login↔dashboard infinite loop: dashboard's own guard calls `me()`, and
+ * when the backend is unreachable it bounces back to /login, which then
+ * bounced straight back to /dashboard without ever checking anything,
+ * forever. So `verify` (pass the API's `me()`) is REQUIRED here: it confirms
+ * the token still resolves to a real session before we leave the form. If
+ * verification fails or times out, the stale token is cleared and the
+ * form renders normally instead of redirecting.
  */
-export function useRedirectIfAuthenticated(router: { replace: (href: string) => void }) {
+export function useRedirectIfAuthenticated(
+  router: { replace: (href: string) => void },
+  verify: () => Promise<unknown>,
+) {
   React.useEffect(() => {
-    if (authStore.isAuthenticated) router.replace("/dashboard");
+    if (!authStore.isAuthenticated) return;
+    let cancelled = false;
+    verify()
+      .then(() => {
+        if (!cancelled) router.replace("/dashboard");
+      })
+      .catch(() => {
+        // Stale token or unreachable backend — drop it so this check (and
+        // the dashboard guard) can't keep bouncing the user back and forth.
+        if (!cancelled) authStore.clear();
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }

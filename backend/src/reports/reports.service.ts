@@ -20,6 +20,7 @@ import {
 } from './reports.range';
 import {
   DENOM_IN,
+  HANDLED_NOT_PENDING,
   MARGIN_BASE_EXPR,
   MARGIN_LOCAL_EXPR,
   ORDER_FEES_JOIN,
@@ -67,6 +68,8 @@ interface TrendRow {
   mix_transit: unknown;
   mix_delivered: unknown;
   mix_returned: unknown;
+  upsell_orders: unknown;
+  cross_sell_orders: unknown;
 }
 
 interface MarketRow {
@@ -258,6 +261,12 @@ export class ReportsService {
         mixInTransit: num(r?.mix_transit),
         mixDelivered: num(r?.mix_delivered),
         mixReturned: num(r?.mix_returned),
+        // % of this bucket's orders carrying at least one up-sell / cross-sell
+        // line — the frontend divides by `orders`, so the raw count travels
+        // rather than a pre-divided rate (consistent with every other count on
+        // this model).
+        upsellOrders: num(r?.upsell_orders),
+        crossSellOrders: num(r?.cross_sell_orders),
       };
     });
 
@@ -374,7 +383,15 @@ export class ReportsService {
         SUM(o.status = 'cancelled')                         AS mix_cancelled,
         SUM(o.status IN ('confirmed','wfd','dip'))          AS mix_transit,
         SUM(o.status = 'delivered')                         AS mix_delivered,
-        SUM(o.status = 'returned')                          AS mix_returned
+        SUM(o.status = 'returned')                          AS mix_returned,
+        COUNT(DISTINCT CASE WHEN EXISTS (
+          SELECT 1 FROM order_items oiu
+           WHERE oiu.order_id = o.id AND oiu.kind = 'up_sell'
+        ) THEN o.id END)                                    AS upsell_orders,
+        COUNT(DISTINCT CASE WHEN EXISTS (
+          SELECT 1 FROM order_items oic
+           WHERE oic.order_id = o.id AND oic.kind = 'cross_sell'
+        ) THEN o.id END)                                    AS cross_sell_orders
       FROM orders o
       ${ORDER_FEES_JOIN}
       WHERE ${scopeWhere(scope)}
@@ -390,7 +407,7 @@ export class ReportsService {
         COUNT(*)                                            AS orders,
         SUM(o.status = 'delivered')                         AS delivered,
         SUM(o.status = 'returned')                          AS returned,
-        SUM(${DENOM_IN})                                    AS denom,
+        SUM(${HANDLED_NOT_PENDING})                         AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         0 AS margin_local, 0 AS margin_base
@@ -411,7 +428,7 @@ export class ReportsService {
         COUNT(*)                                            AS orders,
         SUM(o.status = 'delivered')                         AS delivered,
         SUM(o.status = 'returned')                          AS returned,
-        SUM(${DENOM_IN})                                    AS denom,
+        SUM(${HANDLED_NOT_PENDING})                         AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
@@ -430,7 +447,7 @@ export class ReportsService {
         oi.product_id                                       AS product_id,
         COUNT(DISTINCT o.id)                                AS orders,
         COUNT(DISTINCT CASE WHEN o.status = 'delivered' THEN o.id END) AS delivered,
-        COUNT(DISTINCT CASE WHEN ${DENOM_IN} THEN o.id END) AS denom,
+        COUNT(DISTINCT CASE WHEN ${HANDLED_NOT_PENDING} THEN o.id END) AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,

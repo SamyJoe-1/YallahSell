@@ -153,6 +153,11 @@ export class ReportTrendBucketModel {
   @Field(() => Int) mixDelivered!: number;
   /** returned */
   @Field(() => Int) mixReturned!: number;
+
+  /** Orders in this bucket with at least one up-sell line item. */
+  @Field(() => Int) upsellOrders!: number;
+  /** Orders in this bucket with at least one cross-sell line item. */
+  @Field(() => Int) crossSellOrders!: number;
 }
 
 @ObjectType()
@@ -181,9 +186,9 @@ export class ReportMarketPerfModel {
 
   @Field(() => Int) orders!: number;
   @Field(() => Int) delivered!: number;
-  /** delivered ÷ (confirmed+wfd+dip+delivered+returned). */
+  /** delivered ÷ handled (every order that is not `pending`) — same denominator as `/insights`. */
   @Field(() => Float) deliveryRate!: number;
-  /** returned ÷ (confirmed+wfd+dip+delivered+returned). */
+  /** returned ÷ handled (every order that is not `pending`) — same denominator as `/insights`. */
   @Field(() => Float) rtoRate!: number;
 
   /** In `displayCurrency`. */
@@ -199,6 +204,7 @@ export class ReportProductModel {
   /** Distinct orders in the window containing this product. */
   @Field(() => Int) orders!: number;
   @Field(() => Int) delivered!: number;
+  /** delivered ÷ handled (every order that is not `pending`) — same denominator as `/insights`. */
   @Field(() => Float) deliveryRate!: number;
 
   /** Revenue of delivered orders containing this product (`displayCurrency`). */

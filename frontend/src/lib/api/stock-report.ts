@@ -40,7 +40,7 @@ export type StockSkuSortField =
   | "STOCK"
   | "BAND"
   | "COUNTRY";
-export type StockExportTable = "MOVEMENTS" | "SKUS";
+export type StockExportTable = "MOVEMENTS" | "SKUS" | "BOTH";
 export type StockExportFormat = "XLSX" | "PDF";
 
 export interface StockReportFilterInput {

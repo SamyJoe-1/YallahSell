@@ -92,7 +92,12 @@ export class StockReportExportService {
     format: StockExportFormat,
   ): Promise<ExportJobModel> {
     const id = randomUUID();
-    const tbl = table === StockExportTable.MOVEMENTS ? 'movements' : 'skus';
+    const tbl =
+      table === StockExportTable.MOVEMENTS
+        ? 'movements'
+        : table === StockExportTable.SKUS
+          ? 'skus'
+          : 'full';
     const scope =
       filter.countryIds && filter.countryIds.length
         ? filter.countryIds.slice(0, 4).join('-')
@@ -110,7 +115,15 @@ export class StockReportExportService {
       const sections =
         table === StockExportTable.MOVEMENTS
           ? await this.movementSections(filter)
-          : await this.skuSections(filter);
+          : table === StockExportTable.SKUS
+            ? await this.skuSections(filter)
+            : [
+                ...(await this.movementSections(filter)),
+                ...(await this.skuSections(filter)).map((s) => ({
+                  ...s,
+                  pageBreakBefore: true,
+                })),
+              ];
       const buf = await this.pdf.render({
         title: `YallahSell — Stock Management (${tbl})`,
         meta: this.metaLines(filter, table),
@@ -173,7 +186,13 @@ export class StockReportExportService {
     table: StockExportTable,
   ): string[] {
     return [
-      `Table: ${table === StockExportTable.MOVEMENTS ? 'Stock movements' : 'SKU roster'}  ·  window: ${filter.from} to ${filter.to}`,
+      `Table: ${
+        table === StockExportTable.MOVEMENTS
+          ? 'Stock movements'
+          : table === StockExportTable.SKUS
+            ? 'SKU roster'
+            : 'Stock movements + SKU roster'
+      }  ·  window: ${filter.from} to ${filter.to}`,
       `Filters: ${
         [
           filter.countryIds?.length

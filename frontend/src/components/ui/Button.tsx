@@ -8,7 +8,8 @@ type Variant =
   | "outline"
   | "ghost"
   | "text"
-  | "danger";
+  | "danger"
+  | "warning";
 type Size = "sm" | "md" | "lg";
 
 const base =
@@ -29,6 +30,9 @@ const variants: Record<Variant, string> = {
   ghost: "bg-transparent text-[var(--text)] hover:bg-[var(--surface-muted)]",
   text: "bg-transparent text-primary-600 dark:text-primary-300 hover:underline px-1",
   danger: "bg-danger text-white shadow-sm hover:brightness-110 active:brightness-95",
+  // Same warning token Alert.tsx and the products-table row-action tone
+  // already use — no new color introduced.
+  warning: "bg-warning text-white shadow-sm hover:brightness-110 active:brightness-95",
 };
 
 const sizes: Record<Size, string> = {

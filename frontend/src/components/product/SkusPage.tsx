@@ -208,7 +208,7 @@ export function SkusPage({ productId }: { productId: number }) {
     setGroups(next);
     const keys = combinations(next);
     setOffers((prev) =>
-      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping) })),
+      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping, next, title) })),
     );
   };
 
@@ -522,20 +522,20 @@ export function SkusPage({ productId }: { productId: number }) {
         }`}
       >
         <SectionTitle>Markets</SectionTitle>
-        <Checkbox
-          className="mb-3"
-          label="Show price on marketplace"
-          checked={showPrice}
-          disabled={!canEdit}
-          onChange={(e) => setShowPrice(e.target.checked)}
-        />
-        <Checkbox
-          className="mb-3"
-          label="Show stock on request"
-          checked={showRequest}
-          disabled={!canEdit}
-          onChange={(e) => setShowRequest(e.target.checked)}
-        />
+        <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+          <Checkbox
+            label="Show price on marketplace"
+            checked={showPrice}
+            disabled={!canEdit}
+            onChange={(e) => setShowPrice(e.target.checked)}
+          />
+          <Checkbox
+            label="Show stock on request"
+            checked={showRequest}
+            disabled={!canEdit}
+            onChange={(e) => setShowRequest(e.target.checked)}
+          />
+        </div>
         <OfferEditor
           offers={offers}
           onChange={setOffers}

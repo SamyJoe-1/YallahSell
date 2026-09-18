@@ -5,7 +5,13 @@ import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { quickSearch, type QuickSearchResult } from "@/lib/api/search";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { Icon } from "./icons";
+
+// The public catalog is its own Next app on the products subdomain (same
+// constant used by the /products list's "View"/"Marketplace" actions), so a
+// merchant's product hit leaves the dashboard rather than routing within it.
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
 interface Hit {
   kind: "order" | "product";
@@ -15,10 +21,21 @@ interface Hit {
   /** Second line — phone for an order, price for a product. */
   sub: string;
   thumbnail: string | null;
+  /** True when `href` is a full URL on another app (opened in a new tab)
+   * rather than an in-app route pushed through the router. */
+  external?: boolean;
 }
 
-/** Flatten the API's two lists into one keyboard-navigable sequence. */
-function toHits(r: QuickSearchResult, locale: "ar" | "en"): Hit[] {
+/**
+ * Flatten the API's two lists into one keyboard-navigable sequence.
+ *
+ * A matched product's destination depends on WHO is searching, same as the
+ * /products list's row actions: an admin/staff caller lands on the product's
+ * edit page (they manage it); a merchant lands on its public marketplace
+ * page (they browse it like anyone else — editing goes through the
+ * moderation flow, not a navbar shortcut).
+ */
+function toHits(r: QuickSearchResult, locale: "ar" | "en", isMerchant: boolean): Hit[] {
   const orders: Hit[] = r.orders.map((o) => ({
     kind: "order",
     id: o.id,
@@ -30,10 +47,11 @@ function toHits(r: QuickSearchResult, locale: "ar" | "en"): Hit[] {
   const products: Hit[] = r.products.map((p) => ({
     kind: "product",
     id: p.id,
-    href: `/products/${p.id}`,
+    href: isMerchant ? `${PRODUCTS_URL}/product/${p.slug}` : `/products/${p.id}/edit`,
     title: (locale === "ar" ? p.titleAr : p.titleEn) || p.titleEn || p.titleAr,
     sub: p.price ?? "",
     thumbnail: p.thumbnail,
+    external: isMerchant,
   }));
   return [...orders, ...products];
 }
@@ -41,6 +59,8 @@ function toHits(r: QuickSearchResult, locale: "ar" | "en"): Hit[] {
 export function SearchBox({ className }: { className?: string }) {
   const { t, locale } = useI18n();
   const router = useAppRouter();
+  const me = useDashboardUser();
+  const isMerchant = me?.roleKey === "merchant";
   const [q, setQ] = React.useState("");
   const [hits, setHits] = React.useState<Hit[] | null>(null);
   const [open, setOpen] = React.useState(false);
@@ -67,7 +87,7 @@ export function SearchBox({ className }: { className?: string }) {
       void quickSearch(term)
         .then((r) => {
           if (seqRef.current !== seq) return; // stale response
-          setHits(toHits(r, locale));
+          setHits(toHits(r, locale, isMerchant));
           setActive(0);
           setOpen(true);
         })
@@ -78,7 +98,7 @@ export function SearchBox({ className }: { className?: string }) {
         });
     }, 300);
     return () => clearTimeout(timer);
-  }, [q, locale]);
+  }, [q, locale, isMerchant]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -93,6 +113,10 @@ export function SearchBox({ className }: { className?: string }) {
     setOpen(false);
     setQ("");
     setHits(null);
+    if (h.external) {
+      window.open(h.href, "_blank", "noopener");
+      return;
+    }
     router.push(h.href);
   };
 

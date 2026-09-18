@@ -11,7 +11,7 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { PasswordToggle } from "@/components/ui/PasswordToggle";
-import { authConfig, login, loginWithGoogle, verifyLoginOtp } from "@/lib/api/auth";
+import { authConfig, login, loginWithGoogle, me, verifyLoginOtp } from "@/lib/api/auth";
 import { useRedirectIfAuthenticated } from "@/lib/auth-store";
 import { GraphQLError } from "@/lib/graphql";
 
@@ -35,7 +35,7 @@ declare global {
 
 export function LoginForm() {
   const router = useAppRouter();
-  useRedirectIfAuthenticated(router);
+  useRedirectIfAuthenticated(router, me);
   const [identifier, setIdentifier] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [showPw, setShowPw] = React.useState(false);

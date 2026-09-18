@@ -117,10 +117,13 @@ export class StockReportService {
     args: StockMovementQueryArgs,
   ): Promise<StockMovementPageModel> {
     // 1 — resolve the filtered SKU set from the small, indexed table first.
+    // `viaOrders`: a merchant sees a SKU here the moment one of HIS orders
+    // moved it — marketplace/drop-shipping stock included, not just SKUs he
+    // is attributed on directly. See `skuScopeWhere`'s doc for why.
     const skuRows = await this.db.$queryRaw<{ id: bigint }[]>(Prisma.sql`
       SELECT s.id
         FROM product_skus s
-       WHERE ${skuScopeWhere(scope, { withLevel: true })}
+       WHERE ${skuScopeWhere(scope, { withLevel: true, merchantBroaden: 'viaOrders' })}
        LIMIT ${MOVEMENT_SKU_CAP + 1}
     `);
     const capped = skuRows.length > MOVEMENT_SKU_CAP;
@@ -156,10 +159,15 @@ export class StockReportService {
     // malformed row degrades to "skipped", never throws. `< to` only here; the
     // `>= from` lower bound is applied AFTER the balance walk (older rows can
     // never be "newer than" a displayed one, so post-filtering is exact).
+    //
+    // `order_merchant_id` rides along ONLY so the merchant row-guard below can
+    // read it without a second join to `orders` — a manual correction has no
+    // order, so it is NULL there and the guard falls back to SKU ownership.
     const union = Prisma.sql`
       SELECT m.sku_id AS sku_id, m.created_at AS at, 0 AS src, m.id AS row_id,
              m.qty AS qty, m.reason AS reason,
              m.order_id AS order_id, o.reference AS order_ref,
+             o.merchant_id AS order_merchant_id,
              ${moveScopeCol} AS in_scope
         FROM order_stock_moves m
         JOIN orders o ON o.id = m.order_id
@@ -169,6 +177,7 @@ export class StockReportService {
              (CAST(JSON_EXTRACT(a.diff_json,'$.stock[1]') AS SIGNED)
               - CAST(JSON_EXTRACT(a.diff_json,'$.stock[0]') AS SIGNED)) AS qty,
              'manual' AS reason, NULL AS order_id, NULL AS order_ref,
+             NULL AS order_merchant_id,
              ${manualScopeCol} AS in_scope
         FROM activity_log a
        WHERE a.entity_type = 'sku' AND a.action = 'sku.stock_changed'
@@ -182,12 +191,28 @@ export class StockReportService {
     const offset = (args.page - 1) * args.pageSize;
     const orderBy = moveOrderBy(args.sortField, args.sortDir);
 
+    // The candidate SKU set above was broadened (`viaOrders`) to include
+    // marketplace SKUs the merchant has touched — but OTHER merchants/
+    // marketers may have moved the SAME shared SKU. A guard at row level, not
+    // just at the SKU-set level, is what stops their moves leaking into this
+    // merchant's ledger: an order-driven row is his iff HIS order made it
+    // (`order_merchant_id`); a manual correction (no order) stays gated by
+    // direct SKU ownership, exactly as before this fix.
+    const merchantGuard =
+      scope.merchantId != null
+        ? Prisma.sql`AND (
+             (u.src = 0 AND u.order_merchant_id = ${scope.merchantId})
+             OR (u.src = 1 AND (s.merchant_id = ${scope.merchantId} OR s.owner_seller_id = ${scope.merchantId}))
+           )`
+        : Prisma.empty;
+
     // One derived table: the balance walk over the full move history, then the
     // window + order-id filter. `total`, tiles and the page all read from it.
     const scoped = Prisma.sql`
       SELECT * FROM (
         SELECT
-          u.src AS src, u.row_id AS row_id, u.at AS at, u.sku_id AS sku_id, u.in_scope AS in_scope,
+          u.src AS src, u.row_id AS row_id, u.at AS at, u.sku_id AS sku_id,
+          (u.in_scope = 1 ${merchantGuard}) AS in_scope,
           s.code AS sku_code, s.variety_json AS variety_json,
           s.product_id AS product_id, p.title_en AS product_title,
           c.code AS country_code,
@@ -298,13 +323,13 @@ export class StockReportService {
              COALESCE(SUM(s.stock = 0), 0) AS out_of_stock,
              COALESCE(SUM(s.stock BETWEEN 1 AND 20), 0) AS low_stock
         FROM product_skus s
-       WHERE ${skuScopeWhere(scope, { withLevel: false })}
+       WHERE ${skuScopeWhere(scope, { withLevel: false, merchantBroaden: 'viaMyProducts' })}
     `);
 
     const [cnt] = await this.db.$queryRaw<{ n: bigint }[]>(Prisma.sql`
       SELECT COUNT(*) AS n
         FROM product_skus s
-       WHERE ${skuScopeWhere(scope, { withLevel: true })}
+       WHERE ${skuScopeWhere(scope, { withLevel: true, merchantBroaden: 'viaMyProducts' })}
     `);
     const total = int(cnt?.n);
 
@@ -324,7 +349,7 @@ export class StockReportService {
       JOIN products p ON p.id = s.product_id
       JOIN countries c ON c.id = s.country_id
       LEFT JOIN users usr ON usr.id = COALESCE(s.merchant_id, s.owner_seller_id)
-      WHERE ${skuScopeWhere(scope, { withLevel: true })}
+      WHERE ${skuScopeWhere(scope, { withLevel: true, merchantBroaden: 'viaMyProducts' })}
       ORDER BY ${skuOrderBy(args.sortField, args.sortDir)}
       LIMIT ${args.pageSize} OFFSET ${offset}
     `);

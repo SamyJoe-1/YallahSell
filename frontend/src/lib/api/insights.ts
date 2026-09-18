@@ -17,9 +17,12 @@ import type { ReportFilterInput } from "./reports";
  */
 
 export interface InsightsSummary {
-  /** Products live on the marketplace: dropshipping AND admin-accepted. */
+  /** Products live on the marketplace: dropshipping AND admin-accepted. Admin card only. */
   marketplaceProducts: number;
+  /** Admin card only. */
   productsTotal: number;
+  /** Merchant card only — distinct products from the merchant's own product list. `null` on the admin view. */
+  myProductsCount?: number | null;
 
   /** Every order in the window EXCEPT pending — the rate denominator. */
   handled: number;
@@ -101,6 +104,9 @@ export interface InsightsCallCell {
   hour: number;
   calls: number;
   answered: number;
+  noAnswer: number;
+  /** A WhatsApp/email contact that went through ("Contacted"). */
+  sent: number;
 }
 
 export interface InsightsPayload {
@@ -124,7 +130,7 @@ const INSIGHTS_QUERY = `
       converted
       grain
       summary {
-        marketplaceProducts productsTotal
+        marketplaceProducts productsTotal myProductsCount
         handled handledPrev
         delivered deliveryRate deliveryRatePrev
         returned returnRate returnRatePrev
@@ -140,7 +146,7 @@ const INSIGHTS_QUERY = `
         orders handled confirmed confirmRate delivered deliveryRate
         revenue
       }
-      callLoad { weekday hour calls answered }
+      callLoad { weekday hour calls answered noAnswer sent }
     }
   }`;
 

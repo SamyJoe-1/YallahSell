@@ -42,6 +42,8 @@ interface Props {
   /** Straight segments instead of monotone curves. */
   straight?: boolean;
   legend?: boolean;
+  /** Extra content at the end of the legend row (e.g. a "Total / Average" summary for the active series). */
+  legendTrailing?: React.ReactNode;
   ariaLabel?: string;
 }
 
@@ -61,6 +63,7 @@ export function LineChart({
   formatY2,
   straight,
   legend = true,
+  legendTrailing,
   ariaLabel,
 }: Props) {
   const legendItems: LegendItem[] = series.map((s, i) => ({
@@ -85,7 +88,7 @@ export function LineChart({
           />
         )}
       </ChartFrame>
-      {legend && <Legend items={legendItems} className="mt-3 ps-2" />}
+      {legend && <Legend items={legendItems} className="mt-3 ps-2" trailing={legendTrailing} />}
     </div>
   );
 }

@@ -25,6 +25,7 @@ import {
   saveIdentity,
   verifyEmail,
   resendEmailOtp,
+  me,
 } from "@/lib/api/auth";
 import { GraphQLError } from "@/lib/graphql";
 import { useRedirectIfAuthenticated } from "@/lib/auth-store";
@@ -90,7 +91,7 @@ export function RegisterWizard({
   refCode?: string;
 }) {
   const router = useAppRouter();
-  useRedirectIfAuthenticated(router);
+  useRedirectIfAuthenticated(router, me);
   const [steps, setSteps] = React.useState(mode === 2 ? SINGLE_STEP : STEPS);
   const [[step, dir], setStep] = React.useState<[number, number]>([0, 0]);
   const [loading, setLoading] = React.useState(false);

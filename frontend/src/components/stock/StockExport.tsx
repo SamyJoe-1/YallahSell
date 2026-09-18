@@ -17,9 +17,10 @@ import {
 } from "@/lib/api/stock-report";
 
 /**
- * Per-table export: xlsx (client-side, loops the query for the whole filtered
- * set) and PDF (backend job — dense document, download once). Mirrors the
- * report pages' split.
+ * Stock Management export (059/E) — ONE consolidated trigger for both tables:
+ * xlsx (client-side, loops each query for its whole filtered set, two sheets)
+ * and PDF (backend job — one dense document, table 2 starting on a fresh
+ * page). Mirrors the report pages' xlsx/PDF split.
  */
 
 const XLSX_ROW_CAP = 20_000;
@@ -39,7 +40,7 @@ async function downloadJobFile(url: string, filename: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
 }
 
-async function movementSheet(filter: StockReportFilterInput): Promise<Sheet> {
+export async function movementSheet(filter: StockReportFilterInput): Promise<Sheet> {
   const rows: Array<Array<string | number | null>> = [];
   for (let page = 1; (page - 1) * PAGE < XLSX_ROW_CAP; page++) {
     const res = await fetchStockMovements(filter, {
@@ -80,7 +81,7 @@ async function movementSheet(filter: StockReportFilterInput): Promise<Sheet> {
   };
 }
 
-async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
+export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
   const rows: Array<Array<string | number | null>> = [];
   for (let page = 1; (page - 1) * PAGE < XLSX_ROW_CAP; page++) {
     const res = await fetchStockSkus(filter, {
@@ -119,15 +120,20 @@ async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
   };
 }
 
-export function StockExport({
-  table,
+/**
+ * ONE export trigger for the whole page (059/E) — replaced the old pair of
+ * per-table buttons. Both tables, current filter, one document:
+ *   xlsx  two sheets ("Stock movements", "SKU roster") in one workbook.
+ *   PDF   table 1's rows, then table 2 starting on a fresh page
+ *         (`StockExportTable.BOTH`, server-side — see stock-report-export.service).
+ */
+export function StockExportAll({
   filter,
-  base,
+  base = "Stock_management",
 }: {
-  table: StockExportTable;
   /** `null` while the country id map is still loading. */
   filter: StockReportFilterInput | null;
-  base: string;
+  base?: string;
 }) {
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState<string | null>(null);
@@ -140,15 +146,17 @@ export function StockExport({
       try {
         const stamp = `${filter.from}_${filter.to}`;
         if (kind === "xlsx") {
-          const sheet =
-            table === "MOVEMENTS"
-              ? await movementSheet(filter)
-              : await skuSheet(filter);
-          downloadXlsx([sheet], `${base}_${stamp}.xlsx`);
-          notify.success(`${sheet.rows.length} rows exported.`, {
-            title: "Excel export ready",
-          });
+          const [movements, skus] = await Promise.all([
+            movementSheet(filter),
+            skuSheet(filter),
+          ]);
+          downloadXlsx([movements, skus], `${base}_${stamp}.xlsx`);
+          notify.success(
+            `${movements.rows.length + skus.rows.length} rows exported across 2 sheets.`,
+            { title: "Excel export ready" },
+          );
         } else {
+          const table: StockExportTable = "BOTH";
           let job = await startStockExport(filter, table, "PDF");
           for (
             let i = 0;
@@ -205,12 +213,12 @@ export function StockExport({
     >
       <MenuItem
         title="Excel workbook"
-        detail=".xlsx · the whole filtered table"
+        detail=".xlsx · both tables, 2 sheets"
         onClick={() => run("xlsx")}
       />
       <MenuItem
         title="PDF"
-        detail="Dense document · every row"
+        detail="Dense document · both tables, table 2 on a new page"
         onClick={() => run("pdf")}
       />
     </GlassDropdown>

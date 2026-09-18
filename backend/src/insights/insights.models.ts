@@ -17,11 +17,18 @@ import { Field, Float, ID, Int, ObjectType } from '@nestjs/graphql';
 
 @ObjectType()
 export class InsightsSummaryModel {
-  // ── Card 1 — Marketplace ──────────────────────────────────────────────────
-  /** Products live on the marketplace: `is_dropshipping` AND `accepted_admin`. */
+  // ── Card 1 — Marketplace / Products ───────────────────────────────────────
+  /** Products live on the marketplace: `is_dropshipping` AND `accepted_admin`. Admin card only. */
   @Field(() => Int) marketplaceProducts!: number;
-  /** Every non-deleted product, marketplace or wholesale — the denominator. */
+  /** Every non-deleted product, marketplace or wholesale — the denominator. Admin card only. */
   @Field(() => Int) productsTotal!: number;
+  /**
+   * MERCHANT view of card 1: distinct products from this merchant's own
+   * product list. Populated only when the query is scoped to one merchant
+   * (`reports.viewOwn`); `null` on the staff/admin view, where the two fields
+   * above are shown instead.
+   */
+  @Field(() => Int, { nullable: true }) myProductsCount?: number | null;
 
   // ── Card 2 / 3 — the two settlement rates ─────────────────────────────────
   /**
@@ -133,8 +140,14 @@ export class InsightsCallCellModel {
   @Field(() => Int) weekday!: number;
   /** 0–23, UTC — the column the connection stores timestamps in. */
   @Field(() => Int) hour!: number;
+  /** Every contact logged in this cell, any result. */
   @Field(() => Int) calls!: number;
+  /** `result = 'answered'`. */
   @Field(() => Int) answered!: number;
+  /** `result = 'no_answer'`. */
+  @Field(() => Int) noAnswer!: number;
+  /** `result = 'sent'` — a WhatsApp/email contact that went through ("Contacted"). */
+  @Field(() => Int) sent!: number;
 }
 
 @ObjectType()

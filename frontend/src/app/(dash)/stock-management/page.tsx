@@ -7,10 +7,11 @@ import { CountryFlag } from "@/lib/flag";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard } from "@/components/analytics/ChartCard";
 import { StockFilterBar } from "@/components/stock/StockFilterBar";
-import { StockExport } from "@/components/stock/StockExport";
+import { StockExportAll } from "@/components/stock/StockExport";
 import { StockTable, type StockColumn, type StockSort } from "@/components/stock/StockTable";
 import { useStockFilters } from "@/components/stock/useStockFilters";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { OrderQuickView } from "../orders/OrderQuickView";
 import { fetchDialCodes } from "@/lib/api/geo";
 import {
   fetchStockMovements,
@@ -57,14 +58,35 @@ export default function StockManagementPage() {
   // SKUs and his own orders here — every row's Ownership cell would just repeat
   // his name, so the column is dropped for him on both tables.
   const staff = !!useDashboardUser()?.permissions?.includes("reports.view");
-  const mvColumns = React.useMemo(
-    () => (staff ? movementColumns : movementColumns.filter((c) => c.key !== "ownership")),
-    [staff],
-  );
-  const skColumns = React.useMemo(
-    () => (staff ? skuColumns : skuColumns.filter((c) => c.key !== "ownership")),
-    [staff],
-  );
+
+  // Merchant dashboard only (Part D): the "Order" column opens the order's
+  // popup IN PLACE rather than navigating to /orders/[id] — the row already
+  // carries everything needed to identify the order, so there is no reason to
+  // leave this page. Admin keeps the existing navigate-to-detail behavior.
+  const [quickViewOrderId, setQuickViewOrderId] = React.useState<string | null>(null);
+
+  const mvColumns = React.useMemo(() => {
+    const cols = staff
+      ? movementColumns
+      : movementColumns
+          .filter((c) => c.key !== "ownership")
+          .map((c) =>
+            c.key === "order"
+              ? { ...c, render: (r: StockMovementRow) => <OrderCellMerchant row={r} onOpen={setQuickViewOrderId} /> }
+              : c,
+          );
+    return cols;
+  }, [staff]);
+
+  // Merchant dashboard only (Part C): the real `stock` figure is hidden and
+  // the "Displayed" column is relabeled "Stock" in its place — the merchant
+  // never sees the true count, only what the storefront shows.
+  const skColumns = React.useMemo(() => {
+    if (staff) return skuColumns;
+    return skuColumns
+      .filter((c) => c.key !== "ownership" && c.key !== "stock")
+      .map((c) => (c.key === "displayed" ? { ...c, label: "Stock" } : c));
+  }, [staff]);
 
   const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
   React.useEffect(() => {
@@ -148,8 +170,22 @@ export default function StockManagementPage() {
       <header className="mb-4">
         <div className="cs-report-bar sticky top-0 z-30 -mx-4 flex flex-wrap items-center gap-2 border-b border-[var(--border)]/70 bg-[var(--bg)]/85 px-4 py-2.5 backdrop-blur-xl print:hidden sm:-mx-7 sm:px-7">
           <StockFilterBar data={data} range={data.range} />
+          <div className="ms-auto shrink-0">
+            <StockExportAll filter={apiFilter} />
+          </div>
         </div>
       </header>
+
+      {/* Merchant dashboard only (Part D): the popup this page opens in place
+          of navigating to /orders/[id]. Keyed by order id so re-opening a
+          different order is always a fresh fetch, same convention as the
+          orders list. */}
+      <OrderQuickView
+        key={quickViewOrderId ?? "none"}
+        open={quickViewOrderId !== null}
+        orderId={quickViewOrderId}
+        onClose={() => setQuickViewOrderId(null)}
+      />
 
       {error && (
         <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">
@@ -188,9 +224,6 @@ export default function StockManagementPage() {
       <div className="mt-3 grid grid-cols-1 gap-3">
         <ChartCard
           title="Stock movements"
-          actions={
-            <StockExport table="MOVEMENTS" filter={apiFilter} base="Stock_movements" />
-          }
           footer={
             mv?.capped
               ? "The filter matched too many SKUs — some are not shown. Narrow it (merchant, product, country or SKU) for the complete ledger."
@@ -225,12 +258,7 @@ export default function StockManagementPage() {
           />
         </ChartCard>
 
-        <ChartCard
-          title="Product List"
-          actions={
-            <StockExport table="SKUS" filter={apiFilter} base="Stock_skus" />
-          }
-        >
+        <ChartCard title="Product List">
           <StockTable
             rows={sk?.rows ?? []}
             columns={skColumns}
@@ -302,6 +330,32 @@ const BAND_TONE: Record<StockBand, string> = {
   LOW: "bg-amber-500/12 text-amber-700 dark:text-amber-300",
   OK: "bg-primary-500/12 text-primary-700 dark:text-primary-300",
 };
+
+/**
+ * Merchant dashboard's "Order" cell (Part D) — opens the order's popup in
+ * place instead of navigating to /orders/[id]. Same visual chip as the admin
+ * cell, a button instead of a link.
+ */
+function OrderCellMerchant({
+  row,
+  onOpen,
+}: {
+  row: StockMovementRow;
+  onOpen: (id: string) => void;
+}) {
+  if (!row.orderId) {
+    return <span className="text-[var(--text-muted)]">—</span>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(row.orderId!)}
+      className="tabular-nums font-semibold text-primary-600 hover:underline dark:text-primary-400"
+    >
+      #{row.orderId}
+    </button>
+  );
+}
 
 function SkuCell({
   code,

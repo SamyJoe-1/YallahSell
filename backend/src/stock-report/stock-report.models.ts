@@ -116,6 +116,8 @@ registerEnumType(StockSortDir, { name: 'StockSortDir' });
 export enum StockExportTable {
   MOVEMENTS = 'MOVEMENTS',
   SKUS = 'SKUS',
+  /** Both tables, one document — the single consolidated export button. */
+  BOTH = 'BOTH',
 }
 registerEnumType(StockExportTable, { name: 'StockExportTable' });
 

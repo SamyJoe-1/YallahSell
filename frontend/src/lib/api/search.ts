@@ -23,6 +23,9 @@ export interface QuickSearchProduct {
   id: string;
   titleEn: string;
   titleAr: string;
+  /** The public storefront's path segment — needed to link a merchant to the
+   * marketplace page, which is addressed by slug, never by id. */
+  slug: string;
   thumbnail: string | null;
   price: string | null;
 }
@@ -37,7 +40,7 @@ export function quickSearch(q: string): Promise<QuickSearchResult> {
     `query QuickSearch($q: String!) {
        quickSearch(q: $q) {
          orders { id clientName phone thumbnail }
-         products { id titleEn titleAr thumbnail price }
+         products { id titleEn titleAr slug thumbnail price }
        }
      }`,
     { q },

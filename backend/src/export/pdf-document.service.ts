@@ -48,6 +48,12 @@ export interface PdfSection {
   note?: string;
   columns: PdfColumn[];
   rows: Array<Array<string | number | null | undefined>>;
+  /**
+   * Start this section on a fresh page. For a multi-table document (e.g.
+   * Stock Management's combined export, 059/E) — table 1 runs its natural
+   * length, table 2 always opens clean rather than mid-page.
+   */
+  pageBreakBefore?: boolean;
 }
 
 export interface PdfDocOptions {
@@ -91,7 +97,11 @@ export class PdfDocumentService {
     ];
 
     for (const section of opts.sections) {
-      content.push({ text: section.heading, style: 'heading' });
+      content.push({
+        text: section.heading,
+        style: 'heading',
+        pageBreak: section.pageBreakBefore ? 'before' : undefined,
+      });
       if (section.note) content.push({ text: section.note, style: 'note' });
       content.push(this.table(section));
     }

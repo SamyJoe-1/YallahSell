@@ -461,17 +461,19 @@ const MERCHANT_SECTIONS: NavSection[] = [
       },
       { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
       {
-        // Reports — a TOGGLER for the merchant now: the money view plus Stock
-        // Management, right below it. Both figures are force-scoped to this
-        // merchant server-side (`reports.viewOwn`) — his orders, his SKUs only —
-        // and both pages hide the "Merchant" filter for him. Two views of the
-        // staff four; Insights / Analytics / Agent performance stay staff-only.
+        // Reports — a TOGGLER for the merchant now: the money view, Stock
+        // Management, and Insights. All three are force-scoped to this
+        // merchant server-side (`reports.viewOwn`) — his orders, his SKUs
+        // only — and hide the "Merchant"/"Agent" filters and the (staff-only)
+        // call-centre leaderboard for him. Analytics / Agent performance stay
+        // staff-only.
         key: "reports",
         labelKey: "nav.reports",
         icon: "analytics",
         children: [
           { key: "reports-overview", labelKey: "nav.reportsOverview", href: "/reports" },
           { key: "reports-stock", labelKey: "nav.stockManagement", href: "/stock-management" },
+          { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
         ],
       },
       {

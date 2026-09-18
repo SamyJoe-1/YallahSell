@@ -61,6 +61,10 @@ export interface ReportTrendBucket {
   mixInTransit: number;
   mixDelivered: number;
   mixReturned: number;
+  /** Orders in this bucket with at least one up-sell line item. */
+  upsellOrders: number;
+  /** Orders in this bucket with at least one cross-sell line item. */
+  crossSellOrders: number;
 }
 
 export interface ReportMarketRevenue {
@@ -127,6 +131,7 @@ const REPORT_QUERY = `
         orders confirmed delivered
         revenue marginProfit
         mixProcessing mixCancelled mixInTransit mixDelivered mixReturned
+        upsellOrders crossSellOrders
       }
       revenueByMarket { countryId name code currency currencySymbol revenueLocal revenueBase }
       marketPerformance {

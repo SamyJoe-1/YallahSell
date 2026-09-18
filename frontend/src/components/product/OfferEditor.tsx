@@ -7,8 +7,8 @@ import Link from "next/link";
 import { Select, type SelectOption } from "@/components/ui/Select";
 import { fieldClass } from "@/components/form/Field";
 import { SALE_TYPE_CHIPS, saleTypeSelection, ToggleChips } from "@/components/form/ToggleChips";
-import { combinations, type VarietyGroupDraft } from "@/lib/product-varieties";
-import { generateSkuCode } from "@/lib/sku-generator";
+import { combinations, describeKey, type VarietyGroupDraft } from "@/lib/product-varieties";
+import { generateSkuCode, generateVariantSkuCode } from "@/lib/sku-generator";
 import type { ProductFormData, ProductOfferForm, ProductSkuForm } from "@/lib/api/products";
 import { DeleteRowButton, PLATFORM_OWNER, SkuGroupCard } from "./SaleTypeSections";
 import { useSkuDelete } from "./useSkuDelete";
@@ -139,7 +139,7 @@ export function OfferEditor({
       offers.map((o, j) => {
         if (j !== i) return o;
         const merged = { ...o, ...next };
-        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping) };
+        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping, groups, titleEn) };
       }),
     );
 
@@ -156,7 +156,7 @@ export function OfferEditor({
     };
     onChange([
       ...offers,
-      { ...withSeed, skus: reconcileSkus(withSeed, keys, isDropshipping) },
+      { ...withSeed, skus: reconcileSkus(withSeed, keys, isDropshipping, groups, titleEn) },
     ]);
   };
 
@@ -977,6 +977,15 @@ export function reconcileSkus(
    * see. A wholesale-only product's rows come from its merchants instead.
    */
   isDropshipping = true,
+  /**
+   * The declared option groups `keys` was built from — needed only to look up
+   * a NEW combination's own value label for `generateVariantSkuCode`. Absent
+   * callers (there are none left) simply get every new row on `offer.baseSku`,
+   * same as before this per-value generator existed.
+   */
+  groups: VarietyGroupDraft[] = [],
+  /** Threaded through to `generateVariantSkuCode` for a new row's title-based base. */
+  titleEn = "",
 ): ProductSkuForm[] {
   const owned = offer.skus.filter((s) => s.ownerSellerId);
   const wholesale = offer.skus.filter(
@@ -988,19 +997,47 @@ export function reconcileSkus(
 
   const single = keys.length === 1 && keys[0] === "";
 
+  // TRUE once this offer already had at least one real (non-blank) combination
+  // row BEFORE this call — i.e. its variants were introduced earlier, not by
+  // whatever change triggered this reconciliation. Only the very first new
+  // value generated while this is FALSE gets to anchor on `offer.baseSku`.
+  const hadCombosBefore = mine.some((s) => s.varietyKey !== "");
+  let anchoredOnMainSku = false;
+
   const rows = (isDropshipping ? keys : []).map((key): ProductSkuForm => {
     const existing = mine.find((s) => s.varietyKey === key);
     const stock = single
       ? Math.max(0, offer.baseStock ?? 0)
       : Math.max(0, existing?.stock ?? offer.baseStock ?? 0);
+
+    let code: string | undefined;
+    if (single) {
+      code = offer.baseSku;
+    } else if (existing?.code?.trim()) {
+      // A combination that already had a saved SKU — carried over BYTE FOR
+      // BYTE. Adding a sibling value, or any other later edit, must never
+      // recompute a code that is already live on orders/stock.
+      code = existing.code;
+    } else {
+      // A brand-new combination: give it its OWN code instead of the whole
+      // market's `baseSku` (the old, buggy behaviour — every new value ended
+      // up sharing one code). The first new value of a freshly-introduced
+      // variant anchors on the product's existing main SKU; every other new
+      // value builds off the title instead.
+      const isFirstNewValue = !hadCombosBefore && !anchoredOnMainSku;
+      anchoredOnMainSku = anchoredOnMainSku || isFirstNewValue;
+      code = generateVariantSkuCode({
+        valueLabel: lastValueLabel(key, groups),
+        isFirstNewValue,
+        mainSku: offer.baseSku,
+        titleEn,
+      });
+    }
+
     return {
       id: existing?.id,
       varietyKey: key,
-      code: single
-        ? offer.baseSku
-        : existing?.code?.trim()
-          ? existing.code
-          : offer.baseSku,
+      code,
       traderPrice: offer.defaultTraderPrice,
       // Carried over, never rederived — this is a manual per-row pick (the
       // trader select in OfferEditor / ScenarioRow), and every OTHER field
@@ -1056,6 +1093,18 @@ export function reconcileSkus(
   );
 
   return [...rows, ...wholesaleRows, ...owned];
+}
+
+/**
+ * The label of the LAST value in a combination key — for `color:black|size:m`
+ * this is `"M"`, not `"Black · M"`. Multi-group products anchor a new
+ * combination's 2-character code on its most specific value, since that is
+ * the value most likely to be the one just added.
+ */
+function lastValueLabel(key: string, groups: VarietyGroupDraft[]): string {
+  const label = describeKey(key, groups);
+  const parts = label.split(" · ");
+  return parts[parts.length - 1] ?? label;
 }
 
 /**

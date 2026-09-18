@@ -77,6 +77,11 @@ export function StatusBreakdown({
                   )}
                 >
                   {g.label}
+                  {untouched && (
+                    <span className="ms-1.5 rounded-full bg-amber-500/15 px-1.5 py-px text-[9.5px] font-semibold normal-case text-amber-700 dark:text-amber-300">
+                      untouched
+                    </span>
+                  )}
                 </span>
               </span>
 

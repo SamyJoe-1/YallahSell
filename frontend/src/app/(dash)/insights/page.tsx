@@ -3,11 +3,12 @@
 import * as React from "react";
 import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
-import { ChartCard, Segmented } from "@/components/analytics/ChartCard";
+import { ChartCard } from "@/components/analytics/ChartCard";
 import { RankTable } from "@/components/analytics/RankTable";
 import { StatusBreakdown } from "@/components/analytics/StatusBreakdown";
-import { BAND, RateCell, bandClass } from "@/components/analytics/RateCell";
+import { BAND, RateCell, gaugeThresholds } from "@/components/analytics/RateCell";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { Avatar } from "@/components/profile/Avatar";
 import { BarChart, HeatMap, LineChart, RadialGauge, STATUS_COLOR } from "@/components/charts";
 import type { Sheet } from "@/lib/analytics/export";
@@ -42,12 +43,22 @@ import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
 const HOURS = Array.from({ length: 24 }, (_, h) => `${h}`.padStart(2, "0"));
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-type HeatMetric = "calls" | "answered";
+/** The three contact outcomes the call-activity grid breaks out — replaces the old "All contacts / Answered" toggle with all three shown at once. */
+const CALL_STATES = [
+  { key: "answered", label: "Answered", pick: (c: { answered: number }) => c.answered },
+  { key: "noAnswer", label: "No answer", pick: (c: { noAnswer: number }) => c.noAnswer },
+  { key: "sent", label: "Contacted", pick: (c: { sent: number }) => c.sent },
+] as const;
 
 export default function InsightsPage() {
   const data = useReportFilters();
   const { apiInput } = data;
-  const [heatMetric, setHeatMetric] = React.useState<HeatMetric>("calls");
+  // A merchant (`reports.viewOwn`) reads his own numbers only — the "Merchant"
+  // and "Agent" filters are already hidden for him by `ReportFilterBar`
+  // (shared with `/reports`). Here it additionally hides the staff-only
+  // call-centre leaderboard and swaps card 1 for his own product count.
+  const user = useDashboardUser();
+  const isMerchant = user?.roleKey === "merchant";
 
   // The country filter travels as ISO codes (shared with the sibling pages);
   // the API wants ids. Wait for the map before firing so a filtered load never
@@ -133,17 +144,27 @@ export default function InsightsPage() {
    */
   const recentFirst = React.useMemo(() => [...trend].reverse(), [trend]);
 
-  /** The sparse call grid expanded to the full 7 x 24 the heat map draws. */
-  const heat = React.useMemo(() => {
-    const grid: number[][] = Array.from({ length: 7 }, () =>
-      Array.from({ length: 24 }, () => 0),
-    );
-    for (const c of payload?.callLoad ?? []) {
-      if (c.weekday < 0 || c.weekday > 6 || c.hour < 0 || c.hour > 23) continue;
-      grid[c.weekday][c.hour] = heatMetric === "calls" ? c.calls : c.answered;
-    }
-    return grid;
-  }, [payload, heatMetric]);
+  /**
+   * The sparse call grid expanded to the full 7 x 24 the heat maps draw — one
+   * grid per contact state (Answered / No answer / Contacted), each with its
+   * own running total so a state with nothing in the window can be dropped
+   * from the display entirely rather than rendered as an empty grid.
+   */
+  const heatByState = React.useMemo(() => {
+    return CALL_STATES.map((state) => {
+      const grid: number[][] = Array.from({ length: 7 }, () =>
+        Array.from({ length: 24 }, () => 0),
+      );
+      let total = 0;
+      for (const c of payload?.callLoad ?? []) {
+        if (c.weekday < 0 || c.weekday > 6 || c.hour < 0 || c.hour > 23) continue;
+        const v = state.pick(c);
+        grid[c.weekday][c.hour] = v;
+        total += v;
+      }
+      return { ...state, grid, total };
+    }).filter((s) => s.total > 0);
+  }, [payload]);
 
 
   const buildSheets = React.useCallback((): Sheet[] => {
@@ -178,7 +199,7 @@ export default function InsightsPage() {
           ["Contacts logged", sm.calls, `phone ${sm.callsPhone} · WhatsApp ${sm.callsWhatsapp} · email ${sm.callsEmail}`],
           ["Confirmation rate", pct(sm.confirmationRate), "reached confirmation ÷ non-pending"],
           ["Answer rate", pct(sm.answerRate), `${sm.answered} answered / ${sm.noAnswer} no answer (sent excluded)`],
-          ["Untouched orders", sm.pending, "still pending — nobody has started"],
+          ["Pending orders (untouched)", sm.pending, "still pending — nobody has started"],
         ],
       },
       {
@@ -296,16 +317,29 @@ export default function InsightsPage() {
         }
       >
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard
-            label="Marketplace"
-            sub="dropshipping products"
-            tone="brand"
-            hasDelta={false}
-            value={s ? compact(s.marketplaceProducts) : "—"}
-            trend={trend.map(() => s?.marketplaceProducts ?? 0)}
-            trendLabels={labels}
-            format={compact}
-          />
+          {isMerchant ? (
+            <StatCard
+              label="Products"
+              sub="your product list"
+              tone="brand"
+              hasDelta={false}
+              value={s ? compact(s.myProductsCount ?? 0) : "—"}
+              trend={trend.map(() => s?.myProductsCount ?? 0)}
+              trendLabels={labels}
+              format={compact}
+            />
+          ) : (
+            <StatCard
+              label="Marketplace"
+              sub="dropshipping products"
+              tone="brand"
+              hasDelta={false}
+              value={s ? compact(s.marketplaceProducts) : "—"}
+              trend={trend.map(() => s?.marketplaceProducts ?? 0)}
+              trendLabels={labels}
+              format={compact}
+            />
+          )}
           <StatCard
             label="Delivery rate"
             sub="pending excluded"
@@ -358,13 +392,13 @@ export default function InsightsPage() {
                   value={s?.confirmationRate ?? 0}
                   label="Confirmation"
                   caption="higher is better"
-                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                  {...gaugeThresholds("confirmation")}
                 />
                 <RadialGauge
                   value={s?.deliveryRate ?? 0}
                   label="Delivery"
                   caption="higher is better"
-                  thresholds={{ bad: BAND.bad, good: BAND.good }}
+                  {...gaugeThresholds("delivery")}
                 />
                 <RadialGauge
                   value={s?.answerRate ?? 0}
@@ -376,20 +410,20 @@ export default function InsightsPage() {
                   value={s?.returnRate ?? 0}
                   label="Returns"
                   caption="lower is better"
-                  invert
-                  thresholds={{ good: BAND.bad, bad: BAND.good }}
+                  {...gaugeThresholds("rto")}
                 />
               </div>
             </ChartCard>
 
             <ChartCard
-              title="Confirmation and delivery over time"
+              title="Order outcomes over time"
+              description="Confirmation, delivery and return rates, all over the non-pending population."
             >
               <LineChart
                 height={188}
                 labels={labels}
                 formatY={(n) => `${(n * 100).toFixed(0)}%`}
-                ariaLabel="Confirmation and delivery rate over time"
+                ariaLabel="Confirmation, delivery and return rate over time"
                 series={[
                   {
                     key: "confirm",
@@ -406,6 +440,13 @@ export default function InsightsPage() {
                     color: STATUS_COLOR.delivered,
                     format: (n) => pct(n),
                   },
+                  {
+                    key: "returned",
+                    label: "Return rate",
+                    values: trend.map((b) => (b.handled > 0 ? b.returned / b.handled : 0)),
+                    color: STATUS_COLOR.returned,
+                    format: (n) => pct(n),
+                  },
                 ]}
               />
             </ChartCard>
@@ -413,6 +454,8 @@ export default function InsightsPage() {
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-3">
+          {/* Staff only — a merchant has no agents to rank. */}
+          {!isMerchant && (
           <ChartCard
             title="Call-centre leaderboard"
           >
@@ -480,6 +523,7 @@ export default function InsightsPage() {
                       <RateCell
                         value={a.confirmRate}
                         denom={a.handled}
+                        kind="confirmation"
                         className="text-[11px] font-semibold"
                       />
                     </span>
@@ -502,6 +546,7 @@ export default function InsightsPage() {
                       <RateCell
                         value={a.deliveryRate}
                         denom={a.handled}
+                        kind="delivery"
                         className="text-[11px] font-semibold"
                       />
                     </span>
@@ -521,6 +566,7 @@ export default function InsightsPage() {
               ]}
             />
           </ChartCard>
+          )}
 
           <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
             <ChartCard
@@ -606,6 +652,7 @@ export default function InsightsPage() {
                       <RateCell
                         value={b.handled > 0 ? b.delivered / b.handled : 0}
                         denom={b.handled}
+                        kind="delivery"
                         className="font-semibold"
                       />
                     ),
@@ -620,6 +667,7 @@ export default function InsightsPage() {
                       <RateCell
                         value={b.handled > 0 ? b.returned / b.handled : 0}
                         denom={b.handled}
+                        kind="rto"
                         invert
                       />
                     ),
@@ -630,31 +678,32 @@ export default function InsightsPage() {
           </div>
 
           <ChartCard
-            title="When the phones ring"
-            actions={
-              <Segmented
-                value={heatMetric}
-                onChange={setHeatMetric}
-                ariaLabel="Heat map metric"
-                options={[
-                  { value: "calls", label: "All contacts" },
-                  { value: "answered", label: "Answered" },
-                ]}
-              />
-            }
+            title="Call activity by hour"
+            description="When contacts land, by weekday and hour (UTC). All three outcomes always show — a state with nothing in the window is dropped rather than drawn empty."
           >
-            <HeatMap
-              values={heat}
-              rowLabels={WEEKDAYS}
-              colLabels={HOURS}
-              colLabelStep={2}
-              format={(n) =>
-                heatMetric === "calls"
-                  ? `${num(n)} contacts logged`
-                  : `${num(n)} answered`
-              }
-              ariaLabel="Contacts logged by hour and weekday, UTC"
-            />
+            {heatByState.length === 0 ? (
+              <p className="py-10 text-center text-[12.5px] text-[var(--text-muted)]">
+                No contacts logged in this window.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-5">
+                {heatByState.map((state) => (
+                  <div key={state.key}>
+                    <p className="mb-1.5 text-[11.5px] font-semibold text-[var(--text)]">
+                      {state.label}
+                    </p>
+                    <HeatMap
+                      values={state.grid}
+                      rowLabels={WEEKDAYS}
+                      colLabels={HOURS}
+                      colLabelStep={2}
+                      format={(n) => `${num(n)} contacts`}
+                      ariaLabel={`${state.label} contacts by hour and weekday, UTC`}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
           </ChartCard>
         </div>
       </div>

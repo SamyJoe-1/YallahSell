@@ -50,6 +50,15 @@ function clipSlug(slug: string): string {
   return slug.length > SLUG_MAX ? `${slug.slice(0, SLUG_MAX)}…` : slug;
 }
 
+/** Same hard-cap-plus-ellipsis pattern as `clipSlug`, for the Product (title)
+ *  and Category columns — display only, the underlying value is untouched
+ *  and the full text stays available in the `title` tooltip. */
+const TITLE_MAX = 30;
+const CATEGORY_MAX = 18;
+function clipText(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max)}…` : value;
+}
+
 /** Local, like the icons on /users — the shared cells module carries only the ones every table uses. */
 function TagIcon() {
   return (
@@ -197,7 +206,7 @@ export default function ProductsPage() {
               <span className="h-8 w-8 rounded bg-[var(--surface-muted)]" />
             )}
             <TwoLine
-              primary={p.title}
+              primary={<span title={p.title}>{clipText(p.title, TITLE_MAX)}</span>}
               secondary={
                 // Slug + copy-URL only when the product actually has a public
                 // storefront page — same gate as the "View" row action
@@ -215,7 +224,17 @@ export default function ProductsPage() {
           </span>
         ),
       },
-      { key: "category", label: t("col.category"), secondary: true, render: (p) => p.categoryName ?? "—" },
+      {
+        key: "category",
+        label: t("col.category"),
+        secondary: true,
+        render: (p) =>
+          p.categoryName ? (
+            <span title={p.categoryName}>{clipText(p.categoryName, CATEGORY_MAX)}</span>
+          ) : (
+            "—"
+          ),
+      },
       {
         key: "markets",
         sortable: true,

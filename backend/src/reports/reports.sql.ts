@@ -12,7 +12,11 @@ import type { ReportWindow } from './reports.range';
  * `dateField` enum is this whitelist (never string interpolation of input).
  */
 
-/** The status set that "reached confirmation" — the denominator for every rate. */
+/**
+ * The status set that "reached confirmation" — used for the `confirmed` COUNT
+ * on the trend (a separate metric from the rate denominator below; it is NOT
+ * `HANDLED_NOT_PENDING`).
+ */
 export const DENOM_STATUSES = [
   'confirmed',
   'wfd',
@@ -122,3 +126,16 @@ export const REVENUE_BASE_EXPR = Prisma.raw('(o.grand_total / o.exchange_rate)')
 export const DENOM_IN = Prisma.raw(
   `o.status IN (${DENOM_STATUSES.map((s) => `'${s}'`).join(',')})`,
 );
+
+/**
+ * The RATE denominator, unified with `/insights` (`InsightsService.queryCore`):
+ * every order that is not `pending`. A `pending` order has not been touched
+ * yet, so counting it against delivery/RTO/confirmation would report the
+ * backlog as a failure rather than as work not yet started.
+ *
+ * Reports and Insights read the SAME orders table and MUST report the SAME
+ * rate for the same population — this constant is the single place that
+ * denominator is spelled out on the Reports side (mirrors `SUM(o.status <>
+ * 'pending')` in `insights.service.ts`).
+ */
+export const HANDLED_NOT_PENDING = Prisma.raw(`o.status <> 'pending'`);

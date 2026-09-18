@@ -525,7 +525,7 @@ export function ProductForm({ productId }: { productId?: number }) {
     setGroups(next);
     const keys = combinations(next);
     setOffers((prev) =>
-      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping) })),
+      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping, next, title.en) })),
     );
   };
 
@@ -1049,15 +1049,33 @@ export function ProductForm({ productId }: { productId?: number }) {
           <h1 className="text-xl font-bold tracking-tight">
             {productId ? title.en || `Product #${productId}` : "Add product"}
           </h1>
-          <p className="mt-0.5 text-sm text-[var(--text-body)]">
-            {data.product ? data.product.statusLabel : "New — starts at moderator approval"}
-          </p>
+          {data.product && (
+            <p className="mt-0.5 text-sm text-[var(--text-body)]">{data.product.statusLabel}</p>
+          )}
         </div>
-        <Link href="/products">
-          <Button size="sm" variant="outline">
-            ← Products
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2">
+          {!data.product && (
+            // Nothing is saved to the database yet at this point (see the
+            // `productId` check above) — the only thing to "discard" is the
+            // in-progress local draft (`discardDraft`, same as the restored-
+            // draft banner below uses). Replaces the old static
+            // "New — starts at moderator approval" line: that fact now lives
+            // in the tooltip instead of as body text.
+            <Button
+              size="sm"
+              variant="warning"
+              onClick={discardDraft}
+              title="A saved product stays a draft — hidden from the marketplace — until it clears review."
+            >
+              Discard draft
+            </Button>
+          )}
+          <Link href="/products">
+            <Button size="sm" variant="outline">
+              ← Products
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* The approval panel is a reviewer surface — a merchant never sees it.

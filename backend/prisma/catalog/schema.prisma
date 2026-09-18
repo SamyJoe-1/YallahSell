@@ -1997,6 +1997,25 @@ model Order {
   @@map("orders")
 }
 
+/// Stock Management (059) — one row per (merchant, SKU code, product) a
+/// merchant has ACTUALLY moved stock on, marketplace or his own. Scopes the
+/// "Product List" table on a merchant dashboard: his own SKUs plus only the
+/// marketplace SKUs he has touched, never the whole catalog. Populated by
+/// `MyProductsSkusService` from `order_stock_moves` joined through
+/// `orders.merchantId` — never written from a request path. Owns no FK on
+/// purpose; see the migration header for why `sku` is the code, not an id.
+model MyProductsSku {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  merchantId BigInt   @map("merchant_id") @db.UnsignedBigInt
+  sku        String   @map("sku") @db.VarChar(64)
+  productId  Int      @map("product_id") @db.UnsignedInt
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(3)
+
+  @@unique([merchantId, sku, productId], map: "uq_mps_merchant_sku_product")
+  @@index([merchantId], map: "idx_mps_merchant")
+  @@map("my_products_skus")
+}
+
 /// Four kinds in ONE table, differing only in how they are priced.
 ///
 /// NO PARENT POINTER. An up-sell is joined to its primary by `skuId` — it is

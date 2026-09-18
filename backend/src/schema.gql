@@ -1287,6 +1287,8 @@ type InsightsCallCellModel {
   answered: Int!
   calls: Int!
   hour: Int!
+  noAnswer: Int!
+  sent: Int!
   weekday: Int!
 }
 
@@ -1325,6 +1327,7 @@ type InsightsSummaryModel {
   handled: Int!
   handledPrev: Int!
   marketplaceProducts: Int!
+  myProductsCount: Int
   noAnswer: Int!
   pending: Int!
   productsTotal: Int!
@@ -3943,6 +3946,7 @@ type QuickSearchOrder {
 type QuickSearchProduct {
   id: ID!
   price: String
+  slug: String!
   thumbnail: String
   titleAr: String!
   titleEn: String!
@@ -4109,6 +4113,7 @@ type ReportSummaryModel {
 
 type ReportTrendBucketModel {
   confirmed: Int!
+  crossSellOrders: Int!
   delivered: Int!
   key: String!
   label: String!
@@ -4120,6 +4125,7 @@ type ReportTrendBucketModel {
   mixReturned: Int!
   orders: Int!
   revenue: String!
+  upsellOrders: Int!
 }
 
 input RequestInvoicePaymentInput {
@@ -4419,6 +4425,7 @@ enum StockExportFormat {
 }
 
 enum StockExportTable {
+  BOTH
   MOVEMENTS
   SKUS
 }

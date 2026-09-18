@@ -89,7 +89,28 @@ export function stockLevelSql(level: StockLevelFilter): Prisma.Sql | null {
  */
 export function skuScopeWhere(
   scope: StockScope,
-  opts: { withLevel: boolean },
+  opts: {
+    withLevel: boolean;
+    /**
+     * Broaden the merchant predicate beyond direct SKU ownership (016 bug
+     * fix). A merchant does not only own SKUs he is `merchant_id`/
+     * `owner_seller_id` on ("services") — he also DISPATCHES marketplace
+     * (pooled drop-shipping) SKUs, which carry no merchant attribution on
+     * `product_skus` by design (012). Ownership of THAT stock movement is
+     * decided the same way the Orders section decides who owns an order:
+     * `orders.merchant_id` — never a new column on the movement/SKU tables.
+     *
+     *   `viaOrders`   EXISTS a stock move on this SKU whose order belongs to
+     *                 the merchant. Used by the movement ledger, where "have
+     *                 I moved this SKU" IS the question being asked.
+     *   `viaMyProducts` EXISTS a row in `my_products_skus` (059) — the
+     *                 pre-computed "have I ever touched this SKU" fact used
+     *                 by the SKU roster ("Product List"), so that hot page
+     *                 is a plain indexed lookup instead of a per-page join
+     *                 across the whole movement ledger.
+     */
+    merchantBroaden?: 'viaOrders' | 'viaMyProducts';
+  },
 ): Prisma.Sql {
   const parts: Prisma.Sql[] = [Prisma.sql`s.deleted_at IS NULL`];
 
@@ -97,9 +118,26 @@ export function skuScopeWhere(
     parts.push(Prisma.sql`s.country_id IN (${Prisma.join(scope.countryIds)})`);
   }
   if (scope.merchantId != null) {
-    parts.push(
-      Prisma.sql`(s.merchant_id = ${scope.merchantId} OR s.owner_seller_id = ${scope.merchantId})`,
-    );
+    const direct = Prisma.sql`s.merchant_id = ${scope.merchantId} OR s.owner_seller_id = ${scope.merchantId}`;
+    if (opts.merchantBroaden === 'viaOrders') {
+      parts.push(
+        Prisma.sql`(${direct} OR EXISTS (
+           SELECT 1 FROM order_stock_moves osm
+             JOIN orders oo ON oo.id = osm.order_id
+            WHERE osm.sku_id = s.id AND oo.merchant_id = ${scope.merchantId}
+        ))`,
+      );
+    } else if (opts.merchantBroaden === 'viaMyProducts') {
+      parts.push(
+        Prisma.sql`(${direct} OR EXISTS (
+           SELECT 1 FROM my_products_skus mps
+            WHERE mps.merchant_id = ${scope.merchantId}
+              AND mps.sku = s.code AND mps.product_id = s.product_id
+        ))`,
+      );
+    } else {
+      parts.push(Prisma.sql`(${direct})`);
+    }
   }
   if (scope.productId != null) {
     parts.push(Prisma.sql`s.product_id = ${scope.productId}`);

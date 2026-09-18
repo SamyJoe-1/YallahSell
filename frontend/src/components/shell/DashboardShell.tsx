@@ -86,7 +86,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         setUser(u);
         setReady(true);
       })
-      .catch(() => router.replace("/login"));
+      .catch(() => {
+        // Session is stale or the backend is unreachable — clear the token
+        // before leaving. Otherwise /login's own auth check (see
+        // useRedirectIfAuthenticated) sees a token, tries to bounce straight
+        // back here, and the two guards ping-pong forever.
+        authStore.clear();
+        router.replace("/login");
+      });
   }, [router]);
 
   // Keep --cs-shell-inset in sync with the real width the desktop sidebar

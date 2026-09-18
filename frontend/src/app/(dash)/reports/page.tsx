@@ -5,6 +5,7 @@ import { ReportHeader } from "@/components/analytics/ReportHeader";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard, Segmented } from "@/components/analytics/ChartCard";
 import { RankTable, type RankColumn } from "@/components/analytics/RankTable";
+import { rateBandClass } from "@/components/analytics/RateCell";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
 import { BarChart, DonutChart, LineChart, SERIES, STATUS_COLOR } from "@/components/charts";
 import { CountryFlag } from "@/lib/flag";
@@ -111,6 +112,34 @@ export default function ReportsPage() {
     () => (payload?.trend ?? []).map((b) => b.label),
     [payload],
   );
+
+  /**
+   * Total / average for the tab currently on screen — shown beside the
+   * coloured-square legend under the "Revenue and margin profit" chart. Each
+   * tab has one headline series (orders / delivered / revenue); the extra
+   * up-sell / cross-sell lines on the Orders tab are a rate, not a total, so
+   * they are excluded from this summary on purpose.
+   */
+  const activeSeriesValues = React.useMemo(() => {
+    const t = payload?.trend ?? [];
+    if (metric === "orders") return t.map((b) => b.orders);
+    if (metric === "delivered") return t.map((b) => b.delivered);
+    return t.map((b) => Number(b.revenue));
+  }, [payload, metric]);
+  const activeTotal = activeSeriesValues.reduce((a, b) => a + b, 0);
+  const activeAvg = activeSeriesValues.length > 0 ? activeTotal / activeSeriesValues.length : 0;
+  const activeFormat = metric === "revenue" ? (n: number) => m(n, { compact: true }) : compact;
+  const legendTrailing =
+    activeSeriesValues.length > 0 ? (
+      <>
+        <span>
+          Total <b className="font-semibold text-[var(--text)]">{activeFormat(activeTotal)}</b>
+        </span>
+        <span>
+          Avg <b className="font-semibold text-[var(--text)]">{activeFormat(activeAvg)}</b>
+        </span>
+      </>
+    ) : undefined;
 
   const buildSheets = React.useCallback((): Sheet[] => {
     if (!payload) return [];
@@ -258,7 +287,9 @@ export default function ReportsPage() {
       render: (p) => (
         <span className="tabular-nums text-[var(--text-muted)]">
           {num(p.delivered)}{" "}
-          <span className="text-[11px]">({pct(p.deliveryRate)})</span>
+          <span className={`text-[11px] font-semibold ${rateBandClass("delivery", p.deliveryRate)}`}>
+            ({pct(p.deliveryRate)})
+          </span>
         </span>
       ),
     },
@@ -376,6 +407,8 @@ export default function ReportsPage() {
               height={300}
               labels={trendLabels}
               formatY={metric === "revenue" ? (n) => m(n, { compact: true }) : compact}
+              formatY2={metric === "orders" ? (n) => `${(n * 100).toFixed(0)}%` : undefined}
+              legendTrailing={legendTrailing}
               ariaLabel={`${metric} over the window`}
               series={
                 metric === "orders"
@@ -386,7 +419,28 @@ export default function ReportsPage() {
                         values: (payload?.trend ?? []).map((b) => b.orders),
                         color: SERIES[3],
                         area: true,
-                        format: compact,
+                        // Value + its share of every order in the selected period.
+                        format: (n) => `${compact(n)} (${pct(s && s.orders > 0 ? n / s.orders : 0)})`,
+                      },
+                      {
+                        key: "upsell",
+                        label: "Up-sell",
+                        values: (payload?.trend ?? []).map((b) =>
+                          b.orders > 0 ? b.upsellOrders / b.orders : 0,
+                        ),
+                        color: SERIES[1],
+                        axis: "right",
+                        format: (n) => pct(n),
+                      },
+                      {
+                        key: "crossSell",
+                        label: "Cross-sell",
+                        values: (payload?.trend ?? []).map((b) =>
+                          b.orders > 0 ? b.crossSellOrders / b.orders : 0,
+                        ),
+                        color: SERIES[2],
+                        axis: "right",
+                        format: (n) => pct(n),
                       },
                     ]
                   : metric === "delivered"
@@ -469,7 +523,7 @@ export default function ReportsPage() {
 
           <ChartCard
             title="Market performance"
-            description="Delivery and RTO rates are over orders that reached confirmation (confirmed + WFD + DIP + delivered + returned). Ordered by revenue."
+            description="Delivery and RTO rates are over orders that are not pending — the same denominator as Insights. Ordered by revenue."
           >
             <RankTable
               ranked
@@ -506,13 +560,7 @@ export default function ReportsPage() {
                   align: "end",
                   render: (r) => (
                     <span
-                      className={
-                        r.deliveryRate >= 0.8
-                          ? "font-semibold tabular-nums text-emerald-600 dark:text-emerald-400"
-                          : r.deliveryRate >= 0.6
-                            ? "font-semibold tabular-nums text-amber-600 dark:text-amber-400"
-                            : "font-semibold tabular-nums text-red-600 dark:text-red-400"
-                      }
+                      className={`font-semibold tabular-nums ${rateBandClass("delivery", r.deliveryRate)}`}
                     >
                       {pct(r.deliveryRate)}
                     </span>
@@ -523,7 +571,9 @@ export default function ReportsPage() {
                   label: "RTO rate",
                   align: "end",
                   render: (r) => (
-                    <span className="tabular-nums text-[var(--text-muted)]">{pct(r.rtoRate)}</span>
+                    <span className={`font-semibold tabular-nums ${rateBandClass("rto", r.rtoRate)}`}>
+                      {pct(r.rtoRate)}
+                    </span>
                   ),
                 },
                 {

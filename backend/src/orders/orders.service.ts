@@ -1170,6 +1170,7 @@ export class OrdersService {
       id: string;
       titleEn: string;
       titleAr: string;
+      slug: string;
       thumbnail: string | null;
       price: string | null;
     }>;
@@ -1216,6 +1217,7 @@ export class OrdersService {
                   id: true,
                   titleEn: true,
                   titleAr: true,
+                  slug: true,
                   thumbnail: true,
                   price: true,
                 },
@@ -1225,6 +1227,7 @@ export class OrdersService {
                   id: number;
                   titleEn: string;
                   titleAr: string;
+                  slug: string;
                   thumbnail: string | null;
                   price: Prisma.Decimal | null;
                 }>,
@@ -1265,6 +1268,7 @@ export class OrdersService {
             id: p.id.toString(),
             titleEn: p.titleEn,
             titleAr: p.titleAr,
+            slug: p.slug,
             thumbnail: absoluteMediaUrl(p.thumbnail) ?? null,
             price: p.price != null ? p.price.toFixed(2) : null,
           })),

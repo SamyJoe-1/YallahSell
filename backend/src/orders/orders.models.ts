@@ -1153,12 +1153,16 @@ export class QuickSearchOrderModel {
 }
 
 /** The navbar omni-search — one hit, products side. `price` is DECIMAL as a
- * string (never a double), null when the product has no base price set. */
+ * string (never a double), null when the product has no base price set.
+ * `slug` is the public storefront's path segment — the caller needs it to
+ * decide where the hit goes (admin → edit page by id, merchant → the public
+ * marketplace page, which is only ever addressed by slug, never id). */
 @ObjectType('QuickSearchProduct')
 export class QuickSearchProductModel {
   @Field(() => ID) id!: string;
   @Field() titleEn!: string;
   @Field() titleAr!: string;
+  @Field() slug!: string;
   @Field(() => String, { nullable: true }) thumbnail!: string | null;
   @Field(() => String, { nullable: true }) price!: string | null;
 }

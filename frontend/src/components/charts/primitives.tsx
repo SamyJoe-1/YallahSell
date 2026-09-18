@@ -211,7 +211,16 @@ export interface LegendItem {
   dashed?: boolean;
 }
 
-export function Legend({ items, className }: { items: LegendItem[]; className?: string }) {
+export function Legend({
+  items,
+  className,
+  trailing,
+}: {
+  items: LegendItem[];
+  className?: string;
+  /** Extra content at the end of the row (e.g. a "Total / Average" summary). */
+  trailing?: React.ReactNode;
+}) {
   return (
     <ul className={cn("flex flex-wrap items-center gap-x-4 gap-y-1.5", className)}>
       {items.map((it) => (
@@ -228,6 +237,11 @@ export function Legend({ items, className }: { items: LegendItem[]; className?: 
           <span className="font-medium">{it.label}</span>
         </li>
       ))}
+      {trailing && (
+        <li className="ms-auto flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+          {trailing}
+        </li>
+      )}
     </ul>
   );
 }

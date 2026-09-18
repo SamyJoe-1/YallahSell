@@ -55,7 +55,7 @@ export const STATUS_GROUPS: ReadonlyArray<{
   label: string;
   statuses: readonly string[];
 }> = [
-  { key: 'pending', label: 'Untouched', statuses: ['pending'] },
+  { key: 'pending', label: 'Pending', statuses: ['pending'] },
   {
     key: 'processing',
     label: 'Processing',
@@ -128,6 +128,8 @@ interface CallCellRow {
   hour: unknown;
   c: unknown;
   answered: unknown;
+  no_answer: unknown;
+  sent: unknown;
 }
 
 /**
@@ -242,15 +244,18 @@ export class InsightsService {
    * document tier: freshness is `bumpVersion('catalog')`, which every product
    * create / edit / status change already calls.
    */
-  private async marketplaceCounts(
-    scope: ReportScope,
-  ): Promise<{ marketplaceProducts: number; productsTotal: number }> {
+  private async marketplaceCounts(scope: ReportScope): Promise<{
+    marketplaceProducts: number;
+    productsTotal: number;
+    myProductsCount: number | null;
+  }> {
     const cver = await this.cache.version('catalog');
     const csig = createHash('sha1')
       .update(
         JSON.stringify({
           cc: scope.countryIds ?? null,
           p: scope.productId?.toString() ?? null,
+          m: scope.merchantId?.toString() ?? null,
         }),
       )
       .digest('hex');
@@ -258,13 +263,56 @@ export class InsightsService {
       `ins:mp:v${cver}:${csig}`,
       InsightsService.PRODUCT_TTL,
       async () => {
+        // A merchant caller (`reports.viewOwn`, arriving with `merchantId`
+        // already forced to their own id) sees card 1 as "Products": their own
+        // list, not the platform totals — those two numbers below are the
+        // admin card and stay 0 on the merchant view (the frontend switches on
+        // `myProductsCount` being non-null rather than on role, so the split
+        // lives in one place).
+        if (scope.merchantId != null) {
+          const myProductsCount = await this.countMerchantOwnProducts(
+            scope.merchantId,
+          );
+          return { marketplaceProducts: 0, productsTotal: 0, myProductsCount };
+        }
         const [marketplaceProducts, productsTotal] = await Promise.all([
           this.countMarketplaceProducts(scope),
           this.countProducts(scope),
         ]);
-        return { marketplaceProducts, productsTotal };
+        return { marketplaceProducts, productsTotal, myProductsCount: null };
       },
     );
+  }
+
+  /**
+   * Merchant "Products" card: distinct products from the merchant's OWN
+   * product list — the union of:
+   *   1. marketplace products this merchant has touched via a stock move
+   *      (`my_products_skus`, 059 — synced from `order_stock_moves` by
+   *      `MyProductsSkusService`), and
+   *   2. this merchant's own Services/wholesale SKUs (`saleType = 'wholesale'`
+   *      on `ProductSku`), which may have zero stock moves yet (a brand new
+   *      listing) and would otherwise be invisible on this card.
+   *
+   * Grouped by `productId` so it is a PRODUCT count, not a SKU count.
+   */
+  private async countMerchantOwnProducts(merchantId: bigint): Promise<number> {
+    const [touched, own] = await Promise.all([
+      this.db.myProductsSku.findMany({
+        where: { merchantId },
+        select: { productId: true },
+        distinct: ['productId'],
+      }),
+      this.db.productSku.findMany({
+        where: { merchantId, saleType: 'wholesale', deletedAt: null },
+        select: { productId: true },
+        distinct: ['productId'],
+      }),
+    ]);
+    return new Set([
+      ...touched.map((r) => r.productId),
+      ...own.map((r) => r.productId),
+    ]).size;
   }
 
   /** Called by the order + contact write paths. */
@@ -406,6 +454,8 @@ export class InsightsService {
           hour: num(r.hour),
           calls: num(r.c),
           answered: num(r.answered),
+          noAnswer: num(r.no_answer),
+          sent: num(r.sent),
         }),
       ),
     };
@@ -644,7 +694,9 @@ export class InsightsService {
         DAYOFWEEK(oc.occurred_at) - 1             AS weekday,
         HOUR(oc.occurred_at)                      AS hour,
         COUNT(*)                                  AS c,
-        SUM(oc.result = 'answered')               AS answered
+        SUM(oc.result = 'answered')               AS answered,
+        SUM(oc.result = 'no_answer')              AS no_answer,
+        SUM(oc.result = 'sent')                   AS sent
       FROM order_contacts oc
       JOIN orders o ON o.id = oc.order_id
       WHERE ${scopeWhere(scope)}

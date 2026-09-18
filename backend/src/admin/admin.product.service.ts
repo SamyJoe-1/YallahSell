@@ -1838,8 +1838,7 @@ export class AdminProductService {
       };
       if (id !== undefined) {
         // Keyed on the id we just read INSIDE this transaction, so the row
-        // cannot have been repointed underneath us. `code` is never rewritten:
-        // it is printed on picking slips and referenced by orders.
+        // cannot have been repointed underneath us.
         const prior = priorByLane.get(lane);
         if (
           stockLog &&
@@ -1854,7 +1853,24 @@ export class AdminProductService {
             to: sku.stock,
           });
         }
-        await tx.productSku.update({ where: { id }, data: skuData });
+        // A code the admin deliberately retyped is honoured, not silently
+        // reverted. Auto-generation only ever FILLS the box for a brand-new
+        // row (the `else` branch below) — it must never fight the admin for
+        // a value he already touched. Checked for uniqueness the same way a
+        // create is: NOT NULL/unique per (code, saleType, merchant), so a
+        // typo that collides with another product fails with a named error
+        // instead of a raw duplicate-key one.
+        const trimmedCode = sku.code?.trim();
+        const codeChanged = trimmedCode && prior && trimmedCode !== prior.code;
+        await tx.productSku.update({
+          where: { id },
+          data: {
+            ...skuData,
+            ...(codeChanged
+              ? { code: await this.assertCodeFree(tx, trimmedCode, sku.saleType, merchantKey) }
+              : {}),
+          },
+        });
       } else {
         if (countryCode === undefined) {
           const country = await tx.country.findUnique({

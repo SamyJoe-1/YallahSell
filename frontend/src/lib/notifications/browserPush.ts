@@ -61,20 +61,30 @@ export function fireBrowserNotification(n: LiveNotification): void {
       // in-app bell already reflects the arrival, so this is not fatal.
     });
 
+  // TEMP DEBUG — remove once the OS-toast bug is confirmed fixed.
+  console.log("[browserPush] permission check", {
+    hasNotification: "Notification" in window,
+    permission: "Notification" in window ? Notification.permission : "n/a",
+  });
+
   if (!("Notification" in window) || Notification.permission !== "granted") return;
 
   try {
+    console.log("[browserPush] constructing Notification", { id: n.id, title: n.title });
     const os = new Notification(n.title, {
       body: n.body ?? undefined,
       icon: "/brand/logo-icon.png",
       tag: n.id, // a stream reconnect re-delivering the same id replaces, not stacks
     });
+    console.log("[browserPush] Notification constructed OK", os);
     os.onclick = () => {
       window.focus();
       os.close();
     };
-  } catch {
-    // Some platforms (e.g. iOS Safari) expose the constructor but throw on
-    // use — never let that surface as an app error.
+    os.onshow = () => console.log("[browserPush] onshow fired (OS accepted it)");
+    os.onerror = (e) => console.log("[browserPush] onerror fired", e);
+  } catch (err) {
+    // TEMP DEBUG — this used to swallow silently; log it while diagnosing.
+    console.log("[browserPush] Notification constructor threw", err);
   }
 }
