@@ -353,11 +353,6 @@ export function MiniFinance({
             },
           ];
 
-  const showPlatform = isDrop && !isVoid && Number(m.platformShare) > 0;
-  const platformLines: Line[] = showPlatform
-    ? [{ label: t("orders.platformShare"), value: money(m.platformShare), tone: "success" }]
-    : [];
-
   const groups: Group[] = [];
   if (can.viewFees) {
     groups.push({
@@ -377,15 +372,8 @@ export function MiniFinance({
       head: "text-emerald-700 dark:text-emerald-300",
     });
   }
-  if (can.viewCompanyFinance && showPlatform) {
-    groups.push({
-      key: "platform",
-      title: t("orders.financePlatform"),
-      lines: platformLines,
-      skin: "bg-sky-50/60 border-sky-500/25 dark:bg-sky-500/10",
-      head: "text-sky-700 dark:text-sky-300",
-    });
-  }
+  // No Platform section in the pop-up — that's the full page's own turf
+  // (<FinanceCard>). Keeping the quick view to Operation + Merchant only.
 
   return (
     <MiniPanel
