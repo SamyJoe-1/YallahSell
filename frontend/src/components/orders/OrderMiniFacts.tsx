@@ -240,78 +240,120 @@ export function MiniFinance({
         : `+${money(v)}`;
 
   const isDrop = order.type === "drop_shipping";
-  const isTerminal = order.status === "delivered" || order.status === "returned";
+  const isReturned = order.status === "returned";
+  const isDelivered = order.status === "delivered";
+  // Cancelled/duplicated orders never happened operationally — nothing was
+  // fulfilled and nothing is owed either way. Both sections show empty rather
+  // than a stale pre-delivery estimate. MIRRORS <FinanceCard>.
+  const isVoid = order.status === "cancelled" || order.status === "duplicated";
   const nothing =
     !can.viewFees && !can.viewMarketerFinance && !can.viewCompanyFinance;
 
-  const operationLines: Line[] = isDrop
-    ? !isTerminal
-      ? [{ label: t("orders.financePendingOutcome"), value: "—", tone: "muted" }]
-      : [
-          {
-            label:
-              order.status === "returned"
-                ? t("orders.rtoFee")
-                : t("orders.operationFee"),
-            value: neg(m.operationFee),
-            tone: "danger",
-          },
-        ]
-    : order.fees.length === 0
-      ? [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }]
-      : order.fees.map((f) => ({
-          label: f.label,
-          value: neg(f.amount),
-          tone: "danger" as const,
-        }));
+  const operationLines: Line[] = isVoid
+    ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]
+    : isDrop
+      ? isReturned
+        ? [{ label: t("orders.rtoFee"), value: neg(m.operationFee), tone: "danger" }]
+        : [
+            {
+              // Pre-delivery, the settled `operationFee` column is still
+              // "0.00" — the server-resolved country/product rate
+              // (`estimatedOperationFee`) is the live estimate instead, so
+              // the reader is never shown a false zero.
+              label: t("orders.operationFee"),
+              value: neg(isDelivered ? m.operationFee : (m.estimatedOperationFee ?? "0.00")),
+              tone: "danger",
+            },
+          ]
+      : order.fees.length === 0
+        ? [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }]
+        : order.fees.map((f) => ({
+            label: f.label,
+            value: neg(f.amount),
+            tone: "danger" as const,
+          }));
 
   // Primary Profit == Total Profit (no up/cross-sell uplift) ⇒ one "Profit" line.
   const profitCollapsed = Number(m.primaryProfit) === Number(m.totalProfit);
-  const merchantLines: Line[] = isDrop
-    ? [
-        { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
-        { label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" },
-        ...(profitCollapsed
+  const estimatedProfit = (
+    Number(m.payableTotal) - Number(m.productCost) - Number(m.estimatedOperationFee ?? "0")
+  ).toFixed(2);
+  const merchantLines: Line[] = isVoid
+    ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]
+    : isDrop
+      ? isReturned
+        ? [
+            {
+              label: t("orders.merchantInvoice"),
+              value: neg(m.operationFee),
+              tone: "danger",
+              big: true,
+            },
+          ]
+        : isDelivered
           ? [
-              {
-                label: t("orders.merchantProfit"),
-                value: money(m.totalProfit),
-                tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
-                big: true,
-              } as Line,
+              { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
+              { label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" },
+              ...(profitCollapsed
+                ? [
+                    {
+                      label: t("orders.merchantProfit"),
+                      value: money(m.totalProfit),
+                      tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+                      big: true,
+                    } as Line,
+                  ]
+                : [
+                    {
+                      label: t("orders.primaryProfit"),
+                      value: signed(m.primaryProfit),
+                      tone: profitTone(m.primaryProfit),
+                    } as Line,
+                    {
+                      label: t("orders.totalProfit"),
+                      value: money(m.totalProfit),
+                      tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+                      big: true,
+                    } as Line,
+                  ]),
             ]
           : [
+              { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
+              { label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" },
               {
-                label: t("orders.primaryProfit"),
-                value: signed(m.primaryProfit),
-                tone: profitTone(m.primaryProfit),
-              } as Line,
-              {
-                label: t("orders.totalProfit"),
-                value: money(m.totalProfit),
-                tone: Number(m.totalProfit) < 0 ? "danger" : "strong",
+                label: t("orders.estimatedProfit"),
+                value: money(estimatedProfit),
+                tone: Number(estimatedProfit) < 0 ? "danger" : "strong",
                 big: true,
-              } as Line,
-            ]),
-      ]
-    : [
-        { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
-        ...(Number(m.productCost) > 0
-          ? [{ label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" as const }]
-          : []),
-        {
-          label: !m.isSettled && order.status !== "cancelled"
-            ? t("orders.expectedProfit")
-            : Number(m.merchantNet) < 0 || order.status === "cancelled"
-              ? t("orders.merchantInvoice")
-              : t("orders.merchantProfit"),
-          value: money(m.merchantNet),
-          tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
-          big: true,
-        },
-      ];
+              },
+            ]
+      : isReturned
+        ? [
+            {
+              label: t("orders.merchantInvoice"),
+              value: money(m.merchantNet),
+              tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
+              big: true,
+            },
+          ]
+        : [
+            { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
+            ...(Number(m.productCost) > 0
+              ? [{ label: t("orders.productCost"), value: neg(m.productCost), tone: "danger" as const }]
+              : []),
+            {
+              label: !m.isSettled
+                ? t("orders.expectedProfit")
+                : Number(m.merchantNet) < 0
+                  ? t("orders.merchantInvoice")
+                  : t("orders.merchantProfit"),
+              value: money(m.merchantNet),
+              tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
+              big: true,
+            },
+          ];
 
-  const showPlatform = isDrop && Number(m.platformShare) > 0;
+  const showPlatform = isDrop && !isVoid && Number(m.platformShare) > 0;
   const platformLines: Line[] = showPlatform
     ? [{ label: t("orders.platformShare"), value: money(m.platformShare), tone: "success" }]
     : [];

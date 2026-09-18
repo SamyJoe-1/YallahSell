@@ -1477,6 +1477,40 @@ export class OrdersService {
   }
 
   /**
+   * The pre-billing "would-be" delivery + call-centre fee for a drop-shipping
+   * order — READ-ONLY, no side effects, never written anywhere.
+   *
+   * `Order.deliveryFee`/`callcenterFee` stay `0.00` until the terminal event
+   * (`OrderApplyService.settleFinance`) snapshots them, so a live order sitting
+   * in Pending/Confirmed/WFD reads as "no fee" even though the country's rate
+   * is fully known today. This mirrors `OrderApplyService.resolveShipmentFees`
+   * line for line (same `CountryFee` → `ProductCountryOffer` precedence) so the
+   * estimate and the eventual settled number are the SAME figure — never a
+   * separate calculation that could drift from it.
+   */
+  private async estimateShipmentFees(
+    countryId: number,
+    primaryProductIds: number[],
+  ): Promise<{ deliveryFee: string; callcenterFee: string }> {
+    const cf = await this.db.countryFee.findUnique({
+      where: { countryId },
+      select: { deliveryFee: true, callcenterFee: true },
+    });
+    let deliveryFee = cf?.deliveryFee ?? new Prisma.Decimal(0);
+    const callcenterFee = cf?.callcenterFee ?? new Prisma.Decimal(0);
+
+    const productIds = [...new Set(primaryProductIds)];
+    if (productIds.length === 1) {
+      const pco = await this.db.productCountryOffer.findUnique({
+        where: { productId_countryId: { productId: productIds[0], countryId } },
+        select: { deliveryFeeOverride: true },
+      });
+      if (pco?.deliveryFeeOverride != null) deliveryFee = pco.deliveryFeeOverride;
+    }
+    return { deliveryFee: deliveryFee.toFixed(2), callcenterFee: callcenterFee.toFixed(2) };
+  }
+
+  /**
    * One order, everything the view page needs, in one document.
    *
    * The four rows of that page — products, client + calls, status + finance,
@@ -1601,9 +1635,25 @@ export class OrdersService {
           order.items,
         );
 
+        // Live estimate of the Operation fee for a drop-shipping order that
+        // has not settled yet — see `estimateShipmentFees`. Cheap (two
+        // indexed reads) and inside the same cached document as everything
+        // else on this page, so a cache hit costs nothing.
+        const estimatedFees =
+          order.type === 'drop_shipping'
+            ? await this.estimateShipmentFees(
+                order.countryId,
+                order.items
+                  .filter((i) => i.kind === 'primary')
+                  .map((i) => i.productId),
+              )
+            : null;
+
         return {
           ...order,
           currencySymbol,
+          estimatedDeliveryFee: estimatedFees?.deliveryFee ?? null,
+          estimatedCallcenterFee: estimatedFees?.callcenterFee ?? null,
           items: order.items.map((i) => ({
             ...i,
             ...(offerability.get(i.id) ?? {

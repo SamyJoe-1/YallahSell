@@ -95,8 +95,16 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
       onClose={onClose}
       loading={loading}
       size="xl"
-      title={order ? `#${order.id}` : t("common.loading")}
-      description={order ? TYPE_LABEL[order.type] : undefined}
+      title={
+        order ? (
+          <span className="flex items-center gap-2">
+            <span>#{order.id}</span>
+            <Pill tone="neutral">{TYPE_LABEL[order.type]}</Pill>
+          </span>
+        ) : (
+          t("common.loading")
+        )
+      }
       footer={
         <>
           <Button size="sm" variant="outline" onClick={onClose}>
@@ -129,6 +137,11 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
             <Pill tone={STATUS_TONE[order.status]}>
               {t(order.statusLabelKey)}
             </Pill>
+            {order.cancelReason && (
+              <span className="text-xs text-danger" title={order.cancelReason}>
+                {order.cancelReason}
+              </span>
+            )}
             <Pill tone="neutral" title={t("orders.calls")}>
               {t("orders.calls")}: {order.callAttempts}
             </Pill>

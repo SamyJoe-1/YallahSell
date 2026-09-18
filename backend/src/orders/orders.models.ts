@@ -448,6 +448,12 @@ export class OrderMoneyModel {
       'The drop-shipping Operation line in force given status: deliveryFee + callcenterFee once delivered, rtoFee once returned, "0.00" before either. Non-drop orders itemise `fees` instead and ignore this.',
   })
   operationFee!: string;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Drop-shipping only. The live country/product delivery + call-centre rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.',
+  })
+  estimatedOperationFee!: string | null;
   @Field(() => Int) liftSplitBp!: number;
 
   @Field({

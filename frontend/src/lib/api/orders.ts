@@ -214,6 +214,13 @@ export interface OrderMoney {
    * Non-drop orders itemise `fees` instead.
    */
   operationFee: string;
+  /**
+   * Drop-shipping only. The live country/product delivery + call-centre rate,
+   * read-only and never settled — the Operation estimate to show BEFORE the
+   * order reaches delivered/returned (`operationFee` stays "0.00" until then).
+   * Same figure `operationFee` will snapshot once delivered. Null otherwise.
+   */
+  estimatedOperationFee: string | null;
   liftSplitBp: number;
   marketerPrimaryNet: string;
   marketerLiftNet: string;
@@ -598,7 +605,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          fees { feeKey label amount }
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
-           freeGiftCost deliveryFee rtoFee callcenterFee operationFee liftSplitBp marketerPrimaryNet
+           freeGiftCost deliveryFee rtoFee callcenterFee operationFee estimatedOperationFee liftSplitBp marketerPrimaryNet
            marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
            finalTotal payableTotal liftPercent
            productCost primaryProfit totalProfit platformShare merchantNet

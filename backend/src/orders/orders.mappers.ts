@@ -310,6 +310,14 @@ export class OrdersMapper {
             : o.status === 'returned'
               ? (o.rtoFee ? o.rtoFee.toFixed(2) : '0.00')
               : '0.00',
+        // Live pre-billing estimate — see `OrdersService.estimateShipmentFees`.
+        // Resolved once per detail request, never settled/stored.
+        estimatedOperationFee:
+          o.estimatedDeliveryFee != null && o.estimatedCallcenterFee != null
+            ? new Prisma.Decimal(o.estimatedDeliveryFee)
+                .add(new Prisma.Decimal(o.estimatedCallcenterFee))
+                .toFixed(2)
+            : null,
         liftSplitBp: o.liftSplitBp,
         marketerPrimaryNet: d.projected.marketerPrimaryNet.toFixed(2),
         marketerLiftNet: d.projected.marketerLiftNet.toFixed(2),

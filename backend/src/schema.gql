@@ -2907,6 +2907,11 @@ type OrderMoney {
   callcenterFee: String!
   companyLiftNet: String!
   deliveryFee: String!
+
+  """
+  Drop-shipping only. The live country/product delivery + call-centre rate — READ-ONLY, never settled or written anywhere — shown as the Operation estimate before the order reaches its billing point (delivered/returned). Same figure `operationFee` will snapshot once delivered. Null for non-drop orders.
+  """
+  estimatedOperationFee: String
   feesTotal: String
 
   """
