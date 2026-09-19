@@ -413,30 +413,30 @@ export default function InsightsPage() {
               <LineChart
                 height={188}
                 labels={labels}
-                formatY={(n) => `${(n * 100).toFixed(0)}%`}
-                ariaLabel="Confirmation, delivery and return rate over time"
+                formatY={compact}
+                ariaLabel="Confirmed, delivered and returned orders over time"
                 series={[
                   {
                     key: "confirm",
-                    label: "Confirmation rate",
-                    values: trend.map((b) => (b.confirmDenom > 0 ? b.confirmed / b.confirmDenom : 0)),
+                    label: "Confirmed",
+                    values: trend.map((b) => b.confirmed),
                     color: STATUS_COLOR.confirmed,
                     area: true,
-                    format: (n) => pct(n),
+                    format: (n) => compact(n),
                   },
                   {
                     key: "delivery",
-                    label: "Delivery rate",
-                    values: trend.map((b) => (b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0)),
+                    label: "Delivered",
+                    values: trend.map((b) => b.delivered),
                     color: STATUS_COLOR.delivered,
-                    format: (n) => pct(n),
+                    format: (n) => compact(n),
                   },
                   {
                     key: "returned",
-                    label: "Return rate",
-                    values: trend.map((b) => (b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0)),
+                    label: "Returned",
+                    values: trend.map((b) => b.returned),
                     color: STATUS_COLOR.returned,
-                    format: (n) => pct(n),
+                    format: (n) => compact(n),
                   },
                 ]}
               />

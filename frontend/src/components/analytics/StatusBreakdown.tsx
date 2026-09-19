@@ -68,19 +68,10 @@ export function StatusBreakdown({
                 style={{ background: COLORS[g.key] ?? "#94a3b8" }}
               />
               <span className="min-w-0 flex-1">
-                <span
-                  className={cn(
-                    "block truncate text-[12.5px] font-semibold",
-                    untouched && g.count > 0
-                      ? "text-amber-700 dark:text-amber-300"
-                      : "text-[var(--text)]",
-                  )}
-                >
+                <span className="block truncate text-[12.5px] font-semibold text-[var(--text)]">
                   {g.label}
                   {untouched && (
-                    <span className="ms-1.5 rounded-full bg-amber-500/15 px-1.5 py-px text-[9.5px] font-semibold normal-case text-amber-700 dark:text-amber-300">
-                      untouched
-                    </span>
+                    <span className="text-[var(--text-muted)]"> - untouched</span>
                   )}
                 </span>
               </span>

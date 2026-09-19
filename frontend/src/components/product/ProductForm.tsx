@@ -1045,37 +1045,31 @@ export function ProductForm({ productId }: { productId?: number }) {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight">
-            {productId ? title.en || `Product #${productId}` : "Add product"}
-          </h1>
-          {data.product && (
-            <p className="mt-0.5 text-sm text-[var(--text-body)]">{data.product.statusLabel}</p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {!data.product && (
-            // Nothing is saved to the database yet at this point (see the
-            // `productId` check above) — the only thing to "discard" is the
-            // in-progress local draft (`discardDraft`, same as the restored-
-            // draft banner below uses). Replaces the old static
-            // "New — starts at moderator approval" line: that fact now lives
-            // in the tooltip instead of as body text.
-            <Button
-              size="sm"
-              variant="warning"
-              onClick={discardDraft}
-              title="A saved product stays a draft — hidden from the marketplace — until it clears review."
-            >
-              Discard draft
-            </Button>
-          )}
-          <Link href="/products">
-            <Button size="sm" variant="outline">
-              ← Products
-            </Button>
-          </Link>
-        </div>
+        {!data.product && (
+          <Button
+            size="sm"
+            variant="warning"
+            onClick={discardDraft}
+            title="Discard all unsaved changes to this draft."
+          >
+            Discard draft
+          </Button>
+        )}
+        {!!productId && (
+          <div>
+            <h1 className="text-xl font-bold tracking-tight">
+              {title.en || `Product #${productId}`}
+            </h1>
+            {data.product && (
+              <p className="mt-0.5 text-sm text-[var(--text-body)]">{data.product.statusLabel}</p>
+            )}
+          </div>
+        )}
+        <Link href="/products" className="ms-auto">
+          <Button size="sm" variant="outline">
+            ← Products
+          </Button>
+        </Link>
       </div>
 
       {/* The approval panel is a reviewer surface — a merchant never sees it.
@@ -1083,28 +1077,6 @@ export function ProductForm({ productId }: { productId?: number }) {
           badge on the products list, nowhere else. */}
       {productId && !merchantMode && (
         <StatusPanel productId={productId} onMoved={() => load(true)} />
-      )}
-
-      {draftRestored && (
-        <div className="flex flex-wrap items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2 text-xs">
-          <span className="font-medium">Restored unsaved draft.</span>
-          <span className="text-[var(--text-body)]">
-            Nothing has been saved to the database yet.
-          </span>
-          <div className="ms-auto flex items-center gap-2">
-            <Button size="sm" variant="outline" onClick={discardDraft}>
-              Discard draft
-            </Button>
-            <button
-              type="button"
-              aria-label="Dismiss"
-              onClick={() => setDraftRestored(false)}
-              className="rounded p-1 text-[var(--text-body)] hover:bg-[var(--surface)]"
-            >
-              ✕
-            </button>
-          </div>
-        </div>
       )}
 
       <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
