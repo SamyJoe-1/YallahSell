@@ -247,12 +247,12 @@ export function StatusCard({
                   <span
                     aria-hidden="true"
                     className={cn(
-                      "flex h-28 w-28 items-center justify-center rounded-full shrink-0",
+                      "flex h-4 w-4 items-center justify-center rounded-full",
                       on && "bg-white/25",
                     )}
                   >
                     {on ? (
-                      <svg viewBox="0 0 24 24" className="h-16 w-16" fill="none">
+                      <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none">
                         <path
                           d="m5 13 4 4L19 7"
                           stroke="currentColor"
@@ -262,7 +262,7 @@ export function StatusCard({
                         />
                       </svg>
                     ) : (
-                      <StatusIcon className="h-16 w-16" />
+                      <StatusIcon className="h-3 w-3" />
                     )}
                   </span>
                   {t(`status.${s}` as MessageKey)}
