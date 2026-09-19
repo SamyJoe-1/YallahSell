@@ -10,6 +10,12 @@ interface Props {
   colLabels: string[];
   /** Cell title in the hover card. */
   format?: (n: number) => string;
+  /**
+   * Overrides the hover-card body with a composite label built from the
+   * hovered cell's row/col — e.g. several sub-metrics on one line, each
+   * only shown when it has a value. Falls back to `format(value)`.
+   */
+  cellLabel?: (row: number, col: number) => React.ReactNode;
   /** Base hue for the ramp — one colour, varying in lightness and chroma. */
   color?: string;
   /** Show only every nth column label (dense grids like 24 hours). */
@@ -35,6 +41,7 @@ export function HeatMap({
   rowLabels,
   colLabels,
   format = (n) => n.toLocaleString("en-US"),
+  cellLabel,
   color = "#2563ff",
   colLabelStep = 1,
   className,
@@ -103,7 +110,11 @@ export function HeatMap({
           {hover ? (
             <>
               <span className="font-semibold text-[var(--text)]">
-                {values[hover.r][hover.c] === null ? "—" : format(values[hover.r][hover.c] as number)}
+                {values[hover.r][hover.c] === null
+                  ? "—"
+                  : cellLabel
+                    ? cellLabel(hover.r, hover.c)
+                    : format(values[hover.r][hover.c] as number)}
               </span>{" "}
               · {rowLabels[hover.r]} {colLabels[hover.c]}
             </>

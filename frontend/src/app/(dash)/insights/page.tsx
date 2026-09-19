@@ -43,13 +43,6 @@ import { compact, delta, fmtMoney, num, pct } from "@/lib/analytics/format";
 const HOURS = Array.from({ length: 24 }, (_, h) => `${h}`.padStart(2, "0"));
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** The three contact outcomes the call-activity grid breaks out — replaces the old "All contacts / Answered" toggle with all three shown at once. */
-const CALL_STATES = [
-  { key: "answered", label: "Answered", pick: (c: { answered: number }) => c.answered },
-  { key: "noAnswer", label: "No answer", pick: (c: { noAnswer: number }) => c.noAnswer },
-  { key: "sent", label: "Contacted", pick: (c: { sent: number }) => c.sent },
-] as const;
-
 export default function InsightsPage() {
   const data = useReportFilters();
   const { apiInput } = data;
@@ -145,25 +138,24 @@ export default function InsightsPage() {
   const recentFirst = React.useMemo(() => [...trend].reverse(), [trend]);
 
   /**
-   * The sparse call grid expanded to the full 7 x 24 the heat maps draw — one
-   * grid per contact state (Answered / No answer / Contacted), each with its
-   * own running total so a state with nothing in the window can be dropped
-   * from the display entirely rather than rendered as an empty grid.
+   * The sparse call grid expanded to the full 7 x 24 the heat map draws — ONE
+   * grid, coloured by total contacts per cell, with the per-state breakdown
+   * (Answered / No answer / Contacted) kept alongside for the hover card.
    */
-  const heatByState = React.useMemo(() => {
-    return CALL_STATES.map((state) => {
-      const grid: number[][] = Array.from({ length: 7 }, () =>
-        Array.from({ length: 24 }, () => 0),
+  const heatCombined = React.useMemo(() => {
+    const grid: number[][] = Array.from({ length: 7 }, () =>
+      Array.from({ length: 24 }, () => 0),
+    );
+    const detail: Array<Array<{ answered: number; noAnswer: number; sent: number }>> =
+      Array.from({ length: 7 }, () =>
+        Array.from({ length: 24 }, () => ({ answered: 0, noAnswer: 0, sent: 0 })),
       );
-      let total = 0;
-      for (const c of payload?.callLoad ?? []) {
-        if (c.weekday < 0 || c.weekday > 6 || c.hour < 0 || c.hour > 23) continue;
-        const v = state.pick(c);
-        grid[c.weekday][c.hour] = v;
-        total += v;
-      }
-      return { ...state, grid, total };
-    }).filter((s) => s.total > 0);
+    for (const c of payload?.callLoad ?? []) {
+      if (c.weekday < 0 || c.weekday > 6 || c.hour < 0 || c.hour > 23) continue;
+      grid[c.weekday][c.hour] = c.answered + c.noAnswer + c.sent;
+      detail[c.weekday][c.hour] = { answered: c.answered, noAnswer: c.noAnswer, sent: c.sent };
+    }
+    return { grid, detail };
   }, [payload]);
 
 
@@ -342,7 +334,7 @@ export default function InsightsPage() {
           )}
           <StatCard
             label="Delivery rate"
-            sub="wfd/dip/delivered/returned"
+            sub="in transit"
             tone="success"
             value={s ? pct(s.deliveryRate) : "—"}
             delta={s ? delta(s.deliveryRate, s.deliveryRatePrev) : null}
@@ -352,7 +344,7 @@ export default function InsightsPage() {
           />
           <StatCard
             label="Return rate"
-            sub="wfd/dip/delivered/returned"
+            sub="in transit"
             tone="danger"
             invertDelta
             value={s ? pct(s.returnRate) : "—"}
@@ -417,7 +409,6 @@ export default function InsightsPage() {
 
             <ChartCard
               title="Order outcomes over time"
-              description="Confirmation rate excludes duplicated/pending/logistic orders; delivery and return rates are over shipped orders (wfd/dip/delivered/returned)."
             >
               <LineChart
                 height={188}
@@ -679,30 +670,30 @@ export default function InsightsPage() {
 
           <ChartCard
             title="Call activity by hour"
-            description="When contacts land, by weekday and hour (UTC). All three outcomes always show — a state with nothing in the window is dropped rather than drawn empty."
+            description="When contacts land, by weekday and hour (UTC)."
           >
-            {heatByState.length === 0 ? (
+            {heatCombined.grid.flat().every((v) => v === 0) ? (
               <p className="py-10 text-center text-[12.5px] text-[var(--text-muted)]">
                 No contacts logged in this window.
               </p>
             ) : (
-              <div className="grid grid-cols-1 gap-5">
-                {heatByState.map((state) => (
-                  <div key={state.key}>
-                    <p className="mb-1.5 text-[11.5px] font-semibold text-[var(--text)]">
-                      {state.label}
-                    </p>
-                    <HeatMap
-                      values={state.grid}
-                      rowLabels={WEEKDAYS}
-                      colLabels={HOURS}
-                      colLabelStep={2}
-                      format={(n) => `${num(n)} contacts`}
-                      ariaLabel={`${state.label} contacts by hour and weekday, UTC`}
-                    />
-                  </div>
-                ))}
-              </div>
+              <HeatMap
+                values={heatCombined.grid}
+                rowLabels={WEEKDAYS}
+                colLabels={HOURS}
+                colLabelStep={2}
+                format={(n) => `${num(n)} contacts`}
+                cellLabel={(r, c) => {
+                  const d = heatCombined.detail[r][c];
+                  const parts = [
+                    d.answered >= 1 ? `${d.answered} answered` : null,
+                    d.noAnswer >= 1 ? `${d.noAnswer} no answer` : null,
+                    d.sent >= 1 ? `${d.sent} contacted` : null,
+                  ].filter((p): p is string => p !== null);
+                  return parts.length > 0 ? parts.join(" · ") : "0 contacts";
+                }}
+                ariaLabel="Contacts by hour and weekday, UTC"
+              />
             )}
           </ChartCard>
         </div>
