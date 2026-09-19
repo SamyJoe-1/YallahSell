@@ -28,6 +28,7 @@ export interface UserProfile {
   /** The cover image. Null ⇒ the UI draws the generated cover for this handle. */
   banner?: string | null;
   countryCode?: string | null;
+  timezone?: string | null;
   storeName?: string | null;
   status: string;
   emailVerified: boolean;
@@ -58,6 +59,7 @@ export interface SaveProfileInput {
   avatar?: string;
   banner?: string;
   countryCode?: string;
+  timezone?: string;
   storeName?: string;
   username?: string;
   email?: string;
@@ -66,7 +68,7 @@ export interface SaveProfileInput {
 }
 
 const PROFILE_FIELDS = `
-  id username firstName lastName email phone avatar banner countryCode storeName
+  id username firstName lastName email phone avatar banner countryCode timezone storeName
   status emailVerified phoneVerified twoFactorEmail roleNames createdAt
   isSelf canEdit canEditIdentity
   socials { platform label url }`;

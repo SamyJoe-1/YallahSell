@@ -79,6 +79,7 @@ interface ProfileValues extends Record<string, unknown> {
   email: string;
   phone: string;
   countryCode: string;
+  timezone: string;
   storeName: string;
 }
 
@@ -121,6 +122,7 @@ function buildProfileSchema(canEditIdentity: boolean): FormSchema<ProfileValues>
       : {}),
     phone: { label: "Phone", rules: [maxLength(32)] },
     countryCode: { label: "Country", rules: [] },
+    timezone: { label: "Timezone", rules: [] },
     storeName: { label: "Store name", rules: [maxLength(120)] },
   };
 }
@@ -183,6 +185,7 @@ export function ProfileInformation({
     () => splitPhone(profile.phone ?? "", profile.countryCode).number,
   );
   const [countryCode, setCountryCode] = React.useState(profile.countryCode ?? "");
+  const [timezone, setTimezone] = React.useState(profile.timezone ?? "UTC");
   const [avatar, setAvatar] = React.useState(profile.avatar ?? "");
   const [banner, setBanner] = React.useState(profile.banner ?? "");
   const [storeName, setStoreName] = React.useState(profile.storeName ?? "");
@@ -233,6 +236,7 @@ export function ProfileInformation({
     setPhoneCode(split.code);
     setPhoneNumber(split.number);
     setCountryCode(profile.countryCode ?? "");
+    setTimezone(profile.timezone ?? "UTC");
     setAvatar(profile.avatar ?? "");
     setBanner(profile.banner ?? "");
     setStoreName(profile.storeName ?? "");
@@ -258,6 +262,7 @@ export function ProfileInformation({
       email,
       phone,
       countryCode,
+      timezone,
       storeName,
     });
     setErrors(failuresToErrors(found));
@@ -286,6 +291,7 @@ export function ProfileInformation({
           avatar: avatar.trim() || undefined,
           banner: banner.trim() || undefined,
           countryCode: countryCode.trim().toUpperCase() || undefined,
+          timezone: timezone.trim() || undefined,
           storeName: storeName.trim(),
           ...(profile.canEditIdentity
             ? { username: username.trim().toLowerCase(), email: email.trim().toLowerCase() }
@@ -437,7 +443,7 @@ export function ProfileInformation({
             />
           </div>
 
-          {/* Full row: Country + Phone */}
+          {/* Country + Timezone row (side by side) */}
           <FieldShell label="Country">
             <Select
               options={countryOptions}
@@ -448,6 +454,11 @@ export function ProfileInformation({
               isDisabled={ro}
             />
           </FieldShell>
+          <FieldShell label="Timezone">
+            <TimezoneSelect value={timezone} onChange={setTimezone} disabled={ro} />
+          </FieldShell>
+
+          {/* Phone row */}
           <FieldShell label="Phone">
             <PhoneField
               code={phoneCode}
@@ -654,5 +665,44 @@ function SocialField({
         />
       </span>
     </FieldShell>
+  );
+}
+
+/**
+ * Timezone selector — IANA format (e.g., 'Africa/Cairo').
+ * Options populated from browser's supported timezones.
+ */
+function TimezoneSelect({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+}) {
+  const timezones = React.useMemo(() => {
+    try {
+      const supported = Intl.supportedValuesOf("timeZone");
+      return supported.map((tz) => ({
+        value: tz,
+        label: tz,
+      }));
+    } catch {
+      // Fallback if Intl API not supported
+      return [{ value: "UTC", label: "UTC" }];
+    }
+  }, []);
+
+  return (
+    <Select
+      options={timezones}
+      value={timezones.find((o) => o.value === value) ?? null}
+      onChange={(v) => onChange((v as SelectOption | null)?.value ?? "UTC")}
+      placeholder="Select timezone"
+      isSearchable
+      isDisabled={disabled}
+      maxMenuHeight={250}
+    />
   );
 }

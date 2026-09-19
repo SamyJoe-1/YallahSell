@@ -56,6 +56,7 @@ export class UserProfileModel {
    */
   @Field({ nullable: true }) banner?: string;
   @Field({ nullable: true }) countryCode?: string;
+  @Field({ nullable: true }) timezone?: string;
   @Field({ nullable: true }) storeName?: string;
   @Field() status!: string;
   @Field() emailVerified!: boolean;
@@ -121,6 +122,7 @@ export class SaveProfileInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) avatar?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) banner?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) timezone?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(191) storeName?: string;
 
   /** Admin-only; silently dropped for anyone else. */
