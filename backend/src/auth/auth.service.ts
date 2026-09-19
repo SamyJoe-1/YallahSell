@@ -1139,7 +1139,7 @@ export class AuthService {
     const supported = Intl.supportedValuesOf('timeZone');
     if (!supported.includes(timezone)) {
       throw new AppException(
-        ErrorCode.INVALID_INPUT,
+        ErrorCode.VALIDATION_ERROR,
         'Invalid timezone.',
       );
     }
