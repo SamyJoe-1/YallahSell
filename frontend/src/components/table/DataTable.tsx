@@ -659,8 +659,9 @@ export function DataTable<Row>({
                         </td>
                         <td className="px-3 py-2.5 text-start border-r border-[var(--border)] whitespace-nowrap">
                           {Object.entries(totals).map(([currency, total], i, arr) => (
-                            <span key={currency} className="text-sm">
-                              {total} {currency}{i < arr.length - 1 ? <span className="mx-1.5 text-[var(--text-muted)]">·</span> : null}
+                            <span key={currency} className="inline-flex items-center gap-1 text-sm">
+                              <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{total} {currency}</span>
+                              {i < arr.length - 1 && <span className="mx-1 text-[var(--text-muted)]">/</span>}
                             </span>
                           ))}
                         </td>
