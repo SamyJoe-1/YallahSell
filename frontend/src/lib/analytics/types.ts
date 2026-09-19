@@ -22,6 +22,8 @@ export type DatePresetKey =
   | "this_month"
   | "last_month"
   | "this_year"
+  /** One exact day — `from`/`to` both read as that single date. */
+  | "custom_date"
   | "custom";
 
 /**
@@ -40,7 +42,7 @@ export type ReportDateFieldKey =
 
 export interface ReportFilters {
   preset: DatePresetKey;
-  /** ISO `YYYY-MM-DD`, only meaningful when `preset === "custom"`. */
+  /** ISO `YYYY-MM-DD`, only meaningful when `preset` is `custom` or `custom_date`. */
   from: string;
   to: string;
   /** ISO-3166 alpha-2 codes. Empty array means "every market". */

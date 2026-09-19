@@ -143,7 +143,7 @@ export function useTableState(
     else p.set("date", preset);
     p.delete("from");
     p.delete("to");
-    if (preset === "custom") {
+    if (preset === "custom" || preset === "custom_date") {
       if (from) p.set("from", from);
       if (to) p.set("to", to);
     }

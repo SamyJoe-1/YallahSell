@@ -22,7 +22,7 @@ import type {
 
 export interface StockFilters {
   preset: DatePresetKey;
-  /** ISO `YYYY-MM-DD`, only meaningful when `preset === "custom"`. */
+  /** ISO `YYYY-MM-DD`, only meaningful when `preset` is `custom` or `custom_date`. */
   from: string;
   to: string;
   /** ISO-3166 alpha-2 codes. Empty = every market. */
@@ -92,7 +92,7 @@ function toQuery(f: StockFilters, current: URLSearchParams): string {
   for (const key of OWNED_KEYS) params.delete(key);
 
   if (f.preset !== DEFAULT_PRESET) params.set("date", f.preset);
-  if (f.preset === "custom") {
+  if (f.preset === "custom" || f.preset === "custom_date") {
     if (f.from) params.set("from", f.from);
     if (f.to) params.set("to", f.to);
   }

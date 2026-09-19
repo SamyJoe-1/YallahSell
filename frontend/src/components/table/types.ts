@@ -197,6 +197,8 @@ export type DatePreset =
   | "this_week"
   | "this_month"
   | "this_year"
+  /** Same window as `custom`, date-only (no time field) on both bounds. */
+  | "custom_date"
   | "custom"
   | "all";
 
@@ -207,6 +209,7 @@ export const DATE_PRESETS: DatePreset[] = [
   "this_month",
   "this_year",
   "all",
+  "custom_date",
   "custom",
 ];
 

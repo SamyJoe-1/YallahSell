@@ -81,7 +81,11 @@ export function resolveDateWindow(
         lt: new Date(now.getFullYear() + 1, 0, 1),
       };
 
-    case DatePreset.custom: {
+    // `custom_date` is the same window logic as `custom` — the frontend just
+    // pins the picker to a bare date (no time field shown) for it. A bare
+    // "YYYY-MM-DD" is already handled below as a whole day.
+    case DatePreset.custom:
+    case DatePreset.custom_date: {
       const w: DateWindow = {};
       // Accepts a bare "YYYY-MM-DD" or "YYYY-MM-DD HH:mm" (the UI now lets an
       // admin pin an exact time, defaulting to start/end of day when they

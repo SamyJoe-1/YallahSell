@@ -38,6 +38,8 @@ export enum DatePreset {
   this_week = 'this_week',
   this_month = 'this_month',
   this_year = 'this_year',
+  /** Same window as `custom`, date-only (no time component) on both bounds. */
+  custom_date = 'custom_date',
   custom = 'custom',
   all = 'all',
 }

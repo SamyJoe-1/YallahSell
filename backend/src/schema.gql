@@ -1135,6 +1135,7 @@ input CrossSellTargetInput {
 enum DatePreset {
   all
   custom
+  custom_date
   this_month
   this_week
   this_year

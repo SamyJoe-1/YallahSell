@@ -53,6 +53,7 @@ export const PRESET_LABELS: Record<DatePresetKey, string> = {
   this_month: "This month",
   last_month: "Last month",
   this_year: "This year",
+  custom_date: "Custom Date",
   custom: "Custom range",
 };
 
@@ -65,6 +66,7 @@ export const PRESET_ORDER: DatePresetKey[] = [
   "this_month",
   "last_month",
   "this_year",
+  "custom_date",
   "custom",
 ];
 
@@ -115,6 +117,10 @@ export function resolveRange(
     case "custom":
       from = customFrom || addDays(today, -29);
       to = customTo || today;
+      break;
+    // One field, one day — from and to are the same picked date.
+    case "custom_date":
+      from = to = customFrom || today;
       break;
   }
 

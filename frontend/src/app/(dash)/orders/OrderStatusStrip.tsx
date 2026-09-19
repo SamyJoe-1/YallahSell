@@ -90,7 +90,7 @@ const TONE_SKIN: Record<OrderTone, { box: string; text: string }> = {
 
 /** Watermark glyph per card, keyed by group. Decoration only — `opacity-20`. */
 const ICON_ATTRS = {
-  className: "h-6 w-6",
+  className: "h-10 w-10",
   fill: "none",
   viewBox: "0 0 24 24",
   "aria-hidden": true,

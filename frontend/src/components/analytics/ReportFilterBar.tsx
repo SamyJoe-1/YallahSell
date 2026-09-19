@@ -40,6 +40,7 @@ const PRESETS: DatePresetKey[] = [
   "this_month",
   "last_month",
   "this_year",
+  "custom_date",
   "custom",
 ];
 
@@ -154,9 +155,11 @@ function buildPills(f: ReportFilters, staffScope = true): Pill[] {
   const out: Pill[] = [];
   if (f.preset !== "last_30") {
     const label =
-      f.preset === "custom" && f.from && f.to
-        ? `${f.from} → ${f.to}`
-        : PRESET_LABELS[f.preset];
+      f.preset === "custom_date" && f.from
+        ? f.from
+        : f.preset === "custom" && f.from && f.to
+          ? `${f.from} → ${f.to}`
+          : PRESET_LABELS[f.preset];
     out.push({ key: "date", filterKey: "date", text: `Period: ${label}` });
   }
   if (f.dateField !== "CREATION") {
@@ -367,6 +370,19 @@ function FilterPopup({
                 aria-label="Date type"
               />
             </div>
+            {draft.preset === "custom_date" && (
+              <div className="sm:col-span-2">
+                <DatePicker
+                  value={draft.from}
+                  onChange={(v) => {
+                    set("from", v ?? "");
+                    set("to", v ?? "");
+                  }}
+                  placeholder="Date"
+                  aria-label="Date"
+                />
+              </div>
+            )}
             {draft.preset === "custom" && (
               <div className="sm:col-span-2 grid grid-cols-2 gap-2">
                 <DatePicker

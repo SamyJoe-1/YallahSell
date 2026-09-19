@@ -141,8 +141,14 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
         ? { datePreset: "all" as DatePreset, dateFrom: undefined, dateTo: undefined }
         : {
             datePreset: preset,
-            dateFrom: preset === "custom" ? from || undefined : undefined,
-            dateTo: preset === "custom" ? to || undefined : undefined,
+            dateFrom:
+              preset === "custom" || preset === "custom_date"
+                ? from || undefined
+                : undefined,
+            dateTo:
+              preset === "custom" || preset === "custom_date"
+                ? to || undefined
+                : undefined,
           };
       const ids = selectedIds && selectedIds.length ? selectedIds : undefined;
       const started = buildArgs
@@ -257,6 +263,20 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
                     isSearchable
                     aria-label={t("table.dateRange")}
                   />
+                  {preset === "custom_date" && (
+                    <div className="mt-2">
+                      <DatePicker
+                        mode="date"
+                        value={from}
+                        onChange={(v) => {
+                          setFrom(v ?? "");
+                          setTo(v ?? "");
+                        }}
+                        placeholder={t("table.exactDate")}
+                        aria-label={t("table.exactDate")}
+                      />
+                    </div>
+                  )}
                   {preset === "custom" && (
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <DatePicker
@@ -388,7 +408,11 @@ function describePreset(
       )}`;
     case "this_year":
       return `${d.getFullYear()}-01-01 → ${d.getFullYear()}-12-31`;
+    case "custom_date":
+      return from || t(`table.date.${preset}` as MessageKey);
     case "custom":
-      return from || to ? `${from || "…"} → ${to || "…"}` : t("table.date.custom");
+      return from || to
+        ? `${from || "…"} → ${to || "…"}`
+        : t(`table.date.${preset}` as MessageKey);
   }
 }

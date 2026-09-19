@@ -624,6 +624,70 @@ export function DataTable<Row>({
                   );
                 })}
             </tbody>
+            {!loading && !error && rows.length > 0 && (() => {
+              const hasPayableTotal = rows.length > 0 && "payableTotal" in (rows[0] as any);
+              if (!hasPayableTotal) return null;
+
+              const totals: Record<string, string> = {};
+              let totalCalls = 0;
+              rows.forEach((row: any) => {
+                if (row.payableTotal && row.currencySymbol) {
+                  const key = row.currencySymbol;
+                  const curr = totals[key] || "0.00";
+                  const a = Number(curr);
+                  const b = Number(row.payableTotal);
+                  totals[key] = (a + b).toFixed(2);
+                }
+                if (typeof row.callAttempts === "number") {
+                  totalCalls += row.callAttempts;
+                }
+              });
+
+              const callsColIdx = columns.findIndex((c) => c.key === "calls");
+              const productColIdx = columns.findIndex((c) => c.key === "product");
+              const beforeCallsSpan = callsColIdx >= 0 ? callsColIdx : columns.length - 2;
+              const afterCallsSpan = columns.length - beforeCallsSpan - 1;
+
+              return (
+                <tfoot>
+                  <tr className="bg-[var(--surface-muted)]/60 font-semibold">
+                    {showCheckbox && <td className="px-3 py-2.5" />}
+                    {productColIdx >= 0 && productColIdx < callsColIdx ? (
+                      <>
+                        <td colSpan={productColIdx} className="px-3 py-2.5 text-start border-r border-[var(--border)]">
+                          Total ({rows.length})
+                        </td>
+                        <td className="px-3 py-2.5 text-start border-r border-[var(--border)]">
+                          {Object.entries(totals).map(([currency, total]) => (
+                            <div key={currency} className="text-sm">
+                              {total} {currency}
+                            </div>
+                          ))}
+                        </td>
+                        <td colSpan={callsColIdx - productColIdx - 1} className="px-3 py-2.5 text-start border-r border-[var(--border)]">
+                          -
+                        </td>
+                      </>
+                    ) : (
+                      <td colSpan={beforeCallsSpan} className="px-3 py-2.5 text-start border-r border-[var(--border)]">
+                        -
+                      </td>
+                    )}
+                    {callsColIdx >= 0 && (
+                      <td key="calls" className="px-3 py-2.5 text-end border-r border-[var(--border)]">
+                        {totalCalls} Call{totalCalls !== 1 ? 's' : ''}
+                      </td>
+                    )}
+                    {afterCallsSpan > 0 && (
+                      <td colSpan={afterCallsSpan} className="px-3 py-2.5 text-start">
+                        -
+                      </td>
+                    )}
+                    {showActionColumn && <td className="px-3 py-2.5" />}
+                  </tr>
+                </tfoot>
+              );
+            })()}
           </table>
         </div>
         )}

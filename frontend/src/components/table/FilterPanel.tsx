@@ -197,7 +197,24 @@ export function FilterPanel({
                   (leaving the time untouched) defaults "from" to the start of
                   that day and "to" to the end of it, so a bare date still
                   behaves like a whole-day range — but either side accepts an
-                  explicit time when the user needs finer precision. */}
+                  explicit time when the user needs finer precision.
+                  Custom Date is ONE field, ONE day — from and to are both set
+                  to the picked date, so the existing whole-day window
+                  resolution (see resolveDateWindow) does the rest. */}
+              {preset === "custom_date" && (
+                <div className="mt-2">
+                  <DatePicker
+                    mode="date"
+                    value={from}
+                    onChange={(v) => {
+                      setFrom(v ?? "");
+                      setTo(v ?? "");
+                    }}
+                    placeholder={t("table.exactDate")}
+                    aria-label={t("table.exactDate")}
+                  />
+                </div>
+              )}
               {preset === "custom" && (
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   <DatePicker
