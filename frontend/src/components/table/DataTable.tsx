@@ -657,11 +657,11 @@ export function DataTable<Row>({
                         <td colSpan={productColIdx} className="px-3 py-2.5 text-start border-r border-[var(--border)]">
                           Total ({rows.length})
                         </td>
-                        <td className="px-3 py-2.5 text-start border-r border-[var(--border)]">
-                          {Object.entries(totals).map(([currency, total]) => (
-                            <div key={currency} className="text-sm">
-                              {total} {currency}
-                            </div>
+                        <td className="px-3 py-2.5 text-start border-r border-[var(--border)] whitespace-nowrap">
+                          {Object.entries(totals).map(([currency, total], i, arr) => (
+                            <span key={currency} className="text-sm">
+                              {total} {currency}{i < arr.length - 1 ? <span className="mx-1.5 text-[var(--text-muted)]">·</span> : null}
+                            </span>
                           ))}
                         </td>
                         <td colSpan={callsColIdx - productColIdx - 1} className="px-3 py-2.5 text-start border-r border-[var(--border)]">
@@ -674,7 +674,7 @@ export function DataTable<Row>({
                       </td>
                     )}
                     {callsColIdx >= 0 && (
-                      <td key="calls" className="px-3 py-2.5 text-end border-r border-[var(--border)]">
+                      <td key="calls" className="px-3 py-2.5 text-end border-r border-[var(--border)] whitespace-nowrap">
                         {totalCalls} Call{totalCalls !== 1 ? 's' : ''}
                       </td>
                     )}
