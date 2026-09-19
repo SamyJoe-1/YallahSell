@@ -161,6 +161,7 @@ export class AuthService {
       emailVerified: !!user.emailVerifiedAt,
       phone: user.phone ?? undefined,
       countryCode: user.countryCode ?? undefined,
+      timezone: user.timezone,
       status: user.status,
       twoFactorEmail: user.twoFactorEmail,
       avatar: user.avatar ?? undefined,
@@ -1126,6 +1127,27 @@ export class AuthService {
     });
     await this.invalidateMe(userId);
     await this.log(userId, AuthEvent.password_changed, meta, { via: 'self' });
+  }
+
+  /** Update user's timezone — IANA format (e.g., 'Africa/Cairo'). */
+  async updateTimezone(
+    userId: bigint,
+    timezone: string,
+    meta: RequestMeta,
+  ): Promise<void> {
+    // Validate against supported timezones (in Node 18+)
+    const supported = Intl.supportedValuesOf('timeZone');
+    if (!supported.includes(timezone)) {
+      throw new AppException(
+        ErrorCode.INVALID_INPUT,
+        'Invalid timezone.',
+      );
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { timezone },
+    });
+    await this.invalidateMe(userId);
   }
 
   /** Admin sets any user's password directly — no old password check. */

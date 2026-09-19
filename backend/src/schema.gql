@@ -541,10 +541,12 @@ type AgentPerfAgentModel {
   answerRate: Float!
   answered: Int!
   avatar: String
+  confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   daysActive: Int!
   delivered: Int!
+  deliveryDenom: Int!
   deliveryRate: Float!
   handled: Int!
   name: String!
@@ -558,10 +560,12 @@ type AgentPerfDateModel {
   activeAgents: Int!
   answerRate: Float!
   answered: Int!
+  confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   date: String!
   delivered: Int!
+  deliveryDenom: Int!
   deliveryRate: Float!
   handled: Int!
   noAnswer: Int!
@@ -574,10 +578,12 @@ type AgentPerfDetailModel {
   answerRate: Float!
   answered: Int!
   avatar: String
+  confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   date: String!
   delivered: Int!
+  deliveryDenom: Int!
   deliveryRate: Float!
   handled: Int!
   name: String!
@@ -605,10 +611,12 @@ type AgentPerfSummaryModel {
   answerRate: Float!
   answerRatePrev: Float!
   answered: Int!
+  confirmDenom: Int!
   confirmRate: Float!
   confirmRatePrev: Float!
   confirmed: Int!
   delivered: Int!
+  deliveryDenom: Int!
   deliveryRate: Float!
   deliveryRatePrev: Float!
   handled: Int!
@@ -620,8 +628,10 @@ type AgentPerfSummaryModel {
 type AgentPerfTrendBucketModel {
   activeAgents: Int!
   answered: Int!
+  confirmDenom: Int!
   confirmed: Int!
   delivered: Int!
+  deliveryDenom: Int!
   handled: Int!
   key: String!
   label: String!
@@ -1271,9 +1281,11 @@ type InsightsAgentModel {
   answered: Int!
   avatar: String
   calls: Int!
+  confirmDenom: Int!
   confirmRate: Float!
   confirmed: Int!
   delivered: Int!
+  deliveryDenom: Int!
   deliveryRate: Float!
   handled: Int!
   name: String!
@@ -1320,8 +1332,10 @@ type InsightsSummaryModel {
   callsPhone: Int!
   callsPrev: Int!
   callsWhatsapp: Int!
+  confirmDenom: Int!
   confirmationRate: Float!
   delivered: Int!
+  deliveryDenom: Int!
   deliveryRate: Float!
   deliveryRatePrev: Float!
   handled: Int!
@@ -1339,8 +1353,10 @@ type InsightsSummaryModel {
 
 type InsightsTrendBucketModel {
   calls: Int!
+  confirmDenom: Int!
   confirmed: Int!
   delivered: Int!
+  deliveryDenom: Int!
   handled: Int!
   inTransit: Int!
   key: String!

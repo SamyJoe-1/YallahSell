@@ -14,6 +14,7 @@ export class AuthUser {
   @Field() emailVerified!: boolean;
   @Field({ nullable: true }) phone?: string;
   @Field({ nullable: true }) countryCode?: string;
+  @Field() timezone!: string; // IANA timezone (e.g., 'Africa/Cairo'), defaults to 'UTC'
   @Field() status!: string;
   @Field() twoFactorEmail!: boolean;
   @Field({ nullable: true }) avatar?: string;

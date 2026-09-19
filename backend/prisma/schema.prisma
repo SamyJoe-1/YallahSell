@@ -146,6 +146,10 @@ model User {
   /// The cascade that archived this user, or NULL when they were archived on
   /// their own. Restore replays exactly one batch — see SoftDeleteService.
   deletedBatch String?   @map("deleted_batch") @db.Char(36)
+  /// IANA timezone (e.g., 'Africa/Cairo', 'Europe/London'). Detected on signup,
+  /// always falls back to 'UTC'. User can override in settings. Used for display
+  /// only; all datetimes stored as UTC in the DB.
+  timezone     String    @default("UTC") @db.VarChar(255) @map("timezone")
 
   role            Role?            @relation("PrimaryRole", fields: [roleId], references: [id], onDelete: SetNull)
   roles           UserRole[]

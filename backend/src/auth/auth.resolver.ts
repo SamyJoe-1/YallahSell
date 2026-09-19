@@ -17,6 +17,7 @@ import {
   RequestPasswordResetInput,
   ResendEmailOtpInput,
   ResetPasswordInput,
+  UpdateUserTimezoneInput,
   VerifyPasswordResetCodeInput,
   VerifyEmailInput,
   VerifyLoginOtpInput,
@@ -203,6 +204,17 @@ export class AuthResolver {
       requestMeta(ctx.req),
     );
     return ok('Password updated.');
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async updateMyTimezone(
+    @Args('input') input: UpdateUserTimezoneInput,
+    @CurrentUser() user: AuthContextUser,
+    @Context() ctx: { req: any },
+  ): Promise<OkResult> {
+    await this.auth.updateTimezone(user.id, input.timezone, requestMeta(ctx.req));
+    return ok('Timezone updated.');
   }
 
   @Query(() => AuthUser)

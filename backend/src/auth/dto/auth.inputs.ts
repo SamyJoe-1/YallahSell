@@ -169,3 +169,11 @@ export class RedeemAccessLinkInput {
   // by validation before it ever reaches a DB lookup.
   @Field() @IsString() @Length(64, 64) token!: string;
 }
+
+@InputType()
+export class UpdateUserTimezoneInput {
+  @Field()
+  @IsString()
+  @IsNotEmpty()
+  timezone!: string;
+}

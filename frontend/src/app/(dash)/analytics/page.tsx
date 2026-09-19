@@ -189,7 +189,7 @@ export default function MyAnalyticsPage() {
       `Window: ${apiInput.from} to ${apiInput.to} · date type ${apiInput.dateField}`,
       `Markets: ${apiInput.countryCodes.length ? apiInput.countryCodes.join(", ") : "All"}`,
       `Currency: ${agentPerfPayload.displayCurrencySymbol} (${agentPerfPayload.displayCurrency})${agentPerfPayload.converted ? " (converted)" : ""}`,
-      `Rates are taken over non-pending orders assigned to this agent.`,
+      `Delivery/return rate: shipped orders (wfd/dip/delivered/returned) assigned to this agent. Confirm rate excludes duplicated/pending/logistic orders.`,
       `Generated: ${new Date().toLocaleString("en-GB")}`,
     ].filter((n): n is string => !!n);
 
@@ -309,9 +309,9 @@ export default function MyAnalyticsPage() {
         <span className="flex flex-col items-end leading-tight">
           <span className="font-semibold tabular-nums">
             {num(d.confirmed)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.confirmDenom)}</span>
           </span>
-          <RateCell value={d.confirmRate} denom={d.handled} className="text-[11px] font-semibold" />
+          <RateCell value={d.confirmRate} denom={d.confirmDenom} className="text-[11px] font-semibold" />
         </span>
       ),
       bar: (d) => d.confirmed,
@@ -325,9 +325,9 @@ export default function MyAnalyticsPage() {
         <span className="flex flex-col items-end leading-tight">
           <span className="font-medium tabular-nums">
             {num(d.delivered)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.deliveryDenom)}</span>
           </span>
-          <RateCell value={d.deliveryRate} denom={d.handled} className="text-[11px] font-semibold" />
+          <RateCell value={d.deliveryRate} denom={d.deliveryDenom} className="text-[11px] font-semibold" />
         </span>
       ),
     },
@@ -378,21 +378,21 @@ export default function MyAnalyticsPage() {
           />
           <StatCard
             label="Delivery rate"
-            sub="pending excluded"
+            sub="wfd/dip/delivered/returned"
             tone="success"
             value={sp ? pct(sp.deliveryRate) : "—"}
             delta={sp ? delta(sp.deliveryRate, sp.deliveryRatePrev) : null}
-            trend={apTrend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0))}
+            trend={apTrend.map((b) => (b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0))}
             trendLabels={labels}
             format={(n) => pct(n)}
           />
           <StatCard
             label="Confirm rate"
-            sub="pending excluded"
+            sub="excl. duplicated/pending/logistic"
             tone="violet"
             value={sp ? pct(sp.confirmRate) : "—"}
             delta={sp ? delta(sp.confirmRate, sp.confirmRatePrev) : null}
-            trend={apTrend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0))}
+            trend={apTrend.map((b) => (b.confirmDenom > 0 ? b.confirmed / b.confirmDenom : 0))}
             trendLabels={labels}
             format={(n) => pct(n)}
           />
@@ -467,7 +467,7 @@ export default function MyAnalyticsPage() {
                   {
                     key: "confirm",
                     label: "Confirmation rate",
-                    values: trend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0)),
+                    values: trend.map((b) => (b.confirmDenom > 0 ? b.confirmed / b.confirmDenom : 0)),
                     color: STATUS_COLOR.confirmed,
                     area: true,
                     format: (n) => pct(n),
@@ -475,7 +475,7 @@ export default function MyAnalyticsPage() {
                   {
                     key: "delivery",
                     label: "Delivery rate",
-                    values: trend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0)),
+                    values: trend.map((b) => (b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0)),
                     color: STATUS_COLOR.delivered,
                     format: (n) => pct(n),
                   },
