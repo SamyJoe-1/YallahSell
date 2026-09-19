@@ -127,25 +127,7 @@ export function ProfilePage({
           }
         />
       ) : (
-        <>
-          {/*
-            THE WAY BACK. The tab strip used to be it — with the strip gone,
-            an editor reached from a button on the cover would otherwise be a
-            page whose only exit is the browser's back arrow, and a form is
-            exactly where a user will not trust that arrow not to lose what
-            they typed. Same "← destination" shape as every other editor in
-            the dashboard (see `UserForm`).
-          */}
-          <div>
-            <Link
-              href={base}
-              className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm font-semibold text-[var(--text-body)] transition hover:text-[var(--text-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
-            >
-              ← Back to profile
-            </Link>
-          </div>
-          <ProfileInformation profile={profile} onSaved={load} />
-        </>
+        <ProfileInformation profile={profile} onSaved={load} viewHref={base} />
       )}
     </div>
   );

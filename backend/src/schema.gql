@@ -759,6 +759,7 @@ type AuthUser {
   phone: String
   roleKey: String
   status: String!
+  timezone: String!
   twoFactorEmail: Boolean!
   username: String!
 }
@@ -2414,6 +2415,7 @@ type Mutation {
   transitionOrder(input: TransitionOrderInput!): OrderTransitionResult!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
+  updateMyTimezone(input: UpdateUserTimezoneInput!): OkResult!
 
   """
   Save the client information. Writes the ORDER’s frozen copy and the CUSTOMER’s latest-known row in one transaction. The phone is normalised server-side.
@@ -4273,6 +4275,7 @@ input SaveProfileInput {
   phone: String
   socials: [ProfileSocialInput!]
   storeName: String
+  timezone: String
   twoFactorEmail: Boolean
   userId: ID
   username: String
@@ -4649,6 +4652,10 @@ input UpdateOrderItemInput {
   unitPrice: String
 }
 
+input UpdateUserTimezoneInput {
+  timezone: String!
+}
+
 input UploadAvatarInput {
   contentType: String!
   data: String!
@@ -4722,6 +4729,7 @@ type UserProfile {
   socials: [ProfileSocial!]!
   status: String!
   storeName: String
+  timezone: String
   twoFactorEmail: Boolean!
   username: String!
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Spinner } from "@/components/ui/Modal";
 import { notify } from "@/lib/notify";
 import { uploadAvatar, uploadBanner } from "@/lib/api/media";
@@ -43,6 +44,7 @@ export function ProfileMediaField({
   firstName,
   lastName,
   disabled,
+  viewHref,
 }: {
   avatar: string;
   banner: string;
@@ -52,6 +54,7 @@ export function ProfileMediaField({
   firstName?: string | null;
   lastName?: string | null;
   disabled?: boolean;
+  viewHref?: string;
 }) {
   return (
     <div className="sm:col-span-2">
@@ -63,6 +66,7 @@ export function ProfileMediaField({
             onChange={onBannerChange}
             username={username}
             disabled={disabled}
+            viewHref={viewHref}
           />
         </div>
         {/* Avatar center sits exactly on the card's bottom edge */}
@@ -95,17 +99,35 @@ function BannerSlot({
   onChange,
   username,
   disabled,
+  viewHref,
 }: {
   value: string;
   onChange: (v: string) => void;
   username: string;
   disabled?: boolean;
+  viewHref?: string;
 }) {
   const { inputRef, busy, pick, onFile } = useUploadSlot(uploadBanner, onChange);
 
   return (
     <div className="relative h-40 w-full sm:h-52">
       <ProfileCover src={value || null} seed={username} />
+
+      {/* View button (left side) — mirror of controls (right side) */}
+      {viewHref && (
+        <div className="absolute start-0 top-0 flex items-center gap-2 p-3">
+          <Link
+            href={viewHref}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-black/45 px-3.5 text-sm font-semibold text-white ring-1 ring-white/25 backdrop-blur-sm transition hover:bg-black/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <span className="hidden text-xs font-semibold sm:inline">View</span>
+          </Link>
+        </div>
+      )}
 
       {/* A readability scrim UNDER the controls only, not over the whole
           cover: the buttons are white-on-glass and a user's own photograph is

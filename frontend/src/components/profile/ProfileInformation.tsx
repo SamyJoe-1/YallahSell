@@ -166,11 +166,13 @@ export function ProfileInformation({
    * data-loss bug, not just a layout difference.
    */
   section = "all",
+  viewHref,
 }: {
   profile: UserProfile;
   /** Refetch — the parent owns the loaded profile, so it must be told. */
   onSaved: () => void;
   section?: "all" | "identity" | "avatar-social";
+  viewHref?: string;
 }) {
   const ro = !profile.canEdit;
 
@@ -380,20 +382,14 @@ export function ProfileInformation({
       firstName={profile.firstName}
       lastName={profile.lastName}
       disabled={ro}
+      viewHref={viewHref}
     />
   );
 
   return (
     <div className="space-y-4">
       {(section === "all" || section === "identity") && (
-        <Section
-          title="Identity"
-          hint={
-            profile.canEditIdentity
-              ? "The handle and the email address are the account's identity — changing them is logged."
-              : "The handle and the email address can only be changed by an administrator."
-          }
-        >
+        <Section>
           {section === "all" && <div className="sm:col-span-2">{mediaField}</div>}
 
           {/* Col 1: First Name + Last Name side by side | Col 2: Username + Email stacked */}
@@ -427,7 +423,6 @@ export function ProfileInformation({
               onChange={(v) => setUsername(v.toLowerCase())}
               disabled={ro || !profile.canEditIdentity}
               error={errors.username}
-              hint={profile.canEditIdentity ? undefined : "Read-only."}
               maxLength={60}
             />
             <TextField
@@ -438,25 +433,26 @@ export function ProfileInformation({
               onChange={setEmail}
               disabled={ro || !profile.canEditIdentity}
               error={errors.email}
-              hint={profile.canEditIdentity ? undefined : "Read-only."}
               maxLength={191}
             />
           </div>
 
-          {/* Country + Timezone row (side by side) */}
-          <FieldShell label="Country">
-            <Select
-              options={countryOptions}
-              value={countryOptions.find((o) => o.value === countryCode) ?? null}
-              onChange={(v) => setCountryCode((v as SelectOption | null)?.value ?? "")}
-              placeholder="Select country"
-              isSearchable
-              isDisabled={ro}
-            />
-          </FieldShell>
-          <FieldShell label="Timezone">
-            <TimezoneSelect value={timezone} onChange={setTimezone} disabled={ro} />
-          </FieldShell>
+          {/* Country + Timezone (both in same column, side by side inside) */}
+          <div className="grid grid-cols-2 gap-2">
+            <FieldShell label="Country">
+              <Select
+                options={countryOptions}
+                value={countryOptions.find((o) => o.value === countryCode) ?? null}
+                onChange={(v) => setCountryCode((v as SelectOption | null)?.value ?? "")}
+                placeholder="Select country"
+                isSearchable
+                isDisabled={ro}
+              />
+            </FieldShell>
+            <FieldShell label="Timezone">
+              <TimezoneSelect value={timezone} onChange={setTimezone} disabled={ro} />
+            </FieldShell>
+          </div>
 
           {/* Phone row */}
           <FieldShell label="Phone">
@@ -558,15 +554,15 @@ function Section({
   hint,
   children,
 }: {
-  title: string;
+  title?: string;
   hint?: string;
   children: React.ReactNode;
 }) {
   return (
     <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow-xs)]">
-      <h2 className="font-display text-base font-bold text-[var(--text-strong)]">
+      {title && <h2 className="font-display text-base font-bold text-[var(--text-strong)]">
         {title}
-      </h2>
+      </h2>}
       {hint && <p className="mt-1 text-xs text-[var(--text-muted)]">{hint}</p>}
       <div className="mt-4 grid gap-2 sm:grid-cols-2">{children}</div>
     </section>
@@ -670,7 +666,7 @@ function SocialField({
 
 /**
  * Timezone selector — IANA format (e.g., 'Africa/Cairo').
- * Options populated from browser's supported timezones.
+ * UTC always appears first so user can see current default.
  */
 function TimezoneSelect({
   value,
@@ -684,13 +680,16 @@ function TimezoneSelect({
   const timezones = React.useMemo(() => {
     try {
       const supported = Intl.supportedValuesOf("timeZone");
-      return supported.map((tz) => ({
-        value: tz,
-        label: tz,
-      }));
+      // Ensure UTC is first, then rest alphabetically
+      const withoutUTC = supported.filter((tz) => tz !== "UTC").sort();
+      const sorted = [
+        { value: "UTC", label: "UTC (default)" },
+        ...withoutUTC.map((tz) => ({ value: tz, label: tz })),
+      ];
+      return sorted;
     } catch {
       // Fallback if Intl API not supported
-      return [{ value: "UTC", label: "UTC" }];
+      return [{ value: "UTC", label: "UTC (default)" }];
     }
   }, []);
 
