@@ -194,10 +194,10 @@ export default function InsightsPage() {
           // raw 0.0666 in a column of whole numbers is read as six-hundredths of
           // an order, not as 6.7%. The typed columns on the other sheets keep
           // their fractions, where the percent format does the scaling.
-          ["Delivery rate", pct(sm.deliveryRate), `${sm.delivered} delivered of ${sm.handled} non-pending`],
-          ["Return rate", pct(sm.returnRate), `${sm.returned} returned of ${sm.handled} non-pending`],
+          ["Delivery rate", pct(sm.deliveryRate), `${sm.delivered} delivered of ${sm.deliveryDenom} shipped`],
+          ["Return rate", pct(sm.returnRate), `${sm.returned} returned of ${sm.deliveryDenom} shipped`],
           ["Contacts logged", sm.calls, `phone ${sm.callsPhone} · WhatsApp ${sm.callsWhatsapp} · email ${sm.callsEmail}`],
-          ["Confirmation rate", pct(sm.confirmationRate), "reached confirmation ÷ non-pending"],
+          ["Confirmation rate", pct(sm.confirmationRate), `reached confirmation ÷ ${sm.confirmDenom} eligible`],
           ["Answer rate", pct(sm.answerRate), `${sm.answered} answered / ${sm.noAnswer} no answer (sent excluded)`],
           ["Pending orders (untouched)", sm.pending, "still pending — nobody has started"],
         ],
@@ -240,8 +240,8 @@ export default function InsightsPage() {
           b.inTransit,
           b.delivered,
           b.returned,
-          b.handled > 0 ? b.delivered / b.handled : 0,
-          b.handled > 0 ? b.returned / b.handled : 0,
+          b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0,
+          b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0,
         ]),
       },
       {
@@ -342,22 +342,22 @@ export default function InsightsPage() {
           )}
           <StatCard
             label="Delivery rate"
-            sub="pending excluded"
+            sub="wfd/dip/delivered/returned"
             tone="success"
             value={s ? pct(s.deliveryRate) : "—"}
             delta={s ? delta(s.deliveryRate, s.deliveryRatePrev) : null}
-            trend={trend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0))}
+            trend={trend.map((b) => (b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0))}
             trendLabels={labels}
             format={(n) => pct(n)}
           />
           <StatCard
             label="Return rate"
-            sub="pending excluded"
+            sub="wfd/dip/delivered/returned"
             tone="danger"
             invertDelta
             value={s ? pct(s.returnRate) : "—"}
             delta={s ? delta(s.returnRate, s.returnRatePrev) : null}
-            trend={trend.map((b) => (b.handled > 0 ? b.returned / b.handled : 0))}
+            trend={trend.map((b) => (b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0))}
             trendLabels={labels}
             format={(n) => pct(n)}
           />
@@ -417,7 +417,7 @@ export default function InsightsPage() {
 
             <ChartCard
               title="Order outcomes over time"
-              description="Confirmation, delivery and return rates, all over the non-pending population."
+              description="Confirmation rate excludes duplicated/pending/logistic orders; delivery and return rates are over shipped orders (wfd/dip/delivered/returned)."
             >
               <LineChart
                 height={188}
@@ -428,7 +428,7 @@ export default function InsightsPage() {
                   {
                     key: "confirm",
                     label: "Confirmation rate",
-                    values: trend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0)),
+                    values: trend.map((b) => (b.confirmDenom > 0 ? b.confirmed / b.confirmDenom : 0)),
                     color: STATUS_COLOR.confirmed,
                     area: true,
                     format: (n) => pct(n),
@@ -436,14 +436,14 @@ export default function InsightsPage() {
                   {
                     key: "delivery",
                     label: "Delivery rate",
-                    values: trend.map((b) => (b.handled > 0 ? b.delivered / b.handled : 0)),
+                    values: trend.map((b) => (b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0)),
                     color: STATUS_COLOR.delivered,
                     format: (n) => pct(n),
                   },
                   {
                     key: "returned",
                     label: "Return rate",
-                    values: trend.map((b) => (b.handled > 0 ? b.returned / b.handled : 0)),
+                    values: trend.map((b) => (b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0)),
                     color: STATUS_COLOR.returned,
                     format: (n) => pct(n),
                   },
@@ -517,12 +517,12 @@ export default function InsightsPage() {
                         {num(a.confirmed)}
                         <span className="text-[11px] text-[var(--text-muted)]">
                           {" "}
-                          / {num(a.handled)}
+                          / {num(a.confirmDenom)}
                         </span>
                       </span>
                       <RateCell
                         value={a.confirmRate}
-                        denom={a.handled}
+                        denom={a.confirmDenom}
                         kind="confirmation"
                         className="text-[11px] font-semibold"
                       />
@@ -540,12 +540,12 @@ export default function InsightsPage() {
                         {num(a.delivered)}
                         <span className="text-[11px] text-[var(--text-muted)]">
                           {" "}
-                          / {num(a.handled)}
+                          / {num(a.deliveryDenom)}
                         </span>
                       </span>
                       <RateCell
                         value={a.deliveryRate}
-                        denom={a.handled}
+                        denom={a.deliveryDenom}
                         kind="delivery"
                         className="text-[11px] font-semibold"
                       />
@@ -650,14 +650,14 @@ export default function InsightsPage() {
                     align: "end",
                     render: (b: InsightsTrendBucket) => (
                       <RateCell
-                        value={b.handled > 0 ? b.delivered / b.handled : 0}
-                        denom={b.handled}
+                        value={b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0}
+                        denom={b.deliveryDenom}
                         kind="delivery"
                         className="font-semibold"
                       />
                     ),
                     bar: (b: InsightsTrendBucket) =>
-                      b.handled > 0 ? b.delivered / b.handled : 0,
+                      b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0,
                   },
                   {
                     key: "rto",
@@ -665,8 +665,8 @@ export default function InsightsPage() {
                     align: "end",
                     render: (b: InsightsTrendBucket) => (
                       <RateCell
-                        value={b.handled > 0 ? b.returned / b.handled : 0}
-                        denom={b.handled}
+                        value={b.deliveryDenom > 0 ? b.returned / b.deliveryDenom : 0}
+                        denom={b.deliveryDenom}
                         kind="rto"
                         invert
                       />

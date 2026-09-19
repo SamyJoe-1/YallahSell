@@ -25,6 +25,32 @@ export const DENOM_STATUSES = [
   'returned',
 ] as const;
 
+/**
+ * The status set a delivery/return-rate DENOMINATOR is built from: orders
+ * that reached a shipping outcome. `confirmed` is deliberately excluded here
+ * — it has not reached logistics yet, so counting it against delivery/return
+ * would report work still in the call-centre phase as a shipping failure.
+ */
+export const SHIPPED_STATUSES = ['wfd', 'dip', 'delivered', 'returned'] as const;
+
+/** `SUM(CASE WHEN o.status IN (shipped) THEN 1 ELSE 0 END)` etc. */
+export const SHIPPED_IN = Prisma.raw(
+  `o.status IN (${SHIPPED_STATUSES.map((s) => `'${s}'`).join(',')})`,
+);
+
+/**
+ * Confirmation-rate DENOMINATOR: every order except `duplicated` and
+ * `pending` — AND except `type = 'logistic'`. A `logistic` order is handed
+ * to us already confirmed (its status machine starts at `wfd` and never
+ * passes through `confirmed` — see `OrderStatus`/`ck_orders_status_type`),
+ * so it has no confirmation outcome of ours to measure; `call_center`,
+ * `drop_shipping` and `full_operation` orders all DO pass through the
+ * call-centre confirmation step and stay in this population.
+ */
+export const CONFIRMATION_ELIGIBLE = Prisma.raw(
+  `o.status NOT IN ('duplicated','pending') AND o.type <> 'logistic'`,
+);
+
 /** enum → real column on `orders`. Whitelist: the value is never interpolated. */
 export function dateColumn(field: ReportDateField): string {
   switch (field) {
@@ -122,20 +148,21 @@ export const MARGIN_BASE_EXPR = Prisma.raw(`(
 export const REVENUE_LOCAL_EXPR = Prisma.raw('o.grand_total');
 export const REVENUE_BASE_EXPR = Prisma.raw('(o.grand_total / o.exchange_rate)');
 
-/** `SUM(CASE WHEN o.status IN (denom) THEN 1 ELSE 0 END)` etc. */
+/**
+ * `SUM(CASE WHEN ... THEN 1 ELSE 0 END)` etc. — "reached confirmation", AND
+ * excludes `type = 'logistic'` for the same reason `CONFIRMATION_ELIGIBLE`
+ * does: a logistic order starts at `wfd`, never passes through `confirmed`
+ * itself, and has no confirmation outcome of ours to count.
+ */
 export const DENOM_IN = Prisma.raw(
-  `o.status IN (${DENOM_STATUSES.map((s) => `'${s}'`).join(',')})`,
+  `(o.status IN (${DENOM_STATUSES.map((s) => `'${s}'`).join(',')}) AND o.type <> 'logistic')`,
 );
 
 /**
- * The RATE denominator, unified with `/insights` (`InsightsService.queryCore`):
- * every order that is not `pending`. A `pending` order has not been touched
- * yet, so counting it against delivery/RTO/confirmation would report the
- * backlog as a failure rather than as work not yet started.
- *
- * Reports and Insights read the SAME orders table and MUST report the SAME
- * rate for the same population — this constant is the single place that
- * denominator is spelled out on the Reports side (mirrors `SUM(o.status <>
- * 'pending')` in `insights.service.ts`).
+ * `handled` — every order that is not `pending`. This is its OWN metric (a
+ * "work started" count shown on Insights/Agent performance), NOT a rate
+ * denominator: delivery/return rate uses `SHIPPED_IN` and confirmation rate
+ * uses `CONFIRMATION_ELIGIBLE`, each a narrower population than "not
+ * pending" (see those two for why).
  */
 export const HANDLED_NOT_PENDING = Prisma.raw(`o.status <> 'pending'`);

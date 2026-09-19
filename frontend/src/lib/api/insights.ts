@@ -24,10 +24,12 @@ export interface InsightsSummary {
   /** Merchant card only — distinct products from the merchant's own product list. `null` on the admin view. */
   myProductsCount?: number | null;
 
-  /** Every order in the window EXCEPT pending — the rate denominator. */
+  /** Every order in the window EXCEPT pending. Its own metric — NOT the rate denominator below. */
   handled: number;
   handledPrev: number;
 
+  /** Delivery/return-rate denominator: orders that reached wfd/dip/delivered/returned. */
+  deliveryDenom: number;
   delivered: number;
   deliveryRate: number;
   deliveryRatePrev: number;
@@ -42,6 +44,8 @@ export interface InsightsSummary {
   callsWhatsapp: number;
   callsEmail: number;
 
+  /** Confirmation-rate denominator: orders except duplicated/pending, and except logistic-type. */
+  confirmDenom: number;
   confirmationRate: number;
   /** answered ÷ (answered + no answer). `sent` is excluded from both parts. */
   answerRate: number;
@@ -59,8 +63,10 @@ export interface InsightsTrendBucket {
   orders: number;
   handled: number;
   confirmed: number;
+  confirmDenom: number;
   delivered: number;
   returned: number;
+  deliveryDenom: number;
   /** wfd + dip — with a carrier, not yet settled. */
   inTransit: number;
   calls: number;
@@ -90,8 +96,10 @@ export interface InsightsAgent {
   orders: number;
   handled: number;
   confirmed: number;
+  confirmDenom: number;
   confirmRate: number;
   delivered: number;
+  deliveryDenom: number;
   deliveryRate: number;
 
   revenue: string;
@@ -132,18 +140,18 @@ const INSIGHTS_QUERY = `
       summary {
         marketplaceProducts productsTotal myProductsCount
         handled handledPrev
-        delivered deliveryRate deliveryRatePrev
+        deliveryDenom delivered deliveryRate deliveryRatePrev
         returned returnRate returnRatePrev
         calls callsPrev callsPhone callsWhatsapp callsEmail
-        confirmationRate answerRate answered noAnswer sent
+        confirmDenom confirmationRate answerRate answered noAnswer sent
         pending
       }
-      trend { key label orders handled confirmed delivered returned inTransit calls }
+      trend { key label orders handled confirmed confirmDenom delivered returned deliveryDenom inTransit calls }
       statusGroups { key label statuses count share }
       agents {
         agentId name username avatar
         answered noAnswer calls answerRate
-        orders handled confirmed confirmRate delivered deliveryRate
+        orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate
         revenue
       }
       callLoad { weekday hour calls answered noAnswer sent }

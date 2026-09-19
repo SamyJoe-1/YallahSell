@@ -162,7 +162,7 @@ export class InsightsExportService {
         `${filter.productId ? `  ·  product #${filter.productId}` : ''}` +
         `${filter.agentId ? `  ·  agent #${filter.agentId}` : ''}`,
       `Currency: ${p.displayCurrencySymbol} (${p.displayCurrency})${p.converted ? ' (converted from mixed local currencies)' : ''}`,
-      'Rates are taken over orders that are NOT pending. Times are UTC.',
+      'Delivery/return rate: orders that reached wfd/dip/delivered/returned. Confirmation rate: orders except duplicated/pending, excluding logistic-type. Times are UTC.',
       `Generated: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
     ];
   }
@@ -189,12 +189,12 @@ export class InsightsExportService {
           [
             'Delivery rate',
             rate(s.deliveryRate),
-            `${s.delivered} delivered of ${s.handled} non-pending orders`,
+            `${s.delivered} delivered of ${s.deliveryDenom} shipped (wfd/dip/delivered/returned)`,
           ],
           [
             'Return rate',
             rate(s.returnRate),
-            `${s.returned} returned of ${s.handled} non-pending orders`,
+            `${s.returned} returned of ${s.deliveryDenom} shipped (wfd/dip/delivered/returned)`,
           ],
           [
             'Contacts logged',
@@ -204,7 +204,7 @@ export class InsightsExportService {
           [
             'Confirmation rate',
             rate(s.confirmationRate),
-            'reached confirmation ÷ non-pending',
+            `reached confirmation ÷ ${s.confirmDenom} eligible (excl. duplicated/pending/logistic)`,
           ],
           [
             'Answer rate',
@@ -250,7 +250,7 @@ export class InsightsExportService {
           b.inTransit,
           b.delivered,
           b.returned,
-          rate(b.handled > 0 ? b.delivered / b.handled : 0),
+          rate(b.deliveryDenom > 0 ? b.delivered / b.deliveryDenom : 0),
         ]),
       },
       {

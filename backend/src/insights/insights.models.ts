@@ -32,13 +32,19 @@ export class InsightsSummaryModel {
 
   // ── Card 2 / 3 — the two settlement rates ─────────────────────────────────
   /**
-   * Every order in the window EXCEPT `pending`. This is the denominator both
-   * rates are taken over: a pending order has not been touched yet, so counting
-   * it against delivery would report the backlog as a failure.
+   * Every order in the window EXCEPT `pending`. A "work started" count shown
+   * on its own card — NOT the rate denominator below (see `deliveryDenom`/
+   * `confirmDenom`).
    */
   @Field(() => Int) handled!: number;
   @Field(() => Int) handledPrev!: number;
 
+  /**
+   * Delivery/return-rate denominator: orders that reached a shipping outcome
+   * — `wfd`, `dip`, `delivered`, `returned`. `confirmed` is excluded — it
+   * has not reached logistics yet.
+   */
+  @Field(() => Int) deliveryDenom!: number;
   @Field(() => Int) delivered!: number;
   @Field(() => Float) deliveryRate!: number;
   @Field(() => Float) deliveryRatePrev!: number;
@@ -56,7 +62,14 @@ export class InsightsSummaryModel {
   @Field(() => Int) callsEmail!: number;
 
   // ── Operational health gauges ─────────────────────────────────────────────
-  /** Reached confirmation (confirmed/wfd/dip/delivered/returned) ÷ `handled`. */
+  /**
+   * Confirmation-rate denominator: every order except `duplicated` and
+   * `pending`, and except `type = 'logistic'` (a logistic order is handed to
+   * us already confirmed and never passes through this step — see
+   * `CONFIRMATION_ELIGIBLE`).
+   */
+  @Field(() => Int) confirmDenom!: number;
+  /** Reached confirmation (confirmed/wfd/dip/delivered/returned, non-logistic) ÷ `confirmDenom`. */
   @Field(() => Float) confirmationRate!: number;
   /**
    * answered ÷ (answered + no_answer). `sent` is EXCLUDED: a WhatsApp message
@@ -79,12 +92,16 @@ export class InsightsTrendBucketModel {
   @Field() label!: string;
 
   @Field(() => Int) orders!: number;
-  /** Orders in this bucket that are not `pending`. */
+  /** Orders in this bucket that are not `pending`. Its own metric — not a rate denominator. */
   @Field(() => Int) handled!: number;
-  /** Reached confirmation. */
+  /** Reached confirmation (non-logistic). */
   @Field(() => Int) confirmed!: number;
+  /** Confirmation-rate denominator for this bucket — see `InsightsSummaryModel.confirmDenom`. */
+  @Field(() => Int) confirmDenom!: number;
   @Field(() => Int) delivered!: number;
   @Field(() => Int) returned!: number;
+  /** Delivery/return-rate denominator for this bucket — see `InsightsSummaryModel.deliveryDenom`. */
+  @Field(() => Int) deliveryDenom!: number;
   /** `wfd` + `dip` — with a carrier, not yet settled. */
   @Field(() => Int) inTransit!: number;
   /** Contacts logged against orders whose chosen date falls in this bucket. */
@@ -125,8 +142,10 @@ export class InsightsAgentModel {
   @Field(() => Int) orders!: number;
   @Field(() => Int) handled!: number;
   @Field(() => Int) confirmed!: number;
+  @Field(() => Int) confirmDenom!: number;
   @Field(() => Float) confirmRate!: number;
   @Field(() => Int) delivered!: number;
+  @Field(() => Int) deliveryDenom!: number;
   @Field(() => Float) deliveryRate!: number;
 
   /** Grand total of this agent's DELIVERED orders, in `displayCurrency`. */

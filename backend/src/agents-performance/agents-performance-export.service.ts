@@ -151,7 +151,7 @@ export class AgentsPerformanceExportService {
         `${filter.productId ? `  ·  product #${filter.productId}` : ''}` +
         `${filter.agentId ? `  ·  agent #${filter.agentId}` : ''}`,
       `Currency: ${p.displayCurrencySymbol} (${p.displayCurrency})${p.converted ? ' (converted from mixed local currencies)' : ''}`,
-      'Rates are taken over each agent’s non-pending orders. No target/quota column — none is recorded in the database.',
+      'Delivery rate is taken over each agent’s shipped orders (wfd/dip/delivered/returned). Confirm rate excludes duplicated/pending orders and logistic-type orders. No target/quota column — none is recorded in the database.',
       `Generated: ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
     ];
   }

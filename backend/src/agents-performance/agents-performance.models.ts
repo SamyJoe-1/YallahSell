@@ -30,9 +30,21 @@ export class AgentPerfSummaryModel {
 
   @Field(() => Int) handled!: number;
   @Field(() => Int) confirmed!: number;
+  /**
+   * Confirmation-rate denominator: every order except `duplicated` and
+   * `pending`, and except `type = 'logistic'` — a logistic order is handed
+   * to us already confirmed and never passes through this step.
+   */
+  @Field(() => Int) confirmDenom!: number;
   @Field(() => Float) confirmRate!: number;
   @Field(() => Float) confirmRatePrev!: number;
 
+  /**
+   * Delivery-rate denominator: orders that reached a shipping outcome —
+   * `wfd`, `dip`, `delivered`, `returned`. `confirmed` is excluded — it has
+   * not reached logistics yet.
+   */
+  @Field(() => Int) deliveryDenom!: number;
   @Field(() => Int) delivered!: number;
   @Field(() => Float) deliveryRate!: number;
   @Field(() => Float) deliveryRatePrev!: number;
@@ -55,7 +67,9 @@ export class AgentPerfTrendBucketModel {
   @Field(() => Int) activeAgents!: number;
   @Field(() => Int) handled!: number;
   @Field(() => Int) confirmed!: number;
+  @Field(() => Int) confirmDenom!: number;
   @Field(() => Int) delivered!: number;
+  @Field(() => Int) deliveryDenom!: number;
   @Field(() => Int) answered!: number;
   @Field(() => Int) noAnswer!: number;
   @Field() revenue!: string;
@@ -67,8 +81,10 @@ export class AgentPerfRowModel {
   @Field(() => Int) orders!: number;
   @Field(() => Int) handled!: number;
   @Field(() => Int) confirmed!: number;
+  @Field(() => Int) confirmDenom!: number;
   @Field(() => Float) confirmRate!: number;
   @Field(() => Int) delivered!: number;
+  @Field(() => Int) deliveryDenom!: number;
   @Field(() => Float) deliveryRate!: number;
   @Field(() => Int) answered!: number;
   @Field(() => Int) noAnswer!: number;

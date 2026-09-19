@@ -20,7 +20,7 @@ import {
 } from './reports.range';
 import {
   DENOM_IN,
-  HANDLED_NOT_PENDING,
+  SHIPPED_IN,
   MARGIN_BASE_EXPR,
   MARGIN_LOCAL_EXPR,
   ORDER_FEES_JOIN,
@@ -407,7 +407,7 @@ export class ReportsService {
         COUNT(*)                                            AS orders,
         SUM(o.status = 'delivered')                         AS delivered,
         SUM(o.status = 'returned')                          AS returned,
-        SUM(${HANDLED_NOT_PENDING})                         AS denom,
+        SUM(${SHIPPED_IN})                         AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         0 AS margin_local, 0 AS margin_base
@@ -428,7 +428,7 @@ export class ReportsService {
         COUNT(*)                                            AS orders,
         SUM(o.status = 'delivered')                         AS delivered,
         SUM(o.status = 'returned')                          AS returned,
-        SUM(${HANDLED_NOT_PENDING})                         AS denom,
+        SUM(${SHIPPED_IN})                         AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
@@ -447,7 +447,7 @@ export class ReportsService {
         oi.product_id                                       AS product_id,
         COUNT(DISTINCT o.id)                                AS orders,
         COUNT(DISTINCT CASE WHEN o.status = 'delivered' THEN o.id END) AS delivered,
-        COUNT(DISTINCT CASE WHEN ${HANDLED_NOT_PENDING} THEN o.id END) AS denom,
+        COUNT(DISTINCT CASE WHEN ${SHIPPED_IN} THEN o.id END) AS denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,
         SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,

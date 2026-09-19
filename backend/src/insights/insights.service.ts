@@ -15,9 +15,11 @@ import {
   type ReportWindow,
 } from '../reports/reports.range';
 import {
+  CONFIRMATION_ELIGIBLE,
   DENOM_IN,
   REVENUE_BASE_EXPR,
   REVENUE_LOCAL_EXPR,
+  SHIPPED_IN,
   dateColumn,
   scopeWhere,
   type ReportScope,
@@ -72,8 +74,10 @@ interface CoreRow {
   orders: unknown;
   handled: unknown;
   confirmed: unknown;
+  confirm_denom: unknown;
   delivered: unknown;
   returned: unknown;
+  ship_denom: unknown;
   pending: unknown;
   delivered_currencies: unknown;
   all_currencies: unknown;
@@ -91,8 +95,10 @@ interface TrendRow {
   orders: unknown;
   handled: unknown;
   confirmed: unknown;
+  confirm_denom: unknown;
   delivered: unknown;
   returned: unknown;
+  ship_denom: unknown;
   in_transit: unknown;
 }
 
@@ -112,7 +118,9 @@ interface AgentOrderRow {
   orders: unknown;
   handled: unknown;
   confirmed: unknown;
+  confirm_denom: unknown;
   delivered: unknown;
+  ship_denom: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
 }
@@ -377,6 +385,9 @@ export class InsightsService {
     const handledPrev = num(prevCore.handled);
     const delivered = num(core.delivered);
     const returned = num(core.returned);
+    const shipDenom = num(core.ship_denom);
+    const shipDenomPrev = num(prevCore.ship_denom);
+    const confirmDenom = num(core.confirm_denom);
 
     const calls = this.foldContacts(contacts);
     const prevCalls = this.foldContacts(prevContacts);
@@ -406,8 +417,10 @@ export class InsightsService {
         orders: num(r?.orders),
         handled: num(r?.handled),
         confirmed: num(r?.confirmed),
+        confirmDenom: num(r?.confirm_denom),
         delivered: num(r?.delivered),
         returned: num(r?.returned),
+        deliveryDenom: num(r?.ship_denom),
         inTransit: num(r?.in_transit),
         calls: callsByBucket.get(key) ?? 0,
       };
@@ -427,18 +440,20 @@ export class InsightsService {
         productsTotal: 0,
         handled,
         handledPrev,
+        deliveryDenom: shipDenom,
         delivered,
-        deliveryRate: rate(delivered, handled),
-        deliveryRatePrev: rate(num(prevCore.delivered), handledPrev),
+        deliveryRate: rate(delivered, shipDenom),
+        deliveryRatePrev: rate(num(prevCore.delivered), shipDenomPrev),
         returned,
-        returnRate: rate(returned, handled),
-        returnRatePrev: rate(num(prevCore.returned), handledPrev),
+        returnRate: rate(returned, shipDenom),
+        returnRatePrev: rate(num(prevCore.returned), shipDenomPrev),
         calls: calls.total,
         callsPrev: prevCalls.total,
         callsPhone: calls.phone,
         callsWhatsapp: calls.whatsapp,
         callsEmail: calls.email,
-        confirmationRate: rate(num(core.confirmed), handled),
+        confirmDenom,
+        confirmationRate: rate(num(core.confirmed), confirmDenom),
         answerRate: rate(calls.answered, calls.answered + calls.noAnswer),
         answered: calls.answered,
         noAnswer: calls.noAnswer,
@@ -538,7 +553,9 @@ export class InsightsService {
         const reachable = answered + noAnswer;
         const handled = num(o?.handled);
         const confirmed = num(o?.confirmed);
+        const confirmDenom = num(o?.confirm_denom);
         const delivered = num(o?.delivered);
+        const deliveryDenom = num(o?.ship_denom);
         const name = u
           ? `${u.first_name} ${u.last_name}`.trim() || u.username
           : `#${id}`;
@@ -554,9 +571,11 @@ export class InsightsService {
           orders: num(o?.orders),
           handled,
           confirmed,
-          confirmRate: rate(confirmed, handled),
+          confirmDenom,
+          confirmRate: rate(confirmed, confirmDenom),
           delivered,
-          deliveryRate: rate(delivered, handled),
+          deliveryDenom,
+          deliveryRate: rate(delivered, deliveryDenom),
           revenue: pick(o?.revenue_local, o?.revenue_base),
         };
       })
@@ -573,8 +592,10 @@ export class InsightsService {
         COUNT(*)                                                        AS orders,
         SUM(o.status <> 'pending')                                      AS handled,
         SUM(${DENOM_IN})                                                AS confirmed,
+        SUM(${CONFIRMATION_ELIGIBLE})                                   AS confirm_denom,
         SUM(o.status = 'delivered')                                     AS delivered,
         SUM(o.status = 'returned')                                      AS returned,
+        SUM(${SHIPPED_IN})                                              AS ship_denom,
         SUM(o.status = 'pending')                                       AS pending,
         COUNT(DISTINCT CASE WHEN o.status = 'delivered' THEN o.currency_code END) AS delivered_currencies,
         COUNT(DISTINCT o.currency_code)                                 AS all_currencies,
@@ -607,8 +628,10 @@ export class InsightsService {
         COUNT(*)                                 AS orders,
         SUM(o.status <> 'pending')               AS handled,
         SUM(${DENOM_IN})                         AS confirmed,
+        SUM(${CONFIRMATION_ELIGIBLE})            AS confirm_denom,
         SUM(o.status = 'delivered')              AS delivered,
         SUM(o.status = 'returned')               AS returned,
+        SUM(${SHIPPED_IN})                       AS ship_denom,
         SUM(o.status IN ('wfd','dip'))           AS in_transit
       FROM orders o
       WHERE ${scopeWhere(scope)}
@@ -660,7 +683,9 @@ export class InsightsService {
         COUNT(*)                                  AS orders,
         SUM(o.status <> 'pending')                AS handled,
         SUM(${DENOM_IN})                          AS confirmed,
+        SUM(${CONFIRMATION_ELIGIBLE})             AS confirm_denom,
         SUM(o.status = 'delivered')               AS delivered,
+        SUM(${SHIPPED_IN})                        AS ship_denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base
       FROM orders o

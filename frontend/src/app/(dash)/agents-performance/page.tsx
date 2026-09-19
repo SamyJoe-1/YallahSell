@@ -271,9 +271,9 @@ export default function AgentsPerformancePage() {
         <span className="flex flex-col items-end leading-tight">
           <span className="font-semibold tabular-nums">
             {num(a.confirmed)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.handled)}</span>
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.confirmDenom)}</span>
           </span>
-          <RateCell value={a.confirmRate} denom={a.handled} className="text-[11px] font-semibold" />
+          <RateCell value={a.confirmRate} denom={a.confirmDenom} className="text-[11px] font-semibold" />
         </span>
       ),
       bar: (a) => a.confirmed,
@@ -287,9 +287,9 @@ export default function AgentsPerformancePage() {
         <span className="flex flex-col items-end leading-tight">
           <span className="font-medium tabular-nums">
             {num(a.delivered)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.handled)}</span>
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(a.deliveryDenom)}</span>
           </span>
-          <RateCell value={a.deliveryRate} denom={a.handled} className="text-[11px] font-semibold" />
+          <RateCell value={a.deliveryRate} denom={a.deliveryDenom} className="text-[11px] font-semibold" />
         </span>
       ),
     },
@@ -345,9 +345,9 @@ export default function AgentsPerformancePage() {
         <span className="flex flex-col items-end leading-tight">
           <span className="font-semibold tabular-nums">
             {num(d.confirmed)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.confirmDenom)}</span>
           </span>
-          <RateCell value={d.confirmRate} denom={d.handled} className="text-[11px] font-semibold" />
+          <RateCell value={d.confirmRate} denom={d.confirmDenom} className="text-[11px] font-semibold" />
         </span>
       ),
       bar: (d) => d.confirmed,
@@ -361,9 +361,9 @@ export default function AgentsPerformancePage() {
         <span className="flex flex-col items-end leading-tight">
           <span className="font-medium tabular-nums">
             {num(d.delivered)}
-            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.handled)}</span>
+            <span className="text-[11px] text-[var(--text-muted)]"> / {num(d.deliveryDenom)}</span>
           </span>
-          <RateCell value={d.deliveryRate} denom={d.handled} className="text-[11px] font-semibold" />
+          <RateCell value={d.deliveryRate} denom={d.deliveryDenom} className="text-[11px] font-semibold" />
         </span>
       ),
     },
@@ -481,11 +481,11 @@ export default function AgentsPerformancePage() {
           />
           <StatCard
             label="Confirm rate"
-            sub="pending excluded"
+            sub="excl. duplicated/pending/logistic"
             tone="success"
             value={s ? pct(s.confirmRate) : "—"}
             delta={s ? delta(s.confirmRate, s.confirmRatePrev) : null}
-            trend={trend.map((b) => (b.handled > 0 ? b.confirmed / b.handled : 0))}
+            trend={trend.map((b) => (b.confirmDenom > 0 ? b.confirmed / b.confirmDenom : 0))}
             trendLabels={labels}
             format={(n) => pct(n)}
           />

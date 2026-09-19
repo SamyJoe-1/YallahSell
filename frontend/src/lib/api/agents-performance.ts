@@ -17,9 +17,11 @@ export interface AgentPerfSummary {
   activeAgentsPrev: number;
   handled: number;
   confirmed: number;
+  confirmDenom: number;
   confirmRate: number;
   confirmRatePrev: number;
   delivered: number;
+  deliveryDenom: number;
   deliveryRate: number;
   deliveryRatePrev: number;
   answered: number;
@@ -36,7 +38,9 @@ export interface AgentPerfTrendBucket {
   activeAgents: number;
   handled: number;
   confirmed: number;
+  confirmDenom: number;
   delivered: number;
+  deliveryDenom: number;
   answered: number;
   noAnswer: number;
   revenue: string;
@@ -46,8 +50,10 @@ interface AgentPerfRow {
   orders: number;
   handled: number;
   confirmed: number;
+  confirmDenom: number;
   confirmRate: number;
   delivered: number;
+  deliveryDenom: number;
   deliveryRate: number;
   answered: number;
   noAnswer: number;
@@ -88,7 +94,7 @@ export interface AgentPerfPayload {
   detail: AgentPerfDetail[];
 }
 
-const ROW_FIELDS = `orders handled confirmed confirmRate delivered deliveryRate answered noAnswer answerRate revenue`;
+const ROW_FIELDS = `orders handled confirmed confirmDenom confirmRate delivered deliveryDenom deliveryRate answered noAnswer answerRate revenue`;
 
 const AGENTS_PERFORMANCE_QUERY = `
   query AgentsPerformance($filter: ReportFilterInput!) {
@@ -99,12 +105,12 @@ const AGENTS_PERFORMANCE_QUERY = `
       grain
       summary {
         activeAgents activeAgentsPrev
-        handled confirmed confirmRate confirmRatePrev
-        delivered deliveryRate deliveryRatePrev
+        handled confirmed confirmDenom confirmRate confirmRatePrev
+        delivered deliveryDenom deliveryRate deliveryRatePrev
         answered noAnswer answerRate answerRatePrev
         revenue revenuePrev
       }
-      trend { key label activeAgents handled confirmed delivered answered noAnswer revenue }
+      trend { key label activeAgents handled confirmed confirmDenom delivered deliveryDenom answered noAnswer revenue }
       byAgent { agentId name username avatar daysActive ${ROW_FIELDS} }
       byDate { date activeAgents ${ROW_FIELDS} }
       detail { date agentId name username avatar ${ROW_FIELDS} }

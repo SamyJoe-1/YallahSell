@@ -15,9 +15,11 @@ import {
   type ReportWindow,
 } from '../reports/reports.range';
 import {
+  CONFIRMATION_ELIGIBLE,
   DENOM_IN,
   REVENUE_BASE_EXPR,
   REVENUE_LOCAL_EXPR,
+  SHIPPED_IN,
   dateColumn,
   scopeWhere,
   type ReportScope,
@@ -42,7 +44,9 @@ interface OrderDayRow {
   orders: unknown;
   handled: unknown;
   confirmed: unknown;
+  confirm_denom: unknown;
   delivered: unknown;
+  ship_denom: unknown;
   revenue_local: unknown;
   revenue_base: unknown;
 }
@@ -62,7 +66,9 @@ interface Cell {
   orders: number;
   handled: number;
   confirmed: number;
+  confirmDenom: number;
   delivered: number;
+  shipDenom: number;
   revenueLocal: number;
   revenueBase: number;
   answered: number;
@@ -203,9 +209,11 @@ export class AgentsPerformanceService {
           orders: t.orders,
           handled: t.handled,
           confirmed: t.confirmed,
-          confirmRate: rate(t.confirmed, t.handled),
+          confirmDenom: t.confirmDenom,
+          confirmRate: rate(t.confirmed, t.confirmDenom),
           delivered: t.delivered,
-          deliveryRate: rate(t.delivered, t.handled),
+          deliveryDenom: t.shipDenom,
+          deliveryRate: rate(t.delivered, t.shipDenom),
           answered: t.answered,
           noAnswer: t.noAnswer,
           answerRate: rate(t.answered, t.answered + t.noAnswer),
@@ -228,9 +236,11 @@ export class AgentsPerformanceService {
           orders: t.orders,
           handled: t.handled,
           confirmed: t.confirmed,
-          confirmRate: rate(t.confirmed, t.handled),
+          confirmDenom: t.confirmDenom,
+          confirmRate: rate(t.confirmed, t.confirmDenom),
           delivered: t.delivered,
-          deliveryRate: rate(t.delivered, t.handled),
+          deliveryDenom: t.shipDenom,
+          deliveryRate: rate(t.delivered, t.shipDenom),
           answered: t.answered,
           noAnswer: t.noAnswer,
           answerRate: rate(t.answered, t.answered + t.noAnswer),
@@ -255,9 +265,11 @@ export class AgentsPerformanceService {
           orders: c.orders,
           handled: c.handled,
           confirmed: c.confirmed,
-          confirmRate: rate(c.confirmed, c.handled),
+          confirmDenom: c.confirmDenom,
+          confirmRate: rate(c.confirmed, c.confirmDenom),
           delivered: c.delivered,
-          deliveryRate: rate(c.delivered, c.handled),
+          deliveryDenom: c.shipDenom,
+          deliveryRate: rate(c.delivered, c.shipDenom),
           answered: c.answered,
           noAnswer: c.noAnswer,
           answerRate: rate(c.answered, c.answered + c.noAnswer),
@@ -282,7 +294,9 @@ export class AgentsPerformanceService {
         activeAgents: new Set(rows.map((r) => r.agentId)).size,
         handled: t.handled,
         confirmed: t.confirmed,
+        confirmDenom: t.confirmDenom,
         delivered: t.delivered,
+        deliveryDenom: t.shipDenom,
         answered: t.answered,
         noAnswer: t.noAnswer,
         revenue: money(pick(t.revenueLocal, t.revenueBase)),
@@ -305,11 +319,13 @@ export class AgentsPerformanceService {
         activeAgentsPrev: prevActive,
         handled: cur.handled,
         confirmed: cur.confirmed,
-        confirmRate: rate(cur.confirmed, cur.handled),
-        confirmRatePrev: rate(prev.confirmed, prev.handled),
+        confirmDenom: cur.confirmDenom,
+        confirmRate: rate(cur.confirmed, cur.confirmDenom),
+        confirmRatePrev: rate(prev.confirmed, prev.confirmDenom),
         delivered: cur.delivered,
-        deliveryRate: rate(cur.delivered, cur.handled),
-        deliveryRatePrev: rate(prev.delivered, prev.handled),
+        deliveryDenom: cur.shipDenom,
+        deliveryRate: rate(cur.delivered, cur.shipDenom),
+        deliveryRatePrev: rate(prev.delivered, prev.shipDenom),
         answered: cur.answered,
         noAnswer: cur.noAnswer,
         answerRate: rate(cur.answered, cur.answered + cur.noAnswer),
@@ -332,7 +348,9 @@ export class AgentsPerformanceService {
         a.orders += c.orders;
         a.handled += c.handled;
         a.confirmed += c.confirmed;
+        a.confirmDenom += c.confirmDenom;
         a.delivered += c.delivered;
+        a.shipDenom += c.shipDenom;
         a.revenueLocal += c.revenueLocal;
         a.revenueBase += c.revenueBase;
         a.answered += c.answered;
@@ -343,7 +361,9 @@ export class AgentsPerformanceService {
         orders: 0,
         handled: 0,
         confirmed: 0,
+        confirmDenom: 0,
         delivered: 0,
+        shipDenom: 0,
         revenueLocal: 0,
         revenueBase: 0,
         answered: 0,
@@ -377,7 +397,9 @@ export class AgentsPerformanceService {
         orders: num(r.orders),
         handled: num(r.handled),
         confirmed: num(r.confirmed),
+        confirmDenom: num(r.confirm_denom),
         delivered: num(r.delivered),
+        shipDenom: num(r.ship_denom),
         revenueLocal: Number(new D((r.revenue_local ?? 0) as Prisma.Decimal.Value)),
         revenueBase: Number(new D((r.revenue_base ?? 0) as Prisma.Decimal.Value)),
         answered: 0,
@@ -400,7 +422,9 @@ export class AgentsPerformanceService {
           orders: 0,
           handled: 0,
           confirmed: 0,
+          confirmDenom: 0,
           delivered: 0,
+          shipDenom: 0,
           revenueLocal: 0,
           revenueBase: 0,
           answered: num(r.answered),
@@ -479,7 +503,9 @@ export class AgentsPerformanceService {
         COUNT(*)                                         AS orders,
         SUM(o.status <> 'pending')                       AS handled,
         SUM(${DENOM_IN})                                 AS confirmed,
+        SUM(${CONFIRMATION_ELIGIBLE})                    AS confirm_denom,
         SUM(o.status = 'delivered')                      AS delivered,
+        SUM(${SHIPPED_IN})                                AS ship_denom,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base
       FROM orders o
