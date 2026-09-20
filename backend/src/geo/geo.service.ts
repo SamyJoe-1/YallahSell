@@ -37,6 +37,7 @@ export class GeoService {
   private static areaKey = (cityId: bigint | string) => `geo:areas:${cityId}`;
   private static readonly DIAL_KEY = 'geo:dialcodes';
   private static readonly COUNTRIES_KEY = 'geo:countries';
+  private static readonly ALL_COUNTRIES_KEY = 'geo:countries:all';
 
   /**
    * The cities of one country, for the client form's picker.
@@ -86,6 +87,35 @@ export class GeoService {
       () =>
         this.db.country.findMany({
           where: { active: true, deletedAt: null },
+          orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
+          select: {
+            id: true,
+            code: true,
+            nameEn: true,
+            nameAr: true,
+            flagSvg: true,
+          },
+        }),
+    );
+  }
+
+  /**
+   * Every country that exists, active market or not — for pickers that are
+   * genuinely global rather than scoped to where we ship (e.g. a merchant's
+   * bank account country, which has nothing to do with which markets we
+   * currently operate in). Unlike `countries()` above, this intentionally
+   * does NOT filter on `active`; it only excludes soft-deleted rows.
+   *
+   * Same bar as `countries()`: signed-in only, no staff permission, so a
+   * merchant form can use it directly.
+   */
+  async allCountries() {
+    return this.cache.getOrLoad(
+      GeoService.ALL_COUNTRIES_KEY,
+      GeoService.TTL,
+      () =>
+        this.db.country.findMany({
+          where: { deletedAt: null },
           orderBy: [{ sortOrder: 'asc' }, { nameEn: 'asc' }],
           select: {
             id: true,
@@ -161,5 +191,6 @@ export class GeoService {
 
   async invalidateCountries(): Promise<void> {
     await this.cache.del(GeoService.COUNTRIES_KEY);
+    await this.cache.del(GeoService.ALL_COUNTRIES_KEY);
   }
 }

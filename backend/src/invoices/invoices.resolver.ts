@@ -190,6 +190,18 @@ export class InvoicesResolver {
     return affected;
   }
 
+  @Mutation(() => Boolean, {
+    description:
+      "052 — zero ONE merchant's wallet (both directions) and its pending bucket, leaving a public transaction line. Irreversible. Returns false when the wallet was already zero. Same grant as the fleet-wide reset.",
+  })
+  @Permissions('wallet.reset')
+  async resetWallet(
+    @Args('userId', { type: () => ID }) userId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.write.resetOneWallet(BigInt(userId), me.id);
+  }
+
   @Mutation(() => InvoicePaymentModel, {
     description:
       'Admin approves (moves the balance) or rejects (moves nothing) a merchant request.',

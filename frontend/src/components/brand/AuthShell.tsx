@@ -17,7 +17,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           aria-label="YallahSell — home"
           className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
         >
-          <Logo />
+          <Logo priority />
         </Link>
         <ThemeToggle />
       </header>

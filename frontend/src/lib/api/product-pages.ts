@@ -246,12 +246,24 @@ export interface StockMovement {
   actorLabel?: string;
   at: string;
   prototype: boolean;
+  /** Which SKU this row belongs to — the product-wide Stock tab's own column. */
+  skuId: string;
+  skuCode: string;
+  /** `dropshipping` | `wholesale` (012). */
+  saleType: "dropshipping" | "wholesale";
+  /** The order's owning merchant/marketer — blank for a manual correction. */
+  merchantName?: string;
 }
 
 export interface SkuStockDetail {
   sku: StockSku;
   movements: StockMovement[];
   /** Older movements exist beyond the returned window — ask with a larger limit. */
+  hasMore: boolean;
+}
+
+export interface ProductStockMovements {
+  movements: StockMovement[];
   hasMore: boolean;
 }
 
@@ -272,6 +284,11 @@ export async function fetchProductStock(productId: number): Promise<StockSku[]> 
   return res.adminProductStock;
 }
 
+const STOCK_MOVEMENT_FIELDS = `
+  id delta balance kind summary reference actorLabel at prototype
+  skuId skuCode saleType merchantName
+`;
+
 export async function fetchSkuStock(
   productId: number,
   skuId: string,
@@ -281,7 +298,7 @@ export async function fetchSkuStock(
     `query SkuStock($productId: Int!, $skuId: ID!, $limit: Int) {
        adminSkuStock(productId: $productId, skuId: $skuId, limit: $limit) {
          sku { ${STOCK_SKU_FIELDS} }
-         movements { id delta balance kind summary reference actorLabel at prototype }
+         movements { ${STOCK_MOVEMENT_FIELDS} }
          hasMore
        }
      }`,
@@ -289,6 +306,27 @@ export async function fetchSkuStock(
     { auth: true },
   );
   return res.adminSkuStock;
+}
+
+/**
+ * The outer Stock tab's ledger — the SAME merged movement source as
+ * `fetchSkuStock`'s, across every SKU of the product instead of one.
+ */
+export async function fetchProductStockMovements(
+  productId: number,
+  limit?: number,
+): Promise<ProductStockMovements> {
+  const res = await gql<{ adminProductStockMovements: ProductStockMovements }>(
+    `query ProductStockMovements($productId: Int!, $limit: Int) {
+       adminProductStockMovements(productId: $productId, limit: $limit) {
+         movements { ${STOCK_MOVEMENT_FIELDS} }
+         hasMore
+       }
+     }`,
+    { productId, limit: limit ?? null },
+    { auth: true },
+  );
+  return res.adminProductStockMovements;
 }
 
 export interface AdjustStockInput {

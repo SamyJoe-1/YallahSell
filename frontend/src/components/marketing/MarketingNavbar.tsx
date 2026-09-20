@@ -66,7 +66,7 @@ export function MarketingNavbar() {
           className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           aria-label={`${SITE.name} — home`}
         >
-          <Logo />
+          <Logo priority />
         </Link>
 
         {/* Center links (desktop) */}

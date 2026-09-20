@@ -27,6 +27,7 @@ import type {
   AdminProductFormModel,
   AdminProductHeaderModel,
   AdminProductOfferModel,
+  AdminProductStockMovementsModel,
   AdminSkuStockDetailModel,
   AdminStockMovementModel,
   AdminStockSkuModel,
@@ -1304,9 +1305,8 @@ export class AdminProductService {
       Math.max(1, limit ?? AdminProductService.MOVEMENTS_PAGE),
       AdminProductService.MOVEMENTS_MAX,
     );
-    const { movements, hasMore } = await this.skuMovements(
-      BigInt(skuId),
-      sku.stock,
+    const { movements, hasMore } = await this.movementsFor(
+      [{ id: BigInt(skuId), code: sku.code, saleType: sku.saleType, stock: sku.stock }],
       take,
       canViewPii,
     );
@@ -1314,44 +1314,87 @@ export class AdminProductService {
   }
 
   /**
-   * The merged ledger for one SKU, newest first, with a walked running balance.
-   *
-   * Each source is asked for `take + 1` rows so "is there an older page" is
-   * answered without a COUNT. The merge is sliced back to `take`; `hasMore` is
-   * true when either source was capped or the slice dropped a row.
+   * Page 3's outer tab — the SAME merged ledger as `skuStock`'s, across EVERY
+   * live SKU of the product instead of one. One extra query (the SKU roster)
+   * plus the same two-source read `movementsFor` already does; the SKU count
+   * per product is bounded by construction (~40 per market, see `stockList`),
+   * so this stays one page of reads even at the top of the ledger.
    */
-  private async skuMovements(
-    skuId: bigint,
-    currentStock: number,
+  async productMovements(
+    productId: number,
+    limit?: number | null,
+    viewerId?: bigint | null,
+  ): Promise<AdminProductStockMovementsModel> {
+    const canViewPii = await this.canSeeMerchantName(viewerId);
+    const skus = await this.db.productSku.findMany({
+      where: { productId, deletedAt: null },
+      select: { id: true, code: true, saleType: true, stock: true },
+    });
+    if (skus.length === 0) {
+      const exists = await this.db.product.findFirst({
+        where: { id: productId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!exists) throw AppException.notFound('That product does not exist.');
+      return { movements: [], hasMore: false };
+    }
+    const take = Math.min(
+      Math.max(1, limit ?? AdminProductService.MOVEMENTS_PAGE),
+      AdminProductService.MOVEMENTS_MAX,
+    );
+    return this.movementsFor(skus, take, canViewPii);
+  }
+
+  /**
+   * The merged ledger across one or more SKUs, newest first, with a walked
+   * running balance PER SKU.
+   *
+   * Each source is asked for `take + 1` rows, GLOBALLY across every `skus[]`
+   * id, so "is there an older page" is answered without a COUNT. Because the
+   * probe is sorted `created_at DESC` before it is sliced to `take`, every row
+   * that survives is — for its OWN sku — the true next-oldest movement: a
+   * newer movement of the same sku, had one existed, would sort ahead of it
+   * and be inside the same probe window. That is what makes it safe to walk
+   * each sku's balance back from its CURRENT `stock` using only the rows in
+   * `shown`, even though `shown` is not that sku's full history.
+   */
+  private async movementsFor(
+    skus: Array<{ id: bigint; code: string; saleType: string; stock: number }>,
     take: number,
     canViewPii: boolean,
   ): Promise<{ movements: AdminStockMovementModel[]; hasMore: boolean }> {
+    const skuIds = skus.map((s) => s.id);
+    const skuMetaById = new Map(skus.map((s) => [s.id.toString(), s]));
     const probe = take + 1;
 
     const [ledger, corrections] = await Promise.all([
       this.db.$queryRaw<
         Array<{
           id: bigint;
+          skuId: bigint;
           qty: number;
           reason: string;
           actorId: bigint | null;
           at: Date;
           reference: string | null;
+          orderMerchantId: bigint;
         }>
       >`
-        SELECT m.id, m.qty, m.reason,
+        SELECT m.id, m.sku_id AS skuId, m.qty, m.reason,
                m.actor_id  AS actorId,
                m.created_at AS at,
-               o.reference  AS reference
+               o.reference  AS reference,
+               o.merchant_id AS orderMerchantId
           FROM order_stock_moves m
           JOIN orders o ON o.id = m.order_id
-         WHERE m.sku_id = ${skuId}
+         WHERE m.sku_id IN (${Prisma.join(skuIds)})
          ORDER BY m.created_at DESC, m.id DESC
          LIMIT ${probe}
       `,
       this.db.$queryRaw<
         Array<{
           id: bigint;
+          skuId: string;
           at: Date;
           actorId: bigint | null;
           actorLabel: string | null;
@@ -1360,6 +1403,7 @@ export class AdminProductService {
         }>
       >`
         SELECT id,
+               entity_id   AS skuId,
                occurred_at AS at,
                actor_id    AS actorId,
                actor_label AS actorLabel,
@@ -1367,7 +1411,7 @@ export class AdminProductService {
                diff_json   AS diffJson
           FROM activity_log
          WHERE entity_type = 'sku'
-           AND entity_id = ${skuId.toString()}
+           AND entity_id IN (${Prisma.join(skuIds.map((id) => id.toString()))})
            AND action = 'sku.stock_changed'
          ORDER BY occurred_at DESC, id DESC
          LIMIT ${probe}
@@ -1375,27 +1419,45 @@ export class AdminProductService {
     ]);
 
     // Actor labels for the order ledger (the correction rows already carry one,
-    // captured at write time). One batched lookup, never one per row.
+    // captured at write time), and the ORDER's owning merchant/marketer — one
+    // batched lookup each, never one per row.
     const actorIds = ledger
       .map((r) => r.actorId)
       .filter((v): v is bigint => v !== null);
-    const actorLabels = await this.userLabels(actorIds, canViewPii);
+    const [actorLabels, orderMerchantLabels] = await Promise.all([
+      this.userLabels(actorIds, canViewPii),
+      this.merchantNames(
+        ledger.map((r) => r.orderMerchantId),
+        canViewPii,
+      ),
+    ]);
 
     interface Merged {
       id: string;
+      skuId: string;
       delta: number;
       kind: string;
       summary: string;
       reference?: string;
       actorLabel?: string;
+      merchantName?: string;
       at: Date;
     }
 
+    // `kind` stays the machine-readable reason family (unused in the UI
+    // today, kept for whatever reads it next); `LABEL` is the short,
+    // human-facing word the Stock tab's Label column actually shows.
     const KIND: Record<string, string> = {
       confirm: 'order',
       return: 'return',
       reset: 'reset',
       archive: 'archive',
+    };
+    const LABEL: Record<string, string> = {
+      confirm: 'in transit',
+      return: 'returned',
+      reset: 'reset',
+      archive: 'archived',
     };
 
     const merged: Merged[] = [];
@@ -1403,18 +1465,19 @@ export class AdminProductService {
     for (const r of ledger) {
       const delta = Number(r.qty);
       if (delta === 0) continue; // never happens; a defensive skip
-      const kind = KIND[r.reason] ?? r.reason;
-      const dir = delta > 0 ? 'returned to shelf' : 'left the shelf';
+      const label = LABEL[r.reason] ?? r.reason;
       merged.push({
         id: `mv-${r.id.toString()}`,
+        skuId: r.skuId.toString(),
         delta,
-        kind,
-        summary: `${Math.abs(delta)} unit${Math.abs(delta) === 1 ? '' : 's'} ${dir} — ${r.reason}`,
+        kind: KIND[r.reason] ?? r.reason,
+        summary: `${label} order #${r.reference ?? '—'}`,
         reference: r.reference ?? undefined,
         actorLabel:
           r.actorId === null
             ? undefined
             : (actorLabels.get(r.actorId.toString()) ?? undefined),
+        merchantName: orderMerchantLabels.get(r.orderMerchantId.toString()),
         at: r.at,
       });
     }
@@ -1426,9 +1489,12 @@ export class AdminProductService {
       if (delta === 0) continue;
       merged.push({
         id: `adj-${r.id.toString()}`,
+        skuId: r.skuId,
         delta,
         kind: 'correction',
-        summary: r.summary ?? `Stock corrected ${pair[0]} → ${pair[1]}`,
+        // Short on purpose — no order to name, so the pair IS the story.
+        // No `merchantName`: a manual correction has no order to attribute.
+        summary: `modified from ${pair[0]} to ${pair[1]}`,
         actorLabel: r.actorLabel ?? undefined,
         at: r.at,
       });
@@ -1446,22 +1512,28 @@ export class AdminProductService {
 
     const shown = merged.slice(0, take);
 
-    // Walk the balance back from the live figure. `balance` is the total AFTER
-    // that movement, so the newest row's balance is the current stock.
-    let running = currentStock;
+    // Walk each sku's balance back from ITS OWN live figure. `balance` is the
+    // total AFTER that movement — see the docblock above for why this is
+    // correct even though `shown` is not any one sku's complete history.
+    const running = new Map<string, number>(skus.map((s) => [s.id.toString(), s.stock]));
     const movements: AdminStockMovementModel[] = shown.map((m) => {
-      const balance = running;
-      running -= m.delta;
+      const before = running.get(m.skuId) ?? 0;
+      running.set(m.skuId, before - m.delta);
+      const meta = skuMetaById.get(m.skuId);
       return {
         id: m.id,
         delta: m.delta,
-        balance,
+        balance: before,
         kind: m.kind,
         summary: m.summary,
         reference: m.reference,
         actorLabel: m.actorLabel,
         at: m.at.toISOString(),
         prototype: false,
+        skuId: m.skuId,
+        skuCode: meta?.code ?? '',
+        saleType: meta?.saleType ?? 'dropshipping',
+        merchantName: m.merchantName,
       };
     });
 

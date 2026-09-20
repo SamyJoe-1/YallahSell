@@ -10,6 +10,7 @@ import { DatePreset, SortDir } from '../admin/admin.args';
 import {
   walletListKey,
   walletOverviewKey,
+  WALLET_LIST_NS,
   WALLET_LIST_TTL,
   WALLET_OVERVIEW_TTL,
 } from './wallet.cache';
@@ -49,8 +50,12 @@ export interface WalletViewer {
  *              by the accountant mutation. Loader is two cheap queries: one PK
  *              row from `wallet_rollup` (cards 1 & 2) and one bounded SUM over
  *              the owner's open orders (card 3). Never sums `wallet_txn`.
- *   list       `wallet:list:{sig}` — a page of the grid. TTL 30s, signature in
- *              the key (scope + every filter), never the raw viewer id.
+ *   list       `wallet:list:v{n}:{sig}` — a page of the grid. TTL 30s (cold
+ *              safety net), signature in the key (scope + every filter),
+ *              never the raw viewer id. Freshness comes from `v{n}`: every
+ *              accountant status change / admin delete bumps the
+ *              `wallet-list` namespace via `invalidateLists()`, so the very
+ *              next read misses instead of riding out the 30s.
  *   detail     not cached — a drawer click, low volume, and it must reflect an
  *              approve/reject the instant the operator makes it.
  *
@@ -125,6 +130,7 @@ export class WalletService {
 
     const dir: 'asc' | 'desc' = args.dir === SortDir.asc ? 'asc' : 'desc';
     const orderBy = (SORT_MAP[args.sort ?? ''] ?? SORT_MAP.date)(dir);
+    const v = await this.cache.version(WALLET_LIST_NS);
 
     const sig = [
       userId,
@@ -146,7 +152,7 @@ export class WalletService {
     ].join('|');
 
     const page = await this.cache.getOrLoad(
-      walletListKey(sig),
+      walletListKey(v, sig),
       WALLET_LIST_TTL,
       async () => {
         const total = await this.db.walletTxn.count({ where });
@@ -194,6 +200,7 @@ export class WalletService {
       viewerId == null
         ? false
         : await this.authz.hasAll(viewerId, ['users.viewPii']);
+    const v = await this.cache.version(WALLET_LIST_NS);
 
     const sig = [
       'admin',
@@ -217,7 +224,7 @@ export class WalletService {
     ].join('|');
 
     const page = await this.cache.getOrLoad(
-      walletListKey(sig),
+      walletListKey(v, sig),
       WALLET_LIST_TTL,
       async () => {
         const total = await this.db.walletTxn.count({ where });
@@ -425,6 +432,16 @@ export class WalletService {
 
   async invalidateOverview(userId: bigint | string): Promise<void> {
     await this.cache.del(walletOverviewKey(userId));
+  }
+
+  /**
+   * Broad by nature — one status change or delete can change which rows a
+   * page shows and in what order, on both the self grid and the admin feed.
+   * Versioned namespace, never a wildcard scan (doctrine §5.1). Called by
+   * {@link WalletWriteService} right after its transaction commits.
+   */
+  async invalidateLists(): Promise<void> {
+    await this.cache.bumpVersion(WALLET_LIST_NS);
   }
 
   // ── internals ──────────────────────────────────────────────────────────────

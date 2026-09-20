@@ -26,6 +26,7 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
           alt="YallahSell"
           fill
           sizes="48px"
+          priority
           className="object-contain dark:hidden"
         />
         <Image
@@ -33,6 +34,7 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
           alt="YallahSell"
           fill
           sizes="48px"
+          priority
           className="hidden object-contain dark:block"
         />
       </span>
@@ -45,6 +47,7 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
         alt="YallahSell"
         fill
         sizes="190px"
+        priority
         className="object-contain object-left dark:hidden"
       />
       <Image
@@ -52,6 +55,7 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
         alt="YallahSell"
         fill
         sizes="190px"
+        priority
         className="hidden object-contain object-left dark:block"
       />
     </span>

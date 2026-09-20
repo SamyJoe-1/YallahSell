@@ -43,6 +43,23 @@ export class GeoResolver {
     }));
   }
 
+  @Query(() => [CountryModel], {
+    description:
+      'Every country that exists, active market or not — for pickers that ' +
+      'are not scoped to where we currently ship (e.g. bank account ' +
+      'country). Authenticated, not permission-gated. Cached 30 days.',
+  })
+  async allCountries(): Promise<CountryModel[]> {
+    const rows = await this.geo.allCountries();
+    return rows.map((c) => ({
+      id: c.id,
+      code: c.code,
+      nameEn: c.nameEn,
+      nameAr: c.nameAr,
+      flagSvg: c.flagSvg ?? null,
+    }));
+  }
+
   @Query(() => [CityModel], {
     description:
       'Cities of one country, for the address picker. Reference tier — cached 30 days.',

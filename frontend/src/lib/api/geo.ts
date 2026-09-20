@@ -50,6 +50,7 @@ const cities = new Map<number, Promise<Place[]>>();
 const areas = new Map<string, Promise<Place[]>>();
 let dialCodes: Promise<DialCode[]> | null = null;
 let countries: Promise<CountryPick[]> | null = null;
+let allCountries: Promise<CountryPick[]> | null = null;
 
 export function fetchCities(countryId: number): Promise<Place[]> {
   const hit = cities.get(countryId);
@@ -134,6 +135,29 @@ export function fetchCountryPicks(): Promise<CountryPick[]> {
       throw e;
     });
   return countries;
+}
+
+/**
+ * Every country that exists, active market or not — for pickers that have
+ * nothing to do with which markets we currently ship to (e.g. a merchant's
+ * bank account country). `fetchCountryPicks` above is deliberately scoped to
+ * active markets and is the wrong source for this.
+ */
+export function fetchAllCountryPicks(): Promise<CountryPick[]> {
+  if (allCountries) return allCountries;
+  allCountries = gql<{ allCountries: CountryPick[] }>(
+    `query AllCountries {
+       allCountries { id code nameEn nameAr flagSvg }
+     }`,
+    {},
+    { auth: true },
+  )
+    .then((r) => r.allCountries)
+    .catch((e: Error) => {
+      allCountries = null;
+      throw e;
+    });
+  return allCountries;
 }
 
 /**

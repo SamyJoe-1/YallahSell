@@ -17,6 +17,7 @@ import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 
 import { ProductNav } from "./ProductNav";
+import { StockMovementsTable } from "./StockMovementsTable";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   adjustSkuStock,
@@ -292,57 +293,11 @@ export function SkuStockPage({
           <h2 className="text-sm font-semibold tracking-tight">Movement log</h2>
         </div>
 
-        {movements.length === 0 ? (
-          <p className="p-8 text-center text-sm text-[var(--text-body)]">
-            Nothing has moved through this SKU yet.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[42rem] text-sm">
-              <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
-                <tr>
-                  <th className="px-4 py-2.5 text-start font-semibold">When</th>
-                  <th className="px-4 py-2.5 text-start font-semibold">Movement</th>
-                  <th className="px-4 py-2.5 text-start font-semibold">Reference</th>
-                  <th className="px-4 py-2.5 text-start font-semibold">By</th>
-                  <th className="px-4 py-2.5 text-end font-semibold">In / Out</th>
-                  <th className="px-4 py-2.5 text-end font-semibold">Balance</th>
-                </tr>
-              </thead>
-              <tbody>
-                {movements.map((m) => (
-                  <tr key={m.id} className="border-t border-[var(--border)]">
-                    <td className="whitespace-nowrap px-4 py-2.5 text-xs text-[var(--text-body)]">
-                      {new Date(m.at).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-2.5">{m.summary}</td>
-                    <td className="px-4 py-2.5 font-mono text-xs text-[var(--text-body)]">
-                      {m.reference ?? "—"}
-                    </td>
-                    <td className="px-4 py-2.5 text-xs text-[var(--text-body)]">
-                      {m.actorLabel ?? "—"}
-                    </td>
-                    <td
-                      className={`px-4 py-2.5 text-end font-semibold ${
-                        m.delta > 0 ? "text-success" : "text-danger"
-                      }`}
-                    >
-                      {m.delta > 0 ? `+${m.delta}` : m.delta}
-                    </td>
-                    <td className="px-4 py-2.5 text-end">{m.balance}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {hasMore && (
-          <p className="border-t border-[var(--border)] px-4 py-2.5 text-center text-xs text-[var(--text-body)]">
-            Showing the {movements.length} most recent movements. Older history
-            exists.
-          </p>
-        )}
+        <StockMovementsTable
+          movements={movements}
+          hasMore={hasMore}
+          emptyLabel="Nothing has moved through this SKU yet."
+        />
       </section>
     </div>
   );

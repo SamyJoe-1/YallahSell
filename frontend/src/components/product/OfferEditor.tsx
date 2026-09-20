@@ -278,15 +278,20 @@ export function OfferEditor({
               const countryOptions = lookups.countries
                 .filter((c) => c.id === offer.countryId || !used.has(c.id))
                 .map((c) => ({ value: String(c.id), label: `${c.name} (${c.code})` }));
-              const laneOptions = lanes.map((l) => ({
-                value: String(l.id),
-                label: l.label,
-              }));
+              // A choice only exists once a country reaches it through more
+              // than one lane — with zero or one lane there is nothing to
+              // pick, so the column is dropped entirely (not hidden) and the
+              // row's other fields reclaim its width. See `ShippingLineCell`.
+              const showShippingChoice = lanes.length > 1;
 
               return (
                 <div
                   key={offer.countryId}
-                  className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.2fr_1fr_1fr_1fr_auto] lg:items-end"
+                  className={`grid gap-3 p-3 sm:grid-cols-2 lg:items-end ${
+                    showShippingChoice
+                      ? "lg:grid-cols-[1.1fr_0.9fr_1fr_1fr_1fr_auto]"
+                      : "lg:grid-cols-[1.3fr_1fr_1fr_1fr_auto]"
+                  }`}
                 >
                   <Cell label="Country">
                     <Select
@@ -304,28 +309,21 @@ export function OfferEditor({
                     />
                   </Cell>
 
-                  <Cell label="Shipping profile">
-                    <Select
-                      aria-label="Shipping profile"
-                      isDisabled={disabled || laneOptions.length === 0}
-                      placeholder={
-                        laneOptions.length === 0
-                          ? "No lane reaches this country"
-                          : "Select a profile…"
-                      }
-                      options={laneOptions}
-                      value={
-                        laneOptions.find((o) => o.value === String(offer.laneId)) ?? null
-                      }
-                      onChange={(opt: SelectOption | null) => {
-                        const lane = lanes.find((l) => String(l.id) === opt?.value);
+                  {showShippingChoice && (
+                    <ShippingLineCell
+                      lanes={lanes}
+                      countries={lookups.countries}
+                      laneId={offer.laneId}
+                      disabled={disabled}
+                      onChange={(laneId) => {
+                        const lane = lanes.find((l) => l.id === laneId);
                         patch(i, {
                           laneId: lane?.id,
                           shipsFromCountryId: lane?.fromCountryId ?? offer.countryId,
                         });
                       }}
                     />
-                  </Cell>
+                  )}
 
                   {/* Once variant groups exist the code lives per combination
                       in SkuWorkspace instead — this cell would edit a code no
@@ -425,7 +423,23 @@ export function OfferEditor({
                     </Cell>
                   )}
 
-                  <div className="flex items-end justify-end lg:justify-self-end">
+                  <div className="flex items-end justify-end gap-1 lg:justify-self-end">
+                    {/* Only meaningful with exactly one platform SKU on this
+                        row — once variants exist there are several, and each
+                        combination's own stock link lives on its own row in
+                        `SkuWorkspace` instead. */}
+                    {!hasVariants &&
+                      productId &&
+                      (() => {
+                        const platformSku = offer.skus.find(
+                          (s) => !s.ownerSellerId && s.saleType !== "wholesale",
+                        );
+                        return platformSku?.id ? (
+                          <StockRowButton
+                            href={`/products/${productId}/stock/${platformSku.id}`}
+                          />
+                        ) : null;
+                      })()}
                     <DeleteRowButton
                       disabled={disabled}
                       iconOnly
@@ -568,7 +582,12 @@ export function OfferEditor({
                             </Cell>
                           )}
 
-                          <div className="flex items-end justify-end lg:justify-self-end">
+                          <div className="flex items-end justify-end gap-1 lg:justify-self-end">
+                            {!hasVariants && single && rows[0].id && productId && (
+                              <StockRowButton
+                                href={`/products/${productId}/stock/${rows[0].id}`}
+                              />
+                            )}
                             {/*
                               Unsaved rows delete instantly (nothing for the
                               server to unwind). A saved single row goes
@@ -652,6 +671,30 @@ export function makeOfferDraft(
     sortOrder,
     skus: [],
   };
+}
+
+/**
+ * The row-level "Stock" action, beside Delete — jumps straight to this one
+ * SKU's stock page (`/products/{id}/stock/{skuId}`), the SAME route the
+ * read-only stock cell already links to elsewhere on this page. Icon-only,
+ * matching `DeleteRowButton`'s own compact shape: this grid row is already
+ * five-to-six columns wide, and a labelled pair would not fit next to it.
+ */
+function StockRowButton({ href }: { href: string }) {
+  return (
+    <Link
+      href={href}
+      title="Open this SKU's stock"
+      aria-label="Open this SKU's stock"
+      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--radius-md)] text-[var(--color-primary)] transition hover:bg-[var(--color-primary)]/10"
+    >
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 8 12 3 3 8l9 5 9-5Z" />
+        <path d="M3 8v8l9 5 9-5V8" />
+        <path d="M12 13v8" />
+      </svg>
+    </Link>
+  );
 }
 
 /** The one full-width dashed "Add a SKU" button, shared by both cards. */
@@ -1197,6 +1240,157 @@ function DiscountPopover({
       className="z-50 w-56 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-lg"
     >
       <div className="flex flex-col gap-2">{children}</div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * The compact "From {origin}" widget a market row shows once its country is
+ * reached by more than one shipping lane — the auto-picked lane's ORIGIN,
+ * not the destination the row is already labelled with. Rendered only by the
+ * caller (`showShippingChoice`); a single-lane country never mounts this at
+ * all, so there is no dead column to reclaim.
+ */
+function ShippingLineCell({
+  lanes,
+  countries,
+  laneId,
+  disabled,
+  onChange,
+}: {
+  lanes: ProductFormData["lanes"];
+  countries: ProductFormData["countries"];
+  laneId?: number;
+  disabled?: boolean;
+  onChange: (laneId: number) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const anchorId = React.useId();
+  const current = lanes.find((l) => l.id === laneId) ?? lanes[0];
+  const originLabel =
+    countries.find((c) => c.id === current?.fromCountryId)?.code ??
+    countries.find((c) => c.id === current?.fromCountryId)?.name ??
+    "—";
+
+  return (
+    <Cell label="Shipping profile">
+      <div id={anchorId} className="flex h-10 items-center gap-1.5">
+        <span className="truncate text-sm font-medium text-[var(--text-strong)]">
+          From {originLabel}
+        </span>
+        <button
+          type="button"
+          title="Change shipping line"
+          aria-label="Change shipping line"
+          aria-haspopup="true"
+          aria-expanded={open}
+          disabled={disabled}
+          onClick={() => setOpen((v) => !v)}
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--surface)] text-[var(--text-body)] transition hover:border-[var(--color-primary)] hover:text-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <PencilIcon />
+        </button>
+        {open && (
+          <ShippingLinePopover
+            anchorId={anchorId}
+            lanes={lanes}
+            laneId={current?.id}
+            onClose={() => setOpen(false)}
+            onSelect={(id) => {
+              onChange(id);
+              setOpen(false);
+            }}
+          />
+        )}
+      </div>
+    </Cell>
+  );
+}
+
+function PencilIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+/**
+ * The small popup the pencil icon opens — every lane reaching this market,
+ * picked with a click. Portalled to `document.body` for the same reason as
+ * `DiscountPopover`: this cell sits inside `SkuGroupCard`'s
+ * `overflow-hidden` card and a clipped popover is worse than none.
+ */
+function ShippingLinePopover({
+  anchorId,
+  lanes,
+  laneId,
+  onClose,
+  onSelect,
+}: {
+  anchorId: string;
+  lanes: ProductFormData["lanes"];
+  laneId?: number;
+  onClose: () => void;
+  onSelect: (laneId: number) => void;
+}) {
+  const [pos] = React.useState<{ top: number; left: number } | null>(() => {
+    if (typeof document === "undefined") return null;
+    const anchor = document.getElementById(anchorId);
+    if (!anchor) return null;
+    const r = anchor.getBoundingClientRect();
+    return { top: r.bottom + 6, left: r.left };
+  });
+  const popRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      const anchor = document.getElementById(anchorId);
+      const target = e.target as Node;
+      if (!popRef.current?.contains(target) && !anchor?.contains(target)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    const onScrollOrResize = () => onClose();
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScrollOrResize, true);
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScrollOrResize, true);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
+  }, [anchorId, onClose]);
+
+  if (!pos || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      ref={popRef}
+      role="listbox"
+      aria-label="Shipping line"
+      style={{ position: "fixed", top: pos.top, left: pos.left }}
+      className="z-50 w-48 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] p-1 shadow-lg"
+    >
+      {lanes.map((l) => (
+        <button
+          key={l.id}
+          type="button"
+          role="option"
+          aria-selected={l.id === laneId}
+          onClick={() => onSelect(l.id)}
+          className={`flex w-full items-center rounded-[var(--radius-sm)] px-2 py-1.5 text-left text-sm transition hover:bg-[var(--surface-muted)] ${
+            l.id === laneId ? "font-semibold text-[var(--color-primary)]" : "text-[var(--text-body)]"
+          }`}
+        >
+          {l.label}
+        </button>
+      ))}
     </div>,
     document.body,
   );

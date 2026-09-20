@@ -379,6 +379,14 @@ type AdminProductSku {
   virtualStock: Int!
 }
 
+type AdminProductStockMovements {
+  """
+  There are older movements than the ones returned — the caller may ask for a larger `limit`.
+  """
+  hasMore: Boolean!
+  movements: [AdminStockMovement!]!
+}
+
 type AdminRoleChip {
   id: String!
   key: String!
@@ -461,8 +469,12 @@ type AdminStockMovement {
   delta: Int!
   id: ID!
   kind: String!
+  merchantName: String
   prototype: Boolean!
   reference: String
+  saleType: String!
+  skuCode: String!
+  skuId: ID!
   summary: String!
 }
 
@@ -2364,6 +2376,11 @@ type Mutation {
   resetPassword(input: ResetPasswordInput!): OkResult!
 
   """
+  052 — zero ONE merchant's wallet (both directions) and its pending bucket, leaving a public transaction line. Irreversible. Returns false when the wallet was already zero. Same grant as the fleet-wide reset.
+  """
+  resetWallet(userId: ID!): Boolean!
+
+  """
   052 — zero every merchant wallet (both directions) and its pending bucket, leaving each a public transaction line. Irreversible. Returns the number of wallets affected.
   """
   resetWallets: Int!
@@ -3564,6 +3581,7 @@ type Query {
   adminProductHeader(productId: Int!): AdminProductHeader!
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
+  adminProductStockMovements(limit: Int, productId: Int!): AdminProductStockMovements!
   adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String, traderId: Int): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRole(id: ID!): AdminRoleRow!
@@ -3591,6 +3609,11 @@ type Query {
   Poll an agent performance export job started with agentsPerformanceStartExport.
   """
   agentsPerformanceExportJob(id: ID!): ExportJob!
+
+  """
+  Every country that exists, active market or not — for pickers that are not scoped to where we currently ship (e.g. bank account country). Authenticated, not permission-gated. Cached 30 days.
+  """
+  allCountries: [Country!]!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!

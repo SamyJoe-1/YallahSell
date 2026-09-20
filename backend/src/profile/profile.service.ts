@@ -58,16 +58,28 @@ export class ProfileService {
   }
 
   /**
-   * Drop the profile snapshot AND the me() snapshot for one user.
+   * Drop the profile snapshot AND the me() snapshot for one user, and bust the
+   * admin Users screen's cache.
    *
-   * Both, always. `me()` embeds firstName, lastName and avatar, so a profile
-   * edit that clears only the profile key leaves the navbar showing the old
-   * name for up to two minutes — which reads as "the save did not work" and
-   * produces a second save.
+   * The first two, always. `me()` embeds firstName, lastName and avatar, so a
+   * profile edit that clears only the profile key leaves the navbar showing
+   * the old name for up to two minutes — which reads as "the save did not
+   * work" and produces a second save.
+   *
+   * The `admincount` bump is the same one `AdminCrudService.saveUser` does.
+   * `AdminUsersService.list`/`.one` (the Users table and the edit-user page's
+   * own "fetch the record" load) are cached under that namespace, and this
+   * service writes the exact columns they render — firstName, lastName,
+   * email, phone, avatar, countryCode, username, storeName. Without this bump
+   * those two admin reads kept serving the pre-edit row for up to the 24h TTL
+   * after every save made through the Information card (both
+   * `updateMyProfile` and `adminSaveUserProfile` land here), even though the
+   * DB write and this method's own two `del`s were both correct.
    */
   private async invalidate(userId: bigint): Promise<void> {
     const v = await this.cache.version('authz');
     await this.cache.del(`auth:v${v}:profile:u${userId}`, `auth:v${v}:me:u${userId}`);
+    await this.cache.bumpVersion('admincount');
   }
 
   // ── Read ───────────────────────────────────────────────────────────────────

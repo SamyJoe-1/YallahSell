@@ -265,13 +265,30 @@ export function requestWithdrawal(input: {
   ).then((r) => r.requestWithdrawal);
 }
 
-/** 052 — zero every merchant wallet. Irreversible. Returns the count affected. */
+/**
+ * 052 — zero every merchant wallet. Irreversible. Returns the count affected.
+ * No longer surfaced as a button on `/wallets` (replaced by the per-row /
+ * bulk "Reset wallet" action, see `resetWallet`) — kept for any other caller.
+ */
 export function resetWallets(): Promise<number> {
   return gql<{ resetWallets: number }>(
     `mutation ResetWallets { resetWallets }`,
     {},
     { auth: true },
   ).then((r) => r.resetWallets);
+}
+
+/**
+ * 052 — zero ONE merchant's wallet (both directions) + pending bucket.
+ * Irreversible. Returns `false` when the wallet was already zero (not an
+ * error). Same `wallet.reset` grant as the fleet-wide reset.
+ */
+export function resetWallet(userId: string): Promise<boolean> {
+  return gql<{ resetWallet: boolean }>(
+    `mutation ResetWallet($userId: ID!) { resetWallet(userId: $userId) }`,
+    { userId },
+    { auth: true },
+  ).then((r) => r.resetWallet);
 }
 
 export function decideInvoicePayment(input: {

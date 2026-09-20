@@ -118,6 +118,9 @@ export type ActivityAction =
   // batch, carrying the affected count and the batch id. Its own verb because
   // it zeroes every balance at once, which no other event does.
   | 'wallet.reset_all'
+  // Same reset, scoped to one merchant from the Wallets row/bulk action —
+  // its own verb because the entity id is that merchant, not null.
+  | 'wallet.reset_one'
   // Landing pages (041). The review gate's three edges, each its own verb
   // because each answers a different question the trail is read for: "who put
   // this URL on the public web?", "why was mine turned down?", "who pulled a

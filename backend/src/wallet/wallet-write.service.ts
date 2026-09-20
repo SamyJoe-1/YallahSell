@@ -5,6 +5,8 @@ import { CacheService } from '../cache/cache.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import { walletOverviewKey } from './wallet.cache';
+import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
+import { WalletService } from './wallet.service';
 
 /** Prisma transaction client. The settlement hooks demand one. */
 type Tx = Prisma.TransactionClient;
@@ -52,6 +54,7 @@ export class WalletWriteService {
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
+    private readonly wallet: WalletService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -279,7 +282,15 @@ export class WalletWriteService {
       return row.userId;
     });
 
+    // All three invalidations run BEFORE the mutation resolves — the
+    // frontend's success toast and its immediate refetch (`refresh()`) must
+    // never race a cache that hasn't been told about the change yet.
+    // `INVOICES_LIST_NS` is bumped too: this moved `wallet_rollup`, which the
+    // `/wallets` table reads live — see `invoices.cache.ts` for why a bare
+    // constant (not `InvoicesService`) is imported here.
     await this.cache.del(walletOverviewKey(userId));
+    await this.wallet.invalidateLists();
+    await this.cache.bumpVersion(INVOICES_LIST_NS);
     this.activity.record({
       action: 'wallet.txn_status_changed',
       entityType: 'wallet-txn',
@@ -318,6 +329,10 @@ export class WalletWriteService {
     if (!row) throw AppException.notFound('That transaction no longer exists.');
 
     await this.db.walletTxn.delete({ where: { id: txnId } });
+    // The row itself is gone from every page it could appear on — the admin
+    // feed AND the caller's own grid. Balances are untouched (see the class
+    // doc above), so no `walletOverviewKey` invalidation is needed here.
+    await this.wallet.invalidateLists();
 
     this.activity.record({
       action: 'wallet.txn_deleted',

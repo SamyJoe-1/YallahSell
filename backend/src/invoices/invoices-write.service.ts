@@ -7,6 +7,7 @@ import { ActivityService } from '../activity/activity.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { AppException } from '../common/errors/app.exception';
 import { WalletWriteService } from '../wallet/wallet-write.service';
+import { WalletService } from '../wallet/wallet.service';
 import { walletOverviewKey } from '../wallet/wallet.cache';
 import { InvoicesService } from './invoices.service';
 import {
@@ -76,6 +77,7 @@ export class InvoicesWriteService {
     private readonly activity: ActivityService,
     private readonly notifications: NotificationsService,
     private readonly wallet: WalletWriteService,
+    private readonly walletRead: WalletService,
     private readonly invoices: InvoicesService,
   ) {}
 
@@ -322,59 +324,7 @@ export class InvoicesWriteService {
 
         await this.db.$transaction(async (tx) => {
           for (const r of slice) {
-            const locked = await tx.$queryRaw<
-              { withdrawn_base: string; pending_base: string }[]
-            >`SELECT withdrawn_base, pending_base FROM wallet_rollup
-                WHERE user_id = ${r.userId} FOR UPDATE`;
-            if (locked.length === 0) continue;
-            const wb = new D(locked[0].withdrawn_base);
-            const pb = new D(locked[0].pending_base);
-            if (wb.isZero() && pb.isZero()) continue;
-
-            await tx.walletTxn.updateMany({
-              where: { userId: r.userId, status: 'pending', kind: 'order' },
-              data: {
-                status: 'rejected',
-                note: 'reset',
-                decidedBy: actorId,
-                decidedAt: new Date(),
-              },
-            });
-
-            if (!wb.isZero()) {
-              await tx.walletTxn.create({
-                data: {
-                  userId: r.userId,
-                  kind: 'adjustment',
-                  grossBase: wb.negated(),
-                  grossSrc: wb.negated(),
-                  currencyCode: 'USD',
-                  status: 'approved',
-                  note: 'Wallet reset',
-                  decidedBy: actorId,
-                  decidedAt: new Date(),
-                },
-              });
-            }
-
-            await tx.walletRollup.update({
-              where: { userId: r.userId },
-              data: {
-                withdrawnBase: new D(0),
-                pendingBase: new D(0),
-                ver: { increment: 1n },
-              },
-            });
-
-            await tx.walletInvoicePayment.updateMany({
-              where: { userId: r.userId, status: 'pending' },
-              data: {
-                status: 'rejected',
-                decidedBy: actorId,
-                decidedAt: new Date(),
-                note: 'wallet reset',
-              },
-            });
+            await this.resetUserWalletInTx(tx, r.userId, actorId);
           }
         });
 
@@ -394,6 +344,10 @@ export class InvoicesWriteService {
           ...touched.slice(i, i + 500).map((u) => walletOverviewKey(u)),
         );
       }
+      // The sweep also wrote a fresh 'adjustment' `wallet_txn` row per touched
+      // merchant with a non-zero balance — the /transactions feed's cache must
+      // orphan too, same reasoning as `afterApproved` above.
+      await this.walletRead.invalidateLists();
       await this.invoices.invalidateLists();
 
       const recipients = [...touched];
@@ -427,6 +381,132 @@ export class InvoicesWriteService {
     } finally {
       await this.cache.del(LOCK);
     }
+  }
+
+  /**
+   * The per-merchant body shared by `resetAllWallets` (looped inside its own
+   * chunk transaction) and `resetOneWallet` (its own single-row transaction).
+   * MUST be called with a row lock already implied by the caller's `tx` — this
+   * function takes it itself via `FOR UPDATE`, so either caller is safe to run
+   * concurrently with the other for a DIFFERENT user, and serializes on the
+   * same user via the lock. Returns `false` when the wallet was already zero
+   * (nothing to do — not an error).
+   */
+  private async resetUserWalletInTx(
+    tx: Prisma.TransactionClient,
+    userId: bigint,
+    actorId: bigint,
+  ): Promise<boolean> {
+    const locked = await tx.$queryRaw<
+      { withdrawn_base: string; pending_base: string }[]
+    >`SELECT withdrawn_base, pending_base FROM wallet_rollup
+        WHERE user_id = ${userId} FOR UPDATE`;
+    if (locked.length === 0) return false;
+    const wb = new D(locked[0].withdrawn_base);
+    const pb = new D(locked[0].pending_base);
+    if (wb.isZero() && pb.isZero()) return false;
+
+    await tx.walletTxn.updateMany({
+      where: { userId, status: 'pending', kind: 'order' },
+      data: {
+        status: 'rejected',
+        note: 'reset',
+        decidedBy: actorId,
+        decidedAt: new Date(),
+      },
+    });
+
+    if (!wb.isZero()) {
+      await tx.walletTxn.create({
+        data: {
+          userId,
+          kind: 'adjustment',
+          grossBase: wb.negated(),
+          grossSrc: wb.negated(),
+          currencyCode: 'USD',
+          status: 'approved',
+          note: 'Wallet reset',
+          decidedBy: actorId,
+          decidedAt: new Date(),
+        },
+      });
+    }
+
+    await tx.walletRollup.update({
+      where: { userId },
+      data: {
+        withdrawnBase: new D(0),
+        pendingBase: new D(0),
+        ver: { increment: 1n },
+      },
+    });
+
+    await tx.walletInvoicePayment.updateMany({
+      where: { userId, status: 'pending' },
+      data: {
+        status: 'rejected',
+        decidedBy: actorId,
+        decidedAt: new Date(),
+        note: 'wallet reset',
+      },
+    });
+
+    return true;
+  }
+
+  /**
+   * "Reset wallet" scoped to ONE merchant — the Wallets row/bulk action.
+   * Same transactional, all-or-nothing body as `resetAllWallets` (§5), just a
+   * single-row lock instead of a chunked sweep, so no fleet-wide Redis guard
+   * is needed: the `FOR UPDATE` on that one row is the whole concurrency
+   * story. Same cache key invalidated (scoped to this user), same
+   * `invoice.wallet_reset` notification, its own activity verb since the
+   * entity id is a real user here, not null.
+   */
+  async resetOneWallet(userId: bigint, actorId: bigint): Promise<boolean> {
+    const exists = await this.db.walletRollup.findUnique({
+      where: { userId },
+      select: { userId: true },
+    });
+    if (!exists) {
+      throw AppException.notFound('This user has no wallet to reset.');
+    }
+
+    const affected = await this.db.$transaction((tx) =>
+      this.resetUserWalletInTx(tx, userId, actorId),
+    );
+    if (!affected) return false;
+
+    // Same reasoning as `afterApproved`: a fresh 'adjustment' `wallet_txn` row
+    // just landed for this user, visible on /transactions.
+    await this.cache.del(walletOverviewKey(userId));
+    await this.walletRead.invalidateLists();
+    await this.invoices.invalidateLists();
+
+    void this.notifications
+      .emit({
+        type: 'invoice.wallet_reset',
+        entityType: 'wallet',
+        entityId: userId.toString(),
+        title: 'Your wallet was reset',
+        body: 'Your wallet balance has been reset to zero by the platform.',
+        targets: [userId],
+        data: { batchId: randomUUID() },
+        actorId,
+      })
+      .catch(() => {
+        /* best-effort; the reset itself is durable */
+      });
+
+    this.activity.record({
+      action: 'wallet.reset_one',
+      entityType: 'wallet',
+      entityId: userId.toString(),
+      summary: `Reset merchant #${userId}'s wallet to zero`,
+      actorId,
+    });
+
+    return true;
   }
 
   /** The side of a merchant's balance right now: below zero ⇒ he owes us. */
@@ -800,7 +880,12 @@ export class InvoicesWriteService {
     source: 'admin' | 'merchant',
     direction: Direction,
   ): Promise<void> {
+    // `commitApproved` just wrote a `kind='payout'` `wallet_txn` row — it is a
+    // new row on the /transactions feed (and the merchant's own grid), so that
+    // list cache needs the same invalidation as the Invoices/Wallets list and
+    // the overview card. All three run before this resolves.
     await this.cache.del(walletOverviewKey(userId));
+    await this.walletRead.invalidateLists();
     await this.invoices.invalidateLists();
     const noun = direction === 'withdrawal' ? 'withdrawal' : 'invoice payment';
     this.activity.record({

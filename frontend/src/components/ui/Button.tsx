@@ -31,8 +31,9 @@ const variants: Record<Variant, string> = {
   text: "bg-transparent text-primary-600 dark:text-primary-300 hover:underline px-1",
   danger: "bg-danger text-white shadow-sm hover:brightness-110 active:brightness-95",
   // Same warning token Alert.tsx and the products-table row-action tone
-  // already use — no new color introduced.
-  warning: "bg-warning text-white shadow-sm hover:brightness-110 active:brightness-95",
+  // already use — no new color introduced. Dark text for contrast on the
+  // amber background, matching RowActionGroup/SaleTypeSections' warning tone.
+  warning: "bg-warning text-primary-950 shadow-sm hover:brightness-110 active:brightness-95",
 };
 
 const sizes: Record<Size, string> = {

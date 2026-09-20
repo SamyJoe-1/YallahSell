@@ -68,14 +68,15 @@ export function GoogleAccountPicker({
     void reload();
   }, [reload]);
 
-  // Same-tab fallback (popup was blocked): `/google-linked` bounced back here
-  // with `?google=connected&account=…`. Select that account once the list loads.
-  React.useEffect(() => {
-    const p = new URLSearchParams(window.location.search);
-    if (p.get("google") !== "connected") return;
-    const acc = p.get("account");
-    if (acc) onChange(acc);
-  }, [onChange]);
+  // Same-tab fallback (popup was blocked): `/google-linked` bounces back here
+  // with `?google=connected&account=…`. IMPORTANT: this component does NOT
+  // read those params itself — `IntegrationWizard`'s `useGoogleCallbackToast`
+  // call is the single authoritative reader (it fires on the wizard's very
+  // first mount, before this picker exists, and strips the URL right after).
+  // A duplicate read here would always find nothing and silently look like it
+  // worked while doing nothing — see the fix note in `useGoogleCallbackToast`
+  // for the bug this used to cause (account visibly connected, never selected,
+  // Save refusing with a stale "link an account" error).
 
   /**
    * While waiting for the new tab: listen on the channel + storage, and poll

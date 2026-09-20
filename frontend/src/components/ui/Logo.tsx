@@ -16,7 +16,18 @@ type LogoTone = "auto" | "on-dark";
  * since the theme's own light/dark state can't be trusted to contrast
  * against a surface that doesn't change with it.
  */
-export function Logo({ className, tone = "auto" }: { className?: string; tone?: LogoTone }) {
+export function Logo({
+  className,
+  tone = "auto",
+  priority = false,
+}: {
+  className?: string;
+  tone?: LogoTone;
+  /** Pass true when this instance renders above the fold (site header, auth
+   * shell) so Next.js preloads it instead of flagging it as a lazy-loaded LCP
+   * element. Leave false for below-the-fold instances like the footer. */
+  priority?: boolean;
+}) {
   const onDark = tone === "on-dark";
   return (
     <span className={cn("relative inline-block h-11 w-[175px] align-middle", className)}>
@@ -26,6 +37,7 @@ export function Logo({ className, tone = "auto" }: { className?: string; tone?: 
           alt="YallahSell"
           fill
           sizes="175px"
+          priority={priority}
           className="object-contain object-left"
         />
       ) : (
@@ -35,6 +47,7 @@ export function Logo({ className, tone = "auto" }: { className?: string; tone?: 
             alt="YallahSell"
             fill
             sizes="175px"
+            priority={priority}
             className="object-contain object-left dark:hidden"
           />
           <Image
@@ -42,6 +55,7 @@ export function Logo({ className, tone = "auto" }: { className?: string; tone?: 
             alt="YallahSell"
             fill
             sizes="175px"
+            priority={priority}
             className="hidden object-contain object-left dark:block"
           />
         </>

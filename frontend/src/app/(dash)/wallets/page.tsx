@@ -4,16 +4,19 @@ import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
 import { Pill } from "@/components/table/cells";
 import { Icon } from "@/components/shell/icons";
-import { Modal } from "@/components/ui/Modal";
-import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
-import { friendlyMessage } from "@/lib/useResource";
-import type { Column, FilterDef, HeaderAction } from "@/components/table/types";
+import type {
+  BulkAction,
+  Column,
+  FilterDef,
+} from "@/components/table/types";
 import { PayInvoiceModal } from "@/components/invoices/PayInvoiceModal";
 import {
   fetchMerchantInvoices,
   formatAmount,
-  resetWallets,
+  resetWallet,
   type MerchantInvoiceRow,
 } from "@/lib/api/invoices";
 
@@ -25,20 +28,32 @@ import {
  * The amount is LIVE (the rollup), so a merchant drops off this list the moment
  * his balance reaches zero.
  *
- *   Merchant | Bank account | Amount | Actions
+ *   [checkbox] | Merchant | Bank account | Amount | Request | Actions
  *
  * "Paid" records a payment against a debt; "Pay out" records a withdrawal.
  * When the merchant has already submitted a request the action becomes
- * "Review" (approve / reject). "Reset all wallets" zeroes every balance.
+ * "Review" (approve / reject) — each opens `PayInvoiceModal` for THAT one
+ * merchant's amount, bank account and proof, so none of the three has a bulk
+ * form: there is no single amount/bank/proof that could apply to several
+ * merchants at once without risking money going to the wrong one.
+ *
+ * "Reset wallet" has no such per-row input (it always zeroes to the same
+ * target: zero) — it IS batchable, both per-row and via the bulk bar, and
+ * both share the same `wallet.reset` grant and the same
+ * `InvoicesWriteService.resetOneWallet` transaction as the retired fleet-wide
+ * button (see backend/src/invoices/invoices-write.service.ts).
  */
 export default function WalletsPage() {
+  const { t } = useI18n();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = () => setRefreshKey((k) => k + 1);
   const [target, setTarget] = React.useState<{
     mode: "record" | "decide";
     row: MerchantInvoiceRow;
   } | null>(null);
-  const [resetOpen, setResetOpen] = React.useState(false);
+  const [resetTargets, setResetTargets] = React.useState<
+    MerchantInvoiceRow[] | null
+  >(null);
 
   const columns: Array<Column<MerchantInvoiceRow>> = React.useMemo(
     () => [
@@ -119,14 +134,15 @@ export default function WalletsPage() {
     [],
   );
 
-  const headerActions: HeaderAction[] = React.useMemo(
+  const bulkActions: Array<BulkAction<MerchantInvoiceRow>> = React.useMemo(
     () => [
       {
         key: "reset",
-        label: "Reset all wallets",
-        variant: "danger",
+        label: "Reset wallet",
+        icon: <Icon name="refresh" size={15} />,
+        tone: "danger",
         permission: "wallet.reset",
-        onSelect: () => setResetOpen(true),
+        onSelect: (rows) => setResetTargets(rows),
       },
     ],
     [],
@@ -144,7 +160,7 @@ export default function WalletsPage() {
         showDate={false}
         exportKind="invoices"
         emptyHint="No merchant currently has an open balance."
-        headerActions={headerActions}
+        bulkActions={bulkActions}
         rowActions={[
           {
             key: "review",
@@ -169,6 +185,14 @@ export default function WalletsPage() {
             tone: "success",
             hidden: (r) => Boolean(r.openRequest) || r.direction !== "withdrawal",
             onSelect: (r) => setTarget({ mode: "record", row: r }),
+          },
+          {
+            key: "reset",
+            label: "Reset wallet",
+            icon: <Icon name="refresh" size={15} />,
+            tone: "danger",
+            permission: "wallet.reset",
+            onSelect: (r) => setResetTargets([r]),
           },
         ]}
       />
@@ -195,98 +219,61 @@ export default function WalletsPage() {
         }}
       />
 
-      <ResetWalletsDialog
-        open={resetOpen}
-        onClose={() => setResetOpen(false)}
-        onDone={() => {
-          setResetOpen(false);
+      <ConfirmDialog
+        open={resetTargets !== null}
+        onClose={() => setResetTargets(null)}
+        t={t}
+        title={
+          resetTargets && resetTargets.length > 1
+            ? `Reset ${resetTargets.length} wallets`
+            : "Reset wallet"
+        }
+        confirmLabel={
+          resetTargets && resetTargets.length > 1
+            ? "Reset wallets"
+            : "Reset wallet"
+        }
+        body={
+          resetTargets ? (
+            resetTargets.length === 1 ? (
+              <>
+                Zero{" "}
+                <b>
+                  {resetTargets[0].userLabel ?? `#${resetTargets[0].userId}`}
+                </b>
+                &apos;s withdrawn and pending balance, in both directions, and
+                post a &ldquo;Wallet reset&rdquo; line to their history. Any
+                open payment or withdrawal request is rejected. This cannot be
+                undone.
+              </>
+            ) : (
+              <>
+                Zero the withdrawn and pending balance of{" "}
+                <b>{resetTargets.length} merchants</b>, in both directions, and
+                post a &ldquo;Wallet reset&rdquo; line to each history. Open
+                payment and withdrawal requests are rejected. Wallets already
+                at zero are skipped. This cannot be undone.
+              </>
+            )
+          ) : null
+        }
+        onConfirm={async () => {
+          if (!resetTargets) return;
+          const results = await Promise.allSettled(
+            resetTargets.map((r) => resetWallet(r.userId)),
+          );
+          const failed = results.filter((r) => r.status === "rejected").length;
+          const skipped = results.filter(
+            (r) => r.status === "fulfilled" && r.value === false,
+          ).length;
+          const ok = results.length - failed - skipped;
+          const parts = [`Reset ${ok}`];
+          if (skipped) parts.push(`${skipped} already zero`);
+          if (failed) parts.push(`${failed} failed`);
+          (failed ? notify.warning : notify.success)(parts.join(" · ") + ".");
           refresh();
         }}
       />
     </>
-  );
-}
-
-/**
- * "Reset all wallets" — zeroes every merchant's balance (both directions) and
- * its pending bucket, posting a "Wallet reset" line to each history. It cannot
- * be undone, so the button arms only once RESET is typed in.
- */
-function ResetWalletsDialog({
-  open,
-  onClose,
-  onDone,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const [text, setText] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
-
-  React.useEffect(() => {
-    if (open) Promise.resolve().then(() => setText(""));
-  }, [open]);
-
-  const armed = text.trim().toUpperCase() === "RESET";
-
-  async function run(): Promise<void> {
-    if (!armed) return;
-    setBusy(true);
-    try {
-      const n = await resetWallets();
-      notify.success(`Done — ${n} wallet${n === 1 ? "" : "s"} reset to zero.`);
-      onDone();
-    } catch (e) {
-      const { message, reference } = friendlyMessage(e);
-      notify.error(message, { reference: reference ?? undefined });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      busy={busy}
-      size="sm"
-      title="Reset all wallets"
-      footer={
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            onClick={() => void run()}
-            loading={busy}
-            disabled={!armed}
-          >
-            Reset every wallet
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-3 text-sm">
-        <p className="text-[var(--text-muted)]">
-          This zeroes the withdrawn and pending balance of{" "}
-          <strong>every merchant</strong>, in both directions, and posts a
-          &ldquo;Wallet reset&rdquo; line to each history. Open payment and
-          withdrawal requests are rejected. This cannot be undone.
-        </p>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
-            Type <span className="font-mono">RESET</span> to confirm
-          </label>
-          <input
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="h-9 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-2 text-sm outline-none focus:border-[var(--color-primary)]"
-            placeholder="RESET"
-          />
-        </div>
-      </div>
-    </Modal>
   );
 }

@@ -958,12 +958,44 @@ export class AdminStockMovementModel {
   @Field() at!: string;
   /** Always false now — the ledger is real. Kept for a one-release UI grace. */
   @Field() prototype!: boolean;
+  /**
+   * Which SKU this row belongs to — populated always, but only DISPLAYED by
+   * the product-wide Stock tab table (the single-SKU detail page already knows
+   * which SKU it's looking at).
+   */
+  @Field(() => ID) skuId!: string;
+  @Field() skuCode!: string;
+  /** `dropshipping` | `wholesale` (012) — the SKU's own sale type. */
+  @Field() saleType!: string;
+  /**
+   * The merchant/marketer who owns the ORDER this movement is tied to — blank
+   * for a manual correction, which has no order. Present for BOTH sale types:
+   * `orders.merchant_id` is "the marketer on a drop-shipping order, the
+   * merchant on every other type" (see `Order.merchantId`), never just wholesale.
+   */
+  @Field({ nullable: true }) merchantName?: string;
 }
 
 /** The stock page for one SKU: the row, and its ledger. */
 @ObjectType('AdminSkuStockDetail')
 export class AdminSkuStockDetailModel {
   @Field(() => AdminStockSkuModel) sku!: AdminStockSkuModel;
+  @Field(() => [AdminStockMovementModel]) movements!: AdminStockMovementModel[];
+  @Field({
+    description:
+      'There are older movements than the ones returned — the caller may ask for a larger `limit`.',
+  })
+  hasMore!: boolean;
+}
+
+/**
+ * The outer Stock tab's ledger — the SAME merged movement source as
+ * `AdminSkuStockDetailModel.movements`, just across every SKU of the product
+ * instead of one. Its own type only because there is no single SKU row to
+ * nest it under here.
+ */
+@ObjectType('AdminProductStockMovements')
+export class AdminProductStockMovementsModel {
   @Field(() => [AdminStockMovementModel]) movements!: AdminStockMovementModel[];
   @Field({
     description:

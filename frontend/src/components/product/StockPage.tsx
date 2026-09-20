@@ -4,9 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { ProductNav } from "./ProductNav";
+import { StockMovementsTable } from "./StockMovementsTable";
 import {
   describeVariety,
   fetchProductStock,
+  fetchProductStockMovements,
+  type ProductStockMovements,
   type StockSku,
 } from "@/lib/api/product-pages";
 import {
@@ -79,9 +82,61 @@ export function StockPage({ productId }: { productId: number }) {
           </Link>
         </div>
       ) : (
-        <StockTables productId={productId} rows={rows} />
+        <>
+          <StockTables productId={productId} rows={rows} />
+          <ProductMovementsSection productId={productId} />
+        </>
       )}
     </div>
+  );
+}
+
+/**
+ * The real movement ledger, EVERY SKU of this product at once — the same
+ * merged source `SkuStockPage` shows for one SKU, just unfiltered. Its own
+ * load/error state: a ledger hiccup must not take the SKU roster above it
+ * down with it.
+ */
+function ProductMovementsSection({ productId }: { productId: number }) {
+  const [data, setData] = React.useState<ProductStockMovements | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const load = React.useCallback(() => {
+    fetchProductStockMovements(productId)
+      .then((r) => {
+        setError(null);
+        setData(r);
+      })
+      .catch((e: unknown) =>
+        setError(e instanceof Error ? e.message : "Could not load the movement log."),
+      );
+  }, [productId]);
+
+  React.useEffect(load, [load]);
+
+  return (
+    <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)]">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3">
+        <h2 className="text-sm font-semibold tracking-tight">Movement log</h2>
+      </div>
+
+      {error ? (
+        <div className="p-8 text-center">
+          <p className="text-sm text-danger">{error}</p>
+          <Button size="sm" variant="outline" className="mt-3" onClick={load}>
+            Retry
+          </Button>
+        </div>
+      ) : !data ? (
+        <div className="h-24 animate-pulse bg-[var(--surface-muted)]" />
+      ) : (
+        <StockMovementsTable
+          movements={data.movements}
+          hasMore={data.hasMore}
+          emptyLabel="Nothing has moved through stock yet."
+        />
+      )}
+    </section>
   );
 }
 
@@ -183,12 +238,20 @@ function StockTables({ productId, rows }: { productId: number; rows: StockSku[] 
                     </span>
                   </td>
                   <td className="px-4 py-2.5 text-end">
-                    <Link
-                      href={`/products/${productId}/stock/${sku.id}`}
-                      className="text-xs font-semibold text-[var(--color-primary)] hover:underline"
-                    >
-                      Open →
-                    </Link>
+                    <div className="flex items-center justify-end gap-1.5">
+                      <Link href={`/products/${productId}/stock/${sku.id}`}>
+                        <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs">
+                          View
+                        </Button>
+                      </Link>
+                      {/* Plain redirect to the SKUs tab — no scroll-to or
+                          highlight for this row, by design. */}
+                      <Link href={`/products/${productId}/skus`}>
+                        <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs">
+                          Edit
+                        </Button>
+                      </Link>
+                    </div>
                   </td>
                 </tr>
               ))}

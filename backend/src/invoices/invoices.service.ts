@@ -7,6 +7,7 @@ import { AppException } from '../common/errors/app.exception';
 import { merchantRef } from '../common/merchant-ref';
 import { paginate } from '../admin/admin.util';
 import { SortDir } from '../admin/admin.args';
+import { INVOICES_LIST_NS } from './invoices.cache';
 import {
   BankAccountListArgs,
   BankAccountModel,
@@ -61,7 +62,7 @@ export interface InvoiceCurrency {
 export class InvoicesService {
   private static readonly LIST_TTL = 30;
   /** Versioned namespace for the admin Invoices table pages. */
-  private static readonly NS = 'inv';
+  private static readonly NS = INVOICES_LIST_NS;
 
   constructor(
     private readonly db: CatalogPrismaService,

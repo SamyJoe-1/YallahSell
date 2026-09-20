@@ -75,6 +75,7 @@ import {
   AdminCollectionPageModel,
   AdminProductFormDataModel,
   AdminProductHeaderModel,
+  AdminProductStockMovementsModel,
   AdminSkuStockDetailModel,
   AdminStockSkuModel,
 } from './admin.models';
@@ -855,6 +856,20 @@ export class AdminResolver {
     @Args('limit', { type: () => Int, nullable: true }) limit?: number,
   ): Promise<AdminSkuStockDetailModel> {
     return this.products.skuStock(productId, skuId, limit, me.id);
+  }
+
+  /**
+   * The outer Stock tab's ledger — the same merged movement source as
+   * `adminSkuStock`, across every SKU of the product at once.
+   */
+  @Query(() => AdminProductStockMovementsModel)
+  @Permissions('products.view')
+  adminProductStockMovements(
+    @CurrentUser() me: AuthContextUser,
+    @Args('productId', { type: () => Int }) productId: number,
+    @Args('limit', { type: () => Int, nullable: true }) limit?: number,
+  ): Promise<AdminProductStockMovementsModel> {
+    return this.products.productMovements(productId, limit, me.id);
   }
 
   /**

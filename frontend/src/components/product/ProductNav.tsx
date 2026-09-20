@@ -5,7 +5,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
+import { EyeIcon } from "@/components/table/cells";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { fetchProductHeader } from "@/lib/api/product-pages";
+
+/**
+ * The storefront app (a separate Next.js property, port 3001 in dev). Same
+ * constant every other "open the public page" call site reads — see
+ * `InformationPage`/`StatusPage`/the products list.
+ */
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 
 /**
  * The buttons that move between a product's dedicated pages.
@@ -57,10 +66,50 @@ const PARTS = [
   },
 ] as const;
 
+/**
+ * Just enough of the header to decide whether the public page exists — the
+ * same three columns `publicProductSql` (backend `catalog/product-status.ts`)
+ * ANDs together for the storefront's own single-product query. Deliberately
+ * NOT `availability`: that column means "in stock", and 009 exists precisely
+ * because an out-of-stock product must stay visible. Re-adding it here would
+ * reintroduce the exact bug that migration fixed.
+ */
+interface ViewGate {
+  status: string;
+  isDropshipping: boolean;
+  slug: string;
+}
+
 export function ProductNav({ productId }: { productId: number }) {
   const pathname = usePathname() ?? "";
   const user = useDashboardUser();
   const permissions = user?.permissions ?? [];
+
+  const [gate, setGate] = React.useState<ViewGate | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchProductHeader(productId)
+      .then((h) => {
+        if (!cancelled) {
+          setGate({ status: h.status, isDropshipping: h.isDropshipping, slug: h.slug });
+        }
+      })
+      // Silent: the "View" button simply stays absent — a product being
+      // unreachable here is not this component's error to surface, the page
+      // below it already loads (and reports on) the same product.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [productId]);
+
+  // Live on the public marketplace ⇔ status = accepted_admin AND
+  // isDropshipping — the exact predicate `publicProductSql` enforces
+  // server-side. A wholesale-only or not-yet-accepted product has no public
+  // page to link to, so the button is not rendered at all (not disabled —
+  // offering a link the storefront will 404 is the same defect as offering a
+  // button the server will refuse).
+  const canView = gate?.status === "accepted_admin" && gate.isDropshipping;
 
   // A merchant never sees the approval workflow — not the tab, not the page
   // (the route guards itself too). They read their product's standing from the
@@ -103,11 +152,21 @@ export function ProductNav({ productId }: { productId: number }) {
         })}
       </div>
 
-      <Link href="/products" className="ms-auto">
-        <Button size="sm" variant="outline">
-          ← Products
-        </Button>
-      </Link>
+      <div className="ms-auto flex items-center gap-2">
+        {canView && (
+          <a href={`${PRODUCTS_URL}/product/${gate.slug}`} target="_blank" rel="noreferrer">
+            <Button size="sm" variant="outline">
+              <EyeIcon />
+              View
+            </Button>
+          </a>
+        )}
+        <Link href="/products">
+          <Button size="sm" variant="outline">
+            ← Products
+          </Button>
+        </Link>
+      </div>
     </div>
   );
 }

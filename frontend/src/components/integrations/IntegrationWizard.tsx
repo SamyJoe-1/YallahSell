@@ -52,7 +52,6 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const me = useDashboardUser();
   const editing = Boolean(integrationId);
   const isAdmin = (me?.permissions ?? []).includes("integrations.viewAll");
-  useGoogleCallbackToast();
 
   const [step, setStep] = React.useState(0);
   const [type, setType] = React.useState<IntegrationType>("shopify");
@@ -81,6 +80,16 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   const [sheetName, setSheetName] = React.useState("");
   // 048 — the reusable Google account this sheet reads through. "" = not linked.
   const [googleAccountId, setGoogleAccountId] = React.useState("");
+  // Set (once) if the OAuth same-tab fallback lands with `?account=` on THIS
+  // mount — see `useGoogleCallbackToast`. Marks that `googleAccountId` was
+  // just authoritatively set from a fresh connect, so the (async, slower)
+  // `fetchIntegration` load below must not clobber it with the persisted
+  // value that predates the reconnect.
+  const justLinkedAccountId = React.useRef<string | null>(null);
+  useGoogleCallbackToast((id) => {
+    justLinkedAccountId.current = id;
+    setGoogleAccountId(id);
+  });
   // 053 — row 1 of the linked sheet, once read: drives the mapping auto-fill
   // and the pre-save "can this account open this sheet?" check.
   const [sheetHeaders, setSheetHeaders] = React.useState<string[] | null>(null);
@@ -143,7 +152,13 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         setWebhookPath(r.webhookPath ?? null);
         setSpreadsheetId(r.target.spreadsheetId ?? "");
         setSheetName(r.target.sheetName ?? "");
-        setGoogleAccountId(r.target.googleAccountId ?? "");
+        // A same-tab OAuth fallback landing on this exact mount already set
+        // (and owns) the account id — it is fresher than whatever this
+        // integration had saved before the reconnect. Only fall back to the
+        // persisted value when no such reconnect happened this mount.
+        setGoogleAccountId(
+          justLinkedAccountId.current ?? (r.target.googleAccountId ?? ""),
+        );
         setMapping(d.mapping ?? null);
         setStep(1);
         setLoading(false);

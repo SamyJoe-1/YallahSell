@@ -27,9 +27,15 @@ export const WALLET_OVERVIEW_TTL = 60;
 /**
  * A page of the transaction grid. The filter+scope signature is IN THE KEY,
  * never the raw viewer id (which would shred the hit rate for staff paging
- * many users). 30s — long enough to absorb a page's double render and a quick
- * re-sort, short enough that a just-approved row shows its new status fast.
+ * many users). 30s TTL is the cold-path safety net (catches drift from a
+ * missed `del`/`bumpVersion`) — freshness itself comes from
+ * {@link WALLET_LIST_NS} being bumped on every write that can change a row's
+ * shape or presence (accountant approve/hold/reject, admin delete). Without
+ * the version in the key, a bulk action's very next read could still hit the
+ * pre-mutation page for up to the full 30s — the versioned namespace is what
+ * makes the read "instant" the moment the write commits.
  */
-export const walletListKey = (signature: string): string =>
-  `wallet:list:${signature}`;
+export const WALLET_LIST_NS = 'wallet-list';
+export const walletListKey = (version: number, signature: string): string =>
+  `wallet:list:v${version}:${signature}`;
 export const WALLET_LIST_TTL = 30;
