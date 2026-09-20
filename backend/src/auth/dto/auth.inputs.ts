@@ -20,15 +20,17 @@ export class RegisterInput {
   @Field() @IsString() @IsNotEmpty() @MaxLength(120) firstName!: string;
   @Field() @IsString() @IsNotEmpty() @MaxLength(120) lastName!: string;
 
-  @Field({ nullable: true })
-  @IsOptional()
+  @Field()
+  @IsString()
+  @IsNotEmpty()
   @Matches(/^[A-Za-z]{2}$/, { message: 'countryCode must be ISO-3166 alpha-2' })
-  countryCode?: string;
+  countryCode!: string;
 
-  @Field({ nullable: true })
-  @IsOptional()
+  @Field()
+  @IsString()
+  @IsNotEmpty()
   @Matches(/^\+?[0-9]{6,20}$/, { message: 'phone must be a valid number' })
-  phone?: string;
+  phone!: string;
 
   @Field() @IsEmail() @MaxLength(191) email!: string;
 
