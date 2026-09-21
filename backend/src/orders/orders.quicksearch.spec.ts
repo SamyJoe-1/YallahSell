@@ -4,7 +4,11 @@
  * The rule under test is the ROUTING: the term's shape decides which section
  * runs, and each section only ever matches its own fields.
  *
- *   digits / phone / CS-ref  → orders only
+ *   pure digits              → orders (id / phone / numeric ref) AND
+ *                              products by numeric SKU code — a real SKU code
+ *                              can be all-digits, so this arm must not be
+ *                              skipped
+ *   phone-shaped / CS-ref    → orders only
  *   other dash-code          → products only (SKU)
  *   plain text               → both, but orders by client name only and
  *                              products by title / description / SKU only
@@ -52,7 +56,8 @@ function harness(rows: {
   const getOrLoad = jest.fn(
     (_k: string, _ttl: number, loader: () => unknown): unknown => loader(),
   );
-  const cache = { getOrLoad };
+  const version = jest.fn().mockResolvedValue(1);
+  const cache = { getOrLoad, version };
   const svc = new OrdersService(db as never, cache as never, {} as never);
   return { svc, cache, order, product, orderItem };
 }
@@ -79,10 +84,9 @@ describe('OrdersService.quickSearch — routing', () => {
     expect(cache.getOrLoad).not.toHaveBeenCalled();
   });
 
-  it('a run of digits searches ORDERS only (id / phone / numeric ref)', async () => {
+  it('a run of digits searches ORDERS (id / phone / numeric ref) AND products by numeric SKU code', async () => {
     const { svc, order, product } = harness({});
     await svc.quickSearch({ id: 1n, canViewAll: true }, '90053');
-    expect(product.findMany).not.toHaveBeenCalled();
     const and = argOf(order.findMany).where.AND as Array<
       Record<string, unknown>
     >;
@@ -92,6 +96,14 @@ describe('OrdersService.quickSearch — routing', () => {
         { id: 90053n },
         { clientPhone: { startsWith: '90053' } },
       ],
+    });
+    // A real SKU code can be purely numeric — the product/SKU arm must not be
+    // skipped just because the term is all digits.
+    const prodAnd = argOf(product.findMany).where.AND as Array<
+      Record<string, unknown>
+    >;
+    expect(prodAnd[0]).toEqual({
+      product_skus: { some: { code: { contains: '90053' } } },
     });
   });
 

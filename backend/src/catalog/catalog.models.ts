@@ -406,6 +406,15 @@ export class ProductDetailModel {
   @Field({ nullable: true }) categoryName?: string;
 
   /**
+   * Fulfillment-type dimension, not a visibility gate (owner-confirmed): a
+   * product with `isDropshipping = false` is a Services-only product. It
+   * still has a public page once `status`/`availability` clear the gate; the
+   * storefront uses this to pick the default tab and to swap the
+   * Dropshipping tab's content for a "switch to Services" message.
+   */
+  @Field() isDropshipping!: boolean;
+
+  /**
    * What the product COMES IN. Not the authority on what can be bought — that
    * is the SKU list per offer. A product may advertise 4 colours × 5 sizes and
    * stock 6 of the 20 combinations; the picker resolves that in memory.

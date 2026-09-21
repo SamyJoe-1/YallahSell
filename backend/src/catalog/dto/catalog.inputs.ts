@@ -36,6 +36,21 @@ export enum ProductSort {
 }
 registerEnumType(ProductSort, { name: 'ProductSort' });
 
+/**
+ * Fulfillment-type filter dimension for the All Products listing.
+ *
+ * This is NOT a visibility gate — `isDropshipping` stopped gating marketplace
+ * existence (owner-confirmed). It is a pure "which kind of product" filter,
+ * matching the two independent "In House" / "Services" checkboxes on the
+ * listing sidebar. `IN_HOUSE` = `isDropshipping === true`; `SERVICES` =
+ * `isDropshipping === false`. Neither/both selected = no filter.
+ */
+export enum FulfillmentType {
+  IN_HOUSE = 'IN_HOUSE',
+  SERVICES = 'SERVICES',
+}
+registerEnumType(FulfillmentType, { name: 'FulfillmentType' });
+
 @ArgsType()
 export class ProductsArgs {
   @Field(() => Locale, { defaultValue: Locale.en })
@@ -88,11 +103,28 @@ export class ProductsArgs {
   @Min(0)
   maxPrice?: number;
 
-  /** Restrict to in-stock/available items. */
-  @Field({ nullable: true })
+  /**
+   * @deprecated No longer has any effect. `availability` (the "Shown"/"Hidden"
+   * storefront toggle) is now an unconditional part of the public-visibility
+   * gate (see `CatalogService.buildWhere`) — it can no longer be opted out of
+   * from a public argument, since that would let a caller bypass the gate.
+   * Kept only so an existing client sending this field does not break.
+   */
+  @Field({ nullable: true, deprecationReason: 'No longer has any effect.' })
   @IsOptional()
   @IsBoolean()
   availableOnly?: boolean;
+
+  /**
+   * Filter by fulfillment type — "In House" (drop-shipping) vs "Services"
+   * (wholesale). Two independent checkboxes on the frontend: passing both, or
+   * neither, means no filter (show everything).
+   */
+  @Field(() => [FulfillmentType], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @IsEnum(FulfillmentType, { each: true })
+  fulfillmentTypes?: FulfillmentType[];
 
   /** Free-text query. Runs through the same FULLTEXT path as the search box. */
   @Field({ nullable: true })

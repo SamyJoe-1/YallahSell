@@ -1246,6 +1246,11 @@ type FlushResultModel {
   warnings: [String!]!
 }
 
+enum FulfillmentType {
+  IN_HOUSE
+  SERVICES
+}
+
 type GoogleAccount {
   email: String!
   id: ID!
@@ -3325,6 +3330,7 @@ type ProductDetail {
   description: String
   id: String!
   images: [String!]!
+  isDropshipping: Boolean!
   offers: [CountryOffer!]!
   slug: String!
   specs: [SkuSelection!]!
@@ -3644,7 +3650,7 @@ type Query {
   catalogFacets(locale: Locale! = en): CatalogFacets!
   catalogHome(locale: Locale! = en): HomePage!
   catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
-  catalogProducts(after: String, availableOnly: Boolean, badges: [String!], categories: [String!], collections: [String!], countries: [String!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
+  catalogProducts(after: String, availableOnly: Boolean @deprecated(reason: "No longer has any effect."), badges: [String!], categories: [String!], collections: [String!], countries: [String!], fulfillmentTypes: [FulfillmentType!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
   catalogSitemapSlugs(afterId: Int! = 0, take: Int! = 1000): [SitemapEntry!]!
 
@@ -4049,12 +4055,12 @@ input RefreshInput {
 
 input RegisterInput {
   acceptTerms: Boolean!
-  countryCode: String
+  countryCode: String!
   email: String!
   firstName: String!
   lastName: String!
   password: String!
-  phone: String
+  phone: String!
   ref: String
 }
 

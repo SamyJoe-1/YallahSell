@@ -204,6 +204,12 @@ export interface ProductDetail {
   varieties: VarietyGroup[];
   specs: SkuSelection[];
   offers: CountryOffer[];
+  /**
+   * Drives the Dropshipping/Services tab default and gating on the product
+   * page (see `ProductView.tsx`). Now exposed by `ProductDetail` and
+   * requested in `PRODUCT_QUERY` below.
+   */
+  isDropshipping?: boolean;
 }
 
 export interface SearchSuggestion {
@@ -216,12 +222,24 @@ export interface SearchSuggestion {
 
 export type ProductSort = "DEFAULT" | "NEWEST" | "PRICE_ASC" | "PRICE_DESC";
 
+/**
+ * "In House" = `isDropshipping === true`, "Services" = `isDropshipping ===
+ * false`. Empty/undefined = no filter (both shown) — matches the backend's
+ * default, no-filter behavior on this dimension.
+ *
+ * Confirmed against the real `FulfillmentType` GraphQL enum
+ * (`backend/src/catalog/dto/catalog.inputs.ts` /
+ * `ProductsArgs.fulfillmentTypes`) — name and values match exactly.
+ */
+export type FulfillmentType = "IN_HOUSE" | "SERVICES";
+
 export interface ProductsFilter {
   locale: Locale;
   categories?: string[];
   countries?: string[];
   collections?: string[];
   badges?: string[];
+  fulfillmentTypes?: FulfillmentType[];
   minPrice?: number;
   maxPrice?: number;
   q?: string;
@@ -397,12 +415,14 @@ const HOME_QUERY = `
 const PRODUCTS_QUERY = `
   query CatalogProducts(
     $locale: Locale!, $categories: [String!], $countries: [String!],
-    $collections: [String!], $badges: [String!], $minPrice: Int, $maxPrice: Int,
+    $collections: [String!], $badges: [String!], $fulfillmentTypes: [FulfillmentType!],
+    $minPrice: Int, $maxPrice: Int,
     $q: String, $sort: ProductSort!, $after: String, $limit: Int!
   ) {
     catalogProducts(
       locale: $locale, categories: $categories, countries: $countries,
-      collections: $collections, badges: $badges, minPrice: $minPrice,
+      collections: $collections, badges: $badges, fulfillmentTypes: $fulfillmentTypes,
+      minPrice: $minPrice,
       maxPrice: $maxPrice, q: $q, sort: $sort, after: $after, limit: $limit
     ) {
       items { ${CARD_FIELDS} }
@@ -448,7 +468,7 @@ const PRODUCT_QUERY = `
   query CatalogProduct($slug: String!, $locale: Locale!) {
     catalogProduct(slug: $slug, locale: $locale) {
       id slug title description thumbnail images video
-      badge badgeColor categorySlug categoryName
+      badge badgeColor categorySlug categoryName isDropshipping
       varieties { key label kind values { value label hex hex2 image } }
       specs { key value }
       offers {

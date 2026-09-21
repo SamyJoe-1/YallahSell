@@ -732,10 +732,12 @@ export class InsightsService {
   /**
    * Products live on the public marketplace.
    *
-   * `status = accepted_admin AND is_dropshipping` is the marketplace gate as the
-   * schema defines it (see Product.isDropshipping) — `availability` means "in
-   * stock", not "visible", and conflating the two is the bug 009/012 exist to
-   * undo. An equality pair, so `idx_products_status_cat_sort` covers it.
+   * `status = accepted_admin AND availability = true` is the marketplace gate
+   * (owner-confirmed): `availability` is the "Shown"/"Hidden" storefront
+   * toggle, and it REPLACES `isDropshipping` as the second half of this rule
+   * — `isDropshipping` is now a pure fulfillment-type filter dimension, not a
+   * visibility gate, so a Services (wholesale) product counts here too once
+   * it is accepted and shown. Matches `CatalogService.PUBLIC_PRODUCT` exactly.
    *
    * The ORDER filters do not apply to a product catalogue: a window on
    * `orders.created_at` says nothing about how many products are listed. The
@@ -748,7 +750,7 @@ export class InsightsService {
     return this.db.product.count({
       where: {
         deletedAt: null,
-        isDropshipping: true,
+        availability: true,
         status: 'accepted_admin',
         ...(scope.productId ? { id: Number(scope.productId) } : {}),
         ...(scope.countryIds

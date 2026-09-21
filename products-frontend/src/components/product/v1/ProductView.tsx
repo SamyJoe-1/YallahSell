@@ -20,7 +20,7 @@ import { ProductGallery } from "./ProductGallery";
 import { VarietyPicker } from "./VarietyPicker";
 import { CostPanel, LogisticsStrip } from "./CostPanel";
 import { RoiCalculator } from "./RoiCalculator";
-import { ServicesPanel } from "./ServicesPanel";
+import { ServicesPanel, MANAGER_PHONE } from "./ServicesPanel";
 import { TipsPanel } from "./TipsPanel";
 import { Collapse } from "./Collapse";
 import { InfoTip } from "./InfoTip";
@@ -82,9 +82,15 @@ export function ProductView({ product }: { product: ProductDetail }) {
 
   const sku = index.byKey.get(canonicalKey(selection));
 
+  // `?? true`: an older API response with the field simply absent (see the
+  // ⚠️ RECONCILE note on `ProductDetail.isDropshipping` in `@/lib/catalog`)
+  // keeps today's dropshipping-first default instead of silently pushing
+  // every product into the Services-unavailable state.
+  const isDropshipping = product.isDropshipping ?? true;
+
   const [labOpen, setLabOpen] = React.useState(false);
   const [tab, setTab] = React.useState<"dropshipping" | "services">(
-    "dropshipping",
+    isDropshipping ? "dropshipping" : "services",
   );
 
   const chooseCountry = (code: string) => {
@@ -252,19 +258,23 @@ export function ProductView({ product }: { product: ProductDetail }) {
             <ModeTabs value={tab} onChange={setTab} />
 
             {tab === "dropshipping" ? (
-              <>
-                {buyBox}
-                {/* 017: the calculator is derived entirely from the SKU's own
-                    price figures, so a contact-only SKU (showPrice false)
-                    hides it too — otherwise it would leak the exact numbers
-                    the price widget was just replaced to hide. */}
-                {sku && sku.showPrice && (
-                  <RoiPanel open={labOpen} onToggle={() => setLabOpen((v) => !v)}>
-                    <RoiCalculator offer={offer} sku={sku} />
-                  </RoiPanel>
-                )}
-                <TipsPanel />
-              </>
+              isDropshipping ? (
+                <>
+                  {buyBox}
+                  {/* 017: the calculator is derived entirely from the SKU's own
+                      price figures, so a contact-only SKU (showPrice false)
+                      hides it too — otherwise it would leak the exact numbers
+                      the price widget was just replaced to hide. */}
+                  {sku && sku.showPrice && (
+                    <RoiPanel open={labOpen} onToggle={() => setLabOpen((v) => !v)}>
+                      <RoiCalculator offer={offer} sku={sku} />
+                    </RoiPanel>
+                  )}
+                  <TipsPanel />
+                </>
+              ) : (
+                <DropshipUnavailable onSwitchToServices={() => setTab("services")} />
+              )
             ) : (
               <ServicesPanel
                 productSlug={product.slug}
@@ -336,6 +346,46 @@ function ModeTabs({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Replacement panel for the Dropshipping tab on a services-only product
+ * (`product.isDropshipping === false`). The tab stays selectable (per spec —
+ * it is not disabled), it just doesn't render `buyBox`/`RoiPanel`/`TipsPanel`
+ * for a product with no dropshipping SKUs to show.
+ */
+function DropshipUnavailable({
+  onSwitchToServices,
+}: {
+  onSwitchToServices: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] px-5 py-6">
+      <p className="text-[14px] font-bold text-[var(--text-heading)]">
+        {t("product.dropshipUnavailableTitle")}
+      </p>
+      <p className="max-w-[48ch] text-[12.5px] text-[var(--text-body)]">
+        {t("product.dropshipUnavailableBody")}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={onSwitchToServices}
+          className="rounded-[var(--radius-xs)] bg-[image:var(--brand-grad)] px-4 py-2 text-[12.5px] font-bold text-[var(--text-on-brand)] shadow-[var(--shadow-brand)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+        >
+          {t("product.switchToServices")}
+        </button>
+        <a
+          href={`tel:${MANAGER_PHONE.replace(/\s/g, "")}`}
+          dir="ltr"
+          className="text-[12.5px] font-bold text-[var(--brand)] underline decoration-[var(--brand)]/40 underline-offset-2 hover:decoration-[var(--brand)]"
+        >
+          {MANAGER_PHONE}
+        </a>
+      </div>
     </div>
   );
 }

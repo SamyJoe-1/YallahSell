@@ -23,9 +23,12 @@
  *      themselves. Making them click twice would record a review that did not
  *      independently happen.
  *
- * `accepted_admin` is the ONLY status visible on the public marketplace. It is
- * not the same question as `availability`, which means "in stock" and does not
- * hide anything.
+ * `accepted_admin` is the ONLY status eligible for the public marketplace, but
+ * it is not sufficient on its own: `availability` (the "Shown"/"Hidden"
+ * storefront toggle, owner-confirmed) is the other mandatory half of the
+ * visibility gate — see `publicProductSql` / `CatalogService.PUBLIC_PRODUCT`.
+ * An `accepted_admin` product with `availability = false` is approved but not
+ * publicly visible.
  */
 
 import { Prisma } from '../prisma/catalog/generated';
@@ -182,17 +185,16 @@ export function isProductStatus(v: string): v is ProductStatus {
  * Three predicates, matching `catalog.product.service.build()` exactly:
  *   • status  — only `accepted_admin` is public.
  *   • deleted_at — archived products leave the catalog entirely.
- *   • is_dropshipping — the marketplace is 100% drop-shipping (012). A
- *     wholesale-only product is not filtered out of the storefront; it is not
- *     a storefront product.
- *
- * `availability` is deliberately NOT here: it means "in stock", and an
- * out-of-stock product is still a visible product. Callers add it themselves
- * where being orderable is what they actually mean.
+ *   • availability — the "Shown"/"Hidden" storefront toggle (owner-confirmed).
+ *     This REPLACES `is_dropshipping` as the second half of the gate:
+ *     `is_dropshipping` is now a pure fulfillment-type filter dimension
+ *     (in-house vs services), not something that hides a product's existence.
+ *     A Services/wholesale product that is accepted + shown is a marketplace
+ *     product, exactly like a drop-shipping one.
  */
 export function publicProductSql(alias?: string): Prisma.Sql {
   const p = Prisma.raw(alias ? `${alias}.` : '');
   return Prisma.sql`${p}status = ${PUBLIC_STATUS}
     AND ${p}deleted_at IS NULL
-    AND ${p}is_dropshipping = 1`;
+    AND ${p}availability = 1`;
 }

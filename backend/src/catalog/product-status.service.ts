@@ -112,10 +112,16 @@ export class ProductStatusService {
     // (Services) product, on the theory that the status itself must be
     // unreachable for anything the storefront should not show. That was the
     // wrong layer: marketplace visibility is `PUBLIC_PRODUCT` in
-    // `catalog.service.ts` — `status = accepted_admin` AND `isDropshipping =
+    // `catalog.service.ts` — `status = accepted_admin` AND `availability =
     // true` AND `deletedAt IS NULL`, all three, spread into every rail, facet,
-    // search and the sitemap. A Services product at `accepted_admin` still
-    // fails the `isDropshipping` half and appears nowhere public.
+    // search and the sitemap.
+    //
+    // NOTE: `isDropshipping` is no longer part of that gate (owner-confirmed).
+    // A Services product moved to `accepted_admin` DOES appear on the public
+    // marketplace once `availability` is also true — it is a first-class
+    // marketplace product now, not a blocked one. The `availability`
+    // ("Shown"/"Hidden") toggle, not this status transition, is what an admin
+    // uses to keep a freshly-approved product off the storefront if needed.
     //
     // Blocking the status instead left Services products with NO terminal
     // approved state — they could crawl to `admin_approval` and stick — and it
@@ -215,9 +221,10 @@ export class ProductStatusService {
     }
 
     // No wholesale-only guard here either — see the note in `transition()`.
-    // `accepted_admin` is "approved", and the marketplace read filters
-    // `isDropshipping` regardless, so a one-click publish of a Services
-    // product approves it without ever putting it on the storefront.
+    // `accepted_admin` is "approved"; a one-click publish of a Services
+    // product now DOES put it on the storefront once `availability` is also
+    // true, exactly like a drop-shipping product (`isDropshipping` no longer
+    // gates marketplace existence — see `transition()`'s note above).
 
     // Same atomic conditional update as `transition()` — see its docblock for
     // why the write is conditioned on the status we just verified.

@@ -12,6 +12,7 @@ import { Suspense, cache } from "react";
 import {
   fetchFacetsSafe,
   fetchProductsSafe,
+  type FulfillmentType,
   type ProductSort,
 } from "@/lib/catalog";
 import { ListingView } from "@/components/listing/ListingView";
@@ -25,6 +26,7 @@ export interface SearchParams {
   country?: string | string[];
   collection?: string | string[];
   badge?: string | string[];
+  avail?: string | string[];
   q?: string;
   sort?: string;
   min?: string;
@@ -33,6 +35,19 @@ export interface SearchParams {
 
 const arr = (v?: string | string[]) =>
   v === undefined ? undefined : Array.isArray(v) ? v : [v];
+
+/** URL value ⇒ backend `FulfillmentType` enum value — same mapping as ListingView. */
+const AVAIL_TO_FULFILLMENT: Record<string, FulfillmentType> = {
+  in_house: "IN_HOUSE",
+  services: "SERVICES",
+};
+
+const toFulfillmentTypes = (v?: string | string[]): FulfillmentType[] | undefined => {
+  const values = arr(v);
+  if (!values?.length) return undefined;
+  const mapped = values.map((x) => AVAIL_TO_FULFILLMENT[x]).filter(Boolean);
+  return mapped.length ? mapped : undefined;
+};
 
 const SORTS = new Set(["DEFAULT", "NEWEST", "PRICE_ASC", "PRICE_DESC"]);
 
@@ -75,6 +90,7 @@ const load = cache(async (spKey: string, locale: UrlLocale) => {
       countries: arr(sp.country),
       collections: arr(sp.collection),
       badges: arr(sp.badge),
+      fulfillmentTypes: toFulfillmentTypes(sp.avail),
       q: sp.q || undefined,
       minPrice: sp.min ? Number(sp.min) : undefined,
       maxPrice: sp.max ? Number(sp.max) : undefined,
@@ -135,6 +151,7 @@ export async function allProductsMetadata(
         sp.country ||
         sp.collection ||
         sp.badge ||
+        sp.avail ||
         sp.q ||
         sp.min ||
         sp.max ||

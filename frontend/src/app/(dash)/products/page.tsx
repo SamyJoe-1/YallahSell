@@ -210,10 +210,10 @@ export default function ProductsPage() {
               secondary={
                 // Slug + copy-URL only when the product actually has a public
                 // storefront page — same gate as the "View" row action
-                // (accepted_admin AND drop-shipping). For a pending product or
-                // a Services-only one there is no URL to copy, so the line is
+                // (accepted_admin AND shown/`availability`). For a pending or
+                // hidden product there is no URL to copy, so the line is
                 // dropped rather than handing out a link that 404s.
-                p.status === "accepted_admin" && p.isDropshipping ? (
+                p.status === "accepted_admin" && p.availability ? (
                   <span className="inline-flex items-center gap-1">
                     <span className="truncate" title={p.slug}>{clipSlug(p.slug)}</span>
                     <CopyUrlButton url={`${PRODUCTS_URL}/product/${p.slug}`} />
@@ -461,17 +461,17 @@ export default function ProductsPage() {
         {
           // Open the product's public storefront page. No permission gate —
           // anyone who can see the list can look at what's live. It is live
-          // only at `accepted_admin` AND drop-shipping (a wholesale-only
-          // product has no storefront page, see publicProductSql); any other
-          // state renders the button disabled with an "under review" tooltip
-          // rather than 404-ing a new tab.
+          // only at `accepted_admin` AND `availability` (shown on the
+          // marketplace) — dropshipping-vs-services no longer gates
+          // reachability; any other state renders the button disabled with an
+          // "under review" tooltip rather than 404-ing a new tab.
           key: "view",
           label: t("act.view"),
           icon: <EyeIcon />,
           tone: "success" as const,
-          disabled: (p: AdminProductRow) => !(p.status === "accepted_admin" && p.isDropshipping),
+          disabled: (p: AdminProductRow) => !(p.status === "accepted_admin" && p.availability),
           title: (p: AdminProductRow) =>
-            p.status === "accepted_admin" && p.isDropshipping
+            p.status === "accepted_admin" && p.availability
               ? undefined
               : t("act.viewUnderReview"),
           onSelect: (p: AdminProductRow) =>

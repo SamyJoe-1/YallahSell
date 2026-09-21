@@ -16,7 +16,8 @@ import { AppException } from '../common/errors/app.exception';
  *     `accepted_admin` at all (already live, or rejected).
  *  4. A wholesale-only (Services) product is NOT blocked here — `accepted_admin`
  *     means "approved", and marketplace visibility is the read layer's job
- *     (`PUBLIC_PRODUCT` filters `isDropshipping`). See the note in
+ *     (`PUBLIC_PRODUCT` = `status` AND `availability`; `isDropshipping` is no
+ *     longer part of that gate — owner-confirmed). See the note in
  *     `product-status.service.ts`.
  */
 describe('ProductStatusService.publishDirect', () => {
@@ -149,10 +150,10 @@ describe('ProductStatusService.publishDirect', () => {
 
   it('publishes a wholesale-only (Services) product — `accepted_admin` is "approved", not "on the marketplace"', async () => {
     // The old blacklist refused this transition for a non-dropshipping
-    // product. That was the wrong layer: `PUBLIC_PRODUCT` in catalog.service.ts
-    // filters `isDropshipping` on every public read and the sitemap, so a
-    // Services product at `accepted_admin` still appears nowhere public — and
-    // blocking the status left it with no terminal approved state at all.
+    // product. That was the wrong layer: whether this product ends up VISIBLE
+    // is `PUBLIC_PRODUCT` in catalog.service.ts's job (`status` AND
+    // `availability`, not `isDropshipping` any more) — blocking the status
+    // itself left it with no terminal approved state at all.
     const { service, executeRawUnsafe } = makeService({
       product: {
         id: 1,

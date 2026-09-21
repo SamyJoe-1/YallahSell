@@ -140,36 +140,44 @@ model Product {
   /// can be bought — that is ProductSku.varietyKey, which is uniquely
   /// constrained. 4 colours × 5 sizes may stock only 6 of the 20 combinations.
   varieties       String?               @db.LongText
-  /// Since 005, this means "listed on the public marketplace" — which is what
-  /// every existing query already assumed. `seller_owned` products carry
-  /// availability = false, which excludes them from the public catalog through
-  /// the eight EXISTING idx_products_avail_* indexes, with no new index and no
-  /// query rewrite.
+  /// THE "Shown"/"Hidden" storefront toggle an admin sets on a product (see
+  /// `frontend/src/components/product/StatusPage.tsx`, `setProductAvailability`).
+  ///
+  /// Owner-confirmed (superseding the 005/009 history below): `availability`
+  /// IS HALF THE MARKETPLACE GATE, beside `status`:
+  ///
+  /// public  ⇔  status = accepted_admin  AND  availability = true
+  ///
+  /// A hidden product is not "filtered out" of the storefront — it is not a
+  /// storefront product, and no argument combination on the public API can
+  /// surface one (see `CatalogService.PUBLIC_PRODUCT` / `publicProductSql`).
   availability    Boolean               @default(true)
   /// The approval workflow's current gate (009).
   ///
-  /// THIS, not `availability`, is what decides marketplace visibility:
-  /// `accepted_admin` is public, everything else is not. `availability` means
-  /// "in stock / orderable" and an unavailable product is still VISIBLE.
-  /// Conflating the two is the bug 009 exists to undo.
+  /// `status = accepted_admin` is necessary but not sufficient for public
+  /// visibility — `availability` (above) is the other mandatory half.
   status          ProductStatus         @default(moderator_approval)
   /// HOW this product is sold (012). At least one of the two is always true —
   /// `ck_products_sale_type` refuses a row with neither, because an untyped
   /// product belongs neither on the marketplace nor in wholesale.
   ///
-  /// `isDropshipping` is HALF THE MARKETPLACE GATE, beside `status`:
+  /// NOT a visibility gate (owner-confirmed, supersedes the 012 history: this
+  /// used to be "half the marketplace gate" beside `status`). It is now a pure
+  /// fulfillment-type filter dimension — "In House" (true) vs "Services"
+  /// (false) — on the All Products listing. A Services-only product that is
+  /// `accepted_admin` + `availability = true` is a full marketplace product;
+  /// it simply has no drop-shipping SKUs, so its Dropshipping tab is empty.
   ///
-  /// public  ⇔  status = accepted_admin  AND  isDropshipping = true
-  ///
-  /// A wholesale-only product is not "filtered out" of the storefront — it is
-  /// not a storefront product, and no argument combination can surface one.
-  ///
-  /// Replaced `supplyModel`, which mixed a commercial relationship with a
-  /// visibility rule and had to be consulted alongside `status` to answer one
-  /// question. Two booleans instead of an enum so the gate stays an EQUALITY
-  /// predicate inside the composite indexes — see 012 for why an
-  /// `IN ('dropshipping','both')` range would cost the listing its index-ordered
-  /// sort.
+  /// Replaced `supplyModel`, which mixed a commercial relationship with what
+  /// was then a visibility rule. Still a boolean (not an enum) purely for the
+  /// existing composite indexes' equality-predicate shape when a caller does
+  /// filter on it (see the `idx_products_status_*` indexes) — those indexes'
+  /// trailing sort columns (`categoryId`/`badge`/`createdAt`/`price`) now only
+  /// get index-ordered service from MySQL when a caller filters to exactly one
+  /// fulfillment type; the unfiltered (both/neither) listing — now the common
+  /// case — scans on `status` alone and filesorts the rest. Flagged for the
+  /// owner: consider a parallel `(status, availability, ...)` index set if
+  /// this shows up in slow-query logs at scale.
   isDropshipping  Boolean               @default(true) @map("is_dropshipping")
   isWholesale     Boolean               @default(false) @map("is_wholesale")
   /// Whole-product default for the "contact our Account Managers" gate (017),

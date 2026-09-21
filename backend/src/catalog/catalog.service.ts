@@ -11,7 +11,11 @@ import { Prisma } from '../prisma/catalog/generated';
 import { PUBLIC_STATUS } from './product-status';
 import { CatalogSearchService } from './catalog.search.service';
 import { CatalogSectionsService } from './catalog.sections.service';
-import { ProductSort, ProductsArgs } from './dto/catalog.inputs';
+import {
+  FulfillmentType,
+  ProductSort,
+  ProductsArgs,
+} from './dto/catalog.inputs';
 import { decodeCursor, encodeCursor } from './catalog.cursor';
 import {
   HomePageModel,
@@ -41,9 +45,15 @@ import {
  *
  * Three facts, all required, none optional:
  *   status = accepted_admin  — the approval workflow said yes (009)
- *   isDropshipping = true    — the marketplace is 100% drop-shipping (012); a
- *                              wholesale-only product is not a marketplace
- *                              product, so this is a blacklist, not a filter
+ *   availability = true      — the "Shown"/"Hidden" storefront toggle an admin
+ *                              sets on the product (see StatusPage.tsx). This
+ *                              REPLACES `isDropshipping` as the second half of
+ *                              the gate: `isDropshipping` is now a pure
+ *                              fulfillment-type filter dimension (in-house vs
+ *                              services), not something that hides a product's
+ *                              existence. A wholesale/Services product that is
+ *                              accepted + shown is a marketplace product now,
+ *                              exactly like a drop-shipping one.
  *   deletedAt = null         — archived products leave the catalog entirely (008)
  *
  * It is spread into the rails, the facets and the sitemap rather than retyped,
@@ -58,7 +68,7 @@ import {
  */
 const PUBLIC_PRODUCT = {
   status: PUBLIC_STATUS,
-  isDropshipping: true,
+  availability: true,
   deletedAt: null,
 } satisfies Prisma.ProductWhereInput;
 
@@ -540,16 +550,36 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
     // filter, so no argument combination can surface an unapproved product.
     and.push({ status: PUBLIC_STATUS });
 
-    // THE SECOND HALF OF THE GATE (012). The marketplace is 100%
-    // drop-shipping: a wholesale-only product is not hidden here, it is not a
-    // marketplace product at all. Unconditional and before any caller-supplied
-    // filter, exactly like `status`, so no argument combination can surface one.
-    and.push({ isDropshipping: true });
+    // THE SECOND HALF OF THE GATE. `availability` IS the "Shown"/"Hidden"
+    // storefront toggle (owner-confirmed) — it is unconditional and before any
+    // caller-supplied filter, exactly like `status`, so no argument
+    // combination can surface a hidden product. `args.availableOnly` used to
+    // gate this (defaulting to true, `false` skipped the check); that is now
+    // removed on purpose — once `availability` is a real visibility gate,
+    // honouring `availableOnly: false` would let any caller bypass it over the
+    // public API. The field stays in the DTO (deprecated, no-op) for API
+    // back-compat; see `ProductsArgs.availableOnly`.
+    and.push({ availability: true });
 
-    // `availableOnly` is now a genuine IN-STOCK filter rather than the
-    // visibility gate it used to be: unchecking it shows out-of-stock products,
-    // it does not reveal unapproved ones.
-    if (args.availableOnly !== false) and.push({ availability: true });
+    // `isDropshipping`/`isWholesale` are INDEPENDENT booleans (012) — a product
+    // can legitimately carry both `true` (sold in-house AND offered as a
+    // service). Filtering "Services" as `isDropshipping: false` was wrong: it
+    // treated the pair as a single either/or, so a both-true product matched
+    // neither "Services" nor anything but "In House", and any DB with no
+    // `isDropshipping: false` row at all returned zero results for "Services"
+    // no matter what. Each checkbox now filters its own flag directly, so a
+    // both-true product matches BOTH when both are selected — that's the
+    // correct "both" behaviour, not a bug.
+    if (args.fulfillmentTypes?.length) {
+      const or: Prisma.ProductWhereInput[] = [];
+      if (args.fulfillmentTypes.includes(FulfillmentType.IN_HOUSE)) {
+        or.push({ isDropshipping: true });
+      }
+      if (args.fulfillmentTypes.includes(FulfillmentType.SERVICES)) {
+        or.push({ isWholesale: true });
+      }
+      if (or.length) and.push({ OR: or });
+    }
 
     if (args.categories?.length) {
       and.push({ category: { slug: { in: args.categories } } });
@@ -708,7 +738,7 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
       bdg: [...(args.badges ?? [])].sort(),
       min: args.minPrice ?? null,
       max: args.maxPrice ?? null,
-      av: args.availableOnly !== false,
+      ft: [...(args.fulfillmentTypes ?? [])].sort(),
       q: args.q?.trim().toLowerCase() ?? '',
       s: args.sort,
       a: args.after ?? '',

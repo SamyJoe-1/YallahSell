@@ -1181,7 +1181,21 @@ export class OrdersService {
     if (term.length < 2) return { orders: [], products: [] };
 
     const scope = viewer.canViewAll ? 'all' : `u${viewer.id}`;
-    const key = orderFilterOptKey('quick', `${scope}:${term.toLowerCase()}`);
+    // The `admincount` namespace version is folded into the key so a freshly
+    // created/edited product or SKU (which already bumps `admincount` — see
+    // `AdminReadCacheService`'s docblock) goes stale HERE too, instead of
+    // waiting out the independent 5-minute TTL. This mirrors
+    // `admin.catalog.service.ts` / `AdminProductService.lookups`, which use
+    // the same version-in-key pattern for exactly this reason. The order side
+    // of this same cache entry does not have its own write-path invalidation
+    // (orders do not bump `admincount`) — that lag is unchanged and pre-dates
+    // this fix; it is an acceptable dropdown-freshness bound, not a bug this
+    // change is scoped to close.
+    const adminV = await this.cache.version('admincount');
+    const key = orderFilterOptKey(
+      'quick',
+      `v${adminV}:${scope}:${term.toLowerCase()}`,
+    );
     const take = OrdersService.QUICK_LIMIT;
     const plan = OrdersService.quickPlan(term);
 
@@ -1293,16 +1307,30 @@ export class OrdersService {
     orderWhere: Prisma.OrderWhereInput | null;
     productWhere: Prisma.ProductWhereInput | null;
   } {
-    // Pure digits — order id (PK, ≤15) / phone prefix / numeric reference.
+    // The product-side SKU-code match, reused by every branch below (mirrors
+    // `admin.catalog.service.ts`'s own `/products` search, which the owner
+    // wants this navbar box to match exactly). A real SKU code can be purely
+    // numeric, so this is no longer restricted to "contains a dash" shapes,
+    // and no branch below skips it — a numeric term used to return `null`
+    // here and silently drop product/SKU matching entirely, which is why a
+    // numeric SKU code looked "not found" while typing it.
+    const skuWhere: Prisma.ProductWhereInput = {
+      product_skus: { some: { code: { contains: q } } },
+    };
+
+    // Pure digits — order id (PK, ≤15) / phone prefix / numeric reference,
+    // AND a possible numeric SKU code. Both arms run; digits are genuinely
+    // ambiguous between an order lookup and a SKU code.
     if (/^\d+$/.test(q)) {
       const or: Prisma.OrderWhereInput[] = [{ reference: { contains: q } }];
       if (q.length <= 15) or.push({ id: BigInt(q) });
       or.push({ clientPhone: { startsWith: q } });
-      return { orderWhere: { OR: or }, productWhere: null };
+      return { orderWhere: { OR: or }, productWhere: skuWhere };
     }
 
     // Phone-shaped — a '+'/'00' prefix or a run of digits with phone
     // punctuation and nothing else. Reduced to the stored national part.
+    // Orders only: a phone-punctuated string is never a SKU code.
     if (/^[\d+()\s-]+$/.test(q) && /\d/.test(q)) {
       const nat = OrdersService.nationalDigits(q);
       return {
@@ -1321,10 +1349,7 @@ export class OrdersService {
 
     // Any other code shape (a dash and a digit) — a SKU code, products only.
     if (q.includes('-') && /\d/.test(q)) {
-      return {
-        orderWhere: null,
-        productWhere: { product_skus: { some: { code: { contains: q } } } },
-      };
+      return { orderWhere: null, productWhere: skuWhere };
     }
 
     // Plain text — a name or a title. Orders match the client name ONLY;

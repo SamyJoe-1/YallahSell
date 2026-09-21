@@ -25,6 +25,7 @@ import {
   fetchProducts,
   formatCount,
   type CatalogFacets,
+  type FulfillmentType,
   type ProductConnection,
   type ProductSort,
 } from "@/lib/catalog";
@@ -32,6 +33,12 @@ import { ProductCard } from "@/components/product/ProductCard";
 import { resolveBadge } from "@/lib/badges";
 import { cn } from "@/lib/cn";
 import { facetPath, type FacetType } from "@/lib/facets";
+
+/** URL value ⇒ backend `FulfillmentType` enum value. */
+const AVAIL_TO_FULFILLMENT: Record<string, FulfillmentType> = {
+  in_house: "IN_HOUSE",
+  services: "SERVICES",
+};
 
 const PAGE_SIZE = 40;
 const VIEW_KEY = "cs-products-view";
@@ -136,6 +143,7 @@ export function ListingView({
       countries: withLock("country", params.getAll("country")),
       collections: withLock("collection", params.getAll("collection")),
       badges: params.getAll("badge"),
+      availability: params.getAll("avail"),
       q: params.get("q") ?? "",
       sort: (params.get("sort") as ProductSort) ?? "DEFAULT",
       minPrice: params.get("min") ? Number(params.get("min")) : undefined,
@@ -156,6 +164,9 @@ export function ListingView({
         countries: selected.countries.length ? selected.countries : undefined,
         collections: selected.collections.length ? selected.collections : undefined,
         badges: selected.badges.length ? selected.badges : undefined,
+        fulfillmentTypes: selected.availability.length
+          ? selected.availability.map((v) => AVAIL_TO_FULFILLMENT[v])
+          : undefined,
         q: selected.q || undefined,
         sort: selected.sort,
         minPrice: selected.minPrice,
@@ -240,6 +251,7 @@ export function ListingView({
     selected.countries.length +
     selected.collections.length +
     selected.badges.length +
+    selected.availability.length +
     (selected.q ? 1 : 0) +
     (selected.minPrice != null ? 1 : 0) +
     (selected.maxPrice != null ? 1 : 0);
@@ -549,11 +561,19 @@ interface Selected {
   countries: string[];
   collections: string[];
   badges: string[];
+  /** `"in_house"` / `"services"` — URL param `avail`, repeated like `category`. */
+  availability: string[];
   q: string;
   sort: ProductSort;
   minPrice?: number;
   maxPrice?: number;
 }
+
+/** Static — always exactly 2 options, so this is not sourced from `facets`. */
+const AVAILABILITY_OPTIONS: { value: string; labelKey: "listing.inHouse" | "listing.services" }[] = [
+  { value: "in_house", labelKey: "listing.inHouse" },
+  { value: "services", labelKey: "listing.services" },
+];
 
 function FilterPanel({
   facets,
@@ -704,6 +724,19 @@ function FilterPanel({
           >
             {c.name}
           </button>
+        ))}
+      </FilterGroup>
+
+      <FilterGroup title={t("listing.availability")} count={AVAILABILITY_OPTIONS.length}>
+        {AVAILABILITY_OPTIONS.map((opt) => (
+          <label key={opt.value} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 transition-colors hover:bg-[var(--surface-muted)]">
+            <input
+              type="checkbox"
+              checked={selected.availability.includes(opt.value)}
+              onChange={() => onToggle("avail", opt.value)}
+            />
+            <span className="min-w-0 flex-1 truncate text-sm">{t(opt.labelKey)}</span>
+          </label>
         ))}
       </FilterGroup>
 

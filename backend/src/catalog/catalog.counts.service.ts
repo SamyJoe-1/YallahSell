@@ -104,7 +104,6 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                  SELECT COUNT(*) FROM products p
                   WHERE p.category_id = c.id
                     AND ${VISIBLE_SQL_P}
-                    AND p.availability = 1
                )
       `;
       const changedCountries = await this.db.$executeRaw`
@@ -116,7 +115,6 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                   WHERE o.country_id = co.id
                     AND o.active = 1
                     AND ${VISIBLE_SQL_P}
-                    AND p.availability = 1
                )
       `;
       const changedCollections = await this.db.$executeRaw`
@@ -126,7 +124,6 @@ export class CatalogCountsService implements OnModuleInit, OnModuleDestroy {
                    JOIN products p ON p.id = cp.product_id
                   WHERE cp.collection_id = cl.id
                     AND ${VISIBLE_SQL_P}
-                    AND p.availability = 1
                )
       `;
       // ONLY bump when a number actually moved.

@@ -289,15 +289,20 @@ export class CatalogProductService {
       },
     });
 
-    // Marketplace visibility is `status`, NOT `availability` (migration 009).
-    // An out-of-stock product still has a product page; an unapproved one does
-    // not exist as far as the public is concerned.
+    // Marketplace visibility is `status` AND `availability` (owner-confirmed):
+    // `status` is the approval workflow's yes/no, `availability` is the
+    // "Shown"/"Hidden" storefront toggle an admin sets on the product (see
+    // StatusPage.tsx / `setProductAvailability`). Both are required; an
+    // unapproved OR a hidden product does not exist as far as the public is
+    // concerned — it 404s exactly like a product that does not exist.
     //
-    // `isDropshipping` is checked here too (012): the marketplace is 100%
-    // drop-shipping, so a wholesale-only product has no public page at all —
-    // it 404s exactly like a product that does not exist. It replaced the
-    // `supplyModel !== 'seller_owned'` check, which asked a weaker version of
-    // the same question.
+    // `isDropshipping` is deliberately NOT checked here any more. It used to
+    // be half the gate (012: "the marketplace is 100% drop-shipping"), but
+    // that blocked Services/wholesale products from ever having a public page
+    // at all. It is now a pure fulfillment-type dimension (in-house vs
+    // services) — a Services product with a public page simply has no
+    // drop-shipping SKUs, which the Dropshipping tab handles with a
+    // placeholder rather than blank content.
     // `deletedAt` is checked HERE rather than in the where clause above,
     // because findUnique accepts only the unique field. An archived product
     // must 404 exactly like a non-existent one — never render, never redirect,
@@ -305,7 +310,7 @@ export class CatalogProductService {
     if (
       !row ||
       row.status !== PUBLIC_STATUS ||
-      !row.isDropshipping ||
+      !row.availability ||
       row.deletedAt !== null
     ) {
       return null;
@@ -440,19 +445,21 @@ export class CatalogProductService {
       });
     }
 
-    // "Drop-shipping SKU or no page." If not one offer carries a platform
-    // drop-shipping SKU, the product is not sellable on the marketplace — 404
-    // it exactly like an unapproved or wholesale-only product, rather than
-    // rendering an empty Drop-shipping tab. There is deliberately NO fallback
-    // to a `wholesale`/"Services" SKU: those are filtered out above and must
-    // never stand in as the product's public offer.
-    if (!offers.some((o) => o.skus.length > 0)) {
+    // A dropshipping-flagged product with zero platform dropshipping SKUs
+    // across every offer is a genuinely broken listing (nothing to sell) —
+    // still 404 that case. A Services-only product (`isDropshipping = false`)
+    // is EXPECTED to carry zero dropshipping SKUs by construction (its SKUs
+    // are all `saleType: 'wholesale'`, filtered out above) and must NOT 404
+    // here — its public page exists so the storefront can show the Services
+    // tab and the Dropshipping-tab placeholder message, owner-confirmed.
+    if (row.isDropshipping && !offers.some((o) => o.skus.length > 0)) {
       return null;
     }
 
     return {
       id: String(row.id),
       slug: row.slug,
+      isDropshipping: row.isDropshipping,
       title: pickLocale(locale, {
         ar: row.titleAr,
         en: row.titleEn,
