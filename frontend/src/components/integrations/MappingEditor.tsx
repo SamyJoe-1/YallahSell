@@ -83,6 +83,10 @@ export function MappingEditor({
    * line-item SKU (the owner's ruling: that column carries the SKU code);
    * anything the vocabulary has no slot for — `UTM source`, `Note` — is carried
    * through as an extra under its own name.
+   *
+   * Enhanced to handle case-sensitivity: if the user's column is "City" (capital C)
+   * and our field expects "city", we normalize for matching but output the user's
+   * exact case in the parameter.
    */
   const buildAutofill = React.useCallback(
     (

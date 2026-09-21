@@ -40,11 +40,14 @@ export function GoogleAccountPicker({
   value,
   onChange,
   returnTo,
+  testButton,
 }: {
   value: string;
   onChange: (id: string) => void;
   /** Where Google should send the browser back to IF the popup is blocked. */
   returnTo: string;
+  /** Optional test button to render beside "Use another Google account". */
+  testButton?: React.ReactNode;
 }) {
   const [accounts, setAccounts] = React.useState<GoogleAccount[] | null>(null);
   const [waiting, setWaiting] = React.useState(false);
@@ -65,8 +68,13 @@ export function GoogleAccountPicker({
   );
 
   React.useEffect(() => {
-    void reload();
-  }, [reload]);
+    void reload().then((rows) => {
+      // Auto-select the first account if available and nothing is selected yet
+      if (rows.length > 0 && !value) {
+        onChange(rows[0].id);
+      }
+    });
+  }, [reload, value, onChange]);
 
   // Same-tab fallback (popup was blocked): `/google-linked` bounces back here
   // with `?google=connected&account=…`. IMPORTANT: this component does NOT
@@ -211,15 +219,15 @@ export function GoogleAccountPicker({
         <GoogleButton onClick={() => void connect()} label="Sign in with Google" />
       ) : (
         <>
-          <ul className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap gap-3">
             {accounts.map((a) => {
               const active = a.id === value;
               return (
-                <li key={a.id}>
+                <div key={a.id} style={{ maxWidth: "360px" }} className="w-full sm:w-auto">
                   <div
                     className={`flex items-center gap-3 rounded-lg border px-3 py-2 transition ${
                       active
-                        ? "border-[var(--accent)] bg-[var(--surface-2)]"
+                        ? "border-emerald-500 bg-emerald-50 dark:border-emerald-600 dark:bg-emerald-950/20"
                         : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)]"
                     }`}
                   >
@@ -236,7 +244,7 @@ export function GoogleAccountPicker({
                       <span
                         className={`grid h-4 w-4 shrink-0 place-items-center rounded-full border ${
                           active
-                            ? "border-[var(--accent)] bg-[var(--accent)] text-primary-950"
+                            ? "border-emerald-500 bg-emerald-500 text-white"
                             : "border-[var(--border)]"
                         }`}
                         aria-hidden
@@ -257,17 +265,20 @@ export function GoogleAccountPicker({
                       {busyId === a.id ? "…" : "Disconnect"}
                     </button>
                   </div>
-                </li>
+                </div>
               );
             })}
-          </ul>
-          <button
-            type="button"
-            onClick={() => void connect()}
-            className="self-start text-sm text-primary-600 underline hover:text-primary-500 dark:text-primary-300"
-          >
-            Use another Google account
-          </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => void connect()}
+              className="text-sm text-primary-600 underline hover:text-primary-500 dark:text-primary-300"
+            >
+              Use another Google account
+            </button>
+            {testButton}
+          </div>
         </>
       )}
     </div>

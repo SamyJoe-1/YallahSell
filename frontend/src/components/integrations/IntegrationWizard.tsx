@@ -564,15 +564,18 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                 hint={editing ? LOCKED_ON_EDIT : undefined}
                 options={TYPES.map((v) => ({ value: v, label: t(TYPE_LABEL[v]) }))}
               />
-              <TextField
-                label="Note (optional)"
-                name="label"
-                required={false}
-                invalid={false}
-                value={label}
-                onChange={setLabel}
-                placeholder="Anything to help you remember this one"
-              />
+              {type === "google_sheet" && (
+                <div>
+                  <ProfileFeePicker
+                    profiles={visibleFeeProfiles}
+                    value={feeProfileId}
+                    onChange={onFeeProfileChange}
+                    countryChosen={Boolean(countryId)}
+                    locked={feeLocked}
+                    t={t}
+                  />
+                </div>
+              )}
             </div>
 
             <SetupFields
@@ -601,17 +604,11 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
               onFeeProfileChange={onFeeProfileChange}
               feeLocked={feeLocked}
               countryChosen={Boolean(countryId)}
+              probing={probing}
+              onProbeSheet={() => void probeSheet(true)}
+              sheetProbe={sheetProbe}
               t={t}
             />
-
-            {type === "google_sheet" && (
-              <SheetProbe
-                canProbe={Boolean(googleAccountId && spreadsheetId.trim())}
-                probing={probing}
-                result={sheetProbe}
-                onProbe={() => void probeSheet(true)}
-              />
-            )}
 
             {isMappedType(type) && (
               <MappingEditor
@@ -751,6 +748,9 @@ function SetupFields({
   onFeeProfileChange,
   feeLocked,
   countryChosen,
+  probing,
+  onProbeSheet,
+  sheetProbe,
   t,
 }: {
   type: IntegrationType;
@@ -774,6 +774,9 @@ function SetupFields({
   onFeeProfileChange: (v: string) => void;
   feeLocked: boolean;
   countryChosen: boolean;
+  probing: boolean;
+  onProbeSheet: () => void;
+  sheetProbe: { ok: boolean; msg: string } | null;
   t: Translate;
 }) {
   const profilePicker = (
@@ -789,33 +792,57 @@ function SetupFields({
 
   if (type === "google_sheet") {
     return (
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField
-          label="Sheet link"
-          name="spreadsheetId"
-          required
-          invalid={false}
-          value={spreadsheetId}
-          onChange={setSpreadsheetId}
-          placeholder="https://docs.google.com/spreadsheets/d/…"
-        />
-        <TextField
-          label="Tab name"
-          name="sheetName"
-          required={false}
-          invalid={false}
-          value={sheetName}
-          onChange={setSheetName}
-          placeholder="Sheet1"
-        />
-        <div className="sm:col-span-2">
-          <GoogleAccountPicker
-            value={googleAccountId}
-            onChange={setGoogleAccountId}
-            returnTo={googleReturnTo}
+      <div className="flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField
+            label="Sheet link"
+            name="spreadsheetId"
+            required
+            invalid={false}
+            value={spreadsheetId}
+            onChange={setSpreadsheetId}
+            placeholder="https://docs.google.com/spreadsheets/d/…"
+          />
+          <TextField
+            label="Tab name"
+            name="sheetName"
+            required={false}
+            invalid={false}
+            value={sheetName}
+            onChange={setSheetName}
+            placeholder="Sheet1"
           />
         </div>
-        {profilePicker}
+        <GoogleAccountPicker
+          value={googleAccountId}
+          onChange={setGoogleAccountId}
+          returnTo={googleReturnTo}
+          testButton={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              loading={probing}
+              disabled={!googleAccountId || !spreadsheetId.trim() || probing}
+              onClick={onProbeSheet}
+            >
+              {sheetProbe ? "Test again" : "Test integration"}
+            </Button>
+          }
+        />
+        {sheetProbe ? (
+          <p
+            className={`text-xs ${
+              sheetProbe.ok ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--danger)]"
+            }`}
+          >
+            {sheetProbe.ok ? "✓ " : "✕ "}
+            {sheetProbe.msg}
+          </p>
+        ) : null}
+        <p className="text-xs text-[var(--text-body)]">
+          Nothing received through this connection yet.
+        </p>
       </div>
     );
   }

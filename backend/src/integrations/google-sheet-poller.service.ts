@@ -131,8 +131,9 @@ type SheetCfg = {
 @Injectable()
 export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
   private static readonly logger = new Logger(GoogleSheetPollerService.name);
-  /** Hourly (owner: "we fetch the orders from sheet hourly"). */
-  private static readonly TICK_MS = 60 * 60_000;
+  /** Every 3 hours at :55 minutes (2:55, 5:55, 8:55, 11:55, 14:55, 17:55, 20:55, 23:55). */
+  private static readonly SCHEDULED_MINUTES = [2, 5, 8, 11, 14, 17, 20, 23];
+  private static readonly TARGET_SECOND = 55;
   /** A Google 429 / 5xx: retry THIS sheet in 10 minutes, not next tick. */
   private static readonly RATE_LIMIT_BACKOFF_MS = 10 * 60_000;
   /** Rows read per sheet per tick from the new-row tail. Bounded on purpose. */
@@ -176,12 +177,46 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       );
       return;
     }
-    this.timer = setInterval(
-      () => void this.poll('interval'),
-      GoogleSheetPollerService.TICK_MS,
-    );
-    this.timer.unref();
+    this.scheduleNextPoll();
     void this.poll('startup');
+  }
+
+  private scheduleNextPoll(): void {
+    const now = new Date();
+    const nextTime = this.calculateNextPollTime(now);
+    const delayMs = nextTime.getTime() - now.getTime();
+
+    GoogleSheetPollerService.logger.log(
+      `Google Sheets poller scheduled for ${nextTime.toISOString()} (in ${Math.round(delayMs / 1000)}s)`,
+    );
+
+    this.timer = setTimeout(() => {
+      void this.poll('scheduled');
+      this.scheduleNextPoll();
+    }, delayMs);
+    this.timer.unref();
+  }
+
+  private calculateNextPollTime(from: Date): Date {
+    const current = new Date(from);
+    const hour = current.getHours();
+    const minute = current.getMinutes();
+    const second = current.getSeconds();
+
+    // Find the next scheduled minute in the SCHEDULED_MINUTES list
+    let nextHour = hour;
+    let nextMinute = GoogleSheetPollerService.SCHEDULED_MINUTES.find(m => m > hour);
+
+    if (nextMinute === undefined) {
+      // No more scheduled times today, start from tomorrow at the first time
+      nextMinute = GoogleSheetPollerService.SCHEDULED_MINUTES[0];
+      current.setDate(current.getDate() + 1);
+      current.setHours(nextMinute, 55, 0, 0);
+    } else {
+      current.setHours(nextMinute, 55, 0, 0);
+    }
+
+    return current;
   }
 
   onModuleDestroy(): void {
