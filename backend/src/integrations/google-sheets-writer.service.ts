@@ -31,12 +31,10 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { JWT } from 'google-auth-library';
 import { createHash } from 'node:crypto';
 import { GoogleOAuthService } from './google-oauth.service';
 
-export type WriterMode = 'account' | 'service';
+export type WriterMode = 'account';
 
 const SHEETS_WRITE_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
 const TIMEOUT_MS = 15_000;
@@ -59,11 +57,8 @@ export interface WriterResolution {
   writer: ResolvedWriter | null;
   /** Merchant-readable why-not, set only when `writer` is null. */
   reason?: string;
-  /** true ⇒ a linked account exists but its grant is `.readonly` (pre-054). */
+  /** true ⇒ a linked account exists but its grant is `.readonly`. */
   readOnlyAccount?: boolean;
-  /** Set when the only path forward is the service account — surfaced so the
-   *  Test screen can tell the merchant which address to share the sheet with. */
-  serviceAccountEmail?: string;
 }
 
 export interface SheetMeta {
@@ -93,90 +88,48 @@ export interface CheckpointWrite {
 @Injectable()
 export class GoogleSheetsWriterService {
   private static readonly logger = new Logger(GoogleSheetsWriterService.name);
-  private jwt?: JWT;
 
-  constructor(
-    private readonly config: ConfigService,
-    private readonly oauth: GoogleOAuthService,
-  ) {}
-
-  /* ── configuration ──────────────────────────────────────────────────── */
-
-  get serviceAccountEmail(): string {
-    return this.config.get<string>('google.serviceAccountEmail') ?? '';
-  }
-
-  private get serviceAccountKey(): string {
-    return this.config.get<string>('google.serviceAccountKey') ?? '';
-  }
-
-  get serviceAccountConfigured(): boolean {
-    return !!this.serviceAccountEmail && !!this.serviceAccountKey;
-  }
+  constructor(private readonly oauth: GoogleOAuthService) {}
 
   /* ── writer selection ───────────────────────────────────────────────── */
 
   /**
-   * Decide who writes the checkpoint columns for one connection.
-   * `oauthAccountId` is the sheet row's linked account (may be null).
+   * Use the user's own OAuth token to write. No service account fallback.
+   * If the account doesn't have write access or is disconnected, fail.
    */
   async resolveWriter(
     oauthAccountId: bigint | null | undefined,
   ): Promise<WriterResolution> {
-    let readOnlyAccount = false;
-
-    if (oauthAccountId) {
-      const meta = await this.oauth.accountMeta(oauthAccountId);
-      if (meta?.canWrite) {
-        return {
-          writer: {
-            mode: 'account',
-            actor: meta.email,
-            token: () => this.oauth.accessTokenFor(oauthAccountId),
-          },
-        };
-      }
-      if (meta) readOnlyAccount = true;
+    if (!oauthAccountId) {
+      return {
+        writer: null,
+        reason: 'Link a Google account to this connection first.',
+      };
     }
 
-    if (this.serviceAccountConfigured) {
+    const meta = await this.oauth.accountMeta(oauthAccountId);
+    if (!meta) {
       return {
-        writer: {
-          mode: 'service',
-          actor: this.serviceAccountEmail,
-          token: () => this.serviceToken(),
-        },
-        readOnlyAccount,
-        serviceAccountEmail: this.serviceAccountEmail,
+        writer: null,
+        reason: 'The linked Google account no longer exists. Reconnect it.',
+      };
+    }
+
+    if (!meta.canWrite) {
+      return {
+        writer: null,
+        readOnlyAccount: true,
+        reason: 'The linked Google account does not have write access. Reconnect it with edit permission.',
       };
     }
 
     return {
-      writer: null,
-      readOnlyAccount,
-      serviceAccountEmail: this.serviceAccountEmail || undefined,
-      reason: readOnlyAccount
-        ? 'The linked Google account was connected before write access was ' +
-          'required. Reconnect it (the picker offers this), or share the sheet ' +
-          'with the platform service account.'
-        : 'No Google account can write to this sheet yet. Reconnect the linked ' +
-          'account with edit access, or share the sheet with the platform ' +
-          'service account.',
+      writer: {
+        mode: 'account',
+        actor: meta.email,
+        token: () => this.oauth.accessTokenFor(oauthAccountId),
+      },
     };
-  }
-
-  private async serviceToken(): Promise<string> {
-    if (!this.serviceAccountConfigured) {
-      throw new Error('service account not configured');
-    }
-    this.jwt ??= new JWT({
-      email: this.serviceAccountEmail,
-      key: this.serviceAccountKey,
-      scopes: [SHEETS_WRITE_SCOPE],
-    });
-    const { token } = await this.jwt.getAccessToken();
-    if (!token) throw new Error('service account returned no access token');
-    return token;
   }
 
   /* ── reads (shared with the poller / verify) ────────────────────────── */

@@ -458,15 +458,12 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       ) {
         return this.rateLimited(integrationId, cfg, state, cursorBefore);
       }
-      const shareHint = res.serviceAccountEmail
-        ? ` Share the sheet with ${res.serviceAccountEmail} as an Editor, or reconnect the linked account with edit access.`
-        : ' Reconnect the linked Google account with edit access.';
       return this.critical(
         integrationId,
         cfg,
         state,
         'no-write',
-        `The tracking columns (fetch_status / fetch / fetch_logs) could not be written.${shareHint}`,
+        `The tracking columns (fetch_status / fetch / fetch_logs) could not be written. Reconnect the linked Google account with edit access.`,
         cursorBefore,
         errText(e),
       );

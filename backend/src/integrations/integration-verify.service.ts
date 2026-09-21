@@ -532,10 +532,7 @@ export class IntegrationVerifyService {
     try {
       cols = await this.writer.ensureColumns(writeToken, sid, tab, header);
     } catch {
-      const share = wr.serviceAccountEmail
-        ? ` Share the sheet with ${wr.serviceAccountEmail} as an Editor, or reconnect the linked account with edit access.`
-        : ' Reconnect the linked Google account with edit access.';
-      fail('write', 'Write access', `Could not write to the sheet.${share}`);
+      fail('write', 'Write access', 'Could not write to the sheet. Reconnect the linked Google account with edit access.');
       return finish();
     }
     pass(
