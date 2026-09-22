@@ -19,6 +19,7 @@ import {
   statusAllowedForType,
   stockAppliesAt,
   STATUS_LABEL_KEY,
+  transitionPermission,
 } from './order-status';
 
 describe('phases by type', () => {
@@ -76,6 +77,43 @@ describe('illegal edges', () => {
   it('lets a no-answer order be rescued or killed', () => {
     expect(canTransition('drop_shipping', 'no_answer', 'confirmed')).toBe(true);
     expect(canTransition('drop_shipping', 'no_answer', 'cancelled')).toBe(true);
+  });
+});
+
+describe('delayed — a pure clone of processing', () => {
+  it('is reachable only from processing', () => {
+    expect(canTransition('drop_shipping', 'processing', 'delayed')).toBe(true);
+    expect(canTransition('call_center', 'processing', 'delayed')).toBe(true);
+    expect(canTransition('full_operation', 'processing', 'delayed')).toBe(true);
+    // Not reachable from anywhere else.
+    expect(canTransition('drop_shipping', 'pending', 'delayed')).toBe(false);
+    expect(canTransition('drop_shipping', 'no_answer', 'delayed')).toBe(false);
+    expect(canTransition('drop_shipping', 'confirmed', 'delayed')).toBe(false);
+    // Unreachable for a logistic order — it never sees `processing` either.
+    expect(statusAllowedForType('logistic', 'delayed')).toBe(false);
+  });
+
+  it("mirrors processing's own outgoing edges EXACTLY, not the narrower legacy set", () => {
+    const type = 'drop_shipping';
+    // processing's own outgoing edges, MINUS the one edge that points at
+    // `delayed` itself (a status has no self-edge to mirror).
+    expect(nextStatuses(type, 'delayed')).toEqual(
+      nextStatuses(type, 'processing').filter((s) => s !== 'delayed'),
+    );
+    expect(canTransition(type, 'delayed', 'no_answer')).toBe(true);
+    expect(canTransition(type, 'delayed', 'duplicated')).toBe(true);
+    expect(canTransition(type, 'delayed', 'cancelled')).toBe(true);
+    expect(canTransition(type, 'delayed', 'confirmed')).toBe(true);
+    // Still illegal to jump straight into logistics from a call-centre park.
+    expect(canTransition(type, 'delayed', 'wfd')).toBe(false);
+  });
+
+  it('is a call-centre status, so the items editor and permission match processing', () => {
+    expect(itemsEditable('delayed')).toBe(true);
+    expect(canGoBackToPending('drop_shipping', 'delayed')).toBe(true);
+    expect(transitionPermission('delayed')).toBe('orders.status.advance');
+    expect(isBillingPoint('call_center', 'delayed')).toBe(false);
+    expect(stockAppliesAt('call_center')).toBeNull();
   });
 });
 

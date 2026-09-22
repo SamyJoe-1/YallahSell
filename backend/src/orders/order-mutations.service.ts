@@ -207,6 +207,7 @@ export class OrderMutationsService {
     to: OrderStatus,
     actorId: bigint,
     cancelReasonId?: number | null,
+    delayedTo?: Date | null,
   ): Promise<StockWarning[]> {
     const actorLabel = await this.actorLabels.labelFor(actorId);
     // Filled inside the transaction, announced after it commits. Nothing may be
@@ -248,11 +249,35 @@ export class OrderMutationsService {
               field: 'cancelReasonId',
             });
           }
+          if (to === 'delayed') {
+            if (!delayedTo) {
+              throw AppException.validation('A call-back date is required', {
+                field: 'delayedTo',
+              });
+            }
+            // `delayedTo` is a DATE (no time component) — compare at day
+            // granularity so "today" is accepted but yesterday (or earlier)
+            // is not, regardless of what time it is right now.
+            const todayUtcMidnight = new Date();
+            todayUtcMidnight.setUTCHours(0, 0, 0, 0);
+            if (new Date(delayedTo).getTime() < todayUtcMidnight.getTime()) {
+              throw AppException.validation(
+                'The call-back date cannot be in the past',
+                { field: 'delayedTo' },
+              );
+            }
+          }
 
           const now = new Date();
           await this.moveStatus(tx, order, to, {
             ...(to === 'cancelled' ? { cancelReasonId } : {}),
             ...(to === 'confirmed' ? { confirmedAt: now } : {}),
+            // Set ONLY on entry to `delayed`. Cleared in the SAME update the
+            // order leaves it in (mirrors how `dispatchStage` is cleared on
+            // the way out of `wfd` below) — a stale call-back date must not
+            // survive the confirm/cancel/no-answer that resolves it.
+            ...(to === 'delayed' ? { delayedTo } : {}),
+            ...(from === 'delayed' ? { delayedTo: null } : {}),
             // Dedicated milestone columns (028) — filterable without also pinning
             // the status. Mirror `confirmedAt`; `closedAt` still covers all three
             // terminal kinds for the badge on the view page.
@@ -436,6 +461,7 @@ export class OrderMutationsService {
     to: OrderStatus,
     actorId: bigint,
     cancelReasonId?: number | null,
+    delayedTo?: Date | null,
   ): Promise<{
     moved: number;
     skipped: number;
@@ -497,6 +523,7 @@ export class OrderMutationsService {
             to,
             actorId,
             cancelReasonId ?? null,
+            delayedTo ?? null,
           );
           for (const w of warnings) warnByKey.set(w.skuId.toString(), w);
           outcomes[i] = { orderId: key, kind: 'moved', message: null };
@@ -560,6 +587,7 @@ export class OrderMutationsService {
 
       await this.moveStatus(tx, order, 'pending', {
         cancelReasonId: null,
+        delayedTo: null,
         confirmedAt: null,
         deliveredAt: null,
         cancelledAt: null,

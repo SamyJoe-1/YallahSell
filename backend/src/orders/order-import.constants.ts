@@ -41,11 +41,15 @@ import type { OrderStatus } from './order-status';
  *
  * The set is deliberately wider than "pending / processing / waiting to ship":
  * an order out with a driver is very much a live engagement with that customer,
- * and a second parcel to the same door is precisely what this catches.
+ * and a second parcel to the same door is precisely what this catches. `delayed`
+ * (a call-centre callback, added in 062_open_phone_key_delayed.sql) is treated
+ * exactly like `processing` here for the same reason: the customer WAS reached
+ * and the order is still very much alive, just parked for a callback date.
  */
 export const OPEN_STATUSES: readonly OrderStatus[] = [
   'pending',
   'processing',
+  'delayed',
   'no_answer',
   'confirmed',
   'wfd',

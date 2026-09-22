@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Select } from "@/components/ui/Select";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { Pill } from "@/components/table/cells";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
@@ -109,10 +110,18 @@ const SKIN: Record<OrderStatus, { on: string; off: string; dot: string }> = {
     off: "border-rose-600/40 text-rose-600 dark:text-rose-300 hover:bg-rose-600/10",
     dot: "bg-rose-600",
   },
+  delayed: {
+    on: "border-orange-500 bg-orange-500 text-white",
+    off: "border-orange-500/40 text-orange-600 dark:text-orange-300 hover:bg-orange-500/10",
+    dot: "bg-orange-500",
+  },
 };
 
 /** The two that cannot be entered without saying why. */
 const NEEDS_REASON: OrderStatus[] = ["cancelled", "returned"];
+
+/** The one that cannot be entered without a call-back date. */
+const NEEDS_DELAYED_TO: OrderStatus[] = ["delayed"];
 
 export function StatusCard({
   order,
@@ -127,6 +136,7 @@ export function StatusCard({
 
   const [picked, setPicked] = React.useState<OrderStatus | null>(null);
   const [reasonId, setReasonId] = React.useState<number | "">("");
+  const [delayedTo, setDelayedTo] = React.useState<string | undefined>(undefined);
   const [reasons, setReasons] = React.useState<
     Array<{ id: number; content: string }>
   >([]);
@@ -148,7 +158,9 @@ export function StatusCard({
   // it also clears the reason picker for free.
 
   const needsReason = picked !== null && NEEDS_REASON.includes(picked);
-  const blocked = needsReason && reasonId === "";
+  const needsDelayedTo = picked !== null && NEEDS_DELAYED_TO.includes(picked);
+  const blocked =
+    (needsReason && reasonId === "") || (needsDelayedTo && !delayedTo);
 
   /** The last STATUS event — not the last activity of any kind. */
   const lastMove = activity.find((a) => a.action === "order.status_changed");
@@ -159,6 +171,7 @@ export function StatusCard({
       order.id,
       picked,
       needsReason ? Number(reasonId) : undefined,
+      needsDelayedTo ? delayedTo : undefined,
     );
     notify.success(t("orders.statusChanged"));
     // The move SUCCEEDED and left one or more SKUs nearly empty. Shown as a
@@ -209,6 +222,13 @@ export function StatusCard({
             {order.cancelReason && (
               <span className="text-[11px] text-danger" title={order.cancelReason}>
                 {order.cancelReason}
+              </span>
+            )}
+            {order.status === "delayed" && order.delayedTo && (
+              <span className="text-[11px] text-orange-600 dark:text-orange-300">
+                {t("orders.delayedToBadge", {
+                  date: new Date(order.delayedTo).toLocaleDateString(),
+                })}
               </span>
             )}
           </div>
@@ -292,6 +312,22 @@ export function StatusCard({
                 value: String(r.id),
                 label: r.content,
               }))}
+            />
+          </div>
+        )}
+
+        {needsDelayedTo && (
+          <div className="mt-3">
+            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              {t("orders.delayedTo")}
+            </span>
+            <DatePicker
+              mode="date"
+              value={delayedTo}
+              onChange={setDelayedTo}
+              placeholder={t("orders.pickDelayedTo")}
+              aria-label={t("orders.delayedTo")}
+              min={new Date().toISOString().slice(0, 10)}
             />
           </div>
         )}

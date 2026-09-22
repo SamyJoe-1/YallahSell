@@ -74,6 +74,7 @@ export const ORDER_STATUSES = [
   'dip',
   'delivered',
   'returned',
+  'delayed',
 ] as const;
 export type OrderStatus = (typeof ORDER_STATUSES)[number];
 
@@ -91,6 +92,10 @@ export const STATUS_PHASE: Record<OrderStatus, Phase> = {
   dip: 'logistic',
   delivered: 'logistic',
   returned: 'logistic',
+  // `delayed` is a pure clone of `processing` in every derived table on this
+  // file — same phase, same editability, same permission. It is a call-centre
+  // parking state ("call back on this date"), never a logistics one.
+  delayed: 'call_center',
 };
 
 /** Which phases each type walks, in order. */
@@ -124,7 +129,11 @@ export const INITIAL_STATUS: Record<OrderType, OrderStatus> = {
  */
 const EDGES: Record<OrderStatus, readonly OrderStatus[]> = {
   pending: ['processing', 'no_answer', 'duplicated', 'cancelled'],
-  processing: ['no_answer', 'duplicated', 'cancelled', 'confirmed'],
+  // `delayed` is reachable ONLY from `processing` — an agent working the order
+  // decides it needs a scheduled call-back. Its own outgoing edges below are a
+  // DELIBERATE, EXACT mirror of processing's — not the narrower legacy set —
+  // so a delayed order can be rescued or killed exactly like a processing one.
+  processing: ['no_answer', 'duplicated', 'cancelled', 'confirmed', 'delayed'],
   no_answer: ['processing', 'cancelled', 'confirmed'],
   duplicated: [],
   cancelled: [],
@@ -133,6 +142,7 @@ const EDGES: Record<OrderStatus, readonly OrderStatus[]> = {
   dip: ['delivered', 'returned'],
   delivered: [],
   returned: [],
+  delayed: ['no_answer', 'duplicated', 'cancelled', 'confirmed'],
 };
 
 /**
@@ -222,7 +232,13 @@ export function canTransition(
  */
 export function itemsEditable(status: OrderStatus): boolean {
   return (
-    status === 'pending' || status === 'processing' || status === 'no_answer'
+    status === 'pending' ||
+    status === 'processing' ||
+    status === 'no_answer' ||
+    // Delayed is a processing order parked for a call-back — nothing has been
+    // committed yet, so the basket stays open exactly as it would if the
+    // order had simply stayed in `processing`.
+    status === 'delayed'
   );
 }
 

@@ -63,6 +63,8 @@ export enum OrderStatusGql {
   dip = 'dip',
   delivered = 'delivered',
   returned = 'returned',
+  /** Call-centre parking state — see `delayedTo` on `TransitionOrderInput`. */
+  delayed = 'delayed',
 }
 registerEnumType(OrderStatusGql, {
   name: 'OrderStatus',
@@ -718,6 +720,8 @@ export class OrderDetailModel {
   @Field(() => Date, { nullable: true }) confirmedAt!: Date | null;
   @Field(() => Date, { nullable: true }) stockAppliedAt!: Date | null;
   @Field(() => Date, { nullable: true }) financeSettledAt!: Date | null;
+  /** The call-back date, set only while `status = delayed`. Date-only. */
+  @Field(() => Date, { nullable: true }) delayedTo!: Date | null;
 }
 
 /** One line of the order timeline. Read straight off `activity_log`. */
@@ -960,6 +964,15 @@ export class TransitionOrderInput {
   @IsOptional()
   @IsInt()
   cancelReasonId?: number;
+
+  @Field(() => Date, {
+    nullable: true,
+    description:
+      'Required when moving to delayed — the call-back date. Date-only, ' +
+      'ignored/cleared for every other target status.',
+  })
+  @IsOptional()
+  delayedTo?: Date;
 }
 
 @InputType()
@@ -1104,6 +1117,14 @@ export class BulkTransitionOrdersInput {
   @IsOptional()
   @IsInt()
   cancelReasonId?: number;
+
+  @Field(() => Date, {
+    nullable: true,
+    description:
+      'Required when `to` is `delayed`. Applied to every order in the batch.',
+  })
+  @IsOptional()
+  delayedTo?: Date;
 }
 
 /** One assignable operator, for the Assign dialog's picker. */

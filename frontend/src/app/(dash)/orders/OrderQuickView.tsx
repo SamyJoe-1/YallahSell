@@ -142,6 +142,13 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
                 {order.cancelReason}
               </span>
             )}
+            {order.status === "delayed" && order.delayedTo && (
+              <span className="text-xs text-orange-600 dark:text-orange-300">
+                {t("orders.delayedToBadge", {
+                  date: new Date(order.delayedTo).toLocaleDateString(),
+                })}
+              </span>
+            )}
             <Pill tone="neutral" title={t("orders.calls")}>
               {t("orders.calls")}: {order.callAttempts}
             </Pill>

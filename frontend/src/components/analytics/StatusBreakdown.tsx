@@ -11,6 +11,7 @@ const COLORS: Record<string, string> = {
   pending: "#fa9c1b",
   processing: "#2563ff",
   no_answer: "#8b5cf6",
+  delayed: "#f97316",
   cancelled: "#94a3b8",
   in_transit: "#0ea5e9",
   delivered: "#16a34a",

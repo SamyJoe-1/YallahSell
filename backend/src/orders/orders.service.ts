@@ -917,8 +917,8 @@ export class OrdersService {
   /**
    * The order-view Prev/Next targets.
    *
-   * The navigable set is the WORK QUEUE: orders still in `pending` or
-   * `processing`, inside the caller's scope (`orders.viewAll` → all, otherwise
+   * The navigable set is the WORK QUEUE: orders still in `pending`,
+   * `processing`, or `delayed`, inside the caller's scope (`orders.viewAll` → all, otherwise
    * their own as merchant or operator — `scopeFor`, verbatim). The order the
    * caller is currently looking at need NOT be in that set: they can sit on a
    * `returned` order and still jump to the nearest queued one.
@@ -943,7 +943,11 @@ export class OrdersService {
   ): Promise<{ prevId: string | null; nextId: string | null }> {
     const base: Prisma.OrderWhereInput = {
       deletedAt: null,
-      status: { in: ['pending', 'processing'] },
+      // `delayed` is a live call-centre engagement — same status-machine phase
+      // as `processing` (see order-status.ts) — so it stays in the queue
+      // navigation exactly like `processing` does. Otherwise a delayed order
+      // would silently vanish from an agent's Prev/Next.
+      status: { in: ['pending', 'processing', 'delayed'] },
       ...this.scopeFor(viewer),
     };
     const [prev, next] = await Promise.all([

@@ -51,7 +51,7 @@ which is far cheaper than re-discovering them by grepping):
 | Auth (login/register, sessions, refresh) | Built. Redirect-loop-on-broken-backend fixed 2026-09-18. |
 | Dashboard shell (nav, i18n ar/en+RTL, roles) | Built. |
 | Products (list, create/edit, variants+SKUs, pricing, cross/up-sell) | Built. Variant auto-SKU generation fixed 2026-09-18. Product-list column truncation added 2026-09-18. |
-| Orders (create, bulk import, finance card, ledger) | Built. |
+| Orders (create, bulk import, finance card, ledger) | Built. `Delayed` status (after Processing, requires `delayed_to`) shipped 2026-09-22 — sidebar, filters, reports/insights breakdown, dedup gate, queue nav all updated. |
 | Stock management (`/stock-management`) | Built; merchant-visibility rework + `my_products_skus` table shipped 2026-09-18. |
 | Wallet / Invoices (`/wallets`) | Built. |
 | Reports (`/reports`) + Insights (`/insights`) | Built; now on merchant dashboards too, unified rate denominator, new red/warning/green bands, revenue-tab upsell/cross-sell lines — all shipped 2026-09-18. |

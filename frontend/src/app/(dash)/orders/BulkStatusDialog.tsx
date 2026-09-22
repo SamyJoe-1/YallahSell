@@ -4,6 +4,7 @@ import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import {
@@ -45,6 +46,7 @@ const TARGETS: OrderStatus[] = [
   "pending",
   "processing",
   "no_answer",
+  "delayed",
   "duplicated",
   "confirmed",
   "wfd",
@@ -56,6 +58,9 @@ const TARGETS: OrderStatus[] = [
 
 /** The two that cannot be entered without saying why. */
 const NEEDS_REASON: OrderStatus[] = ["cancelled", "returned"];
+
+/** The one that cannot be entered without a call-back date. */
+const NEEDS_DELAYED_TO: OrderStatus[] = ["delayed"];
 
 interface Props {
   open: boolean;
@@ -73,6 +78,7 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
   // state is the reset state.
   const [target, setTarget] = React.useState<OrderStatus | null>(null);
   const [reasonId, setReasonId] = React.useState<number | "">("");
+  const [delayedTo, setDelayedTo] = React.useState<string | undefined>(undefined);
   const [reasons, setReasons] = React.useState<
     Array<{ id: number; content: string }>
   >([]);
@@ -94,7 +100,11 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
     count === 1 ? t("orders.oneOrder") : t("orders.nOrders", { n: count });
 
   const needsReason = target !== null && NEEDS_REASON.includes(target);
-  const blocked = target === null || (needsReason && reasonId === "");
+  const needsDelayedTo = target !== null && NEEDS_DELAYED_TO.includes(target);
+  const blocked =
+    target === null ||
+    (needsReason && reasonId === "") ||
+    (needsDelayedTo && !delayedTo);
   const targetLabel = target
     ? t(STATUS_KEY[target])
     : "";
@@ -106,6 +116,7 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
       orderIds,
       target,
       needsReason ? Number(reasonId) : undefined,
+      needsDelayedTo ? delayedTo : undefined,
     )
       .then((res) => {
         setResult(res);
@@ -269,6 +280,22 @@ export function BulkStatusDialog({ open, orderIds, onClose, onDone }: Props) {
                 value: String(r.id),
                 label: r.content,
               }))}
+            />
+          </label>
+        )}
+
+        {needsDelayedTo && (
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              {t("orders.delayedTo")}
+            </span>
+            <DatePicker
+              mode="date"
+              value={delayedTo}
+              onChange={setDelayedTo}
+              placeholder={t("orders.pickDelayedTo")}
+              aria-label={t("orders.delayedTo")}
+              min={new Date().toISOString().slice(0, 10)}
             />
           </label>
         )}

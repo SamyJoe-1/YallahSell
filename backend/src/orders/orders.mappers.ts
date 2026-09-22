@@ -377,6 +377,7 @@ export class OrdersMapper {
       confirmedAt: o.confirmedAt,
       stockAppliedAt: o.stockAppliedAt,
       financeSettledAt: o.financeSettledAt,
+      delayedTo: o.delayedTo,
     };
   }
 

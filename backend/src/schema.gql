@@ -870,6 +870,9 @@ input BulkTransitionOrdersInput {
   Required when `to` is `cancelled` or `returned`. Applied to every order in the batch.
   """
   cancelReasonId: Int
+
+  """Required when `to` is `delayed`. Applied to every order in the batch."""
+  delayedTo: DateTime
   orderIds: [ID!]!
 
   """The single target status."""
@@ -2678,6 +2681,7 @@ type OrderDetail {
   createdAt: DateTime!
   currencyCode: String!
   currencySymbol: String!
+  delayedTo: DateTime
   dispatchStage: OrderDispatchStage
   dispatchStageLabelKey: String
   epoch: Int!
@@ -3127,6 +3131,7 @@ Call-centre phase: pending → processing → confirmed. Logistics phase: wfd �
 enum OrderStatus {
   cancelled
   confirmed
+  delayed
   delivered
   dip
   duplicated
@@ -4172,6 +4177,7 @@ type ReportTrendBucketModel {
   label: String!
   marginProfit: String!
   mixCancelled: Int!
+  mixDelayed: Int!
   mixDelivered: Int!
   mixInTransit: Int!
   mixProcessing: Int!
@@ -4630,6 +4636,11 @@ input TraderInput {
 input TransitionOrderInput {
   """Required when moving to cancelled — ck_orders_cancel_reason."""
   cancelReasonId: Int
+
+  """
+  Required when moving to delayed — the call-back date. Date-only, ignored/cleared for every other target status.
+  """
+  delayedTo: DateTime
   orderId: ID!
   to: OrderStatus!
 }

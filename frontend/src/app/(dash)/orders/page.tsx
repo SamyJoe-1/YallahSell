@@ -48,13 +48,14 @@ import { AddCallDialog } from "@/components/orders/CallsCard";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
 
 /**
- * Orders — one page, six sidebar views (`?view=`), the SAME `<DataTable>` as
+ * Orders — one page, seven sidebar views (`?view=`), the SAME `<DataTable>` as
  * every other section.
  *
  *   (none)      All Orders  — everything the caller may see
  *   mine        My Orders   — orders assigned to me (agent_id = my id)
  *   unassigned  Unassigned  — orders with no operator (agent_id IS NULL)
  *   pending     status = pending
+ *   delayed     status = delayed
  *   shipping    status ∈ {wfd, dip}
  *   delivered   status = delivered
  *   returned    status = returned
@@ -73,6 +74,7 @@ type ViewKey =
   | "mine"
   | "unassigned"
   | "pending"
+  | "delayed"
   | "shipping"
   | "delivered"
   | "returned";
@@ -87,6 +89,7 @@ const ORDERS_DATE_PRESET = "this_month" as const;
 
 const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
   pending: ["pending"],
+  delayed: ["delayed"],
   shipping: ["wfd", "dip"],
   delivered: ["delivered"],
   returned: ["returned"],
@@ -97,6 +100,7 @@ const VIEW_TITLE: Record<ViewKey, MessageKey> = {
   mine: "nav.ordersMine",
   unassigned: "nav.ordersUnassigned",
   pending: "nav.ordersPending",
+  delayed: "nav.ordersDelayed",
   shipping: "nav.ordersShipping",
   delivered: "nav.ordersDelivered",
   returned: "nav.ordersReturned",
@@ -113,6 +117,7 @@ const STATUS_OPTIONS: Array<{ value: OrderStatus; labelKey: MessageKey }> = [
   { value: "pending", labelKey: "status.pending" },
   { value: "processing", labelKey: "status.processing" },
   { value: "no_answer", labelKey: "status.no_answer" },
+  { value: "delayed", labelKey: "status.delayed" },
   { value: "confirmed", labelKey: "status.confirmed" },
   { value: "wfd", labelKey: "status.wfd" },
   { value: "dip", labelKey: "status.dip" },

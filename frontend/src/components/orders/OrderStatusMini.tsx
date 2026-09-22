@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Select } from "@/components/ui/Select";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { Pill } from "@/components/table/cells";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
@@ -41,6 +42,7 @@ import {
  */
 
 const NEEDS_REASON: OrderStatus[] = ["cancelled", "returned"];
+const NEEDS_DELAYED_TO: OrderStatus[] = ["delayed"];
 
 export function OrderStatusMini({
   order,
@@ -53,6 +55,7 @@ export function OrderStatusMini({
 
   const [picked, setPicked] = React.useState<OrderStatus | "">("");
   const [reasonId, setReasonId] = React.useState<number | "">("");
+  const [delayedTo, setDelayedTo] = React.useState<string | undefined>(undefined);
   const [reasons, setReasons] = React.useState<
     Array<{ id: number; content: string }>
   >([]);
@@ -72,7 +75,11 @@ export function OrderStatusMini({
 
   const isTerminal = order.nextStatuses.length === 0;
   const needsReason = picked !== "" && NEEDS_REASON.includes(picked);
-  const blocked = picked === "" || (needsReason && reasonId === "");
+  const needsDelayedTo = picked !== "" && NEEDS_DELAYED_TO.includes(picked);
+  const blocked =
+    picked === "" ||
+    (needsReason && reasonId === "") ||
+    (needsDelayedTo && !delayedTo);
   const danger = picked === "cancelled" || picked === "returned";
 
   const apply = async (): Promise<void> => {
@@ -81,6 +88,7 @@ export function OrderStatusMini({
       order.id,
       picked,
       needsReason ? Number(reasonId) : undefined,
+      needsDelayedTo ? delayedTo : undefined,
     );
     notify.success(t("orders.statusChanged"));
     // Same non-blocking low-stock notice the full page raises after a move.
@@ -93,6 +101,7 @@ export function OrderStatusMini({
     }
     setPicked("");
     setReasonId("");
+    setDelayedTo(undefined);
     await onChanged();
   };
 
@@ -102,9 +111,18 @@ export function OrderStatusMini({
         <h3 className="text-sm font-semibold text-[var(--text-strong)]">
           {t("orders.status")}
         </h3>
-        <Pill tone={danger || order.status === "cancelled" || order.status === "returned" ? "danger" : "info"}>
-          {t(order.statusLabelKey)}
-        </Pill>
+        <span className="flex items-center gap-2">
+          <Pill tone={danger || order.status === "cancelled" || order.status === "returned" ? "danger" : "info"}>
+            {t(order.statusLabelKey)}
+          </Pill>
+          {order.status === "delayed" && order.delayedTo && (
+            <span className="text-[11px] text-orange-600 dark:text-orange-300">
+              {t("orders.delayedToBadge", {
+                date: new Date(order.delayedTo).toLocaleDateString(),
+              })}
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-end gap-2 p-3">
@@ -162,10 +180,29 @@ export function OrderStatusMini({
               </div>
             )}
 
+            {needsDelayedTo && (
+              <div className="min-w-[170px] flex-1">
+                <DatePicker
+                  mode="date"
+                  value={delayedTo}
+                  onChange={setDelayedTo}
+                  placeholder={t("orders.pickDelayedTo")}
+                  aria-label={t("orders.delayedTo")}
+                  min={new Date().toISOString().slice(0, 10)}
+                />
+              </div>
+            )}
+
             <CardButton
               tone={danger ? "danger" : "primary"}
               disabled={blocked}
-              title={blocked && needsReason ? t("orders.pickReason") : undefined}
+              title={
+                blocked && needsReason
+                  ? t("orders.pickReason")
+                  : blocked && needsDelayedTo
+                    ? t("orders.pickDelayedTo")
+                    : undefined
+              }
               onClick={() => setConfirming(true)}
             >
               {t("orders.applyStatus", {

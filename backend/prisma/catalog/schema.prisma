@@ -1941,6 +1941,13 @@ model Order {
   callAttempts          Int                 @default(0) @map("call_attempts") @db.UnsignedSmallInt
   noAnswerStreak        Int                 @default(0) @map("no_answer_streak") @db.UnsignedTinyInt
   cancelReasonId        Int?                @map("cancel_reason_id") @db.UnsignedSmallInt
+  /// Set ONLY on entry to `delayed` (required there — see
+  /// OrderMutationsService.transition), cleared back to NULL the moment the
+  /// order leaves `delayed` for any other status. FORWARD-looking ("call back
+  /// on this date"), unlike every other milestone column below which stamps a
+  /// PAST entry — so it is date-only, not a timestamp, and never means "when
+  /// did this order become delayed".
+  delayedTo             DateTime?           @map("delayed_to") @db.Date
   /// DENORMALIZED READ CACHE of the ledgers, for the badge on the view page.
   /// NEVER branch a mutation on these — whether stock may be applied is decided
   /// by INSERTing into OrderPhaseApplied and letting the primary key answer.
@@ -2938,6 +2945,10 @@ enum OrderStatus {
   dip
   delivered
   returned
+  /// A call-centre parking state — the agent could not commit yet and set a
+  /// call-back date (`Order.delayedTo`). Reachable only from `processing`, and
+  /// its own outgoing edges mirror `processing`'s exactly. See order-status.ts.
+  delayed
 
   @@map("orders_status")
 }

@@ -117,6 +117,18 @@ function UTurn({ className }: IconProps) {
   );
 }
 
+function AlarmClock({ className }: IconProps) {
+  // "delayed" — a clock with alarm bells, distinct from Hourglass (pending):
+  // a callback parked for a SPECIFIC date, not an open-ended wait.
+  return (
+    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
+      <circle cx="12" cy="13.5" r="7.5" />
+      <path d="M12 10v3.5l2.5 1.7" />
+      <path d="M9 2.5h6M6.3 5 4.5 3.2M17.7 5l1.8-1.8" />
+    </svg>
+  );
+}
+
 /**
  * The per-status glyph, on its own so other surfaces can reuse the exact same
  * icon the queue's Status cell shows. The <StatusCard> chips on the order page
@@ -136,6 +148,7 @@ export const STATUS_ICON: Record<
   dip: Truck,
   delivered: DoubleCheck,
   returned: UTurn,
+  delayed: AlarmClock,
 };
 
 const ANIM: Record<OrderStatus, string> = {
@@ -149,6 +162,9 @@ const ANIM: Record<OrderStatus, string> = {
   dip: "cs-ost-drive",
   delivered: "",
   returned: "cs-ost-uturn",
+  // Holds still — a delayed order is parked for a date, not mid-motion like
+  // `no_answer`'s shake.
+  delayed: "",
 };
 
 export function OrderStatusBadge({

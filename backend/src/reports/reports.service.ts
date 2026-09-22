@@ -64,6 +64,7 @@ interface TrendRow {
   margin_local: unknown;
   margin_base: unknown;
   mix_processing: unknown;
+  mix_delayed: unknown;
   mix_cancelled: unknown;
   mix_transit: unknown;
   mix_delivered: unknown;
@@ -257,6 +258,7 @@ export class ReportsService {
         revenue: pick(r?.revenue_local, r?.revenue_base),
         marginProfit: pick(r?.margin_local, r?.margin_base),
         mixProcessing: num(r?.mix_processing),
+        mixDelayed: num(r?.mix_delayed),
         mixCancelled: num(r?.mix_cancelled),
         mixInTransit: num(r?.mix_transit),
         mixDelivered: num(r?.mix_delivered),
@@ -380,6 +382,7 @@ export class ReportsService {
         SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_LOCAL_EXPR}  ELSE 0 END) AS margin_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${MARGIN_BASE_EXPR}   ELSE 0 END) AS margin_base,
         SUM(o.status IN ('processing','no_answer'))         AS mix_processing,
+        SUM(o.status = 'delayed')                           AS mix_delayed,
         SUM(o.status = 'cancelled')                         AS mix_cancelled,
         SUM(o.status IN ('confirmed','wfd','dip'))          AS mix_transit,
         SUM(o.status = 'delivered')                         AS mix_delivered,

@@ -274,9 +274,9 @@ export function OrderStatusStrip({
     router.replace(`${pathname}?${next.toString()}`);
   };
 
-  // 2-up on phones, 4-up on tablets, one row of 8 only once there is real width
-  // for it. `lg` (1024) put eight ~110px cards on a laptop and the two-word
-  // labels had nowhere to go — `xl` (1280) is the first width where a single
+  // 2-up on phones, 4-up on tablets, one row of eight only once there is real
+  // width for it. `lg` (1024) put these ~110px cards on a laptop with no room
+  // for the two-word labels — `xl` (1280) is the first width where a single
   // row reads cleanly.
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">

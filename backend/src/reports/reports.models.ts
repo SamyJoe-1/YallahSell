@@ -145,6 +145,13 @@ export class ReportTrendBucketModel {
   // Fulfilment mix — the same bucket, split by outcome group.
   /** processing + no_answer */
   @Field(() => Int) mixProcessing!: number;
+  /**
+   * `delayed` ONLY. Everywhere else in Reports it folds into "processing"
+   * like every other call-centre working state, but this widget is the one
+   * place the owner wants a call-back parked order visibly distinct from one
+   * actively being worked.
+   */
+  @Field(() => Int) mixDelayed!: number;
   /** cancelled */
   @Field(() => Int) mixCancelled!: number;
   /** confirmed + wfd + dip */

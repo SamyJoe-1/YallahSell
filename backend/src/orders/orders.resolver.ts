@@ -495,6 +495,7 @@ export class OrdersResolver {
       input.to,
       me.id,
       input.cancelReasonId ?? null,
+      input.delayedTo ?? null,
     );
     return { ok: true, stockWarnings };
   }
@@ -531,6 +532,7 @@ export class OrdersResolver {
       input.to,
       me.id,
       input.cancelReasonId ?? null,
+      input.delayedTo ?? null,
     );
     return {
       ...res,

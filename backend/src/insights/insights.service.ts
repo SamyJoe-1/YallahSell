@@ -63,6 +63,13 @@ export const STATUS_GROUPS: ReadonlyArray<{
     label: 'Processing',
     statuses: ['processing', 'confirmed'],
   },
+  // `delayed` gets its own group here — same call-centre parking rationale as
+  // `pending` standing alone: folding it into "Processing" would hide orders
+  // actively waiting on a scheduled call-back behind ones being worked right
+  // now. Every OTHER Reports/Insights aggregate keeps delayed lumped with
+  // processing; this widget (order status breakdown) is the one exception the
+  // owner asked for, mirroring the fulfilment-mix widget's `mixDelayed`.
+  { key: 'delayed', label: 'Delayed', statuses: ['delayed'] },
   { key: 'no_answer', label: 'No answer', statuses: ['no_answer'] },
   { key: 'cancelled', label: 'Cancelled', statuses: ['cancelled', 'duplicated'] },
   { key: 'in_transit', label: 'In transit', statuses: ['wfd', 'dip'] },

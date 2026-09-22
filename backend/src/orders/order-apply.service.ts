@@ -1134,6 +1134,7 @@ export class OrderApplyService {
         // every attempt, tagged with the epoch it belonged to.
         noAnswerStreak: 0,
         cancelReasonId: null,
+        delayedTo: null,
         confirmedAt: null,
         deliveredAt: null,
         cancelledAt: null,

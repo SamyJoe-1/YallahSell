@@ -43,7 +43,8 @@ export type OrderStatus =
   | "wfd"
   | "dip"
   | "delivered"
-  | "returned";
+  | "returned"
+  | "delayed";
 
 /**
  * Dispatch sub-stage — a label UNDER `wfd`, `logistic` orders only. NOT a
@@ -354,6 +355,12 @@ export interface OrderDetail {
   confirmedAt: string | null;
   stockAppliedAt: string | null;
   financeSettledAt: string | null;
+  /**
+   * The call-back date, set only while `status = 'delayed'` — cleared by the
+   * server the moment the order leaves that status for any other one. Date-only
+   * on the wire but carried as the same ISO string every other date field uses.
+   */
+  delayedTo: string | null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -398,6 +405,7 @@ export const STATUS_KEY: Record<OrderStatus, MessageKey> = {
   dip: "status.dip",
   delivered: "status.delivered",
   returned: "status.returned",
+  delayed: "status.delayed",
 };
 
 /**
@@ -418,6 +426,9 @@ export const STATUS_TONE: Record<OrderStatus, OrderTone> = {
   dip: "info",
   delivered: "success",
   returned: "danger",
+  // Same rationale as `no_answer`: a call-centre parking state the agent can
+  // still rescue on the call-back date, not a failure.
+  delayed: "warning",
 };
 
 /**
@@ -610,7 +621,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
            finalTotal payableTotal liftPercent
            productCost primaryProfit totalProfit platformShare merchantNet
          }
-         nextStatuses nextDispatchStages itemsEditable canBackToPending
+         nextStatuses nextDispatchStages itemsEditable canBackToPending delayedTo
          can {
            editItems editClient editPrimaryTotal editFinalTotal
            advanceStatus cancelOrder backToPending resetOrder logContact
@@ -859,6 +870,8 @@ export function transitionOrder(
   orderId: string,
   to: OrderStatus,
   cancelReasonId?: number,
+  /** Required by the server when `to === "delayed"` — the call-back date, `Y-m-d`. */
+  delayedTo?: string,
 ): Promise<OrderStockWarning[]> {
   return gql<{
     transitionOrder: { ok: boolean; stockWarnings: OrderStockWarning[] };
@@ -869,7 +882,14 @@ export function transitionOrder(
          stockWarnings { skuId skuCode remaining band }
        }
      }`,
-    { input: { orderId, to, cancelReasonId: cancelReasonId ?? null } },
+    {
+      input: {
+        orderId,
+        to,
+        cancelReasonId: cancelReasonId ?? null,
+        delayedTo: delayedTo ?? null,
+      },
+    },
     { auth: true },
   ).then((r) => r.transitionOrder.stockWarnings);
 }
@@ -908,6 +928,8 @@ export function bulkTransitionOrders(
   orderIds: string[],
   to: OrderStatus,
   cancelReasonId?: number,
+  /** Required by the server when `to === "delayed"`. Applied to every order in the batch. */
+  delayedTo?: string,
 ): Promise<BulkTransitionResult> {
   return gql<{ bulkTransitionOrders: BulkTransitionResult }>(
     `mutation BulkTransitionOrders($input: BulkTransitionOrdersInput!) {
@@ -917,7 +939,14 @@ export function bulkTransitionOrders(
          stockWarnings { skuId skuCode remaining band }
        }
      }`,
-    { input: { orderIds, to, cancelReasonId: cancelReasonId ?? null } },
+    {
+      input: {
+        orderIds,
+        to,
+        cancelReasonId: cancelReasonId ?? null,
+        delayedTo: delayedTo ?? null,
+      },
+    },
     { auth: true },
   ).then((r) => r.bulkTransitionOrders);
 }
