@@ -161,7 +161,15 @@ export class CatalogSearchService {
           en: r.title_en,
           ru: r.title_ru,
         });
-        const rank = this.rank(title, q, r.score);
+        // `r.score` is a real float from MATCH…AGAINST for a title row, but a
+        // BigInt for a SKU row — mysql2 returns the literal `0 AS score` as a
+        // BigInt, not a Number. `rank()` does float arithmetic on it
+        // (`+= 100`, `+= 20 - …`), and mixing BigInt into that throws
+        // "Cannot mix BigInt and other types" — silently 500ing every
+        // suggestion query that included even one SKU-only match. Coerced
+        // once, here, rather than trusting every future caller of `rank()` to
+        // remember MySQL's per-row type is not fixed by the SQL alias.
+        const rank = this.rank(title, q, Number(r.score));
         return { row: r, title, rank: skuIds.has(Number(r.id)) ? rank + 1e6 : rank };
       })
       .sort((a, b) => b.rank - a.rank)
