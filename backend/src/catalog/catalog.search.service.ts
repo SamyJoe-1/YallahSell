@@ -145,6 +145,15 @@ export class CatalogSearchService {
     const rows = [...titleRows, ...skuRows];
     if (rows.length === 0) return [];
 
+    // A SKU-code match is near-certain intent — a visitor typing a code is
+    // looking for THAT product, not a vaguely-relevant title. Without this,
+    // a code match (fulltext `score = 0`, since it never went through
+    // FULLTEXT) could be outranked by up to CANDIDATES=40 loosely-relevant
+    // title matches and silently fall past `.slice(0, limit)` — "not found"
+    // in the dropdown for a product the listing (which has no such cap)
+    // finds every time. `skuIds` marks which rows must never be cut this way.
+    const skuIds = new Set(skuProductIds);
+
     return rows
       .map((r) => {
         const title = pickLocale(locale, {
@@ -152,7 +161,8 @@ export class CatalogSearchService {
           en: r.title_en,
           ru: r.title_ru,
         });
-        return { row: r, title, rank: this.rank(title, q, r.score) };
+        const rank = this.rank(title, q, r.score);
+        return { row: r, title, rank: skuIds.has(Number(r.id)) ? rank + 1e6 : rank };
       })
       .sort((a, b) => b.rank - a.rank)
       .slice(0, limit)
@@ -220,14 +230,22 @@ export class CatalogSearchService {
   }
 
   /**
-   * Product IDs whose drop-shipping SKU codes begin with `q`.
+   * Product IDs whose SKU codes begin with `q`, either sale type.
    *
    * SKU codes are not in the FULLTEXT index, so they need their own lookup.
    * The unique index on `(code, sale_type, merchant_key)` starts with `code`,
    * so a prefix LIKE on the lowercased value hits the index and never scans.
    *
-   * Filtered to `sale_type = 'dropshipping'` because wholesale SKUs are
-   * merchant-private and never appear in the public catalog.
+   * Used to be `AND sale_type = 'dropshipping'` — "wholesale SKUs are
+   * merchant-private and never appear in the public catalog" — which was true
+   * back when `isDropshipping` was half the marketplace gate (012). Now that a
+   * Services (wholesale) product with `status = accepted_admin` and
+   * `availability = true` IS a marketplace product (owner-confirmed), that
+   * restriction just meant a customer typing a Services product's SKU code
+   * got "not found" no matter what. The product-level visibility gate is
+   * still enforced downstream (`VISIBLE_SQL_P` here, `buildWhere` for the
+   * listing) — this function only needs to find candidate ids, not decide
+   * who gets to see them.
    *
    * Returns an empty list on any error — search degrades, never 500s.
    */
@@ -238,7 +256,6 @@ export class CatalogSearchService {
         SELECT DISTINCT product_id
           FROM product_skus
          WHERE LOWER(code) LIKE ${prefix}
-           AND sale_type = 'dropshipping'
          LIMIT ${Prisma.raw(String(CatalogSearchService.MATCH_CAP))}
       `;
       return rows.map((r) => Number(r.product_id));

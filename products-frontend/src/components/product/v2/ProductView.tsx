@@ -18,7 +18,7 @@ import { ProductGallery } from "./ProductGallery";
 import { VarietyRows, CountryChip } from "./VarietyPicker";
 import { PriceBlock, LogisticsRow } from "./CostPanel";
 import { RoiCalculator } from "./RoiCalculator";
-import { ServicesPanel } from "./ServicesPanel";
+import { ServicesPanel, MANAGER_PHONE } from "./ServicesPanel";
 import { TipsBody, TipsIcon } from "./TipsPanel";
 import { InfoTip } from "./InfoTip";
 import { ProductBadge } from "@/lib/badges";
@@ -85,10 +85,15 @@ export function ProductView({ product }: { product: ProductDetail }) {
 
   const sku = index.byKey.get(canonicalKey(selection));
 
+  // `?? true`: an older API response with the field absent keeps today's
+  // dropshipping-first default instead of silently pushing every product
+  // into the Services-unavailable state.
+  const isDropshipping = product.isDropshipping ?? true;
+
   const [labOpen, setLabOpen] = React.useState(false);
   const [tipsOpen, setTipsOpen] = React.useState(false);
   const [tab, setTab] = React.useState<"dropshipping" | "services">(
-    "dropshipping",
+    isDropshipping ? "dropshipping" : "services",
   );
 
   const chooseCountry = (code: string) => {
@@ -182,6 +187,11 @@ export function ProductView({ product }: { product: ProductDetail }) {
                 aria-labelledby={`product-mode-${tab}`}
               >
                 {tab === "dropshipping" ? (
+                  !isDropshipping ? (
+                    <DropshipUnavailable
+                      onSwitchToServices={() => setTab("services")}
+                    />
+                  ) : (
                   <>
                     {/* The market selector is ALWAYS shown (even for one
                         market) — a hidden selector reads as "there is no
@@ -264,6 +274,7 @@ export function ProductView({ product }: { product: ProductDetail }) {
                       </>
                     )}
                   </>
+                  )
                 ) : (
                   <ServicesPanel
                     productSlug={product.slug}
@@ -354,6 +365,46 @@ function ModeTabs({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Replaces the Dropshipping tab's entire body for a Services-only product
+ * (`isDropshipping === false`). The tab stays selectable — this is what
+ * selecting it shows — rather than being disabled, so a seller who reaches it
+ * by habit gets a clear reason and a way out instead of an empty sheet.
+ */
+function DropshipUnavailable({
+  onSwitchToServices,
+}: {
+  onSwitchToServices: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-col items-start gap-3 px-1 py-2">
+      <p className="text-[13.5px] font-bold text-[var(--text-heading)]">
+        {t("product.dropshipUnavailableTitle")}
+      </p>
+      <p className="max-w-[48ch] text-[12.5px] text-[var(--text-body)]">
+        {t("product.dropshipUnavailableBody")}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={onSwitchToServices}
+          className="rounded-[var(--radius-xs)] bg-[image:var(--brand-grad)] px-4 py-2 text-[12.5px] font-bold text-[var(--text-on-brand)] shadow-[var(--shadow-brand)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ring)]"
+        >
+          {t("product.switchToServices")}
+        </button>
+        <a
+          href={`tel:${MANAGER_PHONE.replace(/\s/g, "")}`}
+          dir="ltr"
+          className="text-[12.5px] font-bold text-[var(--brand)] underline decoration-[var(--brand)]/40 underline-offset-2 hover:decoration-[var(--brand)]"
+        >
+          {MANAGER_PHONE}
+        </a>
+      </div>
     </div>
   );
 }

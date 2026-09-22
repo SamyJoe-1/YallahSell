@@ -7,7 +7,7 @@ import { submitServiceRequest } from "@/lib/catalog";
 import { Tooltip, useTooltip } from "./Tooltip";
 
 /** Account manager for wholesale enquiries. */
-const MANAGER_PHONE = "+(966) 57 047 3343";
+export const MANAGER_PHONE = "+(966) 57 047 3343";
 const MANAGER_WA = "966570473343";
 
 /**

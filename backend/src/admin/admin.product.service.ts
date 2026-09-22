@@ -586,8 +586,18 @@ export class AdminProductService {
       So the save is refused and says exactly what to remove first. Counted per
       type in ONE grouped query rather than two counts, and only when a flag is
       actually being turned off — an ordinary save pays nothing for this rule.
+
+      Only the static "pick at least one type" half runs here. The "still
+      holds stock of the type being turned off" half needs the POST-write SKU
+      state — this same save can delete the very SKUs that would otherwise
+      trip it — so it runs inside the transaction below, against `tx`, after
+      the offer/SKU writes below have applied.
     */
-    await this.assertSaleTypeChangeSafe(before, input.id, input);
+    if (!input.isDropshipping && !input.isWholesale) {
+      throw AppException.validation(
+        'Pick how this product is sold — Drop-shipping, Wholesale, or both.',
+      );
+    }
     // Lost-update guard. Compared to the SECOND because MySQL TIMESTAMP(0)
     // holds no sub-second part and the ISO string round-trips through the
     // client, where a millisecond would be invented and then never match.
@@ -673,6 +683,11 @@ export class AdminProductService {
         // `products.price`/`compare_at_price` — see the docblock on
         // `syncTopLevelPrice` for why it must never come from client input.
         await this.syncTopLevelPrice(tx, product.id);
+
+        // Evaluated AFTER this save's own offer/SKU writes above, so a
+        // request that deletes a type's last SKU and unticks that type in the
+        // SAME save is allowed — see the comment on `assertSaleTypeChangeSafe`.
+        await this.assertSaleTypeChangeSafe(tx, before, product.id, input);
 
         // Sync the trader assignments when the caller provides them (057).
         // Absent = leave current assignments alone; empty array = unassign all.
@@ -894,8 +909,21 @@ export class AdminProductService {
    *
    * Counted per type in ONE grouped query, and only when a flag is actually
    * being turned off — an ordinary save pays nothing for this rule.
+   *
+   * `db` is a PARAMETER, not always `this.db`, and that is load-bearing.
+   * `saveContent` (page 1) cannot touch a SKU, so reading the outer client's
+   * already-committed state is correct there. `saveMarkets` (page 2) CAN
+   * delete/retype SKUs in the SAME request that flips the flag — its payload
+   * carries both lanes now (see `widen()`) — so it must call this with its
+   * OWN transaction client, AFTER `writeOffer` has applied that request's SKU
+   * changes, not before. Checking the pre-write DB state from outside the
+   * transaction (the original bug here) meant deleting a product's last
+   * drop-shipping SKU and unticking Drop-shipping in the same save was
+   * permanently blocked — the guard was always looking at the row it was
+   * about to delete, never at what the save actually left behind.
    */
   private async assertSaleTypeChangeSafe(
+    db: CatalogPrismaService | Prisma.TransactionClient,
     before: { isDropshipping: boolean; isWholesale: boolean } | null,
     productId: number | undefined,
     next: { isDropshipping: boolean; isWholesale: boolean },
@@ -911,7 +939,7 @@ export class AdminProductService {
       (before.isDropshipping && !next.isDropshipping);
     if (!turningOff) return;
 
-    const held = await this.db.productSku.groupBy({
+    const held = await db.productSku.groupBy({
       by: ['saleType'],
       where: { productId, active: true, deletedAt: null },
       _count: { _all: true },
@@ -942,7 +970,9 @@ export class AdminProductService {
     const before = await this.db.product.findFirst({ where: { id: input.id, deletedAt: null } });
     if (!before) throw AppException.notFound('That product does not exist.');
     this.assertUnchanged(input.updatedAt, before.updatedAt);
-    await this.assertSaleTypeChangeSafe(before, input.id, input);
+    // Page 1 cannot touch a SKU — the live DB state IS the post-save state
+    // for this check, so it stays outside the transaction.
+    await this.assertSaleTypeChangeSafe(this.db, before, input.id, input);
 
     const slug = await this.uniqueSlug(input.slug?.trim() || input.titleEn, input.id);
 
@@ -1053,10 +1083,17 @@ export class AdminProductService {
     });
     if (!before) throw AppException.notFound('That product does not exist.');
     this.assertUnchanged(input.updatedAt, before.updatedAt);
-    // Same guard `save()`/`saveContent()` enforce — a type that still holds
-    // stock cannot be turned off from here either, or unticking Wholesale on
-    // this very page would strand the merchant rows it just saved.
-    await this.assertSaleTypeChangeSafe(before, input.id, input);
+    // The "pick at least one type" half of the guard is static — cheap to
+    // fail fast on before doing any other work. The "still holds stock of the
+    // type being turned off" half needs the POST-write SKU state, because this
+    // very save can delete the SKUs that would otherwise trip it — that half
+    // runs inside the transaction below, against `tx`, after `writeOffer` has
+    // applied this request's SKU changes.
+    if (!input.isDropshipping && !input.isWholesale) {
+      throw AppException.validation(
+        'Pick how this product is sold — Drop-shipping, Wholesale, or both.',
+      );
+    }
 
     const offers = input.offers.map((o) =>
       this.prepareOffer(this.widen(o, canStock), groups),
@@ -1103,11 +1140,20 @@ export class AdminProductService {
         });
 
         for (const [i, offer] of priced.entries()) {
-          // The markets page has no Wholesale tab: it never sends those rows,
-          // so it must not be able to retire them. Without this it would
-          // deactivate every merchant's stock on its first save.
-          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping'], stockLog);
+          // The markets page now carries BOTH lanes (see `widen()`) — it may
+          // retire either type's rows when its payload stops mentioning them.
+          // Restricting this to `['dropshipping']` (as it used to, back when
+          // this page had no Wholesale table) would silently strand any
+          // wholesale SKU the user removes here: never deleted, never
+          // deactivated, just orphaned as still "active" in the database.
+          await this.writeOffer(tx, input.id, offer, i, before.titleEn, ['dropshipping', 'wholesale'], stockLog);
         }
+
+        // Evaluated AFTER this save's own SKU changes have been applied, so a
+        // request that deletes a type's last SKU and unticks that type in the
+        // SAME save is allowed — see the comment on `assertSaleTypeChangeSafe`
+        // for why checking the pre-write DB state here was the actual bug.
+        await this.assertSaleTypeChangeSafe(tx, before, input.id, input);
 
         if (priced.length > 0) {
           // Markets dropped from the page are UNLISTED, not destroyed — the
