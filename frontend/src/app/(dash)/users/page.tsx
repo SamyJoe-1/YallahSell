@@ -13,6 +13,7 @@ import {
   TwoLine,
 } from "@/components/table/cells";
 import { CountryFlag } from "@/lib/flag";
+import { COUNTRIES } from "@/lib/countries";
 import { Avatar } from "@/components/profile/Avatar";
 import type {
   Column,
@@ -32,7 +33,13 @@ import { groupFor, USER_GROUPS } from "@/lib/dashboard/user-groups";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
-const MERCHANT_ROLE_KEYS = USER_GROUPS.find((g) => g.slug === "merchants")?.roleKeys ?? [];
+// Same source as the create/edit user forms (`@/lib/countries`).
+const COUNTRY_FILTER_OPTIONS: FilterOption[] = COUNTRIES.map((c) => ({
+  value: c.code,
+  label: c.name,
+}));
+
+const MERCHANT_ROLE_KEYS =USER_GROUPS.find((g) => g.slug === "merchants")?.roleKeys ?? [];
 import { useI18n } from "@/lib/i18n";
 import { EditIcon, EyeIcon, TrashIcon } from "@/components/table/cells";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -313,7 +320,7 @@ export default function UsersPage() {
         ],
       },
       { key: "verified", label: "Email verified", kind: "bool" },
-      { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: [] },
+      { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: COUNTRY_FILTER_OPTIONS },
     ],
     [t, roleOptions],
   );

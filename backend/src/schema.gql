@@ -2225,21 +2225,24 @@ type Mutation {
   adminArchive(input: ArchiveInput!): ArchiveResultModel!
   adminArchiveMany(input: ArchiveManyInput!): ArchiveResultModel!
   adminAssignAccountManager(input: AssignAccountManagerInput!): Int!
+  adminCreateArea(input: AreaInput!): ID!
+  adminCreateCity(input: CityInput!): ID!
+  adminCreateCountry(input: CountryInput!): Int!
   adminDeleteLane(id: Int!): Boolean!
   adminDeletePermission(id: ID!): Boolean!
   adminDeleteRole(id: ID!): Boolean!
+  adminEditArea(input: AreaInput!): ID!
+  adminEditCity(input: CityInput!): ID!
+  adminEditCountry(input: CountryInput!): Int!
   adminMintAccessLink(userId: ID!): String!
   adminPublishProduct(productId: Int!): String!
   adminPurge(batchId: String!): ArchiveResultModel!
   adminPurgeMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
   adminRestore(batchId: String!): ArchiveResultModel!
   adminRestoreMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
-  adminSaveArea(input: AreaInput!): ID!
   adminSaveBanner(input: BannerInput!): Int!
   adminSaveCategory(input: CategoryInput!): Int!
-  adminSaveCity(input: CityInput!): ID!
   adminSaveCollection(input: CollectionInput!): Int!
-  adminSaveCountry(input: CountryInput!): Int!
   adminSaveLane(input: LaneInput!): Int!
   adminSavePermission(input: PermissionInput!): ID!
   adminSaveProduct(input: ProductInput!): Int!

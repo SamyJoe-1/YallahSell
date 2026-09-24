@@ -19,7 +19,9 @@ import {
   fetchProductForm,
   type ProductFormData,
   type ProductOfferForm,
+  type ProductSkuForm,
 } from "@/lib/api/products";
+import { generateSkuCode } from "@/lib/sku-generator";
 import { saveProductMarkets } from "@/lib/api/product-pages";
 import {
   custom,
@@ -44,6 +46,15 @@ interface SkusValues extends Record<string, unknown> {
   varieties: VarietyGroupDraft[];
 }
 
+/** A platform-side row whose sale type is currently switched on. */
+function isLiveSku(
+  s: ProductSkuForm,
+  types: { isDropshipping: boolean; isWholesale: boolean },
+): boolean {
+  if (s.ownerSellerId) return false;
+  return s.saleType === "wholesale" ? types.isWholesale : types.isDropshipping;
+}
+
 /**
  * The market and variant rules, shared in spirit with the create wizard's
  * `PRODUCT_SCHEMA` — the same blocks, minus the stock check this page cannot
@@ -52,6 +63,7 @@ interface SkusValues extends Record<string, unknown> {
 function buildSkusSchema(
   canPrice: boolean,
   marketName: (countryId: number) => string,
+  types: { isDropshipping: boolean; isWholesale: boolean },
 ): FormSchema<SkusValues> {
   return {
     saleType: {
@@ -69,8 +81,12 @@ function buildSkusSchema(
             // DROP-SHIPPING ROWS ONLY. `ck_sku_price` (012) explicitly permits
             // a wholesale row with no price — see the same rule in
             // `ProductForm`'s `buildProductSchema` for the full reasoning.
+            // Rows of a sale type that is switched OFF are inert: the card
+            // hides them, the payload omits them, so they must not be
+            // validated either — otherwise an unticked Drop-shipping leaves a
+            // hidden row demanding a price nobody can see or type.
             const platformRows = o.skus.filter(
-              (s) => !s.ownerSellerId && s.saleType !== "wholesale",
+              (s) => !s.ownerSellerId && s.saleType !== "wholesale" && types.isDropshipping,
             );
             if (canPrice && platformRows.length > 0) {
               if (!o.defaultTraderPrice) return `Price is required for ${where}`;
@@ -78,7 +94,7 @@ function buildSkusSchema(
                 return `Price for ${where} must be a number with at most 2 decimals`;
               }
             }
-            if (o.skus.filter((s) => !s.ownerSellerId).length === 0) {
+            if (o.skus.filter((s) => isLiveSku(s, types)).length === 0) {
               return `${where} has no SKU`;
             }
           }
@@ -347,9 +363,17 @@ export function SkusPage({ productId }: { productId: number }) {
         if (o.skus.some((s) => s.saleType === "wholesale" && s.merchantId === merchantId)) {
           return o;
         }
+        // A no-variant Services SKU is generated HERE, with the same formula
+        // as drop-shipping (country · trader · title initials · random+id),
+        // so the box is never blank and never falls back to a server code that
+        // omits the trader segment.
+        const country = data.countries.find((c) => c.id === countryId);
+        const generated =
+          code?.trim() ||
+          generateSkuCode(country?.code ?? "", title, productId, traderCode);
         const rows = keys.map((key) => ({
           varietyKey: key,
-          code: key === "" ? code : undefined,
+          code: key === "" ? generated : undefined,
           traderPrice: key === "" ? traderPrice : undefined,
           stock: 0,
           virtualStock: 0,
@@ -404,6 +428,7 @@ export function SkusPage({ productId }: { productId: number }) {
       buildSkusSchema(
         canPrice,
         (id) => data?.countries.find((c) => c.id === id)?.name ?? `market #${id}`,
+        { isDropshipping, isWholesale },
       ),
       {
         saleType: isDropshipping || isWholesale,
@@ -435,8 +460,11 @@ export function SkusPage({ productId }: { productId: number }) {
           sortOrder: o.sortOrder,
           // A seller's private share is his record of goods held — never sent
           // from this page, so an admin cannot reprice or deactivate it here.
+          // Only rows of a sale type that is ON. A row for an unticked type is
+          // omitted, which the server reads as "retire it" — the server also
+          // refuses a drop-shipping row on a product not marked Drop-shipping.
           skus: o.skus
-            .filter((s) => !s.ownerSellerId)
+            .filter((s) => isLiveSku(s, { isDropshipping, isWholesale }))
             .map((s) => ({
               // Carried from the row: the server matches an existing SKU on
               // (saleType, merchant, varietyKey), so a wrong type here does not
@@ -554,6 +582,14 @@ export function SkusPage({ productId }: { productId: number }) {
           onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
             setIsDropshipping(d);
             setIsWholesale(w);
+            // Turning Drop-shipping ON must (re)derive its rows — a market
+            // created while it was off holds only Services rows.
+            if (d && !isDropshipping) {
+              const keys = combinations(groups);
+              setOffers((prev) =>
+                prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, true, groups, title) })),
+              );
+            }
           }}
           onAddMerchant={addMerchant}
           onRemoveMerchant={removeMerchant}

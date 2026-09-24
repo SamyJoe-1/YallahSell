@@ -261,7 +261,11 @@ export function OfferEditor({
       <SkuGroupCard
         saleType="dropshipping"
         owner={PLATFORM_OWNER}
-        skuCount={offers.filter((o) => o.skus.some((s) => !s.ownerSellerId && s.saleType !== "wholesale")).length}
+        skuCount={
+          isDropshipping
+            ? offers.filter((o) => o.skus.some((s) => !s.ownerSellerId && s.saleType !== "wholesale")).length
+            : 0
+        }
         split
         disabled={!isDropshipping}
       >

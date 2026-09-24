@@ -28,6 +28,13 @@ import {
 import { fetchUserProfile, type UserProfile } from "@/lib/api/profile";
 import { PhoneField } from "@/components/orders/PhoneField";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
+import { Select, type SelectOption } from "@/components/ui/Select";
+import { COUNTRIES } from "@/lib/countries";
+
+const COUNTRY_OPTIONS: SelectOption[] = COUNTRIES.map((c) => ({
+  value: c.code,
+  label: c.name,
+}));
 import { ProfileInformation } from "@/components/profile/ProfileInformation";
 import { PermissionOverridesPanel, RolesMultiSelect } from "./UserAccessPanel";
 
@@ -466,15 +473,17 @@ export function UserForm({ userId }: { userId?: string }) {
                   onPhoneChange={(v) => form.setValue("phoneNumber", v)}
                 />
               </FieldShell>
-              <TextField
-                {...form.field("countryCode")}
-                value={form.values.countryCode}
-                onChange={(v) =>
-                  form.setValue("countryCode", v.toUpperCase().slice(0, 2))
-                }
-                hint="ISO code, e.g. MA"
-                maxLength={2}
-              />
+              <FieldShell label="Country">
+                <Select
+                  options={COUNTRY_OPTIONS}
+                  value={COUNTRY_OPTIONS.find((o) => o.value === form.values.countryCode) ?? null}
+                  onChange={(v) =>
+                    form.setValue("countryCode", (v as SelectOption | null)?.value ?? "")
+                  }
+                  placeholder="Select country"
+                  isSearchable
+                />
+              </FieldShell>
             </>
           )}
 
