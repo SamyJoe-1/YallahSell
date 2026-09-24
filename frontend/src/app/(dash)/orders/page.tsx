@@ -516,9 +516,18 @@ export default function OrdersPage() {
         label: t("col.client"),
         render: (o) => {
           const flag = flags[o.countryId];
+          // Hard 14-char cap with an ellipsis — the full name stays on the
+          // `title` tooltip. A char cap, not just CSS `truncate`, because the
+          // column has no fixed width and a long unbroken name otherwise
+          // widens it and forces the table to scroll sideways.
+          const CLIENT_MAX = 14;
+          const shortName =
+            o.clientName && o.clientName.length > CLIENT_MAX
+              ? `${o.clientName.slice(0, CLIENT_MAX).trimEnd()}…`
+              : o.clientName;
           return (
             <TwoLine
-              primary={o.clientName}
+              primary={<span title={o.clientName}>{shortName}</span>}
               secondary={
                 <span className="inline-flex items-center gap-1">
                   {flag?.flagSvg && (
@@ -623,7 +632,7 @@ export default function OrdersPage() {
         render: (o) =>
           o.agentId ? (
             <div className="flex flex-col items-start gap-0.5">
-              <span className="text-xs">
+              <span className="truncate text-xs">
                 {agentNames[o.agentId] ?? `#${o.agentId}`}
               </span>
               {o.assignedAt && (
@@ -656,13 +665,13 @@ export default function OrdersPage() {
           const label = o.merchantLabel ?? `#${o.merchantId}`;
           const sp = label.indexOf(" ");
           return sp === -1 ? (
-            <span className="text-xs tabular-nums">{label}</span>
+            <span className="truncate text-xs tabular-nums">{label}</span>
           ) : (
             <TwoLine
               primary={
-                <span className="tabular-nums">{label.slice(0, sp)}</span>
+                <span className="truncate tabular-nums">{label.slice(0, sp)}</span>
               }
-              secondary={label.slice(sp + 1)}
+              secondary={<span className="truncate">{label.slice(sp + 1)}</span>}
             />
           );
         },
