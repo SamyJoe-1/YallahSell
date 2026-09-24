@@ -20,7 +20,7 @@ import { CityFormDialog } from "./CityFormDialog";
  * Same dialog-shaped create/edit, same archive flow. The country filter lives
  * in the URL (`?countryId=`), which is how the Countries page's "Cities" button
  * lands here already scoped. Viewing needs `cities.view`; every write is gated
- * by `cities.manage` (Supervisor and above) on the server and hidden here.
+ * by `cities.create` / `.edit` / `.delete` (Supervisor and above) on the server and hidden here.
  */
 export default function CitiesPage() {
   const { t, locale } = useI18n();
@@ -34,7 +34,7 @@ export default function CitiesPage() {
   const [countries, setCountries] = React.useState<CountryPick[]>([]);
   const bulkArchive = useBulkArchive<AdminCityRow>({
     entity: "city",
-    permission: "cities.manage",
+    permission: "cities.delete",
     onDone: refresh,
   });
 
@@ -122,7 +122,7 @@ export default function CitiesPage() {
           {
             key: "create",
             label: "Add city",
-            permission: "cities.manage",
+            permission: "cities.create",
             onSelect: create.show,
           },
         ]}
@@ -141,7 +141,7 @@ export default function CitiesPage() {
             icon: <EditIcon />,
             tone: "primary",
             onSelect: edit.show,
-            permission: "cities.manage",
+            permission: "cities.edit",
           },
           {
             key: "delete",
@@ -149,7 +149,7 @@ export default function CitiesPage() {
             icon: <TrashIcon />,
             tone: "danger",
             onSelect: remove.show,
-            permission: "cities.manage",
+            permission: "cities.delete",
           },
         ]}
       />

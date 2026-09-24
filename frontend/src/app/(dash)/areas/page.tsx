@@ -23,7 +23,7 @@ import { AreaFormDialog } from "./AreaFormDialog";
  *
  * Scoped by `?cityId=` (the Cities page's "Areas" button) and/or `?countryId=`;
  * both are ordinary URL filters, the city one dependent on the country like the
- * Orders filter panel. Writes are gated by `areas.manage`.
+ * Orders filter panel. Writes are gated by `areas.create` / `.edit` / `.delete`.
  */
 export default function AreasPage() {
   const { t, locale } = useI18n();
@@ -37,7 +37,7 @@ export default function AreasPage() {
   const labels = React.useRef(new Map<string, string>());
   const bulkArchive = useBulkArchive<AdminAreaRow>({
     entity: "area",
-    permission: "areas.manage",
+    permission: "areas.delete",
     onDone: refresh,
   });
 
@@ -145,7 +145,7 @@ export default function AreasPage() {
           {
             key: "create",
             label: "Add area",
-            permission: "areas.manage",
+            permission: "areas.create",
             onSelect: create.show,
           },
         ]}
@@ -156,7 +156,7 @@ export default function AreasPage() {
             icon: <EditIcon />,
             tone: "primary",
             onSelect: edit.show,
-            permission: "areas.manage",
+            permission: "areas.edit",
           },
           {
             key: "delete",
@@ -164,7 +164,7 @@ export default function AreasPage() {
             icon: <TrashIcon />,
             tone: "danger",
             onSelect: remove.show,
-            permission: "areas.manage",
+            permission: "areas.delete",
           },
         ]}
       />

@@ -112,7 +112,7 @@ export default function ShippingLanesPage() {
             icon: <EditIcon />,
             tone: "primary",
             onSelect: (r) => setDetail(r),
-            permission: "countries.manage",
+            permission: "shippingLanes.manage",
           },
         ]}
       />

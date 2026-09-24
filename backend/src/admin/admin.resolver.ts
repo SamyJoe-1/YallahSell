@@ -176,10 +176,10 @@ export class AdminResolver {
     // `orders.manage` (legacy) or a status permission. Single and bulk both ride
     // it; the money-settled block lives in the cascade plan.
     order: 'orders.delete',
-    country: 'countries.manage',
-    city: 'cities.manage',
-    area: 'areas.manage',
-    lane: 'countries.manage',
+    country: 'countries.delete',
+    city: 'cities.delete',
+    area: 'areas.delete',
+    lane: 'shippingLanes.manage',
     category: 'categories.manage',
     collection: 'collections.manage',
     banner: 'banners.manage',
@@ -510,7 +510,7 @@ export class AdminResolver {
 
   /** The Shipping Lanes screen's own write — delivery + call-centre fee. */
   @Mutation(() => Boolean)
-  @Permissions('exchangeRates.manage')
+  @Permissions('shippingLanes.manage')
   async adminUpdateCountryFees(
     @Args('input') input: UpdateCountryFeesInput,
     @CurrentUser() me: AuthContextUser,
@@ -596,29 +596,62 @@ export class AdminResolver {
   // it just created without a second round trip to find it.
 
   @Mutation(() => Int)
-  @Permissions('countries.manage')
-  adminSaveCountry(
+  @Permissions('countries.create')
+  adminCreateCountry(
     @Args('input') input: CountryInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<number> {
+    if (input.id) throw new Error('Use adminEditCountry for an existing row');
+    return this.crud.saveCountry(input, me.id);
+  }
+
+  @Mutation(() => Int)
+  @Permissions('countries.edit')
+  adminEditCountry(
+    @Args('input') input: CountryInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<number> {
+    if (!input.id) throw new Error('Use adminCreateCountry for a new row');
     return this.crud.saveCountry(input, me.id);
   }
 
   @Mutation(() => ID)
-  @Permissions('cities.manage')
-  adminSaveCity(
+  @Permissions('cities.create')
+  adminCreateCity(
     @Args('input') input: CityInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
+    if (input.id) throw new Error('Use adminEditCity for an existing row');
     return this.crud.saveCity(input, me.id);
   }
 
   @Mutation(() => ID)
-  @Permissions('areas.manage')
-  adminSaveArea(
+  @Permissions('cities.edit')
+  adminEditCity(
+    @Args('input') input: CityInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    if (!input.id) throw new Error('Use adminCreateCity for a new row');
+    return this.crud.saveCity(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('areas.create')
+  adminCreateArea(
     @Args('input') input: AreaInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<string> {
+    if (input.id) throw new Error('Use adminEditArea for an existing row');
+    return this.crud.saveArea(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('areas.edit')
+  adminEditArea(
+    @Args('input') input: AreaInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    if (!input.id) throw new Error('Use adminCreateArea for a new row');
     return this.crud.saveArea(input, me.id);
   }
 
@@ -650,7 +683,7 @@ export class AdminResolver {
   }
 
   @Mutation(() => Int)
-  @Permissions('countries.manage')
+  @Permissions('shippingLanes.manage')
   adminSaveLane(
     @Args('input') input: LaneInput,
     @CurrentUser() me: AuthContextUser,

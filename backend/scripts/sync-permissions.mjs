@@ -26,6 +26,7 @@ import { PrismaMariaDb } from '@prisma/adapter-mariadb';
 import pkg from '@prisma/client';
 import Redis from 'ioredis';
 import { PERMISSIONS, SELLER_PERMS } from '../prisma/permissions.mjs';
+import { ROLES } from '../prisma/roles.mjs';
 
 const { PrismaClient } = pkg;
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -45,9 +46,14 @@ const prisma = new PrismaClient({
 
 const permByKey = {};
 let created = 0;
+/** Keys that did not exist before THIS run — the only ones role backfill may hand out. */
+const newKeys = new Set();
 for (const [key, group] of PERMISSIONS) {
   const existing = await prisma.permission.findUnique({ where: { key } });
-  if (!existing) created++;
+  if (!existing) {
+    created++;
+    newKeys.add(key);
+  }
   permByKey[key] = await prisma.permission.upsert({
     where: { key },
     update: { group },
@@ -89,13 +95,45 @@ const granted =
   (await link(everythingRoleKey, PERMISSIONS.map(([k]) => k))) +
   (await link('merchant', SELLER_PERMS));
 
+/**
+ * ADDITIVE role backfill — hands out ONLY the keys created by this run, and
+ * never revokes or resets anything. A role edited in the dashboard keeps every
+ * grant it has; it merely gains the new keys its built-in definition
+ * (prisma/roles.mjs) contains, or that its old broad grant implied.
+ *
+ * LEGACY: a key that was split into finer ones. Any role (built-in OR custom)
+ * holding the old key keeps the exact same power by receiving the new keys.
+ */
+const LEGACY = {
+  'countries.manage': [
+    'countries.create', 'countries.edit', 'countries.delete',
+    'exchangeRates.manage', 'shippingLanes.manage',
+  ],
+};
+let backfilled = 0;
+if (newKeys.size > 0) {
+  for (const role of ROLES) {
+    const keys = role.permissions.filter((k) => newKeys.has(k));
+    if (keys.length) backfilled += await link(role.key, keys);
+  }
+  for (const [oldKey, replacements] of Object.entries(LEGACY)) {
+    const fresh = replacements.filter((k) => newKeys.has(k));
+    if (!fresh.length) continue;
+    const holders = await prisma.rolePermission.findMany({
+      where: { permission: { key: oldKey } },
+      select: { role: { select: { key: true } } },
+    });
+    for (const h of holders) backfilled += await link(h.role.key, fresh);
+  }
+}
+
 await prisma.$disconnect();
 
 // Effective permission sets are cached for 5 minutes under
 // `authz:v{N}:perms:u{id}`. A grant that lands only in MySQL is a grant the
 // sidebar ignores until that TTL expires; one INCR orphans the whole
 // generation atomically (the cache registry's `version` strategy).
-if (created > 0 || granted > 0) {
+if (created > 0 || granted > 0 || backfilled > 0) {
   // Fail fast and disconnect on the failure path too, or ioredis keeps the
   // event loop alive retrying a dead Redis and the script never exits.
   const redis = new Redis(process.env.REDIS_URL ?? 'redis://localhost:6379', {

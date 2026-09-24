@@ -38,7 +38,7 @@ export default function CountriesPage() {
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const bulkArchive = useBulkArchive<AdminCountryRow>({
     entity: "country",
-    permission: "countries.manage",
+    permission: "countries.delete",
     onDone: refresh,
   });
 
@@ -131,7 +131,7 @@ export default function CountriesPage() {
           {
             key: "create",
             label: "Add country",
-            permission: "countries.manage",
+            permission: "countries.create",
             onSelect: create.show,
           },
         ]}
@@ -150,7 +150,7 @@ export default function CountriesPage() {
             icon: <EditIcon />,
             tone: "primary",
             onSelect: edit.show,
-            permission: "countries.manage",
+            permission: "countries.edit",
           },
           {
             key: "delete",
@@ -160,7 +160,7 @@ export default function CountriesPage() {
             // "Delete" archives. The dialog shows the cascade before confirming,
             // and the Archive section restores it — nothing here is destructive.
             onSelect: remove.show,
-            permission: "countries.manage",
+            permission: "countries.delete",
           },
         ]}
       />

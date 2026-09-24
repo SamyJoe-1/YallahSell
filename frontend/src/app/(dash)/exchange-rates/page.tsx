@@ -119,7 +119,7 @@ export default function ExchangeRatesPage() {
             // the dialog paints populated on the next frame — nothing to
             // await.
             onSelect: edit.show,
-            permission: "countries.manage",
+            permission: "exchangeRates.manage",
           },
         ]}
       />

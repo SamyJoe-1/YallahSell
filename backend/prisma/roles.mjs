@@ -80,8 +80,12 @@ const MODERATION_LOCKED_KEYS = [
   // Users — read yes (incl. PII / contact columns), edit + status no
   'users.manage',
   'users.setStatus',
-  // Countries
-  'countries.manage',
+  // Countries, Exchange Rates, Shipping Lanes — read-only
+  'countries.create',
+  'countries.edit',
+  'countries.delete',
+  'exchangeRates.manage',
+  'shippingLanes.manage',
   // Finance — self wallet view stays; everyone-else + policy editing goes
   'wallet.manage',
   'wallet.review',
@@ -144,8 +148,6 @@ const supervisorPerms = [
   'areas.view',
   'areas.create',
   'areas.edit',
-  'exchangeRates.manage',
-  'shippingLanes.manage',
   // Orders — full reach across everyone's orders, no archive-delete
   'orders.view',
   'orders.viewAll',
