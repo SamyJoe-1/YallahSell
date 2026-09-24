@@ -520,7 +520,7 @@ export default function OrdersPage() {
           // `title` tooltip. A char cap, not just CSS `truncate`, because the
           // column has no fixed width and a long unbroken name otherwise
           // widens it and forces the table to scroll sideways.
-          const CLIENT_MAX = 14;
+          const CLIENT_MAX = 12;
           const shortName =
             o.clientName && o.clientName.length > CLIENT_MAX
               ? `${o.clientName.slice(0, CLIENT_MAX).trimEnd()}…`
@@ -624,7 +624,7 @@ export default function OrdersPage() {
 
     if (canAssign) {
       // Agent — "-" when nobody owns it; otherwise the name over the assigned
-      // date in a muted widget.
+      // date in a muted widget. Name is word-truncated: show first word + "…".
       cols.push({
         key: "agent",
         label: t("orders.col.agent"),
@@ -632,8 +632,12 @@ export default function OrdersPage() {
         render: (o) =>
           o.agentId ? (
             <div className="flex flex-col items-start gap-0.5">
-              <span className="truncate text-xs">
-                {agentNames[o.agentId] ?? `#${o.agentId}`}
+              <span className="text-xs" title={agentNames[o.agentId] ?? `#${o.agentId}`}>
+                {(() => {
+                  const name = agentNames[o.agentId] ?? `#${o.agentId}`;
+                  const spaceIdx = name.indexOf(" ");
+                  return spaceIdx > 0 ? `${name.slice(0, spaceIdx)}…` : name;
+                })()}
               </span>
               {o.assignedAt && (
                 <Pill tone="neutral">
@@ -655,8 +659,9 @@ export default function OrdersPage() {
       // Merchant — replaces the Type column (type now rides under the status).
       // `merchantLabel` is `#<id>` for everyone and `#<id> <username>` only for
       // a `users.viewPii` holder — the server decides, this just splits the
-      // string it was handed onto two lines. Staff-only, same as Agent: a
-      // merchant's own orders are all theirs, so the column is a no-op for them.
+      // string it was handed onto two lines. Username truncated to 10 chars.
+      // Staff-only, same as Agent: a merchant's own orders are all theirs,
+      // so the column is a no-op for them.
       cols.push({
         key: "merchant",
         label: t("col.merchant"),
@@ -664,14 +669,27 @@ export default function OrdersPage() {
         render: (o) => {
           const label = o.merchantLabel ?? `#${o.merchantId}`;
           const sp = label.indexOf(" ");
+          const USERNAME_MAX = 10;
           return sp === -1 ? (
-            <span className="truncate text-xs tabular-nums">{label}</span>
+            <span className="text-xs tabular-nums">{label}</span>
           ) : (
             <TwoLine
               primary={
-                <span className="truncate tabular-nums">{label.slice(0, sp)}</span>
+                <span className="text-xs tabular-nums">{label.slice(0, sp)}</span>
               }
-              secondary={<span className="truncate">{label.slice(sp + 1)}</span>}
+              secondary={
+                <span
+                  className="text-xs"
+                  title={label.slice(sp + 1)}
+                >
+                  {(() => {
+                    const username = label.slice(sp + 1);
+                    return username.length > USERNAME_MAX
+                      ? `${username.slice(0, USERNAME_MAX).trimEnd()}…`
+                      : username;
+                  })()}
+                </span>
+              }
             />
           );
         },
