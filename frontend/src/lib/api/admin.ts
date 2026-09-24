@@ -365,6 +365,8 @@ export interface AdminCountryRow {
   active: boolean;
   productsCount: number;
   inboundLanes: number;
+  citiesCount: number;
+  areasCount: number;
   fulfillmentFee?: string | null;
 }
 
@@ -377,7 +379,8 @@ export async function fetchCountries(
     `query AdminCountries(${LIST_VARS}, $active: Boolean) {
        adminCountries(${LIST_ARGS}, active: $active) {
          rows { id code name flagSvg currencyCode currencySymbol exchangeRate
-                usdPerUnit active productsCount inboundLanes fulfillmentFee }
+                usdPerUnit active productsCount inboundLanes citiesCount areasCount
+                fulfillmentFee }
          ${PAGE_INFO}
        }
      }`,
@@ -385,6 +388,79 @@ export async function fetchCountries(
     { auth: true },
   );
   return res.adminCountries;
+}
+
+// ── Cities / Areas ───────────────────────────────────────────────────────────
+
+export interface AdminCityRow {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  countryId: number;
+  countryName: string;
+  countryCode: string;
+  flagSvg?: string | null;
+  active: boolean;
+  sortOrder: number;
+  areasCount: number;
+}
+
+export async function fetchAdminCities(
+  q: URLSearchParams,
+): Promise<TablePage<AdminCityRow>> {
+  const res = await gql<{
+    adminCities: { rows: AdminCityRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminCities(${LIST_VARS}, $active: Boolean, $countryId: Int) {
+       adminCities(${LIST_ARGS}, active: $active, countryId: $countryId) {
+         rows { id nameEn nameAr countryId countryName countryCode flagSvg
+                active sortOrder areasCount }
+         ${PAGE_INFO}
+       }
+     }`,
+    {
+      ...baseVars(q),
+      active: bool(q.get("active")),
+      countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
+    },
+    { auth: true },
+  );
+  return res.adminCities;
+}
+
+export interface AdminAreaRow {
+  id: string;
+  nameEn: string;
+  nameAr: string;
+  cityId: string;
+  cityName: string;
+  countryId: number;
+  countryName: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export async function fetchAdminAreas(
+  q: URLSearchParams,
+): Promise<TablePage<AdminAreaRow>> {
+  const res = await gql<{
+    adminAreas: { rows: AdminAreaRow[]; pageInfo: PageInfo };
+  }>(
+    `query AdminAreas(${LIST_VARS}, $active: Boolean, $cityId: ID, $countryId: Int) {
+       adminAreas(${LIST_ARGS}, active: $active, cityId: $cityId, countryId: $countryId) {
+         rows { id nameEn nameAr cityId cityName countryId countryName active sortOrder }
+         ${PAGE_INFO}
+       }
+     }`,
+    {
+      ...baseVars(q),
+      active: bool(q.get("active")),
+      cityId: q.get("cityId") || undefined,
+      countryId: q.get("countryId") ? Number(q.get("countryId")) : undefined,
+    },
+    { auth: true },
+  );
+  return res.adminAreas;
 }
 
 /**

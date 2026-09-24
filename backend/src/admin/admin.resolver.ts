@@ -36,6 +36,10 @@ import {
   CategoryInput,
   CollectionInput,
   CountryInput,
+  CityInput,
+  AreaInput,
+  AdminCitiesArgs,
+  AdminAreasArgs,
   LaneInput,
   AdminSetPasswordInput,
   PermissionInput,
@@ -45,6 +49,8 @@ import {
 } from './admin.args';
 import {
   AdminCountryPageModel,
+  AdminCityPageModel,
+  AdminAreaPageModel,
   AdminLaneOriginModel,
   AdminLanePageModel,
   AdminPermissionPageModel,
@@ -171,6 +177,8 @@ export class AdminResolver {
     // it; the money-settled block lives in the cascade plan.
     order: 'orders.delete',
     country: 'countries.manage',
+    city: 'cities.manage',
+    area: 'areas.manage',
     lane: 'countries.manage',
     category: 'categories.manage',
     collection: 'collections.manage',
@@ -310,6 +318,18 @@ export class AdminResolver {
     @Args() args: AdminCountriesArgs,
   ): Promise<AdminCountryPageModel> {
     return this.catalog.countries(args);
+  }
+
+  @Query(() => AdminCityPageModel)
+  @Permissions('cities.view')
+  adminCities(@Args() args: AdminCitiesArgs): Promise<AdminCityPageModel> {
+    return this.catalog.cities(args);
+  }
+
+  @Query(() => AdminAreaPageModel)
+  @Permissions('areas.view')
+  adminAreas(@Args() args: AdminAreasArgs): Promise<AdminAreaPageModel> {
+    return this.catalog.areas(args);
   }
 
   /**
@@ -582,6 +602,24 @@ export class AdminResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<number> {
     return this.crud.saveCountry(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('cities.manage')
+  adminSaveCity(
+    @Args('input') input: CityInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.crud.saveCity(input, me.id);
+  }
+
+  @Mutation(() => ID)
+  @Permissions('areas.manage')
+  adminSaveArea(
+    @Args('input') input: AreaInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    return this.crud.saveArea(input, me.id);
   }
 
   @Mutation(() => Int)

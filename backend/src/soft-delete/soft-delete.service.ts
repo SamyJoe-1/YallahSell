@@ -399,7 +399,7 @@ export class SoftDeleteService {
         where: { id: batchId },
         data: { summaryJson: JSON.stringify(counts), totalRows: total },
       });
-      await this.invalidate(entity);
+      await this.invalidate(entity, id);
 
       this.activity.record({
         action: `${entity}.archived` as `${string}.archived`,
@@ -526,7 +526,7 @@ export class SoftDeleteService {
       where: { id: batchId },
       data: { restoredAt: new Date(), restoredBy: actorId ?? null },
     });
-    await this.invalidate(batch.rootType);
+    await this.invalidate(batch.rootType, batch.rootId);
 
     const total = counts.reduce((a, c) => a + c.count, 0);
 
@@ -874,7 +874,7 @@ export class SoftDeleteService {
       where: { id: batchId },
       data: { purgedAt: new Date(), purgedBy: actorId ?? null, purgedRows: total },
     });
-    await this.invalidate(batch.rootType);
+    await this.invalidate(batch.rootType, batch.rootId);
 
     this.activity.record({
       action: `${batch.rootType}.purged` as `${string}.purged`,
@@ -1101,12 +1101,36 @@ export class SoftDeleteService {
   }
 
   /**
+   * The order-form city/area pickers read flat `geo:*` keys (30d TTL, see
+   * GeoService) that no namespace bump reaches. Archive/restore of a city, an
+   * area, or a country (which cascades to both) must DEL exactly the keys it
+   * changed — same keys GeoService.invalidateCity/Area/Countries clear.
+   */
+  private async invalidateGeo(rootType: 'city' | 'area' | 'country', rootId: string): Promise<void> {
+    const id = BigInt(rootId);
+    const keys: string[] = [];
+    if (rootType === 'area') {
+      const r = await this.catalog.$queryRaw<Array<{ city_id: bigint }>>`SELECT city_id FROM areas WHERE id = ${id}`;
+      for (const x of r) keys.push(`geo:areas:${x.city_id}`);
+    } else if (rootType === 'city') {
+      const r = await this.catalog.$queryRaw<Array<{ country_id: number }>>`SELECT country_id FROM cities WHERE id = ${id}`;
+      for (const x of r) keys.push(`geo:cities:${x.country_id}`);
+      keys.push(`geo:areas:${rootId}`);
+    } else {
+      const r = await this.catalog.$queryRaw<Array<{ id: bigint }>>`SELECT id FROM cities WHERE country_id = ${Number(rootId)}`;
+      keys.push(`geo:cities:${rootId}`, 'geo:dialcodes', 'geo:countries', 'geo:countries:all');
+      for (const x of r) keys.push(`geo:areas:${x.id}`);
+    }
+    if (keys.length) await this.cache.del(...keys);
+  }
+
+  /**
    * Archiving or restoring changes what every catalog read may see, and those
    * reads are cache-first (CLAUDE.md §5.1). A version bump invalidates the whole
    * namespace in one write — no wildcard key scan, which at this cardinality
    * would be a production incident of its own.
    */
-  private async invalidate(rootType?: EntityKey | string): Promise<void> {
+  private async invalidate(rootType?: EntityKey | string, rootId?: string): Promise<void> {
     // These strings MUST match the `NS` constants on the services that own the
     // caches — 'catalog' (CatalogService + CatalogProductService), 'admincount'
     // (AdminCountService), 'export' (AdminExportService), 'authz'
@@ -1145,6 +1169,9 @@ export class SoftDeleteService {
     // user write. Scoped to `user`: no other entity feeds either picker.
     if (rootType === 'user') {
       await this.cache.del('ord:agents:all', 'adm:acctmgr:all');
+    }
+    if (rootId && (rootType === 'city' || rootType === 'area' || rootType === 'country')) {
+      await this.invalidateGeo(rootType, rootId);
     }
     // Over-tagging is cheap (see StorefrontPublisherService) — every
     // archive/restore/purge nudges the storefront's landing-page cache too,

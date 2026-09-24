@@ -269,6 +269,9 @@ export class AdminCountryRowModel {
   @Field(() => Int) productsCount!: number;
   /** How many lanes deliver INTO this country. 0 = nothing can be shipped here. */
   @Field(() => Int) inboundLanes!: number;
+  /** Live cities / areas under this country — the Cities and Areas columns. */
+  @Field(() => Int) citiesCount!: number;
+  @Field(() => Int) areasCount!: number;
   /** Delivery + call-centre fee, summed. Null when country_fees is unconfigured. */
   @Field({ nullable: true }) fulfillmentFee?: string;
   /** The three fees split apart — carried for the export. Null = no fee row. */
@@ -312,6 +315,47 @@ export class AdminCountryDetailModel {
 @ObjectType('AdminCountryPage')
 export class AdminCountryPageModel {
   @Field(() => [AdminCountryRowModel]) rows!: AdminCountryRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+// ── Cities / Areas ───────────────────────────────────────────────────────────
+
+@ObjectType('AdminCityRow')
+export class AdminCityRowModel {
+  @Field() id!: string;
+  @Field() nameEn!: string;
+  @Field() nameAr!: string;
+  @Field(() => Int) countryId!: number;
+  @Field() countryName!: string;
+  @Field() countryCode!: string;
+  @Field({ nullable: true }) flagSvg?: string;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+  @Field(() => Int) areasCount!: number;
+}
+
+@ObjectType('AdminCityPage')
+export class AdminCityPageModel {
+  @Field(() => [AdminCityRowModel]) rows!: AdminCityRowModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+@ObjectType('AdminAreaRow')
+export class AdminAreaRowModel {
+  @Field() id!: string;
+  @Field() nameEn!: string;
+  @Field() nameAr!: string;
+  @Field() cityId!: string;
+  @Field() cityName!: string;
+  @Field(() => Int) countryId!: number;
+  @Field() countryName!: string;
+  @Field() active!: boolean;
+  @Field(() => Int) sortOrder!: number;
+}
+
+@ObjectType('AdminAreaPage')
+export class AdminAreaPageModel {
+  @Field(() => [AdminAreaRowModel]) rows!: AdminAreaRowModel[];
   @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 

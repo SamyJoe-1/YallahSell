@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
-import { EditIcon, FlagCell, Num, Pill, StatusPill, TrashIcon } from "@/components/table/cells";
+import { EditIcon, EyeIcon, FlagCell, Num, Pill, StatusPill, TrashIcon } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDialog, useRowDialog } from "@/components/table/useRowDialog";
 import { CountryFormDialog } from "./CountryFormDialog";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
@@ -29,6 +30,7 @@ import { ArchiveDialog } from "@/components/form/ArchiveDialog";
  */
 export default function CountriesPage() {
   const { t } = useI18n();
+  const router = useAppRouter();
   const create = useDialog();
   const edit = useRowDialog<AdminCountryRow>();
   const remove = useRowDialog<AdminCountryRow>();
@@ -54,7 +56,18 @@ export default function CountriesPage() {
           </span>
         ),
       },
-      { key: "code", label: t("col.code"), sortable: true, render: (c) => <Num>{c.code}</Num> },
+      {
+        key: "cities",
+        label: t("col.cities"),
+        align: "end",
+        render: (c) => <Num>{c.citiesCount}</Num>,
+      },
+      {
+        key: "areas",
+        label: t("col.areas"),
+        align: "end",
+        render: (c) => <Num>{c.areasCount}</Num>,
+      },
       {
         key: "currency",
         sortable: true,
@@ -83,18 +96,6 @@ export default function CountriesPage() {
         label: t("col.products"),
         align: "end",
         render: (c) => <Num>{c.productsCount}</Num>,
-      },
-      {
-        key: "lanesIn",
-        sortable: true,
-        label: t("col.lanesIn"),
-        align: "end",
-        render: (c) =>
-          c.inboundLanes > 0 ? (
-            <Num>{c.inboundLanes}</Num>
-          ) : (
-            <Pill tone="danger" title={t("cell.unreachable")}>0</Pill>
-          ),
       },
       {
         key: "active",
@@ -135,6 +136,14 @@ export default function CountriesPage() {
           },
         ]}
         rowActions={[
+          {
+            key: "cities",
+            label: t("nav.cities"),
+            icon: <EyeIcon />,
+            tone: "success",
+            onSelect: (c) => router.push(`/cities?countryId=${c.id}`),
+            permission: "cities.view",
+          },
           {
             key: "edit",
             label: t("act.edit"),

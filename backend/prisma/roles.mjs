@@ -136,6 +136,12 @@ const supervisorPerms = [
   'profile.manage',
   // Products — look, don't touch
   'products.view',
+  // Geography — Countries are look-only; Cities and Areas are theirs to edit.
+  'countries.view',
+  'cities.view',
+  'cities.manage',
+  'areas.view',
+  'areas.manage',
   // Orders — full reach across everyone's orders, no archive-delete
   'orders.view',
   'orders.viewAll',

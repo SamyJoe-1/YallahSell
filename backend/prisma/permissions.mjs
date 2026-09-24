@@ -176,6 +176,8 @@ export const PERMISSIONS = [
   ['roles.view', 'roles'], ['roles.manage', 'roles'],
   ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
   ['countries.view', 'countries'], ['countries.manage', 'countries'],
+  ['cities.view', 'cities'], ['cities.manage', 'cities'],
+  ['areas.view', 'areas'], ['areas.manage', 'areas'],
   ['settings.manage', 'settings'],
   ['profile.manage', 'profile'],
   ['logs.view', 'logs'],

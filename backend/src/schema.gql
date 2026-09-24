@@ -57,6 +57,23 @@ type AdminArchivePageModel {
   rows: [ArchiveBatchModel!]!
 }
 
+type AdminAreaPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminAreaRow!]!
+}
+
+type AdminAreaRow {
+  active: Boolean!
+  cityId: String!
+  cityName: String!
+  countryId: Int!
+  countryName: String!
+  id: String!
+  nameAr: String!
+  nameEn: String!
+  sortOrder: Int!
+}
+
 type AdminBannerPageModel {
   pageInfo: AdminPageInfo!
   rows: [AdminBannerRowModel!]!
@@ -97,6 +114,24 @@ type AdminCategoryRowModel {
   nameRu: String!
   productsCount: Int!
   slug: String!
+  sortOrder: Int!
+}
+
+type AdminCityPage {
+  pageInfo: AdminPageInfo!
+  rows: [AdminCityRow!]!
+}
+
+type AdminCityRow {
+  active: Boolean!
+  areasCount: Int!
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  flagSvg: String
+  id: String!
+  nameAr: String!
+  nameEn: String!
   sortOrder: Int!
 }
 
@@ -150,7 +185,9 @@ type AdminCountryPage {
 
 type AdminCountryRow {
   active: Boolean!
+  areasCount: Int!
   callcenterFee: String
+  citiesCount: Int!
   code: String!
   currencyCode: String!
   currencySymbol: String
@@ -730,6 +767,15 @@ type Area {
   nameEn: String!
 }
 
+input AreaInput {
+  active: Boolean! = true
+  cityId: ID!
+  id: ID
+  nameAr: String!
+  nameEn: String!
+  sortOrder: Int! = 0
+}
+
 input AssignAccountManagerInput {
   managerId: ID
   userIds: [ID!]!
@@ -988,6 +1034,15 @@ type City {
   id: ID!
   nameAr: String!
   nameEn: String!
+}
+
+input CityInput {
+  active: Boolean! = true
+  countryId: Int!
+  id: ID
+  nameAr: String!
+  nameEn: String!
+  sortOrder: Int! = 0
 }
 
 input ClearAppLogsInput {
@@ -2179,8 +2234,10 @@ type Mutation {
   adminPurgeMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
   adminRestore(batchId: String!): ArchiveResultModel!
   adminRestoreMany(batchIds: [String!]!): BulkArchiveOpSummaryModel!
+  adminSaveArea(input: AreaInput!): ID!
   adminSaveBanner(input: BannerInput!): Int!
   adminSaveCategory(input: CategoryInput!): Int!
+  adminSaveCity(input: CityInput!): ID!
   adminSaveCollection(input: CollectionInput!): Int!
   adminSaveCountry(input: CountryInput!): Int!
   adminSaveLane(input: LaneInput!): Int!
@@ -3576,10 +3633,12 @@ type Query {
   adminActivityLog(action: String, actor: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, section: String, sort: String): AdminActivityPageModel!
   adminArchiveList(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, entity: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, restored: Boolean, search: String, sort: String, state: String): AdminArchivePageModel!
   adminArchivePreview(input: ArchiveInput!): DeletePreviewModel!
+  adminAreas(active: Boolean, cityId: ID, countryId: Int, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminAreaPage!
   adminBanner(id: ID!): AdminBannerRowModel!
   adminBanners(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminBannerPageModel!
   adminCategories(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCategoryPageModel!
   adminCategory(id: ID!): AdminCategoryRowModel!
+  adminCities(active: Boolean, countryId: Int, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCityPage!
   adminCollection(id: ID!): AdminCollectionRowModel!
   adminCollections(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCollectionPageModel!
   adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!

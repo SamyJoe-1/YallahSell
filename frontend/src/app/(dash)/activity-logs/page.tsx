@@ -39,6 +39,8 @@ const SECTIONS = [
   "role",
   "permission",
   "country",
+  "city",
+  "area",
   "category",
   "collection",
   "banner",

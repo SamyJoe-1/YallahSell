@@ -190,6 +190,42 @@ export async function saveCountry(input: CountryInput): Promise<number> {
   return res.adminSaveCountry;
 }
 
+export interface CityInput {
+  id?: string;
+  countryId: number;
+  nameEn: string;
+  nameAr: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export async function saveCity(input: CityInput): Promise<string> {
+  const res = await gql<{ adminSaveCity: string }>(
+    `mutation SaveCity($input: CityInput!) { adminSaveCity(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveCity;
+}
+
+export interface AreaInput {
+  id?: string;
+  cityId: string;
+  nameEn: string;
+  nameAr: string;
+  active: boolean;
+  sortOrder: number;
+}
+
+export async function saveArea(input: AreaInput): Promise<string> {
+  const res = await gql<{ adminSaveArea: string }>(
+    `mutation SaveArea($input: AreaInput!) { adminSaveArea(input: $input) }`,
+    { input },
+    { auth: true },
+  );
+  return res.adminSaveArea;
+}
+
 export interface CategoryInput {
   id?: number;
   nameAr: string;

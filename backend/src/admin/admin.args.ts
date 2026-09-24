@@ -286,6 +286,37 @@ export class AdminCountriesArgs extends AdminListArgs {
 }
 
 @ArgsType()
+export class AdminCitiesArgs extends AdminListArgs {
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  countryId?: number;
+}
+
+@ArgsType()
+export class AdminAreasArgs extends AdminListArgs {
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsNumberString()
+  cityId?: string;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  countryId?: number;
+}
+
+@ArgsType()
 export class AdminTradersArgs extends AdminListArgs {
   @Field({ nullable: true })
   @IsOptional()
@@ -503,6 +534,26 @@ export class CountryInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(255) image?: string;
   @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
   @Field(() => Int, { defaultValue: 0 }) @IsInt() sortOrder: number = 0;
+}
+
+@InputType()
+export class CityInput {
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() id?: string;
+  @Field(() => Int) @IsInt() countryId!: number;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameEn!: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameAr!: string;
+  @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+  @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) @Max(32767) sortOrder: number = 0;
+}
+
+@InputType()
+export class AreaInput {
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsNumberString() id?: string;
+  @Field(() => ID) @IsNumberString() cityId!: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameEn!: string;
+  @Field() @IsString() @IsNotEmpty() @MaxLength(190) nameAr!: string;
+  @Field({ defaultValue: true }) @IsBoolean() active: boolean = true;
+  @Field(() => Int, { defaultValue: 0 }) @IsInt() @Min(0) @Max(32767) sortOrder: number = 0;
 }
 
 @InputType()

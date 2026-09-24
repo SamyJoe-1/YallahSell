@@ -32,6 +32,8 @@ const SECTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "collection", label: "Collections" },
   { value: "banner", label: "Banners" },
   { value: "country", label: "Countries" },
+  { value: "city", label: "Cities" },
+  { value: "area", label: "Areas" },
   { value: "lane", label: "Shipping lanes" },
   { value: "integration", label: "Integrations" },
   { value: "role", label: "Roles" },

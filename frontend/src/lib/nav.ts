@@ -295,6 +295,8 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: "countries.view",
         children: [
           { key: "countries-all", labelKey: "nav.allCountries", href: "/countries" },
+          { key: "countries-cities", labelKey: "nav.cities", href: "/cities", permission: "cities.view" },
+          { key: "countries-areas", labelKey: "nav.areas", href: "/areas", permission: "areas.view" },
           { key: "countries-rates", labelKey: "nav.exchangeRates", href: "/exchange-rates" },
           { key: "countries-lanes", labelKey: "nav.shippingLanes", href: "/shipping-lanes" },
         ],

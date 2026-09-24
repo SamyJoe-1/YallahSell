@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import {
+  AdminCitiesArgs,
+  AdminAreasArgs,
   AdminCountriesArgs,
   AdminLanesArgs,
   AdminProductsArgs,
@@ -9,6 +11,8 @@ import {
   AdminTradersArgs,
 } from './admin.args';
 import {
+  AdminCityPageModel,
+  AdminAreaPageModel,
   AdminCountryDetailModel,
   AdminCountryPageModel,
   AdminLanePageModel,
@@ -447,6 +451,28 @@ export class AdminCatalogService {
       },
     });
 
+    // Cities per country are a plain grouped count; areas hang off cities, so
+    // they need one grouped join for the whole page (never one query per row).
+    const ids = rows.map((c) => c.id);
+    const [cityCounts, areaCounts] = ids.length
+      ? await Promise.all([
+          this.db.city.groupBy({
+            by: ['countryId'],
+            where: { countryId: { in: ids }, deletedAt: null },
+            _count: { _all: true },
+          }),
+          this.db.$queryRaw<Array<{ country_id: number; n: bigint }>>(
+            Prisma.sql`SELECT c.country_id AS country_id, COUNT(*) AS n
+                        FROM areas a JOIN cities c ON c.id = a.city_id
+                        WHERE c.country_id IN (${Prisma.join(ids)})
+                          AND a.deleted_at IS NULL AND c.deleted_at IS NULL
+                        GROUP BY c.country_id`,
+          ),
+        ])
+      : [[], []];
+    const citiesBy = new Map(cityCounts.map((r) => [r.countryId, r._count._all]));
+    const areasBy = new Map(areaCounts.map((r) => [Number(r.country_id), Number(r.n)]));
+
     return {
       rows: rows.map((c) => ({
         id: String(c.id),
@@ -468,12 +494,164 @@ export class AdminCatalogService {
         active: c.active,
         productsCount: c.productsCount,
         inboundLanes: c._count.lanesTo,
+        citiesCount: citiesBy.get(c.id) ?? 0,
+        areasCount: areasBy.get(c.id) ?? 0,
         fulfillmentFee: c.fees
           ? c.fees.deliveryFee.plus(c.fees.callcenterFee).toFixed(2)
           : undefined,
         deliveryFee: c.fees ? c.fees.deliveryFee.toFixed(2) : undefined,
         rtoFee: c.fees ? c.fees.rtoFee.toFixed(2) : undefined,
         callcenterFee: c.fees ? c.fees.callcenterFee.toFixed(2) : undefined,
+      })),
+      pageInfo: info,
+    };
+  }
+
+  // ── Cities / Areas ─────────────────────────────────────────────────────────
+
+  private static readonly CITY_SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.CityOrderByWithRelationInput
+  > = {
+    sortOrder: (dir) => ({ sortOrder: dir }),
+    name: (dir) => ({ nameEn: dir }),
+    country: (dir) => ({ country: { nameEn: dir } }),
+    active: (dir) => ({ active: dir }),
+  };
+
+  private static readonly AREA_SORTS: Record<
+    string,
+    (dir: 'asc' | 'desc') => Prisma.AreaOrderByWithRelationInput
+  > = {
+    sortOrder: (dir) => ({ sortOrder: dir }),
+    name: (dir) => ({ nameEn: dir }),
+    city: (dir) => ({ city: { nameEn: dir } }),
+    active: (dir) => ({ active: dir }),
+  };
+
+  /**
+   * Cache policy — the admin read namespace (bumped by every catalog write),
+   * keyed by the full filter. Cities change a few times a year.
+   */
+  async cities(args: AdminCitiesArgs): Promise<AdminCityPageModel> {
+    return this.reads.read('cities.list', args, [], () => this.loadCities(args));
+  }
+
+  private async loadCities(args: AdminCitiesArgs): Promise<AdminCityPageModel> {
+    const where: Prisma.CityWhereInput = {
+      deletedAt: null,
+      country: { deletedAt: null },
+    };
+    const picked = numericIds(args.ids);
+    if (picked) where.id = { in: picked.map(BigInt) };
+    if (args.countryId) where.countryId = args.countryId;
+    if (args.active !== undefined) where.active = args.active;
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      where.OR = [{ nameEn: { contains: q } }, { nameAr: { contains: q } }];
+    }
+
+    const total = await this.counts.count('cities', where, () =>
+      this.db.city.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.city.findMany({
+      where,
+      orderBy: orderBy(AdminCatalogService.CITY_SORTS, args.sort, args.dir, 'sortOrder'),
+      skip,
+      take,
+      select: {
+        id: true,
+        nameEn: true,
+        nameAr: true,
+        countryId: true,
+        active: true,
+        sortOrder: true,
+        country: { select: { nameEn: true, code: true, flagSvg: true } },
+      },
+    });
+
+    const ids = rows.map((r) => r.id);
+    const areaCounts = ids.length
+      ? await this.db.area.groupBy({
+          by: ['cityId'],
+          where: { cityId: { in: ids }, deletedAt: null },
+          _count: { _all: true },
+        })
+      : [];
+    const areasBy = new Map(areaCounts.map((r) => [r.cityId, r._count._all]));
+
+    return {
+      rows: rows.map((r) => ({
+        id: String(r.id),
+        nameEn: r.nameEn,
+        nameAr: r.nameAr,
+        countryId: r.countryId,
+        countryName: r.country.nameEn,
+        countryCode: r.country.code.toUpperCase(),
+        flagSvg: r.country.flagSvg || undefined,
+        active: r.active,
+        sortOrder: r.sortOrder,
+        areasCount: areasBy.get(r.id) ?? 0,
+      })),
+      pageInfo: info,
+    };
+  }
+
+  async areas(args: AdminAreasArgs): Promise<AdminAreaPageModel> {
+    return this.reads.read('areas.list', args, [], () => this.loadAreas(args));
+  }
+
+  private async loadAreas(args: AdminAreasArgs): Promise<AdminAreaPageModel> {
+    const where: Prisma.AreaWhereInput = {
+      deletedAt: null,
+      city: { deletedAt: null },
+    };
+    const picked = numericIds(args.ids);
+    if (picked) where.id = { in: picked.map(BigInt) };
+    if (args.cityId) where.cityId = BigInt(args.cityId);
+    if (args.countryId) where.city = { deletedAt: null, countryId: args.countryId };
+    if (args.active !== undefined) where.active = args.active;
+    if (args.search?.trim()) {
+      const q = args.search.trim();
+      where.OR = [{ nameEn: { contains: q } }, { nameAr: { contains: q } }];
+    }
+
+    const total = await this.counts.count('areas', where, () =>
+      this.db.area.count({ where }),
+    );
+    const { skip, take, info } = paginate(args, total);
+
+    const rows = await this.db.area.findMany({
+      where,
+      orderBy: orderBy(AdminCatalogService.AREA_SORTS, args.sort, args.dir, 'sortOrder'),
+      skip,
+      take,
+      select: {
+        id: true,
+        nameEn: true,
+        nameAr: true,
+        cityId: true,
+        active: true,
+        sortOrder: true,
+        city: {
+          select: { nameEn: true, countryId: true, country: { select: { nameEn: true } } },
+        },
+      },
+    });
+
+    return {
+      rows: rows.map((r) => ({
+        id: String(r.id),
+        nameEn: r.nameEn,
+        nameAr: r.nameAr,
+        cityId: String(r.cityId),
+        cityName: r.city.nameEn,
+        countryId: r.city.countryId,
+        countryName: r.city.country.nameEn,
+        active: r.active,
+        sortOrder: r.sortOrder,
       })),
       pageInfo: info,
     };

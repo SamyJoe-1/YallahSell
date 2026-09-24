@@ -126,6 +126,20 @@ const COUNTRY: CascadePlan = {
       where: 'country_id = :root',
     },
     {
+      table: 'cities',
+      label: 'Cities',
+      db: 'catalog',
+      where: 'country_id = :root',
+    },
+    {
+      table: 'areas',
+      label: 'Areas',
+      db: 'catalog',
+      // Re-derived from the country (invariant 1), not from "cities archived a
+      // moment ago", so an area of a city archived last month is not swept in.
+      where: 'city_id IN (SELECT id FROM cities WHERE country_id = :root)',
+    },
+    {
       table: 'service_requests',
       label: 'Service requests',
       db: 'catalog',
@@ -154,6 +168,23 @@ const COUNTRY: CascadePlan = {
       requiresBatch: true,
     },
   ],
+};
+
+/** CITY — its areas are owned outright; clients/orders keep their own copy. */
+const CITY: CascadePlan = {
+  table: 'cities',
+  db: 'catalog',
+  label: 'City',
+  labelColumn: 'name_en',
+  steps: [{ table: 'areas', label: 'Areas', db: 'catalog', where: 'city_id = :root' }],
+};
+
+const AREA: CascadePlan = {
+  table: 'areas',
+  db: 'catalog',
+  label: 'Area',
+  labelColumn: 'name_en',
+  steps: [],
 };
 
 /**
@@ -461,6 +492,8 @@ const ORDER: CascadePlan = {
 export const CASCADE_PLANS = {
   order: ORDER,
   country: COUNTRY,
+  city: CITY,
+  area: AREA,
   category: CATEGORY,
   product: PRODUCT,
   offer: OFFER,

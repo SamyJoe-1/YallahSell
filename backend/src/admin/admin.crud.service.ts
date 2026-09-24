@@ -22,6 +22,8 @@ import {
   newAccessToken,
 } from '../auth/access-link';
 import type {
+  AreaInput,
+  CityInput,
   BannerInput,
   CategoryInput,
   CollectionInput,
@@ -215,6 +217,114 @@ export class AdminCrudService {
       diff: this.diff(before, data),
     });
     return id;
+  }
+
+  // ── Cities / Areas ─────────────────────────────────────────────────────────
+
+  async saveCity(input: CityInput, actorId: bigint | null): Promise<string> {
+    const id = input.id ? BigInt(input.id) : null;
+    const nameEn = input.nameEn.trim();
+
+    const country = await this.db.country.findFirst({
+      where: { id: input.countryId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!country) throw AppException.notFound('Country not found.');
+
+    // uq_cities_scope is (country, name_en) and archived rows still hold it, so
+    // the check must see them too — otherwise the write dies on the index.
+    const clash = await this.db.city.findFirst({
+      where: { countryId: input.countryId, nameEn, ...(id ? { id: { not: id } } : {}) },
+      select: { id: true, deletedAt: true },
+    });
+    if (clash) {
+      throw AppException.conflict(
+        clash.deletedAt
+          ? `City ${nameEn} exists in the Archive for this country — restore it instead.`
+          : `City ${nameEn} already exists in this country.`,
+      );
+    }
+
+    const before = id ? await this.db.city.findUnique({ where: { id } }) : null;
+    const data = {
+      countryId: input.countryId,
+      nameEn,
+      nameAr: input.nameAr.trim(),
+      active: input.active,
+      sortOrder: input.sortOrder,
+    };
+    const row = id
+      ? await this.db.city.update({ where: { id }, data })
+      : await this.db.city.create({ data });
+
+    await this.invalidateCatalog();
+    // The client forms' city picker reads its own flat `geo:cities:{country}`
+    // key — outside the versioned namespace, so it needs an explicit del. A city
+    // moved between countries dirties both lists.
+    await this.geo.invalidateCity(input.countryId);
+    if (before && before.countryId !== input.countryId) {
+      await this.geo.invalidateCity(before.countryId);
+    }
+    this.activity.record({
+      action: id ? 'city.updated' : 'city.created',
+      entityType: 'city',
+      entityId: row.id,
+      entityLabel: nameEn,
+      summary: `${id ? 'Updated' : 'Created'} city ${nameEn}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return String(row.id);
+  }
+
+  async saveArea(input: AreaInput, actorId: bigint | null): Promise<string> {
+    const id = input.id ? BigInt(input.id) : null;
+    const cityId = BigInt(input.cityId);
+    const nameEn = input.nameEn.trim();
+
+    const city = await this.db.city.findFirst({
+      where: { id: cityId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!city) throw AppException.notFound('City not found.');
+
+    const clash = await this.db.area.findFirst({
+      where: { cityId, nameEn, ...(id ? { id: { not: id } } : {}) },
+      select: { id: true, deletedAt: true },
+    });
+    if (clash) {
+      throw AppException.conflict(
+        clash.deletedAt
+          ? `Area ${nameEn} exists in the Archive for this city — restore it instead.`
+          : `Area ${nameEn} already exists in this city.`,
+      );
+    }
+
+    const before = id ? await this.db.area.findUnique({ where: { id } }) : null;
+    const data = {
+      cityId,
+      nameEn,
+      nameAr: input.nameAr.trim(),
+      active: input.active,
+      sortOrder: input.sortOrder,
+    };
+    const row = id
+      ? await this.db.area.update({ where: { id }, data })
+      : await this.db.area.create({ data });
+
+    await this.invalidateCatalog();
+    await this.geo.invalidateArea(cityId);
+    if (before && before.cityId !== cityId) await this.geo.invalidateArea(before.cityId);
+    this.activity.record({
+      action: id ? 'area.updated' : 'area.created',
+      entityType: 'area',
+      entityId: row.id,
+      entityLabel: nameEn,
+      summary: `${id ? 'Updated' : 'Created'} area ${nameEn}`,
+      actorId,
+      diff: this.diff(before, data),
+    });
+    return String(row.id);
   }
 
   // ── Categories ─────────────────────────────────────────────────────────────
