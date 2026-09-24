@@ -305,9 +305,7 @@ export class OrderIngestService {
             `Publish or activate it, then retry.`,
         );
       }
-      if (sku.traderPrice === null) {
-        // A seller's share row is proof of stock, not an offer — costing it at
-        // zero would inflate profit on every order it touched.
+      if (wantSaleType === 'dropshipping' && sku.traderPrice === null) {
         throw new IntakeTerminal(`SKU "${line.sku}" has no trader price`);
       }
       const k = sku.id.toString();
@@ -318,7 +316,7 @@ export class OrderIngestService {
           skuId: sku.id,
           productId: sku.productId,
           qty: line.quantity,
-          unitCost: sku.traderPrice,
+          unitCost: sku.traderPrice ?? new Prisma.Decimal(0),
         });
       }
     }

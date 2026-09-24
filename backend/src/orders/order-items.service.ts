@@ -166,6 +166,7 @@ export class OrderItemsService {
         traderPrice: true,
         code: true,
         isFreeGift: true,
+        saleType: true,
       },
     });
     if (!sku) throw AppException.notFound('Product variant not found');
@@ -184,7 +185,7 @@ export class OrderItemsService {
         'That product is not sold in this order’s country',
       );
     }
-    if (sku.traderPrice === null) {
+    if (sku.saleType === 'dropshipping' && sku.traderPrice === null) {
       throw AppException.validation(
         'That variant has no price set and cannot be sold',
       );
@@ -262,7 +263,7 @@ export class OrderItemsService {
         order.merchantKey,
         order.countryId,
       );
-      const traderPrice = sku.traderPrice!;
+      const traderPrice = sku.traderPrice ?? new Prisma.Decimal(0);
 
       if (input.qty <= 0) {
         throw AppException.validation('Quantity must be at least 1');

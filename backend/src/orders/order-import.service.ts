@@ -613,11 +613,9 @@ export class OrderImportService {
           break;
         }
 
-        // A seller's share row carries no `trader_price` — it is proof of stock
-        // held, not an offer. Costing it at zero would inflate the profit on
-        // every order it touched, so it is refused outright, exactly as
-        // `OrderItemsService.resolveSku` refuses it on the manual path.
-        if (inScope.traderPrice === null) {
+        // Dropshipping platform SKUs require a trader price, but wholesale / service
+        // SKUs belong to the merchant/seller and do not require platform trader prices.
+        if (wantedSaleType === 'dropshipping' && inScope.traderPrice === null) {
           fail('sku_unpriced', line.code, line.row);
           rejected = true;
           break;
@@ -631,7 +629,7 @@ export class OrderImportService {
             skuId: inScope.id,
             productId: inScope.productId,
             qty: line.qty,
-            unitCost: inScope.traderPrice,
+            unitCost: inScope.traderPrice ?? new Prisma.Decimal(0),
           });
         }
       }
