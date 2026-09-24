@@ -500,7 +500,7 @@ export class AdminResolver {
 
   /** The Exchange Rates screen's own write — currency, symbol, rate. */
   @Mutation(() => Boolean)
-  @Permissions('countries.manage')
+  @Permissions('exchangeRates.manage')
   async adminUpdateCountryCurrency(
     @Args('input') input: UpdateCountryCurrencyInput,
   ): Promise<boolean> {
@@ -510,7 +510,7 @@ export class AdminResolver {
 
   /** The Shipping Lanes screen's own write — delivery + call-centre fee. */
   @Mutation(() => Boolean)
-  @Permissions('countries.manage')
+  @Permissions('exchangeRates.manage')
   async adminUpdateCountryFees(
     @Args('input') input: UpdateCountryFeesInput,
     @CurrentUser() me: AuthContextUser,
@@ -520,7 +520,7 @@ export class AdminResolver {
   }
 
   @Mutation(() => Int)
-  @Permissions('countries.manage')
+  @Permissions('shippingLanes.manage')
   adminUpsertLane(@Args('input') input: UpsertLaneInput): Promise<number> {
     return this.writes.upsertLane(input);
   }
@@ -540,7 +540,7 @@ export class AdminResolver {
   }
 
   @Mutation(() => Boolean)
-  @Permissions('countries.manage')
+  @Permissions('shippingLanes.manage')
   async adminDeleteLane(
     @Args('id', { type: () => Int }) id: number,
   ): Promise<boolean> {

@@ -139,9 +139,13 @@ const supervisorPerms = [
   // Geography — Countries are look-only; Cities and Areas are theirs to edit.
   'countries.view',
   'cities.view',
-  'cities.manage',
+  'cities.create',
+  'cities.edit',
   'areas.view',
-  'areas.manage',
+  'areas.create',
+  'areas.edit',
+  'exchangeRates.manage',
+  'shippingLanes.manage',
   // Orders — full reach across everyone's orders, no archive-delete
   'orders.view',
   'orders.viewAll',

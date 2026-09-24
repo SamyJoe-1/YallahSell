@@ -182,12 +182,13 @@ export interface CountryInput {
 }
 
 export async function saveCountry(input: CountryInput): Promise<number> {
-  const res = await gql<{ adminSaveCountry: number }>(
-    `mutation SaveCountry($input: CountryInput!) { adminSaveCountry(input: $input) }`,
+  const mutation = input.id ? 'adminEditCountry' : 'adminCreateCountry';
+  const res = await gql<Record<string, number>>(
+    `mutation SaveCountry($input: CountryInput!) { ${mutation}(input: $input) }`,
     { input },
     { auth: true },
   );
-  return res.adminSaveCountry;
+  return res[mutation];
 }
 
 export interface CityInput {
@@ -200,12 +201,13 @@ export interface CityInput {
 }
 
 export async function saveCity(input: CityInput): Promise<string> {
-  const res = await gql<{ adminSaveCity: string }>(
-    `mutation SaveCity($input: CityInput!) { adminSaveCity(input: $input) }`,
+  const mutation = input.id ? 'adminEditCity' : 'adminCreateCity';
+  const res = await gql<Record<string, string>>(
+    `mutation SaveCity($input: CityInput!) { ${mutation}(input: $input) }`,
     { input },
     { auth: true },
   );
-  return res.adminSaveCity;
+  return res[mutation];
 }
 
 export interface AreaInput {
@@ -218,12 +220,13 @@ export interface AreaInput {
 }
 
 export async function saveArea(input: AreaInput): Promise<string> {
-  const res = await gql<{ adminSaveArea: string }>(
-    `mutation SaveArea($input: AreaInput!) { adminSaveArea(input: $input) }`,
+  const mutation = input.id ? 'adminEditArea' : 'adminCreateArea';
+  const res = await gql<Record<string, string>>(
+    `mutation SaveArea($input: AreaInput!) { ${mutation}(input: $input) }`,
     { input },
     { auth: true },
   );
-  return res.adminSaveArea;
+  return res[mutation];
 }
 
 export interface CategoryInput {
