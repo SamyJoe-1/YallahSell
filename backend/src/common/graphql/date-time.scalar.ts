@@ -1,5 +1,7 @@
 import { Scalar, CustomScalar } from '@nestjs/graphql';
 import { Kind, ValueNode } from 'graphql';
+import { logContext } from '../../logging/log-context';
+import { naiveWallClockToInstant } from '../datetime/zoned-time';
 
 /**
  * Root-level fix for a recurring class of bug (see OrdersMapper.toPage,
@@ -16,13 +18,38 @@ import { Kind, ValueNode } from 'graphql';
  * Registering a provider named 'DateTime' overrides Nest's built-in scalar of
  * the same name — `@Field(() => Date)` resolves to whichever 'DateTime'
  * scalar is registered, built-in or this one.
+ *
+ * INPUT TIMEZONES — the second job of this scalar.
+ * A date picker yields a NAIVE wall clock ("2026-09-25 15:00", no offset).
+ * `new Date()` reads that in the SERVER's zone, so the stored instant depended
+ * on where Node ran (Cairo box: right by luck; UTC box: 3h ahead, and "a call
+ * cannot be logged in the future"). The browser now sends its zone as
+ * `x-cs-tz`; a naive string is read in THAT zone. Anything else — an ISO string
+ * with `Z`/offset, a date-only value, an epoch number, a request with no or an
+ * invalid header — takes the exact previous path, and any failure in the
+ * conversion falls back to it too.
  */
+function parseInput(value: string | number): Date {
+  if (typeof value === 'string') {
+    try {
+      const tz = logContext.get()?.tz;
+      if (tz) {
+        const zoned = naiveWallClockToInstant(value, tz);
+        if (zoned && !isNaN(zoned.getTime())) return zoned;
+      }
+    } catch {
+      // fall through to the legacy parse
+    }
+  }
+  return new Date(value);
+}
+
 @Scalar('DateTime', () => Date)
 export class DateTimeScalar implements CustomScalar<string, Date | null> {
   description = 'A date-time string at UTC, compliant with ISO-8601.';
 
   parseValue(value: unknown): Date {
-    return new Date(value as string | number);
+    return parseInput(value as string | number);
   }
 
   serialize(value: unknown): string | null {
@@ -39,7 +66,7 @@ export class DateTimeScalar implements CustomScalar<string, Date | null> {
   }
 
   parseLiteral(ast: ValueNode): Date | null {
-    if (ast.kind === Kind.STRING) return new Date(ast.value);
+    if (ast.kind === Kind.STRING) return parseInput(ast.value);
     if (ast.kind === Kind.INT || ast.kind === Kind.FLOAT) {
       return new Date(Number(ast.value));
     }

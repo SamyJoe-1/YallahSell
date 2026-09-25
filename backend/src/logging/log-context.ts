@@ -29,6 +29,8 @@ export interface LogRequestContext {
   op?: string;
   /** Frontend route the request came from (x-cs-page header). */
   route?: string;
+  /** Caller's IANA timezone (x-cs-tz header, validated). Read by DateTimeScalar. */
+  tz?: string;
   /** Authenticated user id, filled in by the auth guard. */
   userId?: string;
   /** Explicit section override set by a resolver/service (@LogSection). */

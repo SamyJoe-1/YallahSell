@@ -12,6 +12,7 @@ import { AppExceptionFilter } from './common/errors/app-exception.filter';
 import { perfContext, perfLog } from './perf/perf-log';
 import { appLog } from './logging/app-log';
 import { logContext } from './logging/log-context';
+import { isValidTimeZone } from './common/datetime/zoned-time';
 import { logStats } from './logging/log-stats';
 
 /**
@@ -200,7 +201,12 @@ async function bootstrap() {
       const rawPage = req?.headers?.['x-cs-page'];
       const route =
         typeof rawPage === 'string' ? rawPage.slice(0, 300) : undefined;
-      logContext.run({ route }, () => {
+      // Caller's timezone, so DateTimeScalar can read a naive picker string in
+      // the user's zone instead of the server's. Unknown/absent ⇒ undefined ⇒
+      // the scalar behaves exactly as it did before this header existed.
+      const rawTz = req?.headers?.['x-cs-tz'];
+      const tz = isValidTimeZone(rawTz) ? rawTz : undefined;
+      logContext.run({ route, tz }, () => {
         if (runtimeFlags.perfLogMode) perfContext.run(next);
         else next();
       });

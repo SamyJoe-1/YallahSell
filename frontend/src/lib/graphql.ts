@@ -59,6 +59,22 @@ interface RequestOptions {
  */
 const REQUEST_TIMEOUT_MS = 20_000;
 
+/**
+ * Tells the API which zone this browser's wall clock is in, so a naive
+ * "2026-09-25 15:00" from a date picker is stored as the right UTC instant.
+ * Browser-only: during SSR `Intl` reports the SERVER's zone, which says nothing
+ * about the user. Never throws — a missing header just means legacy parsing.
+ */
+function browserTimeZoneHeader(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz ? { "x-cs-tz": tz } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function raw<T>(
   query: string,
   variables: Record<string, unknown>,
@@ -78,6 +94,7 @@ async function raw<T>(
         // Perf correlation (x-cs-nav / x-cs-page): lets the backend attribute
         // this operation to the page & navigation that triggered it.
         ...getPerfHeaders(),
+        ...browserTimeZoneHeader(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ query, variables }),
