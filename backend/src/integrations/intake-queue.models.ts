@@ -43,6 +43,7 @@ export enum IntakeJobSourceGql {
   custom = 'custom',
   google_sheet = 'google_sheet',
   excel = 'excel',
+  salla = 'salla',
 }
 registerEnumType(IntakeJobSourceGql, { name: 'IntakeJobSource' });
 

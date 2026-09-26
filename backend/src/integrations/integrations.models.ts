@@ -42,6 +42,7 @@ export enum IntegrationTypeGql {
   shopify = 'shopify',
   easy_order = 'easy_order',
   custom = 'custom',
+  salla = 'salla',
 }
 registerEnumType(IntegrationTypeGql, {
   name: 'IntegrationType',
@@ -108,6 +109,12 @@ export class IntegrationTargetModel {
    * store proved its identity; absent means it has not yet.
    */
   @Field({ nullable: true }) shopDomain?: string;
+
+  // ── Salla ──────────────────────────────────────────────────────────────────
+  /** PLATFORM-ASSERTED Salla merchant id, claimed on the first webhook. */
+  @Field({ nullable: true }) sallaMerchantId?: string;
+  /** Whether a Salla signing secret/token is stored (the value never leaves). */
+  @Field({ defaultValue: false }) hasWebhookSecret!: boolean;
 
   // ── Google Sheet ───────────────────────────────────────────────────────────
   /** The reusable `GoogleOAuthAccount` this sheet reads through (048). */
@@ -490,6 +497,28 @@ export class SaveIntegrationInput {
   @IsString()
   @MaxLength(512)
   storefrontUrl?: string;
+
+  /**
+   * Salla only. The signing secret / token Salla shows when the webhook is
+   * created. Sealed at rest, never returned. Omit to leave unchanged; empty
+   * string clears it.
+   */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  sallaWebhookSecret?: string;
+
+  /**
+   * Salla only. The merchant's Salla store id — what the app-level webhook
+   * (`POST /webhook/salla`) uses to route an event to this connection.
+   * Digits only; empty string clears it.
+   */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(18)
+  sallaMerchantId?: string;
 
   @Field({ nullable: true })
   @IsOptional()

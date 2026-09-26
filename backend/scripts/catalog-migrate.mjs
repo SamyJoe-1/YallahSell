@@ -73,6 +73,8 @@ function connOpts() {
     // semicolon inside a string literal or a comment, which is exactly the kind
     // of bug that corrupts a migration halfway through.
     multipleStatements: true,
+    // MySQL 8 caching_sha2_password over a non-TLS link needs the server RSA key.
+    allowPublicKeyRetrieval: true,
   };
 }
 

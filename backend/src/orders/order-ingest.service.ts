@@ -62,6 +62,7 @@ import type { OrderType } from './order-status';
 import {
   customAdapter,
   easyOrderAdapter,
+  sallaAdapter,
   parseJsonObject,
   sheetAdapter,
   shopifyAdapter,
@@ -138,6 +139,7 @@ export class OrderIngestService {
         feeProfile: { select: { operation: true } },
         shopify: { select: { storefrontUrl: true } },
         easyOrder: { select: { storefrontUrl: true } },
+        salla: { select: { storefrontUrl: true } },
         custom: { select: { document: true, platformUrl: true } },
         googleSheet: {
           select: { columnMapping: true, spreadsheetId: true, sheetName: true },
@@ -562,6 +564,7 @@ export class OrderIngestService {
     integ: {
       shopify: { storefrontUrl: string | null } | null;
       easyOrder: { storefrontUrl: string | null } | null;
+      salla: { storefrontUrl: string | null } | null;
       custom: { document: Prisma.JsonValue; platformUrl: string | null } | null;
       googleSheet: {
         columnMapping: Prisma.JsonValue;
@@ -574,6 +577,10 @@ export class OrderIngestService {
       case 'shopify':
         return shopifyAdapter(body as Record<string, any>, headers, {
           storefrontUrl: integ.shopify?.storefrontUrl ?? null,
+        });
+      case 'salla':
+        return sallaAdapter(body as Record<string, any>, {
+          storefrontUrl: integ.salla?.storefrontUrl ?? null,
         });
       case 'easy_order':
         return easyOrderAdapter(body as Record<string, any>, {

@@ -1496,6 +1496,7 @@ enum IntakeJobSource {
   easy_order
   excel
   google_sheet
+  salla
   shopify
 }
 
@@ -1603,8 +1604,10 @@ type IntegrationTarget {
   googleAccountEmail: String
   googleAccountId: ID
   hasRefreshToken: Boolean!
+  hasWebhookSecret: Boolean!
   lastRowImported: Int!
   lastSyncedAt: String
+  sallaMerchantId: String
   sheetName: String
   shopDomain: String
   spreadsheetId: String
@@ -1631,6 +1634,7 @@ enum IntegrationType {
   custom
   easy_order
   google_sheet
+  salla
   shopify
 }
 
@@ -4306,6 +4310,8 @@ input SaveIntegrationInput {
   label: String
   mapping: MappingInputGql
   market: IntegrationMarket! = dropshipping
+  sallaMerchantId: String
+  sallaWebhookSecret: String
   sheetName: String
   skuIds: [ID!]
   spreadsheetId: String

@@ -965,6 +965,7 @@ model Integration {
   easyOrderId     Int?                    @map("easy_order_id") @db.UnsignedInt
   customId        Int?                    @map("custom_id") @db.UnsignedInt
   googleSheetId   Int?                    @map("google_sheet_id") @db.UnsignedInt
+  sallaId         Int?                    @map("salla_id") @db.UnsignedInt
   /// Denormalized ingest counters. "Has this connection ever delivered
   /// anything?" is the first question asked of an integration, and it must not
   /// become a COUNT over the leads table once that table is large.
@@ -988,6 +989,7 @@ model Integration {
   easyOrder       IntegrationEasyOrder?   @relation(fields: [easyOrderId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_easyorder")
   googleSheet     IntegrationGoogleSheet? @relation(fields: [googleSheetId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_gsheet")
   shopify         IntegrationShopify?     @relation(fields: [shopifyId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_shopify")
+  salla           IntegrationSalla?       @relation(fields: [sallaId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_int_salla")
   feeProfile      ProfileFee              @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Cascade, map: "fk_int_profile")
   orders          Order[]
   intakeJobs      IntegrationIntakeJob[]
@@ -1002,6 +1004,7 @@ model Integration {
   @@index([easyOrderId], map: "idx_int_easyorder")
   @@index([googleSheetId], map: "idx_int_gsheet")
   @@index([shopifyId], map: "idx_int_shopify")
+  @@index([sallaId], map: "idx_int_salla")
   @@map("integrations")
 }
 
@@ -1029,6 +1032,26 @@ model IntegrationShopify {
 
   @@index([userId], map: "idx_shopify_user")
   @@map("integration_shopify")
+}
+
+/// Salla (064). PUSH integration, only `order.created` is consumed.
+/// `merchantId` is PLATFORM-ASSERTED (the `merchant` field of every Salla
+/// payload), claimed on the first inbound webhook; UNIQUE = duplicate-store
+/// detection. `webhookSecretEnc` is the sealed secret/token Salla shows when the
+/// webhook is created, used to verify `X-Salla-Signature` / the Token strategy.
+model IntegrationSalla {
+  id               Int           @id @default(autoincrement()) @db.UnsignedInt
+  userId           BigInt        @map("user_id") @db.UnsignedBigInt
+  storeName        String        @map("store_name") @db.VarChar(160)
+  storefrontUrl    String?       @map("storefront_url") @db.VarChar(512)
+  merchantId       BigInt?       @unique(map: "uq_salla_merchant") @map("merchant_id") @db.UnsignedBigInt
+  webhookSecretEnc Bytes?        @map("webhook_secret_enc") @db.VarBinary(1024)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  integrations     Integration[]
+
+  @@index([userId], map: "idx_salla_user")
+  @@map("integration_salla")
 }
 
 /// EasyOrder. Verification is PASSIVE ONLY — it publishes no admin API we can
@@ -2895,6 +2918,7 @@ enum IntegrationType {
   shopify
   easy_order   @map("easy-order")
   custom
+  salla
 
   @@map("integration_type")
 }
@@ -2908,6 +2932,7 @@ enum IntegrationIntakeSource {
   custom
   google_sheet @map("google-sheet")
   excel
+  salla
 
   @@map("integration_intake_source")
 }

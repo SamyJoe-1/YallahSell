@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { seal } from '../common/crypto/secret-box';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -80,6 +81,7 @@ const TYPE_TO_URL: Record<IntegrationTypeGql, string> = {
   [IntegrationTypeGql.shopify]: 'shopify',
   [IntegrationTypeGql.easy_order]: 'easy-order',
   [IntegrationTypeGql.custom]: 'custom',
+  [IntegrationTypeGql.salla]: 'salla',
 };
 /** URL spelling → GraphQL/Prisma value. Used by the webhook route only. */
 export const TYPE_FROM_URL = Object.fromEntries(
@@ -92,6 +94,7 @@ const PUSH_TYPES = new Set([
   IntegrationTypeGql.shopify,
   IntegrationTypeGql.easy_order,
   IntegrationTypeGql.custom,
+  IntegrationTypeGql.salla,
 ]);
 /** Which types carry a merchant-authored field mapping. */
 const MAPPED_TYPES = new Set([
@@ -285,6 +288,7 @@ export class IntegrationsService {
               { shopify: { storeName: { contains: args.search.trim() } } },
               { easyOrder: { storeName: { contains: args.search.trim() } } },
               { custom: { platformName: { contains: args.search.trim() } } },
+              { salla: { storeName: { contains: args.search.trim() } } },
             ],
           }
         : {}),
@@ -338,6 +342,15 @@ export class IntegrationsService {
       },
       shopify: true,
       easyOrder: true,
+      salla: {
+        select: {
+          id: true,
+          storeName: true,
+          storefrontUrl: true,
+          merchantId: true,
+          webhookSecretEnc: true,
+        },
+      },
       custom: { select: { id: true, platformName: true, platformUrl: true } },
       googleSheet: { include: { oauthAccount: { select: { id: true, email: true } } } },
       _count: { select: { products: true } },
@@ -385,15 +398,19 @@ export class IntegrationsService {
       storeName:
         r.shopify?.storeName ??
         r.easyOrder?.storeName ??
+        r.salla?.storeName ??
         r.custom?.platformName ??
         r.googleSheet?.sheetName ??
         undefined,
       storefrontUrl:
         r.shopify?.storefrontUrl ??
         r.easyOrder?.storefrontUrl ??
+        r.salla?.storefrontUrl ??
         r.custom?.platformUrl ??
         undefined,
       shopDomain: r.shopify?.shopDomain ?? r.easyOrder?.shopDomain ?? undefined,
+      sallaMerchantId: r.salla?.merchantId?.toString() ?? undefined,
+      hasWebhookSecret: !!r.salla?.webhookSecretEnc,
       // 048: the linked reusable Google account. `googleAccountEmail` prefers
       // the account's own email over the legacy per-sheet column.
       googleAccountId: r.googleSheet?.oauthAccount?.id?.toString() ?? undefined,
@@ -1076,6 +1093,7 @@ export class IntegrationsService {
     existing: {
       shopifyId: number | null;
       easyOrderId: number | null;
+      sallaId: number | null;
       customId: number | null;
       googleSheetId: number | null;
     } | null,
@@ -1134,6 +1152,51 @@ export class IntegrationsService {
             userId: owner,
             storeName: name,
             storefrontUrl: input.storefrontUrl?.trim() || null,
+          },
+        });
+        return row.id;
+      }
+
+      case IntegrationTypeGql.salla: {
+        // Optional signing secret: undefined = leave as is, '' = clear.
+        const secretIn = input.sallaWebhookSecret?.trim();
+        const secretPatch =
+          input.sallaWebhookSecret === undefined
+            ? {}
+            : {
+                webhookSecretEnc: secretIn
+                  ? new Uint8Array(seal(secretIn))
+                  : null,
+              };
+        let merchantPatch: { merchantId?: bigint | null } = {};
+        if (input.sallaMerchantId !== undefined) {
+          const m = input.sallaMerchantId.trim();
+          if (m && !/^\d{1,18}$/.test(m)) {
+            throw AppException.validation(
+              'The Salla store id must be digits only.',
+            );
+          }
+          merchantPatch = { merchantId: m ? BigInt(m) : null };
+        }
+        if (existing?.sallaId) {
+          await tx.integrationSalla.update({
+            where: { id: existing.sallaId },
+            data: {
+              storeName: name,
+              storefrontUrl: input.storefrontUrl?.trim() || null,
+              ...secretPatch,
+              ...merchantPatch,
+            },
+          });
+          return existing.sallaId;
+        }
+        const row = await tx.integrationSalla.create({
+          data: {
+            userId: owner,
+            storeName: name,
+            storefrontUrl: input.storefrontUrl?.trim() || null,
+            ...secretPatch,
+            ...merchantPatch,
           },
         });
         return row.id;
@@ -1289,6 +1352,8 @@ export class IntegrationsService {
         return { shopifyId: id };
       case IntegrationTypeGql.easy_order:
         return { easyOrderId: id };
+      case IntegrationTypeGql.salla:
+        return { sallaId: id };
       case IntegrationTypeGql.custom:
         return { customId: id };
       case IntegrationTypeGql.google_sheet:

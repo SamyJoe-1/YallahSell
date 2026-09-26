@@ -102,6 +102,7 @@ export class IntegrationVerifyService {
         return this.testShopify(row, actorId);
       case 'easy_order':
       case 'custom':
+      case 'salla':
         return this.awaitingFirstCall(row);
       case 'google_sheet':
         return this.testGoogleSheet(row);
@@ -746,13 +747,21 @@ export class IntegrationVerifyService {
   async claimFromWebhook(
     integrationId: string,
     domain: string | null,
+    sallaMerchantId: string | null = null,
   ): Promise<void> {
     try {
       const row = await this.db.integration.findFirst({
         where: { id: integrationId, deletedAt: null },
-        include: { shopify: true, easyOrder: true },
+        include: { shopify: true, easyOrder: true, salla: true },
       });
       if (!row || row.verifiedAt) return;
+
+      if (row.salla && sallaMerchantId) {
+        await this.db.integrationSalla.update({
+          where: { id: row.salla.id },
+          data: { merchantId: BigInt(sallaMerchantId) },
+        });
+      }
 
       if (domain) {
         const clean = domain.trim().toLowerCase();

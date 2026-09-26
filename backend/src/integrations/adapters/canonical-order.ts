@@ -34,6 +34,7 @@ export type IntakeSource =
   | 'custom'
   | 'google_sheet'
   | 'excel'
+  | 'salla'
   /** Canonical-field bulk insert via the Partner REST API — no mapping layer. */
   | 'partner_rest';
 

@@ -104,6 +104,141 @@ export class WebhookController {
   ) {}
 
   /**
+   * SALLA APP-LEVEL WEBHOOK — `POST /webhook/salla` (one URL for the whole app).
+   *
+   * Salla's partner portal takes ONE webhook URL for the app, shared by every
+   * store that installs it, so there is no per-integration token in the path.
+   * Trust therefore comes from the app's signing secret (`SALLA_WEBHOOK_SECRET`,
+   * from the Salla app settings): `X-Salla-Signature` = hex HMAC-SHA256 of the
+   * raw body, or the Token strategy via `Authorization`. Unset secret => FAIL
+   * CLOSED (there is no URL token to fall back on).
+   *
+   * The store is identified by the payload's `merchant` id, matched against
+   * `integration_salla.merchant_id` (the merchant enters their Salla store id on
+   * the integration). Unknown / paused stores are acknowledged with 200 and
+   * dropped so Salla does not retry. After that it is the same replay-guard,
+   * enqueue, kick hand-off as the per-integration route.
+   */
+  @Post('salla')
+  @HttpCode(200)
+  async receiveSallaApp(
+    @Req() req: Request,
+  ): Promise<{ status: string; message?: string }> {
+    const raw = Buffer.isBuffer(req.body)
+      ? req.body
+      : Buffer.from(String(req.body ?? ''));
+
+    const appSecret = process.env.SALLA_WEBHOOK_SECRET?.trim();
+    if (!appSecret) {
+      WebhookController.logger.error(
+        'SALLA_WEBHOOK_SECRET is not set — rejecting the Salla app webhook.',
+      );
+      return { status: 'rejected' };
+    }
+    if (!this.sallaSecretMatches(appSecret, req, raw)) {
+      return this.reject('salla-app', 'Salla signature/token verification failed');
+    }
+
+    let parsed: Record<string, any> | null = null;
+    try {
+      const v: unknown = JSON.parse(raw.toString('utf8'));
+      parsed =
+        v && typeof v === 'object' && !Array.isArray(v)
+          ? (v as Record<string, any>)
+          : null;
+    } catch {
+      parsed = null;
+    }
+    if (!parsed) return this.reject('salla-app', 'body is not a JSON object');
+    if (parsed.event !== 'order.created') {
+      return { status: 'ignored', message: 'event not consumed' };
+    }
+
+    const merchant = String(parsed.merchant ?? '').replace(/[^0-9]/g, '');
+    if (!merchant || merchant.length > 18) {
+      return this.reject('salla-app', 'missing merchant id');
+    }
+    if (!(await this.underLimit(`salla:${merchant}`))) {
+      return { status: 'rate_limited' };
+    }
+
+    const store = await this.db.integrationSalla.findUnique({
+      where: { merchantId: BigInt(merchant) },
+      select: { id: true },
+    });
+    const integration = store
+      ? await this.db.integration.findFirst({
+          where: { sallaId: store.id, deletedAt: null },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, status: true, verifiedAt: true },
+        })
+      : null;
+    if (!integration) {
+      WebhookController.logger.warn(
+        `Salla app webhook: no integration linked to merchant ${merchant}`,
+      );
+      return { status: 'ignored', message: 'store not connected' };
+    }
+    if (!integration.status && integration.verifiedAt) {
+      return { status: 'ignored', message: 'integration is paused' };
+    }
+
+    const oid = parsed.data?.id;
+    const eventId =
+      typeof oid === 'number' || typeof oid === 'string'
+        ? `order.created:${String(oid)}`.slice(0, 100)
+        : createHash('sha256').update(raw).digest('hex');
+
+    try {
+      const firstTime = await this.cache.setNx(
+        `int:seen:${integration.id}:${eventId}`,
+        '1',
+        WebhookController.REPLAY_TTL_SEC,
+      );
+      if (!firstTime) return { status: 'ok', message: 'duplicate ignored' };
+    } catch {
+      WebhookController.logger.error('Redis unavailable — Salla replay guard OFF');
+    }
+
+    if (!integration.verifiedAt) {
+      void this.verify.claimFromWebhook(integration.id, null, merchant);
+    }
+
+    const outcome = await this.queue.enqueue({
+      integrationId: integration.id,
+      source: 'salla',
+      eventId,
+      rawPayload: raw.toString('utf8'),
+      headers: this.safeHeaders(req),
+    });
+    if (outcome === 'queued') this.consumer.kick();
+    WebhookController.logger.log(
+      `Salla app webhook ${outcome} merchant=${merchant} integration=${integration.id}`,
+    );
+    return {
+      status: 'ok',
+      message: outcome === 'duplicate' ? 'duplicate ignored' : undefined,
+    };
+  }
+
+  /** Signature (hex HMAC of the raw body) or Token (Authorization) match. */
+  private sallaSecretMatches(secret: string, req: Request, raw: Buffer): boolean {
+    const safeEq = (a: string, b: string): boolean => {
+      const x = Buffer.from(a, 'utf8');
+      const y = Buffer.from(b, 'utf8');
+      return x.length === y.length && timingSafeEqual(x, y);
+    };
+    const signature = req.get('X-Salla-Signature');
+    if (signature) {
+      const expected = createHmac('sha256', secret).update(raw).digest('hex');
+      return safeEq(signature.trim().toLowerCase(), expected);
+    }
+    const auth = req.get('Authorization');
+    if (auth) return safeEq(auth.replace(/^Bearer\s+/i, '').trim(), secret);
+    return false;
+  }
+
+  /**
    * Always HTTP 200, with the outcome in the body.
    *
    * Deliberate, and it looks wrong at first glance. Shopify RETRIES any
@@ -140,7 +275,7 @@ export class WebhookController {
 
     const integration = await this.db.integration.findFirst({
       where: { secretHash, deletedAt: null },
-      include: { shopify: true, easyOrder: true, custom: true },
+      include: { shopify: true, easyOrder: true, custom: true, salla: true },
     });
     // The id in the path must ALSO match. The secret alone identifies the row,
     // so this only catches a mismatched pairing — but a URL whose two halves
@@ -179,6 +314,52 @@ export class WebhookController {
       }
     }
 
+    // ── 3b. Salla: signature/token, event filter, store identity ─────────────
+    // Salla delivers EVERY subscribed event to the one URL. Only `order.created`
+    // becomes an order; the rest are acknowledged and dropped (200, so Salla
+    // never retries something we will never act on).
+    let sallaMerchant: string | null = null;
+    let sallaEventId: string | null = null;
+    if (type === 'salla') {
+      const verdict = this.verifySallaAuth(integration, req, raw);
+      if (verdict === 'invalid') {
+        return this.reject(id, 'Salla signature/token verification failed');
+      }
+      if (verdict === 'unconfigured') {
+        WebhookController.logger.warn(
+          `Integration ${id}: accepted an unsigned Salla webhook — no signing secret configured.`,
+        );
+      }
+      let parsed: Record<string, any> | null = null;
+      try {
+        const v: unknown = JSON.parse(raw.toString('utf8'));
+        parsed =
+          v && typeof v === 'object' && !Array.isArray(v)
+            ? (v as Record<string, any>)
+            : null;
+      } catch {
+        parsed = null;
+      }
+      if (!parsed) return this.reject(id, 'Salla body is not a JSON object');
+      if (parsed.event !== 'order.created') {
+        return { status: 'ignored', message: 'event not consumed' };
+      }
+      sallaMerchant =
+        typeof parsed.merchant === 'number' || typeof parsed.merchant === 'string'
+          ? String(parsed.merchant).replace(/[^0-9]/g, '') || null
+          : null;
+      // Once a store is claimed, a payload from a DIFFERENT merchant on this URL
+      // is a leaked/misused URL, not an order for this connection.
+      const claimed = integration.salla?.merchantId;
+      if (claimed && sallaMerchant && claimed.toString() !== sallaMerchant) {
+        return this.reject(id, 'Salla merchant mismatch');
+      }
+      const oid = parsed.data?.id;
+      if (typeof oid === 'number' || typeof oid === 'string') {
+        sallaEventId = `order.created:${String(oid)}`.slice(0, 100);
+      }
+    }
+
     // A paused connection authenticates fine and is simply not accepting work.
     // Checked AFTER authentication so that "is this integration off?" is not
     // answerable by an unauthenticated caller.
@@ -187,7 +368,7 @@ export class WebhookController {
     }
 
     // ── 4. Replay / idempotency ──────────────────────────────────────────────
-    const eventId = this.eventId(req, raw);
+    const eventId = sallaEventId ?? this.eventId(req, raw);
     if (eventId) {
       const key = `int:seen:${id}:${eventId}`;
       let firstTime: boolean;
@@ -220,6 +401,7 @@ export class WebhookController {
       void this.verify.claimFromWebhook(
         integration.id,
         this.shopDomainHeader(req),
+        sallaMerchant,
       );
     }
 
@@ -341,6 +523,51 @@ export class WebhookController {
   }
 
   /**
+   * Salla authentication, over the RAW body.
+   *
+   * Salla offers two strategies, announced in `X-Salla-Security-Strategy`:
+   *   Signature — `X-Salla-Signature` = hex HMAC-SHA256(secret, rawBody)
+   *   Token     — `Authorization` carries the token itself
+   * The secret is the one Salla shows when the webhook is created, stored
+   * sealed on `integration_salla.webhook_secret_enc`. Without one, the URL
+   * secret alone authenticates (logged, same posture as unsigned Shopify).
+   * Comparisons are constant-time.
+   */
+  private verifySallaAuth(
+    integration: { salla?: { webhookSecretEnc?: Uint8Array | null } | null },
+    req: Request,
+    raw: Buffer,
+  ): 'valid' | 'invalid' | 'unconfigured' {
+    const sealed = integration.salla?.webhookSecretEnc;
+    if (!sealed) return 'unconfigured';
+    const secret = openOrNull(sealed);
+    if (!secret) {
+      WebhookController.logger.error(
+        'Salla webhook secret could not be decrypted — rejecting the webhook.',
+      );
+      return 'invalid';
+    }
+    const safeEq = (a: string, b: string): boolean => {
+      const x = Buffer.from(a, 'utf8');
+      const y = Buffer.from(b, 'utf8');
+      return x.length === y.length && timingSafeEqual(x, y);
+    };
+    const signature = req.get('X-Salla-Signature');
+    if (signature) {
+      const expected = createHmac('sha256', secret).update(raw).digest('hex');
+      return safeEq(signature.trim().toLowerCase(), expected)
+        ? 'valid'
+        : 'invalid';
+    }
+    const auth = req.get('Authorization');
+    if (auth) {
+      const token = auth.replace(/^Bearers+/i, '').trim();
+      return safeEq(token, secret) ? 'valid' : 'invalid';
+    }
+    return 'invalid';
+  }
+
+  /**
    * The id used to deduplicate retries.
    *
    * Shopify sends `X-Shopify-Webhook-Id`, which is stable across retries of the
@@ -374,6 +601,7 @@ export class WebhookController {
       'x-shopify-shop-domain',
       'x-shopify-webhook-id',
       'x-shopify-api-version',
+      'x-salla-security-strategy',
       'content-type',
       'user-agent',
     ];
