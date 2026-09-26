@@ -83,7 +83,7 @@ export async function ProductPageBody({
   slug?: string;
   version: string | string[] | undefined;
   locale: UrlLocale;
-  /** `/p/<token>` — the unlisted view; `slug` is not used then. */
+  /** `/p/<token>/<slug>` — the unlisted view; `slug` is verified against it. */
   privateToken?: string;
 }) {
   // Deliberately NOT caught. `fetchProduct` returns null for "unknown slug or
@@ -92,7 +92,7 @@ export async function ProductPageBody({
   // throw here would show a seller "product not found" during an outage, which
   // is the single most misleading message this page could produce.
   const product = privateToken
-    ? await fetchPrivateProduct(privateToken, locale)
+    ? await fetchPrivateProduct(privateToken, slug ?? "", locale)
     : await fetchProduct(slug ?? "", locale);
 
   if (!product) notFound();

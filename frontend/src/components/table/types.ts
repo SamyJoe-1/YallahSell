@@ -63,6 +63,12 @@ export interface RowAction<Row> {
    * the menu; `hidden` still removes it entirely.
    */
   menu?: boolean;
+  /**
+   * Inline action that renders AFTER the "Options" trigger (default: before it,
+   * unless `tone: "danger"`). Lets a page put Options in the middle of a pill of
+   * plain actions — View · Options · Stock.
+   */
+  afterMenu?: boolean;
   /** Per-row availability — a suspended user cannot be suspended again. */
   disabled?: (row: Row) => boolean;
   /**

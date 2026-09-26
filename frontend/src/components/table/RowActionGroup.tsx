@@ -69,7 +69,7 @@ export function RowActionGroup<Row>({ row, actions, variant }: Props<Row>) {
   const inline = visible.filter((a) => !a.menu);
   const menu = visible.filter((a) => a.menu);
   const splitAt = (() => {
-    const i = inline.findIndex((a) => a.tone === "danger");
+    const i = inline.findIndex((a) => a.tone === "danger" || a.afterMenu);
     return i === -1 ? inline.length : i;
   })();
   const leading = inline.slice(0, splitAt);

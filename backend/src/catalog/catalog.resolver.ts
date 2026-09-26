@@ -134,10 +134,11 @@ export class CatalogResolver {
   @Query(() => ProductDetailModel, { nullable: true })
   async catalogPrivateProduct(
     @Args('token') token: string,
+    @Args('slug') slug: string,
     @Args('locale', { type: () => Locale, defaultValue: Locale.en })
     locale: Locale,
   ): Promise<ProductDetailModel | null> {
-    return this.product.byPrivateToken(token, locale);
+    return this.product.byPrivateToken(token, slug, locale);
   }
 
   /**

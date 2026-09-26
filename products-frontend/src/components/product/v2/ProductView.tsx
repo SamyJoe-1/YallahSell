@@ -4,7 +4,7 @@ import * as React from "react";
 import { LocaleLink as Link } from "@/components/LocaleLink";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import type { ProductDetail } from "@/lib/catalog";
+import { formatMoney, type ProductDetail } from "@/lib/catalog";
 import { stripHtml } from "@/lib/text";
 import {
   activeGroups,
@@ -92,8 +92,11 @@ export function ProductView({ product }: { product: ProductDetail }) {
 
   const [labOpen, setLabOpen] = React.useState(false);
   const [tipsOpen, setTipsOpen] = React.useState(false);
-  const [tab, setTab] = React.useState<"dropshipping" | "services">(
-    isDropshipping ? "dropshipping" : "services",
+  // Unlisted `/p/<token>/<slug>` page: the ONLY tab is "information" (the
+  // merchant's own SKUs). The public page never sees it.
+  const privateView = product.privateView === true;
+  const [tab, setTab] = React.useState<"dropshipping" | "services" | "information">(
+    privateView ? "information" : isDropshipping ? "dropshipping" : "services",
   );
 
   const chooseCountry = (code: string) => {
@@ -179,14 +182,110 @@ export function ProductView({ product }: { product: ProductDetail }) {
             <SpecPanel product={product} />
 
             <Sheet>
-              <ModeTabs value={tab} onChange={setTab} />
+              <ModeTabs value={tab} onChange={setTab} privateView={privateView} />
 
               <SheetBody
                 id="product-mode-panel"
                 role="tabpanel"
                 aria-labelledby={`product-mode-${tab}`}
               >
-                {tab === "dropshipping" ? (
+                {tab === "information" ? (
+                  <>
+                    {/* COPY of the Dropshipping body, fed the merchant's own
+                        SKUs. Differences: cost band has no fee / floor /
+                        commission (PriceBlock `info`), no ROI calculator, and
+                        a total-stock row. */}
+                    <Row
+                      label={t("product.market")}
+                      hint={
+                        <InfoTip
+                          text={t("product.sellInHint")}
+                          placement="bottom"
+                        />
+                      }
+                    >
+                      <div
+                        role="group"
+                        aria-label={t("product.sellIn")}
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {offers.map((o) => (
+                          <CountryChip
+                            key={o.countryCode}
+                            code={o.countryCode}
+                            name={o.countryName}
+                            selected={o.countryCode === offer.countryCode}
+                            onSelect={() => chooseCountry(o.countryCode)}
+                          />
+                        ))}
+                      </div>
+                    </Row>
+
+                    {index.entries.length === 0 ? (
+                      <Row label={t("product.availability")}>
+                        <p className="text-[12.5px] font-semibold text-[var(--text-body)]">
+                          {t("product.noSkus")}
+                        </p>
+                      </Row>
+                    ) : (
+                      <>
+                        <SkuRow code={sku?.code} />
+
+                        <VarietyRows
+                          groups={groups}
+                          index={index}
+                          selection={selection}
+                          onChoose={choose}
+                        />
+
+                        <PriceBlock offer={offer} sku={sku} info />
+                        <LogisticsRow offer={offer} sku={sku} />
+
+                        <Row label={t("product.infoTotalStock")}>
+                          <span className="text-[12.5px] font-bold tabular-nums text-[var(--text-heading)]">
+                            {offer.skus.reduce((n, k) => n + k.stock, 0)}
+                            <span className="ms-1 font-semibold">{t("product.unit")}</span>
+                          </span>
+                        </Row>
+
+                        {sku?.upSellPrice && (
+                          <Row label={t("product.infoUpSell")}>
+                            <span className="text-[12.5px] font-bold tabular-nums text-[var(--text-heading)]">
+                              {formatMoney(sku.upSellPrice, locale, { round: true })}
+                            </span>
+                          </Row>
+                        )}
+
+                        {sku?.crossSells && sku.crossSells.length > 0 && (
+                          <Row label={t("product.infoCrossSell")}>
+                            <ul className="flex flex-col gap-1 text-[12.5px]">
+                              {sku.crossSells.map((c) => (
+                                <li key={c.code} className="flex items-center justify-between gap-3">
+                                  <code dir="ltr" className="font-mono">{c.code}</code>
+                                  <span className="font-bold tabular-nums text-[var(--text-heading)]">
+                                    {formatMoney(c.unitPrice, locale, { round: true })}
+                                  </span>
+                                </li>
+                              ))}
+                            </ul>
+                          </Row>
+                        )}
+
+                        <SheetDisclosure
+                          id="product-tips"
+                          icon={TipsIcon}
+                          title={t("product.tips")}
+                          sub={t("product.tipsSub")}
+                          tone="accent"
+                          open={tipsOpen}
+                          onToggle={() => setTipsOpen((v) => !v)}
+                        >
+                          <TipsBody />
+                        </SheetDisclosure>
+                      </>
+                    )}
+                  </>
+                ) : tab === "dropshipping" ? (
                   !isDropshipping ? (
                     <DropshipUnavailable
                       onSwitchToServices={() => setTab("services")}
@@ -290,12 +389,14 @@ export function ProductView({ product }: { product: ProductDetail }) {
       {/* Product structured data. Emitted from the SELECTED country's primary
           SKU so the price and currency in the markup always match what a
           crawler sees rendered — mismatched offers get flagged, not indexed. */}
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify(jsonLd(product, offer.countryCode, locale)),
-        }}
-      />
+      {!privateView && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(jsonLd(product, offer.countryCode, locale)),
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -320,15 +421,19 @@ export function ProductView({ product }: { product: ProductDetail }) {
 function ModeTabs({
   value,
   onChange,
+  privateView,
 }: {
-  value: "dropshipping" | "services";
-  onChange: (v: "dropshipping" | "services") => void;
+  value: "dropshipping" | "services" | "information";
+  onChange: (v: "dropshipping" | "services" | "information") => void;
+  privateView: boolean;
 }) {
   const { t } = useI18n();
-  const tabs = [
-    { id: "dropshipping" as const, label: t("product.tabDropshipping") },
-    { id: "services" as const, label: t("product.tabServices") },
-  ];
+  const tabs = privateView
+    ? [{ id: "information" as const, label: t("product.tabInformation") }]
+    : [
+        { id: "dropshipping" as const, label: t("product.tabDropshipping") },
+        { id: "services" as const, label: t("product.tabServices") },
+      ];
   return (
     <div
       role="tablist"

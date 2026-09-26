@@ -285,6 +285,13 @@ export class OfferLogisticsModel {
 }
 
 
+/** A cross-sell edge on a merchant's own SKU (private Information tab only). */
+@ObjectType('SkuCrossSell')
+export class SkuCrossSellModel {
+  @Field() code!: string;
+  @Field(() => MoneyModel) unitPrice!: MoneyModel;
+}
+
 @ObjectType('ProductSku')
 export class ProductSkuModel {
   @Field() id!: string;
@@ -346,6 +353,15 @@ export class ProductSkuModel {
    * lane to render, so the client needs no fallback branch of its own.
    */
   @Field(() => OfferLogisticsModel) logistics!: OfferLogisticsModel;
+
+  /**
+   * PRIVATE INFORMATION VIEW ONLY (merchant link) — the merchant's configured
+   * up-sell price and cross-sell edges for THIS SKU. Absent everywhere else, so
+   * the public payload is byte-for-byte what it was.
+   */
+  @Field(() => MoneyModel, { nullable: true }) upSellPrice?: MoneyModel;
+  @Field(() => [SkuCrossSellModel], { nullable: true })
+  crossSells?: SkuCrossSellModel[];
 }
 
 /**
@@ -425,6 +441,13 @@ export class ProductDetailModel {
   @Field(() => [SkuSelectionModel]) specs!: SkuSelectionModel[];
 
   @Field(() => [CountryOfferModel]) offers!: CountryOfferModel[];
+
+  /**
+   * TRUE only on the unlisted `/p/<token>/<slug>` document: the storefront then
+   * shows the single "Information" tab instead of Dropshipping / Services.
+   * Absent (null) on the public document.
+   */
+  @Field({ nullable: true }) privateView?: boolean;
 }
 
 @ObjectType('SearchSuggestion')

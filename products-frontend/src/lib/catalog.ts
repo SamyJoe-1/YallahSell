@@ -159,6 +159,9 @@ export interface ProductSku {
    * show the "contact our Account Managers" widget instead.
    */
   showPrice: boolean;
+  /** Private Information view only: the merchant's own up-sell / cross-sell. */
+  upSellPrice?: Money | null;
+  crossSells?: Array<{ code: string; unitPrice: Money }> | null;
   /**
    * The lane THIS variant travels. Two SKUs in one country offer are routinely
    * two different lanes — one arriving from abroad, one already in-country —
@@ -210,6 +213,8 @@ export interface ProductDetail {
    * requested in `PRODUCT_QUERY` below.
    */
   isDropshipping?: boolean;
+  /** TRUE only on the unlisted `/p/<token>/<slug>` document → Information tab. */
+  privateView?: boolean | null;
 }
 
 export interface SearchSuggestion {
@@ -494,9 +499,19 @@ const PRODUCT_QUERY = `
 // is the identical `ProductDetail`, only its gate and SKU set differ.
 const PRIVATE_PRODUCT_QUERY = PRODUCT_QUERY.replace(
   /query CatalogProduct\(\$slug: String!, \$locale: Locale!\)\s*\{\s*catalogProduct\(slug: \$slug, locale: \$locale\)/,
-  "query CatalogPrivateProduct($token: String!, $locale: Locale!) { catalogPrivateProduct(token: $token, locale: $locale)",
-);
-if (PRIVATE_PRODUCT_QUERY === PRODUCT_QUERY) {
+  "query CatalogPrivateProduct($token: String!, $slug: String!, $locale: Locale!) { catalogPrivateProduct(token: $token, slug: $slug, locale: $locale)",
+)
+  // The merchant's Information tab: view flag + up-sell / cross-sell per SKU.
+  .replace("id slug title description", "id slug privateView title description")
+  .replace(
+    "id code varietyKey stock inStock onRequest showPrice",
+    "id code varietyKey stock inStock onRequest showPrice upSellPrice { amount currencyCode currencySymbol } crossSells { code unitPrice { amount currencyCode currencySymbol } }",
+  );
+if (
+  PRIVATE_PRODUCT_QUERY === PRODUCT_QUERY ||
+  !PRIVATE_PRODUCT_QUERY.includes("privateView") ||
+  !PRIVATE_PRODUCT_QUERY.includes("crossSells")
+) {
   // Fail at import, not at the first hidden-product click.
   throw new Error("PRIVATE_PRODUCT_QUERY derivation no longer matches PRODUCT_QUERY");
 }
@@ -816,12 +831,15 @@ export async function fetchProduct(
  */
 export async function fetchPrivateProduct(
   token: string,
+  slug: string,
   locale: Locale,
 ): Promise<ProductDetail | null> {
   const data = await gql<{ catalogPrivateProduct: ProductDetail | null }>(
     PRIVATE_PRODUCT_QUERY,
-    { token, locale },
-    WINDOW_LONG,
+    { token, slug, locale },
+    // 5 min, matching the API's private-document TTL: the merchant's up-sell /
+    // cross-sell config does not revalidate the `catalog` tag.
+    300,
     CATALOG_TAGS.product,
   );
   return data.catalogPrivateProduct;

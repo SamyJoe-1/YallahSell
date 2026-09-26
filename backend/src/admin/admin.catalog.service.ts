@@ -92,7 +92,7 @@ export class AdminCatalogService {
         'Private links are not configured on this server.',
       );
     }
-    return `/p/${token}`;
+    return `/p/${token}/${p.slug}`;
   }
 
   private static readonly PRODUCT_SORTS: Record<

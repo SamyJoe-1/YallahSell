@@ -25,6 +25,7 @@ import {
   type MerchantOption,
 } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
+import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { ImageZoom } from "@/components/ui/ImageZoom";
@@ -82,8 +83,11 @@ async function openStorefront(p: AdminProductRow): Promise<void> {
   try {
     const path = await fetchProductPrivateLink(Number(p.id));
     tab.location.href = `${PRODUCTS_URL}${path}`;
-  } catch {
+  } catch (e) {
     tab.close();
+    // Never a silent close: the tab flashing shut was indistinguishable from a
+    // popup-blocker and hid the real cause.
+    notify.error(e instanceof Error ? e.message : "Could not open the product link.");
   }
 }
 
@@ -328,24 +332,24 @@ export default function ProductsPage() {
         // FIRST Services SKU's price, then the server's selling-price fallback
         // (`fromPrice`). "(-)" = Services product with no price yet.
         render: (p) => {
+          // null / 0 / blank all read as "(-)"; anything real prints normally.
+          const priced = (v?: string | null): v is string => !!v && Number(v) > 0;
           const text =
             p.skuCount > 0
-              ? p.fromPrice
+              ? priced(p.fromPrice)
                 ? `${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`
                 : null
-              : p.servicesPrice
+              : priced(p.servicesPrice)
                 ? `${p.servicesPrice} ${p.servicesCurrencySymbol ?? ""}`
-                : p.fromPrice
+                : priced(p.fromPrice)
                   ? `${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`
                   : null;
           return text ? (
             <Num>
               <span className="whitespace-nowrap">{text}</span>
             </Num>
-          ) : p.isWholesale ? (
-            <span className="whitespace-nowrap text-[var(--text-body)]">(-)</span>
           ) : (
-            <span>—</span>
+            <span className="whitespace-nowrap text-[var(--text-body)]">(-)</span>
           );
         },
       },
@@ -490,6 +494,7 @@ export default function ProductsPage() {
           label: "Pricing",
           icon: <TagIcon />,
           tone: "success" as const,
+          menu: true,
           permission: "products.request",
           onSelect: pricing.show,
         },
@@ -498,6 +503,7 @@ export default function ProductsPage() {
           label: t("act.edit"),
           icon: <EditIcon />,
           tone: "primary" as const,
+          menu: true,
           permission: "products.request",
           onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/edit`),
         },
@@ -506,6 +512,8 @@ export default function ProductsPage() {
           label: t("act.stockManager"),
           icon: <BoxIcon />,
           tone: "warning" as const,
+          // Merchant row reads View · Options · Stock — Options in the centre.
+          afterMenu: true,
           permission: "products.request",
           onSelect: (p: AdminProductRow) => router.push(`/products/${p.id}/stock`),
         },

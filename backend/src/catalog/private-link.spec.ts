@@ -12,39 +12,49 @@ describe('private link token', () => {
     process.env.PRIVATE_LINK_SECRET = OLD;
   });
 
-  it('round-trips merchant id and slug', () => {
-    const t = mintPrivateLinkToken({ merchantId: '42', slug: 'smart-watch-x' });
-    expect(t).not.toBeNull();
-    expect(verifyPrivateLinkToken(t!)).toEqual({
+  it('is short and round-trips merchant id + slug', () => {
+    const t = mintPrivateLinkToken({ merchantId: '42', slug: 'smart-watch' })!;
+    expect(t.length).toBeLessThanOrEqual(12);
+    expect(verifyPrivateLinkToken(t, 'smart-watch')).toEqual({
       merchantId: '42',
-      slug: 'smart-watch-x',
+      slug: 'smart-watch',
     });
   });
 
-  it('rejects a tampered payload (swapped merchant)', () => {
+  it('handles admin (0) and large BIGINT merchant ids', () => {
+    for (const merchantId of ['0', '9007199254740993']) {
+      const t = mintPrivateLinkToken({ merchantId, slug: 'a' })!;
+      expect(verifyPrivateLinkToken(t, 'a')?.merchantId).toBe(merchantId);
+    }
+  });
+
+  it('cannot be moved onto another slug', () => {
     const t = mintPrivateLinkToken({ merchantId: '42', slug: 'a' })!;
-    const forged = mintPrivateLinkToken({ merchantId: '43', slug: 'a' })!;
-    const [p2] = forged.split('.');
-    const [, sig1] = t.split('.');
-    expect(verifyPrivateLinkToken(`${p2}.${sig1}`)).toBeNull();
+    expect(verifyPrivateLinkToken(t, 'b')).toBeNull();
+  });
+
+  it('rejects a swapped merchant id', () => {
+    const t = mintPrivateLinkToken({ merchantId: '42', slug: 'a' })!;
+    const forged = (43).toString(36) + t.slice(-8);
+    expect(verifyPrivateLinkToken(forged, 'a')).toBeNull();
   });
 
   it('rejects a token minted under another secret', () => {
     const t = mintPrivateLinkToken({ merchantId: '1', slug: 'a' })!;
     process.env.PRIVATE_LINK_SECRET = 'y'.repeat(48);
-    expect(verifyPrivateLinkToken(t)).toBeNull();
+    expect(verifyPrivateLinkToken(t, 'a')).toBeNull();
   });
 
   it('fails closed with no / short secret', () => {
     process.env.PRIVATE_LINK_SECRET = 'short';
     expect(mintPrivateLinkToken({ merchantId: '1', slug: 'a' })).toBeNull();
-    expect(verifyPrivateLinkToken('a.b')).toBeNull();
+    expect(verifyPrivateLinkToken('0abcdefgh', 'a')).toBeNull();
   });
 
-  it.each(['', '.', 'a', 'a.b.c', 'abc.', '.abc', 'x'.repeat(600)])(
+  it.each(['', 'a', '12345678', 'ABCDEFGH1', '0!!!!!!!!', 'x'.repeat(40)])(
     'rejects garbage %#',
     (g) => {
-      expect(verifyPrivateLinkToken(g)).toBeNull();
+      expect(verifyPrivateLinkToken(g, 'a')).toBeNull();
     },
   );
 });

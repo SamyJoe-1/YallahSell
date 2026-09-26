@@ -3400,6 +3400,7 @@ type ProductDetail {
   images: [String!]!
   isDropshipping: Boolean!
   offers: [CountryOffer!]!
+  privateView: Boolean
   slug: String!
   specs: [SkuSelection!]!
   thumbnail: String
@@ -3516,6 +3517,7 @@ type ProductRail {
 type ProductSku {
   code: String!
   costToDoor: Money!
+  crossSells: [SkuCrossSell!]
   id: String!
   inStock: Boolean!
   logistics: OfferLogistics!
@@ -3526,6 +3528,7 @@ type ProductSku {
   suggestedMax: Money!
   suggestedMin: Money!
   traderPrice: Money!
+  upSellPrice: Money
   varietyKey: String!
 }
 
@@ -3720,7 +3723,7 @@ type Query {
   cacheGroups: [CacheGroupModel!]!
   catalogFacets(locale: Locale! = en): CatalogFacets!
   catalogHome(locale: Locale! = en): HomePage!
-  catalogPrivateProduct(locale: Locale! = en, token: String!): ProductDetail
+  catalogPrivateProduct(locale: Locale! = en, slug: String!, token: String!): ProductDetail
   catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
   catalogProducts(after: String, availableOnly: Boolean @deprecated(reason: "No longer has any effect."), badges: [String!], categories: [String!], collections: [String!], countries: [String!], fulfillmentTypes: [FulfillmentType!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
@@ -4502,6 +4505,11 @@ type SitemapEntry {
   id: Int!
   slug: String!
   updatedAt: String!
+}
+
+type SkuCrossSell {
+  code: String!
+  unitPrice: Money!
 }
 
 type SkuSelection {

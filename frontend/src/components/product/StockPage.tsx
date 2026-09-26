@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { ProductNav } from "./ProductNav";
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { StockMovementsTable } from "./StockMovementsTable";
 import {
   describeVariety,
@@ -35,6 +36,10 @@ import {
  * trying to buy them.
  */
 export function StockPage({ productId }: { productId: number }) {
+  // The SKU editor is not a merchant surface — no link into it from here.
+  const user = useDashboardUser();
+  const canEditSkus =
+    user?.roleKey !== "merchant" && !!user?.permissions.includes("products.skus");
   const [rows, setRows] = React.useState<StockSku[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -75,15 +80,17 @@ export function StockPage({ productId }: { productId: number }) {
             A product holds stock per SKU, and this one has none. Add a market on
             the Markets &amp; SKUs page first.
           </p>
-          <Link href={`/products/${productId}/skus`}>
-            <Button size="sm" variant="outline" className="mt-3">
-              Go to Markets &amp; SKUs
-            </Button>
-          </Link>
+          {canEditSkus && (
+            <Link href={`/products/${productId}/skus`}>
+              <Button size="sm" variant="outline" className="mt-3">
+                Go to Markets &amp; SKUs
+              </Button>
+            </Link>
+          )}
         </div>
       ) : (
         <>
-          <StockTables productId={productId} rows={rows} />
+          <StockTables productId={productId} rows={rows} canEditSkus={canEditSkus} />
           <ProductMovementsSection productId={productId} />
         </>
       )}
@@ -147,7 +154,15 @@ function ProductMovementsSection({ productId }: { productId: number }) {
  * always did; a product selling both gets a titled section per type, because a
  * merchant's units and the platform's must never read as one running total.
  */
-function StockTables({ productId, rows }: { productId: number; rows: StockSku[] }) {
+function StockTables({
+  productId,
+  rows,
+  canEditSkus,
+}: {
+  productId: number;
+  rows: StockSku[];
+  canEditSkus: boolean;
+}) {
   const sections = splitBySaleType(rows);
   const split = sections.length > 1;
 
@@ -246,11 +261,13 @@ function StockTables({ productId, rows }: { productId: number; rows: StockSku[] 
                       </Link>
                       {/* Plain redirect to the SKUs tab — no scroll-to or
                           highlight for this row, by design. */}
-                      <Link href={`/products/${productId}/skus`}>
-                        <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs">
-                          Edit
-                        </Button>
-                      </Link>
+                      {canEditSkus && (
+                        <Link href={`/products/${productId}/skus`}>
+                          <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs">
+                            Edit
+                          </Button>
+                        </Link>
+                      )}
                     </div>
                   </td>
                 </tr>

@@ -56,9 +56,17 @@ const FLOOR_COL = "w-full max-w-[285px]";
 export function PriceBlock({
   offer,
   sku,
+  info = false,
 }: {
   offer: CountryOffer;
   sku: ProductSku | undefined;
+  /**
+   * Private "Information" view (a merchant's own Services SKU): same band, but
+   * the operation fee, floor price and commission are NOT shown — for Services
+   * the operation cost is dynamic, so any figure would be invented. Unit cost
+   * and the recommended selling price stay.
+   */
+  info?: boolean;
 }) {
   const { t, locale } = useI18n();
 
@@ -94,6 +102,13 @@ export function PriceBlock({
                vertical axis, which is what makes the sum legible without an
                operator glyph before the result. ── */}
         <div className={cn(FLOOR_COL, "shrink-0")}>
+          {info ? (
+            <Addend
+              label={t("product.supplyPrice")}
+              value={formatMoney(sku.traderPrice, locale, ROUND)}
+            />
+          ) : (
+          <>
           {/* `1fr auto 1fr`: equal side tracks put the medallion dead centre
               regardless of how long either figure runs, and the addends spread
               to the outer edges instead of huddling. */}
@@ -144,9 +159,11 @@ export function PriceBlock({
               </span>
             </p>
           </div>
+          </>
+          )}
         </div>
 
-        <Earnings sku={sku} />
+        <Earnings sku={sku} hideCommission={info} />
       </div>
     </section>
   );
@@ -230,11 +247,11 @@ function WhatsAppGlyph({ className }: { className?: string }) {
  * SKU whose recommended price does not clear its own floor is a data problem,
  * and printing "commission 0" would read as a promise the page cannot keep.
  */
-function Earnings({ sku }: { sku: ProductSku }) {
+function Earnings({ sku, hideCommission = false }: { sku: ProductSku; hideCommission?: boolean }) {
   const { t, locale } = useI18n();
 
   const high = Number(sku.suggestedMax.amount) - Number(sku.costToDoor.amount);
-  const hasCommission = Number.isFinite(high) && high > 0;
+  const hasCommission = !hideCommission && Number.isFinite(high) && high > 0;
 
   const money = (n: number) =>
     formatMoney(

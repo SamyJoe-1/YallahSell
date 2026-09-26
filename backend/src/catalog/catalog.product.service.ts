@@ -69,6 +69,13 @@ export class CatalogProductService {
    */
   private static readonly DETAIL_TTL = 604_800;
   /**
+   * 5m, private (Information tab) documents only. They embed the merchant's
+   * up-sell / cross-sell config, whose writes bump the `sellcfg` namespace and
+   * NOT `catalog` — so unlike the public document, invalidation cannot be
+   * relied on here and TTL is the freshness bound. Tiny keyspace, cold path.
+   */
+  private static readonly PRIVATE_TTL = 300;
+  /**
    * 30d. Countries, categories and collections change monthly at most — the
    * previous 1h re-derived an identical list 24 times a day, forever. Handful
    * of keys, invalidated on write like everything else.
@@ -114,15 +121,16 @@ export class CatalogProductService {
    */
   async byPrivateToken(
     token: string,
+    slug: string,
     locale: Locale,
   ): Promise<ProductDetailModel | null> {
-    const claims = verifyPrivateLinkToken(token);
+    const claims = verifyPrivateLinkToken(token, slug);
     if (!claims) return null;
     return this.cache.getOrLoad(
       await this.key(
         `product-private:${claims.slug}:${claims.merchantId}:${locale}`,
       ),
-      CatalogProductService.DETAIL_TTL,
+      CatalogProductService.PRIVATE_TTL,
       () =>
         this.build(claims.slug, locale, { merchantId: claims.merchantId }),
     );
@@ -322,6 +330,7 @@ export class CatalogProductService {
                 varietyKey: true,
                 traderPrice: true,
                 virtualStock: true,
+                stock: true,
                 showPrice: true,
                 // 007: the lane this SKU actually travels. NULL = inherit the
                 // offer's. `shipsFromCountryId` is deliberately NOT selected —
@@ -368,6 +377,56 @@ export class CatalogProductService {
     }
 
     const [fees, lanes] = await Promise.all([this.fees(), this.lanes()]);
+
+    // Merchant Information view: his up-sell prices and cross-sell edges for the
+    // SKUs on this page. Two bounded reads on this product's SKU ids, only on
+    // this cold, cached path — never on the public document.
+    const ext = {
+      up: new Map<bigint, Prisma.Decimal>(),
+      cross: new Map<bigint, Array<{ code: string; price: Prisma.Decimal }>>(),
+    };
+    if (merchantSkus && priv) {
+      const mKey = BigInt(priv.merchantId);
+      const skuIds = row.offers.flatMap((o) => o.skus.map((k) => k.id));
+      if (skuIds.length) {
+        const [ups, edges] = await Promise.all([
+          this.db.productSellPrice.findMany({
+            where: {
+              merchantKey: mKey,
+              skuId: { in: skuIds },
+              active: true,
+              deletedAt: null,
+              upSellPrice: { not: null },
+            },
+            select: { skuId: true, upSellPrice: true },
+          }),
+          this.db.skuCrossSell.findMany({
+            where: {
+              merchantKey: mKey,
+              sourceSkuId: { in: skuIds },
+              active: true,
+              deletedAt: null,
+            },
+            select: { sourceSkuId: true, targetSkuId: true, unitPrice: true },
+          }),
+        ]);
+        for (const u of ups) ext.up.set(u.skuId, u.upSellPrice!);
+        if (edges.length) {
+          const targets = await this.db.productSku.findMany({
+            where: { id: { in: [...new Set(edges.map((e) => e.targetSkuId))] } },
+            select: { id: true, code: true },
+          });
+          const codeOf = new Map(targets.map((t) => [t.id, t.code]));
+          for (const e of edges) {
+            const code = codeOf.get(e.targetSkuId);
+            if (!code) continue;
+            const list = ext.cross.get(e.sourceSkuId) ?? [];
+            list.push({ code, price: e.unitPrice });
+            ext.cross.set(e.sourceSkuId, list);
+          }
+        }
+      }
+    }
 
     const varieties = parseVarieties(row.varieties, locale, this.logger);
 
@@ -465,14 +524,31 @@ export class CatalogProductService {
           // 023 to mark "no figure ever saved" and never meant to drive the
           // storefront label). TRUE hides the real count for every SKU on
           // this product and shows "On Request" instead.
-          stock: row.showRequest ? 0 : s.virtualStock,
-          inStock: row.showRequest ? false : s.virtualStock > 0,
-          onRequest: row.showRequest,
+          // Merchant's own Information view: his REAL units, never masked by
+          // the product's public "on request" switch.
+          stock: merchantSkus ? s.stock : row.showRequest ? 0 : s.virtualStock,
+          inStock: merchantSkus
+            ? s.stock > 0
+            : row.showRequest
+              ? false
+              : s.virtualStock > 0,
+          onRequest: merchantSkus ? false : row.showRequest,
           // SKU override wins when set; otherwise inherit the product's
           // default (017). Resolved here, once, so no client re-implements
           // the inheritance rule.
-          showPrice: s.showPrice ?? row.showPrice,
+          showPrice: merchantSkus ? true : (s.showPrice ?? row.showPrice),
           logistics: logisticsFor(lane),
+          ...(merchantSkus
+            ? {
+                upSellPrice: ext.up.get(s.id)
+                  ? money(ext.up.get(s.id)!, cur, sym)
+                  : undefined,
+                crossSells: (ext.cross.get(s.id) ?? []).map((c) => ({
+                  code: c.code,
+                  unitPrice: money(c.price, cur, sym),
+                })),
+              }
+            : {}),
         };
       });
 
@@ -542,6 +618,7 @@ export class CatalogProductService {
       varieties,
       specs: parseSpecs(row.details, locale, this.logger),
       offers,
+      ...(priv ? { privateView: true } : {}),
     };
   }
 }
