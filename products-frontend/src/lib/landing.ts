@@ -1,4 +1,5 @@
 import { reportFault } from "./log";
+import { graphqlUrl } from "./site";
 import type { Money, SkuSelection, VarietyGroup } from "./catalog";
 import { LANDING_FIXTURES } from "./landing.fixtures";
 
@@ -311,10 +312,6 @@ const LANDING_QUERY = `
     }
   }
 `;
-
-function graphqlUrl(): string {
-  return process.env.NEXT_PUBLIC_GRAPHQL_URL ?? "http://localhost:4000/graphql";
-}
 
 /**
  * One landing page, or null for an unknown or unpublished slug.
