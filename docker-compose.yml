@@ -129,6 +129,11 @@ services:
       NEXT_REVALIDATE_URL: http://products-frontend:3001/api/revalidate
       NEXT_REVALIDATE_SECRET: ${NEXT_REVALIDATE_SECRET:?NEXT_REVALIDATE_SECRET is required}
 
+      # HMAC key for the unlisted /p/<token>/<slug> product links (>= 32 chars).
+      # Empty ⇒ minting refuses ("Private links are not configured") rather than
+      # signing with a guessable default. Rotating it revokes every issued link.
+      PRIVATE_LINK_SECRET: ${PRIVATE_LINK_SECRET:-}
+
       # Legacy V1 Bridge (docs/LEGACY_V1_BRIDGE.md) — off by default, so an
       # unset root .env just means the feature is inert, not a boot failure.
       # LEGACY_LARAVEL_URL must be reachable FROM INSIDE this container: the
