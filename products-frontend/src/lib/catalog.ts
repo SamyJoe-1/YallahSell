@@ -490,6 +490,17 @@ const PRODUCT_QUERY = `
   }
 `;
 
+// Same selection as PRODUCT_QUERY, different root field: the private document
+// is the identical `ProductDetail`, only its gate and SKU set differ.
+const PRIVATE_PRODUCT_QUERY = PRODUCT_QUERY.replace(
+  /query CatalogProduct\(\$slug: String!, \$locale: Locale!\)\s*\{\s*catalogProduct\(slug: \$slug, locale: \$locale\)/,
+  "query CatalogPrivateProduct($token: String!, $locale: Locale!) { catalogPrivateProduct(token: $token, locale: $locale)",
+);
+if (PRIVATE_PRODUCT_QUERY === PRODUCT_QUERY) {
+  // Fail at import, not at the first hidden-product click.
+  throw new Error("PRIVATE_PRODUCT_QUERY derivation no longer matches PRODUCT_QUERY");
+}
+
 // ── Public API ───────────────────────────────────────────────────────────────
 
 export const EMPTY_HOME: HomePage = {
@@ -796,6 +807,24 @@ export async function fetchProduct(
     // an API outage — the worst possible message to show a seller.
     throw e;
   }
+}
+
+/**
+ * Unlisted product view behind `/p/<token>`. Same document shape as
+ * `fetchProduct`; null for a forged token OR an ineligible product. Same 6h
+ * fetch cache + `catalog:product` tag, so an admin edit revalidates it too.
+ */
+export async function fetchPrivateProduct(
+  token: string,
+  locale: Locale,
+): Promise<ProductDetail | null> {
+  const data = await gql<{ catalogPrivateProduct: ProductDetail | null }>(
+    PRIVATE_PRODUCT_QUERY,
+    { token, locale },
+    WINDOW_LONG,
+    CATALOG_TAGS.product,
+  );
+  return data.catalogPrivateProduct;
 }
 
 export interface ServiceRequestPayload {

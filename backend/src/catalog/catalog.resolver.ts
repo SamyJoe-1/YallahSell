@@ -126,6 +126,21 @@ export class CatalogResolver {
   }
 
   /**
+   * Unlisted product view behind `/p/<token>` (approved but hidden products).
+   * The token is HMAC-signed — see `private-link.ts`. Null for a bad/forged
+   * token AND for an ineligible product, indistinguishably, so a probe learns
+   * nothing.
+   */
+  @Query(() => ProductDetailModel, { nullable: true })
+  async catalogPrivateProduct(
+    @Args('token') token: string,
+    @Args('locale', { type: () => Locale, defaultValue: Locale.en })
+    locale: Locale,
+  ): Promise<ProductDetailModel | null> {
+    return this.product.byPrivateToken(token, locale);
+  }
+
+  /**
    * "Services" tab lead form — the only mutation on the public catalog.
    *
    * Unauthenticated BY DESIGN: a seller must be able to ask for wholesale

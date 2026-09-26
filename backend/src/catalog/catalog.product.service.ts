@@ -17,6 +17,7 @@ import {
   VarietyValueModel,
 } from './catalog.models';
 import { pickLocale } from './catalog.mappers';
+import { verifyPrivateLinkToken } from './private-link';
 
 /**
  * A cached `shipping_lanes` row: durations already range-formatted, and the
@@ -96,6 +97,34 @@ export class CatalogProductService {
       await this.key(`product:${slug}:${locale}`),
       CatalogProductService.DETAIL_TTL,
       () => this.build(slug, locale),
+    );
+  }
+
+  /**
+   * `/p/<token>` — the unlisted view of an approved-but-hidden product.
+   *
+   * Cache policy: key `product-private:<slug>:<merchant>:<locale>` in the
+   * `catalog` namespace, 7d TTL like the public document; freshness comes from
+   * the same `ver:catalog` bump every catalog mutation already performs, so an
+   * edit reaches this page exactly when it reaches the public one. Null (bad
+   * token, unknown/unapproved/archived product) is cached too — the loader is
+   * cheap and a probe of garbage tokens must not become a query per request;
+   * the HMAC check runs BEFORE the cache, so an unsigned token never even
+   * creates a key.
+   */
+  async byPrivateToken(
+    token: string,
+    locale: Locale,
+  ): Promise<ProductDetailModel | null> {
+    const claims = verifyPrivateLinkToken(token);
+    if (!claims) return null;
+    return this.cache.getOrLoad(
+      await this.key(
+        `product-private:${claims.slug}:${claims.merchantId}:${locale}`,
+      ),
+      CatalogProductService.DETAIL_TTL,
+      () =>
+        this.build(claims.slug, locale, { merchantId: claims.merchantId }),
     );
   }
 
@@ -185,7 +214,27 @@ export class CatalogProductService {
   private async build(
     slug: string,
     locale: Locale,
+    priv?: { merchantId: string },
   ): Promise<ProductDetailModel | null> {
+    // Private view of a MERCHANT link: that merchant's own Services (wholesale)
+    // SKUs replace the platform drop-shipping ones. Admin link (`0`) keeps the
+    // platform SKUs — it must never carry any merchant's stock, because the
+    // link itself is shareable.
+    const merchantSkus = priv !== undefined && priv.merchantId !== '0';
+    const skuWhere: Prisma.ProductSkuWhereInput = merchantSkus
+      ? {
+          active: true,
+          saleType: 'wholesale',
+          merchantId: BigInt(priv.merchantId),
+          deletedAt: null,
+        }
+      : {
+          active: true,
+          ownerKey: 0n,
+          saleType: 'dropshipping',
+          deletedAt: null,
+        };
+
     const row = await this.db.product.findUnique({
       // `findUnique` accepts only the unique field, so the archived check
       // cannot live here — it is applied to the result below. Fetching one row
@@ -263,12 +312,9 @@ export class CatalogProductService {
               //    a product whose sole SKU is `wholesale` printed that SKU's
               //    code, cost and floor price on the public Drop-shipping tab
               //    (schema: "wholesale rows never reach the storefront").
-              where: {
-                active: true,
-                ownerKey: 0n,
-                saleType: 'dropshipping',
-                deletedAt: null,
-              },
+              // (Private merchant link: swapped for that merchant's wholesale
+              // rows — see `skuWhere` above.)
+              where: skuWhere,
               orderBy: { id: 'asc' },
               select: {
                 id: true,
@@ -307,10 +353,15 @@ export class CatalogProductService {
     // because findUnique accepts only the unique field. An archived product
     // must 404 exactly like a non-existent one — never render, never redirect,
     // and never leak the fact that it once existed.
+    //
+    // PRIVATE VIEW: `availability` is the one gate it lifts — that is its whole
+    // purpose (an approved product held off the marketplace). Approval and
+    // archival still apply in full, so a rejected/pending/deleted product is
+    // not reachable even with a validly signed link.
     if (
       !row ||
       row.status !== PUBLIC_STATUS ||
-      !row.availability ||
+      (!priv && !row.availability) ||
       row.deletedAt !== null
     ) {
       return null;
@@ -452,7 +503,11 @@ export class CatalogProductService {
     // are all `saleType: 'wholesale'`, filtered out above) and must NOT 404
     // here — its public page exists so the storefront can show the Services
     // tab and the Dropshipping-tab placeholder message, owner-confirmed.
-    if (row.isDropshipping && !offers.some((o) => o.skus.length > 0)) {
+    if (
+      !priv &&
+      row.isDropshipping &&
+      !offers.some((o) => o.skus.length > 0)
+    ) {
       return null;
     }
 

@@ -188,6 +188,17 @@ export class AdminProductRowModel {
   /** Display glyph for `currencyCode` (`country.currency_symbol`, code as
    *  fallback) — the Price column renders this, not the code. */
   @Field({ nullable: true }) currencySymbol?: string;
+  /**
+   * Services (wholesale) side of the Stock / Price columns. `availableUnits` /
+   * `fromPrice` above are drop-shipping only; these are read from the wholesale
+   * SKU rows — summed stock and the cheapest SKU price. Scoped to the pinned
+   * merchant when there is one, so a merchant never sees another's numbers.
+   */
+  // Nullable ON PURPOSE: list pages are cached in Redis (24h) and a page cached
+  // before this field existed has no value — non-null would 500 it until a flush.
+  @Field(() => Int, { nullable: true }) servicesUnits?: number;
+  @Field({ nullable: true }) servicesPrice?: string;
+  @Field({ nullable: true }) servicesCurrencySymbol?: string;
   @Field() createdAt!: string;
   /** Last edit to the product row. Carried for the export ("Modified"). */
   @Field() updatedAt!: string;

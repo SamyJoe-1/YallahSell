@@ -1688,6 +1688,17 @@ function MarketSummary({
       {offers.map((o) => {
         const country = lookups.countries.find((c) => c.id === o.countryId);
         const lane = lookups.lanes.find((l) => l.id === o.laneId);
+        // ONE line per market: drop-shipping template + Services (wholesale)
+        // rows read together — stock is the TOTAL of both, price the cheapest.
+        const own = o.skus.filter((s) => !s.ownerSellerId);
+        const svc = own.filter((s) => s.saleType === "wholesale");
+        // Drop-shipping template when the market has drop-shipping rows;
+        // otherwise Services: stock = SUM of its rows, price = the FIRST row's.
+        const hasDs = own.some((s) => s.saleType !== "wholesale") || svc.length === 0;
+        const minPrice = hasDs
+          ? (o.defaultTraderPrice ?? null)
+          : (svc.find((s) => s.traderPrice)?.traderPrice ?? null);
+        const units = hasDs ? (o.baseStock ?? 0) : svc.reduce((n, s) => n + s.stock, 0);
         return (
           <li
             key={o.countryId}
@@ -1696,14 +1707,12 @@ function MarketSummary({
             <span className="font-medium">{country?.name ?? o.countryId}</span>
             <span className="text-xs text-[var(--text-body)]">{lane?.label ?? "—"}</span>
             <span className="font-mono text-xs text-[var(--text-body)]">
-              {o.baseSku || "—"}
+              {o.baseSku || svc[0]?.code || "—"}
             </span>
             <span className="text-xs text-[var(--text-body)]">
-              {o.defaultTraderPrice ?? "—"} {country?.currencySymbol ?? country?.currencyCode}
+              {minPrice ?? "—"} {country?.currencySymbol ?? country?.currencyCode}
             </span>
-            <span className="text-xs text-[var(--text-body)]">
-              {o.baseStock ?? 0} in stock
-            </span>
+            <span className="text-xs text-[var(--text-body)]">{units} in stock</span>
           </li>
         );
       })}

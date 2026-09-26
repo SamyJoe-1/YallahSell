@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { fetchProduct } from "@/lib/catalog";
+import { fetchPrivateProduct, fetchProduct } from "@/lib/catalog";
 import { stripHtml } from "@/lib/text";
 import { SITE } from "@/lib/site";
 import { alternatesFor, absoluteUrl, type UrlLocale } from "@/lib/routes";
@@ -78,21 +78,32 @@ export async function ProductPageBody({
   slug,
   version,
   locale,
+  privateToken,
 }: {
-  slug: string;
+  slug?: string;
   version: string | string[] | undefined;
   locale: UrlLocale;
+  /** `/p/<token>` — the unlisted view; `slug` is not used then. */
+  privateToken?: string;
 }) {
   // Deliberately NOT caught. `fetchProduct` returns null for "unknown slug or
   // not publicly listed" and throws only for a real API failure — so a null is
   // a 404 and a throw is a 500, and the two never get confused. Swallowing the
   // throw here would show a seller "product not found" during an outage, which
   // is the single most misleading message this page could produce.
-  const product = await fetchProduct(slug, locale);
+  const product = privateToken
+    ? await fetchPrivateProduct(privateToken, locale)
+    : await fetchProduct(slug ?? "", locale);
 
   if (!product) notFound();
 
   const ProductView = version === "1" ? ProductViewV1 : ProductViewV2;
+
+  // The unlisted page skips the breadcrumb graph (it would print the public
+  // `/product/<slug>` trail). The view's own Product markup still carries the
+  // slug URL — harmless: that URL 404s while the product is hidden, the page is
+  // noindex, and only someone already holding the token ever sees the HTML.
+  if (privateToken) return <ProductView product={product} />;
 
   // Breadcrumb is emitted HERE, not inside the view: the trail is a pure
   // function of the slug and its category, so it must not depend on which

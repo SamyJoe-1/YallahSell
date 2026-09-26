@@ -30,6 +30,7 @@ import {
   LegacyLinkService,
 } from '../legacy-link/legacy-link.service';
 import { AppException } from '../common/errors/app.exception';
+import { DEFAULT_TIMEZONE, timezoneForCountry } from '../common/datetime/country-timezone';
 import { ErrorCode } from '../common/errors/error-codes';
 import {
   AdditionalInfoInput,
@@ -390,6 +391,7 @@ export class AuthService {
         email,
         phone: phone ?? null,
         countryCode: input.countryCode?.toUpperCase() ?? null,
+        timezone: timezoneForCountry(input.countryCode),
         password: passwordHash,
         status: instant ? UserStatus.active : UserStatus.draft,
         twoFactorEmail: !instant,
@@ -653,6 +655,7 @@ export class AuthService {
         username: await this.allocateUsername(legacy.email),
         email: legacy.email,
         phone: legacy.phone ?? null,
+        timezone: DEFAULT_TIMEZONE,
         status: UserStatus.active,
         emailVerifiedAt: new Date(),
         // Already proved identity via the legacy password; don't add an OTP
@@ -821,6 +824,7 @@ export class AuthService {
         lastName: profile.lastName || 'User',
         username: await this.allocateUsername(email),
         email,
+        timezone: DEFAULT_TIMEZONE,
         emailVerifiedAt: new Date(),
         status: UserStatus.active,
         twoFactorEmail: true,

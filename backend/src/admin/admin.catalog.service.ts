@@ -25,6 +25,8 @@ import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
+import { ErrorCode } from '../common/errors/error-codes';
+import { mintPrivateLinkToken } from '../catalog/private-link';
 
 /** "0–1" / "3" — one formatter, so no screen invents its own range. */
 function range(min: number, max: number): string {
@@ -48,6 +50,50 @@ export class AdminCatalogService {
   ) {}
 
   // ── Products ───────────────────────────────────────────────────────────────
+
+  /**
+   * Path of the unlisted `/p/<token>` page for a product (approved but hidden).
+   *
+   * `merchantId` null = staff caller → admin link (platform view). A merchant
+   * caller gets a link bound to HIS id, and only for a product he is linked to
+   * (≥1 live wholesale SKU of his) — the same "his product" definition the list
+   * scope uses. Not cached: one indexed PK read + one EXISTS on a click.
+   * Ineligible and unknown collapse to the same NotFound.
+   */
+  async privateLinkPath(
+    productId: number,
+    merchantId: bigint | null,
+  ): Promise<string> {
+    const p = await this.db.product.findFirst({
+      where: { id: productId, deletedAt: null, status: 'accepted_admin' },
+      select: { slug: true },
+    });
+    const linked =
+      p !== null &&
+      (merchantId === null ||
+        (await this.db.productSku.count({
+          where: {
+            productId,
+            merchantId,
+            saleType: 'wholesale',
+            deletedAt: null,
+          },
+          take: 1,
+        })) > 0);
+    if (!p || !linked) throw AppException.notFound('Product not found.');
+
+    const token = mintPrivateLinkToken({
+      merchantId: merchantId === null ? '0' : merchantId.toString(),
+      slug: p.slug,
+    });
+    if (!token) {
+      throw new AppException(
+        ErrorCode.INTERNAL,
+        'Private links are not configured on this server.',
+      );
+    }
+    return `/p/${token}`;
+  }
 
   private static readonly PRODUCT_SORTS: Record<
     string,
@@ -223,6 +269,7 @@ export class AdminCatalogService {
           where: { active: true },
           orderBy: { sortOrder: 'asc' },
           select: {
+            countryId: true,
             minTraderPrice: true,
             skuCount: true,
             availableUnits: true,
@@ -279,6 +326,10 @@ export class AdminCatalogService {
         currencyCode: cheapest?.country.currencyCode,
         currencySymbol:
           cheapest?.country.currencySymbol ?? cheapest?.country.currencyCode,
+        // Filled below from the wholesale SKU rows (Services side).
+        servicesUnits: 0,
+        servicesPrice: undefined as string | undefined,
+        servicesCurrencySymbol: undefined as string | undefined,
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),
       };
@@ -324,6 +375,55 @@ export class AdminCatalogService {
           r.fromPrice = hit.price.toFixed(2);
           r.currencyCode = hit.currency;
           r.currencySymbol = hit.symbol;
+        }
+      }
+    }
+
+    // Services (wholesale) stock + price for the Stock / Price columns. The
+    // offer rollups above are DROP-SHIPPING ONLY by design (see
+    // `syncOfferRollups`), so Services numbers cannot come from them — read
+    // straight off the wholesale SKU rows instead: ONE grouped query bounded to
+    // this page's ids (idx on product_id), never a lookup per row.
+    //
+    // Scope: when a merchant is pinned (a merchant caller always is — see
+    // `adminProducts` — or staff filtering by merchant) only HIS rows count. An
+    // unscoped staff view sums every merchant's, which is the staff truth.
+    // Rule (owner): drop-shipping numbers win when they exist; Services fill in
+    // only when there are none. Services STOCK = sum of all its SKUs; Services
+    // PRICE = the FIRST SKU's (lowest id) — not the cheapest. Two bounded
+    // queries on this page's ids: a grouped SUM + MIN(id), then those first
+    // SKUs by primary key.
+    const pageIds = mapped.map((r) => Number(r.id));
+    const svcGroups = pageIds.length
+      ? await this.db.productSku.groupBy({
+          by: ['productId'],
+          where: {
+            productId: { in: pageIds },
+            saleType: 'wholesale',
+            active: true,
+            deletedAt: null,
+            ...(args.merchantId ? { merchantId: BigInt(args.merchantId) } : {}),
+          },
+          _sum: { stock: true },
+          _min: { id: true },
+        })
+      : [];
+    if (svcGroups.length) {
+      const firsts = await this.db.productSku.findMany({
+        where: { id: { in: svcGroups.map((g) => g._min.id!) } },
+        select: { id: true, traderPrice: true, countryId: true },
+      });
+      const firstById = new Map(firsts.map((f) => [f.id, f]));
+      const src = new Map(rows.map((p) => [p.id, p]));
+      for (const g of svcGroups) {
+        const r = mapped.find((m) => Number(m.id) === g.productId);
+        if (!r) continue;
+        r.servicesUnits = g._sum.stock ?? 0;
+        const first = firstById.get(g._min.id!);
+        const offer = src.get(g.productId)?.offers.find((o) => o.countryId === first?.countryId);
+        if (first?.traderPrice && offer) {
+          r.servicesPrice = first.traderPrice.toFixed(2);
+          r.servicesCurrencySymbol = offer.country.currencySymbol ?? offer.country.currencyCode;
         }
       }
     }

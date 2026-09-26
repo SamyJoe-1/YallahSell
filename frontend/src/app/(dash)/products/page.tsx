@@ -16,6 +16,7 @@ import type { Column, FilterDef, HeaderAction, RowAction } from "@/components/ta
 import {
   fetchCountries,
   fetchMerchantOptions,
+  fetchProductPrivateLink,
   fetchProducts,
   fetchTraders,
   type AdminCountryRow,
@@ -60,6 +61,32 @@ function clipText(value: string, max: number): string {
 }
 
 /** Local, like the icons on /users — the shared cells module carries only the ones every table uses. */
+/**
+ * Opens a product's storefront page.
+ *
+ *  • live (approved + shown) → the public `/product/<slug>`, synchronous.
+ *  • approved but hidden     → the unlisted `/p/<token>` page. The token is
+ *    signed server-side, so it has to be fetched first; the tab is opened
+ *    BEFORE the await (a window.open after an await is popup-blocked) and
+ *    pointed at the link once it arrives.
+ */
+async function openStorefront(p: AdminProductRow): Promise<void> {
+  if (p.status !== "accepted_admin") return;
+  if (p.availability) {
+    window.open(`${PRODUCTS_URL}/product/${p.slug}`, "_blank", "noopener");
+    return;
+  }
+  const tab = window.open("", "_blank");
+  if (!tab) return;
+  tab.opener = null;
+  try {
+    const path = await fetchProductPrivateLink(Number(p.id));
+    tab.location.href = `${PRODUCTS_URL}${path}`;
+  } catch {
+    tab.close();
+  }
+}
+
 function TagIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -282,12 +309,12 @@ export default function ProductsPage() {
         key: "stock",
         label: t("col.stock"),
         align: "end",
-        render: (p) =>
-          p.availableUnits > 0 ? (
-            <Num>{p.availableUnits}</Num>
-          ) : (
-            <Pill tone="danger">0</Pill>
-          ),
+        // Drop-shipping units (already summed by the offer rollup) when the
+        // product has drop-shipping SKUs; otherwise the SUM of its Services SKUs.
+        render: (p) => {
+          const total = p.skuCount > 0 ? p.availableUnits : (p.servicesUnits ?? 0);
+          return total > 0 ? <Num>{total}</Num> : <Pill tone="danger">0</Pill>;
+        },
       },
       {
         key: "price",
@@ -297,16 +324,30 @@ export default function ProductsPage() {
         // Drop-shipping price, else the Services selling price the server fell
         // back to. "(-)" is a Services product with no price set yet; "—" is a
         // product with nothing to price at all. One line, always.
-        render: (p) =>
-          p.fromPrice ? (
+        // Drop-shipping price when the product has drop-shipping SKUs; else the
+        // FIRST Services SKU's price, then the server's selling-price fallback
+        // (`fromPrice`). "(-)" = Services product with no price yet.
+        render: (p) => {
+          const text =
+            p.skuCount > 0
+              ? p.fromPrice
+                ? `${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`
+                : null
+              : p.servicesPrice
+                ? `${p.servicesPrice} ${p.servicesCurrencySymbol ?? ""}`
+                : p.fromPrice
+                  ? `${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`
+                  : null;
+          return text ? (
             <Num>
-              <span className="whitespace-nowrap">{`${p.fromPrice} ${p.currencySymbol ?? p.currencyCode ?? ""}`}</span>
+              <span className="whitespace-nowrap">{text}</span>
             </Num>
           ) : p.isWholesale ? (
             <span className="whitespace-nowrap text-[var(--text-body)]">(-)</span>
           ) : (
             <span>—</span>
-          ),
+          );
+        },
       },
       {
         key: "listed",
@@ -433,6 +474,18 @@ export default function ProductsPage() {
   const rowActions: Array<RowAction<AdminProductRow>> = isMerchant
     ? [
         {
+          // His product, approved: public page when live, his own unlisted link
+          // (bound to his merchant id) when hidden.
+          key: "view",
+          label: t("act.view"),
+          icon: <EyeIcon />,
+          tone: "success" as const,
+          disabled: (p: AdminProductRow) => p.status !== "accepted_admin",
+          title: (p: AdminProductRow) =>
+            p.status === "accepted_admin" ? undefined : t("act.viewUnderReview"),
+          onSelect: (p: AdminProductRow) => void openStorefront(p),
+        },
+        {
           key: "pricing",
           label: "Pricing",
           icon: <TagIcon />,
@@ -469,13 +522,11 @@ export default function ProductsPage() {
           label: t("act.view"),
           icon: <EyeIcon />,
           tone: "success" as const,
-          disabled: (p: AdminProductRow) => !(p.status === "accepted_admin" && p.availability),
+          // Approved but hidden is viewable too, through the unlisted link.
+          disabled: (p: AdminProductRow) => p.status !== "accepted_admin",
           title: (p: AdminProductRow) =>
-            p.status === "accepted_admin" && p.availability
-              ? undefined
-              : t("act.viewUnderReview"),
-          onSelect: (p: AdminProductRow) =>
-            window.open(`${PRODUCTS_URL}/product/${p.slug}`, "_blank", "noopener"),
+            p.status === "accepted_admin" ? undefined : t("act.viewUnderReview"),
+          onSelect: (p: AdminProductRow) => void openStorefront(p),
         },
         {
           key: "edit",

@@ -390,6 +390,9 @@ type AdminProductRow {
   isDropshipping: Boolean!
   isWholesale: Boolean!
   markets: [AdminProductMarket!]!
+  servicesCurrencySymbol: String
+  servicesPrice: String
+  servicesUnits: Int
   skuCount: Int!
   slug: String!
   status: String!
@@ -3652,6 +3655,7 @@ type Query {
   adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
   adminProductForm(productId: Int): AdminProductFormData!
   adminProductHeader(productId: Int!): AdminProductHeader!
+  adminProductPrivateLink(productId: Int!): String!
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProductStockMovements(limit: Int, productId: Int!): AdminProductStockMovements!
@@ -3716,6 +3720,7 @@ type Query {
   cacheGroups: [CacheGroupModel!]!
   catalogFacets(locale: Locale! = en): CatalogFacets!
   catalogHome(locale: Locale! = en): HomePage!
+  catalogPrivateProduct(locale: Locale! = en, token: String!): ProductDetail
   catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
   catalogProducts(after: String, availableOnly: Boolean @deprecated(reason: "No longer has any effect."), badges: [String!], categories: [String!], collections: [String!], countries: [String!], fulfillmentTypes: [FulfillmentType!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!

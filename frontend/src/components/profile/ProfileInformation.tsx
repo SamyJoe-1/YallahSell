@@ -83,6 +83,9 @@ interface ProfileValues extends Record<string, unknown> {
   storeName: string;
 }
 
+/** Same default the API assigns (backend common/datetime/country-timezone.ts). */
+const DEFAULT_TIMEZONE = "Africa/Cairo";
+
 const countryOptions: SelectOption[] = COUNTRIES.map((c) => ({
   value: c.code,
   label: c.name,
@@ -187,7 +190,7 @@ export function ProfileInformation({
     () => splitPhone(profile.phone ?? "", profile.countryCode).number,
   );
   const [countryCode, setCountryCode] = React.useState(profile.countryCode ?? "");
-  const [timezone, setTimezone] = React.useState(profile.timezone ?? "UTC");
+  const [timezone, setTimezone] = React.useState(profile.timezone ?? DEFAULT_TIMEZONE);
   const [avatar, setAvatar] = React.useState(profile.avatar ?? "");
   const [banner, setBanner] = React.useState(profile.banner ?? "");
   const [storeName, setStoreName] = React.useState(profile.storeName ?? "");
@@ -238,7 +241,7 @@ export function ProfileInformation({
     setPhoneCode(split.code);
     setPhoneNumber(split.number);
     setCountryCode(profile.countryCode ?? "");
-    setTimezone(profile.timezone ?? "UTC");
+    setTimezone(profile.timezone ?? DEFAULT_TIMEZONE);
     setAvatar(profile.avatar ?? "");
     setBanner(profile.banner ?? "");
     setStoreName(profile.storeName ?? "");
@@ -680,16 +683,22 @@ function TimezoneSelect({
   const timezones = React.useMemo(() => {
     try {
       const supported = Intl.supportedValuesOf("timeZone");
-      // Ensure UTC is first, then rest alphabetically
-      const withoutUTC = supported.filter((tz) => tz !== "UTC").sort();
-      const sorted = [
-        { value: "UTC", label: "UTC (default)" },
-        ...withoutUTC.map((tz) => ({ value: tz, label: tz })),
+      // Default zone first, UTC right after it, then the rest alphabetically.
+      // (`supportedValuesOf` omits "UTC", so it is added by hand.)
+      const rest = supported
+        .filter((tz) => tz !== DEFAULT_TIMEZONE && tz !== "UTC")
+        .sort();
+      return [
+        { value: DEFAULT_TIMEZONE, label: `${DEFAULT_TIMEZONE} (default)` },
+        { value: "UTC", label: "UTC" },
+        ...rest.map((tz) => ({ value: tz, label: tz })),
       ];
-      return sorted;
     } catch {
       // Fallback if Intl API not supported
-      return [{ value: "UTC", label: "UTC (default)" }];
+      return [
+        { value: DEFAULT_TIMEZONE, label: `${DEFAULT_TIMEZONE} (default)` },
+        { value: "UTC", label: "UTC" },
+      ];
     }
   }, []);
 
@@ -697,7 +706,7 @@ function TimezoneSelect({
     <Select
       options={timezones}
       value={timezones.find((o) => o.value === value) ?? null}
-      onChange={(v) => onChange((v as SelectOption | null)?.value ?? "UTC")}
+      onChange={(v) => onChange((v as SelectOption | null)?.value ?? DEFAULT_TIMEZONE)}
       placeholder="Select timezone"
       isSearchable
       isDisabled={disabled}

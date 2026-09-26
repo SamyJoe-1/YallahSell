@@ -5,6 +5,7 @@ import { CacheService } from '../cache/cache.service';
 import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
+import { isValidTimeZone } from '../common/datetime/zoned-time';
 import { ProfileSocialModel, SaveProfileInput, UserProfileModel } from './profile.models';
 import { findPlatform, normalizeSocialUrl, SOCIAL_PLATFORMS } from './social-platforms';
 
@@ -144,6 +145,7 @@ export class ProfileService {
         avatar: true,
         banner: true,
         countryCode: true,
+        timezone: true,
         status: true,
         emailVerifiedAt: true,
         phoneVerifiedAt: true,
@@ -173,6 +175,7 @@ export class ProfileService {
       avatar: u.avatar ?? undefined,
       banner: u.banner ?? undefined,
       countryCode: u.countryCode ?? undefined,
+      timezone: u.timezone,
       storeName: u.profile?.storeName ?? undefined,
       status: u.status,
       emailVerified: u.emailVerifiedAt !== null,
@@ -231,6 +234,7 @@ export class ProfileService {
         avatar: true,
         banner: true,
         countryCode: true,
+        timezone: true,
       },
     });
     if (!before) throw AppException.notFound('That user does not exist.');
@@ -252,6 +256,18 @@ export class ProfileService {
         ? this.normalizeEmail(input.email)
         : before.email;
 
+    // Timezone: "not sent" or blank keeps the current value (the column is NOT
+    // NULL, so blank cannot mean "clear"). Validated against the runtime's own
+    // zone database — this string later drives date rendering, so a made-up
+    // zone must be refused here rather than crash a page later.
+    const requestedTz = input.timezone?.trim();
+    if (requestedTz && !isValidTimeZone(requestedTz)) {
+      throw AppException.validation('That is not a valid timezone.', {
+        field: 'timezone',
+      });
+    }
+    const timezone = requestedTz || before.timezone;
+
     const socials = this.resolveSocials(input.socials);
 
     const data: Prisma.UserUpdateInput = {
@@ -263,6 +279,7 @@ export class ProfileService {
       avatar: input.avatar?.trim() || null,
       banner: input.banner?.trim() || null,
       countryCode: input.countryCode?.trim().toUpperCase() || null,
+      timezone,
       ...(input.twoFactorEmail !== undefined
         ? { twoFactorEmail: input.twoFactorEmail }
         : {}),
@@ -331,6 +348,7 @@ export class ProfileService {
       ['avatar', before.avatar, data.avatar],
       ['banner', before.banner, data.banner],
       ['countryCode', before.countryCode, data.countryCode],
+      ['timezone', before.timezone, timezone],
     ] as const) {
       if (was !== now) diff[k] = [was, now];
     }

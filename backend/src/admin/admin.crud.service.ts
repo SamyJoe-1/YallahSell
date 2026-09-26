@@ -12,6 +12,7 @@ import { TokenService } from '../auth/token.service';
 import { GeoService } from '../geo/geo.service';
 import { ConfigService } from '@nestjs/config';
 import { AppException } from '../common/errors/app.exception';
+import { timezoneForCountry } from '../common/datetime/country-timezone';
 import { assertActorOutranksTarget } from '../authz/rank';
 import { USER_SCOPE_ALLOWED_PERMISSIONS } from '../authz/user-scope-permissions';
 import {
@@ -815,7 +816,14 @@ export class AdminCrudService {
       this.prisma.$transaction(async (tx) => {
         const user = input.id
           ? await tx.user.update({ where: { id: BigInt(input.id) }, data })
-          : await tx.user.create({ data });
+          : await tx.user.create({
+              data: {
+                ...data,
+                // Country's zone on creation only — an EDIT must never overwrite a
+                // zone the user (or the profile form) already chose.
+                timezone: timezoneForCountry(data.countryCode),
+              },
+            });
 
         if (input.roleIds) {
           const want = new Set(input.roleIds.map((r) => BigInt(r)));

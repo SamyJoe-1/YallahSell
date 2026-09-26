@@ -289,6 +289,21 @@ export class AdminResolver {
   }
 
   /**
+   * Storefront path (`/p/<token>`) for the unlisted view of an approved-but-
+   * hidden product. Staff get the platform link; a merchant gets one bound to
+   * his own id, and only for a product he is attached to.
+   */
+  @Query(() => String)
+  @Permissions('products.view')
+  async adminProductPrivateLink(
+    @Args('productId', { type: () => Int }) productId: number,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<string> {
+    const merchant = (await this.isMerchantCaller(me.id)) ? me.id : null;
+    return this.catalog.privateLinkPath(productId, merchant);
+  }
+
+  /**
    * True for a merchant-tier caller: holds `products.request` (the merchant
    * add/edit-by-review grant) and NOT `products.manage` (the staff grant that
    * writes a live product row). One cached permission read.

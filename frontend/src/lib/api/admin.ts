@@ -235,6 +235,10 @@ export interface AdminProductRow {
   currencyCode?: string | null;
   /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
   currencySymbol?: string | null;
+  /** Services (wholesale) side: summed stock + cheapest SKU price. */
+  servicesUnits?: number | null;
+  servicesPrice?: string | null;
+  servicesCurrencySymbol?: string | null;
   createdAt: string;
 }
 
@@ -252,7 +256,8 @@ export async function fetchProducts(
                      saleType: $saleType, merchantId: $merchantId, traderId: $traderId) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg } traders { id name code }
-                skuCount availableUnits fromPrice currencyCode currencySymbol createdAt }
+                skuCount availableUnits fromPrice currencyCode currencySymbol
+                servicesUnits servicesPrice servicesCurrencySymbol createdAt }
          ${PAGE_INFO}
        }
      }`,
@@ -270,6 +275,21 @@ export async function fetchProducts(
     { auth: true },
   );
   return res.adminProducts;
+}
+
+/**
+ * Storefront path (`/p/<token>`) of the unlisted page for an approved-but-hidden
+ * product. Staff get the platform link; a merchant gets one bound to himself.
+ */
+export async function fetchProductPrivateLink(productId: number): Promise<string> {
+  const res = await gql<{ adminProductPrivateLink: string }>(
+    `query AdminProductPrivateLink($productId: Int!) {
+       adminProductPrivateLink(productId: $productId)
+     }`,
+    { productId },
+    { auth: true },
+  );
+  return res.adminProductPrivateLink;
 }
 
 /** A merchant a wholesale SKU can be attributed to. */
