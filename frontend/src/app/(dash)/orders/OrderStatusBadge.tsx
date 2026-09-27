@@ -162,9 +162,9 @@ const ANIM: Record<OrderStatus, string> = {
   dip: "cs-ost-drive",
   delivered: "",
   returned: "cs-ost-uturn",
-  // Holds still — a delayed order is parked for a date, not mid-motion like
-  // `no_answer`'s shake.
-  delayed: "",
+  // A delayed order is parked for a specific date — same shake as no_answer,
+  // both are waiting for a callback.
+  delayed: "cs-ost-shake",
 };
 
 export function OrderStatusBadge({
