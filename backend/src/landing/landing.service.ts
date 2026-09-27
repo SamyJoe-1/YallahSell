@@ -153,6 +153,8 @@ export class LandingService {
   private static readonly TTL_OWNER = 86_400;
   /** Reference tier — fees and lanes change twice a year. */
   private static readonly TTL_REF = 30 * 24 * 60 * 60;
+  /** Drop-shipping starting price = (cost + operation fees) × 2, i.e. +100%. */
+  private static readonly DS_SUGGEST_MULT = 2;
   /** Collision retries for the 7-digit id. Same scheme as `integrations`. */
   private static readonly ID_ATTEMPTS = 12;
 
@@ -768,7 +770,11 @@ export class LandingService {
           const band = fee
             ? landed.times(fee.minBp).dividedBy(10000).toDecimalPlaces(2)
             : null;
-          const suggestedDec = auto ?? band;
+          // Drop-shipping: cost + operation fees, +100% (same rule as the editor).
+          const suggestedDec =
+            args.market === LandingMarket.dropshipping && fee
+              ? landed.times(LandingService.DS_SUGGEST_MULT)
+              : (auto ?? band);
           if (suggestedDec) {
             suggested = money(suggestedDec);
             if (args.market === LandingMarket.dropshipping) {
@@ -978,13 +984,24 @@ export class LandingService {
       this.sellRules.all(),
     ]);
     const fee = fees.get(countryId);
+    const isDropshipPool = merchantKey === 0n;
 
     return rows.map((s) => {
       const saved = existing?.get(s.id.toString());
       const trader = s.traderPrice;
-      const bounds = trader
-        ? SellRulesService.derive(rules[countryId], trader)
-        : { floor: null, autoFill: null };
+      // Drop-shipping (pool 0): the floor is cost + operation fees (delivery +
+      // call centre) and the starting price is that floor +100%. Wholesale keeps
+      // the 035 margin-profile rules — the goods are already the seller's.
+      const dsFloor =
+        isDropshipPool && trader && fee ? trader.add(fee.total) : null;
+      const bounds = dsFloor
+        ? {
+            floor: dsFloor,
+            autoFill: dsFloor.times(LandingService.DS_SUGGEST_MULT),
+          }
+        : trader
+          ? SellRulesService.derive(rules[countryId], trader)
+          : { floor: null, autoFill: null };
 
       const landed = trader && fee ? trader.add(fee.total) : trader;
       const bandMin =
@@ -1968,7 +1985,10 @@ export class LandingService {
       throw AppException.validation('Set a selling price before you continue.');
     }
     const allowedById = new Map(allowed.map((a) => [a.id.toString(), a]));
-    const rules = await this.sellRules.all();
+    const [rules, fees] = await Promise.all([
+      this.sellRules.all(),
+      this.countryFees(),
+    ]);
     const seen = new Set<string>();
 
     return input.skus.map((s, i) => {
@@ -1990,7 +2010,11 @@ export class LandingService {
       }
 
       if (sku.traderPrice) {
-        const { floor } = SellRulesService.derive(rules[countryId], sku.traderPrice);
+        const fee = fees.get(countryId);
+        const { floor } =
+          merchantKey === 0n && fee
+            ? { floor: sku.traderPrice.add(fee.total) }
+            : SellRulesService.derive(rules[countryId], sku.traderPrice);
         if (floor && price.lessThan(floor)) {
           throw AppException.validation(
             `The selling price cannot be below ${floor.toFixed(2)}.`,
