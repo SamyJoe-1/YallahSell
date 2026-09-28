@@ -23,6 +23,95 @@ const FIELDS = `id status percent rowsDone rowsTotal filename downloadUrl error 
  * kind, so the sheet is the same projection the screen is and no client can ask
  * for a field it is not allowed to read.
  */
+/**
+ * Every extra field the shared `adminStartExport` mutation carries, beyond
+ * the base list args — one flat list, kept in lockstep with
+ * `backend/src/admin/admin.args.ts` `AdminExportArgs`. Each name is exactly
+ * the `FilterDef.key` / `state.values` key that section's own filter panel
+ * already uses, so sending them is a generic loop, never per-page code — a
+ * page gains export-under-filters automatically the moment its filter's
+ * `key` matches one of these names.
+ */
+const EXTRA_EXPORT_FIELDS = [
+  "categoryId",
+  "availability",
+  "inStock",
+  "merchantId",
+  "saleType",
+  "traderId",
+  "countryCode",
+  "roleKeys",
+  "verified",
+  "active",
+  "toCountryCode",
+  "scope",
+  "group",
+  "status",
+  "service",
+  "hasAccount",
+  // Wallet transactions (backend field names — see the alias note below)
+  "txnStatus",
+  "txnKind",
+  "docType",
+  "orderRef",
+  "currencyCode",
+  "minAmount",
+  "maxAmount",
+  "userId",
+] as const;
+
+const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
+  switch (f) {
+    case "categoryId":
+    case "traderId":
+      return `$${f}: Int`;
+    case "roleKeys":
+      return `$${f}: [String!]`;
+    case "availability":
+    case "inStock":
+    case "verified":
+    case "active":
+    case "hasAccount":
+      return `$${f}: Boolean`;
+    default:
+      return `$${f}: String`;
+  }
+}).join(", ");
+const EXTRA_EXPORT_ARGS = EXTRA_EXPORT_FIELDS.map((f) => `${f}: $${f}`).join(", ");
+
+const BOOL_FIELDS = new Set(["availability", "inStock", "verified", "active", "hasAccount"]);
+const INT_FIELDS = new Set(["categoryId", "traderId"]);
+
+/**
+ * The Wallet page's own filter panel uses `status` / `kind` as its
+ * `FilterDef.key`s, same as every other page's own filter names — but on the
+ * shared `AdminExportArgs` those two names are already taken (the mutation's
+ * `kind` discriminator, and Users'/Service-Requests' shared `status`), so the
+ * wire names are `txnStatus`/`txnKind`. This is the one place that alias has
+ * to be spelled out, for exactly that reason — every other field name is
+ * identical on both sides.
+ */
+const WALLET_TXN_ALIAS: Record<string, string> = { status: "txnStatus", kind: "txnKind" };
+
+/**
+ * Same coercion `fetchProducts`/etc. already do per field from a URL string —
+ * reused here so export reads the identical `state.values` bag the on-screen
+ * list query reads, not a re-typed copy of it.
+ */
+function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const alias = kind === "wallet-txn" ? WALLET_TXN_ALIAS : undefined;
+  for (const [stateKey, v] of Object.entries(state.values)) {
+    if (v === undefined || v === "") continue;
+    const key = alias?.[stateKey] ?? stateKey;
+    if (!(EXTRA_EXPORT_FIELDS as readonly string[]).includes(key)) continue;
+    if (BOOL_FIELDS.has(key)) out[key] = v === "true";
+    else if (INT_FIELDS.has(key)) out[key] = Array.isArray(v) ? undefined : Number(v);
+    else out[key] = v;
+  }
+  return out;
+}
+
 export async function startExport(
   kind: string,
   state: TableState,
@@ -35,10 +124,10 @@ export async function startExport(
   const res = await gql<{ adminStartExport: ExportJob }>(
     `mutation StartExport($kind: String!, $page: Int, $perPage: Int, $search: String,
                           $sort: String, $dir: SortDir, $datePreset: DatePreset,
-                          $dateFrom: String, $dateTo: String, $ids: [ID!]) {
+                          $dateFrom: String, $dateTo: String, $ids: [ID!], ${EXTRA_EXPORT_VARS}) {
        adminStartExport(kind: $kind, page: $page, perPage: $perPage, search: $search,
                         sort: $sort, dir: $dir, datePreset: $datePreset,
-                        dateFrom: $dateFrom, dateTo: $dateTo, ids: $ids) { ${FIELDS} }
+                        dateFrom: $dateFrom, dateTo: $dateTo, ids: $ids, ${EXTRA_EXPORT_ARGS}) { ${FIELDS} }
      }`,
     {
       kind,
@@ -54,6 +143,9 @@ export async function startExport(
       dateFrom: state.dateFrom,
       dateTo: state.dateTo,
       ids: ids && ids.length ? ids : undefined,
+      // The SAME filter values the on-screen list query is already reading
+      // off `state.values` — never re-declared per page.
+      ...coerceExtra(kind, state),
     },
     { auth: true },
   );

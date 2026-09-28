@@ -151,6 +151,29 @@ export class ProductsArgs {
   @Length(1, 200)
   after?: string;
 
+  /**
+   * 1-based page number for numbered pagination (owner-directed: the listing
+   * needs clickable page numbers, and a page that survives a refresh or a
+   * browser back-step — neither is possible with an opaque keyset cursor,
+   * which cannot be reconstructed from a URL alone).
+   *
+   * Deliberately OFFSET (`skip`), not a cursor walk, when present — the
+   * documented reason `after` exists (`LIMIT 40 OFFSET 16000` walks and
+   * discards rows) is real for an unbounded table, but this catalog is
+   * bounded (~10k products, see CLAUDE.md §5.1's sizing table) and the result
+   * is cache-aside behind `CatalogService.products` (6h TTL, invalidated on
+   * write) — so a deep page pays the scan at most once per filter
+   * combination per cache window, not once per request. `after` remains the
+   * cheap path for straight next/prev consumers; `page` is for direct jumps
+   * and wins when both are sent.
+   */
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  page?: number;
+
   /** Hard-capped: an unbounded list is a denial-of-service vector (§6). */
   @Field(() => Int, { defaultValue: 40 })
   @IsInt()

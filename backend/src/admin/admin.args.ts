@@ -182,12 +182,66 @@ export class AdminListArgs {
  * "property kind should not exist" on every export, permission check passed
  * or not.
  */
+/**
+ * `kind` selects the fetcher AND column set (see `fetcherFor`). The rest of
+ * the fields below are not new filters — each one already exists, word for
+ * word, on that section's own list-args class (`AdminProductsArgs.countryCode`,
+ * `AdminUsersArgs.status`, …). They are repeated here ONLY because a single
+ * GraphQL mutation needs one fixed args shape; `fetcherFor` reads back just
+ * the subset its own kind declared, exactly as the on-screen list query does.
+ * Adding a filter to an existing generic screen means adding it here once —
+ * never a new mutation, never a per-section args class.
+ */
 @ArgsType()
 export class AdminExportArgs extends AdminListArgs {
   @Field()
   @IsString()
   @MaxLength(40)
   kind: string;
+
+  // Products
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() categoryId?: number;
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() availability?: boolean;
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() inStock?: boolean;
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+  @Field({ nullable: true }) @IsOptional() @IsIn(['dropshipping', 'wholesale']) saleType?: string;
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
+  // Shared: Products / Users / Service-Requests
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
+  // Users
+  @Field(() => [String], { nullable: true }) @IsOptional() @IsString({ each: true }) roleKeys?: string[];
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() verified?: boolean;
+  // Shared: Countries / Lanes / Users
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() active?: boolean;
+  // Lanes
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) toCountryCode?: string;
+  // Roles
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(10) scope?: string;
+  // Permissions
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(80) group?: string;
+  // Shared: Users.status / Service-Requests.status — different enums, so left
+  // unvalidated here; each list-args class still enforces its own @IsIn on
+  // the SCREEN query, this is export-only and each fetcher reads it for its
+  // own kind alone.
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) status?: string;
+  // Service-Requests
+  @Field({ nullable: true }) @IsOptional() @IsIn(['logistics', 'callcenter', 'full']) service?: string;
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() hasAccount?: boolean;
+  // Wallet transactions (WalletTxnListArgs). `txnStatus`/`txnKind`, not
+  // `status`/`kind` — those names are already taken (the mutation's own
+  // `kind` discriminator, and Users/Service-Requests' shared `status` above).
+  // Left as plain strings rather than importing the real GraphQL enums
+  // (WalletTxnStatusGql etc.) from `wallet.models.ts`, which already imports
+  // AdminListArgs FROM this file — that import would run the other way too.
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) txnStatus?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) txnKind?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) docType?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) orderRef?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(3) currencyCode?: string;
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() minAmount?: string;
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() maxAmount?: string;
+  // Bank Accounts (BankAccountListArgs)
+  @Field(() => ID, { nullable: true }) @IsOptional() @IsString() @MaxLength(20) userId?: string;
 }
 
 @ArgsType()

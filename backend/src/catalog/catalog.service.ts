@@ -95,6 +95,10 @@ const CARD_SELECT = {
   // page only, and every gated product still printed its price on every card in
   // the catalog — the exact leak the flag exists to prevent.
   showPrice: true,
+  // Second, independent reason to withhold the price (owner-directed): a
+  // Services product (`isDropshipping: false`) is never a number we quote on
+  // a card, regardless of the 017 gate — see `toProductCard`.
+  isDropshipping: true,
   // Since migration 005 a product has no country of its own — it has N selling
   // countries, one ProductCountryOffer each. A card still needs exactly one, to
   // pick a currency and print a flag, so it reads the PRIMARY offer:
@@ -480,9 +484,12 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
 
     // Fetch one extra row to determine hasNextPage without a second query.
     const take = args.limit + 1;
-    const cursorWhere = args.after
-      ? this.buildCursorWhere(args.sort, args.after)
-      : undefined;
+
+    // `page` wins over `after` when both are sent — see the field doc on
+    // `ProductsArgs.page` for why a numbered jump needs OFFSET at all.
+    const skip = args.page ? (args.page - 1) * args.limit : undefined;
+    const cursorWhere =
+      !skip && args.after ? this.buildCursorWhere(args.sort, args.after) : undefined;
 
     const finalWhere: Prisma.ProductWhereInput = cursorWhere
       ? { AND: [where, cursorWhere] }
@@ -493,17 +500,18 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
         where: finalWhere,
         orderBy,
         take,
+        ...(skip ? { skip } : {}),
         select: CARD_SELECT,
       }),
       this.countFor(where),
     ]);
 
     const hasNextPage = rows.length > args.limit;
-    const page = hasNextPage ? rows.slice(0, args.limit) : rows;
-    const last = page[page.length - 1];
+    const rowsPage = hasNextPage ? rows.slice(0, args.limit) : rows;
+    const last = rowsPage[rowsPage.length - 1];
 
     return {
-      items: page.map((r) => toProductCard(r, args.locale)),
+      items: rowsPage.map((r) => toProductCard(r, args.locale)),
       pageInfo: {
         hasNextPage,
         endCursor: last
@@ -742,6 +750,7 @@ export class CatalogService implements OnModuleInit, OnModuleDestroy {
       q: args.q?.trim().toLowerCase() ?? '',
       s: args.sort,
       a: args.after ?? '',
+      p: args.page ?? 0,
       n: args.limit,
     };
     return createHash('sha1').update(JSON.stringify(norm)).digest('base64url');

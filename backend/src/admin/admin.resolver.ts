@@ -1594,9 +1594,18 @@ export class AdminResolver {
           // wallet is a later refinement (the shared startExport mutation does
           // not forward `?userId=`).
           const canViewAll = await this.authz.hasAll(me.id, ['wallet.viewAll']);
+          const eb = base as AdminExportArgs;
+          // `txnStatus`/`txnKind` on the wire → `status`/`kind` on the real
+          // args class — renamed only because `kind` and `status` were
+          // already spoken for on the shared export args (see AdminExportArgs).
+          const wArgs = {
+            ...eb,
+            status: eb.txnStatus,
+            kind: eb.txnKind,
+          } as unknown as WalletTxnListArgs;
           const r = await this.wallet.list(
             { id: me.id, canViewAll },
-            withPage(base as unknown as WalletTxnListArgs, page, perPage),
+            withPage(wArgs, page, perPage),
           );
           return { total: r.pageInfo.total, rows: r.rows };
         };

@@ -393,19 +393,33 @@ export class AdminUsersService {
     }
 
     if (args.search?.trim()) {
-      const q = args.search.trim();
+      // Fuzzy, multi-field: split on whitespace so "john doe" finds a user
+      // whose first name is "john" and last name is "doe" even though neither
+      // single column contains the full string — each token is required
+      // (AND), each token may hit any identity column (OR).
+      //
       // Spans the indexed identity columns only. `contains` cannot use a
       // B-tree prefix, so this is a scan on a large table — which is exactly
       // why the date window defaults to this_month and bounds it.
-      where.OR = [
-        // Username first: it is the only one of these a viewer without
-        // `users.viewPii` can actually see on screen, so searching for what is
-        // in front of them has to work.
-        { username: { contains: q } },
-        { firstName: { contains: q } },
-        { lastName: { contains: q } },
-        { email: { contains: q } },
-        { phone: { contains: q } },
+      const tokens = args.search.trim().split(/\s+/).filter(Boolean);
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        ...tokens.map((q) => ({
+          OR: [
+            // Username first: it is the only one of these a viewer without
+            // `users.viewPii` can actually see on screen, so searching for
+            // what is in front of them has to work.
+            { username: { contains: q } },
+            { firstName: { contains: q } },
+            { lastName: { contains: q } },
+            { email: { contains: q } },
+            { phone: { contains: q } },
+            // A numeric token also matches the user's id exactly — an
+            // operator pasting an id from a ticket/order shouldn't have to
+            // know it's not a text field.
+            ...(/^\d+$/.test(q) ? [{ id: BigInt(q) }] : []),
+          ],
+        })),
       ];
     }
 

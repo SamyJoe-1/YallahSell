@@ -46,6 +46,7 @@ export interface FacetSearchParams {
   sort?: string;
   min?: string;
   max?: string;
+  page?: string;
 }
 
 const arr = (v?: string | string[]) =>
@@ -107,6 +108,7 @@ export const loadFacet = cache(
         minPrice: sp.min ? Number(sp.min) : undefined,
         maxPrice: sp.max ? Number(sp.max) : undefined,
         sort,
+        page: sp.page && /^\d+$/.test(sp.page) ? Number(sp.page) : undefined,
         limit: 40,
       },
       facetPath(type, slug),

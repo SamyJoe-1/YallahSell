@@ -2264,7 +2264,7 @@ type Mutation {
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], kind: String!, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ExportJob!
+  adminStartExport(active: Boolean, availability: Boolean, categoryId: Int, countryCode: String, currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderId: Int, txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
@@ -3729,7 +3729,7 @@ type Query {
   catalogHome(locale: Locale! = en): HomePage!
   catalogPrivateProduct(locale: Locale! = en, slug: String!, token: String!): ProductDetail
   catalogProduct(locale: Locale! = en, slug: String!): ProductDetail
-  catalogProducts(after: String, availableOnly: Boolean @deprecated(reason: "No longer has any effect."), badges: [String!], categories: [String!], collections: [String!], countries: [String!], fulfillmentTypes: [FulfillmentType!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
+  catalogProducts(after: String, availableOnly: Boolean @deprecated(reason: "No longer has any effect."), badges: [String!], categories: [String!], collections: [String!], countries: [String!], fulfillmentTypes: [FulfillmentType!], limit: Int! = 40, locale: Locale! = en, maxPrice: Int, minPrice: Int, page: Int, q: String, sort: ProductSort! = DEFAULT): ProductConnection!
   catalogSearchSuggest(limit: Int! = 8, locale: Locale! = en, q: String!): [SearchSuggestion!]!
   catalogSitemapSlugs(afterId: Int! = 0, take: Int! = 1000): [SitemapEntry!]!
 

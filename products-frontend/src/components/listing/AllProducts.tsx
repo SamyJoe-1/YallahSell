@@ -31,6 +31,7 @@ export interface SearchParams {
   sort?: string;
   min?: string;
   max?: string;
+  page?: string;
 }
 
 const arr = (v?: string | string[]) =>
@@ -95,6 +96,10 @@ const load = cache(async (spKey: string, locale: UrlLocale) => {
       minPrice: sp.min ? Number(sp.min) : undefined,
       maxPrice: sp.max ? Number(sp.max) : undefined,
       sort,
+      // Refreshing or landing on a shared link with `?page=N` must render
+      // page N server-side too — otherwise the first paint shows page 1 and
+      // then jumps once the client refetches.
+      page: sp.page && /^\d+$/.test(sp.page) ? Number(sp.page) : undefined,
       limit: 40,
     }),
   ]);

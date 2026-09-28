@@ -119,15 +119,12 @@ export function ListingView({
 
   const [data, setData] = React.useState(initial);
   const [loading, setLoading] = React.useState(false);
-  const [page, setPage] = React.useState(1);
   const view = React.useSyncExternalStore(
     subscribeView,
     getViewSnapshot,
     getViewServerSnapshot,
   );
   const [filtersOpen, setFiltersOpen] = React.useState(false);
-  // Cursor trail: cursors[i] opens page i+2. Reset on any filter change.
-  const cursors = React.useRef<string[]>([]);
   const seq = React.useRef(0);
 
   const selected = React.useMemo(() => {
@@ -138,6 +135,7 @@ export function ListingView({
         ? [...new Set([lock.filterValue, ...values])]
         : values;
 
+    const rawPage = Number(params.get("page"));
     return {
       categories: withLock("category", params.getAll("category")),
       countries: withLock("country", params.getAll("country")),
@@ -148,6 +146,9 @@ export function ListingView({
       sort: (params.get("sort") as ProductSort) ?? "DEFAULT",
       minPrice: params.get("min") ? Number(params.get("min")) : undefined,
       maxPrice: params.get("max") ? Number(params.get("max")) : undefined,
+      // THE URL IS THE STATE (see file doc) — page is no exception. A bad or
+      // absent value is page 1, never NaN or 0.
+      page: Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1,
     };
   }, [params, lock?.type, lock?.filterValue]);
 
@@ -155,7 +156,7 @@ export function ListingView({
   const basePath = lock ? facetPath(lock.type, lock.slug) : "/all-products";
 
   const load = React.useCallback(
-    (after: string | undefined, nextPage: number) => {
+    (pageNum: number) => {
       const mySeq = ++seq.current;
       setLoading(true);
       fetchProducts({
@@ -171,7 +172,7 @@ export function ListingView({
         sort: selected.sort,
         minPrice: selected.minPrice,
         maxPrice: selected.maxPrice,
-        after,
+        page: pageNum,
         limit: PAGE_SIZE,
       })
         .then((res) => {
@@ -179,7 +180,6 @@ export function ListingView({
           // results of a later, more specific one.
           if (mySeq !== seq.current) return;
           setData(res);
-          setPage(nextPage);
           window.scrollTo({ top: 0, behavior: "smooth" });
         })
         .catch(() => {
@@ -191,19 +191,6 @@ export function ListingView({
     },
     [locale, selected],
   );
-
-  // Refetch whenever URL filters or locale change; page resets to 1.
-  const filterKey = JSON.stringify(selected) + locale;
-  const isFirst = React.useRef(true);
-  React.useEffect(() => {
-    if (isFirst.current) {
-      isFirst.current = false;
-      return; // initial data came from the server render
-    }
-    cursors.current = [];
-    load(undefined, 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterKey]);
 
   const writeParams = React.useCallback(
     (mutate: (p: URLSearchParams) => void) => {
@@ -217,6 +204,43 @@ export function ListingView({
     [params, router, basePath],
   );
 
+  // Refetch whenever URL filters, sort, search or locale change — and reset
+  // to page 1 when they do, exactly like changing a filter always has. Page
+  // itself is excluded from this key: it gets its own effect below, because
+  // a page change must NOT reset itself back to 1.
+  const filterKey =
+    JSON.stringify({ ...selected, page: undefined }) + locale;
+  const isFirst = React.useRef(true);
+  const prevFilterKey = React.useRef(filterKey);
+  React.useEffect(() => {
+    if (isFirst.current) {
+      isFirst.current = false;
+      prevFilterKey.current = filterKey;
+      return; // initial data came from the server render
+    }
+    if (filterKey !== prevFilterKey.current) {
+      prevFilterKey.current = filterKey;
+      if (selected.page !== 1) {
+        // Triggers the page-effect below with page=1 once the URL updates.
+        writeParams((next) => next.delete("page"));
+      } else {
+        load(1);
+      }
+      return;
+    }
+    // Same filters, different page: a numbered click, Prev/Next, a browser
+    // back/forward step, or a refresh landing on `?page=N`.
+    load(selected.page);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey, selected.page]);
+
+  const setParam = (key: string, value: string | null) => {
+    writeParams((next) => {
+      if (value === null || value === "") next.delete(key);
+      else next.set(key, value);
+    });
+  };
+
   const toggleParam = (key: string, value: string) => {
     writeParams((next) => {
       const all = next.getAll(key);
@@ -228,22 +252,18 @@ export function ListingView({
     });
   };
 
-  const setParam = (key: string, value: string | null) => {
-    writeParams((next) => {
-      if (value === null || value === "") next.delete(key);
-      else next.set(key, value);
-    });
+  const goToPage = (n: number) => {
+    if (n === selected.page) return;
+    setParam("page", n <= 1 ? null : String(n));
   };
-
+  const totalPages = Math.max(1, Math.ceil(data.totalCount / PAGE_SIZE));
   const goNext = () => {
-    const cursor = data.pageInfo.endCursor;
-    if (!cursor) return;
-    cursors.current[page - 1] = cursor;
-    load(cursor, page + 1);
+    if (selected.page >= totalPages) return;
+    goToPage(selected.page + 1);
   };
   const goPrev = () => {
-    if (page <= 1) return;
-    load(page === 2 ? undefined : cursors.current[page - 3], page - 1);
+    if (selected.page <= 1) return;
+    goToPage(selected.page - 1);
   };
 
   const activeCount =
@@ -298,7 +318,7 @@ export function ListingView({
                   shown: data.items.length,
                   total: formatCount(data.totalCount, data.totalCountRounded, locale),
                 })}{" "}
-                {t("listing.page", { page })}
+                {t("listing.page", { page: selected.page })}
               </p>
 
               <div className="flex items-center gap-2">
@@ -367,17 +387,18 @@ export function ListingView({
             </div>
           )}
 
-          {/* Pagination */}
-          <nav className="mt-8 flex items-center justify-center gap-3" aria-label="Pagination">
+          {/* Pagination — mobile keeps the plain Prev/current/Next strip
+              unchanged (`flex sm:hidden`); sm and up gets numbered pages. */}
+          <nav className="mt-8 flex items-center justify-center gap-3 sm:hidden" aria-label="Pagination">
             <button
               type="button"
               onClick={goPrev}
-              disabled={page <= 1 || loading}
+              disabled={selected.page <= 1 || loading}
               className="rounded-full border border-[var(--border)] px-4 py-2 text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
             >
               <span className="rtl:inline-block rtl:rotate-180">←</span> {t("listing.prev")}
             </button>
-            <span className="min-w-10 text-center text-sm font-bold">{page}</span>
+            <span className="min-w-10 text-center text-sm font-bold">{selected.page}</span>
             <button
               type="button"
               onClick={goNext}
@@ -387,6 +408,19 @@ export function ListingView({
               {t("listing.next")} <span className="rtl:inline-block rtl:rotate-180">→</span>
             </button>
           </nav>
+
+          <NumberedPagination
+            className="mt-8 hidden sm:flex"
+            page={selected.page}
+            totalPages={totalPages}
+            loading={loading}
+            onGo={goToPage}
+            onPrev={goPrev}
+            onNext={goNext}
+            hasNextPage={data.pageInfo.hasNextPage}
+            prevLabel={t("listing.prev")}
+            nextLabel={t("listing.next")}
+          />
         </div>
       </div>
 
@@ -1000,6 +1034,116 @@ function RangeSlider({
         onKeyUp={() => onCommit(lo, hi)}
       />
     </div>
+  );
+}
+
+// ── Numbered pagination (desktop/tablet only — see call site) ────────────────
+
+/**
+ * Builds the window of page numbers to render: the current page ±`delta`,
+ * plus page 1 and the last page always, with `"…"` filling any gap. Owner
+ * spec: a few steps back and forward around the current page, capped so the
+ * strip never grows with the catalog (an ellipsis absorbs the rest).
+ */
+function paginationWindow(
+  page: number,
+  totalPages: number,
+  delta = 2,
+): (number | "…")[] {
+  const pages = new Set<number>();
+  pages.add(1);
+  pages.add(totalPages);
+  for (let p = page - delta; p <= page + delta; p++) {
+    if (p >= 1 && p <= totalPages) pages.add(p);
+  }
+  const sorted = [...pages].sort((a, b) => a - b);
+
+  const out: (number | "…")[] = [];
+  let prev: number | undefined;
+  for (const p of sorted) {
+    if (prev !== undefined && p - prev > 1) out.push("…");
+    out.push(p);
+    prev = p;
+  }
+  return out;
+}
+
+function NumberedPagination({
+  className,
+  page,
+  totalPages,
+  loading,
+  onGo,
+  onPrev,
+  onNext,
+  hasNextPage,
+  prevLabel,
+  nextLabel,
+}: {
+  className?: string;
+  page: number;
+  totalPages: number;
+  loading: boolean;
+  onGo: (n: number) => void;
+  onPrev: () => void;
+  onNext: () => void;
+  hasNextPage: boolean;
+  prevLabel: string;
+  nextLabel: string;
+}) {
+  if (totalPages <= 1) return null;
+  const items = paginationWindow(page, totalPages);
+
+  return (
+    <nav className={cn("items-center justify-center gap-1.5", className)} aria-label="Pagination">
+      <button
+        type="button"
+        onClick={onPrev}
+        disabled={page <= 1 || loading}
+        aria-label={prevLabel}
+        className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
+      >
+        <span className="rtl:inline-block rtl:rotate-180">←</span>
+      </button>
+
+      {items.map((it, i) =>
+        it === "…" ? (
+          <span
+            key={`e${i}`}
+            className="grid h-9 w-9 place-items-center text-sm text-[var(--text-faint)]"
+            aria-hidden
+          >
+            …
+          </span>
+        ) : (
+          <button
+            key={it}
+            type="button"
+            onClick={() => onGo(it)}
+            disabled={loading}
+            aria-current={it === page ? "page" : undefined}
+            className={cn(
+              "grid h-9 w-9 place-items-center rounded-full text-sm font-semibold transition-colors disabled:opacity-40",
+              it === page
+                ? "bg-primary-600 text-white"
+                : "border border-[var(--border)] hover:border-primary-300 hover:text-primary-600",
+            )}
+          >
+            {it}
+          </button>
+        ),
+      )}
+
+      <button
+        type="button"
+        onClick={onNext}
+        disabled={!hasNextPage || page >= totalPages || loading}
+        aria-label={nextLabel}
+        className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
+      >
+        <span className="rtl:inline-block rtl:rotate-180">→</span>
+      </button>
+    </nav>
   );
 }
 

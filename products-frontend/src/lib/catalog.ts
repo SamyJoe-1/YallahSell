@@ -250,6 +250,8 @@ export interface ProductsFilter {
   q?: string;
   sort?: ProductSort;
   after?: string;
+  /** 1-based. Wins over `after` server-side — see `ProductsArgs.page`. */
+  page?: number;
   limit?: number;
 }
 
@@ -422,13 +424,13 @@ const PRODUCTS_QUERY = `
     $locale: Locale!, $categories: [String!], $countries: [String!],
     $collections: [String!], $badges: [String!], $fulfillmentTypes: [FulfillmentType!],
     $minPrice: Int, $maxPrice: Int,
-    $q: String, $sort: ProductSort!, $after: String, $limit: Int!
+    $q: String, $sort: ProductSort!, $after: String, $page: Int, $limit: Int!
   ) {
     catalogProducts(
       locale: $locale, categories: $categories, countries: $countries,
       collections: $collections, badges: $badges, fulfillmentTypes: $fulfillmentTypes,
       minPrice: $minPrice,
-      maxPrice: $maxPrice, q: $q, sort: $sort, after: $after, limit: $limit
+      maxPrice: $maxPrice, q: $q, sort: $sort, after: $after, page: $page, limit: $limit
     ) {
       items { ${CARD_FIELDS} }
       pageInfo { endCursor hasNextPage }

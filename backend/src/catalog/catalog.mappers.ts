@@ -91,6 +91,8 @@ export interface ProductRowForCard {
   compareAtPrice: Prisma.Decimal | null;
   /** 017 show-price gate. False ⇒ the card must print no money at all. */
   showPrice: boolean;
+  /** `false` ⇒ a Services product — the card must print no money at all. */
+  isDropshipping: boolean;
   /**
    * Since 005 a product has no country — it has selling countries, via offers.
    * The card reads the PRIMARY offer only (CARD_SELECT takes exactly one), so
@@ -128,19 +130,24 @@ export function toProductCard(
 
   // ── Whether this card may print money AT ALL. ──────────────────────────────
   //
-  // Two independent reasons to withhold it, both ending in the same card:
+  // Three independent reasons to withhold it, all ending in the same card:
   //
-  //   showPrice === false  the 017 gate — "contact Account Managers", a
-  //                        deliberate commercial decision.
-  //   price is 0 / null    there is no sell price to show. Rendering "0" reads
-  //                        as free and is the single worst number to leak onto
-  //                        a storefront.
+  //   showPrice === false      the 017 gate — "contact Account Managers", a
+  //                            deliberate commercial decision.
+  //   isDropshipping === false a Services product — never a stock number we
+  //                            quote, regardless of the 017 gate.
+  //   price is 0 / null        there is no sell price to show. Rendering "0"
+  //                            reads as free and is the single worst number
+  //                            to leak onto a storefront.
   //
   // Decided HERE, in the backend, not in the card component: a price the
   // visitor must not see is one that must never reach the browser. Sending it
   // and hiding it in CSS leaves it in the HTML source and in the JSON payload.
   const priceIsShowable =
-    row.showPrice && row.price != null && row.price.greaterThan(0);
+    row.showPrice &&
+    row.isDropshipping &&
+    row.price != null &&
+    row.price.greaterThan(0);
 
   const price = priceIsShowable
     ? money(row.price!, currencyCode, currencySymbol)
