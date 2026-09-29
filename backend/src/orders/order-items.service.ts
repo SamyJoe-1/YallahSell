@@ -56,7 +56,14 @@ import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
 import { ActorLabelService } from './actor-label.service';
 import { OrderMutationsService } from './order-mutations.service';
-import { orderCacheKey } from './orders.cache';
+import {
+  AGENT_PERF_CACHE_NS,
+  INSIGHTS_CACHE_NS,
+  ORDER_LIST_NS,
+  orderCacheKey,
+  REPORTS_CACHE_NS,
+} from './orders.cache';
+import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { rollUp, type LineInput } from './order-money';
 import { giftRatioError } from './free-gift-ratio';
 import { SellPriceService } from '../pricing/sell-price.service';
@@ -457,6 +464,16 @@ export class OrderItemsService {
     });
 
     await this.cache.del(orderCacheKey(input.orderId));
+
+    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    await this.cache.bumpVersion(REPORTS_CACHE_NS);
+
+    await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+
+    await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+
+    await this.cache.bumpVersion(WALLET_LIST_NS);
   }
 
   /** Change a line's quantity or price. Same editor gate. */
@@ -558,6 +575,16 @@ export class OrderItemsService {
     });
 
     await this.cache.del(orderCacheKey(orderId));
+
+    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    await this.cache.bumpVersion(REPORTS_CACHE_NS);
+
+    await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+
+    await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+
+    await this.cache.bumpVersion(WALLET_LIST_NS);
   }
 
   async removeItem(itemId: bigint, actorId: bigint) {
@@ -595,6 +622,16 @@ export class OrderItemsService {
     });
 
     await this.cache.del(orderCacheKey(orderId));
+
+    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    await this.cache.bumpVersion(REPORTS_CACHE_NS);
+
+    await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+
+    await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+
+    await this.cache.bumpVersion(WALLET_LIST_NS);
   }
 
   /**
@@ -671,6 +708,16 @@ export class OrderItemsService {
     });
 
     await this.cache.del(orderCacheKey(orderId));
+
+    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    await this.cache.bumpVersion(REPORTS_CACHE_NS);
+
+    await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+
+    await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+
+    await this.cache.bumpVersion(WALLET_LIST_NS);
   }
 
   /**
@@ -753,6 +800,16 @@ export class OrderItemsService {
     });
 
     await this.cache.del(orderCacheKey(orderId));
+
+    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    await this.cache.bumpVersion(REPORTS_CACHE_NS);
+
+    await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+
+    await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+
+    await this.cache.bumpVersion(WALLET_LIST_NS);
   }
 
   /**

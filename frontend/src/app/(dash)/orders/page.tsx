@@ -754,6 +754,30 @@ export default function OrdersPage() {
     [remember],
   );
 
+  // A shared / reloaded link (`?merchantId=24`) arrives with the id only — the
+  // name lives in `asyncLabels`, which is filled by the panel's typeahead, so
+  // the chip read "Merchant: 24" until the user reopened the panel. Resolve it
+  // once from the same endpoint (digits-only search matches by id). `labelTick`
+  // rebuilds `filters` so the chip re-reads the map.
+  const [labelTick, setLabelTick] = React.useState(0);
+  const merchantParam = params.get("merchantId");
+  React.useEffect(() => {
+    if (!merchantParam || !canAssign) return;
+    if (asyncLabels.current.has(`m:${merchantParam}`)) return;
+    let cancelled = false;
+    fetchOrderMarketers(merchantParam)
+      .then((rows) => {
+        const hit = rows.find((m) => m.id === merchantParam);
+        if (!hit || cancelled) return;
+        asyncLabels.current.set(`m:${hit.id}`, hit.label);
+        setLabelTick((n) => n + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [merchantParam, canAssign]);
+
   const filters: FilterDef[] = React.useMemo(() => {
     const resolve = (prefix: string) => (v: string) =>
       asyncLabels.current.get(`${prefix}:${v}`);
@@ -897,6 +921,7 @@ export default function OrdersPage() {
     loadProducts,
     loadSkus,
     loadCities,
+    labelTick,
   ]);
 
   // Bulk "Unassign" — the mirror of Assign, so it lives right beside it in the

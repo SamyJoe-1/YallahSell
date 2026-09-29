@@ -36,6 +36,8 @@ import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
+import { CacheService } from '../cache/cache.service';
+import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { ActivityService } from '../activity/activity.service';
 import { AuthzService } from '../authz/authz.service';
 import { merchantRef } from '../common/merchant-ref';
@@ -74,7 +76,27 @@ export class PricingService {
     private readonly sellPrices: SellPriceService,
     private readonly activity: ActivityService,
     private readonly authz: AuthzService,
+    private readonly cache: CacheService,
+    private readonly storefront: StorefrontPublisherService,
   ) {}
+
+  /**
+   * A sell price / cross-sell edit changes what the admin Products table, the
+   * catalog product page and the storefront show. `SellPriceService` only
+   * orphans the pricing dialog's own caches (`sellcfg`), so before this the
+   * saved price was visible in the dialog and stale everywhere else — in the
+   * Redis catalog namespace, the admin list namespace, and the storefront's own
+   * page cache — until each TTL ran out. Same three-tier bump every other
+   * catalog write does (AdminMutationsService.invalidateCatalog).
+   */
+  private async invalidateCatalogViews(): Promise<void> {
+    await Promise.all([
+      this.cache.bumpVersion('catalog'),
+      this.cache.bumpVersion('admincount'),
+      this.cache.bumpVersion('export'),
+    ]);
+    this.storefront.publish(['catalog']);
+  }
 
   /**
    * "Red / XL" from the stored variety JSON — the value alone, because the row
@@ -439,6 +461,8 @@ export class PricingService {
       );
     }
 
+    await this.invalidateCatalogViews();
+
     const changed = touched.size;
     const giftChanges = planned.filter((p) => p.freeGiftDirty).length;
     this.activity.record({
@@ -711,6 +735,7 @@ export class PricingService {
     // Same freshness path cross-sell used before it moved: drop the source
     // SKU's per-key entry and bump the picker's version namespace.
     await this.sellPrices.invalidateMany(merchantKey, [sourceSkuId]);
+    await this.invalidateCatalogViews();
 
     this.activity.record({
       action: 'product.cross_sell_changed',

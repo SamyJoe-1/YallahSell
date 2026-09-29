@@ -52,6 +52,7 @@ import {
 } from './order-intake';
 import {
   ORDER_COUNTS_NS,
+  ORDER_LIST_NS,
   REPORTS_CACHE_NS,
   INSIGHTS_CACHE_NS,
   AGENT_PERF_CACHE_NS,
@@ -536,6 +537,7 @@ export class OrderCreateService {
     // shows in the cards on the next read, not after their 5m TTL. The queue
     // LIST rides its own 30s window. One INCR; see orders.cache.ts.
     void this.cache.bumpVersion(ORDER_COUNTS_NS);
+    await this.cache.bumpVersion(ORDER_LIST_NS);
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
     void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);

@@ -43,7 +43,13 @@ import { AppException } from '../common/errors/app.exception';
 import { ActivityService } from '../activity/activity.service';
 import { CacheService } from '../cache/cache.service';
 import { GeoService } from '../geo/geo.service';
-import { orderCacheKey } from './orders.cache';
+import {
+  AGENT_PERF_CACHE_NS,
+  INSIGHTS_CACHE_NS,
+  ORDER_LIST_NS,
+  orderCacheKey,
+  REPORTS_CACHE_NS,
+} from './orders.cache';
 import { itemsEditable } from './order-status';
 import type { OrderStatus } from './order-status';
 import { normalisePhone, PhoneError } from './phone';
@@ -401,5 +407,13 @@ export class OrderClientService {
     });
 
     await this.cache.del(orderCacheKey(input.orderId));
+
+    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    await this.cache.bumpVersion(REPORTS_CACHE_NS);
+
+    await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
+
+    await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
   }
 }

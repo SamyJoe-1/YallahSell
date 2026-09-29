@@ -21,7 +21,13 @@ import {
   purgeOrder,
   type ForeignKey,
 } from './fk-graph';
-import { ORDER_COUNTS_NS } from '../orders/orders.cache';
+import {
+  AGENT_PERF_CACHE_NS,
+  INSIGHTS_CACHE_NS,
+  ORDER_COUNTS_NS,
+  ORDER_LIST_NS,
+  REPORTS_CACHE_NS,
+} from '../orders/orders.cache';
 
 export interface StepCount {
   table: string;
@@ -1159,6 +1165,21 @@ export class SoftDeleteService {
       rootType === 'order'
         ? this.cache.bumpVersion(ORDER_COUNTS_NS)
         : Promise.resolve(),
+      // The QUEUE itself (`ord:list:v*`, 30s) is version-keyed too. Counts were
+      // bumped but the list was not, so a bulk delete answered "3 orders
+      // archived" and the table's refetch was served the pre-delete page from
+      // cache — the rows stayed on screen until the TTL ran out. Every other
+      // order write (order-mutations `invalidate`) bumps this namespace; archive
+      // is a write that removes rows from the queue, so it must too. Reports,
+      // insights and agent performance sum the same rows and go with it.
+      ...(rootType === 'order'
+        ? [
+            this.cache.bumpVersion(ORDER_LIST_NS),
+            this.cache.bumpVersion(REPORTS_CACHE_NS),
+            this.cache.bumpVersion(INSIGHTS_CACHE_NS),
+            this.cache.bumpVersion(AGENT_PERF_CACHE_NS),
+          ]
+        : []),
     ]);
     // Two picker caches are bare literal keys, NOT version-namespaced (see
     // cache-registry.ts) — a namespace bump above does not orphan them.

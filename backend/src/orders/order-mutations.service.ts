@@ -52,6 +52,8 @@ import {
   REPORTS_CACHE_NS,
   orderCacheKey,
 } from './orders.cache';
+import { WALLET_LIST_NS } from '../wallet/wallet.cache';
+import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -174,14 +176,26 @@ export class OrderMutationsService {
    */
   private async invalidate(id: bigint, countsMoved = false): Promise<void> {
     await this.cache.del(orderCacheKey(id));
+    // The queue rows show more than the status — agent, calls, totals, client —
+    // so EVERY write to an order orphans the cached list, not only the ones that
+    // move a status bucket. Gating this on `countsMoved` left a logged call or
+    // an assignment invisible in the table until the 30s TTL ran out.
+    await this.cache.bumpVersion(ORDER_LIST_NS);
     if (countsMoved) {
       // Bump the list namespace so the next queue fetch gets a new key (cache
       // miss → fresh query). Old ord:list:v* keys expire by their 30s TTL —
       // no wildcard scan. Without this bump the DataTable re-fetches after a
       // bulk status change and gets the still-live 30s list, showing stale
       // statuses until the TTL expires.
-      await this.cache.bumpVersion(ORDER_LIST_NS);
       await this.cache.bumpVersion(ORDER_COUNTS_NS);
+      // A status move can settle or reverse the order's finance, which writes
+      // wallet transactions + roll-ups inside the order's own transaction
+      // (OrderApplyService → WalletWriteService.onSettled/onReversed). Those
+      // paths never told the Wallets table, the Invoices table or the balance
+      // cards, so a delivered order's money showed up there only when a 30-60s
+      // TTL ran out.
+      await this.cache.bumpVersion(WALLET_LIST_NS);
+      await this.cache.bumpVersion(INVOICES_LIST_NS);
       // A status move changes what every cached report sums — delivered count,
       // revenue, margin, the rates. Orphan them all; the 6h TTL is only a
       // backstop. One INCR, no wildcard scan (see orders.cache.ts).

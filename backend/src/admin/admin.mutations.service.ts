@@ -49,6 +49,7 @@ export class AdminMutationsService {
   private async invalidateCatalog(): Promise<void> {
     await this.cache.bumpVersion('catalog');
     await this.cache.bumpVersion('admincount');
+    await this.cache.bumpVersion('lp');
     // Tier two. Bumping our own version makes the API correct instantly; the
     // storefront caches the API's answers as well, so it has to be told
     // separately or it keeps serving the pre-edit page until its own window
@@ -376,6 +377,10 @@ export class AdminMutationsService {
     // versioned bump rather than a per-user delete — there is no bounded list
     // of affected users to iterate.
     await this.authz.invalidateAllPerms();
+    // The Roles table / role picker are cached under `admincount` for 24h. The
+    // authz bump above only protects PERMISSION checks; without this one the
+    // deleted role kept rendering in the list (saveRole already does both).
+    await this.cache.bumpVersion('admincount');
 
     // recordCritical — see ActivityService.recordCritical. Deleting a role is
     // as security-relevant as editing one; the audit trail for "who can see
@@ -411,6 +416,8 @@ export class AdminMutationsService {
     }
     await this.prisma.permission.delete({ where: { id } });
     await this.authz.invalidateAllPerms();
+    // Same as deleteRole: the Permissions table is an `admincount` read.
+    await this.cache.bumpVersion('admincount');
 
     await this.activity.recordCritical({
       action: 'permission.purged',

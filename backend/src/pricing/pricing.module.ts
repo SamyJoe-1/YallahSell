@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CacheModule } from '../cache/cache.module';
+import { StorefrontModule } from '../cache-admin/storefront.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { ActivityModule } from '../activity/activity.module';
@@ -40,7 +41,7 @@ import { MarginProfileResolver } from './margin-profile.resolver';
  * listed here.
  */
 @Module({
-  imports: [CacheModule, AuthModule, AuthzModule, ActivityModule],
+  imports: [CacheModule, StorefrontModule, AuthModule, AuthzModule, ActivityModule],
   providers: [
     PricingResolver,
     PricingService,

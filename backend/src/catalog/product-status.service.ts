@@ -148,6 +148,14 @@ export class ProductStatusService {
     await Promise.all([
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
+      // A product/SKU write also changes what the Stock Management roster,
+      // Reports and Insights show (they join product + sku) and what a public
+      // landing page renders (price, availability). Those are separate version
+      // namespaces, so before this a status/price/availability edit reached the
+      // Products table instantly and the other tables only when a TTL expired.
+      this.cache.bumpVersion('reports'),
+      this.cache.bumpVersion('insights'),
+      this.cache.bumpVersion('lp'),
     ]);
     // A status change is the single most visible write in the system: it is
     // what puts a product ON or OFF the marketplace. The storefront must hear
@@ -243,6 +251,14 @@ export class ProductStatusService {
     await Promise.all([
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
+      // A product/SKU write also changes what the Stock Management roster,
+      // Reports and Insights show (they join product + sku) and what a public
+      // landing page renders (price, availability). Those are separate version
+      // namespaces, so before this a status/price/availability edit reached the
+      // Products table instantly and the other tables only when a TTL expired.
+      this.cache.bumpVersion('reports'),
+      this.cache.bumpVersion('insights'),
+      this.cache.bumpVersion('lp'),
     ]);
     // A status change is the single most visible write in the system: it is
     // what puts a product ON or OFF the marketplace. The storefront must hear
@@ -309,6 +325,14 @@ export class ProductStatusService {
     await Promise.all([
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
+      // A product/SKU write also changes what the Stock Management roster,
+      // Reports and Insights show (they join product + sku) and what a public
+      // landing page renders (price, availability). Those are separate version
+      // namespaces, so before this a status/price/availability edit reached the
+      // Products table instantly and the other tables only when a TTL expired.
+      this.cache.bumpVersion('reports'),
+      this.cache.bumpVersion('insights'),
+      this.cache.bumpVersion('lp'),
     ]);
     // Both cache tiers, always (§5.1): the Redis bump alone leaves the
     // storefront serving the pre-toggle listing until its own window elapses.

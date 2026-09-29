@@ -84,6 +84,7 @@ export class AdminCrudService {
       this.cache.bumpVersion('catalog'),
       this.cache.bumpVersion('admincount'),
       this.cache.bumpVersion('export'),
+      this.cache.bumpVersion('lp'),
     ]);
     // See AdminMutationsService.invalidateCatalog — the storefront is a second
     // cache tier and does not observe our version bumps.

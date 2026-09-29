@@ -14,6 +14,7 @@ import {
   WALLET_LIST_TTL,
   WALLET_OVERVIEW_TTL,
 } from './wallet.cache';
+import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import {
   WalletDocTypeGql,
   WalletTxnKindGql,
@@ -75,8 +76,14 @@ export class WalletService {
 
   async overview(viewer: WalletViewer, forUserId?: string | null) {
     const userId = this.resolveTarget(viewer, forUserId);
+    // Versioned by the wallet-list namespace. The per-user `del` alone could not
+    // cover an ORDER settling/reversing (it moves wallet rows for the merchant,
+    // the agents and the operation inside the order's own transaction, and the
+    // set of touched users is not known to the caller). One bump on any wallet
+    // write now orphans every card at once; the `del`s elsewhere stay harmless.
+    const overviewVer = await this.cache.version(WALLET_LIST_NS);
     return this.cache.getOrLoad(
-      walletOverviewKey(userId),
+      `${walletOverviewKey(userId)}:v${overviewVer}`,
       WALLET_OVERVIEW_TTL,
       async () => {
         const [rollup, est] = await Promise.all([
@@ -442,6 +449,10 @@ export class WalletService {
    */
   async invalidateLists(): Promise<void> {
     await this.cache.bumpVersion(WALLET_LIST_NS);
+    // `/wallets` (invoices) reads `wallet_rollup`, which every wallet write
+    // moves. `deleteWalletTxn` used to refresh only the wallet grid and left the
+    // Invoices table showing the deleted transaction's balance.
+    await this.cache.bumpVersion(INVOICES_LIST_NS);
   }
 
   // ── internals ──────────────────────────────────────────────────────────────
