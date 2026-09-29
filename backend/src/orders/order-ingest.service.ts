@@ -454,10 +454,15 @@ export class OrderIngestService {
         // Same transaction as the order — see the header. A P2025 here means a
         // second worker already finished this job; let that surface and be
         // treated as retryable (it becomes a no-op on the re-read).
-        await tx.integrationIntakeJob.update({
-          where: { id: job.id },
-          data: { status: 'done', orderId: order.id, lastError: null },
-        });
+        // The Partner REST bulk door calls `run` with id 0n — no queue row was
+        // ever written for it, so there is nothing to mark done (updating id 0
+        // is a P2025 that rolled the whole order back).
+        if (job.id !== 0n) {
+          await tx.integrationIntakeJob.update({
+            where: { id: job.id },
+            data: { status: 'done', orderId: order.id, lastError: null },
+          });
+        }
 
         return order;
       },

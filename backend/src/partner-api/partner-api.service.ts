@@ -83,7 +83,7 @@ export class PartnerApiService {
               // column rather than parsing, which is safe for this pattern.
               {
                 extraJson: {
-                  path: ['external_ref'],
+                  path: '$.external_ref',
                   string_contains: ref,
                 },
               },

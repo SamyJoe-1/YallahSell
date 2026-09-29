@@ -209,7 +209,7 @@ export const SHEET_FIELDS: readonly SheetField[] = [
       'المرجع',
       'رقم الطلب',
     ],
-    hint: 'YOUR order number. When present it is what groups rows into orders — two rows sharing a phone but not a reference become two orders.',
+    hint: 'Sample: 10254',
   },
   {
     key: 'city',
@@ -217,7 +217,7 @@ export const SHEET_FIELDS: readonly SheetField[] = [
     required: false,
     type: 'text',
     aliases: ['city', 'town', 'المدينة'],
-    hint: 'Matched by name against the chosen country. An unmatched name is kept as text, never a reason to skip.',
+    hint: 'Sample: Riyadh',
   },
   {
     key: 'area',

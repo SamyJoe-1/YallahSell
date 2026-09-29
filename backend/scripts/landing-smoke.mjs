@@ -323,7 +323,7 @@ const orderVars = {
   },
 };
 const ordered = await gql(
-  `mutation($i:LandingOrderInput!){ submitLandingOrder(input:$i){ id reference duplicate } }`,
+  `mutation($i:LandingOrderInput!){ submitLandingOrder(input:$i){ id duplicate } }`,
   orderVars,
   false,
 );
@@ -334,7 +334,7 @@ check('the first submit is not a duplicate', order?.duplicate === false);
 console.log('\n── 6. the same key, again ─────────────────────────────────────');
 
 const again = await gql(
-  `mutation($i:LandingOrderInput!){ submitLandingOrder(input:$i){ id reference duplicate } }`,
+  `mutation($i:LandingOrderInput!){ submitLandingOrder(input:$i){ id duplicate } }`,
   orderVars,
   false,
 );
