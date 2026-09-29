@@ -65,6 +65,10 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
     case "categoryId":
     case "traderId":
       return `$${f}: Int`;
+    case "userId":
+      // Backend declares `userId: ID` (AdminExportArgs); GraphQL rejects a
+      // String variable in an ID position.
+      return `$${f}: ID`;
     case "roleKeys":
       return `$${f}: [String!]`;
     case "availability":
