@@ -260,15 +260,23 @@ export class TokenService {
     });
   }
 
-  /** True when no active session shares this device signature (=> new device). */
+  /**
+   * True only when the account has logged in before AND never from this IP.
+   * The first-ever login is the account's main device: never alerts. Revoked
+   * sessions still count as history, so logging out never makes the same IP
+   * look new.
+   */
   async isNewDevice(userId: bigint, meta: RequestMeta): Promise<boolean> {
-    const existing = await this.prisma.userSession.findFirst({
-      where: {
-        userId,
-        revokedAt: null,
-        userAgent: meta.userAgent?.slice(0, 512) ?? undefined,
-      },
+    if (!meta.ip) return false;
+    const known = await this.prisma.userSession.findFirst({
+      where: { userId, ip: meta.ip },
+      select: { id: true },
     });
-    return !existing;
+    if (known) return false;
+    const anyPrior = await this.prisma.userSession.findFirst({
+      where: { userId },
+      select: { id: true },
+    });
+    return anyPrior !== null;
   }
 }
