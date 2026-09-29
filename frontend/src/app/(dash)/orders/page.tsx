@@ -1093,7 +1093,7 @@ export default function OrdersPage() {
       />
 
       <OrderQuickView
-        key={viewFor ?? "none"}
+        key={`view:${viewFor ?? "none"}`}
         open={viewFor !== null}
         orderId={viewFor}
         onClose={() => setViewFor(null)}
@@ -1116,7 +1116,7 @@ export default function OrdersPage() {
       )}
 
       <OrderDeleteDialog
-        key={deleteFor?.join(",") ?? "none"}
+        key={`delete:${deleteFor?.join(",") ?? "none"}`}
         open={deleteFor !== null}
         orderIds={deleteFor ?? []}
         onClose={() => setDeleteFor(null)}

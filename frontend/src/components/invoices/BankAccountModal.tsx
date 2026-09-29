@@ -60,20 +60,35 @@ export function BankAccountModal({
 
   React.useEffect(() => {
     if (scope !== "admin") return;
-    const q = new URLSearchParams({ page: "1", perPage: "500", date: "all" });
-    q.append("roleKeys", "merchant");
-    fetchUsers(q)
-      .then((p) =>
-        setMerchants(
-          p.rows.map((u) => ({
+    // 200 is the server's `perPage` ceiling (AdminListArgs) — asking for more
+    // is a validation error, which the catch below turned into a silently
+    // empty dropdown. Page through instead; MAX_PAGES bounds a runaway loop.
+    const PER_PAGE = 200;
+    const MAX_PAGES = 25;
+    let cancelled = false;
+    (async () => {
+      const rows: { id: string; label: string }[] = [];
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const q = new URLSearchParams({ page: String(page), perPage: String(PER_PAGE), date: "all" });
+        q.append("roleKeys", "merchant");
+        const p = await fetchUsers(q);
+        for (const u of p.rows) {
+          rows.push({
             id: u.id,
             label: `#${u.id} ${u.username}${
               u.firstName ? ` — ${u.firstName} ${u.lastName ?? ""}` : ""
             }`.trim(),
-          })),
-        ),
-      )
-      .catch(() => setMerchants([]));
+          });
+        }
+        if (p.rows.length < PER_PAGE) break;
+      }
+      if (!cancelled) setMerchants(rows);
+    })().catch(() => {
+      if (!cancelled) setMerchants([]);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [scope]);
 
   React.useEffect(() => {

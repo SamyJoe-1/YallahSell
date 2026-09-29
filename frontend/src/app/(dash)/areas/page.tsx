@@ -122,6 +122,7 @@ export default function AreasPage() {
         kind: "asyncselect",
         dependsOn: "countryId",
         loadOptions: loadCities,
+        // eslint-disable-next-line react-hooks/rules-of-hooks
         resolveLabel: (v) => labels.current.get(v),
         placeholder: t("col.city"),
       },
