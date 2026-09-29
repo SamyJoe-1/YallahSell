@@ -511,7 +511,6 @@ type AdminStockMovement {
   kind: String!
   merchantName: String
   prototype: Boolean!
-  reference: String
   saleType: String!
   skuCode: String!
   skuId: ID!
@@ -1823,7 +1822,6 @@ input LandingOrderInput {
 type LandingOrderResult {
   duplicate: Boolean!
   id: String!
-  reference: String!
 }
 
 type LandingPage {
@@ -2776,7 +2774,6 @@ type OrderDetail {
   nextDispatchStages: [OrderDispatchStage!]!
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
-  reference: String!
   status: OrderStatus!
   statusLabelKey: String!
   stockAppliedAt: DateTime
@@ -2987,9 +2984,7 @@ type OrderListItem {
   grandTotal: String!
   id: ID!
 
-  """
-  The storefront this order came from. NULL for in-house orders — the list shows the reference chip only when this is set.
-  """
+  """The storefront this order came from. NULL for in-house orders."""
   integrationId: ID
   merchantId: ID!
   merchantLabel: String
@@ -2999,7 +2994,6 @@ type OrderListItem {
   What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
   """
   payableTotal: String!
-  reference: String!
   status: OrderStatus!
   statusLabelKey: String!
   stockManaged: Boolean!
@@ -4621,7 +4615,6 @@ type StockMovementRowModel {
   countryCode: String!
   id: ID!
   orderId: ID
-  orderRef: String
   ownerName: String
   ownership: StockOwnership!
   productId: ID!

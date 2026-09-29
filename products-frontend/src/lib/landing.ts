@@ -389,7 +389,7 @@ export interface LandingOrderPayload {
 
 const ORDER_MUTATION = `
   mutation SubmitLandingOrder($input: LandingOrderInput!) {
-    submitLandingOrder(input: $input) { id reference duplicate }
+    submitLandingOrder(input: $input) { id duplicate }
   }
 `;
 
@@ -411,7 +411,7 @@ const ORDER_MUTATION = `
  */
 export async function submitLandingOrder(
   payload: LandingOrderPayload,
-): Promise<{ id: string; reference: string; duplicate: boolean }> {
+): Promise<{ id: string; duplicate: boolean }> {
   const res = await fetch(graphqlUrl(), {
     method: "POST",
     headers: {
@@ -432,7 +432,7 @@ export async function submitLandingOrder(
     }),
   });
   const json = (await res.json()) as {
-    data?: { submitLandingOrder: { id: string; reference: string; duplicate: boolean } };
+    data?: { submitLandingOrder: { id: string; duplicate: boolean } };
     errors?: Array<{ message: string }>;
   };
   // Surface the server's message verbatim — these are the deliberate,

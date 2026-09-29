@@ -549,14 +549,12 @@ export class WalletService {
     if (args.kind) w.kind = args.kind;
     if (args.currencyCode) w.currencyCode = args.currencyCode.toUpperCase();
 
-    // Every grid identifies an order by its ID, so an all-digits term is
-    // matched against `order_id` directly. A non-numeric term still falls back
-    // to a `reference` substring purely so an old CS- code someone kept on
-    // paper can still find its row — it is never shown back.
+    // Every grid identifies an order by its ID, so the term is matched against
+    // `order_id` directly. A non-numeric term matches no order.
     const ref = (args.orderRef ?? args.search)?.trim();
     if (ref) {
-      if (/^\d+$/.test(ref)) w.orderId = BigInt(ref);
-      else w.order = { reference: { contains: ref } };
+      if (/^\d{1,15}$/.test(ref)) w.orderId = BigInt(ref);
+      else w.orderId = BigInt(0);
     }
 
     // One predicate on `gross_base` carries both the amount range and the

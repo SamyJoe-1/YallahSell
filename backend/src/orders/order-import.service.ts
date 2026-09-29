@@ -14,9 +14,9 @@
  *    3  insert the new customers                       (`createMany`, skipDuplicates)
  *    4  read back their ids                            (one `phone_e164 IN (…)`)
  *    5  insert the orders                              (`createMany`)
- *    6  read back their ids                            (one `reference IN (…)`)
+ *    6  read back their ids                            (one `id > :before` range)
  *    7  insert every line of every order               (`createMany`)
- *    8  (only when a reference collided) retry 5–7
+ *    8  (unused)
  *
  * Cities and areas cost NOTHING — they come from `GeoService`'s cached
  * per-country lists and are matched in memory. Four chunks cover a 2,000-row
@@ -100,7 +100,7 @@ import {
   OrderCreateService,
   type IntakeContext,
 } from './order-create.service';
-import { newReferences, saleTypeFor } from './order-intake';
+import { saleTypeFor } from './order-intake';
 import { IMPORT_MAX_ROWS, type SkipReason, skipMessage } from './order-import.constants';
 import type { OrderType } from './order-status';
 
@@ -206,6 +206,8 @@ export interface ImportChunkResult {
 /** A group that survived validation and is ready to be written. */
 interface StagedOrder {
   key: string;
+  /** The sheet's own order number, stored verbatim in `orders.reference`. */
+  externalRef: string | null;
   row: number;
   phone: NormalisedPhone;
   name: string;
@@ -492,13 +494,7 @@ export class OrderImportService {
             // idx_orders_open_phone`. See the file header for why that is the
             // same cost at 30M rows as at 30k.
             //
-            // ▲ `reference` is NOT in the index, so a HIT costs one clustered
-            //   lookup on top of the dive. That is deliberate: hits are the
-            //   rare case (a few dozen out of two thousand phones), and adding
-            //   a VARCHAR(20) to the index would widen every entry in the hot
-            //   live section to save those few lookups. The reference is what
-            //   the operator searches for in the skip report, so a bare id
-            //   would just move the lookup into their day instead.
+            // ▲ `reference` is not read here — a HIT is reported by its id.
             where: { openPhoneKey: { in: [...phonesWanted] } },
             select: { id: true, openPhoneKey: true },
           })
@@ -668,6 +664,7 @@ export class OrderImportService {
       seen.set(p.phone.e164, p.row);
       staged.push({
         key: p.group.key,
+        externalRef: clip(p.first.reference, 190),
         row: p.row,
         phone: p.phone,
         name: p.name,
@@ -808,106 +805,107 @@ export class OrderImportService {
 
         /* 3–5. Orders, their ids, their lines.
          *
-         * ▲ REFERENCES ARE THE JOIN KEY, and that is why they are generated up
-         *   front. `createMany` does not return ids, and deriving them from
+         * ▲ THE JOIN KEY IS "ROWS WITH id > :before, FOR THESE PHONES".
+         *   `createMany` does not return ids, and deriving them from
          *   `LAST_INSERT_ID()` + row count is quietly wrong under MySQL 8's
          *   default `innodb_autoinc_lock_mode=2` — wrong in the way that files
-         *   one customer's parcel under another customer's order. Reading the
-         *   rows back by a value WE chose is correct at any lock mode and any
-         *   level of concurrency.
+         *   one customer's parcel under another customer's order.
          *
-         * On the (astronomically unlikely) chance a reference collides with a
-         * row already in the table, the whole attempt is retried with a fresh
-         * batch. Two attempts is already absurd headroom at 30^8 per day.
+         *   Inside this transaction's REPEATABLE READ snapshot, `MAX(id)` read
+         *   BEFORE the insert bounds everything already committed; a concurrent
+         *   writer's rows are invisible to us until we commit. So every visible
+         *   row above that bound is one of OUR inserts, and one chunk holds at
+         *   most one order per phone (`plan` dedupes phones), so the phone
+         *   names the order. A PK range of just-inserted rows: no index on
+         *   `reference` needed, and `reference` stays a plain passenger.
          */
-        for (let attempt = 0; ; attempt++) {
-          const refs = newReferences(staged.length);
-          try {
-            await tx.order.createMany({
-              data: staged.map((s, i) => ({
-                reference: refs[i],
-                type: scope.type,
-                status: ctx.shape.status,
-                dispatchStage: ctx.shape.dispatchStage,
-                countryId: scope.countryId,
-                currencyCode: ctx.currencyCode,
-                exchangeRate: ctx.exchangeRate,
-                merchantId: ctx.merchantId,
-                merchantKey: ctx.shape.merchantKey,
-                feeProfileId: ctx.feeProfileId,
-                stockManaged: ctx.shape.stockManaged,
-                financeManaged: ctx.shape.financeManaged,
-                clientId: clientByPhone.get(s.phone.e164) ?? null,
-                clientName: s.name,
-                clientPhone: s.phone.national,
-                clientPhoneCode: s.phone.code,
-                clientPhoneE164: s.phone.e164,
-                clientCityId: s.cityId,
-                clientAreaId: s.areaId,
-                clientCity: s.cityText,
-                clientAddress: s.address,
-                clientNationalAddress: s.nationalAddress,
-                clientNote: s.note,
-                clientLat: s.lat,
-                clientLng: s.lng,
-                // COD is the whole order's price. It lands on BOTH:
-                //   primaryTotal — the marketer's declared revenue, which is
-                //                  what settlement is computed from;
-                //   finalTotal   — what the driver actually collects.
-                // `grandTotal` is primaryTotal + lift, and an imported order
-                // has no lift yet, so it equals the COD too.
-                primaryTotal: s.cod,
-                finalTotal: s.cod,
-                grandTotal: s.cod,
-                primaryCostTotal: s.lines.reduce(
-                  (acc, l) => acc.add(l.unitCost.mul(l.qty)),
-                  new Prisma.Decimal(0),
-                ),
-              })),
-            });
+        const [{ m: beforeId }] = await tx.$queryRaw<Array<{ m: bigint }>>`
+          SELECT COALESCE(MAX(id), 0) AS m FROM orders
+        `;
 
-            const orderRows = await tx.order.findMany({
-              where: { reference: { in: refs } },
-              select: { id: true, reference: true },
-            });
-            const idByRef = new Map(
-              orderRows.map((o) => [o.reference, o.id] as const),
-            );
+        await tx.order.createMany({
+          data: staged.map((s) => ({
+            reference: s.externalRef,
+            type: scope.type,
+            status: ctx.shape.status,
+            dispatchStage: ctx.shape.dispatchStage,
+            countryId: scope.countryId,
+            currencyCode: ctx.currencyCode,
+            exchangeRate: ctx.exchangeRate,
+            merchantId: ctx.merchantId,
+            merchantKey: ctx.shape.merchantKey,
+            feeProfileId: ctx.feeProfileId,
+            stockManaged: ctx.shape.stockManaged,
+            financeManaged: ctx.shape.financeManaged,
+            clientId: clientByPhone.get(s.phone.e164) ?? null,
+            clientName: s.name,
+            clientPhone: s.phone.national,
+            clientPhoneCode: s.phone.code,
+            clientPhoneE164: s.phone.e164,
+            clientCityId: s.cityId,
+            clientAreaId: s.areaId,
+            clientCity: s.cityText,
+            clientAddress: s.address,
+            clientNationalAddress: s.nationalAddress,
+            clientNote: s.note,
+            clientLat: s.lat,
+            clientLng: s.lng,
+            // COD is the whole order's price. It lands on BOTH:
+            //   primaryTotal — the marketer's declared revenue, which is
+            //                  what settlement is computed from;
+            //   finalTotal   — what the driver actually collects.
+            // `grandTotal` is primaryTotal + lift, and an imported order
+            // has no lift yet, so it equals the COD too.
+            primaryTotal: s.cod,
+            finalTotal: s.cod,
+            grandTotal: s.cod,
+            primaryCostTotal: s.lines.reduce(
+              (acc, l) => acc.add(l.unitCost.mul(l.qty)),
+              new Prisma.Decimal(0),
+            ),
+          })),
+        });
 
-            await tx.orderItem.createMany({
-              data: staged.flatMap((s, i) =>
-                s.lines.map((l) => ({
-                  orderId: idByRef.get(refs[i])!,
-                  skuId: l.skuId,
-                  productId: l.productId,
-                  kind: 'primary' as const,
-                  merchantKey: ctx.shape.merchantKey,
-                  qty: l.qty,
-                  // SNAPSHOT. Config drift must not move a historical number.
-                  unitCost: l.unitCost,
-                  // NULL by contract on primary — revenue is order-level, and
-                  // `ck_items_price` refuses anything else.
-                  unitPrice: null,
-                  rateBp: 0,
-                  lineTotal: new Prisma.Decimal(0),
-                })),
-              ),
-            });
-
-            return new Map(
-              staged.map(
-                (s, i) =>
-                  [s.key, { id: idByRef.get(refs[i])!.toString() }] as const,
-              ),
-            );
-          } catch (e) {
-            const collision =
-              e instanceof Prisma.PrismaClientKnownRequestError &&
-              e.code === 'P2002' &&
-              attempt < 2;
-            if (!collision) throw e;
-          }
+        const orderRows = await tx.order.findMany({
+          where: { id: { gt: beforeId }, clientPhoneE164: { in: phones } },
+          select: { id: true, clientPhoneE164: true },
+        });
+        const idByPhone = new Map(
+          orderRows.map((o) => [o.clientPhoneE164, o.id] as const),
+        );
+        if (idByPhone.size !== staged.length) {
+          // Never file a parcel under a guessed order — abort the chunk.
+          throw new Error(
+            `order import read-back mismatch: expected ${staged.length}, got ${idByPhone.size}`,
+          );
         }
+
+        await tx.orderItem.createMany({
+          data: staged.flatMap((s) =>
+            s.lines.map((l) => ({
+              orderId: idByPhone.get(s.phone.e164)!,
+              skuId: l.skuId,
+              productId: l.productId,
+              kind: 'primary' as const,
+              merchantKey: ctx.shape.merchantKey,
+              qty: l.qty,
+              // SNAPSHOT. Config drift must not move a historical number.
+              unitCost: l.unitCost,
+              // NULL by contract on primary — revenue is order-level, and
+              // `ck_items_price` refuses anything else.
+              unitPrice: null,
+              rateBp: 0,
+              lineTotal: new Prisma.Decimal(0),
+            })),
+          ),
+        });
+
+        return new Map(
+          staged.map(
+            (s) =>
+              [s.key, { id: idByPhone.get(s.phone.e164)!.toString() }] as const,
+          ),
+        );
       },
       {
         timeout: OrderImportService.TX_TIMEOUT_MS,

@@ -327,21 +327,6 @@ export default function OrdersPage() {
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
-  // Reference chip → one click puts JUST the reference on the clipboard (never
-  // the numeric id — that stays the identifier everywhere else). Same
-  // clipboard-with-fallback shape as the Users page's "Access link".
-  const copyReference = React.useCallback(
-    async (ref: string): Promise<void> => {
-      try {
-        await navigator.clipboard.writeText(ref);
-        notify.success(t("orders.refCopied", { ref }));
-      } catch {
-        notify.info(ref);
-      }
-    },
-    [t],
-  );
-
   // Countries — one `fetchDialCodes` (module-cached, reference tier) feeds both
   // the flag before the client phone AND the Country filter's options.
   const [countries, setCountries] = React.useState<DialCode[]>([]);
@@ -471,41 +456,13 @@ export default function OrdersPage() {
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
-      // The id is ours and is the identifier for every order; the `reference`
-      // rides as a chip directly under it whenever the order has one.
+      // The id is ours and is the only identifier for every order.
       {
-        key: "reference",
+        key: "id",
         primary: true,
         sortable: true,
         label: t("col.id"),
-        // `<span>`, not `<div>`: the mobile card renders the primary column
-        // inside a `<p>`, and a block-level child there is a hydration error.
-        render: (o) => (
-          // Left in the desktop table, end-aligned on the mobile card (the
-          // primary value sits top-end there) — same 727px cutover as Status.
-          <span className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
-            <span className="font-semibold">{o.id}</span>
-            {o.reference && (
-              // Clickable chip — copies ONLY the reference. Capped at 8 chars
-              // with an ellipsis (the full value is on the tooltip and is what
-              // the copy writes). `stopPropagation` so the copy never doubles
-              // as a row activation.
-              <button
-                type="button"
-                title={o.reference}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void copyReference(o.reference);
-                }}
-                className="inline-flex max-w-full items-center whitespace-nowrap rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-body)] tabular-nums transition hover:text-[var(--text)] hover:ring-1 hover:ring-[var(--border)]"
-              >
-                {o.reference.length > 8
-                  ? `${o.reference.slice(0, 8)}…`
-                  : o.reference}
-              </button>
-            )}
-          </span>
-        ),
+        render: (o) => <span className="font-semibold">{o.id}</span>,
       },
       // Client — name over the FULL dialable number: `+<code> <national>`, with
       // the country flag kept right before it. The code was implicit before
@@ -731,7 +688,7 @@ export default function OrdersPage() {
       },
     );
     return cols;
-  }, [t, locale, canAssign, agentNames, flags, copyReference]);
+  }, [t, locale, canAssign, agentNames, flags]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row

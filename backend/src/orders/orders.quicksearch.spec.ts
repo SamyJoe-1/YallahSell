@@ -4,11 +4,11 @@
  * The rule under test is the ROUTING: the term's shape decides which section
  * runs, and each section only ever matches its own fields.
  *
- *   pure digits              → orders (id / phone / numeric ref) AND
+ *   pure digits              → orders (id / phone) AND
  *                              products by numeric SKU code — a real SKU code
  *                              can be all-digits, so this arm must not be
  *                              skipped
- *   phone-shaped / CS-ref    → orders only
+ *   phone-shaped             → orders only
  *   other dash-code          → products only (SKU)
  *   plain text               → both, but orders by client name only and
  *                              products by title / description / SKU only
@@ -84,7 +84,7 @@ describe('OrdersService.quickSearch — routing', () => {
     expect(cache.getOrLoad).not.toHaveBeenCalled();
   });
 
-  it('a run of digits searches ORDERS (id / phone / numeric ref) AND products by numeric SKU code', async () => {
+  it('a run of digits searches ORDERS (id / phone) AND products by numeric SKU code', async () => {
     const { svc, order, product } = harness({});
     await svc.quickSearch({ id: 1n, canViewAll: true }, '90053');
     const and = argOf(order.findMany).where.AND as Array<
@@ -92,7 +92,6 @@ describe('OrdersService.quickSearch — routing', () => {
     >;
     expect(and[1]).toEqual({
       OR: [
-        { reference: { contains: '90053' } },
         { id: 90053n },
         { clientPhone: { startsWith: '90053' } },
       ],
@@ -105,16 +104,6 @@ describe('OrdersService.quickSearch — routing', () => {
     expect(prodAnd[0]).toEqual({
       product_skus: { some: { code: { contains: '90053' } } },
     });
-  });
-
-  it('a CS- reference searches ORDERS only', async () => {
-    const { svc, order, product } = harness({});
-    await svc.quickSearch({ id: 1n, canViewAll: true }, 'cs-1042');
-    expect(product.findMany).not.toHaveBeenCalled();
-    const and = argOf(order.findMany).where.AND as Array<
-      Record<string, unknown>
-    >;
-    expect(and[1]).toEqual({ reference: { contains: 'CS-1042' } });
   });
 
   it('any other dash-code searches PRODUCTS only (SKU code)', async () => {

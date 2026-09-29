@@ -85,7 +85,7 @@ export function readUtm(): Record<string, string> | null {
  * collected at the door.
  */
 export function reportPurchase(
-  result: { id: string; reference: string; duplicate: boolean },
+  result: { id: string; duplicate: boolean },
   sku: LandingSku | undefined,
   quantity: number,
 ): void {
@@ -95,9 +95,9 @@ export function reportPurchase(
   fireLandingPurchase({
     value: unit * quantity,
     currency: sku.price.currencyCode,
-    // The human reference, not the row id: it is what the seller reads in his
-    // Orders list when he reconciles a platform's report against a real sale.
-    orderId: result.reference,
+    // The order id: it is what the seller reads in his Orders list when he
+    // reconciles a platform's report against a real sale.
+    orderId: result.id,
     contentId: sku.code,
     quantity,
   });

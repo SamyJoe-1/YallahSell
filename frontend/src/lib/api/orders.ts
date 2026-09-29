@@ -58,7 +58,6 @@ export type ContactResult = "answered" | "no_answer" | "sent";
 
 export interface OrderRow {
   id: string;
-  reference: string;
   type: OrderType;
   status: OrderStatus;
   /**
@@ -95,8 +94,7 @@ export interface OrderRow {
   grandTotal: string;
   /** finalTotal ?? grandTotal — what the customer actually pays. Decimal string. */
   payableTotal: string;
-  /** The storefront this order came from. NULL for in-house orders — the list
-   * shows the reference chip only when this is set. */
+  /** The storefront this order came from. NULL for in-house orders. */
   integrationId: string | null;
   /** First primary line's product title. NULL when the order has no line yet. */
   firstProductEn: string | null;
@@ -290,7 +288,6 @@ export interface OrderCapabilities {
 
 export interface OrderDetail {
   id: string;
-  reference: string;
   type: OrderType;
   status: OrderStatus;
   statusLabelKey: MessageKey;
@@ -449,7 +446,7 @@ export function formatMoney(value: string, currency?: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ORDER_ROW_FIELDS = `
-  id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
+  id type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
   merchantId merchantLabel agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal integrationId firstProductEn firstProductAr
@@ -596,7 +593,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
   return gql<{ order: OrderDetail }>(
     `query Order($id: ID!) {
        order(id: $id) {
-         id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
+         id type status statusLabelKey dispatchStage dispatchStageLabelKey
          epoch countryId currencyCode currencySymbol
          merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt

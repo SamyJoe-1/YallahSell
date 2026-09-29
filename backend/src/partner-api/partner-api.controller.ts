@@ -67,7 +67,7 @@ export class PartnerApiController {
     summary: 'Get order by ID',
     description:
       'Returns full detail for a single order, including line items. ' +
-      'Use the numeric `id` from the list response (not the CS- reference).',
+      'Use the numeric `id` from the list response.',
   })
   @ApiParam({
     name: 'id',

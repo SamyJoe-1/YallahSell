@@ -66,7 +66,6 @@ export interface StockMovementRow {
   ownership: StockOwnership;
   ownerName: string | null;
   orderId: string | null;
-  orderRef: string | null;
   statusAtMove: StockMoveStatus;
   changeKind: StockChangeKind;
   qty: number;
@@ -124,7 +123,7 @@ const MOVEMENT_FIELDS = `
     id at skuId skuCode variety countryCode
     productId productTitle
     ownership ownerName
-    orderId orderRef statusAtMove
+    orderId statusAtMove
     changeKind qty stockAfter
   }
   total page pageSize capped unitsIn unitsOut`;

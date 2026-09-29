@@ -47,7 +47,6 @@ import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
 import {
   IntakeError,
   needsFeeProfile,
-  newReference,
   orderShape,
   type OrderShape,
 } from './order-intake';
@@ -417,14 +416,13 @@ export class OrderCreateService {
   /**
    * The single-order form's save.
    *
-   * Returns the new order's id (and its raw `reference` for internal consumers
-   * such as the landing-page idempotency record — never shown in the UI, which
-   * identifies every order by id).
+   * Returns the new order's id. An in-house order carries no `reference` — that
+   * column only ever holds an integration's own order number.
    */
   async create(
     input: CreateOrderInput,
     actorId: bigint,
-  ): Promise<{ id: string; reference: string }> {
+  ): Promise<{ id: string }> {
     const name = input.clientName.trim();
     if (!name) throw AppException.validation('Client name is required');
     if (name.length > 120) {
@@ -494,50 +492,34 @@ export class OrderCreateService {
         lng,
       });
 
-      // ▲ Reference collisions are handled by RETRYING, not by pre-checking.
-      //   `uq_orders_reference` is the authority; a SELECT-then-INSERT would be
-      //   a race with the very concurrency this system is built for. Two
-      //   attempts is already absurd headroom at 30^8 per day.
-      for (let attempt = 0; ; attempt++) {
-        const reference = newReference();
-        try {
-          return await tx.order.create({
-            data: {
-              reference,
-              type: input.type,
-              status: ctx.shape.status,
-              dispatchStage: ctx.shape.dispatchStage,
-              countryId: ctx.countryId,
-              currencyCode: ctx.currencyCode,
-              exchangeRate: ctx.exchangeRate,
-              merchantId: ctx.merchantId,
-              merchantKey: ctx.shape.merchantKey,
-              feeProfileId: ctx.feeProfileId,
-              stockManaged: ctx.shape.stockManaged,
-              financeManaged: ctx.shape.financeManaged,
-              clientId,
-              clientName: name,
-              clientPhone: phone.national,
-              clientPhoneCode: phone.code,
-              clientPhoneE164: phone.e164,
-              clientCityId: place.cityId,
-              clientAreaId: place.areaId,
-              clientCity: place.cityName,
-              clientAddress: address,
-              clientNationalAddress: nationalAddress,
-              clientLat: lat,
-              clientLng: lng,
-            },
-            select: { id: true, reference: true },
-          });
-        } catch (e) {
-          const collision =
-            e instanceof Prisma.PrismaClientKnownRequestError &&
-            e.code === 'P2002' &&
-            attempt < 2;
-          if (!collision) throw e;
-        }
-      }
+      return tx.order.create({
+        data: {
+          type: input.type,
+          status: ctx.shape.status,
+          dispatchStage: ctx.shape.dispatchStage,
+          countryId: ctx.countryId,
+          currencyCode: ctx.currencyCode,
+          exchangeRate: ctx.exchangeRate,
+          merchantId: ctx.merchantId,
+          merchantKey: ctx.shape.merchantKey,
+          feeProfileId: ctx.feeProfileId,
+          stockManaged: ctx.shape.stockManaged,
+          financeManaged: ctx.shape.financeManaged,
+          clientId,
+          clientName: name,
+          clientPhone: phone.national,
+          clientPhoneCode: phone.code,
+          clientPhoneE164: phone.e164,
+          clientCityId: place.cityId,
+          clientAreaId: place.areaId,
+          clientCity: place.cityName,
+          clientAddress: address,
+          clientNationalAddress: nationalAddress,
+          clientLat: lat,
+          clientLng: lng,
+        },
+        select: { id: true },
+      });
     });
 
     this.activity.record({
@@ -586,6 +568,6 @@ export class OrderCreateService {
       ownerId: ctx.merchantId,
     });
 
-    return { id: created.id.toString(), reference: created.reference };
+    return { id: created.id.toString() };
   }
 }

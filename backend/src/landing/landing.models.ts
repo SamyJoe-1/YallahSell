@@ -397,7 +397,6 @@ export class LandingUtmInput {
 @ObjectType('LandingOrderResult')
 export class LandingOrderResultModel {
   @Field() id!: string;
-  @Field() reference!: string;
   /**
    * True when this exact `idempotencyKey` had already produced an order. The
    * form shows the same success screen either way — the flag exists so the

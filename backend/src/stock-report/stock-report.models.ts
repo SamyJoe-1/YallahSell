@@ -208,7 +208,6 @@ export class StockMovementRowModel {
   @Field({ nullable: true }) ownerName?: string;
 
   @Field(() => ID, { nullable: true }) orderId?: string;
-  @Field({ nullable: true }) orderRef?: string;
   @Field(() => StockMoveStatus) statusAtMove!: StockMoveStatus;
 
   @Field(() => StockChangeKind) changeKind!: StockChangeKind;

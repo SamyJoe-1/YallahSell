@@ -461,7 +461,7 @@ interface PopupFn {
    *   const next = await popup.choose({
    *     type: "success",
    *     title: "Order created",
-   *     message: "CS-260830-K7M2Q4XB is in the queue.",
+   *     message: "Order 48213 is in the queue.",
    *     actions: [
    *       { key: "view",  label: "View order" },
    *       { key: "stay",  label: "Create another", variant: "outline" },

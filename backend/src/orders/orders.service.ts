@@ -81,6 +81,7 @@ const SORT_MAP: Record<
   string,
   (dir: 'asc' | 'desc') => Prisma.OrderOrderByWithRelationInput[]
 > = {
+  id: (d) => [{ id: d }],
   createdAt: (d) => [{ createdAt: d }, { id: d }],
   // Same query shape as `grandTotal` / `calls` below: an unindexed column on the
   // set `idx_orders_queue` has already narrowed by (deleted_at, status). No
@@ -89,7 +90,6 @@ const SORT_MAP: Record<
   // the table, and the queue's defence at scale is the status narrowing + the
   // 30s list cache, not a per-sort-column index.
   updatedAt: (d) => [{ updatedAt: d }, { id: d }],
-  reference: (d) => [{ reference: d }, { id: d }],
   grandTotal: (d) => [{ grandTotal: d }, { id: d }],
   status: (d) => [{ status: d }, { id: d }],
   calls: (d) => [{ callAttempts: d }, { id: d }],
@@ -227,7 +227,7 @@ export interface OrderListFilter {
   skuIds?: string[] | null;
   /** `"0"`..`"8"` exact call_attempts, `"9plus"` = ≥ 9. */
   callCount?: string | null;
-  /** Free-text: reference / client name / (digits ⇒ national-phone prefix). */
+  /** Free-text: order id / client name / (digits ⇒ national-phone prefix). */
   search?: string | null;
   /**
    * Checked-rows selection (from the queue table → Export). Narrows to exactly
@@ -367,11 +367,10 @@ export class OrdersService {
    * ── One term ──────────────────────────────────────────────────────────────
    * A lone run of digits ("90053") is ambiguous — it matches the order `id`
    * (PK point-read, dropped past 15 digits), the `client_phone` PREFIX (the
-   * only shape idx_orders_phone serves), and a numeric integration `reference`,
-   * OR-ed together. A token that starts `+`/`00` or carries phone punctuation
+   * only shape idx_orders_phone serves), OR-ed together. A token that starts `+`/`00` or carries phone punctuation
    * is unambiguously a phone: reduced to the national part (agents paste
    * "+966 50 123 4567" and the column holds "501234567") and matched as a
-   * PREFIX. Any other single term matches the reference or the client name by
+   * PREFIX. Any other single term matches the client name by
    * `contains` — and, when it looks like a code (`has a '-' and a digit`), a
    * line whose SKU code contains it too. That last arm is a `contains`, not an
    * `IN`: the EXISTS is anchored to the order's own handful of items, so the
@@ -382,7 +381,6 @@ export class OrdersService {
    * column of order ids, references, or SKU codes and get every matching order.
    * Each token is classified on its own shape and the buckets are OR-ed:
    *   all-digits          → orders.id IN (…)            (PK)
-   *   CS-…                → orders.reference IN (…)     (uq_orders_reference)
    *   has a '-' and digit  → a line whose SKU code is in the list
    *                         (product_skus.code, leading col of uq_sku_code_scope)
    * Unmatched tokens simply contribute nothing. No cap: every arm is an
@@ -391,14 +389,13 @@ export class OrdersService {
   /**
    * The OR for a lone run of digits — AMBIGUOUS between an order id and the
    * start of a phone. `id` is a PK point-read (up to 15 digits; past that it is
-   * a phone, never an id), the phone arm is the prefix idx_orders_phone serves,
-   * and `reference` covers integration orders whose reference is the numeric
-   * store order-number. ONE definition, called from both the raw single-term
+   * a phone, never an id) and the phone arm is the prefix idx_orders_phone
+   * serves. ONE definition, called from both the raw single-term
    * path and the collapsed-paste path ("90053 90053" de-dupes to one digit
    * token and must still resolve by id) so the two cannot drift.
    */
   private static digitTermClause(digits: string): Prisma.OrderWhereInput {
-    const or: Prisma.OrderWhereInput[] = [{ reference: { contains: digits } }];
+    const or: Prisma.OrderWhereInput[] = [];
     if (digits.length <= 15) or.push({ id: BigInt(digits) });
     const nat = OrdersService.nationalDigits(digits);
     if (nat) or.push({ clientPhone: { startsWith: nat } });
@@ -422,8 +419,7 @@ export class OrdersService {
       return nat ? { clientPhone: { startsWith: nat } } : {};
     }
 
-    // A token that carries both a '-' and a digit is a code (SKU or reference),
-    // never a name.
+    // A token that carries both a '-' and a digit is a SKU code, never a name.
     const looksLikeCode = (s: string): boolean => s.includes('-') && /\d/.test(s);
 
     const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
@@ -432,12 +428,11 @@ export class OrdersService {
       // one token, but `q` still carries the whitespace and would miss.
       const one = tokens[0] ?? q;
       // A paste that de-duped down to a single all-digit token ("90053 90053")
-      // is still the ambiguous-digit case — it must resolve by id / phone /
-      // reference, not fall through to a client-name `contains` that never
+      // is still the ambiguous-digit case — it must resolve by id / phone,
+      // not fall through to a client-name `contains` that never
       // matches the order it names.
       if (/^\d+$/.test(one)) return OrdersService.digitTermClause(one);
       const or: Prisma.OrderWhereInput[] = [
-        { reference: { contains: one } },
         { clientName: { contains: one } },
       ];
       if (looksLikeCode(one)) {
@@ -447,17 +442,14 @@ export class OrdersService {
     }
 
     const ids: bigint[] = [];
-    const refs: string[] = [];
     const skuCodes: string[] = [];
     for (const tok of tokens) {
       if (/^\d+$/.test(tok)) ids.push(BigInt(tok));
-      else if (/^CS-/i.test(tok)) refs.push(tok.toUpperCase());
       else if (looksLikeCode(tok)) skuCodes.push(tok);
     }
 
     const or: Prisma.OrderWhereInput[] = [];
     if (ids.length) or.push({ id: { in: ids } });
-    if (refs.length) or.push({ reference: { in: refs } });
     if (skuCodes.length) {
       or.push({ items: { some: { sku: { code: { in: skuCodes } } } } });
     }
@@ -573,7 +565,6 @@ export class OrdersService {
         take,
         select: {
           id: true,
-          reference: true,
           type: true,
           status: true,
           dispatchStage: true,
@@ -590,8 +581,7 @@ export class OrdersService {
           // derived total otherwise. Resolved to one string below so the client
           // never has to know the precedence.
           finalTotal: true,
-          // Whether the order came from a storefront — the list shows the
-          // reference chip only for integration orders (in-house = id only).
+          // Whether the order came from a storefront.
           integrationId: true,
           callAttempts: true,
           noAnswerStreak: true,
@@ -1130,9 +1120,8 @@ export class OrdersService {
    * section only ever matches its OWN fields — a product title can never
    * surface an order, a client name can never surface a product.
    *
-   *   all digits              → ORDERS only   (id / phone prefix / numeric ref)
+   *   all digits              → ORDERS only   (id / phone prefix)
    *   phone-shaped (+/00/…)    → ORDERS only   (phone prefix)
-   *   CS-… reference           → ORDERS only   (reference)
    *   other code (dash+digit)  → PRODUCTS only (SKU code)
    *   plain text               → BOTH, split:  ORDERS by client name,
    *                              PRODUCTS by title / description / SKU code
@@ -1304,8 +1293,8 @@ export class OrdersService {
    * Route a quick-search term to the order side, the product side, or both.
    *
    * A `null` clause means "do not run that arm at all" — so a SKU code never
-   * runs an order query, and a bare product word never runs a `reference` /
-   * SKU match against orders. `q` is already trimmed and ≥2 chars.
+   * runs an order query, and a bare product word never runs a SKU match
+   * against orders. `q` is already trimmed and ≥2 chars.
    */
   private static quickPlan(q: string): {
     orderWhere: Prisma.OrderWhereInput | null;
@@ -1322,11 +1311,11 @@ export class OrdersService {
       product_skus: { some: { code: { contains: q } } },
     };
 
-    // Pure digits — order id (PK, ≤15) / phone prefix / numeric reference,
+    // Pure digits — order id (PK, ≤15) / phone prefix,
     // AND a possible numeric SKU code. Both arms run; digits are genuinely
     // ambiguous between an order lookup and a SKU code.
     if (/^\d+$/.test(q)) {
-      const or: Prisma.OrderWhereInput[] = [{ reference: { contains: q } }];
+      const or: Prisma.OrderWhereInput[] = [];
       if (q.length <= 15) or.push({ id: BigInt(q) });
       or.push({ clientPhone: { startsWith: q } });
       return { orderWhere: { OR: or }, productWhere: skuWhere };
@@ -1339,14 +1328,6 @@ export class OrdersService {
       const nat = OrdersService.nationalDigits(q);
       return {
         orderWhere: nat ? { clientPhone: { startsWith: nat } } : {},
-        productWhere: null,
-      };
-    }
-
-    // `CS-…` — our order reference, orders only.
-    if (/^cs-/i.test(q)) {
-      return {
-        orderWhere: { reference: { contains: q.toUpperCase() } },
         productWhere: null,
       };
     }

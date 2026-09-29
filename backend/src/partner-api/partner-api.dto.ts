@@ -63,7 +63,7 @@ export class PartnerOrderListQuery {
 
   @ApiPropertyOptional({
     description:
-      'Search by your own reference (the `external_ref` you sent in the webhook) or by our order reference.',
+      'Search by your own reference (the `external_ref` you sent in the webhook).',
     example: 'MY-ORD-001',
   })
   @IsOptional()
@@ -122,9 +122,6 @@ export class PartnerOrderItemDto {
 export class PartnerOrderDto {
   @ApiProperty({ example: '100234', description: 'Our internal numeric order id.' })
   id: string;
-
-  @ApiProperty({ example: 'CS-00100234', description: 'Human-facing reference used by call centre agents.' })
-  reference: string;
 
   @ApiProperty({ example: 'confirmed', enum: PartnerOrderStatus })
   status: string;

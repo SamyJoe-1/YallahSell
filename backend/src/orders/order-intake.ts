@@ -33,7 +33,6 @@
  * `applyStock` already lives, guarded by `order_phase_applied`'s primary key.
  */
 
-import { randomBytes } from 'node:crypto';
 import {
   INITIAL_STATUS,
   dispatchStageOnEnter,
@@ -41,83 +40,6 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
-
-/* ══════════════════════════════════════════════════════════════════════════
- * REFERENCE
- * ══════════════════════════════════════════════════════════════════════════ */
-
-/**
- * Crockford base32 minus the ambiguous glyphs.
- *
- * A reference is READ DOWN A TELEPHONE by an agent to a customer, and typed
- * back into a search box by whoever answers. `0`/`O` and `1`/`I`/`L` are the
- * four characters that guarantee that round trip fails, so they are not in the
- * alphabet at all — you cannot mis-hear a character that cannot occur.
- */
-const ALPHABET = '23456789ABCDEFGHJKMNPQRSTVWXYZ';
-
-/**
- * Suffix length. 30^8 ≈ 6.6e11 per day.
- *
- * At the platform's 2,000 orders/day the birthday probability of a single
- * collision inside one day is ~3e-6 — and a collision is not a corruption
- * anyway: `uq_orders_reference` refuses the INSERT and the caller regenerates.
- * The randomness is here so the common path never needs that retry, not
- * because it is load-bearing.
- */
-const SUFFIX_LEN = 8;
-
-/**
- * A fresh order reference: `CS-YYMMDD-XXXXXXXX` (18 chars, fits VARCHAR(20)).
- *
- * ▲ GENERATED CLIENT-SIDE ON PURPOSE, and that is what makes a 2,000-order
- *   import three statements instead of 2,000.
- *
- *   A sequential reference would need the row's own id, which means INSERT →
- *   read id → UPDATE, per order. Deriving it from `AUTO_INCREMENT` instead is
- *   worse: `innodb_autoinc_lock_mode=2` (the MySQL 8 default) does not promise
- *   a contiguous block for a multi-row insert, so the "obvious" trick of
- *   `LAST_INSERT_ID()` + row count is quietly wrong under concurrency — and
- *   wrong in the way that assigns one customer another customer's reference.
- *
- *   Generating the whole batch up front makes the reference the JOIN KEY that
- *   maps freshly-inserted orders back to their pending line items, without
- *   caring what ids the database chose.
- *
- * The date segment is not decoration: it is what lets support narrow "order
- * CS-260830-…" to a day without a query, and it keeps the random space
- * per-day rather than global.
- */
-export function newReference(now: Date = new Date()): string {
-  const yy = String(now.getUTCFullYear() % 100).padStart(2, '0');
-  const mm = String(now.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(now.getUTCDate()).padStart(2, '0');
-
-  // One syscall for the whole suffix. The modulo bias across a 256-value byte
-  // over a 30-character alphabet is ~1.5% on six of the thirty characters —
-  // irrelevant for uniqueness at this scale, and rejection sampling here would
-  // buy nothing but a loop.
-  const bytes = randomBytes(SUFFIX_LEN);
-  let suffix = '';
-  for (let i = 0; i < SUFFIX_LEN; i++) {
-    suffix += ALPHABET[bytes[i] % ALPHABET.length];
-  }
-  return `CS-${yy}${mm}${dd}-${suffix}`;
-}
-
-/**
- * `n` references, guaranteed distinct WITHIN the batch.
- *
- * The in-batch guarantee matters on its own: `createMany` of 2,000 rows is one
- * statement, and two identical references inside it would fail the whole
- * statement rather than one row. Collisions against rows ALREADY in the table
- * are the unique index's job, and the importer's retry.
- */
-export function newReferences(n: number, now: Date = new Date()): string[] {
-  const out = new Set<string>();
-  while (out.size < n) out.add(newReference(now));
-  return [...out];
-}
 
 /* ══════════════════════════════════════════════════════════════════════════
  * SHAPE

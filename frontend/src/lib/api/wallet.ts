@@ -51,7 +51,7 @@ export interface WalletTxnRow {
   id: string;
   kind: WalletTxnKind;
   docType: WalletDocType;
-  /** Server-built one-liner: "Payout of order #CS-…" / "Invoice of order #CS-…". */
+  /** Server-built one-liner: "Payout of order #123" / "Invoice of order #123". */
   label: string;
   status: WalletTxnStatus;
   userId: string;

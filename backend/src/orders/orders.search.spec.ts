@@ -1,8 +1,8 @@
 /**
  * `OrdersService.searchClause` — the free-text queue box.
  *
- * Pure and static, so the single-term rules (phone vs reference/name) and the
- * bulk-paste rules (id / reference / SKU-code lists) are checkable without a
+ * Pure and static, so the single-term rules (phone vs name) and the
+ * bulk-paste rules (id / SKU-code lists) are checkable without a
  * database. The class is imported only to reach the private static.
  */
 
@@ -22,10 +22,9 @@ describe('OrdersService.searchClause', () => {
   });
 
   describe('single term', () => {
-    it('matches a lone digit run against order id AND phone prefix AND reference', () => {
+    it('matches a lone digit run against order id AND phone prefix', () => {
       expect(searchClause('90053')).toEqual({
         OR: [
-          { reference: { contains: '90053' } },
           { id: 90053n },
           { clientPhone: { startsWith: '90053' } },
         ],
@@ -35,7 +34,6 @@ describe('OrdersService.searchClause', () => {
     it('a national phone number still reaches the phone-prefix arm', () => {
       expect(searchClause('0501234567')).toEqual({
         OR: [
-          { reference: { contains: '0501234567' } },
           { id: 501234567n },
           { clientPhone: { startsWith: '501234567' } },
         ],
@@ -45,7 +43,6 @@ describe('OrdersService.searchClause', () => {
     it('a digit run longer than 15 chars drops the id arm', () => {
       expect(searchClause('1234567890123456')).toEqual({
         OR: [
-          { reference: { contains: '1234567890123456' } },
           { clientPhone: { startsWith: '1234567890123456' } },
         ],
       });
@@ -57,10 +54,9 @@ describe('OrdersService.searchClause', () => {
       });
     });
 
-    it('matches reference or client name for one plain word', () => {
+    it('matches client name for one plain word', () => {
       expect(searchClause('Ahmed')).toEqual({
         OR: [
-          { reference: { contains: 'Ahmed' } },
           { clientName: { contains: 'Ahmed' } },
         ],
       });
@@ -69,17 +65,15 @@ describe('OrdersService.searchClause', () => {
     it('also searches SKU codes for one code-shaped token (contains, not exact)', () => {
       expect(searchClause('QT-BC1009-1154')).toEqual({
         OR: [
-          { reference: { contains: 'QT-BC1009-1154' } },
           { clientName: { contains: 'QT-BC1009-1154' } },
           { items: { some: { sku: { code: { contains: 'QT-BC1009-1154' } } } } },
         ],
       });
     });
 
-    it('a code-shaped reference term still falls through contains + SKU arms', () => {
+    it('a CS- looking term is just a name/SKU contains — there is no reference lookup', () => {
       expect(searchClause('CS-260901-ABCD1234')).toEqual({
         OR: [
-          { reference: { contains: 'CS-260901-ABCD1234' } },
           { clientName: { contains: 'CS-260901-ABCD1234' } },
           {
             items: {
@@ -95,18 +89,6 @@ describe('OrdersService.searchClause', () => {
     it('routes a list of pure-digit tokens to order id IN', () => {
       expect(searchClause('48213 48214 48215')).toEqual({
         OR: [{ id: { in: [48213n, 48214n, 48215n] } }],
-      });
-    });
-
-    it('routes CS- tokens to reference IN, upper-cased', () => {
-      expect(searchClause('cs-260901-aaaa1111 CS-260901-BBBB2222')).toEqual({
-        OR: [
-          {
-            reference: {
-              in: ['CS-260901-AAAA1111', 'CS-260901-BBBB2222'],
-            },
-          },
-        ],
       });
     });
 
@@ -136,8 +118,13 @@ describe('OrdersService.searchClause', () => {
       ).toEqual({
         OR: [
           { id: { in: [48213n] } },
-          { reference: { in: ['CS-260901-ABCD1234'] } },
-          { items: { some: { sku: { code: { in: ['SA-17-MR-1032'] } } } } },
+          {
+            items: {
+              some: {
+                sku: { code: { in: ['CS-260901-ABCD1234', 'SA-17-MR-1032'] } },
+              },
+            },
+          },
         ],
       });
     });
@@ -152,7 +139,6 @@ describe('OrdersService.searchClause', () => {
       // "X X" de-dupes to one token — must match "X", not the raw "X X".
       expect(searchClause('QT-BC1010-1155 QT-BC1010-1155')).toEqual({
         OR: [
-          { reference: { contains: 'QT-BC1010-1155' } },
           { clientName: { contains: 'QT-BC1010-1155' } },
           { items: { some: { sku: { code: { contains: 'QT-BC1010-1155' } } } } },
         ],
@@ -161,8 +147,8 @@ describe('OrdersService.searchClause', () => {
 
     it('a repeated DIGIT token still resolves by id, not a name contains', () => {
       // Regression: "90053 90053" de-dupes to one digit token. It must stay on
-      // the ambiguous-digit path (id / phone / reference), exactly as the lone
-      // "90053" does — not fall through to reference/clientName `contains`,
+      // the ambiguous-digit path (id / phone), exactly as the lone
+      // "90053" does — not fall through to clientName `contains`,
       // which silently returned zero rows for a valid order id.
       const lone = searchClause('90053');
       expect(searchClause('90053 90053')).toEqual(lone);
@@ -170,7 +156,6 @@ describe('OrdersService.searchClause', () => {
       expect(searchClause('90053   90053  90053')).toEqual(lone);
       expect(lone).toEqual({
         OR: [
-          { reference: { contains: '90053' } },
           { id: 90053n },
           { clientPhone: { startsWith: '90053' } },
         ],

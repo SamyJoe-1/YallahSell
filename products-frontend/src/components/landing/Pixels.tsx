@@ -75,7 +75,7 @@ export interface PurchasePayload {
   /** What the customer is paying, as a number for the platforms' schemas. */
   value: number;
   currency: string;
-  /** Our order reference — the platforms' de-duplication key. */
+  /** Our order id — the platforms' de-duplication key. */
   orderId: string;
   /** The SKU code. Never rendered; carried for catalogue-level reporting. */
   contentId?: string;

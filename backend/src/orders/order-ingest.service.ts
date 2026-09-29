@@ -50,7 +50,7 @@ import { GeoService } from '../geo/geo.service';
 import { ActivityService } from '../activity/activity.service';
 import { SignalsService } from '../signals/signals.service';
 import { OrderCreateService, type IntakeContext } from './order-create.service';
-import { newReference, saleTypeFor } from './order-intake';
+import { saleTypeFor } from './order-intake';
 import { normalisePhoneLoose, PhoneError, type NormalisedPhone } from './phone';
 import {
   INSIGHTS_CACHE_NS,
@@ -395,60 +395,46 @@ export class OrderIngestService {
           lng,
         });
 
-        let order!: { id: bigint; reference: string };
-        for (let attempt = 0; ; attempt++) {
-          const reference = newReference();
-          try {
-            order = await tx.order.create({
-              data: {
-                reference,
-                type,
-                status: ctx.shape.status,
-                dispatchStage: ctx.shape.dispatchStage,
-                countryId: ctx.countryId,
-                currencyCode: ctx.currencyCode,
-                exchangeRate: ctx.exchangeRate,
-                merchantId: ctx.merchantId,
-                merchantKey: ctx.shape.merchantKey,
-                feeProfileId: ctx.feeProfileId,
-                stockManaged: ctx.shape.stockManaged,
-                financeManaged: ctx.shape.financeManaged,
-                integrationId: integ.id,
-                extraJson: extra,
-                clientId,
-                clientName: name,
-                clientPhone: phone.national,
-                clientPhoneCode: phone.code,
-                clientPhoneE164: phone.e164,
-                clientCityId: cityMatch?.id ?? null,
-                clientAreaId: null,
-                clientCity:
-                  cityMatch?.name ?? (rawCity ? rawCity.slice(0, 120) : null),
-                clientAddress: address,
-                clientNationalAddress: nationalAddress,
-                clientLat: lat,
-                clientLng: lng,
-                // COD is the whole order's price — primaryTotal (settlement
-                // basis), finalTotal (door), grandTotal (= primary, no lift yet).
-                primaryTotal: cod,
-                finalTotal: cod,
-                grandTotal: cod,
-                primaryCostTotal: primaryCost,
-              },
-              select: { id: true, reference: true },
-            });
-            break;
-          } catch (e) {
-            if (
-              e instanceof Prisma.PrismaClientKnownRequestError &&
-              e.code === 'P2002' &&
-              attempt < 2
-            ) {
-              continue;
-            }
-            throw e;
-          }
-        }
+        const order = await tx.order.create({
+          data: {
+            reference: canonical.provenance.externalRef
+              ? canonical.provenance.externalRef.slice(0, 190)
+              : null,
+            type,
+            status: ctx.shape.status,
+            dispatchStage: ctx.shape.dispatchStage,
+            countryId: ctx.countryId,
+            currencyCode: ctx.currencyCode,
+            exchangeRate: ctx.exchangeRate,
+            merchantId: ctx.merchantId,
+            merchantKey: ctx.shape.merchantKey,
+            feeProfileId: ctx.feeProfileId,
+            stockManaged: ctx.shape.stockManaged,
+            financeManaged: ctx.shape.financeManaged,
+            integrationId: integ.id,
+            extraJson: extra,
+            clientId,
+            clientName: name,
+            clientPhone: phone.national,
+            clientPhoneCode: phone.code,
+            clientPhoneE164: phone.e164,
+            clientCityId: cityMatch?.id ?? null,
+            clientAreaId: null,
+            clientCity:
+              cityMatch?.name ?? (rawCity ? rawCity.slice(0, 120) : null),
+            clientAddress: address,
+            clientNationalAddress: nationalAddress,
+            clientLat: lat,
+            clientLng: lng,
+            // COD is the whole order's price — primaryTotal (settlement
+            // basis), finalTotal (door), grandTotal (= primary, no lift yet).
+            primaryTotal: cod,
+            finalTotal: cod,
+            grandTotal: cod,
+            primaryCostTotal: primaryCost,
+          },
+          select: { id: true },
+        });
 
         await tx.orderItem.createMany({
           data: [...merged.values()].map((l) => ({

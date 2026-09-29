@@ -136,7 +136,6 @@ registerEnumType(OrderDateFieldGql, {
 @ObjectType('OrderListItem')
 export class OrderListItemModel {
   @Field(() => ID) id!: string;
-  @Field() reference!: string;
   @Field(() => OrderTypeGql) type!: OrderTypeGql;
   @Field(() => OrderStatusGql) status!: OrderStatusGql;
   /**
@@ -191,7 +190,7 @@ export class OrderListItemModel {
   @Field(() => ID, {
     nullable: true,
     description:
-      'The storefront this order came from. NULL for in-house orders — the list shows the reference chip only when this is set.',
+      'The storefront this order came from. NULL for in-house orders.',
   })
   integrationId!: string | null;
   @Field(() => String, {
@@ -611,7 +610,6 @@ export class OrderCapabilitiesModel {
 @ObjectType('OrderDetail')
 export class OrderDetailModel {
   @Field(() => ID) id!: string;
-  @Field() reference!: string;
   @Field(() => OrderTypeGql) type!: OrderTypeGql;
   @Field(() => OrderStatusGql) status!: OrderStatusGql;
   @Field() statusLabelKey!: string;
@@ -834,7 +832,7 @@ export class OrderPickerResultModel {
  * contract as every other admin list; the frontend serialises `<DataTable>`
  * state straight into it.
  *
- * `search` spans the reference and the client name, and — when it is digits —
+ * `search` spans the order id and the client name, and — when it is digits —
  * a prefix match on the stored national phone (see `OrdersService`).
  */
 @ArgsType()

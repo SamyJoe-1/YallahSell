@@ -41,7 +41,6 @@ interface MoveSqlRow {
   ownership: string;
   owner_name: string | null;
   order_id: bigint | null;
-  order_ref: string | null;
   status_at_move: string;
   qty: number | bigint;
   stock_after: number | bigint;
@@ -166,7 +165,7 @@ export class StockReportService {
     const union = Prisma.sql`
       SELECT m.sku_id AS sku_id, m.created_at AS at, 0 AS src, m.id AS row_id,
              m.qty AS qty, m.reason AS reason,
-             m.order_id AS order_id, o.reference AS order_ref,
+             m.order_id AS order_id,
              o.merchant_id AS order_merchant_id,
              ${moveScopeCol} AS in_scope
         FROM order_stock_moves m
@@ -176,7 +175,7 @@ export class StockReportService {
       SELECT CAST(a.entity_id AS UNSIGNED) AS sku_id, a.occurred_at AS at, 1 AS src, a.id AS row_id,
              (CAST(JSON_EXTRACT(a.diff_json,'$.stock[1]') AS SIGNED)
               - CAST(JSON_EXTRACT(a.diff_json,'$.stock[0]') AS SIGNED)) AS qty,
-             'manual' AS reason, NULL AS order_id, NULL AS order_ref,
+             'manual' AS reason, NULL AS order_id,
              NULL AS order_merchant_id,
              ${manualScopeCol} AS in_scope
         FROM activity_log a
@@ -218,7 +217,7 @@ export class StockReportService {
           c.code AS country_code,
           (${OWNERSHIP_EXPR}) AS ownership,
           usr.username AS owner_name,
-          u.order_id AS order_id, u.order_ref AS order_ref,
+          u.order_id AS order_id,
           (${STATUS_AT_MOVE_EXPR}) AS status_at_move,
           CAST(u.qty AS SIGNED) AS qty,
           (CAST(s.stock AS SIGNED) - COALESCE(SUM(u.qty) OVER (
@@ -275,7 +274,6 @@ export class StockReportService {
               ? undefined
               : (r.owner_name ?? undefined),
           orderId: r.order_id ? r.order_id.toString() : undefined,
-          orderRef: r.order_ref ?? undefined,
           statusAtMove: toMoveStatus(r.status_at_move),
           changeKind: qty < 0 ? StockChangeKind.DEC : StockChangeKind.INC,
           qty,

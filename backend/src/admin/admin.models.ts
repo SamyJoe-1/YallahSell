@@ -1007,8 +1007,6 @@ export class AdminStockMovementModel {
   @Field() kind!: string;
   /** Human sentence for the row. Built server-side, never assembled in the UI. */
   @Field() summary!: string;
-  /** The order this movement belongs to, when there is one. */
-  @Field({ nullable: true }) reference?: string;
   @Field({ nullable: true }) actorLabel?: string;
   @Field() at!: string;
   /** Always false now — the ledger is real. Kept for a one-release UI grace. */

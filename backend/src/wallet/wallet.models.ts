@@ -121,7 +121,7 @@ export class WalletTxnRowModel {
   @Field(() => WalletTxnKindGql) kind!: WalletTxnKindGql;
   /** payout (we owe him) or invoice (he owes us). Derived from the sign. */
   @Field(() => WalletDocTypeGql) docType!: WalletDocTypeGql;
-  /** Ready-made one-liner: "Payout of order #CS-…" / "Invoice of order #CS-…". */
+  /** Ready-made one-liner: "Payout of order #123" / "Invoice of order #123". */
   @Field() label!: string;
   @Field(() => WalletTxnStatusGql) status!: WalletTxnStatusGql;
   @Field(() => ID) userId!: string;
@@ -265,7 +265,7 @@ export class WalletTxnListArgs extends AdminListArgs {
   @IsEnum(WalletDocTypeGql)
   docType?: WalletDocTypeGql;
 
-  /** Order reference substring. Also what `search` matches. */
+  /** Order id. Also what `search` matches. */
   @Field({ nullable: true })
   @IsOptional()
   @IsString()

@@ -155,8 +155,7 @@ export default function OrderViewPage() {
             reads at a glance.
           - Stock / Finance are presence indicators, not the finance card's job
             to explain — two circles, each with a tooltip on hover or focus.
-          - The order id is the only identifier shown. The old storefront
-            `reference` chip was removed — we identify every order by id.
+          - The order id is the only identifier shown.
           - Prev / Next walks the caller's pending+processing queue by id (see
             `fetchOrderNeighbors`): deterministic, never wraps, cannot loop. */}
       <header className="flex flex-wrap items-center gap-2">

@@ -219,7 +219,6 @@ export class OrdersMapper {
     const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
     return {
       id: o.id.toString(),
-      reference: o.reference,
       type: d.type as OrderDetailModel['type'],
       status: d.status as OrderDetailModel['status'],
       statusLabelKey: STATUS_LABEL_KEY(d.type, d.status),

@@ -304,7 +304,7 @@ export class LandingPublicService {
     const claimed = await this.claim(input.idempotencyKey, page.id);
     if (claimed) return claimed;
 
-    let created: { id: string; reference: string };
+    let created: { id: string };
     try {
       created = await this.orders.create(
         {
@@ -366,7 +366,7 @@ export class LandingPublicService {
         }),
         this.db.landingOrderKey.update({
           where: { idempotencyKey: input.idempotencyKey },
-          data: { orderId, orderReference: created.reference },
+          data: { orderId },
         }),
       ]);
     } catch (e) {
@@ -514,17 +514,13 @@ export class LandingPublicService {
     for (let i = 0; i < LandingPublicService.CLAIM_RETRIES; i++) {
       const row = await this.db.landingOrderKey.findUnique({
         where: { idempotencyKey: key },
-        select: { orderId: true, orderReference: true },
+        select: { orderId: true },
       });
       // The claim was released by a failed attempt — this submission is a
       // genuine retry of something that never succeeded, so let it through.
       if (!row) return this.claim(key, pageId);
-      if (row.orderId && row.orderReference) {
-        return {
-          id: row.orderId.toString(),
-          reference: row.orderReference,
-          duplicate: true,
-        };
+      if (row.orderId) {
+        return { id: row.orderId.toString(), duplicate: true };
       }
       await new Promise((r) =>
         setTimeout(r, LandingPublicService.CLAIM_WAIT_MS),

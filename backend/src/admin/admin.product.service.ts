@@ -1422,14 +1422,14 @@ export class AdminProductService {
           reason: string;
           actorId: bigint | null;
           at: Date;
-          reference: string | null;
+          orderId: bigint;
           orderMerchantId: bigint;
         }>
       >`
         SELECT m.id, m.sku_id AS skuId, m.qty, m.reason,
                m.actor_id  AS actorId,
                m.created_at AS at,
-               o.reference  AS reference,
+               o.id         AS orderId,
                o.merchant_id AS orderMerchantId
           FROM order_stock_moves m
           JOIN orders o ON o.id = m.order_id
@@ -1484,7 +1484,6 @@ export class AdminProductService {
       delta: number;
       kind: string;
       summary: string;
-      reference?: string;
       actorLabel?: string;
       merchantName?: string;
       at: Date;
@@ -1517,8 +1516,7 @@ export class AdminProductService {
         skuId: r.skuId.toString(),
         delta,
         kind: KIND[r.reason] ?? r.reason,
-        summary: `${label} order #${r.reference ?? '—'}`,
-        reference: r.reference ?? undefined,
+        summary: `${label} order #${r.orderId.toString()}`,
         actorLabel:
           r.actorId === null
             ? undefined
@@ -1572,7 +1570,6 @@ export class AdminProductService {
         balance: before,
         kind: m.kind,
         summary: m.summary,
-        reference: m.reference,
         actorLabel: m.actorLabel,
         at: m.at.toISOString(),
         prototype: false,

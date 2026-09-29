@@ -242,7 +242,6 @@ export interface StockMovement {
   /** order | return | reset | archive | correction */
   kind: string;
   summary: string;
-  reference?: string;
   actorLabel?: string;
   at: string;
   prototype: boolean;
@@ -285,7 +284,7 @@ export async function fetchProductStock(productId: number): Promise<StockSku[]> 
 }
 
 const STOCK_MOVEMENT_FIELDS = `
-  id delta balance kind summary reference actorLabel at prototype
+  id delta balance kind summary actorLabel at prototype
   skuId skuCode saleType merchantName
 `;
 

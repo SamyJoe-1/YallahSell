@@ -12,36 +12,9 @@
 import {
   IntakeError,
   needsFeeProfile,
-  newReference,
-  newReferences,
   orderShape,
   saleTypeFor,
 } from './order-intake';
-
-describe('newReference', () => {
-  it('fits VARCHAR(20) and carries the date', () => {
-    const ref = newReference(new Date(Date.UTC(2026, 7, 30)));
-    expect(ref).toMatch(/^CS-260830-[2-9A-HJ-NP-TV-Z]{8}$/);
-    expect(ref.length).toBeLessThanOrEqual(20);
-  });
-
-  it('never emits a glyph that cannot survive being read down a phone', () => {
-    // 0/O and 1/I/L are the four characters that guarantee the round trip
-    // fails. They are not in the alphabet at all.
-    const joined = Array.from({ length: 400 }, () => newReference())
-      .join('')
-      .slice(9); // drop the "CS-YYMMDD-" prefixes' own digits
-    expect(joined).not.toMatch(/[OIL]/);
-  });
-
-  it('newReferences returns n DISTINCT references', () => {
-    // In-batch uniqueness is load-bearing: `createMany` is ONE statement, and a
-    // repeat inside it fails the whole batch rather than one row.
-    const refs = newReferences(2_000);
-    expect(refs).toHaveLength(2_000);
-    expect(new Set(refs).size).toBe(2_000);
-  });
-});
 
 describe('orderShape', () => {
   const MERCHANT = 77n;

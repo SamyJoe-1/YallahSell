@@ -59,12 +59,8 @@ export class PartnerApiService {
       ? new Date(new Date(query.to).setDate(new Date(query.to).getDate() + 1))
       : undefined;
 
-    // ref searches both OUR reference and the partner's own external_ref, which
-    // lives in extraJson under the key "external_ref". Because extraJson is an
-    // opaque JSON blob that is never queried by contents (schema comment: "a key
-    // that needs filtering has earned a column"), we do a LIKE match on the
-    // reference column and a separate JSON_EXTRACT for the external_ref. Two
-    // cheap indexed paths are better than one full-scan JSON search.
+    // ref matches the partner's own external_ref (extraJson key), scoped to
+    // this integration's orders by `idx_orders_integration`.
     const ref = query.ref?.trim();
 
     const where: Record<string, unknown> = {
@@ -82,7 +78,6 @@ export class PartnerApiService {
       ...(ref
         ? {
             OR: [
-              { reference: { contains: ref } },
               // JSON_EXTRACT path — Prisma supports raw JSON path filtering
               // via `path` on MySQL. We fall back to a LIKE on the serialised
               // column rather than parsing, which is safe for this pattern.
@@ -210,7 +205,6 @@ export class PartnerApiService {
   private listSelect() {
     return {
       id: true,
-      reference: true,
       status: true,
       type: true,
       clientName: true,
@@ -263,7 +257,6 @@ export class PartnerApiService {
 
     return {
       id: String(r.id),
-      reference: String(r.reference),
       status: String(r.status),
       type: String(r.type),
       client_name: String(r.clientName),
