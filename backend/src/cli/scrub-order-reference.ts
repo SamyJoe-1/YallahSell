@@ -17,6 +17,10 @@
  *   npm run orders:scrub-reference -- --dry   # report only, write nothing
  *   npm run orders:scrub-reference            # apply
  *
+ * PRODUCTION (the image has no ts-node — it runs the compiled file):
+ *   docker compose exec backend node dist/src/cli/scrub-order-reference.js --dry
+ *   docker compose exec backend node dist/src/cli/scrub-order-reference.js
+ *
  * Idempotent: a second run finds nothing. A token whose order no longer exists
  * is replaced by "?" so the row stops matching (and the run terminates).
  * Cold path, run once at low traffic — the column scans are full scans.
@@ -26,7 +30,9 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../app.module';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 
-const TOKEN_RE = /CS-\d{6}-[A-Z2-9]{8}/g;
+// Case-INSENSITIVE, like the SQL REGEXP below (utf8mb4_*_ci): a mismatch would
+// select a row the JS then cannot change, and loop on it forever.
+const TOKEN_RE = /CS-\d{6}-[A-Z2-9]{8}/gi;
 const SQL_RE = 'CS-[0-9]{6}-[A-Z2-9]{8}';
 const BATCH = 500;
 
@@ -54,6 +60,23 @@ async function main(): Promise<void> {
          AND c.DATA_TYPE IN ('varchar','char','tinytext','text','mediumtext','longtext','json')
          AND NOT (c.TABLE_NAME = 'orders' AND c.COLUMN_NAME = 'reference')
     `);
+
+    // ONE scan of orders for the whole run. `uq_orders_reference` is gone
+    // (065), so a per-batch `reference IN (…)` would full-scan the hot table
+    // thousands of times. Ids only, held in memory.
+    const idByRef = new Map<string, string>();
+    for (let after = 0n; ; ) {
+      const page = await db.$queryRawUnsafe<Array<{ id: bigint; reference: string }>>(
+        `SELECT id, reference FROM orders
+          WHERE id > ? AND reference LIKE 'CS-%'
+          ORDER BY id LIMIT 50000`,
+        after,
+      );
+      if (page.length === 0) break;
+      for (const o of page) idByRef.set(o.reference.toUpperCase(), o.id.toString());
+      after = page[page.length - 1].id;
+    }
+    console.log(`Loaded ${idByRef.size} generated reference(s) from orders.\n`);
 
     let totalRows = 0;
     let unresolved = 0;
@@ -84,39 +107,32 @@ async function main(): Promise<void> {
         );
         if (batch.length === 0) break;
 
-        const tokens = new Set<string>();
+        let changed = 0;
         for (const r of batch) {
-          for (const m of String(r.__v).matchAll(TOKEN_RE)) tokens.add(m[0]);
-        }
-        const map = new Map<string, string>();
-        if (tokens.size) {
-          const found = await db.$queryRawUnsafe<Array<{ id: bigint; reference: string }>>(
-            `SELECT id, reference FROM orders WHERE reference IN (${[...tokens].map(() => '?').join(',')})`,
-            ...tokens,
-          );
-          for (const f of found) map.set(f.reference, f.id.toString());
-        }
-
-        for (const r of batch) {
-          const next = String(r.__v).replace(TOKEN_RE, (tok) => {
-            const id = map.get(tok);
+          const before = String(r.__v);
+          const next = before.replace(TOKEN_RE, (tok) => {
+            const id = idByRef.get(tok.toUpperCase());
             if (!id) unresolved++;
             return id ?? '?';
           });
+          if (next === before) continue;
           await db.$executeRawUnsafe(
             `UPDATE \`${t}\` SET \`${c}\` = ? WHERE ${pk.map((k) => `\`${k}\` = ?`).join(' AND ')}`,
             next,
             ...pk.map((k) => r[k]),
           );
           totalRows++;
+          changed++;
         }
+        // A batch that changed nothing would be re-selected forever.
+        if (changed === 0) throw new Error(`no progress on ${t}.${c}`);
       }
     }
 
     const [{ n: left }] = await db.$queryRawUnsafe<Array<{ n: bigint }>>(
-      `SELECT COUNT(*) AS n FROM orders WHERE reference REGEXP '^${SQL_RE}$'`,
+      `SELECT COUNT(*) AS n FROM orders WHERE reference LIKE 'CS-%'`,
     );
-    console.log(`\norders.reference still holding a generated value: ${left}`);
+    console.log(`\norders.reference still holding a CS- value: ${left}`);
 
     if (dry) {
       console.log('Dry run only — re-run without --dry to apply.');
@@ -124,12 +140,20 @@ async function main(): Promise<void> {
     }
 
     let blanked = 0;
-    for (;;) {
-      const n = await db.$executeRawUnsafe(
-        `UPDATE orders SET reference = NULL WHERE reference REGEXP '^${SQL_RE}$' LIMIT 5000`,
+    for (let after = 0n; ; ) {
+      const ids = await db.$queryRawUnsafe<Array<{ id: bigint }>>(
+        `SELECT id FROM orders
+          WHERE id > ? AND reference LIKE 'CS-%'
+            AND reference REGEXP BINARY '^${SQL_RE}$'
+          ORDER BY id LIMIT 5000`,
+        after,
       );
-      if (n === 0) break;
-      blanked += n;
+      if (ids.length === 0) break;
+      blanked += await db.$executeRawUnsafe(
+        `UPDATE orders SET reference = NULL WHERE id IN (${ids.map(() => '?').join(',')})`,
+        ...ids.map((i) => i.id),
+      );
+      after = ids[ids.length - 1].id;
     }
     console.log(
       `\nRewrote ${totalRows} text row(s) (${unresolved} token(s) had no order and became "?"); blanked ${blanked} orders.reference value(s).`,

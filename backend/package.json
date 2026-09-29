@@ -40,6 +40,7 @@
     "activity:verify": "ts-node -r tsconfig-paths/register src/cli/activity-kafka-verify.ts",
     "leak:verify": "ts-node -r tsconfig-paths/register src/cli/leak-verify.ts",
     "status:verify": "ts-node -r tsconfig-paths/register src/cli/status-verify.ts",
+    "orders:scrub-reference:prod": "node dist/src/cli/scrub-order-reference.js",
     "orders:scrub-reference": "ts-node -r tsconfig-paths/register src/cli/scrub-order-reference.ts",
     "catalog:backfill-price": "ts-node -r tsconfig-paths/register src/cli/backfill-product-price.ts",
     "mail:test": "ts-node -r tsconfig-paths/register src/cli/mail-test.ts",
