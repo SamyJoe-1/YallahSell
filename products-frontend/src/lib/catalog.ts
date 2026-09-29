@@ -839,9 +839,10 @@ export async function fetchPrivateProduct(
   const data = await gql<{ catalogPrivateProduct: ProductDetail | null }>(
     PRIVATE_PRODUCT_QUERY,
     { token, slug, locale },
-    // 5 min, matching the API's private-document TTL: the merchant's up-sell /
-    // cross-sell config does not revalidate the `catalog` tag.
-    300,
+    // No Next fetch cache: private links are low-traffic, and the API already
+    // caches this document in Redis (invalidated on every catalog write). A
+    // second 5-min layer here made stock/price edits invisible for minutes.
+    0,
     CATALOG_TAGS.product,
   );
   return data.catalogPrivateProduct;

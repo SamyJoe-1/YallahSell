@@ -236,12 +236,16 @@ export class CatalogProductService {
           merchantId: BigInt(priv.merchantId),
           deletedAt: null,
         }
-      : {
-          active: true,
-          ownerKey: 0n,
-          saleType: 'dropshipping',
-          deletedAt: null,
-        };
+      : priv
+        ? // Admin link: EVERY platform-owned SKU (any sale type, active or
+          // not) — the owner sees the whole product, incl. wholesale rows.
+          { ownerKey: 0n, deletedAt: null }
+        : {
+            active: true,
+            ownerKey: 0n,
+            saleType: 'dropshipping',
+            deletedAt: null,
+          };
 
     const row = await this.db.product.findUnique({
       // `findUnique` accepts only the unique field, so the archived check
@@ -526,17 +530,29 @@ export class CatalogProductService {
           // this product and shows "On Request" instead.
           // Merchant's own Information view: his REAL units, never masked by
           // the product's public "on request" switch.
-          stock: merchantSkus ? s.stock : row.showRequest ? 0 : s.virtualStock,
+          // ANY private link (`/p/<token>/…`, admin `0` or merchant) is a
+          // deliberate share: the link itself is the only secret, so the
+          // "on request" stock gate and the 017 price gate are both off.
+          // They apply only on the public listing of non-hidden products.
+          stock: merchantSkus
+            ? s.stock
+            : priv
+              ? s.virtualStock
+              : row.showRequest
+                ? 0
+                : s.virtualStock,
           inStock: merchantSkus
             ? s.stock > 0
-            : row.showRequest
-              ? false
-              : s.virtualStock > 0,
-          onRequest: merchantSkus ? false : row.showRequest,
+            : priv
+              ? s.virtualStock > 0
+              : row.showRequest
+                ? false
+                : s.virtualStock > 0,
+          onRequest: priv ? false : row.showRequest,
           // SKU override wins when set; otherwise inherit the product's
           // default (017). Resolved here, once, so no client re-implements
-          // the inheritance rule.
-          showPrice: merchantSkus ? true : (s.showPrice ?? row.showPrice),
+          // the inheritance rule. Private links bypass it.
+          showPrice: priv ? true : (s.showPrice ?? row.showPrice),
           logistics: logisticsFor(lane),
           ...(merchantSkus
             ? {

@@ -67,7 +67,15 @@ import { Sheet, SheetBody, SheetDisclosure, Row } from "./Sheet";
 export function ProductView({ product }: { product: ProductDetail }) {
   const { t, locale } = useI18n();
 
-  const offers = product.offers;
+  // Private merchant link: the payload carries only THIS merchant's SKUs per
+  // country, so a country he holds no stock in arrives with zero SKUs. Defaulting
+  // to it (offers[0]) printed "no stock configured" beside stock he really has
+  // in another market. Offer only the countries that have his SKUs.
+  const offers = React.useMemo(() => {
+    if (product.privateView !== true) return product.offers;
+    const stocked = product.offers.filter((o) => o.skus.length > 0);
+    return stocked.length > 0 ? stocked : product.offers;
+  }, [product.offers, product.privateView]);
   const [countryCode, setCountryCode] = React.useState(
     () => offers[0]?.countryCode ?? "",
   );
@@ -240,13 +248,6 @@ export function ProductView({ product }: { product: ProductDetail }) {
 
                         <PriceBlock offer={offer} sku={sku} info />
                         <LogisticsRow offer={offer} sku={sku} />
-
-                        <Row label={t("product.infoTotalStock")}>
-                          <span className="text-[12.5px] font-bold tabular-nums text-[var(--text-heading)]">
-                            {offer.skus.reduce((n, k) => n + k.stock, 0)}
-                            <span className="ms-1 font-semibold">{t("product.unit")}</span>
-                          </span>
-                        </Row>
 
                         {sku?.upSellPrice && (
                           <Row label={t("product.infoUpSell")}>
