@@ -193,13 +193,15 @@ export function ListingView({
   );
 
   const writeParams = React.useCallback(
-    (mutate: (p: URLSearchParams) => void) => {
+    (mutate: (p: URLSearchParams) => void, push = false) => {
       const next = new URLSearchParams(params.toString());
       mutate(next);
       const qs = next.toString();
-      router.replace(qs ? `${basePath}?${qs}` : basePath, {
-        scroll: false,
-      });
+      const url = qs ? `${basePath}?${qs}` : basePath;
+      // Page steps push a history entry so browser Back returns to the
+      // previous page; filters/search keep replacing to avoid history spam.
+      if (push) router.push(url, { scroll: false });
+      else router.replace(url, { scroll: false });
     },
     [params, router, basePath],
   );
@@ -254,7 +256,10 @@ export function ListingView({
 
   const goToPage = (n: number) => {
     if (n === selected.page) return;
-    setParam("page", n <= 1 ? null : String(n));
+    writeParams((next) => {
+      if (n <= 1) next.delete("page");
+      else next.set("page", String(n));
+    }, true);
   };
   const totalPages = Math.max(1, Math.ceil(data.totalCount / PAGE_SIZE));
   const goNext = () => {
@@ -388,8 +393,8 @@ export function ListingView({
           )}
 
           {/* Pagination — mobile keeps the plain Prev/current/Next strip
-              unchanged (`flex sm:hidden`); sm and up gets numbered pages. */}
-          <nav className="mt-8 flex items-center justify-center gap-3 sm:hidden" aria-label="Pagination">
+                unchanged (`flex min-[451px]:hidden`); above 450px gets numbered pages. */}
+            <nav className="mt-8 flex items-center justify-center gap-3 min-[451px]:hidden" aria-label="Pagination">
             <button
               type="button"
               onClick={goPrev}
@@ -410,7 +415,7 @@ export function ListingView({
           </nav>
 
           <NumberedPagination
-            className="mt-8 hidden sm:flex"
+            className="mt-8 hidden min-[451px]:flex"
             page={selected.page}
             totalPages={totalPages}
             loading={loading}
@@ -1095,13 +1100,12 @@ function NumberedPagination({
   const items = paginationWindow(page, totalPages);
 
   return (
-    <nav className={cn("items-center justify-center gap-1.5", className)} aria-label="Pagination">
-      <button
+    <nav className={cn("items-center justify-center gap-1 sm:gap-1.5", className)} aria-label="Pagination">      <button
         type="button"
         onClick={onPrev}
         disabled={page <= 1 || loading}
         aria-label={prevLabel}
-        className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
+        className="grid h-8 w-8 place-items-center sm:h-9 sm:w-9 rounded-full border border-[var(--border)] text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
       >
         <span className="rtl:inline-block rtl:rotate-180">←</span>
       </button>
@@ -1110,7 +1114,7 @@ function NumberedPagination({
         it === "…" ? (
           <span
             key={`e${i}`}
-            className="grid h-9 w-9 place-items-center text-sm text-[var(--text-faint)]"
+            className="grid h-8 w-8 place-items-center sm:h-9 sm:w-9 text-sm text-[var(--text-faint)]"
             aria-hidden
           >
             …
@@ -1123,7 +1127,7 @@ function NumberedPagination({
             disabled={loading}
             aria-current={it === page ? "page" : undefined}
             className={cn(
-              "grid h-9 w-9 place-items-center rounded-full text-sm font-semibold transition-colors disabled:opacity-40",
+              "grid h-8 w-8 place-items-center sm:h-9 sm:w-9 rounded-full text-sm font-semibold transition-colors disabled:opacity-40",
               it === page
                 ? "bg-primary-600 text-white"
                 : "border border-[var(--border)] hover:border-primary-300 hover:text-primary-600",
@@ -1139,7 +1143,7 @@ function NumberedPagination({
         onClick={onNext}
         disabled={!hasNextPage || page >= totalPages || loading}
         aria-label={nextLabel}
-        className="grid h-9 w-9 place-items-center rounded-full border border-[var(--border)] text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
+        className="grid h-8 w-8 place-items-center sm:h-9 sm:w-9 rounded-full border border-[var(--border)] text-sm font-semibold transition-colors enabled:hover:border-primary-300 enabled:hover:text-primary-600 disabled:opacity-40"
       >
         <span className="rtl:inline-block rtl:rotate-180">→</span>
       </button>
