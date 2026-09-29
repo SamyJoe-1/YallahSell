@@ -819,9 +819,14 @@ export class OrderImportService {
          *   names the order. A PK range of just-inserted rows: no index on
          *   `reference` needed, and `reference` stays a plain passenger.
          */
-        const [{ m: beforeId }] = await tx.$queryRaw<Array<{ m: bigint }>>`
+        // COALESCE(MAX(id), 0) comes back as a Decimal through the MariaDB
+        // adapter, and Prisma's `id: { gt }` only accepts a BigInt — coerce.
+        const [{ m: rawBeforeId }] = await tx.$queryRaw<
+          Array<{ m: bigint | number | string | Prisma.Decimal }>
+        >`
           SELECT COALESCE(MAX(id), 0) AS m FROM orders
         `;
+        const beforeId = BigInt(rawBeforeId.toString());
 
         await tx.order.createMany({
           data: staged.map((s) => ({
