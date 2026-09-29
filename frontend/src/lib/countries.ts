@@ -31,6 +31,7 @@ export const COUNTRIES: Country[] = [
   { code: "GH", name: "Ghana", dial: "+233" },
   { code: "CM", name: "Cameroon", dial: "+237" },
   { code: "KE", name: "Kenya", dial: "+254" },
+  { code: "ET", name: "Ethiopia", dial: "+251" },
   { code: "ZA", name: "South Africa", dial: "+27" },
   { code: "US", name: "United States", dial: "+1" },
   { code: "CA", name: "Canada", dial: "+1" },

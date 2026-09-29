@@ -66,7 +66,7 @@ export const WORLD_DIAL_CODES: DialCode[] = [
   { countryId: 0,  code: "ER", phoneCode: "291",  nameEn: "Eritrea",                          nameAr: "إريتريا",             flagSvg: "/flags/er.svg" },
   { countryId: 0,  code: "EE", phoneCode: "372",  nameEn: "Estonia",                          nameAr: "إستونيا",             flagSvg: "/flags/ee.svg" },
   { countryId: 0,  code: "SZ", phoneCode: "268",  nameEn: "Eswatini",                         nameAr: "إسواتيني",            flagSvg: "/flags/sz.svg" },
-  { countryId: 0,  code: "ET", phoneCode: "251",  nameEn: "Ethiopia",                         nameAr: "إثيوبيا",             flagSvg: "/flags/et.svg" },
+  { countryId: 0,  code: "ET", phoneCode: "251",  nameEn: "Ethiopia",                         nameAr: "اثيوبيا",             flagSvg: "/flags/et.svg" },
   { countryId: 0,  code: "FJ", phoneCode: "679",  nameEn: "Fiji",                             nameAr: "فيجي",                flagSvg: "/flags/fj.svg" },
   { countryId: 0,  code: "FI", phoneCode: "358",  nameEn: "Finland",                          nameAr: "فنلندا",              flagSvg: "/flags/fi.svg" },
   { countryId: 0,  code: "FR", phoneCode: "33",   nameEn: "France",                           nameAr: "فرنسا",               flagSvg: "/flags/fr.svg" },
