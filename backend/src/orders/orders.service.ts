@@ -39,6 +39,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
 import { AppException } from '../common/errors/app.exception';
 import { merchantRef } from '../common/merchant-ref';
+import { intId, searchWhere } from '../common/search-query';
 import { absoluteMediaUrl } from '../common/public-urls';
 import { numericIds, paginate, resolveDateWindow } from '../admin/admin.util';
 import { DatePreset, SortDir } from '../admin/admin.args';
@@ -986,19 +987,27 @@ export class OrdersService {
       ),
       ORDER_FILTER_OPT_TTL,
       async () => {
+        // Digits only → id; anything else → words over name/username, plus
+        // email/phone ONLY for a viewer who may see them (matching a field the
+        // label hides would let anyone probe "does this phone/email belong to
+        // a merchant" one guess at a time). See common/search-query.ts.
+        const found = searchWhere<Prisma.usersWhereInput>(
+          q,
+          (tok) => [
+            { first_name: { contains: tok } },
+            { last_name: { contains: tok } },
+            { username: { contains: tok } },
+            ...(canViewPii
+              ? [{ email: { contains: tok } }, { phone: { contains: tok } }]
+              : []),
+          ],
+          (id) => ({ id }),
+        );
         const rows = await this.db.users.findMany({
           where: {
             deleted_at: null,
             user_roles: { some: { roles: { key: 'merchant' } } },
-            ...(q
-              ? {
-                  OR: [
-                    { first_name: { contains: q } },
-                    { last_name: { contains: q } },
-                    { username: { contains: q } },
-                  ],
-                }
-              : {}),
+            ...(found ?? {}),
           },
           select: { id: true, username: true },
           orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
@@ -1033,14 +1042,14 @@ export class OrdersService {
         const rows = await this.db.product.findMany({
           where: {
             deletedAt: null,
-            ...(q
-              ? {
-                  OR: [
-                    { titleEn: { contains: q } },
-                    { titleAr: { contains: q } },
-                  ],
-                }
-              : {}),
+            ...(searchWhere<Prisma.ProductWhereInput>(
+              q,
+              (w) => [{ titleEn: { contains: w } }, { titleAr: { contains: w } }],
+              (id) => {
+                const n = intId(id);
+                return n === null ? null : { id: n };
+              },
+            ) ?? {}),
           },
           select: { id: true, titleEn: true, titleAr: true, thumbnail: true },
           orderBy: { titleEn: 'asc' },

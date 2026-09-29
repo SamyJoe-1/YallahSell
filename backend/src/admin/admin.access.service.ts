@@ -8,6 +8,7 @@ import {
   AdminRoleRowModel,
 } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
+import { searchWhere } from '../common/search-query';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
@@ -73,14 +74,18 @@ export class AdminAccessService {
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
     }
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [
-        { name: { contains: q } },
-        { key: { contains: q } },
-        { description: { contains: q } },
-      ];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.RoleWhereInput>(
+        args.search,
+        (q) => [
+          { name: { contains: q } },
+          { key: { contains: q } },
+          { description: { contains: q } },
+        ],
+        (id) => ({ id }),
+      ),
+    );
     if (args.scope) where.scope = args.scope as Prisma.RoleWhereInput['scope'];
 
     const total = await this.counts.count('roles', where, () =>
@@ -251,14 +256,18 @@ export class AdminAccessService {
     if (w.gte || w.lt) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
     }
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [
-        { key: { contains: q } },
-        { group: { contains: q } },
-        { description: { contains: q } },
-      ];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.PermissionWhereInput>(
+        args.search,
+        (q) => [
+          { key: { contains: q } },
+          { group: { contains: q } },
+          { description: { contains: q } },
+        ],
+        (id) => ({ id }),
+      ),
+    );
     if (args.group) where.group = args.group;
 
     const total = await this.counts.count('permissions', where, () =>

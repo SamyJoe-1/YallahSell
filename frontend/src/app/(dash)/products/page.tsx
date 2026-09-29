@@ -24,6 +24,7 @@ import {
   type AdminTraderRow,
   type MerchantOption,
 } from "@/lib/api/admin";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -192,6 +193,31 @@ export default function ProductsPage() {
       .then(setMerchants)
       .catch(() => setMerchants([]));
   }, []);
+
+  // The filter box itself is server-searched (id, name, username, phone,
+  // email) — the preloaded list above is capped at 500 and can only be
+  // matched against its label text. A caller without `orders.viewAll` gets
+  // rejected by that query, so they fall back to filtering the preloaded list.
+  const merchantLabels = React.useRef(new Map<string, string>());
+  const loadMerchants = React.useCallback(
+    async (q: string) => {
+      const remember = (id: string, label: string) => {
+        merchantLabels.current.set(id, label);
+        return { value: id, label };
+      };
+      try {
+        const rows = await fetchOrderMarketers(q);
+        return rows.map((m) => remember(m.id, m.label));
+      } catch {
+        const ql = q.trim().toLowerCase();
+        return merchants
+          .filter((m) => !ql || m.label.toLowerCase().includes(ql))
+          .slice(0, 50)
+          .map((m) => remember(m.id, m.label));
+      }
+    },
+    [merchants],
+  );
 
   // The country filter's options. Same source the Countries page and the
   // margin-profile form use — a handful of rows, cached server-side. The
@@ -422,9 +448,11 @@ export default function ProductsPage() {
       {
         key: "merchantId",
         label: t("col.merchant"),
-        kind: "select",
-        searchable: true,
-        options: merchants.map((m) => ({ value: m.id, label: m.label })),
+        kind: "asyncselect",
+        loadOptions: loadMerchants,
+        resolveLabel: (v) =>
+          merchantLabels.current.get(v) ?? merchants.find((m) => m.id === v)?.label,
+        placeholder: t("col.merchant"),
       },
       // "Products this trader is assigned to" — the product-level assignment
       // from step 1's checklist, not a per-SKU one.
@@ -438,7 +466,7 @@ export default function ProductsPage() {
       { key: "availability", label: t("col.listed"), kind: "bool" },
       stock,
     ];
-  }, [t, merchants, traders, countries, isMerchant]);
+  }, [t, merchants, loadMerchants, traders, countries, isMerchant]);
 
   // ── Header actions ───────────────────────────────────────────────────────
   // Merchant: "Add product" (into the same form staff use, gated on

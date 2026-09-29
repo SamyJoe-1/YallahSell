@@ -22,6 +22,7 @@ import {
   AdminTraderPageModel,
 } from './admin.models';
 import { numericIds, orderBy, paginate, resolveDateWindow } from './admin.util';
+import { intId, searchWhere } from '../common/search-query';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { AppException } from '../common/errors/app.exception';
@@ -160,12 +161,44 @@ export class AdminCatalogService {
     }
     if (args.search?.trim()) {
       const q = args.search.trim();
-      // Two or more whitespace/comma-separated tokens is a bulk lookup — paste a
-      // column of product ids or SKU codes and get every matching product. Each
-      // arm is an indexed `IN` (products PK; product_skus.code is the leading
-      // column of uq_sku_code_scope), so a long list stays one range per bucket.
       const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
+      // Text arm: every word must match SOME column (AND across words, OR
+      // across columns), so word order and which column holds a word do not
+      // matter. Digits only → the product id and nothing else.
+      const textWhere = searchWhere<Prisma.ProductWhereInput>(
+        tokens.join(' '),
+        (w) => [
+          { titleEn: { contains: w } },
+          { titleAr: { contains: w } },
+          { titleRu: { contains: w } },
+          { slug: { contains: w } },
+          { code: { contains: w } },
+          { keywords: { contains: w } },
+          { badge: { contains: w } },
+          { descriptionEn: { contains: w } },
+          { descriptionAr: { contains: w } },
+          { descriptionRu: { contains: w } },
+          { category: { nameEn: { contains: w } } },
+          { category: { nameAr: { contains: w } } },
+          { product_skus: { some: { code: { contains: w } } } },
+        ],
+        (id) => {
+          const n = intId(id);
+          return n === null ? null : { id: n };
+        },
+      );
+
       if (tokens.length > 1) {
+        // 2+ tokens: a pasted column of product ids / SKU codes is a bulk
+        // lookup, a phrase like "Natural Afghan Hair" is a text search — and
+        // the two cannot be told apart reliably (codes need not contain a
+        // digit), so BOTH arms run and their results are OR-ed. A code list
+        // never satisfies the text arm (one product would have to match every
+        // distinct code at once), and a phrase never matches a code exactly,
+        // so neither pollutes the other. All-digit lists skip the text arm:
+        // "12 45" as words would match titles and descriptions everywhere.
+        // Each bulk arm is an indexed `IN` (products PK; product_skus.code
+        // leads uq_sku_code_scope).
         const ids = tokens.filter((t) => /^\d+$/.test(t)).map(Number);
         const codes = tokens.filter((t) => !/^\d+$/.test(t));
         const or: Prisma.ProductWhereInput[] = [];
@@ -174,22 +207,12 @@ export class AdminCatalogService {
           or.push({ code: { in: codes } });
           or.push({ product_skus: { some: { code: { in: codes } } } });
         }
+        if (codes.length && textWhere && 'AND' in textWhere) {
+          or.push({ AND: textWhere.AND });
+        }
         where.OR = or;
-      } else {
-        // Match the CLEANED token, never `q` — "X  X" collapses to one token
-        // but `q` still carries the whitespace and would miss every `contains`.
-        const one = tokens[0] ?? q;
-        where.OR = [
-          { titleEn: { contains: one } },
-          { titleAr: { contains: one } },
-          { slug: { contains: one } },
-          { code: { contains: one } },
-          // A lone code-shaped term also matches a child SKU's code, so
-          // searching one SKU finds its product.
-          ...(one.includes('-') && /\d/.test(one)
-            ? [{ product_skus: { some: { code: { contains: one } } } }]
-            : []),
-        ];
+      } else if (textWhere) {
+        Object.assign(where, textWhere);
       }
     }
     if (args.categoryId) where.categoryId = args.categoryId;
@@ -507,15 +530,22 @@ export class AdminCatalogService {
     const where: Prisma.CountryWhereInput = { deletedAt: null };
     const picked = numericIds(args.ids);
     if (picked) where.id = { in: picked };
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [
-        { nameEn: { contains: q } },
-        { nameAr: { contains: q } },
-        { code: { contains: q } },
-        { currencyCode: { contains: q } },
-      ];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.CountryWhereInput>(
+        args.search,
+        (q) => [
+          { nameEn: { contains: q } },
+          { nameAr: { contains: q } },
+          { code: { contains: q } },
+          { currencyCode: { contains: q } },
+        ],
+        (id) => {
+          const n = intId(id);
+          return n === null ? null : { id: n };
+        },
+      ),
+    );
     if (args.active !== undefined) where.active = args.active;
 
     const total = await this.counts.count('countries', where, () =>
@@ -646,10 +676,14 @@ export class AdminCatalogService {
     if (picked) where.id = { in: picked.map(BigInt) };
     if (args.countryId) where.countryId = args.countryId;
     if (args.active !== undefined) where.active = args.active;
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [{ nameEn: { contains: q } }, { nameAr: { contains: q } }];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.CityWhereInput>(
+        args.search,
+        (q) => [{ nameEn: { contains: q } }, { nameAr: { contains: q } }],
+        (id) => ({ id }),
+      ),
+    );
 
     const total = await this.counts.count('cities', where, () =>
       this.db.city.count({ where }),
@@ -713,10 +747,14 @@ export class AdminCatalogService {
     if (args.cityId) where.cityId = BigInt(args.cityId);
     if (args.countryId) where.city = { deletedAt: null, countryId: args.countryId };
     if (args.active !== undefined) where.active = args.active;
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [{ nameEn: { contains: q } }, { nameAr: { contains: q } }];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.AreaWhereInput>(
+        args.search,
+        (q) => [{ nameEn: { contains: q } }, { nameAr: { contains: q } }],
+        (id) => ({ id }),
+      ),
+    );
 
     const total = await this.counts.count('areas', where, () =>
       this.db.area.count({ where }),
@@ -912,10 +950,17 @@ export class AdminCatalogService {
     // here. A list that mixed them in would make "why is this country still
     // showing" the first support question after any delete.
     const where: Prisma.CountryWhereInput = { deletedAt: null };
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [{ nameEn: { contains: q } }, { code: { contains: q } }];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.CountryWhereInput>(
+        args.search,
+        (q) => [{ nameEn: { contains: q } }, { code: { contains: q } }],
+        (id) => {
+          const n = intId(id);
+          return n === null ? null : { id: n };
+        },
+      ),
+    );
     if (args.toCountryCode) where.code = args.toCountryCode.toUpperCase();
 
     const total = await this.counts.count('countries', where, () =>
@@ -1145,14 +1190,18 @@ export class AdminCatalogService {
       where.userId = args.hasAccount ? { not: null } : null;
     }
 
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [
-        { name: { contains: q } },
-        { phone: { contains: q } },
-        { email: { contains: q } },
-      ];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.ServiceRequestWhereInput>(
+        args.search,
+        (q) => [
+          { name: { contains: q } },
+          { phone: { contains: q } },
+          { email: { contains: q } },
+        ],
+        (id) => ({ id }),
+      ),
+    );
 
     const total = await this.counts.count('service-requests', where, () =>
       this.db.serviceRequest.count({ where }),

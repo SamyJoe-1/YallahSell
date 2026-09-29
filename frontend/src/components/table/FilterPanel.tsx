@@ -8,6 +8,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/Button";
 import { Select } from "@/components/ui/Select";
 import { DatePicker } from "@/components/ui/DatePicker";
+import { matchOption } from "@/lib/option-match";
 import { XIcon } from "./icons";
 import { DATE_PRESETS, type DatePreset, type FilterDef, type TableState } from "./types";
 
@@ -243,9 +244,8 @@ export function FilterPanel({
           )}
 
           {gridFilters.map((f, i) => {
-            const q = (optionQuery[f.key] ?? "").toLowerCase();
-            const opts = (f.options ?? []).filter(
-              (o) => !q || o.label.toLowerCase().includes(q),
+            const opts = (f.options ?? []).filter((o) =>
+              matchOption(o, optionQuery[f.key] ?? ""),
             );
             // The combobox shell (chips inside the field, type to filter, pick
             // to toggle) serves both the server-fed lists and `tagselect` —
@@ -354,6 +354,7 @@ export function FilterPanel({
                     placeholder={t("table.any")}
                     isClearable
                     isSearchable={f.searchable !== false}
+                    filterOption={(o, input) => matchOption(o.data, input)}
                     noOptionsMessage={() => t("table.noOptions")}
                   />
                 )}
@@ -511,12 +512,7 @@ export function AsyncField({
   // narrow, pick to toggle.)
   React.useEffect(() => {
     if (!open || filter.loadOptions) return;
-    const q = query.trim().toLowerCase();
-    setResults(
-      (filter.options ?? []).filter(
-        (o) => !q || o.label.toLowerCase().includes(q),
-      ),
-    );
+    setResults((filter.options ?? []).filter((o) => matchOption(o, query)));
     setLoading(false);
   }, [query, filter, open]);
 

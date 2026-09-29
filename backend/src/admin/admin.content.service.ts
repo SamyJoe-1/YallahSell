@@ -4,6 +4,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { AdminCountService } from './admin.count.service';
 import { AdminReadCacheService } from './admin.read-cache.service';
 import { orderBy, paginate } from './admin.util';
+import { intId, searchWhere } from '../common/search-query';
 import type { AdminListArgs } from './admin.args';
 import { AppException } from '../common/errors/app.exception';
 import type {
@@ -74,14 +75,17 @@ export class AdminContentService {
     args: AdminListArgs & { active?: boolean },
   ): Promise<AdminCategoryPageModel> {
     const where: Prisma.CategoryWhereInput = { deletedAt: null };
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [
-        { nameEn: { contains: q } },
-        { nameAr: { contains: q } },
-        { slug: { contains: q } },
-      ];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.CategoryWhereInput>(
+        args.search,
+        (q) => [{ nameEn: { contains: q } }, { nameAr: { contains: q } }, { slug: { contains: q } }],
+        (id) => {
+          const n = intId(id);
+          return n === null ? null : { id: n };
+        },
+      ),
+    );
     if (args.active !== undefined) where.active = args.active;
 
     const total = await this.counts.count('categories', where, () =>
@@ -145,10 +149,17 @@ export class AdminContentService {
     args: AdminListArgs & { active?: boolean },
   ): Promise<AdminCollectionPageModel> {
     const where: Prisma.CollectionWhereInput = { deletedAt: null };
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [{ nameEn: { contains: q } }, { slug: { contains: q } }];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.CollectionWhereInput>(
+        args.search,
+        (q) => [{ nameEn: { contains: q } }, { slug: { contains: q } }],
+        (id) => {
+          const n = intId(id);
+          return n === null ? null : { id: n };
+        },
+      ),
+    );
     if (args.active !== undefined) where.active = args.active;
 
     const total = await this.counts.count('collections', where, () =>
@@ -218,10 +229,17 @@ export class AdminContentService {
     args: AdminListArgs & { active?: boolean },
   ): Promise<AdminBannerPageModel> {
     const where: Prisma.BannerWhereInput = { deletedAt: null };
-    if (args.search?.trim()) {
-      const q = args.search.trim();
-      where.OR = [{ altEn: { contains: q } }, { href: { contains: q } }];
-    }
+    Object.assign(
+      where,
+      searchWhere<Prisma.BannerWhereInput>(
+        args.search,
+        (q) => [{ altEn: { contains: q } }, { href: { contains: q } }],
+        (id) => {
+          const n = intId(id);
+          return n === null ? null : { id: n };
+        },
+      ),
+    );
     if (args.active !== undefined) where.active = args.active;
 
     const total = await this.counts.count('banners', where, () =>

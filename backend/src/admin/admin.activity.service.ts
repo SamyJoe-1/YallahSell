@@ -8,6 +8,7 @@ import { merchantRef } from '../common/merchant-ref';
 import { AdminActivityArgs } from './admin.args';
 import { AdminActivityPageModel } from './admin.models';
 import { orderBy, paginate, resolveDateWindow } from './admin.util';
+import { searchWhere } from '../common/search-query';
 
 /**
  * The dashboard-wide audit trail — the READ side of `activity_log`.
@@ -106,15 +107,16 @@ export class AdminActivityService {
       `activitylog:actors:${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${AdminActivityService.ACTOR_TAKE}`,
       AdminActivityService.ACTOR_TTL_SEC,
       async () => {
-        const where: Prisma.usersWhereInput = {};
-        if (q) {
-          where.OR = [
-            { first_name: { contains: q } },
-            { last_name: { contains: q } },
-            { username: { contains: q } },
-          ];
-          if (/^\d+$/.test(q)) where.OR.push({ id: BigInt(q) });
-        }
+        const where: Prisma.usersWhereInput =
+          searchWhere<Prisma.usersWhereInput>(
+            q,
+            (w) => [
+              { first_name: { contains: w } },
+              { last_name: { contains: w } },
+              { username: { contains: w } },
+            ],
+            (id) => ({ id }),
+          ) ?? {};
         const rows = await this.catalog.users.findMany({
           where,
           select: { id: true, username: true },

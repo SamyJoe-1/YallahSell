@@ -144,7 +144,7 @@ async function main(): Promise<void> {
       const ids = await db.$queryRawUnsafe<Array<{ id: bigint }>>(
         `SELECT id FROM orders
           WHERE id > ? AND reference LIKE 'CS-%'
-            AND reference REGEXP BINARY '^${SQL_RE}$'
+            AND REGEXP_LIKE(reference, '^${SQL_RE}$', 'c')
           ORDER BY id LIMIT 5000`,
         after,
       );
