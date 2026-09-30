@@ -46,6 +46,7 @@ import { OrderQuickView } from "./OrderQuickView";
 import { OrderProductManagerDialog } from "./OrderProductManagerDialog";
 import { AddCallDialog } from "@/components/orders/CallsCard";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
+import type { ExportColumnOption } from "@/components/table/ExportDialog";
 
 /**
  * Orders — one page, seven sidebar views (`?view=`), the SAME `<DataTable>` as
@@ -86,6 +87,25 @@ type ViewKey =
  * this back and has to be told.
  */
 const ORDERS_DATE_PRESET = "this_month" as const;
+
+/**
+ * Sheet columns offered by the export dialog's "Customize Columns". Keys mirror
+ * `OrdersResolver.EXPORT_COLUMNS`; the server intersects, so a stale key is
+ * harmless. Labels are the sheet's own headers.
+ */
+const ORDER_EXPORT_COLUMNS: ExportColumnOption[] = [
+  ["id", "Order ID"], ["status", "Status"], ["type", "Type"], ["dispatchStage", "Dispatch stage"],
+  ["clientName", "Client"], ["clientPhone", "Phone"], ["clientPhoneAlt", "Alt phone"],
+  ["clientEmail", "Email"], ["country", "Country"], ["clientCity", "City"],
+  ["clientAddress", "Address"], ["productThumb", "Thumbnail"], ["product", "Product"],
+  ["productId", "Product ID"], ["itemCount", "Lines"], ["primaryTotal", "Primary total"],
+  ["liftTotal", "Lift total"], ["grandTotal", "Grand total"], ["payableTotal", "Payable"],
+  ["deliveryFee", "Delivery fee"], ["rtoFee", "RTO fee"], ["currencyCode", "Currency"],
+  ["merchant", "Merchant"], ["agent", "Operator"], ["assignedAt", "Assigned"],
+  ["callAttempts", "Calls"], ["noAnswerStreak", "No-answer streak"],
+  ["cancelReason", "Cancel reason"], ["createdAt", "Created"], ["confirmedAt", "Confirmed"],
+  ["deliveredAt", "Delivered"], ["cancelledAt", "Cancelled"], ["updatedAt", "Modified"],
+].map(([key, label]) => ({ key, label }));
 
 const VIEW_STATUSES: Partial<Record<ViewKey, OrderStatus[]>> = {
   pending: ["pending"],
@@ -1070,6 +1090,7 @@ export default function OrdersPage() {
         // counter is about the section, not the open slice.
         signalSection="order"
         exportArgs={exportArgs}
+        exportColumns={ORDER_EXPORT_COLUMNS}
         rowActions={rowActions}
         bulkActions={bulkActions}
         /*

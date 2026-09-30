@@ -2384,6 +2384,11 @@ type Mutation {
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
+
+    """
+    Column keys to include. Omitted/empty => every column. Unknown keys are ignored; order is always the canonical sheet order.
+    """
+    columns: [String!]
     countryId: Int
     dateField: OrderDateField
     dateFrom: String

@@ -951,6 +951,27 @@ export class OrderListArgs extends AdminListArgs {
   callCount?: string;
 }
 
+/**
+ * The queue's list args plus the export-only column picker. A subclass, not a
+ * loose `@Args('columns')` beside `@Args() OrderListArgs`: the validation pipe
+ * whitelists against the args class, so an argument outside it is rejected
+ * ("property columns should not exist").
+ */
+@ArgsType()
+export class OrderExportArgs extends OrderListArgs {
+  @Field(() => [String], {
+    nullable: true,
+    description:
+      'Column keys to include. Omitted/empty => every column. Unknown keys are ignored; order is always the canonical sheet order.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  columns?: string[];
+}
+
 @InputType()
 export class TransitionOrderInput {
   @Field(() => ID) @IsNumberString() orderId!: string;

@@ -182,14 +182,14 @@ const ORDER_EXPORT_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $dateField: OrderDateField, $ids: [ID!]";
+  "$callCount: String, $dateField: OrderDateField, $ids: [ID!], $columns: [String!]";
 const ORDER_EXPORT_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, dateField: $dateField, ids: $ids";
+  "callCount: $callCount, dateField: $dateField, ids: $ids, columns: $columns";
 
 export async function startOrdersExport(
   args: Record<string, unknown>,

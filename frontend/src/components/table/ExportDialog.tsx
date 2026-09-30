@@ -30,6 +30,38 @@ import { DATE_PRESETS, type DatePreset, type TableState } from "./types";
  * already slow.
  */
 
+/** One selectable sheet column. `key` is the server's column key. */
+export interface ExportColumnOption {
+  key: string;
+  label: string;
+}
+
+/**
+ * Remembered per browser. We store the columns the operator switched OFF, not
+ * the ones left on — so a column the server adds next month defaults to
+ * exported instead of silently missing from every sheet forever.
+ */
+const columnsStorageKey = (kind: string): string => `cs.export.hiddenCols.${kind}`;
+
+function readHidden(kind: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(columnsStorageKey(kind));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeHidden(kind: string, hidden: string[]): void {
+  try {
+    if (hidden.length) window.localStorage.setItem(columnsStorageKey(kind), JSON.stringify(hidden));
+    else window.localStorage.removeItem(columnsStorageKey(kind));
+  } catch {
+    /* private mode / quota — the choice just won't persist */
+  }
+}
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -59,6 +91,8 @@ interface Props {
    * filter / page change, same as the checkboxes themselves.
    */
   selectedIds?: string[];
+  /** When given, a collapsed "Customize Columns" section is offered. */
+  columnOptions?: ExportColumnOption[];
   t: Translate;
 }
 
@@ -82,7 +116,7 @@ function seedPreset(state: TableState): DatePreset {
   return state.datePreset === "all" ? "this_month" : state.datePreset;
 }
 
-export function ExportDialog({ open, onClose, kind, state, showDate, total, selectedIds, t, buildArgs }: Props) {
+export function ExportDialog({ open, onClose, kind, state, showDate, total, selectedIds, t, buildArgs, columnOptions }: Props) {
   // Non-empty ⇒ the sheet is exactly the ticked rows; the date window does not
   // apply and its control is not shown.
   const hasSelection = Boolean(selectedIds && selectedIds.length);
@@ -92,6 +126,20 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
   const [to, setTo] = React.useState(state.dateTo ?? "");
   const [job, setJob] = React.useState<ExportJob | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [colsOpen, setColsOpen] = React.useState(false);
+  const [hidden, setHidden] = React.useState<string[]>([]);
+
+  const toggleColumn = (key: string): void =>
+    setHidden((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      writeHidden(kind, next);
+      return next;
+    });
+  const setAllColumns = (on: boolean): void => {
+    const next = on ? [] : (columnOptions ?? []).map((c) => c.key);
+    writeHidden(kind, next);
+    setHidden(next);
+  };
 
   /**
    * Every failure here is announced as a toast, like every other failed action
@@ -123,14 +171,24 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
       setTo(state.dateTo ?? "");
       setJob(null);
       setBusy(false);
+      setColsOpen(false);
+      setHidden(readHidden(kind));
     } else {
       stop();
     }
-  }, [open, state, stop]);
+  }, [open, state, stop, kind]);
 
   if (!open) return null;
 
+  const allKeys = (columnOptions ?? []).map((c) => c.key);
+  const visibleKeys = allKeys.filter((k) => !hidden.includes(k));
+  const noColumns = allKeys.length > 0 && visibleKeys.length === 0;
+
   const run = async (): Promise<void> => {
+    if (noColumns) {
+      notify.error(t("export.atLeastOneColumn"), { title: t("table.export") });
+      return;
+    }
     setBusy(true);
     try {
       // A selected-rows export is "exactly these rows". Sending any window with
@@ -157,6 +215,9 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
             ...buildArgs(state),
             ...dateArgs,
             ids,
+            // Omitted when nothing is switched off ⇒ server exports everything.
+            columns:
+              allKeys.length && visibleKeys.length < allKeys.length ? visibleKeys : undefined,
           })
         : await startExport(kind, { ...state, ...dateArgs }, ids);
       setJob(started);
@@ -325,6 +386,52 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
                     {t("export.matchingCount", { n: total })}
                   </p>
                 )
+              )}
+              {columnOptions && columnOptions.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setColsOpen((v) => !v)}
+                    aria-expanded={colsOpen}
+                    className="flex w-full items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--text-body)] hover:bg-[var(--surface-muted)]"
+                  >
+                    <span>{t("export.customizeColumns")}</span>
+                    <span className="flex items-center gap-2 font-normal text-[var(--text-body)]/70">
+                      {t("export.columnsCount", { n: visibleKeys.length, total: allKeys.length })}
+                      <span aria-hidden="true" className={cn("transition-transform", colsOpen && "rotate-180")}>
+                        ▾
+                      </span>
+                    </span>
+                  </button>
+                  {colsOpen && (
+                    <div className="mt-2">
+                      <div className="mb-2 flex gap-3 text-xs">
+                        <button type="button" className="font-semibold text-primary-600 hover:underline" onClick={() => setAllColumns(true)}>
+                          {t("export.selectAll")}
+                        </button>
+                        <button type="button" className="font-semibold text-primary-600 hover:underline" onClick={() => setAllColumns(false)}>
+                          {t("export.clearAll")}
+                        </button>
+                      </div>
+                      <div className="grid max-h-64 grid-cols-3 gap-x-3 gap-y-1.5 overflow-y-auto">
+                        {columnOptions.map((c) => (
+                          <label key={c.key} className="flex cursor-pointer items-center gap-2 text-xs text-[var(--text-body)]">
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5 shrink-0"
+                              checked={!hidden.includes(c.key)}
+                              onChange={() => toggleColumn(c.key)}
+                            />
+                            <span className="truncate" title={c.label}>{c.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {noColumns && (
+                        <p className="mt-2 text-xs text-red-600">{t("export.atLeastOneColumn")}</p>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </>
           )}

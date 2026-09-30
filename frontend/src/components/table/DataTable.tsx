@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { useI18n, type Translate } from "@/lib/i18n";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { FilterPanel } from "./FilterPanel";
-import { ExportDialog } from "./ExportDialog";
+import { ExportDialog, type ExportColumnOption } from "./ExportDialog";
 import { Pagination } from "./Pagination";
 import { useTableState } from "./useTableState";
 import { useIsMobile } from "./useIsMobile";
@@ -61,6 +61,8 @@ export interface DataTableProps<Row> {
    * routes <ExportDialog> to the dedicated mutation. Requires `exportKind`.
    */
   exportArgs?: (state: TableState) => Record<string, unknown>;
+  /** Lets the export dialog offer a remembered "Customize columns" picker. */
+  exportColumns?: ExportColumnOption[];
   columns: Array<Column<Row>>;
   filters: FilterDef[];
   headerActions?: HeaderAction[];
@@ -117,6 +119,7 @@ export function DataTable<Row>({
   title,
   exportKind,
   exportArgs,
+  exportColumns,
   columns,
   filters,
   headerActions = [],
@@ -750,6 +753,7 @@ export function DataTable<Row>({
         selectedIds={[...selected]}
         t={t}
         buildArgs={exportArgs}
+        columnOptions={exportColumns}
       />
     </div>
   );

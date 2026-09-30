@@ -34,6 +34,7 @@ import {
   OrderDetailModel,
   OrderActivityModel,
   OrderFilterOptionArgs,
+  OrderExportArgs,
   OrderListArgs,
   OrderMarketerOptionModel,
   OrderNeighborsModel,
@@ -771,9 +772,14 @@ export class OrdersResolver {
   })
   @Permissions('orders.export')
   async ordersStartExport(
-    @Args() args: OrderListArgs,
+    @Args() args: OrderExportArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<ExportJobModel> {
+    // Narrowing only: the requested keys are INTERSECTED with the server's own
+    // set, so a caller can drop columns but never add one it was not given.
+    const wanted = new Set(args.columns ?? []);
+    const picked = OrdersResolver.EXPORT_COLUMNS.filter((c) => wanted.has(c.key));
+    const sheetColumns = picked.length ? picked : OrdersResolver.EXPORT_COLUMNS;
     const viewer = await this.viewer(me);
     // The exported merchant column follows the same gate as the on-screen chip:
     // `#<id>` for everyone, `<username>` only for a `users.viewPii` holder. The
@@ -812,7 +818,7 @@ export class OrdersResolver {
     };
 
     return this.exports.start(
-      { kind: 'orders', columns: OrdersResolver.EXPORT_COLUMNS, args, ownerId: me.id },
+      { kind: 'orders', columns: sheetColumns, args, ownerId: me.id },
       fetcher,
     );
   }
