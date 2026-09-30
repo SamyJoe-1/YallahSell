@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { DatePreset, FilterDef, TableState } from "./types";
 
 /**
@@ -97,7 +97,6 @@ export function useTableState(
    */
   defaultPreset: DatePreset = DEFAULT_PRESET,
 ): UseTableStateResult {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
 
@@ -115,9 +114,19 @@ export function useTableState(
       // that looks like "no results" — the filter appears broken when it
       // worked perfectly.
       if (resetPage) p.delete("page");
-      router.replace(`${pathname}?${p.toString()}`, { scroll: false });
+      const qs = p.toString();
+      // Native history, NOT router.replace. Filter/sort/page are client state
+      // that only lives in the query; the page itself does not change. Going
+      // through the router made Next look up the route in its client page
+      // cache — and when the page had been opened from the server with a
+      // filter (refresh, new tab, shared link) that entry carried the old URL,
+      // so Next wrote `?merchantId=24` straight back: Clear did nothing, and
+      // the filter reappeared on return. Next syncs history.replaceState into
+      // useSearchParams, so the table re-renders from the new URL with no
+      // router round trip and no cache involved.
+      window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
     },
-    [params, pathname, router],
+    [params, pathname],
   );
 
   const setFilterOn = (

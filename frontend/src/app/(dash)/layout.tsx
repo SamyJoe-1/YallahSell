@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DashboardShell } from "@/components/shell/DashboardShell";
+import { QueryParkScript } from "@/components/shell/QueryParkScript";
 
 export const metadata: Metadata = {
   // Composes with the root layout's `%s · YallahSell` template.
@@ -21,5 +22,10 @@ export const metadata: Metadata = {
  * security fix in it.
  */
 export default function DashLayout({ children }: { children: React.ReactNode }) {
-  return <DashboardShell>{children}</DashboardShell>;
+  return (
+    <>
+      <QueryParkScript />
+      <DashboardShell>{children}</DashboardShell>
+    </>
+  );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { restoreParkedQuery } from "./QueryParkScript";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { LocaleProvider, useI18n } from "@/lib/i18n";
@@ -219,6 +220,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
 }
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
+  // Put back the query parked by QueryParkScript before Next booted. Deferred
+  // one task: Next hooks history.replaceState in its own root effect, which
+  // runs AFTER this component's effects — restoring earlier would change the
+  // address bar without Next (and useSearchParams) ever noticing.
+  React.useEffect(() => {
+    const t = window.setTimeout(restoreParkedQuery, 0);
+    return () => window.clearTimeout(t);
+  }, []);
   return (
     <LocaleProvider>
       {/* OUTSIDE ShellInner, not inside it: the same counters are drawn by the

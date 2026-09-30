@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DashboardShell } from "@/components/shell/DashboardShell";
+import { QueryParkScript } from "@/components/shell/QueryParkScript";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -7,5 +8,10 @@ export const metadata: Metadata = {
 
 /** Every /dashboard/* page renders inside the shell (sidebar + navbar). */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return <DashboardShell>{children}</DashboardShell>;
+  return (
+    <>
+      <QueryParkScript />
+      <DashboardShell>{children}</DashboardShell>
+    </>
+  );
 }
