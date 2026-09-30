@@ -246,6 +246,10 @@ export class StockSkuRowModel {
 
   @Field(() => ID) productId!: string;
   @Field() productTitle!: string;
+  @Field({ nullable: true }) productThumbnail?: string;
+  @Field({ nullable: true }) productSlug?: string;
+  /** 'public' | 'private' | null — which storefront page the title opens. */
+  @Field({ nullable: true }) productStorefront?: string;
 
   @Field(() => StockOwnership) ownership!: StockOwnership;
   @Field({ nullable: true }) ownerName?: string;

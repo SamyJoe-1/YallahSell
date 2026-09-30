@@ -4,6 +4,10 @@ import * as React from "react";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
 import { CountryFlag } from "@/lib/flag";
+import { ImageZoom } from "@/components/ui/ImageZoom";
+import { CopyUrlButton } from "@/components/product/CopyUrlButton";
+import { StockSkuActions } from "@/components/stock/StockSkuActions";
+import { ProductTitleLink } from "@/components/product/ProductTitleLink";
 import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard } from "@/components/analytics/ChartCard";
 import { StockFilterBar } from "@/components/stock/StockFilterBar";
@@ -34,10 +38,18 @@ import {
  * A thin tile row sits above; there are no charts — the tables are the report.
  */
 
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
+
 const nf = new Intl.NumberFormat("en-US");
 
 /** One line, never wrapped, hard-capped at 25 characters. */
-function ProductName({ title }: { title: string }) {
+function ProductName({
+  title,
+  link,
+}: {
+  title: string;
+  link?: { productId: string; slug: string | null; storefront: "public" | "private" | null };
+}) {
   const t = title.trim();
   const short = t.length > 25 ? `${t.slice(0, 25)}…` : t;
   return (
@@ -45,7 +57,11 @@ function ProductName({ title }: { title: string }) {
       className="block truncate whitespace-nowrap text-[var(--text)]"
       title={t}
     >
-      {short}
+      {link ? (
+        <ProductTitleLink {...link}>{short}</ProductTitleLink>
+      ) : (
+        short
+      )}
     </span>
   );
 }
@@ -81,12 +97,33 @@ export default function StockManagementPage() {
   // Merchant dashboard only (Part C): the real `stock` figure is hidden and
   // the "Displayed" column is relabeled "Stock" in its place — the merchant
   // never sees the true count, only what the storefront shows.
+  const perms = useDashboardUser()?.permissions;
+  const canViewSku = !!perms?.includes("products.view");
+  const canEditSku = !!perms?.includes("products.stock");
   const skColumns = React.useMemo(() => {
-    if (staff) return skuColumns;
+    if (staff) {
+      // Actions: staff only, never on the merchant dashboard. Same grants as
+      // /products/[id]/stock (View = products.view, Edit = products.stock).
+      if (!canViewSku && !canEditSku) return skuColumns;
+      const actions: StockColumn<StockSkuRow> = {
+        key: "actions",
+        label: "Actions",
+        align: "end",
+        render: (r) => (
+          <StockSkuActions
+            row={r}
+            canView={canViewSku}
+            canEdit={canEditSku}
+            onSaved={() => setSkReload((n) => n + 1)}
+          />
+        ),
+      };
+      return [...skuColumns, actions];
+    }
     return skuColumns
       .filter((c) => c.key !== "ownership" && c.key !== "stock")
       .map((c) => (c.key === "displayed" ? { ...c, label: "Stock" } : c));
-  }, [staff]);
+  }, [staff, canViewSku, canEditSku]);
 
   const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
   React.useEffect(() => {
@@ -114,6 +151,7 @@ export default function StockManagementPage() {
   const [skSort, setSkSort] = React.useState<StockSort>({ field: "STOCK", dir: "ASC" });
   const [sk, setSk] = React.useState<StockSkuPage | null>(null);
   const [skLoading, setSkLoading] = React.useState(true);
+  const [skReload, setSkReload] = React.useState(0);
 
   const [error, setError] = React.useState<string | null>(null);
 
@@ -161,7 +199,7 @@ export default function StockManagementPage() {
     return () => {
       alive = false;
     };
-  }, [apiFilter, skPage, skSize, skSort]);
+  }, [apiFilter, skPage, skSize, skSort, skReload]);
 
   const netMoved = (mv?.unitsIn ?? 0) - (mv?.unitsOut ?? 0);
 
@@ -482,14 +520,33 @@ const skuColumns: Array<StockColumn<StockSkuRow>> = [
     label: "SKU",
     sortField: "SKU",
     render: (r) => (
-      <SkuCell code={r.skuCode} variety={r.variety} country={r.countryCode} />
+      <span className="flex min-w-0 items-center gap-2.5">
+        {r.productThumbnail ? (
+          <ImageZoom
+            src={r.productThumbnail}
+            alt={r.productTitle}
+            width={36}
+            height={36}
+            wrapperClassName="shrink-0 rounded"
+            className="h-9 w-9 rounded object-cover"
+          />
+        ) : (
+          <span className="h-9 w-9 shrink-0 rounded bg-[var(--surface-2,rgba(128,128,128,0.15))]" />
+        )}
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <ProductName
+            title={r.productTitle}
+            link={{ productId: r.productId, slug: r.productSlug, storefront: r.productStorefront }}
+          />
+          <span className="flex min-w-0 items-center gap-1">
+            <SkuCell code={r.skuCode} variety={r.variety} country={r.countryCode} />
+            {r.productStorefront === "public" && r.productSlug && (
+              <CopyUrlButton url={`${PRODUCTS_URL}/product/${r.productSlug}`} />
+            )}
+          </span>
+        </span>
+      </span>
     ),
-  },
-  {
-    key: "product",
-    label: "Product",
-    sortField: "PRODUCT",
-    render: (r) => <ProductName title={r.productTitle} />,
   },
   {
     key: "ownership",

@@ -89,6 +89,9 @@ export interface StockSkuRow {
   countryCode: string;
   productId: string;
   productTitle: string;
+  productThumbnail: string | null;
+  productSlug: string | null;
+  productStorefront: "public" | "private" | null;
   ownership: StockOwnership;
   ownerName: string | null;
   stock: number;
@@ -131,7 +134,7 @@ const MOVEMENT_FIELDS = `
 const SKU_FIELDS = `
   rows {
     skuId skuCode variety countryCode
-    productId productTitle
+    productId productTitle productThumbnail productSlug productStorefront
     ownership ownerName
     stock virtualStock band
   }

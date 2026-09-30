@@ -4217,6 +4217,7 @@ type ReportPayloadModel {
 }
 
 type ReportProductModel {
+  category: String
   delivered: Int!
   deliveryRate: Float!
   marginProfit: String!
@@ -4224,6 +4225,9 @@ type ReportProductModel {
   orders: Int!
   productId: ID!
   revenue: String!
+  slug: String
+  storefront: String
+  thumbnail: String
 }
 
 type ReportSummaryModel {
@@ -4678,6 +4682,9 @@ type StockSkuRowModel {
   ownerName: String
   ownership: StockOwnership!
   productId: ID!
+  productSlug: String
+  productStorefront: String
+  productThumbnail: String
   productTitle: String!
   skuCode: String!
   skuId: ID!

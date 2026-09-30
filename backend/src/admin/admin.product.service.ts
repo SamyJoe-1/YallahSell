@@ -1601,12 +1601,6 @@ export class AdminProductService {
     input: SkuStockInput,
     actorId: bigint | null,
   ): Promise<AdminStockSkuModel> {
-    if (input.virtualStock > input.stock) {
-      throw AppException.validation(
-        `Displayed stock (${input.virtualStock}) is higher than real stock (${input.stock}) — the storefront would promise units that do not exist.`,
-      );
-    }
-
     const id = BigInt(input.skuId);
     const current = await this.db.productSku.findFirst({
       where: { id, productId, deletedAt: null },
@@ -2189,13 +2183,6 @@ export class AdminProductService {
         );
       }
       seen.add(lane);
-      // Only the callers that actually SEND stock can violate this; the markets
-      // page sends neither number, so there is nothing to compare.
-      if (s.stock !== undefined && s.virtualStock !== undefined && s.virtualStock > s.stock) {
-        throw AppException.validation(
-          `Displayed stock (${s.virtualStock}) is higher than real stock (${s.stock}) — the storefront would promise units that do not exist.`,
-        );
-      }
       return { ...s, varietyKey: key, varietyJson: json } satisfies PreparedSku;
     });
 

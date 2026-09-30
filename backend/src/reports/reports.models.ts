@@ -207,6 +207,11 @@ export class ReportMarketPerfModel {
 export class ReportProductModel {
   @Field(() => ID) productId!: string;
   @Field() name!: string;
+  @Field(() => String, { nullable: true }) thumbnail!: string | null;
+  @Field(() => String, { nullable: true }) category!: string | null;
+  @Field(() => String, { nullable: true }) slug!: string | null;
+  /** 'public' | 'private' | null — which storefront page the title opens. */
+  @Field(() => String, { nullable: true }) storefront!: string | null;
 
   /** Distinct orders in the window containing this product. */
   @Field(() => Int) orders!: number;

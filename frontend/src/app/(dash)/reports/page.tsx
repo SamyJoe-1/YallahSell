@@ -9,6 +9,8 @@ import { rateBandClass } from "@/components/analytics/RateCell";
 import { useReportFilters } from "@/components/analytics/useReportFilters";
 import { BarChart, DonutChart, LineChart, SERIES, STATUS_COLOR } from "@/components/charts";
 import { CountryFlag } from "@/lib/flag";
+import { ImageZoom } from "@/components/ui/ImageZoom";
+import { ProductTitleLink } from "@/components/product/ProductTitleLink";
 import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
 import { fetchReport, type ReportPayload, type ReportProduct } from "@/lib/api/reports";
@@ -242,7 +244,7 @@ export default function ReportsPage() {
         notes,
         columns: [
           { header: "Product", width: 30 },
-          { header: "Product id", width: 12 },
+          { header: "Category", width: 20 },
           { header: "Orders", width: 11, format: "int" },
           { header: "Delivered", width: 12, format: "int" },
           { header: "Delivery rate", width: 14, format: "percent" },
@@ -251,7 +253,7 @@ export default function ReportsPage() {
         ],
         rows: payload.topProducts.map((p) => [
           p.name,
-          p.productId,
+          p.category ?? "",
           p.orders,
           p.delivered,
           p.deliveryRate,
@@ -267,9 +269,27 @@ export default function ReportsPage() {
       key: "name",
       label: "Product",
       render: (p) => (
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate font-semibold text-[var(--text)]">{p.name}</span>
-          <span className="font-mono text-[10.5px] text-[var(--text-muted)]">#{p.productId}</span>
+        <span className="flex min-w-0 items-center gap-2.5">
+          {p.thumbnail ? (
+            <ImageZoom
+              src={p.thumbnail}
+              alt={p.name}
+              width={32}
+              height={32}
+              wrapperClassName="shrink-0 rounded"
+              className="h-8 w-8 rounded object-cover"
+            />
+          ) : (
+            <span className="h-8 w-8 shrink-0 rounded bg-[var(--surface-2,rgba(128,128,128,0.15))]" />
+          )}
+          <span className="flex min-w-0 flex-col">
+            <span className="min-w-0 truncate font-semibold text-[var(--text)]">
+              <ProductTitleLink productId={p.productId} slug={p.slug} storefront={p.storefront}>
+                {p.name}
+              </ProductTitleLink>
+            </span>
+            <span className="truncate text-[10.5px] text-[var(--text-muted)]">{p.category ?? "—"}</span>
+          </span>
         </span>
       ),
     },

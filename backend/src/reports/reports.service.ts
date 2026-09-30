@@ -240,7 +240,7 @@ export class ReportsService {
       ? '$'
       : ((await this.currencySymbolFor(displayCurrency)) ?? displayCurrency);
 
-    const productNames = await this.productNames(
+    const productInfo = await this.productInfo(
       products.map((p) => int(p.product_id)),
     );
 
@@ -330,9 +330,14 @@ export class ReportsService {
         const pid = int(p.product_id);
         const denom = num(p.denom);
         const delivered = num(p.delivered);
+        const info = productInfo.get(pid);
         return {
           productId: String(pid),
-          name: productNames.get(pid) ?? `#${pid}`,
+          name: info?.title ?? `#${pid}`,
+          thumbnail: info?.thumbnail ?? null,
+          category: info?.category ?? null,
+          slug: info?.slug ?? null,
+          storefront: info?.storefront ?? null,
           orders: num(p.orders),
           delivered,
           deliveryRate: denom > 0 ? delivered / denom : 0,
@@ -499,13 +504,52 @@ export class ReportsService {
     return row?.currencySymbol ?? null;
   }
 
-  private async productNames(ids: number[]): Promise<Map<number, string>> {
+  private async productInfo(
+    ids: number[],
+  ): Promise<
+    Map<
+      number,
+      {
+        title: string;
+        thumbnail: string | null;
+        category: string | null;
+        slug: string;
+        storefront: 'public' | 'private' | null;
+      }
+    >
+  > {
     const uniq = [...new Set(ids)];
     if (uniq.length === 0) return new Map();
     const rows = await this.db.product.findMany({
       where: { id: { in: uniq } },
-      select: { id: true, titleEn: true },
+      select: {
+        id: true,
+        titleEn: true,
+        thumbnail: true,
+        category: { select: { nameEn: true } },
+        slug: true,
+        status: true,
+        availability: true,
+      },
     });
-    return new Map(rows.map((p) => [p.id, p.titleEn]));
+    return new Map(
+      rows.map((p) => [
+        p.id,
+        {
+          title: p.titleEn,
+          thumbnail: p.thumbnail ?? null,
+          category: p.category?.nameEn ?? null,
+          slug: p.slug,
+          // Same rule as the /products "View" action: only an approved product
+          // has a storefront page; hidden ones open the unlisted private link.
+          storefront:
+            p.status !== 'accepted_admin'
+              ? null
+              : p.availability
+                ? 'public'
+                : 'private',
+        },
+      ]),
+    );
   }
 }

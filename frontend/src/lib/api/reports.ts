@@ -94,6 +94,10 @@ export interface ReportMarketPerf {
 export interface ReportProduct {
   productId: string;
   name: string;
+  thumbnail: string | null;
+  category: string | null;
+  slug: string | null;
+  storefront: "public" | "private" | null;
   orders: number;
   delivered: number;
   deliveryRate: number;
@@ -140,7 +144,7 @@ const REPORT_QUERY = `
         revenue marginProfit
       }
       topProducts {
-        productId name
+        productId name thumbnail category slug storefront
         orders delivered deliveryRate
         revenue marginProfit
       }

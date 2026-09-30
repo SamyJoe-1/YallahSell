@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/Button";
 import { Spinner } from "@/components/ui/Modal";
 import { controlClass } from "@/components/form/Field";
 import {
-  custom,
   failuresToErrors,
   maxLength,
   reportValidation,
@@ -34,18 +33,7 @@ interface StockValues extends Record<string, unknown> {
 
 const STOCK_SCHEMA: FormSchema<StockValues> = {
   stock: { label: "Real stock", rules: [] },
-  virtual: {
-    label: "Public stock",
-    // Reported on `virtual` rather than `stock`: the storefront figure is the
-    // one the operator chose to hold, so it is the one they can safely lower.
-    rules: [
-      custom((value, { values }) =>
-        Number(value) > Number(values.stock)
-          ? `Public stock (${value}) cannot be higher than real stock (${values.stock}) — the storefront would promise units that do not exist`
-          : null,
-      ),
-    ],
-  },
+  virtual: { label: "Public stock", rules: [] },
   reason: { label: "Reason", rules: [maxLength(255)] },
 };
 
@@ -95,6 +83,8 @@ export function SkuStockPage({
 
   /** What the server said when this page painted — the compare-and-swap value. */
   const expectedRef = React.useRef(0);
+  /** Public − Real; editing Real moves Public by the same amount. */
+  const gapRef = React.useRef(0);
 
   const load = React.useCallback(() => {
     fetchSkuStock(productId, skuId)
@@ -104,6 +94,7 @@ export function SkuStockPage({
         setStock(String(d.sku.stock));
         setVirtual(String(d.sku.virtualStock));
         expectedRef.current = d.sku.stock;
+        gapRef.current = d.sku.virtualStock - d.sku.stock;
       })
       .catch((e: unknown) =>
         setLoadError(e instanceof Error ? e.message : "Could not load this SKU."),
@@ -113,14 +104,20 @@ export function SkuStockPage({
   React.useEffect(load, [load]);
 
   /**
-   * Editing real stock drags public stock along ONLY while the two agree.
-   * Once someone has deliberately held public below real, a restock must not
-   * silently undo that decision.
+   * Editing real stock moves public stock by the SAME amount, so a deliberate
+   * gap (real 900 / public 800) survives a restock or a correction
+   * (real 700 / public 600). Typing public directly resets the gap.
    */
   const changeStock = (v: string): void => {
-    const linked = stock === virtual;
     setStock(v);
-    if (linked) setVirtual(v);
+    const next = Math.max(0, Math.floor(Number(v) || 0));
+    setVirtual(String(Math.max(0, next + gapRef.current)));
+  };
+
+  const changeVirtual = (v: string): void => {
+    setVirtual(v);
+    gapRef.current =
+      Math.max(0, Math.floor(Number(v) || 0)) - Math.max(0, Math.floor(Number(stock) || 0));
   };
 
   const submit = async (): Promise<void> => {
@@ -241,7 +238,7 @@ export function SkuStockPage({
               value={virtual}
               disabled={!editable}
               aria-invalid={fieldErrors.virtual ? true : undefined}
-              onChange={(e) => setVirtual(e.target.value)}
+              onChange={(e) => changeVirtual(e.target.value)}
             />
           </Cell>
 

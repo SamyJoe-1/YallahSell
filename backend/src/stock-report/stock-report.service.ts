@@ -52,6 +52,10 @@ interface SkuSqlRow {
   variety_json: string | null;
   product_id: number | bigint;
   product_title: string;
+  product_thumbnail: string | null;
+  product_slug: string;
+  product_status: string;
+  product_availability: number | bigint | boolean;
   country_code: string;
   ownership: string;
   owner_name: string | null;
@@ -339,6 +343,9 @@ export class StockReportService {
       SELECT
         s.id AS id, s.code AS code, s.variety_json AS variety_json,
         s.product_id AS product_id, p.title_en AS product_title,
+        p.thumbnail AS product_thumbnail,
+        p.slug AS product_slug, p.status AS product_status,
+        p.availability AS product_availability,
         c.code AS country_code,
         (${OWNERSHIP_EXPR}) AS ownership,
         usr.username AS owner_name,
@@ -360,6 +367,15 @@ export class StockReportService {
         countryCode: r.country_code,
         productId: String(int(r.product_id)),
         productTitle: r.product_title,
+        productThumbnail: r.product_thumbnail ?? undefined,
+        productSlug: r.product_slug,
+        // Same rule as the /products "View" action.
+        productStorefront:
+          r.product_status !== 'accepted_admin'
+            ? undefined
+            : Number(r.product_availability)
+              ? 'public'
+              : 'private',
         ownership:
           r.ownership === 'MARKETPLACE'
             ? StockOwnership.MARKETPLACE
