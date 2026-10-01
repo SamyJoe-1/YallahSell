@@ -34,6 +34,10 @@ export class PrismaService
         user: decodeURIComponent(url.username),
         password: decodeURIComponent(url.password),
         database: decodeURIComponent(url.pathname.replace(/^\//, '')),
+        // MySQL 8 defaults to caching_sha2_password; without TLS the driver
+        // needs this to fetch the server's RSA key, otherwise every connect
+        // fails and surfaces only as a "pool timeout".
+        allowPublicKeyRetrieval: true,
         connectionLimit: 10,
         acquireTimeout: 30000,
       }),

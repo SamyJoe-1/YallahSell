@@ -69,6 +69,7 @@ export class CatalogPrismaService
         user: decodeURIComponent(url.username),
         password: decodeURIComponent(url.password),
         database: decodeURIComponent(url.pathname.replace(/^\//, '')),
+        allowPublicKeyRetrieval: true, // MySQL 8 caching_sha2_password w/o TLS
         connectionLimit: 20,
         // Pin the connection session to UTC. Without this the mariadb driver
         // defaults to `timezone: 'local'`: it reads a `TIMESTAMP` column's
