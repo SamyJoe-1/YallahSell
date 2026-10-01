@@ -1282,6 +1282,9 @@ export function ProductForm({ productId }: { productId?: number }) {
               isWholesale={isWholesale}
               onCodeChange={patchSkuCode}
               onPatchSku={patchSku}
+              onWholesaleStockChange={(countryId, key, merchantId, stock) =>
+                patchWholesaleSku(countryId, key, merchantId, { stock })
+              }
             />
 
             {fieldErrors.varieties && (

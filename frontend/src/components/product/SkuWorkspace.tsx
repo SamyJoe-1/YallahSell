@@ -35,6 +35,7 @@ export function SkuWorkspace({
   isWholesale,
   onCodeChange,
   onPatchSku,
+  onWholesaleStockChange,
 }: {
   offers: ProductOfferForm[];
   groups: VarietyGroupDraft[];
@@ -60,6 +61,13 @@ export function SkuWorkspace({
     countryId: number,
     varietyKey: string,
     next: { code?: string; stock?: number },
+  ) => void;
+  /** Services rows' starting stock — create wizard only, same rule as `onPatchSku`. */
+  onWholesaleStockChange?: (
+    countryId: number,
+    varietyKey: string,
+    merchantId: string | undefined,
+    stock: number,
   ) => void;
 }) {
   const keys = combinations(groups);
@@ -192,9 +200,15 @@ export function SkuWorkspace({
                             confirmed={confirmed.has(rowKey)}
                             onToggleConfirmed={() => toggleConfirmed(rowKey)}
                             productId={productId}
-                            editableStock={false}
+                            editableStock={Boolean(onWholesaleStockChange)}
                             onCodeChange={(code) =>
                               onCodeChange(offer.countryId, key, merchantId, code)
+                            }
+                            onStockChange={
+                              onWholesaleStockChange
+                                ? (stock) =>
+                                    onWholesaleStockChange(offer.countryId, key, merchantId, stock)
+                                : undefined
                             }
                           />
                         );
