@@ -327,7 +327,7 @@ function OrdersCountrySub({
             : "text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
         )}
       >
-        <Link href={child.href} onClick={onNavigate} className="min-w-0 flex-1 px-2.5 py-[7px]">
+        <Link href={child.href} onClick={onNavigate} className="min-w-0 px-2.5 py-[7px] pe-1">
           <span className="cs-sidebar-label">{t(child.labelKey)}</span>
         </Link>
         {countries.length > 0 && (
@@ -336,7 +336,7 @@ function OrdersCountrySub({
             aria-label={t(child.labelKey)}
             aria-expanded={open}
             onClick={() => setManual(!open)}
-            className="me-1 grid h-4 w-4 shrink-0 place-items-center rounded transition-transform duration-200 hover:text-[var(--text-heading)]"
+            className="grid h-4 w-4 shrink-0 place-items-center rounded transition-transform duration-200 hover:text-[var(--text-heading)]"
             style={{ transform: open ? "rotate(180deg)" : undefined }}
           >
             <Icon name="chevronDown" size={11} strokeWidth={2.5} />
