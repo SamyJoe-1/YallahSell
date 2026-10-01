@@ -410,6 +410,13 @@ export class AdminUsersService {
       ],
       (id) => ({ id }),
     );
+    // Digits-only is an id lookup by the shared rule, but a phone typed without
+    // "+" or spaces is digits-only too — so for users, 4+ digits ALSO matches
+    // phone (short ones stay id-only: "12" as a phone fragment is noise).
+    const digits = (args.search ?? '').trim();
+    if (found && 'OR' in found && /^\d{4,18}$/.test(digits)) {
+      found.OR.push({ phone: { contains: digits } });
+    }
     if (found) {
       where.AND = [
         ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
