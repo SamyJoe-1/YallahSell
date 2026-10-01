@@ -239,6 +239,7 @@ export class IntegrationModel {
   @Field({ nullable: true }) lastReceivedAt?: string;
   @Field({ nullable: true }) verifiedAt?: string;
   @Field() createdAt!: string;
+  @Field({ nullable: true }) updatedAt?: string;
 }
 
 @ObjectType('IntegrationPage')

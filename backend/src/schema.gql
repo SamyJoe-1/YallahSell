@@ -1524,6 +1524,7 @@ type Integration {
   status: Boolean!
   target: IntegrationTarget!
   type: IntegrationType!
+  updatedAt: String
   userId: ID!
   userName: String
   verifiedAt: String

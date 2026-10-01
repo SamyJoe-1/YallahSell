@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
-import { EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cells";
+import { DateCell, EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
 import {
   fetchIntegrations,
@@ -15,7 +15,13 @@ import {
   type IntegrationRow,
   type TestResult,
 } from "@/lib/api/integrations";
-import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
+import {
+  fetchCountries,
+  fetchMerchantOptions,
+  type AdminCountryRow,
+  type MerchantOption,
+} from "@/lib/api/admin";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 import { useI18n } from "@/lib/i18n";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import { useBulkArchive } from "@/components/table/useBulkArchive";
@@ -54,6 +60,30 @@ const ListIcon = () => (
 );
 
 const MERCHANT_ROLES = new Set(["seller", "merchant"]);
+
+/** Only ever returns an http(s) URL — the value is user-typed, so a
+ * `javascript:` href must never reach an anchor. Bare domains get https://. */
+function normalizeUrl(raw?: string | null): string | null {
+  const v = raw?.trim();
+  if (!v) return null;
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : `https://${v}`;
+  try {
+    const u = new URL(withScheme);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function hostOf(raw: string): string {
+  const u = normalizeUrl(raw);
+  if (!u) return raw;
+  try {
+    return new URL(u).host;
+  } catch {
+    return raw;
+  }
+}
 
 /**
  * Stores → Integrations.
@@ -170,11 +200,23 @@ export default function IntegrationsPage() {
           // with an ellipsis; the full value stays reachable on hover.
           const MAX = 15;
           const shown = name.length > MAX ? `${name.slice(0, MAX)}…` : name;
+          // The line under the name is a link to wherever this connection
+          // lives: the spreadsheet for a Google Sheet, otherwise the store's
+          // own URL (typed, or auto-fetched from the platform), falling back
+          // to its domain.
+          const href = isSheet
+            ? r.target.spreadsheetId
+              ? `https://docs.google.com/spreadsheets/d/${encodeURIComponent(r.target.spreadsheetId)}`
+              : null
+            : normalizeUrl(r.target.storefrontUrl) ??
+              normalizeUrl(r.target.shopDomain);
           const sub = isSheet
-            ? (r.target.sheetName ?? null)
-            : (r.target.shopDomain && r.target.shopDomain !== name
-                ? r.target.shopDomain
-                : null);
+            ? (r.target.sheetName ?? (href ? "Open sheet" : null))
+            : (r.target.storefrontUrl
+                ? hostOf(r.target.storefrontUrl)
+                : r.target.shopDomain && r.target.shopDomain !== name
+                  ? r.target.shopDomain
+                  : null);
           return (
             <span className="flex items-center gap-2">
               <FlagCell code={r.countryCode} src={r.flagSvg ?? undefined} name={r.countryName} showCode={false} />
@@ -185,7 +227,17 @@ export default function IntegrationsPage() {
                 >
                   {shown}
                 </span>
-                {sub ? (
+                {sub && href ? (
+                  <a
+                    href={href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-xs text-[var(--text-body)] underline-offset-2 hover:underline"
+                  >
+                    {sub}
+                  </a>
+                ) : sub ? (
                   <span className="text-xs text-[var(--text-body)]">{sub}</span>
                 ) : null}
               </span>
@@ -196,7 +248,16 @@ export default function IntegrationsPage() {
       {
         key: "type",
         label: t("col.platform"),
-        render: (r) => <Pill tone="info">{t(TYPE_LABEL[r.type])}</Pill>,
+        // Blank owner line for a merchant looking at his own list — every row
+        // would say his own name. Populated for staff.
+        render: (r) => (
+          <span className="flex flex-col items-start gap-1">
+            <Pill tone="info">{t(TYPE_LABEL[r.type])}</Pill>
+            {!isMerchant && r.userName ? (
+              <span className="text-xs text-[var(--text-body)]">{r.userName}</span>
+            ) : null}
+          </span>
+        ),
       },
       {
         key: "market",
@@ -240,19 +301,44 @@ export default function IntegrationsPage() {
           ),
       },
       {
-        key: "merchant",
-        label: t("col.merchant"),
+        key: "modified",
+        label: t("col.modified"),
         secondary: true,
-        // Blank for a merchant looking at his own list — every row would say
-        // his own name, which is a column of noise. Populated for staff.
-        render: (r) => (
-          <span className="text-xs text-[var(--text-body)]">
-            {r.userName ?? "—"}
-          </span>
-        ),
+        render: (r) => (r.updatedAt ? <DateCell iso={r.updatedAt} /> : "—"),
       },
     ],
-    [t],
+    [t, isMerchant],
+  );
+
+  // Merchant filter — staff only (a merchant only ever sees his own rows).
+  // Server-searched, with the preloaded list as fallback for callers who lack
+  // the order-marketers permission. Same approach as the Products page.
+  const [merchants, setMerchants] = React.useState<MerchantOption[]>([]);
+  React.useEffect(() => {
+    if (isMerchant) return;
+    fetchMerchantOptions()
+      .then(setMerchants)
+      .catch(() => setMerchants([]));
+  }, [isMerchant]);
+  const merchantLabels = React.useRef(new Map<string, string>());
+  const loadMerchants = React.useCallback(
+    async (q: string) => {
+      const remember = (id: string, label: string) => {
+        merchantLabels.current.set(id, label);
+        return { value: id, label };
+      };
+      try {
+        const rows = await fetchOrderMarketers(q);
+        return rows.map((m) => remember(m.id, m.label));
+      } catch {
+        const ql = q.trim().toLowerCase();
+        return merchants
+          .filter((m) => !ql || m.label.toLowerCase().includes(ql))
+          .slice(0, 50)
+          .map((m) => remember(m.id, m.label));
+      }
+    },
+    [merchants],
   );
 
   const filters: FilterDef[] = React.useMemo(
@@ -296,8 +382,22 @@ export default function IntegrationsPage() {
         searchable: true,
         options: countries.map((c) => ({ value: String(c.id), label: c.name })),
       },
+      ...(isMerchant
+        ? []
+        : [
+            {
+              key: "userId",
+              label: t("col.merchant"),
+              kind: "asyncselect" as const,
+              loadOptions: loadMerchants,
+              resolveLabel: (v: string) =>
+                merchantLabels.current.get(v) ??
+                merchants.find((m) => m.id === v)?.label,
+              placeholder: t("col.merchant"),
+            },
+          ]),
     ],
-    [t, countries],
+    [t, countries, isMerchant, loadMerchants, merchants],
   );
 
   // Merchant: 3 direct buttons — Test | Edit | Logs. No archive.

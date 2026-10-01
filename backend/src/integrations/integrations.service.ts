@@ -455,6 +455,7 @@ export class IntegrationsService {
       lastReceivedAt: r.lastReceivedAt?.toISOString() ?? undefined,
       verifiedAt: r.verifiedAt?.toISOString() ?? undefined,
       createdAt: (r.createdAt as Date).toISOString(),
+      updatedAt: (r.updatedAt as Date | undefined)?.toISOString() ?? undefined,
     };
   }
 

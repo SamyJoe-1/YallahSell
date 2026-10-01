@@ -64,6 +64,7 @@ export interface IntegrationRow {
   lastReceivedAt?: string | null;
   verifiedAt?: string | null;
   createdAt: string;
+  updatedAt?: string | null;
 }
 
 export interface MappingLine {
@@ -109,7 +110,7 @@ const ROW_FIELDS = `
     lastRowImported lastSyncedAt
   }
   webhookPath secretRotatedAt productCount ordersReceived
-  lastReceivedAt verifiedAt createdAt`;
+  lastReceivedAt verifiedAt createdAt updatedAt`;
 
 /**
  * PAGES ON THE SERVER, unlike `fetchProfileFees`.
