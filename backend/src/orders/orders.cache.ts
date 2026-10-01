@@ -1,3 +1,4 @@
+import type { CacheService } from '../cache/cache.service';
 /**
  * Cache keys and TTLs for the Orders section.
  *
@@ -175,3 +176,40 @@ export const SELL_CFG_NS = 'sellcfg';
 export const orderFeeProfileKey = (countryId: number, operation: string): string =>
   `ord:fprof:${countryId}:${operation}`;
 export const ORDER_FEE_PROFILE_TTL = 30 * 24 * 60 * 60;
+
+/**
+ * Countries that have at least one live order — the sidebar's "All Orders"
+ * sub-toggler. Reference tier, and then some: the set only ever GROWS, and
+ * only when an order lands in a country nobody had ordered from yet — a handful
+ * of times a year. So 30d, and freshness is invalidation, not the TTL.
+ *
+ * Two scopes, because visibility differs: `all` for `orders.viewAll`, and one
+ * `u:<id>` key per scoped viewer (a merchant sees only countries HE ordered
+ * in; an agent only those of orders handed to them).
+ *
+ * Invalidation = `noteOrderCountry` on every order-creating path (create,
+ * import, integration intake) and `noteOrderAssignee` on assign. It is NOT a
+ * `bumpVersion`: a bump on every create would rebuild the set 100k times a day
+ * to learn nothing. It DELs the writer's own scoped key (one cheap DEL) and
+ * the `all` key only if the country is genuinely new to it.
+ */
+export const orderCountriesKey = (scope: string): string => `ord:countries:${scope}`;
+export const ORDER_COUNTRIES_TTL = 30 * 24 * 60 * 60;
+
+export async function noteOrderCountry(
+  cache: CacheService,
+  countryId: number,
+  merchantId: bigint | string,
+): Promise<void> {
+  await cache.del(orderCountriesKey(`u:${merchantId}`));
+  const all = await cache.get<number[]>(orderCountriesKey('all'));
+  if (all && !all.includes(countryId)) await cache.del(orderCountriesKey('all'));
+}
+
+/** An order handed to an operator changes THEIR scoped set. */
+export async function noteOrderAssignee(
+  cache: CacheService,
+  agentId: bigint | null,
+): Promise<void> {
+  if (agentId !== null) await cache.del(orderCountriesKey(`u:${agentId}`));
+}

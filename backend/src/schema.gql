@@ -4173,6 +4173,11 @@ input ReportFilterInput {
   dateField: ReportDateField! = CREATION
   from: String!
   grain: ReportGrain
+  qsCallLog(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsCallLogPage!
+  qsProductQuantities(skus: [String!]!): [QsQuantity!]!
+  qsSettings: QsSettings!
+  qsShipments(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsShipmentPage!
+  qsTrack(awbs: [String!]!): [QsTrackRow!]!
   merchantId: ID
   productId: ID
   to: String!

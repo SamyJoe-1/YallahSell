@@ -1214,3 +1214,28 @@ export function fetchOrderPicker(args: {
     { auth: true },
   ).then((r) => r.orderProductPicker);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Sidebar "All Orders" sub-toggler — countries with at least one live order.
+// The server caches the set 30d and invalidates on order-creating writes; the
+// promise is held here for the page's lifetime so every sidebar mount (desktop
+// + mobile drawer) shares one request. A rejection clears it so a transient
+// failure retries on the next mount instead of sticking.
+// ─────────────────────────────────────────────────────────────────────────────
+let orderCountriesPromise: Promise<number[]> | null = null;
+
+export function fetchOrderCountries(): Promise<number[]> {
+  if (!orderCountriesPromise) {
+    orderCountriesPromise = gql<{ orderCountries: number[] }>(
+      `query OrderCountries { orderCountries }`,
+      {},
+      { auth: true },
+    )
+      .then((r) => r.orderCountries)
+      .catch((e) => {
+        orderCountriesPromise = null;
+        throw e;
+      });
+  }
+  return orderCountriesPromise;
+}

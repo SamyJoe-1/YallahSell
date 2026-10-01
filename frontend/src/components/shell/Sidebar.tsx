@@ -9,6 +9,8 @@ import { useI18n } from "@/lib/i18n";
 import { NAV_SECTIONS, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
 import { ContactWidget } from "./ContactWidget";
+import { fetchOrderCountries } from "@/lib/api/orders";
+import { fetchDialCodes, type DialCode } from "@/lib/api/geo";
 
 /**
  * Brand logo. Icon-only mark when space is tight (collapsed sidebar, mobile
@@ -259,6 +261,125 @@ function useNavAccordion(): NavAccordion {
   return ctx;
 }
 
+/**
+ * Nested toggler under "All Orders": one row per country that has at least one
+ * order, each linking to `/orders?countryId=<id>` (the page's own Country
+ * filter — no new route). Behaves like the group toggler above it, one level
+ * smaller: the row still navigates, the chevron alone folds the list.
+ *
+ * The country row lights up only on the unfiltered-by-view list with that
+ * country selected; "All Orders" itself lights up only when NO country is
+ * selected. The list opens by itself whenever a country is the active filter.
+ * Data is the server's 30d-cached set (`fetchOrderCountries`); names/flags come
+ * from the module-cached dial-code list the Orders page already uses. A failed
+ * or empty load renders the plain "All Orders" link, never a dead toggler.
+ */
+function OrdersCountrySub({
+  child,
+  activeHref,
+  onNavigate,
+}: {
+  child: NavGroup["children"][number];
+  activeHref: string | null;
+  onNavigate?: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const params = useSearchParams();
+  const [ids, setIds] = React.useState<number[]>([]);
+  const [dials, setDials] = React.useState<DialCode[]>([]);
+  const [manual, setManual] = React.useState<boolean | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    Promise.all([fetchOrderCountries(), fetchDialCodes()])
+      .then(([list, d]) => {
+        if (cancelled) return;
+        setIds(list);
+        setDials(d);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const countries = React.useMemo(() => {
+    const byId = new Map(dials.map((d) => [d.countryId, d]));
+    return ids
+      .map((id) => byId.get(id))
+      .filter((d): d is DialCode => !!d)
+      .map((d) => ({ id: d.countryId, name: locale === "ar" ? d.nameAr : d.nameEn, flag: d.flagSvg }))
+      .sort((a, b) => a.name.localeCompare(b.name, locale));
+  }, [ids, dials, locale]);
+
+  const onAllView = activeHref === child.href;
+  const selected = onAllView ? params.get("countryId") : null;
+  const open = manual ?? selected !== null;
+  const allActive = onAllView && !selected;
+
+  return (
+    <div>
+      <div
+        className={cn(
+          "cs-side-item flex items-center rounded-[var(--radius-sm)] text-[12.5px] font-semibold",
+          allActive
+            ? "bg-[var(--brand-soft)] text-[var(--brand)]"
+            : "text-[var(--text-muted)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
+        )}
+      >
+        <Link href={child.href} onClick={onNavigate} className="min-w-0 flex-1 px-2.5 py-[7px]">
+          <span className="cs-sidebar-label">{t(child.labelKey)}</span>
+        </Link>
+        {countries.length > 0 && (
+          <button
+            type="button"
+            aria-label={t(child.labelKey)}
+            aria-expanded={open}
+            onClick={() => setManual(!open)}
+            className="me-1 grid h-4 w-4 shrink-0 place-items-center rounded transition-transform duration-200 hover:text-[var(--text-heading)]"
+            style={{ transform: open ? "rotate(180deg)" : undefined }}
+          >
+            <Icon name="chevronDown" size={11} strokeWidth={2.5} />
+          </button>
+        )}
+      </div>
+
+      {countries.length > 0 && (
+        <div className="cs-subpages" data-open={open}>
+          <div>
+            <div className="ms-2.5 mt-0.5 flex flex-col gap-px border-s border-dashed border-[var(--border-default,var(--border))] ps-2">
+              {countries.map((c) => {
+                const active = selected === String(c.id);
+                return (
+                  <Link
+                    key={c.id}
+                    href={`${child.href}?countryId=${c.id}`}
+                    onClick={onNavigate}
+                    className={cn(
+                      "cs-side-item flex items-center gap-2 rounded-[var(--radius-sm)] px-2 py-[5px] text-[12px] font-medium",
+                      active
+                        ? "bg-[var(--brand-soft)] text-[var(--brand)]"
+                        : "text-[var(--text-faint)] hover:bg-[color-mix(in_srgb,var(--surface-card)_55%,transparent)] hover:text-[var(--text-heading)]",
+                    )}
+                  >
+                    {c.flag ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={c.flag} alt="" width={14} height={10} className="shrink-0 rounded-[2px]" />
+                    ) : (
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-50" />
+                    )}
+                    <span className="cs-sidebar-label min-w-0 truncate">{c.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GroupEntry({
   entry,
   collapsed,
@@ -365,6 +486,11 @@ function GroupEntry({
         <div>
           <div className="ms-[26px] mt-0.5 flex flex-col gap-0.5 border-s border-[var(--border-default,var(--border))] ps-3 pb-1">
             {entry.children.map((c) => {
+              if (c.expandsTo === "orderCountries") {
+                return (
+                  <OrdersCountrySub key={c.key} child={c} activeHref={activeHref} onNavigate={onNavigate} />
+                );
+              }
               const active = c.href === activeHref;
               return (
                 <Link

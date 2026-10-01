@@ -27,6 +27,15 @@ export interface NavLeaf {
   badgeKey?: SignalSection;
 }
 
+/**
+ * Optional behaviour on a group child. `expandsTo` turns the row into a nested
+ * toggler (a small chevron + its own sub-list) — only "orderCountries" exists:
+ * the countries that have at least one order, under "All Orders".
+ */
+export interface NavChildExtra {
+  expandsTo?: "orderCountries";
+}
+
 export interface NavGroup {
   key: string;
   labelKey: MessageKey;
@@ -41,7 +50,7 @@ export interface NavGroup {
    */
   hidden?: boolean;
   /** Hitting the group header opens children[0] AND expands the group. */
-  children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission">>;
+  children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission"> & NavChildExtra>;
 }
 
 export type NavEntry = NavLeaf | NavGroup;
@@ -184,7 +193,7 @@ export const NAV_SECTIONS: NavSection[] = [
         // is a domain), so the mapping is stated rather than assumed.
         badgeKey: "order",
         children: [
-          { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
+          { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders", expandsTo: "orderCountries" },
           // Everything below "All Orders" is a WORK queue — it only makes sense
           // for someone who actually handles orders. A merchant just watches
           // his own, so for him the section is the one "All Orders" row
@@ -455,7 +464,7 @@ const MERCHANT_SECTIONS: NavSection[] = [
         icon: "orders",
         badgeKey: "order",
         children: [
-          { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders" },
+          { key: "orders-all", labelKey: "nav.ordersAll", href: "/orders", expandsTo: "orderCountries" },
           { key: "orders-pending", labelKey: "nav.ordersPending", href: "/orders?view=pending" },
           { key: "orders-delayed", labelKey: "nav.ordersDelayed", href: "/orders?view=delayed" },
           { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping" },

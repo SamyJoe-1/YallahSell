@@ -49,6 +49,7 @@ import {
   AGENT_PERF_CACHE_NS,
   ORDER_COUNTS_NS,
   ORDER_LIST_NS,
+  noteOrderAssignee,
   REPORTS_CACHE_NS,
   orderCacheKey,
 } from './orders.cache';
@@ -769,6 +770,7 @@ export class OrderMutationsService {
     // Assignment moves `agent_id` and `assigned_at` — both are Reports filter
     // dimensions (agent filter, ASSIGNED date-type), so orphan the reports too.
     if (affected.count > 0) {
+      void noteOrderAssignee(this.cache, agentId);
       void this.cache.bumpVersion(REPORTS_CACHE_NS);
       void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
       void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);

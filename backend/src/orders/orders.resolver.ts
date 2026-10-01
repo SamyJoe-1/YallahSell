@@ -387,6 +387,15 @@ export class OrdersResolver {
     );
   }
 
+  @Query(() => [Int], {
+    description:
+      'Ids of countries with at least one live order in the caller’s scope — feeds the sidebar’s All Orders sub-toggler. Cached 30d, invalidated by order-creating writes.',
+  })
+  @Permissions('orders.view')
+  async orderCountries(@CurrentUser() me: AuthContextUser): Promise<number[]> {
+    return this.orders.countriesWithOrders(await this.viewer(me));
+  }
+
   @Query(() => [OrderAgentOptionModel], {
     description:
       'Staff who may be set as an order’s operator — the Assign picker. Operations roles only; cached 24h.',

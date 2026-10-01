@@ -94,6 +94,7 @@ import {
   AGENT_PERF_CACHE_NS,
   ORDER_COUNTS_NS,
   ORDER_LIST_NS,
+  noteOrderCountry,
   REPORTS_CACHE_NS,
 } from './orders.cache';
 import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
@@ -703,7 +704,10 @@ export class OrderImportService {
     // Every imported order lands in `pending`. One bump per chunk (not per row)
     // orphans the status-strip counts so the cards pick up the arrivals within
     // ~5s instead of after their 5m TTL; see orders.cache.ts.
-    if (staged.length > 0) void this.cache.bumpVersion(ORDER_COUNTS_NS);
+    if (staged.length > 0) {
+      void this.cache.bumpVersion(ORDER_COUNTS_NS);
+      void noteOrderCountry(this.cache, scope.countryId, scope.merchantId);
+    }
     await this.cache.bumpVersion(ORDER_LIST_NS);
     // Imported orders enter the reporting window regardless of status — orphan
     // every cached report so the Orders card and trend pick them up.

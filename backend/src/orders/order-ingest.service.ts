@@ -57,6 +57,7 @@ import {
   AGENT_PERF_CACHE_NS,
   ORDER_COUNTS_NS,
   ORDER_LIST_NS,
+  noteOrderCountry,
   REPORTS_CACHE_NS,
 } from './orders.cache';
 import type { OrderType } from './order-status';
@@ -475,6 +476,7 @@ export class OrderIngestService {
 
     /* ── 12. Post-commit, best-effort ──────────────────────────────────── */
     void this.cache.bumpVersion(ORDER_COUNTS_NS);
+    void noteOrderCountry(this.cache, ctx.countryId, ctx.merchantId);
     await this.cache.bumpVersion(ORDER_LIST_NS);
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);

@@ -48,6 +48,8 @@ import {
   ORDER_AGENTS_TTL,
   ORDER_COUNTS_NS,
   ORDER_COUNTS_TTL,
+  ORDER_COUNTRIES_TTL,
+  orderCountriesKey,
   ORDER_FILTER_OPT_TTL,
   ORDER_LIST_NS,
   ORDER_LIST_TTL,
@@ -866,6 +868,34 @@ export class OrdersService {
         status: s,
         count: byStatus.get(s) ?? 0,
       }));
+    });
+  }
+
+  /**
+   * Ids of the countries this viewer has at least one live order in — the
+   * sidebar's "All Orders" sub-toggler. One cached document per scope (see
+   * ORDER_COUNTRIES_TTL). The loader is one indexed existence probe per active
+   * country (`idx_orders_country` / `idx_orders_merchant` lead the probe), run
+   * once per 30 days per scope — never per request.
+   */
+  async countriesWithOrders(viewer: Viewer): Promise<number[]> {
+    const scope = viewer.canViewAll ? 'all' : `u:${viewer.id}`;
+    return this.cache.getOrLoad(orderCountriesKey(scope), ORDER_COUNTRIES_TTL, async () => {
+      const countries = await this.db.country.findMany({
+        where: { deletedAt: null },
+        select: { id: true },
+      });
+      const scoped = this.scopeFor(viewer);
+      const probes = await Promise.all(
+        countries.map(async (c) => ({
+          id: c.id,
+          has: !!(await this.db.order.findFirst({
+            where: { countryId: c.id, deletedAt: null, ...scoped },
+            select: { id: true },
+          })),
+        })),
+      );
+      return probes.filter((p) => p.has).map((p) => p.id);
     });
   }
 
