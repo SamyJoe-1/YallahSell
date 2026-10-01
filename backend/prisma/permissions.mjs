@@ -326,6 +326,12 @@ export const PERMISSIONS = [
   // the `archive.restore` vs `archive.purge` split — "may change it" and "may
   // destroy it" are different trusts.
   ['integrations.delete', 'integrations'],
+  // ── Website Integration → QS Integration (066) ─────────────────────────────
+  // ONE grant, deliberately: enter the page and do everything inside it —
+  // credentials, test connection, push, sync, settings. Staff/super-admin only;
+  // it is in NO seller set. Nothing in the module acts until the master switch
+  // in qs_settings is flipped, so holding this key is not itself dangerous.
+  ['qs-integration.access', 'website-integration'],
   // ── Landing Pages (041) ────────────────────────────────────────────────────
   // Same three-grant scope model as integrations above, because a landing page
   // is likewise a MERCHANT'S OWN property and not platform configuration:

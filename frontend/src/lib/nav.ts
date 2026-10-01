@@ -348,6 +348,23 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
+        // WEBSITE INTEGRATION (066) — carrier/fulfilment integrations. One page
+        // today (QS), one permission for the whole group: a viewer without
+        // `qs-integration.access` sees neither the toggler nor its child.
+        key: "website-integration",
+        labelKey: "nav.websiteIntegration",
+        icon: "globe",
+        permission: "qs-integration.access",
+        children: [
+          {
+            key: "website-integration-qs",
+            labelKey: "nav.qsIntegration",
+            href: "/website-integration/qs",
+            permission: "qs-integration.access",
+          },
+        ],
+      },
+      {
         // Catalog CONTENT, distinct from the Products list: these are the
         // groupings and artwork the storefront navigates by, not the goods.
         key: "content",

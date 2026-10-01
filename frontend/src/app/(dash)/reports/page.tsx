@@ -391,7 +391,7 @@ export default function ReportsPage() {
           />
           <StatCard
             label="Margin profit"
-            sub="after operation & product cost"
+            sub="after operation"
             tone={s && Number(s.marginProfit) >= 0 ? "amber" : "danger"}
             value={s ? m(s.marginProfit, { compact: true }) : "—"}
             delta={s ? delta(Number(s.marginProfit), Number(s.marginProfitPrev)) : null}

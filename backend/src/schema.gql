@@ -2415,6 +2415,15 @@ type Mutation {
   Phase 1 of a bulk import: group the sheet’s rows into orders (server-side phone normalisation) and validate the scope. Writes nothing.
   """
   planOrderImport(input: PlanOrderImportInput!): OrderPlan!
+  qsPushOrders(moveOrders: Boolean! = false, orderIds: [ID!]!): [QsPushResult!]!
+  qsRenameProduct(name: String!, sku: String!): QsQuantity!
+  qsRetryShipments(ids: [ID!]!): Int!
+  qsRunCycle: QsCycleResult!
+  qsSandboxOrder(input: QsSandboxOrderInput!): QsSandboxResult!
+  qsSaveSettings(input: QsSettingsInput!): QsSettings!
+  qsSetEnabled(enabled: Boolean!): QsSettings!
+  qsSyncNow: QsSyncResult!
+  qsTestConnection: QsTestResult!
   recordClientError(input: RecordClientErrorInput!): String!
 
   """
@@ -3639,6 +3648,159 @@ type PurgePreviewModel {
   total: Int!
 }
 
+type QsCallLog {
+  createdAt: DateTime!
+  durationMs: Int!
+  endpoint: String!
+  error: String
+  id: ID!
+  ok: Boolean!
+  orderId: ID
+  qsCode: String
+  request: String
+  response: String
+}
+
+type QsCallLogPage {
+  items: [QsCallLog!]!
+  pageInfo: AdminPageInfo!
+}
+
+type QsCycleResult {
+  ran: Boolean!
+  summary: String!
+}
+
+type QsPushResult {
+  awb: String
+  message: String!
+  moved: Boolean!
+  orderId: ID!
+  outcome: String!
+}
+
+type QsQuantity {
+  available: Int
+  found: Boolean!
+  message: String
+  name: String
+  sku: String!
+}
+
+input QsSandboxItemInput {
+  pieces: Int!
+  price: Float!
+  sku: String!
+}
+
+input QsSandboxOrderInput {
+  address: String!
+  area: String
+  city: String!
+  codAmount: Float!
+  items: [QsSandboxItemInput!]!
+  mobile: String!
+  name: String!
+  reference: String
+  skipStockCheck: Boolean
+}
+
+type QsSandboxResult {
+  awb: String
+  message: String!
+  ok: Boolean!
+  reference: String
+  stockRefused: Boolean!
+}
+
+type QsSettings {
+  accountNumber: String
+  baseUrl: String!
+  cancelledCodes: [String!]!
+  countryCodes: String
+  cronEnabled: Boolean!
+  cronIntervalMin: Int!
+  deliveredCodes: [String!]!
+  enabled: Boolean!
+  hasAccessToken: Boolean!
+  integrated: Boolean!
+  lastCronAt: DateTime
+  lastCronSummary: String
+  lastTestAt: DateTime
+  lastTestMessage: String
+  lastTestOk: Boolean
+  maxPushAttempts: Int!
+  returnedCodes: [String!]!
+  systemActorId: ID
+  timeoutMs: Int!
+}
+
+input QsSettingsInput {
+  accessToken: String
+  accountNumber: String
+  baseUrl: String
+  cancelledCodes: [String!]
+  countryCodes: String
+  cronEnabled: Boolean
+  cronIntervalMin: Int
+  deliveredCodes: [String!]
+  maxPushAttempts: Int
+  returnedCodes: [String!]
+  systemActorId: ID
+  timeoutMs: Int
+}
+
+type QsShipment {
+  attempts: Int!
+  awb: String
+  createdAt: DateTime!
+  epoch: Int!
+  finalMovedAt: DateTime
+  id: ID!
+  lastError: String
+  lastPolledAt: DateTime
+  moveError: String
+  orderId: ID!
+  orderMovedAt: DateTime
+  pushedAt: DateTime
+  qsStatusCode: String
+  qsSubstatus: String
+  qsUpdatedOn: String
+  reference: String!
+  state: String!
+}
+
+type QsShipmentPage {
+  items: [QsShipment!]!
+  pageInfo: AdminPageInfo!
+}
+
+type QsSyncResult {
+  cancelled: Int!
+  checked: Int!
+  delivered: Int!
+  error: String
+  returned: Int!
+  unknownAwb: Int!
+  unrecognisedCodes: [String!]!
+}
+
+type QsTestResult {
+  message: String!
+  ok: Boolean!
+}
+
+type QsTrackRow {
+  awb: String!
+  code: String!
+  hold: Boolean!
+  orderStatus: String!
+  recognised: Boolean!
+  reference: String
+  substatus: String!
+  updatedOn: String
+}
+
 type Query {
   adminAccountManagerOptions: [AccountManagerOption!]!
   adminActivityActors(search: String): [AdminActivityActor!]!
@@ -3860,6 +4022,11 @@ type Query {
   orderCancelReasons: [CancelReason!]!
 
   """
+  Ids of countries with at least one live order in the caller’s scope — feeds the sidebar’s All Orders sub-toggler. Cached 30d, invalidated by order-creating writes.
+  """
+  orderCountries: [Int!]!
+
+  """
   Cross-sells reachable from the primary products already on this order. One-directional by design.
   """
   orderCrossSellOptions(orderId: ID!): [ProductOption!]!
@@ -4007,6 +4174,11 @@ type Query {
   profileFee(id: ID!): ProfileFee!
   profileFeeOptions: [FeeOption!]!
   profileFees(countryId: Int, operation: ProfileOperation, public: Boolean, search: String): [ProfileFee!]!
+  qsCallLog(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsCallLogPage!
+  qsProductQuantities(skus: [String!]!): [QsQuantity!]!
+  qsSettings: QsSettings!
+  qsShipments(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsShipmentPage!
+  qsTrack(awbs: [String!]!): [QsTrackRow!]!
 
   """
   Navbar omni-search: ≤6 orders + ≤6 products for a 2+ char term. Orders are scoped by `orders.viewAll` exactly like the queue. Cached 5m per (scope, term).
@@ -4173,11 +4345,6 @@ input ReportFilterInput {
   dateField: ReportDateField! = CREATION
   from: String!
   grain: ReportGrain
-  qsCallLog(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsCallLogPage!
-  qsProductQuantities(skus: [String!]!): [QsQuantity!]!
-  qsSettings: QsSettings!
-  qsShipments(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsShipmentPage!
-  qsTrack(awbs: [String!]!): [QsTrackRow!]!
   merchantId: ID
   productId: ID
   to: String!

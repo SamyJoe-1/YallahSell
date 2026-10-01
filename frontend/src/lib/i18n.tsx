@@ -270,6 +270,8 @@ const en = {
   "nav.operations": "Operations",
   "nav.finance": "Finance",
   "nav.stores": "Stores",
+  "nav.websiteIntegration": "Website Integration",
+  "nav.qsIntegration": "QS Integration",
   // ── Stores → Integrations (015) ──────────────────────────────────────────
   "page.integrations": "Integrations",
   "act.addIntegration": "Add integration",
@@ -1287,6 +1289,8 @@ const ar: Record<MessageKey, string> = {
   "nav.operations": "العمليات",
   "nav.finance": "المالية",
   "nav.stores": "المتاجر",
+  "nav.websiteIntegration": "تكامل المواقع",
+  "nav.qsIntegration": "تكامل QS",
   "page.integrations": "التكاملات",
   "act.addIntegration": "إضافة تكامل",
   "act.testConnection": "اختبار الاتصال",
