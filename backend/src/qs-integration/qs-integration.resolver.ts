@@ -3,6 +3,8 @@ import { Args, Int, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { AppException } from '../common/errors/app.exception';
+import { AuthzService } from '../authz/authz.service';
 import { Permissions } from '../authz/permissions.decorator';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { QS_ORDER_MOVER } from './qs-order-mover';
@@ -13,6 +15,7 @@ import { QsSettingsService } from './qs-settings.service';
 import type { QsSettings } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import {
+  QsAttemptPageModel,
   QsAwbsArgs,
   QsCallLogPageModel,
   QsCycleResultModel,
@@ -34,6 +37,10 @@ import {
 } from './qs-integration.models';
 
 const ACCESS = 'qs-integration.access';
+/** Edit the Connection tab (credentials, scope, master switch, test). */
+const CONNECTION = 'qs-integration.connection';
+/** Edit the Cron tab (schedule, attempts, status words, run now). */
+const CRON = 'qs-integration.cron';
 
 /**
  * Website Integration → QS Integration — the whole GraphQL surface.
@@ -51,12 +58,30 @@ export class QsIntegrationResolver {
     private readonly admin: QsAdminService,
     private readonly cron: QsCronService,
     @Inject(QS_ORDER_MOVER) private readonly mover: QsOrderMover,
+    private readonly authz: AuthzService,
   ) {}
 
-  private model(s: QsSettings): QsSettingsModel {
+  private async need(me: AuthContextUser, key: string): Promise<void> {
+    if (!(await this.authz.hasAll(me.id, [key]))) {
+      throw AppException.forbidden(
+        'You do not have permission to change this.',
+      );
+    }
+  }
+
+  private async model(
+    s: QsSettings,
+    me: AuthContextUser,
+  ): Promise<QsSettingsModel> {
+    const [canEditConnection, canEditCron] = await Promise.all([
+      this.authz.hasAll(me.id, [CONNECTION]),
+      this.authz.hasAll(me.id, [CRON]),
+    ]);
     return {
       enabled: s.enabled,
       integrated: this.mover.wired,
+      canEditConnection,
+      canEditCron,
       baseUrl: s.baseUrl,
       accountNumber: s.accountNumber,
       hasAccessToken: s.hasAccessToken,
@@ -81,8 +106,10 @@ export class QsIntegrationResolver {
   // ── settings ──────────────────────────────────────────────────────────────
 
   @Query(() => QsSettingsModel)
-  async qsSettings(): Promise<QsSettingsModel> {
-    return this.model(await this.settings.get());
+  async qsSettings(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsSettingsModel> {
+    return this.model(await this.settings.get(), me);
   }
 
   @Mutation(() => QsSettingsModel)
@@ -90,6 +117,22 @@ export class QsIntegrationResolver {
     @Args('input') i: QsSettingsInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<QsSettingsModel> {
+    const touchesConnection =
+      i.baseUrl !== undefined ||
+      i.accountNumber !== undefined ||
+      i.accessToken !== undefined ||
+      i.timeoutMs !== undefined ||
+      i.countryCodes !== undefined ||
+      i.systemActorId !== undefined;
+    const touchesCron =
+      i.cronEnabled !== undefined ||
+      i.cronIntervalMin !== undefined ||
+      i.maxPushAttempts !== undefined ||
+      i.deliveredCodes !== undefined ||
+      i.returnedCodes !== undefined ||
+      i.cancelledCodes !== undefined;
+    if (touchesConnection) await this.need(me, CONNECTION);
+    if (touchesCron) await this.need(me, CRON);
     const touchesMap =
       i.deliveredCodes !== undefined ||
       i.returnedCodes !== undefined ||
@@ -122,11 +165,15 @@ export class QsIntegrationResolver {
         },
         me.id,
       ),
+      me,
     );
   }
 
   @Mutation(() => QsTestResultModel)
-  qsTestConnection(): Promise<QsTestResultModel> {
+  async qsTestConnection(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsTestResultModel> {
+    await this.need(me, CONNECTION);
     return this.settings.testConnection();
   }
 
@@ -136,7 +183,8 @@ export class QsIntegrationResolver {
     @Args('enabled') enabled: boolean,
     @CurrentUser() me: AuthContextUser,
   ): Promise<QsSettingsModel> {
-    return this.model(await this.settings.setEnabled(enabled, me.id));
+    await this.need(me, CONNECTION);
+    return this.model(await this.settings.setEnabled(enabled, me.id), me);
   }
 
   // ── test bench (all work while disabled) ──────────────────────────────────
@@ -188,13 +236,38 @@ export class QsIntegrationResolver {
   }
 
   @Mutation(() => QsSyncResultModel)
-  qsSyncNow(): Promise<QsSyncResultModel> {
+  async qsSyncNow(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsSyncResultModel> {
+    await this.need(me, CRON);
     return this.shipments.syncOpen();
   }
 
   @Mutation(() => QsCycleResultModel)
-  qsRunCycle(): Promise<QsCycleResultModel> {
+  async qsRunCycle(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsCycleResultModel> {
+    await this.need(me, CRON);
     return this.cron.runCycle('manual');
+  }
+
+  /**
+   * Retry WFD → DIP for these orders, as the person pressing the button. Same
+   * path as the Orders page: parcel at QS first, then the real status move.
+   */
+  @Mutation(() => [QsPushResultModel])
+  async qsRetryMove(
+    @Args() a: QsIdsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsPushResultModel[]> {
+    const ids = a.ids.map((i) => BigInt(i));
+    await this.shipments.forgiveAttempts(ids);
+    const r = await this.shipments.pushOrders(ids, {
+      actorId: me.id,
+      moveOrders: true,
+      source: ids.length > 1 ? 'bulk' : 'manual',
+    });
+    return r.map((x) => ({ ...x, orderId: x.orderId.toString() }));
   }
 
   @Mutation(() => Int)
@@ -207,6 +280,11 @@ export class QsIntegrationResolver {
   @Query(() => QsShipmentPageModel)
   qsShipments(@Args() a: QsListArgs): Promise<QsShipmentPageModel> {
     return this.admin.shipments(a);
+  }
+
+  @Query(() => QsAttemptPageModel)
+  qsAttempts(@Args() a: QsListArgs): Promise<QsAttemptPageModel> {
+    return this.admin.attempts(a);
   }
 
   @Query(() => QsCallLogPageModel)

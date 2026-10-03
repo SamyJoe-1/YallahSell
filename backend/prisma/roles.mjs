@@ -122,7 +122,12 @@ const MODERATION_LOCKED_KEYS = [
  */
 // qs-integration.access (066): holds the carrier credentials and drives WFD→DIP,
 // so like impersonation it is top-tier only.
-const TOP_TIER_ONLY_KEYS = ['users.accessLink', 'qs-integration.access'];
+const TOP_TIER_ONLY_KEYS = [
+  'users.accessLink',
+  'qs-integration.access',
+  'qs-integration.connection',
+  'qs-integration.cron',
+];
 
 const developerPerms = ALL_PERMISSION_KEYS;
 const superAdminPerms = without(ALL_PERMISSION_KEYS, TOGGLER_SETTINGS_KEYS);

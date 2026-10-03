@@ -324,6 +324,10 @@ export class OrderApplyService {
     tx: Tx,
     order: ApplyContext,
     actorId: bigint | null,
+    // The wfd checkpoint: every check below runs exactly as always (drift,
+    // basket lock, the full shortage list) but nothing is claimed or deducted.
+    // The units leave the shelf later, on entry to dip.
+    checkOnly = false,
   ): Promise<ApplyOutcome> {
     // ▲ STOCK OFF MEANS STOCK OFF. No lock, no read, no validation, no error —
     // an order for 999,999 units of something we hold none of is a legitimate
@@ -352,7 +356,7 @@ export class OrderApplyService {
 
     // The hard idempotency guard, underneath the gate. The primary key decides;
     // no SELECT, no window. Belt to the row lock's braces.
-    if (!(await this.claimPhase(tx, order, 'stock', actorId))) {
+    if (!checkOnly && !(await this.claimPhase(tx, order, 'stock', actorId))) {
       return EMPTY_OUTCOME;
     }
 
@@ -421,6 +425,9 @@ export class OrderApplyService {
         },
       );
     }
+
+    // Checkpoint passed — the order may dispatch. Nothing is deducted here.
+    if (checkOnly) return EMPTY_OUTCOME;
 
     // ── Deduct. The basket is locked, so none of these can fail ──────────────
     const warnings: StockWarning[] = [];
@@ -1177,7 +1184,16 @@ export class OrderApplyService {
     actorId: bigint | null,
   ): Promise<ApplyOutcome> {
     let outcome: ApplyOutcome = EMPTY_OUTCOME;
-    if (order.status === stockAppliesAt(order.type)) {
+    const stockPoint = stockAppliesAt(order.type);
+    // wfd keeps its original checkpoint but no longer deducts; the deduction
+    // happens on entry to dip. `applyStock` is idempotent on stock_applied_at,
+    // so an order that already took its units at wfd (before this change) is a
+    // no-op at dip.
+    if (stockPoint === 'wfd' && order.status === 'wfd') {
+      outcome = await this.applyStock(tx, order, actorId, true);
+    } else if (stockPoint === 'wfd' && order.status === 'dip') {
+      outcome = await this.applyStock(tx, order, actorId);
+    } else if (order.status === stockPoint) {
       outcome = await this.applyStock(tx, order, actorId);
     }
     if (order.status === 'returned') {

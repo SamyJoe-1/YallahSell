@@ -27,6 +27,9 @@ export class QsSettingsModel {
   @Field() enabled!: boolean;
   /** True once the order mover is bound — enabling is impossible before that. */
   @Field() integrated!: boolean;
+  /** The viewer may edit the connection fields / the cron fields. */
+  @Field() canEditConnection!: boolean;
+  @Field() canEditCron!: boolean;
   @Field() baseUrl!: string;
   @Field(() => String, { nullable: true }) accountNumber!: string | null;
   /** The token itself is never returned. */
@@ -138,6 +141,29 @@ export class QsShipmentModel {
   @Field(() => Date, { nullable: true }) pushedAt!: Date | null;
   @Field(() => Date, { nullable: true }) lastPolledAt!: Date | null;
   @Field(() => Date) createdAt!: Date;
+}
+
+@ObjectType('QsAttempt')
+export class QsAttemptModel {
+  @Field(() => ID) id!: string;
+  @Field(() => ID) orderId!: string;
+  @Field(() => Int) epoch!: number;
+  /** manual | bulk | auto */
+  @Field() source!: string;
+  @Field() ok!: boolean;
+  @Field(() => String, { nullable: true }) awb!: string | null;
+  @Field(() => String, { nullable: true }) message!: string | null;
+  @Field(() => Date) createdAt!: Date;
+  /** Current QS shipment state of that order, null when none. */
+  @Field(() => String, { nullable: true }) shipmentState!: string | null;
+  /** Current order status — Retry is only offered while it is still wfd. */
+  @Field(() => String, { nullable: true }) orderStatus!: string | null;
+}
+
+@ObjectType('QsAttemptPage')
+export class QsAttemptPageModel {
+  @Field(() => [QsAttemptModel]) items!: QsAttemptModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
 }
 
 @ObjectType('QsShipmentPage')
@@ -318,6 +344,13 @@ export class QsListArgs {
   @IsString()
   @MaxLength(64)
   search?: string;
+  /** One day: inclusive start / exclusive end, as instants. */
+  @Field(() => Date, { nullable: true }) @IsOptional() from?: Date;
+  @Field(() => Date, { nullable: true }) @IsOptional() to?: Date;
+  @Field(() => Boolean, { nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  onlyFailed?: boolean;
 }
 
 @ArgsType()

@@ -22,6 +22,7 @@ import { OrderImportService } from './order-import.service';
 import { OrderIngestService } from './order-ingest.service';
 import { OrderSheetService } from './order-sheet.service';
 import { OrderImportController } from './order-import.controller';
+import { DispatchGateRegistry } from './dispatch-gate';
 
 /**
  * Orders (016).
@@ -111,6 +112,7 @@ import { OrderImportController } from './order-import.controller';
     OrderClientService,
     OrderPickerService,
     ActorLabelService,
+    DispatchGateRegistry,
   ],
   // OrderCreateService + OrderItemsService are exported for the LANDING PAGE
   // order door (041): a guest submitting the COD form on `/lp/<slug>` creates
@@ -126,6 +128,10 @@ import { OrderImportController } from './order-import.controller';
     // its queue consumer drives this — one write path for form, importer and
     // every integration.
     OrderIngestService,
+    // QS Integration (066) registers its carrier gate here and drives transitions
+    // through the SAME mutation path a human's button uses.
+    OrderMutationsService,
+    DispatchGateRegistry,
   ],
 })
 export class OrdersModule {}

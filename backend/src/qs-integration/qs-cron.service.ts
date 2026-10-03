@@ -8,6 +8,7 @@ import { CacheService } from '../cache/cache.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
+import { QsAttemptService } from './qs-attempt.service';
 
 export interface CronReport {
   ran: boolean;
@@ -51,6 +52,7 @@ export class QsCronService implements OnModuleInit, OnModuleDestroy {
     private readonly shipments: QsShipmentService,
     private readonly cache: CacheService,
     private readonly db: CatalogPrismaService,
+    private readonly attempts: QsAttemptService,
   ) {}
 
   onModuleInit(): void {
@@ -98,6 +100,7 @@ export class QsCronService implements OnModuleInit, OnModuleDestroy {
       const rec2 = await this.shipments.reconcile();
       await this.db.$executeRaw`
         DELETE FROM qs_call_log WHERE created_at < NOW() - INTERVAL 14 DAY LIMIT 5000`;
+      await this.attempts.prune();
       const c = (o: string): number =>
         caught.filter((x) => x.outcome === o).length;
       const summary =

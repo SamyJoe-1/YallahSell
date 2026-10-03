@@ -1,13 +1,12 @@
 import { gql } from "../graphql";
 
-/**
- * Website Integration → QS Integration (066). One permission:
- * `qs-integration.access`. Every call here is staff-only on the server.
- */
+/** Website Integration → QS Integration. Staff-only on the server. */
 
 export interface QsSettings {
   enabled: boolean;
   integrated: boolean;
+  canEditConnection: boolean;
+  canEditCron: boolean;
   baseUrl: string;
   accountNumber: string | null;
   hasAccessToken: boolean;
@@ -57,6 +56,20 @@ export interface QsShipment {
   orderMovedAt: string | null;
   finalMovedAt: string | null;
   createdAt: string;
+}
+
+export interface QsAttempt {
+  id: string;
+  orderId: string;
+  epoch: number;
+  /** manual | bulk | auto */
+  source: string;
+  ok: boolean;
+  awb: string | null;
+  message: string | null;
+  createdAt: string;
+  shipmentState: string | null;
+  orderStatus: string | null;
 }
 
 export interface QsCallLogRow {
@@ -120,7 +133,7 @@ interface QsPageInfo {
   totalPages: number;
 }
 
-const SETTINGS_FIELDS = `enabled integrated baseUrl accountNumber hasAccessToken
+const SETTINGS_FIELDS = `enabled integrated canEditConnection canEditCron baseUrl accountNumber hasAccessToken
   timeoutMs cronEnabled cronIntervalMin maxPushAttempts countryCodes systemActorId
   deliveredCodes returnedCodes cancelledCodes lastTestAt lastTestOk
   lastTestMessage lastCronAt lastCronSummary`;
@@ -232,20 +245,63 @@ export async function qsRunCycle(): Promise<{ ran: boolean; summary: string }> {
   return r.qsRunCycle;
 }
 
+/** One local calendar day (YYYY-MM-DD) → [start, next start) as ISO instants. */
+function dayRange(day?: string): { from?: string; to?: string } {
+  if (!day) return {};
+  const [y, m, d] = day.split("-").map(Number);
+  if (!y || !m || !d) return {};
+  const from = new Date(y, m - 1, d);
+  const to = new Date(y, m - 1, d + 1);
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
+export async function fetchQsAttempts(
+  page: number,
+  search?: string,
+  day?: string,
+  onlyFailed?: boolean,
+): Promise<{ items: QsAttempt[]; pageInfo: QsPageInfo }> {
+  const r = await gql<{ qsAttempts: { items: QsAttempt[]; pageInfo: QsPageInfo } }>(
+    `query($page: Int, $search: String, $from: DateTime, $to: DateTime, $onlyFailed: Boolean) {
+       qsAttempts(page: $page, perPage: 15, search: $search, from: $from, to: $to, onlyFailed: $onlyFailed) {
+         items { id orderId epoch source ok awb message createdAt shipmentState orderStatus }
+         pageInfo { page perPage total totalPages }
+       }
+     }`,
+    { page, search: search || undefined, ...dayRange(day), onlyFailed: onlyFailed || undefined },
+    A,
+  );
+  return r.qsAttempts;
+}
+
+export async function qsRetryMove(
+  ids: string[],
+): Promise<Array<{ orderId: string; outcome: string; moved: boolean; message: string }>> {
+  const r = await gql<{
+    qsRetryMove: Array<{ orderId: string; outcome: string; moved: boolean; message: string }>;
+  }>(
+    `mutation($ids: [ID!]!) { qsRetryMove(ids: $ids) { orderId outcome moved message } }`,
+    { ids },
+    A,
+  );
+  return r.qsRetryMove;
+}
+
 export async function fetchQsShipments(
   page: number,
   state?: string,
   search?: string,
+  day?: string,
 ): Promise<{ items: QsShipment[]; pageInfo: QsPageInfo }> {
   const r = await gql<{ qsShipments: { items: QsShipment[]; pageInfo: QsPageInfo } }>(
-    `query($page: Int, $state: String, $search: String) {
-       qsShipments(page: $page, perPage: 15, state: $state, search: $search) {
+    `query($page: Int, $state: String, $search: String, $from: DateTime, $to: DateTime) {
+       qsShipments(page: $page, perPage: 15, state: $state, search: $search, from: $from, to: $to) {
          items { id orderId epoch reference awb state qsStatusCode qsSubstatus attempts
                  lastError moveError orderMovedAt finalMovedAt createdAt }
          pageInfo { page perPage total totalPages }
        }
      }`,
-    { page, state: state || undefined, search: search || undefined },
+    { page, state: state || undefined, search: search || undefined, ...dayRange(day) },
     A,
   );
   return r.qsShipments;

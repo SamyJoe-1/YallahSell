@@ -4,7 +4,9 @@ import { Prisma } from '../prisma/catalog/generated';
 import { QsGateway } from './qs-gateway.service';
 import { mapQsStatus } from './qs-status';
 import { QsSettingsService } from './qs-settings.service';
+import { QsAttemptService } from './qs-attempt.service';
 import type {
+  QsAttemptModel,
   QsCallLogModel,
   QsQuantityModel,
   QsSandboxOrderInput,
@@ -46,16 +48,47 @@ export class QsAdminService {
     private readonly db: CatalogPrismaService,
     private readonly gateway: QsGateway,
     private readonly settings: QsSettingsService,
+    private readonly attemptLog: QsAttemptService,
   ) {}
+
+  async attempts(args: {
+    page: number;
+    perPage: number;
+    search?: string;
+    from?: Date;
+    to?: Date;
+    onlyFailed?: boolean;
+  }): Promise<{ items: QsAttemptModel[]; pageInfo: PageInfoModel }> {
+    const r = await this.attemptLog.list(args);
+    return {
+      items: r.items.map((a) => ({
+        id: a.id.toString(),
+        orderId: a.orderId.toString(),
+        epoch: a.epoch,
+        source: a.source,
+        ok: a.ok,
+        awb: a.awb,
+        message: a.message,
+        createdAt: a.createdAt,
+        shipmentState: a.shipmentState,
+        orderStatus: a.orderStatus,
+      })),
+      pageInfo: pageInfo(r.page, args.perPage, r.total),
+    };
+  }
 
   async shipments(args: {
     page: number;
     perPage: number;
     state?: string;
     search?: string;
+    from?: Date;
+    to?: Date;
   }): Promise<{ items: QsShipmentModel[]; pageInfo: PageInfoModel }> {
     const conds: Prisma.Sql[] = [];
     if (args.state) conds.push(Prisma.sql`state = ${args.state}`);
+    if (args.from) conds.push(Prisma.sql`created_at >= ${args.from}`);
+    if (args.to) conds.push(Prisma.sql`created_at < ${args.to}`);
     const q = args.search?.trim();
     if (q) {
       conds.push(

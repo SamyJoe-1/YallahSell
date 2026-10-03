@@ -1,12 +1,16 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
+import { OrdersModule } from '../orders/orders.module';
 import { AuthzModule } from '../authz/authz.module';
 import { CacheModule } from '../cache/cache.module';
 import { QsAdminService } from './qs-admin.service';
 import { QsCronService } from './qs-cron.service';
 import { QsGateway } from './qs-gateway.service';
 import { QsIntegrationResolver } from './qs-integration.resolver';
-import { NotWiredOrderMover, QS_ORDER_MOVER } from './qs-order-mover';
+import { QS_ORDER_MOVER } from './qs-order-mover';
+import { QsOrdersMover } from './qs-orders-mover';
+import { QsAttemptService } from './qs-attempt.service';
+import { QsDispatchService } from './qs-dispatch.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 
@@ -22,9 +26,11 @@ import { QsShipmentService } from './qs-shipment.service';
  * TO INTEGRATE, see the header of qs-order-mover.ts (three small steps).
  */
 @Module({
-  imports: [AuthModule, AuthzModule, CacheModule],
+  imports: [AuthModule, AuthzModule, CacheModule, OrdersModule],
   providers: [
-    { provide: QS_ORDER_MOVER, useClass: NotWiredOrderMover },
+    { provide: QS_ORDER_MOVER, useClass: QsOrdersMover },
+    QsAttemptService,
+    QsDispatchService,
     QsSettingsService,
     QsGateway,
     QsShipmentService,

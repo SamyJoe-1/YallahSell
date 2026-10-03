@@ -57,6 +57,7 @@ import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
+import { DispatchGateRegistry, type DispatchSource } from './dispatch-gate';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { StagedNotification } from '../notifications/notifications.types';
 
@@ -120,6 +121,7 @@ export class OrderMutationsService {
     private readonly actorLabels: ActorLabelService,
     private readonly orders: OrdersService,
     private readonly notifications: NotificationsService,
+    private readonly gates: DispatchGateRegistry,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -223,7 +225,28 @@ export class OrderMutationsService {
     actorId: bigint,
     cancelReasonId?: number | null,
     delayedTo?: Date | null,
+    source: DispatchSource = 'manual',
   ): Promise<StockWarning[]> {
+    // ▲ CARRIER GATE (QS). While armed, WFD → DIP first makes the carrier accept
+    // the parcel; a refusal stops the move here, before anything local changes.
+    // Stock leaves the shelf on THIS edge, so the
+    // order and its parcel exist together or not at all.
+    const dipGate = to === 'dip' ? await this.gates.active() : null;
+    let carrierInvolved = false;
+    if (dipGate) {
+      try {
+        carrierInvolved = (await dipGate.before(id, actorId, source)).involved;
+      } catch (e) {
+        await dipGate.record(
+          id,
+          actorId,
+          source,
+          false,
+          e instanceof Error ? e.message : String(e),
+        );
+        throw e;
+      }
+    }
     const actorLabel = await this.actorLabels.labelFor(actorId);
     // Filled inside the transaction, announced after it commits. Nothing may be
     // pushed to a browser while the transaction that caused it can still roll
@@ -238,202 +261,231 @@ export class OrderMutationsService {
     // deadlock that costs nothing to redo, and an operator should never see it.
     // A business rejection (out of stock, 409, already applied) is NOT retried
     // — see withDeadlockRetry.
-    await withDeadlockRetry(
-      () =>
-        this.db.$transaction(async (tx) => {
-          // Re-read inside every attempt. A retry that reused state from the
-          // rolled-back attempt would decide against a world that no longer
-          // exists.
-          staged = [];
-          warnings = [];
-          const order = await this.load(tx, id);
-          const type = order.type as OrderType;
-          const from = order.status as OrderStatus;
+    try {
+      await withDeadlockRetry(
+        () =>
+          this.db.$transaction(async (tx) => {
+            // Re-read inside every attempt. A retry that reused state from the
+            // rolled-back attempt would decide against a world that no longer
+            // exists.
+            staged = [];
+            warnings = [];
+            const order = await this.load(tx, id);
+            const type = order.type as OrderType;
+            const from = order.status as OrderStatus;
 
-          if (!canTransition(type, from, to)) {
-            throw AppException.validation(
-              `An order cannot move from ${from} to ${to}`,
-              // Lets the bulk caller tell "not a legal edge" (report as SKIPPED)
-              // apart from "legal but refused" (out of stock, 409 — FAILED)
-              // without string-matching the message.
-              { rule: 'illegal_transition' },
-            );
-          }
-          if (to === 'cancelled' && !cancelReasonId) {
-            throw AppException.validation('A cancellation reason is required', {
-              field: 'cancelReasonId',
-            });
-          }
-          if (to === 'delayed') {
-            if (!delayedTo) {
-              throw AppException.validation('A call-back date is required', {
-                field: 'delayedTo',
-              });
-            }
-            // `delayedTo` is a DATE (no time component) — compare at day
-            // granularity so "today" is accepted but yesterday (or earlier)
-            // is not, regardless of what time it is right now.
-            const todayUtcMidnight = new Date();
-            todayUtcMidnight.setUTCHours(0, 0, 0, 0);
-            if (new Date(delayedTo).getTime() < todayUtcMidnight.getTime()) {
+            if (!canTransition(type, from, to)) {
               throw AppException.validation(
-                'The call-back date cannot be in the past',
-                { field: 'delayedTo' },
+                `An order cannot move from ${from} to ${to}`,
+                // Lets the bulk caller tell "not a legal edge" (report as SKIPPED)
+                // apart from "legal but refused" (out of stock, 409 — FAILED)
+                // without string-matching the message.
+                { rule: 'illegal_transition' },
               );
             }
-          }
-
-          const now = new Date();
-          await this.moveStatus(tx, order, to, {
-            ...(to === 'cancelled' ? { cancelReasonId } : {}),
-            ...(to === 'confirmed' ? { confirmedAt: now } : {}),
-            // Set ONLY on entry to `delayed`. Cleared in the SAME update the
-            // order leaves it in (mirrors how `dispatchStage` is cleared on
-            // the way out of `wfd` below) — a stale call-back date must not
-            // survive the confirm/cancel/no-answer that resolves it.
-            ...(to === 'delayed' ? { delayedTo } : {}),
-            ...(from === 'delayed' ? { delayedTo: null } : {}),
-            // Dedicated milestone columns (028) — filterable without also pinning
-            // the status. Mirror `confirmedAt`; `closedAt` still covers all three
-            // terminal kinds for the badge on the view page.
-            ...(to === 'delivered' ? { deliveredAt: now } : {}),
-            ...(to === 'cancelled' ? { cancelledAt: now } : {}),
-            ...(to === 'returned' ? { returnedAt: now } : {}),
-            ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
-              ? { closedAt: now }
-              : {}),
-            // ENTERING `wfd` starts the dispatch sub-stage — `label_created` for a
-            // logistic order, null for every other type. Needed since 032: a
-            // logistic order is born at `pending` now and reaches `wfd` through
-            // THIS edge, where before it was stamped at creation.
-            ...(to === 'wfd'
-              ? { dispatchStage: dispatchStageOnEnter(type, 'wfd') }
-              : {}),
-            // Leaving `wfd` (only `dip` or `cancelled` lead out of it) ends the
-            // dispatch sub-stage in the SAME update — a stray non-null stage on a
-            // `dip` row is exactly what ck_orders_dispatch_stage rejects.
-            ...(from === 'wfd' ? { dispatchStage: null } : {}),
-          });
-
-          // Side effects run against the NEW status, so the apply service can ask
-          // "is this my stock point / billing point" without being told.
-          const ctx: ApplyContext = { ...order, type, status: to };
-
-          // ▲ FEES MUST BE ACCRUED BEFORE onStatusEntered.
-          //
-          // `settleFinance` (called inside `onStatusEntered` at the billing
-          // point) sums order_fees for the current epoch and posts that total
-          // to the ledger. Any fee accrued AFTER it runs is invisible to the
-          // settlement — feesTotal ends up wrong, the ledger misses the
-          // charge, and the wallet reflects nothing. Accruing first is safe:
-          // uq_fees_event makes each key idempotent, and a failed transition
-          // rolls back the whole transaction including any fee row that was
-          // written, so a rejected move charges nothing.
-          if (to === 'confirmed')
-            await this.apply.accrueFee(tx, ctx, 'order.confirmed');
-          if (to === 'delivered')
-            await this.apply.accrueFee(tx, ctx, 'order.delivered');
-          if (to === 'returned')
-            await this.apply.accrueFee(tx, ctx, 'order.returned');
-          // Fulfilment: charge at the terminal outcome so order types that
-          // skip `wfd` are never missed. Exactly one of delivered/returned per
-          // epoch, so this still bills once.
-          if (to === 'delivered' || to === 'returned')
-            await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
-          // Unpacking a returned parcel — the return leg only.
-          if (to === 'returned')
-            await this.apply.accrueFee(tx, ctx, 'order.rto_unpacking');
-          // Per order handling: once at any terminal status.
-          if (to === 'cancelled' || to === 'delivered' || to === 'returned')
-            await this.apply.accrueFee(tx, ctx, 'order.handling');
-          // Per confirmed order: fires at confirmed AND at delivered (for
-          // order types that skip confirmed). uq_fees_event deduplicates.
-          if (to === 'delivered')
-            await this.apply.accrueFee(tx, ctx, 'order.confirmed');
-          // Up-sell and cross-sell: per UNIT, not per DB row — and ONLY on
-          // delivery. These charge for units the customer actually took; an
-          // order cancelled in processing / after wfd moved no units, so it
-          // owes nothing here. (Contrast order.confirmed / order.handling,
-          // which bill on reaching that status regardless of later cancel.)
-          if (to === 'delivered') {
-            const items = await tx.orderItem.findMany({
-              where: { orderId: order.id },
-              select: { kind: true, qty: true },
-            });
-            const upsellQty = items
-              .filter((i) => i.kind === 'up_sell')
-              .reduce((s, i) => s + i.qty, 0);
-            const crosssellQty = items
-              .filter((i) => i.kind === 'cross_sell')
-              .reduce((s, i) => s + i.qty, 0);
-            if (upsellQty > 0)
-              await this.apply.accrueUnitFee(tx, ctx, 'order.upsell', upsellQty);
-            if (crosssellQty > 0)
-              await this.apply.accrueUnitFee(tx, ctx, 'order.crosssell', crosssellQty);
-          }
-
-          // NOW settle: stock gate + settleFinance see the complete fee set.
-          // Carries any low-stock alerts the decrement crossed a band on.
-          const outcome = await this.apply.onStatusEntered(tx, ctx, actorId);
-          staged = outcome.staged;
-          warnings = outcome.warnings;
-
-          this.activity.record({
-            action: 'order.status_changed',
-            entityType: 'order',
-            entityId: order.id,
-            entityLabel: String(order.id),
-            summary: `Order ${order.id}: ${from} → ${to}`,
-            diff: { status: [from, to] },
-            actorId,
-            actorLabel,
-          });
-
-          // TWO status edges notify, not ten. `confirmed` is the point the order
-          // becomes real — stock is committed and the marketer is owed — and
-          // `delivered` is the point it is done and paid. The seven states in
-          // between are internal queue positions that nobody outside the operation
-          // is waiting on, and firing on each would make the panel a status log
-          // instead of a list of things that need attention.
-          if (to === 'confirmed' || to === 'delivered') {
-            staged.push(
-              await this.notifications.stage(tx, {
-                type:
-                  to === 'confirmed' ? 'order.confirmed' : 'order.delivered',
-                entityType: 'order',
-                entityId: order.id,
-                // The addressed arm: the merchant whose order this is and the agent
-                // working it. Everyone else reaches it through `orders.viewAll`, so
-                // an agent NOT assigned to this order never sees it — which is the
-                // rule orders.service.ts already enforces on the list, now holding
-                // for the feed without a second copy of the predicate.
-                targets: [order.merchantId, order.agentId],
-                title:
-                  to === 'confirmed'
-                    ? `Order ${order.id} confirmed`
-                    : `Order ${order.id} delivered`,
-                // No dedicated notifications page — single truncated line. The
-                // title already says "confirmed"/"delivered", so the body's job is
-                // just to name WHOSE order this is; the old suffixes ("the parcel
-                // reached the customer") repeated the title's meaning in extra
-                // words that pushed the client's name toward the clip point.
-                body:
-                  to === 'confirmed'
-                    ? `${order.clientName} · stock reserved`
-                    : `${order.clientName} · delivered`,
-                data: {
-                  orderId: order.id.toString(),
-                  from,
-                  to,
+            if (to === 'cancelled' && !cancelReasonId) {
+              throw AppException.validation(
+                'A cancellation reason is required',
+                {
+                  field: 'cancelReasonId',
                 },
-                actorId,
-                actorLabel,
-              }),
-            );
-          }
-        }),
-      'order.transition',
-    );
+              );
+            }
+            if (to === 'delayed') {
+              if (!delayedTo) {
+                throw AppException.validation('A call-back date is required', {
+                  field: 'delayedTo',
+                });
+              }
+              // `delayedTo` is a DATE (no time component) — compare at day
+              // granularity so "today" is accepted but yesterday (or earlier)
+              // is not, regardless of what time it is right now.
+              const todayUtcMidnight = new Date();
+              todayUtcMidnight.setUTCHours(0, 0, 0, 0);
+              if (new Date(delayedTo).getTime() < todayUtcMidnight.getTime()) {
+                throw AppException.validation(
+                  'The call-back date cannot be in the past',
+                  { field: 'delayedTo' },
+                );
+              }
+            }
+
+            const now = new Date();
+            await this.moveStatus(tx, order, to, {
+              ...(to === 'cancelled' ? { cancelReasonId } : {}),
+              ...(to === 'confirmed' ? { confirmedAt: now } : {}),
+              // Set ONLY on entry to `delayed`. Cleared in the SAME update the
+              // order leaves it in (mirrors how `dispatchStage` is cleared on
+              // the way out of `wfd` below) — a stale call-back date must not
+              // survive the confirm/cancel/no-answer that resolves it.
+              ...(to === 'delayed' ? { delayedTo } : {}),
+              ...(from === 'delayed' ? { delayedTo: null } : {}),
+              // Dedicated milestone columns (028) — filterable without also pinning
+              // the status. Mirror `confirmedAt`; `closedAt` still covers all three
+              // terminal kinds for the badge on the view page.
+              ...(to === 'delivered' ? { deliveredAt: now } : {}),
+              ...(to === 'cancelled' ? { cancelledAt: now } : {}),
+              ...(to === 'returned' ? { returnedAt: now } : {}),
+              ...(to === 'delivered' || to === 'returned' || to === 'cancelled'
+                ? { closedAt: now }
+                : {}),
+              // ENTERING `wfd` starts the dispatch sub-stage — `label_created` for a
+              // logistic order, null for every other type. Needed since 032: a
+              // logistic order is born at `pending` now and reaches `wfd` through
+              // THIS edge, where before it was stamped at creation.
+              ...(to === 'wfd'
+                ? { dispatchStage: dispatchStageOnEnter(type, 'wfd') }
+                : {}),
+              // Leaving `wfd` (only `dip` or `cancelled` lead out of it) ends the
+              // dispatch sub-stage in the SAME update — a stray non-null stage on a
+              // `dip` row is exactly what ck_orders_dispatch_stage rejects.
+              ...(from === 'wfd' ? { dispatchStage: null } : {}),
+            });
+
+            // Side effects run against the NEW status, so the apply service can ask
+            // "is this my stock point / billing point" without being told.
+            const ctx: ApplyContext = { ...order, type, status: to };
+
+            // ▲ FEES MUST BE ACCRUED BEFORE onStatusEntered.
+            //
+            // `settleFinance` (called inside `onStatusEntered` at the billing
+            // point) sums order_fees for the current epoch and posts that total
+            // to the ledger. Any fee accrued AFTER it runs is invisible to the
+            // settlement — feesTotal ends up wrong, the ledger misses the
+            // charge, and the wallet reflects nothing. Accruing first is safe:
+            // uq_fees_event makes each key idempotent, and a failed transition
+            // rolls back the whole transaction including any fee row that was
+            // written, so a rejected move charges nothing.
+            if (to === 'confirmed')
+              await this.apply.accrueFee(tx, ctx, 'order.confirmed');
+            if (to === 'delivered')
+              await this.apply.accrueFee(tx, ctx, 'order.delivered');
+            if (to === 'returned')
+              await this.apply.accrueFee(tx, ctx, 'order.returned');
+            // Fulfilment: charge at the terminal outcome so order types that
+            // skip `wfd` are never missed. Exactly one of delivered/returned per
+            // epoch, so this still bills once.
+            if (to === 'delivered' || to === 'returned')
+              await this.apply.accrueFee(tx, ctx, 'order.fulfilled');
+            // Unpacking a returned parcel — the return leg only.
+            if (to === 'returned')
+              await this.apply.accrueFee(tx, ctx, 'order.rto_unpacking');
+            // Per order handling: once at any terminal status.
+            if (to === 'cancelled' || to === 'delivered' || to === 'returned')
+              await this.apply.accrueFee(tx, ctx, 'order.handling');
+            // Per confirmed order: fires at confirmed AND at delivered (for
+            // order types that skip confirmed). uq_fees_event deduplicates.
+            if (to === 'delivered')
+              await this.apply.accrueFee(tx, ctx, 'order.confirmed');
+            // Up-sell and cross-sell: per UNIT, not per DB row — and ONLY on
+            // delivery. These charge for units the customer actually took; an
+            // order cancelled in processing / after wfd moved no units, so it
+            // owes nothing here. (Contrast order.confirmed / order.handling,
+            // which bill on reaching that status regardless of later cancel.)
+            if (to === 'delivered') {
+              const items = await tx.orderItem.findMany({
+                where: { orderId: order.id },
+                select: { kind: true, qty: true },
+              });
+              const upsellQty = items
+                .filter((i) => i.kind === 'up_sell')
+                .reduce((s, i) => s + i.qty, 0);
+              const crosssellQty = items
+                .filter((i) => i.kind === 'cross_sell')
+                .reduce((s, i) => s + i.qty, 0);
+              if (upsellQty > 0)
+                await this.apply.accrueUnitFee(
+                  tx,
+                  ctx,
+                  'order.upsell',
+                  upsellQty,
+                );
+              if (crosssellQty > 0)
+                await this.apply.accrueUnitFee(
+                  tx,
+                  ctx,
+                  'order.crosssell',
+                  crosssellQty,
+                );
+            }
+
+            // NOW settle: stock gate + settleFinance see the complete fee set.
+            // Carries any low-stock alerts the decrement crossed a band on.
+            const outcome = await this.apply.onStatusEntered(tx, ctx, actorId);
+            staged = outcome.staged;
+            warnings = outcome.warnings;
+
+            this.activity.record({
+              action: 'order.status_changed',
+              entityType: 'order',
+              entityId: order.id,
+              entityLabel: String(order.id),
+              summary: `Order ${order.id}: ${from} → ${to}`,
+              diff: { status: [from, to] },
+              actorId,
+              actorLabel,
+            });
+
+            // TWO status edges notify, not ten. `confirmed` is the point the order
+            // becomes real — stock is committed and the marketer is owed — and
+            // `delivered` is the point it is done and paid. The seven states in
+            // between are internal queue positions that nobody outside the operation
+            // is waiting on, and firing on each would make the panel a status log
+            // instead of a list of things that need attention.
+            if (to === 'confirmed' || to === 'delivered') {
+              staged.push(
+                await this.notifications.stage(tx, {
+                  type:
+                    to === 'confirmed' ? 'order.confirmed' : 'order.delivered',
+                  entityType: 'order',
+                  entityId: order.id,
+                  // The addressed arm: the merchant whose order this is and the agent
+                  // working it. Everyone else reaches it through `orders.viewAll`, so
+                  // an agent NOT assigned to this order never sees it — which is the
+                  // rule orders.service.ts already enforces on the list, now holding
+                  // for the feed without a second copy of the predicate.
+                  targets: [order.merchantId, order.agentId],
+                  title:
+                    to === 'confirmed'
+                      ? `Order ${order.id} confirmed`
+                      : `Order ${order.id} delivered`,
+                  // No dedicated notifications page — single truncated line. The
+                  // title already says "confirmed"/"delivered", so the body's job is
+                  // just to name WHOSE order this is; the old suffixes ("the parcel
+                  // reached the customer") repeated the title's meaning in extra
+                  // words that pushed the client's name toward the clip point.
+                  body:
+                    to === 'confirmed'
+                      ? `${order.clientName} · stock reserved`
+                      : `${order.clientName} · delivered`,
+                  data: {
+                    orderId: order.id.toString(),
+                    from,
+                    to,
+                  },
+                  actorId,
+                  actorLabel,
+                }),
+              );
+            }
+          }),
+        'order.transition',
+      );
+    } catch (e) {
+      if (dipGate && carrierInvolved) {
+        await dipGate.record(
+          id,
+          actorId,
+          source,
+          false,
+          e instanceof Error ? e.message : String(e),
+        );
+      }
+      throw e;
+    }
+    if (dipGate && carrierInvolved) {
+      await dipGate.record(id, actorId, source, true, null);
+    }
 
     // After commit. Both halves — the status notification and any stock-band
     // alert its decrement triggered — go out together.
@@ -477,6 +529,7 @@ export class OrderMutationsService {
     actorId: bigint,
     cancelReasonId?: number | null,
     delayedTo?: Date | null,
+    source: DispatchSource = 'bulk',
   ): Promise<{
     moved: number;
     skipped: number;
@@ -514,6 +567,18 @@ export class OrderMutationsService {
     // the critical band should say "BLU-M is down to 3" once, not 40 times.
     const warnByKey = new Map<string, StockWarning>();
 
+    // Carrier pre-flight for the whole batch: one stock balance across the
+    // selection, one parcel per order. An order it refuses never reaches
+    // `transition` — it is reported failed with the carrier's own words.
+    const dipGate = to === 'dip' ? await this.gates.active() : null;
+    const refused = dipGate
+      ? await dipGate.prepare(
+          ids.filter((i) => existing.has(i.toString())),
+          actorId,
+          source,
+        )
+      : new Map<string, string>();
+
     const POOL = 6;
     let cursor = 0;
     const worker = async (): Promise<void> => {
@@ -532,6 +597,12 @@ export class OrderMutationsService {
           continue;
         }
 
+        const refusal = refused.get(key);
+        if (refusal) {
+          outcomes[i] = { orderId: key, kind: 'failed', message: refusal };
+          continue;
+        }
+
         try {
           const warnings = await this.transition(
             id,
@@ -539,6 +610,7 @@ export class OrderMutationsService {
             actorId,
             cancelReasonId ?? null,
             delayedTo ?? null,
+            source,
           );
           for (const w of warnings) warnByKey.set(w.skuId.toString(), w);
           outcomes[i] = { orderId: key, kind: 'moved', message: null };
@@ -563,7 +635,9 @@ export class OrderMutationsService {
       }
     };
 
-    await Promise.all(Array.from({ length: Math.min(POOL, ids.length) }, worker));
+    await Promise.all(
+      Array.from({ length: Math.min(POOL, ids.length) }, worker),
+    );
 
     const moved = outcomes.filter((o) => o.kind === 'moved').length;
     const skipped = outcomes.filter((o) => o.kind === 'skipped').length;

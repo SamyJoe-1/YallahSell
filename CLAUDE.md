@@ -63,7 +63,7 @@ which is far cheaper than re-discovering them by grepping):
 | Docs site (`document/`, merchant-facing) | Built. |
 | Marketing site (public home/services) | Built. |
 | Mail/SMTP | Built; SMTP auth was failing (535) as of last check — verify before relying on it. |
-| Website Integration → QS Integration (`backend/src/qs-integration/`) | Built 2026-09-30, **dormant**, backend-only: not wired to orders until the owner says so (`QS_ORDER_MOVER`). See `qs-integration-066` memory. |
+| Website Integration → QS Integration (`backend/src/qs-integration/`) | Built 2026-09-30, **wired 2026-10-03**: master switch on = WFD→DIP creates the parcel at QS first (refusal blocks the move), stock deducts on DIP instead of WFD. Switch is off by default. See `qs-integration-066` memory. |
 | Soft delete, activity log, currency-glyph system, SEO entity graph, cache-flush CLI/dashboard | Built (infra-level, cross-cutting). |
 
 For the full design rationale on any of these, check

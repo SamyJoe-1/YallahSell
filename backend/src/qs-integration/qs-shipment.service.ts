@@ -8,6 +8,8 @@ import { buildQsPayload, qsReference } from './qs-payload';
 import type { QsOrderInput } from './qs-payload';
 import { isFinal, mapQsStatus } from './qs-status';
 import { QS_ORDER_MOVER } from './qs-order-mover';
+import { QsAttemptService } from './qs-attempt.service';
+import type { DispatchSource } from '../orders/dispatch-gate';
 import type { QsOrderMover } from './qs-order-mover';
 import type { QsBulkQuantity, ShipmentState } from './qs.types';
 
@@ -31,6 +33,8 @@ export interface PushOptions {
   actorId: bigint;
   /** True = after QS accepts, also move the order WFD → DIP. */
   moveOrders: boolean;
+  /** Who is asking — recorded on the attempt. Defaults to the cron ('auto'). */
+  source?: DispatchSource;
 }
 
 interface OrderRow {
@@ -49,9 +53,12 @@ interface OrderRow {
   client_lng: Prisma.Decimal | null;
   cod: Prisma.Decimal | null;
   country_code: string;
+  stock_managed: number | bigint | boolean;
+  stock_applied_at: Date | null;
 }
 interface ItemRow {
   order_id: bigint;
+  sku_id: bigint;
   code: string;
   qty: number;
   unit_price: Prisma.Decimal | null;
@@ -115,6 +122,7 @@ export class QsShipmentService {
     private readonly gateway: QsGateway,
     private readonly settings: QsSettingsService,
     @Inject(QS_ORDER_MOVER) private readonly mover: QsOrderMover,
+    private readonly attempts: QsAttemptService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -173,22 +181,52 @@ export class QsShipmentService {
     if (candidates.length === 0) return this.ordered(unique, results);
 
     const items = await this.loadItems(candidates.map((o) => o.id));
-    const stock = await this.checkStock(candidates, items);
-    if (stock.kind === 'unavailable') {
-      // Refusing to push blind: QS accepts anything, so without its stock answer
-      // we would mint phantom parcels. Nothing was claimed, no attempt consumed.
-      for (const o of candidates) res(o.id, 'failed', stock.message);
-      return this.ordered(unique, results);
-    }
 
-    const toPush: OrderRow[] = [];
-    for (const o of candidates) {
-      const verdict = stock.byOrder.get(o.id.toString())!;
-      if (verdict.ok) {
-        toPush.push(o);
-      } else {
-        await this.markBlocked(o, 'out_of_stock', verdict.message);
-        res(o.id, 'out_of_stock', verdict.message);
+    // A parcel QS already holds needs no stock gate: its units were vetted when
+    // it was created, and re-asking QS now (after other orders drained the shelf)
+    // would wrongly refuse an order that is already shipped.
+    const held = await this.loadHeldAwbs(candidates);
+    const fresh = candidates.filter((o) => !held.has(o.id.toString()));
+    const toPush: OrderRow[] = candidates.filter((o) =>
+      held.has(o.id.toString()),
+    );
+
+    if (fresh.length > 0) {
+      // OUR shelf first (no QS call wasted, no parcel minted that we could not
+      // then deduct), then QS's.
+      const local = await this.checkLocalStock(fresh, items);
+      const afterLocal: OrderRow[] = [];
+      for (const o of fresh) {
+        const v = local.get(o.id.toString())!;
+        if (v.ok) afterLocal.push(o);
+        else {
+          await this.markBlocked(o, 'out_of_stock', v.message);
+          res(o.id, 'out_of_stock', v.message);
+          await this.logRefusal(o, opts, v.message);
+        }
+      }
+      if (afterLocal.length > 0) {
+        const stock = await this.checkStock(afterLocal, items);
+        if (stock.kind === 'unavailable') {
+          // Refusing to push blind: QS accepts anything, so without its stock
+          // answer we would mint phantom parcels. Nothing was claimed, no
+          // attempt consumed.
+          for (const o of afterLocal) {
+            res(o.id, 'failed', stock.message);
+            await this.logRefusal(o, opts, stock.message);
+          }
+        } else {
+          for (const o of afterLocal) {
+            const verdict = stock.byOrder.get(o.id.toString())!;
+            if (verdict.ok) {
+              toPush.push(o);
+            } else {
+              await this.markBlocked(o, 'out_of_stock', verdict.message);
+              res(o.id, 'out_of_stock', verdict.message);
+              await this.logRefusal(o, opts, verdict.message);
+            }
+          }
+        }
       }
     }
 
@@ -268,6 +306,7 @@ export class QsShipmentService {
     if (!built.ok) {
       const msg = built.problems.join('; ');
       await this.markBlocked(o, 'failed', `Invalid for QS: ${msg}`);
+      await this.logRefusal(o, opts, `Invalid for QS: ${msg}`);
       return { result: mk('invalid', msg), authFailed: false };
     }
     const payload = built.payload;
@@ -285,7 +324,7 @@ export class QsShipmentService {
     if (row.awb) {
       // QS already has it (an earlier run, or another worker). Just finish the move.
       const moved = opts.moveOrders
-        ? await this.moveToDip(row, o.status, opts.actorId)
+        ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
         : false;
       return {
         result: mk('already', `Already at QS as ${row.awb}.`, {
@@ -296,6 +335,11 @@ export class QsShipmentService {
       };
     }
     if (row.attempts >= maxAttempts && row.state === 'failed') {
+      await this.logRefusal(
+        o,
+        opts,
+        `Gave up after ${row.attempts} attempts — retry it manually.`,
+      );
       return {
         result: mk(
           'failed',
@@ -315,8 +359,8 @@ export class QsShipmentService {
     if (claimed === 0) {
       return {
         result: mk(
-          'skipped',
-          'Another worker is pushing this order right now.',
+          'failed',
+          'Another worker is pushing this order right now — try again in a moment.',
         ),
         authFailed: false,
       };
@@ -339,6 +383,7 @@ export class QsShipmentService {
                last_error_code = ${r.code ?? r.kind},
                request_json = ${JSON.stringify(payload)}
          WHERE id = ${row.id}`;
+      await this.logRefusal(o, opts, `QS: ${r.message}`);
       return {
         result: mk('failed', `${r.message}${retryable ? ' (will retry)' : ''}`),
         authFailed: r.kind === 'auth',
@@ -351,7 +396,7 @@ export class QsShipmentService {
              last_error_code = NULL, request_json = ${JSON.stringify(payload)}
        WHERE id = ${row.id}`;
     const moved = opts.moveOrders
-      ? await this.moveToDip(row, o.status, opts.actorId)
+      ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
       : false;
     return {
       result: mk(
@@ -457,6 +502,7 @@ export class QsShipmentService {
     row: Pick<ShipRow, 'id' | 'order_moved_at'>,
     currentStatus: string,
     actorId: bigint,
+    source: DispatchSource = 'auto',
   ): Promise<boolean> {
     if (row.order_moved_at) return true;
     if (currentStatus === 'dip') {
@@ -467,7 +513,7 @@ export class QsShipmentService {
     const [s] = await this.db.$queryRaw<{ order_id: bigint }[]>`
       SELECT order_id FROM qs_shipments WHERE id = ${row.id}`;
     try {
-      await this.mover.move(s.order_id, 'dip', actorId);
+      await this.mover.move(s.order_id, 'dip', actorId, source);
       await this.db.$executeRaw`
         UPDATE qs_shipments SET order_moved_at = NOW(), move_error = NULL WHERE id = ${row.id}`;
       return true;
@@ -711,6 +757,19 @@ export class QsShipmentService {
     );
   }
 
+  /**
+   * A person pressing WFD → DIP again is a deliberate retry: forgive the attempt
+   * counter on those orders' unshipped rows so "gave up after N" never traps them.
+   */
+  async forgiveAttempts(orderIds: bigint[]): Promise<void> {
+    if (orderIds.length === 0) return;
+    await this.db.$executeRaw(Prisma.sql`
+      UPDATE qs_shipments
+         SET attempts = 0, state = 'failed', last_error = NULL
+       WHERE order_id IN (${Prisma.join(orderIds)})
+         AND awb IS NULL AND state IN ('failed','out_of_stock')`);
+  }
+
   /** Reset the attempt counter so the next run (or a manual push) tries again. */
   async retry(shipmentIds: bigint[]): Promise<number> {
     if (shipmentIds.length === 0) return 0;
@@ -725,13 +784,110 @@ export class QsShipmentService {
   // reads
   // ───────────────────────────────────────────────────────────────────────────
 
+  /** Orders (of these) whose CURRENT epoch already has an AWB at QS. */
+  private async loadHeldAwbs(orders: OrderRow[]): Promise<Set<string>> {
+    if (orders.length === 0) return new Set();
+    const rows = await this.db.$queryRaw<{ order_id: bigint; epoch: number }[]>(
+      Prisma.sql`
+        SELECT order_id, epoch FROM qs_shipments
+         WHERE order_id IN (${Prisma.join(orders.map((o) => o.id))})
+           AND awb IS NOT NULL`,
+    );
+    const have = new Set(rows.map((r) => `${r.order_id}:${Number(r.epoch)}`));
+    return new Set(
+      orders
+        .filter((o) => have.has(`${o.id}:${Number(o.epoch)}`))
+        .map((o) => o.id.toString()),
+    );
+  }
+
+  /**
+   * OUR shelf, read-only, with a running balance across the batch. With the gate
+   * armed, stock leaves the shelf on WFD → DIP — this stops us minting a QS
+   * parcel for an order we could not then deduct. It is a PRE-check only: the
+   * authoritative locked check is still `applyStock` inside the move.
+   */
+  private async checkLocalStock(
+    orders: OrderRow[],
+    items: Map<string, ItemRow[]>,
+  ): Promise<Map<string, { ok: true } | { ok: false; message: string }>> {
+    const out = new Map<
+      string,
+      { ok: true } | { ok: false; message: string }
+    >();
+    for (const o of orders) out.set(o.id.toString(), { ok: true });
+    const managed = orders.filter(
+      (o) => Number(o.stock_managed) === 1 && !o.stock_applied_at,
+    );
+    if (managed.length === 0) return out;
+
+    const skuIds = [
+      ...new Set(
+        managed.flatMap((o) =>
+          (items.get(o.id.toString()) ?? []).map((i) => i.sku_id.toString()),
+        ),
+      ),
+    ].map((s) => BigInt(s));
+    if (skuIds.length === 0) return out;
+    const shelf = await this.db.$queryRaw<
+      { id: bigint; code: string; stock: number | bigint }[]
+    >(
+      Prisma.sql`SELECT id, code, stock FROM product_skus WHERE id IN (${Prisma.join(skuIds)})`,
+    );
+    const balance = new Map(
+      shelf.map((s) => [s.id.toString(), Number(s.stock)]),
+    );
+    const codes = new Map(shelf.map((s) => [s.id.toString(), s.code]));
+
+    for (const o of [...managed].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      const need = new Map<string, number>();
+      for (const l of items.get(o.id.toString()) ?? []) {
+        const k = l.sku_id.toString();
+        need.set(k, (need.get(k) ?? 0) + Number(l.qty));
+      }
+      const short: string[] = [];
+      for (const [k, n] of need) {
+        const have = balance.get(k) ?? 0;
+        if (have < n) {
+          short.push(`${codes.get(k) ?? `#${k}`} (need ${n}, have ${have})`);
+        }
+      }
+      if (short.length > 0) {
+        out.set(o.id.toString(), {
+          ok: false,
+          message: `Not enough stock — ${short.join(', ')}`,
+        });
+      } else {
+        for (const [k, n] of need) balance.set(k, (balance.get(k) ?? 0) - n);
+      }
+    }
+    return out;
+  }
+
+  /** An attempt that died before it reached the order transition (which logs its own). */
+  private async logRefusal(
+    o: OrderRow,
+    opts: PushOptions,
+    message: string,
+  ): Promise<void> {
+    if (!opts.moveOrders) return;
+    await this.attempts.record(
+      o.id,
+      opts.actorId,
+      opts.source ?? 'auto',
+      false,
+      message,
+    );
+  }
+
   private async loadOrders(ids: bigint[]): Promise<Map<string, OrderRow>> {
     const rows = await this.db.$queryRaw<OrderRow[]>(Prisma.sql`
       SELECT o.id, o.epoch, o.status, o.client_name, o.client_phone,
              o.client_phone_e164, o.client_email,
              COALESCE(ci.name_en, o.client_city) AS city, ar.name_en AS area,
              o.client_address, o.client_national_address, o.client_lat, o.client_lng,
-             COALESCE(o.final_total, o.grand_total) AS cod, co.code AS country_code
+             COALESCE(o.final_total, o.grand_total) AS cod, co.code AS country_code,
+             o.stock_managed, o.stock_applied_at
         FROM orders o
         JOIN countries co ON co.id = o.country_id
         LEFT JOIN cities ci ON ci.id = o.client_city_id
@@ -742,7 +898,7 @@ export class QsShipmentService {
 
   private async loadItems(orderIds: bigint[]): Promise<Map<string, ItemRow[]>> {
     const rows = await this.db.$queryRaw<ItemRow[]>(Prisma.sql`
-      SELECT i.order_id, s.code, i.qty, i.unit_price
+      SELECT i.order_id, i.sku_id, s.code, i.qty, i.unit_price
         FROM order_items i JOIN product_skus s ON s.id = i.sku_id
        WHERE i.order_id IN (${Prisma.join(orderIds)})
        ORDER BY i.order_id, i.id`);

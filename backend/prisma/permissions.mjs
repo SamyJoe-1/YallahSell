@@ -332,6 +332,12 @@ export const PERMISSIONS = [
   // it is in NO seller set. Nothing in the module acts until the master switch
   // in qs_settings is flipped, so holding this key is not itself dangerous.
   ['qs-integration.access', 'website-integration'],
+  // (067) Split off `.access` so viewing the page and EDITING its two settings tabs
+  // are separate trusts: `.connection` = credentials, scope, test, master switch;
+  // `.cron` = schedule, attempts, status words, run-now. Without them the fields
+  // render disabled.
+  ['qs-integration.connection', 'website-integration'],
+  ['qs-integration.cron', 'website-integration'],
   // ── Landing Pages (041) ────────────────────────────────────────────────────
   // Same three-grant scope model as integrations above, because a landing page
   // is likewise a MERCHANT'S OWN property and not platform configuration:

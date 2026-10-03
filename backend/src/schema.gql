@@ -2418,6 +2418,7 @@ type Mutation {
   planOrderImport(input: PlanOrderImportInput!): OrderPlan!
   qsPushOrders(moveOrders: Boolean! = false, orderIds: [ID!]!): [QsPushResult!]!
   qsRenameProduct(name: String!, sku: String!): QsQuantity!
+  qsRetryMove(ids: [ID!]!): [QsPushResult!]!
   qsRetryShipments(ids: [ID!]!): Int!
   qsRunCycle: QsCycleResult!
   qsSandboxOrder(input: QsSandboxOrderInput!): QsSandboxResult!
@@ -3649,6 +3650,24 @@ type PurgePreviewModel {
   total: Int!
 }
 
+type QsAttempt {
+  awb: String
+  createdAt: DateTime!
+  epoch: Int!
+  id: ID!
+  message: String
+  ok: Boolean!
+  orderId: ID!
+  orderStatus: String
+  shipmentState: String
+  source: String!
+}
+
+type QsAttemptPage {
+  items: [QsAttempt!]!
+  pageInfo: AdminPageInfo!
+}
+
 type QsCallLog {
   createdAt: DateTime!
   durationMs: Int!
@@ -3717,6 +3736,8 @@ type QsSandboxResult {
 type QsSettings {
   accountNumber: String
   baseUrl: String!
+  canEditConnection: Boolean!
+  canEditCron: Boolean!
   cancelledCodes: [String!]!
   countryCodes: String
   cronEnabled: Boolean!
@@ -4175,10 +4196,11 @@ type Query {
   profileFee(id: ID!): ProfileFee!
   profileFeeOptions: [FeeOption!]!
   profileFees(countryId: Int, operation: ProfileOperation, public: Boolean, search: String): [ProfileFee!]!
-  qsCallLog(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsCallLogPage!
+  qsAttempts(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsAttemptPage!
+  qsCallLog(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsCallLogPage!
   qsProductQuantities(skus: [String!]!): [QsQuantity!]!
   qsSettings: QsSettings!
-  qsShipments(page: Int! = 1, perPage: Int! = 25, search: String, state: String): QsShipmentPage!
+  qsShipments(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsShipmentPage!
   qsTrack(awbs: [String!]!): [QsTrackRow!]!
 
   """

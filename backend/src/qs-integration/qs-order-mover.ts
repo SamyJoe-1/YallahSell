@@ -23,12 +23,19 @@ import { Injectable } from '@nestjs/common';
  */
 export const QS_ORDER_MOVER = Symbol('QS_ORDER_MOVER');
 
+import type { DispatchSource } from '../orders/dispatch-gate';
+
 export type MoveTarget = 'dip' | 'delivered' | 'returned';
 
 export interface QsOrderMover {
   readonly wired: boolean;
   /** Throws (AppException) when the move is refused; the caller records why. */
-  move(orderId: bigint, to: MoveTarget, actorId: bigint): Promise<void>;
+  move(
+    orderId: bigint,
+    to: MoveTarget,
+    actorId: bigint,
+    source?: DispatchSource,
+  ): Promise<void>;
 }
 
 @Injectable()

@@ -5,17 +5,20 @@ import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import {
+  fetchQsAttempts,
   fetchQsCallLog,
   fetchQsQuantities,
   fetchQsSettings,
   fetchQsShipments,
   fetchQsTrack,
+  qsRetryMove,
   qsRunCycle,
   qsSandboxOrder,
   qsSyncNow,
   saveQsSettings,
   setQsEnabled,
   testQsConnection,
+  type QsAttempt,
   type QsCallLogRow,
   type QsQuantity,
   type QsSandboxResult,
@@ -24,19 +27,10 @@ import {
   type QsTrackRow,
 } from "@/lib/api/qs";
 
-/**
- * Website Integration → QS Integration (066).
- *
- * One page, one permission (`qs-integration.access`, enforced server-side on
- * every call). The module is DORMANT: while the master switch is off nothing
- * touches an order. Everything here — connection, test bench, shipments, call
- * log — works in that state.
- */
-
-type Tab = "settings" | "bench" | "shipments" | "log";
+type Tab = "connection" | "cron" | "attempts" | "shipments" | "bench" | "log";
 
 const input =
-  "h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm";
+  "h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60";
 const card =
   "rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4";
 const label = "mb-1 block text-xs font-medium text-[var(--text-body)]";
@@ -47,8 +41,11 @@ const when = (iso: string | null): string => {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 };
 
+const list = (v: string): string[] =>
+  v.split(",").map((x) => x.trim()).filter(Boolean);
+
 export default function QsIntegrationPage() {
-  const [tab, setTab] = React.useState<Tab>("settings");
+  const [tab, setTab] = React.useState<Tab>("connection");
   const [s, setS] = React.useState<QsSettings | null>(null);
   const [err, setErr] = React.useState<string | null>(null);
 
@@ -74,12 +71,7 @@ export default function QsIntegrationPage() {
                 : "bg-[var(--surface-muted)] text-[var(--text-body)]"
             }`}
           >
-            {s.enabled ? "ENABLED" : "DISABLED — dormant"}
-          </span>
-        )}
-        {s && !s.integrated && (
-          <span className="text-xs text-[var(--text-body)]">
-            Not linked to orders yet — nothing here changes an order.
+            {s.enabled ? "Enabled" : "Disabled"}
           </span>
         )}
       </div>
@@ -89,9 +81,11 @@ export default function QsIntegrationPage() {
       <div className="mb-4 flex flex-wrap gap-2">
         {(
           [
-            ["settings", "Connection & settings"],
-            ["bench", "Test bench"],
+            ["connection", "Connection"],
+            ["cron", "Cron"],
+            ["attempts", "Attempts"],
             ["shipments", "Shipments"],
+            ["bench", "Test bench"],
             ["log", "Call log"],
           ] as Array<[Tab, string]>
         ).map(([k, t]) => (
@@ -106,40 +100,18 @@ export default function QsIntegrationPage() {
         ))}
       </div>
 
-      {tab === "settings" && s && <SettingsTab s={s} onChange={setS} />}
-      {tab === "bench" && <BenchTab />}
+      {tab === "connection" && s && <ConnectionTab s={s} onChange={setS} />}
+      {tab === "cron" && s && <CronTab s={s} onChange={setS} />}
+      {tab === "attempts" && <AttemptsTab />}
       {tab === "shipments" && <ShipmentsTab />}
+      {tab === "bench" && <BenchTab />}
       {tab === "log" && <LogTab />}
     </div>
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-
-function SettingsTab({
-  s,
-  onChange,
-}: {
-  s: QsSettings;
-  onChange: (s: QsSettings) => void;
-}) {
-  const [account, setAccount] = React.useState(s.accountNumber ?? "");
-  const [token, setToken] = React.useState("");
-  const [baseUrl, setBaseUrl] = React.useState(s.baseUrl);
-  const [timeoutMs, setTimeoutMs] = React.useState(String(s.timeoutMs));
-  const [cronOn, setCronOn] = React.useState(s.cronEnabled);
-  const [interval, setIntervalMin] = React.useState(String(s.cronIntervalMin));
-  const [attempts, setAttempts] = React.useState(String(s.maxPushAttempts));
-  const [countries, setCountries] = React.useState(s.countryCodes ?? "");
-  const [actor, setActor] = React.useState(s.systemActorId ?? "");
-  const [delivered, setDelivered] = React.useState(s.deliveredCodes.join(", "));
-  const [returned, setReturned] = React.useState(s.returnedCodes.join(", "));
-  const [cancelled, setCancelled] = React.useState(s.cancelledCodes.join(", "));
+function useBusy() {
   const [busy, setBusy] = React.useState<string | null>(null);
-
-  const list = (v: string): string[] =>
-    v.split(",").map((x) => x.trim()).filter(Boolean);
-
   const run = async (name: string, fn: () => Promise<void>) => {
     setBusy(name);
     try {
@@ -150,6 +122,26 @@ function SettingsTab({
       setBusy(null);
     }
   };
+  return { busy, run };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+function ConnectionTab({
+  s,
+  onChange,
+}: {
+  s: QsSettings;
+  onChange: (s: QsSettings) => void;
+}) {
+  const ro = !s.canEditConnection;
+  const [account, setAccount] = React.useState(s.accountNumber ?? "");
+  const [token, setToken] = React.useState("");
+  const [baseUrl, setBaseUrl] = React.useState(s.baseUrl);
+  const [timeoutMs, setTimeoutMs] = React.useState(String(s.timeoutMs));
+  const [countries, setCountries] = React.useState(s.countryCodes ?? "");
+  const [actor, setActor] = React.useState(s.systemActorId ?? "");
+  const { busy, run } = useBusy();
 
   const save = () =>
     run("save", async () => {
@@ -158,18 +150,12 @@ function SettingsTab({
         accountNumber: account,
         ...(token ? { accessToken: token } : {}),
         timeoutMs: Number(timeoutMs),
-        cronEnabled: cronOn,
-        cronIntervalMin: Number(interval),
-        maxPushAttempts: Number(attempts),
         countryCodes: countries,
         ...(actor ? { systemActorId: actor } : {}),
-        deliveredCodes: list(delivered),
-        returnedCodes: list(returned),
-        cancelledCodes: list(cancelled),
       });
       setToken("");
       onChange(next);
-      notify.success("Settings saved");
+      notify.success("Saved");
     });
 
   const test = () =>
@@ -183,7 +169,104 @@ function SettingsTab({
   const toggle = () =>
     run("toggle", async () => {
       onChange(await setQsEnabled(!s.enabled));
-      notify.success(s.enabled ? "QS Integration disabled" : "QS Integration enabled");
+      notify.success(s.enabled ? "Disabled" : "Enabled");
+    });
+
+  return (
+    <div className="grid gap-4">
+      <section className={card}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <span className={label}>Account number</span>
+            <input className={input} disabled={ro} value={account} onChange={(e) => setAccount(e.target.value)} />
+          </div>
+          <div>
+            <span className={label}>Access token</span>
+            <input
+              className={input}
+              disabled={ro}
+              type="password"
+              autoComplete="new-password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder={s.hasAccessToken ? "••••••••" : ""}
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <span className={label}>Base URL</span>
+            <input className={input} disabled={ro} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          </div>
+          <div>
+            <span className={label}>Timeout (ms)</span>
+            <input className={input} disabled={ro} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} />
+          </div>
+          <div>
+            <span className={label}>Countries</span>
+            <input className={input} disabled={ro} value={countries} onChange={(e) => setCountries(e.target.value)} placeholder="SA" />
+          </div>
+          <div>
+            <span className={label}>System user ID</span>
+            <input className={input} disabled={ro} value={actor} onChange={(e) => setActor(e.target.value)} />
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" disabled={ro} onClick={save} loading={busy === "save"}>
+            Save
+          </Button>
+          <Button size="sm" variant="outline" disabled={ro} onClick={test} loading={busy === "test"}>
+            Test
+          </Button>
+          <Button
+            size="sm"
+            variant={s.enabled ? "danger" : "primary"}
+            disabled={ro}
+            onClick={toggle}
+            loading={busy === "toggle"}
+          >
+            {s.enabled ? "Disable" : "Enable"}
+          </Button>
+          {s.lastTestAt && (
+            <span className={`text-xs ${s.lastTestOk ? "text-success" : "text-danger"}`}>
+              {s.lastTestOk ? "OK" : "Failed"} · {when(s.lastTestAt)}
+            </span>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+
+function CronTab({
+  s,
+  onChange,
+}: {
+  s: QsSettings;
+  onChange: (s: QsSettings) => void;
+}) {
+  const ro = !s.canEditCron;
+  const [cronOn, setCronOn] = React.useState(s.cronEnabled);
+  const [interval, setIntervalMin] = React.useState(String(s.cronIntervalMin));
+  const [attempts, setAttempts] = React.useState(String(s.maxPushAttempts));
+  const [delivered, setDelivered] = React.useState(s.deliveredCodes.join(", "));
+  const [returned, setReturned] = React.useState(s.returnedCodes.join(", "));
+  const [cancelled, setCancelled] = React.useState(s.cancelledCodes.join(", "));
+  const { busy, run } = useBusy();
+
+  const save = () =>
+    run("save", async () => {
+      onChange(
+        await saveQsSettings({
+          cronEnabled: cronOn,
+          cronIntervalMin: Number(interval),
+          maxPushAttempts: Number(attempts),
+          deliveredCodes: list(delivered),
+          returnedCodes: list(returned),
+          cancelledCodes: list(cancelled),
+        }),
+      );
+      notify.success("Saved");
     });
 
   const cron = () =>
@@ -204,116 +287,46 @@ function SettingsTab({
   return (
     <div className="grid gap-4">
       <section className={card}>
-        <h2 className="mb-3 font-medium">Credentials</h2>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="flex items-end gap-2 pb-2 text-sm">
+            <input type="checkbox" disabled={ro} checked={cronOn} onChange={(e) => setCronOn(e.target.checked)} />
+            Enabled
+          </label>
           <div>
-            <span className={label}>Account number</span>
-            <input className={input} value={account} onChange={(e) => setAccount(e.target.value)} />
+            <span className={label}>Every (minutes)</span>
+            <input className={input} disabled={ro} value={interval} onChange={(e) => setIntervalMin(e.target.value)} />
           </div>
           <div>
-            <span className={label}>
-              Access token {s.hasAccessToken && "(saved — leave blank to keep)"}
-            </span>
-            <input
-              className={input}
-              type="password"
-              autoComplete="new-password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder={s.hasAccessToken ? "••••••••" : ""}
-            />
+            <span className={label}>Max attempts</span>
+            <input className={input} disabled={ro} value={attempts} onChange={(e) => setAttempts(e.target.value)} />
           </div>
-          <div className="sm:col-span-2">
-            <span className={label}>Base URL (https only)</span>
-            <input className={input} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
+          <div>
+            <span className={label}>Delivered words</span>
+            <input className={input} disabled={ro} value={delivered} onChange={(e) => setDelivered(e.target.value)} />
+          </div>
+          <div>
+            <span className={label}>Returned words</span>
+            <input className={input} disabled={ro} value={returned} onChange={(e) => setReturned(e.target.value)} />
+          </div>
+          <div>
+            <span className={label}>Cancelled words</span>
+            <input className={input} disabled={ro} value={cancelled} onChange={(e) => setCancelled(e.target.value)} />
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={save} loading={busy === "save"}>Save</Button>
-          <Button size="sm" variant="outline" onClick={test} loading={busy === "test"}>
-            Test connection
+          <Button size="sm" disabled={ro} onClick={save} loading={busy === "save"}>
+            Save
           </Button>
-          {s.lastTestAt && (
-            <span className={`text-xs ${s.lastTestOk ? "text-success" : "text-danger"}`}>
-              {s.lastTestOk ? "OK" : "Failed"} · {when(s.lastTestAt)} · {s.lastTestMessage}
-            </span>
-          )}
-        </div>
-      </section>
-
-      <section className={card}>
-        <h2 className="mb-3 font-medium">Behaviour</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <span className={label}>Request timeout (ms)</span>
-            <input className={input} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>Cron every (minutes)</span>
-            <input className={input} value={interval} onChange={(e) => setIntervalMin(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>Max push attempts</span>
-            <input className={input} value={attempts} onChange={(e) => setAttempts(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>Country scope (ISO-2, blank = all)</span>
-            <input className={input} value={countries} onChange={(e) => setCountries(e.target.value)} placeholder="SA" />
-          </div>
-          <div>
-            <span className={label}>System user id (cron moves orders as)</span>
-            <input className={input} value={actor} onChange={(e) => setActor(e.target.value)} />
-          </div>
-          <label className="flex items-end gap-2 pb-2 text-sm">
-            <input type="checkbox" checked={cronOn} onChange={(e) => setCronOn(e.target.checked)} />
-            Cron enabled
-          </label>
-        </div>
-        <h3 className="mb-2 mt-4 text-sm font-medium">Map QS words to OUR statuses (comma-separated, added to the built-ins). Built-in: new_order / approve → DIP</h3>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <span className={label}>= Delivered</span>
-            <input className={input} value={delivered} onChange={(e) => setDelivered(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>= Returned</span>
-            <input className={input} value={returned} onChange={(e) => setReturned(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>= QS cancel (order stays in DIP, flagged)</span>
-            <input className={input} value={cancelled} onChange={(e) => setCancelled(e.target.value)} />
-          </div>
-        </div>
-        <div className="mt-3">
-          <Button size="sm" onClick={save} loading={busy === "save"}>Save</Button>
-        </div>
-      </section>
-
-      <section className={card}>
-        <h2 className="mb-1 font-medium">Master switch</h2>
-        <p className="mb-3 text-xs text-[var(--text-body)]">
-          Off = nothing touches an order. It can only be turned on after a passing
-          connection test, a system user, and the link to orders being wired.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            variant={s.enabled ? "danger" : "primary"}
-            onClick={toggle}
-            loading={busy === "toggle"}
-          >
-            {s.enabled ? "Disable" : "Enable"}
+          <Button size="sm" variant="outline" disabled={ro} onClick={cron} loading={busy === "cron"}>
+            Run now
           </Button>
-          <Button size="sm" variant="outline" onClick={sync} loading={busy === "sync"}>
-            Sync tracking now
+          <Button size="sm" variant="outline" disabled={ro} onClick={sync} loading={busy === "sync"}>
+            Sync now
           </Button>
-          <Button size="sm" variant="outline" onClick={cron} loading={busy === "cron"}>
-            Run cron cycle now
-          </Button>
+          <span className="text-xs text-[var(--text-body)]">
+            {when(s.lastCronAt)} {s.lastCronSummary && `— ${s.lastCronSummary}`}
+          </span>
         </div>
-        <p className="mt-3 text-xs text-[var(--text-body)]">
-          Last cron: {when(s.lastCronAt)} {s.lastCronSummary && `— ${s.lastCronSummary}`}
-        </p>
       </section>
     </div>
   );
@@ -331,25 +344,12 @@ function BenchTab() {
   const [skip, setSkip] = React.useState(false);
   const [ref, setRef] = React.useState("");
   const [res, setRes] = React.useState<QsSandboxResult | null>(null);
-  const [busy, setBusy] = React.useState<string | null>(null);
-
-  const list = (v: string): string[] =>
-    v.split(",").map((x) => x.trim()).filter(Boolean);
-  const run = async (n: string, fn: () => Promise<void>) => {
-    setBusy(n);
-    try {
-      await fn();
-    } catch (e) {
-      notify.error(friendlyMessage(e).message);
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { busy, run } = useBusy();
 
   return (
     <div className="grid gap-4">
       <section className={card}>
-        <h2 className="mb-2 font-medium">Product quantity</h2>
+        <h2 className="mb-2 font-medium">Quantity</h2>
         <div className="flex flex-wrap gap-2">
           <input className={`${input} max-w-md`} value={skus} onChange={(e) => setSkus(e.target.value)} />
           <Button size="sm" loading={busy === "q"} onClick={() => run("q", async () => setQty(await fetchQsQuantities(list(skus))))}>
@@ -361,7 +361,7 @@ function BenchTab() {
             {qty.map((q) => (
               <li key={q.sku} className={q.found ? "" : "text-danger"}>
                 <span className="font-mono">{q.sku}</span> —{" "}
-                {q.found ? `${q.name}: ${q.available} available` : q.message}
+                {q.found ? `${q.name}: ${q.available}` : q.message}
               </li>
             ))}
           </ul>
@@ -369,7 +369,7 @@ function BenchTab() {
       </section>
 
       <section className={card}>
-        <h2 className="mb-2 font-medium">Track AWBs</h2>
+        <h2 className="mb-2 font-medium">Track</h2>
         <div className="flex flex-wrap gap-2">
           <input className={`${input} max-w-md`} value={awbs} onChange={(e) => setAwbs(e.target.value)} />
           <Button size="sm" loading={busy === "t"} onClick={() => run("t", async () => setTrack(await fetchQsTrack(list(awbs))))}>
@@ -380,15 +380,9 @@ function BenchTab() {
           <ul className="mt-3 text-sm">
             {track.map((t) => (
               <li key={t.awb}>
-                <span className="font-mono">{t.awb}</span> — {t.code} / {t.substatus} → our order status:{" "}
-                <b>{t.orderStatus.toUpperCase()}</b>
-                {t.hold && (
-                  <span className="text-warning">
-                    {" "}
-                    — QS cancelled it: order stays, needs a decision
-                  </span>
-                )}
-                {!t.recognised && <span className="text-warning"> (unrecognised code)</span>}
+                <span className="font-mono">{t.awb}</span> — {t.code} / {t.substatus} → <b>{t.orderStatus.toUpperCase()}</b>
+                {t.hold && <span className="text-warning"> · cancelled at QS</span>}
+                {!t.recognised && <span className="text-warning"> · unknown code</span>}
               </li>
             ))}
           </ul>
@@ -396,11 +390,7 @@ function BenchTab() {
       </section>
 
       <section className={card}>
-        <h2 className="mb-1 font-medium">Sandbox order (straight to QS, no order of ours)</h2>
-        <p className="mb-3 text-xs text-[var(--text-body)]">
-          Uses a fixed demo customer. Try a huge quantity, an unknown SKU, or the
-          same reference twice (QS answers code 22 with the original AWB).
-        </p>
+        <h2 className="mb-2 font-medium">Test order</h2>
         <div className="grid gap-3 sm:grid-cols-4">
           <div>
             <span className={label}>SKU</span>
@@ -411,12 +401,12 @@ function BenchTab() {
             <input className={input} value={pieces} onChange={(e) => setPieces(e.target.value)} />
           </div>
           <div>
-            <span className={label}>Reference (optional)</span>
+            <span className={label}>Reference</span>
             <input className={input} value={ref} onChange={(e) => setRef(e.target.value)} />
           </div>
           <label className="flex items-end gap-2 pb-2 text-sm">
             <input type="checkbox" checked={skip} onChange={(e) => setSkip(e.target.checked)} />
-            Skip our stock check
+            Skip stock check
           </label>
         </div>
         <div className="mt-3">
@@ -441,13 +431,13 @@ function BenchTab() {
               )
             }
           >
-            Send test order
+            Send
           </Button>
         </div>
         {res && (
           <p className={`mt-3 text-sm ${res.ok ? "text-success" : "text-danger"}`}>
-            {res.ok ? "Created" : "Refused"}: {res.message}
-            {res.awb && <> — AWB <span className="font-mono">{res.awb}</span></>}
+            {res.message}
+            {res.awb && <> — <span className="font-mono">{res.awb}</span></>}
           </p>
         )}
       </section>
@@ -481,17 +471,22 @@ function Pager({
   );
 }
 
-function ShipmentsTab() {
+const SOURCE: Record<string, string> = { manual: "Manual", bulk: "Bulk", auto: "Auto" };
+
+function AttemptsTab() {
   const [page, setPage] = React.useState(1);
-  const [state, setState] = React.useState("");
   const [search, setSearch] = React.useState("");
-  const [rows, setRows] = React.useState<QsShipment[]>([]);
+  const [day, setDay] = React.useState("");
+  const [failed, setFailed] = React.useState(false);
+  const [rows, setRows] = React.useState<QsAttempt[]>([]);
   const [pages, setPages] = React.useState(1);
   const [err, setErr] = React.useState<string | null>(null);
+  const [tick, setTick] = React.useState(0);
+  const { busy, run } = useBusy();
 
   React.useEffect(() => {
     let live = true;
-    fetchQsShipments(page, state, search)
+    fetchQsAttempts(page, search, day, failed)
       .then((r) => {
         if (!live) return;
         setRows(r.items);
@@ -502,7 +497,134 @@ function ShipmentsTab() {
     return () => {
       live = false;
     };
-  }, [page, state, search]);
+  }, [page, search, day, failed, tick]);
+
+  const retry = (orderId: string) =>
+    run(orderId, async () => {
+      const [r] = await qsRetryMove([orderId]);
+      if (r?.moved || r?.outcome === "pushed" || r?.outcome === "already") {
+        notify.success(r.moved ? "Moved to DIP" : r.message);
+      } else {
+        notify.error(r?.message ?? "Failed");
+      }
+      setTick((t) => t + 1);
+    });
+
+  return (
+    <section className={card}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          className={`${input} max-w-xs`}
+          placeholder="Order ID / AWB"
+          value={search}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
+        />
+        <input
+          type="date"
+          className={`${input} max-w-[170px]`}
+          value={day}
+          onChange={(e) => {
+            setDay(e.target.value);
+            setPage(1);
+          }}
+        />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={failed}
+            onChange={(e) => {
+              setFailed(e.target.checked);
+              setPage(1);
+            }}
+          />
+          Failed only
+        </label>
+      </div>
+      {err && <p className="text-sm text-danger">{err}</p>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="text-xs text-[var(--text-body)]">
+            <tr>
+              <th className="p-2">When</th>
+              <th className="p-2">Order</th>
+              <th className="p-2">By</th>
+              <th className="p-2">Result</th>
+              <th className="p-2">AWB</th>
+              <th className="p-2">Feedback</th>
+              <th className="p-2" />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-t border-[var(--border)]">
+                <td className="p-2 text-xs">{when(r.createdAt)}</td>
+                <td className="p-2 font-mono">#{r.orderId}</td>
+                <td className="p-2">{SOURCE[r.source] ?? r.source}</td>
+                <td className={`p-2 ${r.ok ? "text-success" : "text-danger"}`}>
+                  {r.ok ? "Moved" : "Failed"}
+                </td>
+                <td className="p-2 font-mono">{r.awb ?? "—"}</td>
+                <td className="max-w-xs p-2 text-xs text-danger">{r.message ?? ""}</td>
+                <td className="p-2">
+                  {!r.ok && r.orderStatus === "wfd" && (
+                    <Button size="sm" variant="outline" loading={busy === r.orderId} onClick={() => retry(r.orderId)}>
+                      Retry
+                    </Button>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td className="p-3 text-[var(--text-body)]" colSpan={7}>
+                  No attempts.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={page} pages={pages} onPage={setPage} />
+    </section>
+  );
+}
+
+function ShipmentsTab() {
+  const [page, setPage] = React.useState(1);
+  const [state, setState] = React.useState("");
+  const [search, setSearch] = React.useState("");
+  const [day, setDay] = React.useState("");
+  const [rows, setRows] = React.useState<QsShipment[]>([]);
+  const [pages, setPages] = React.useState(1);
+  const [err, setErr] = React.useState<string | null>(null);
+  const [tick, setTick] = React.useState(0);
+  const { busy, run } = useBusy();
+
+  React.useEffect(() => {
+    let live = true;
+    fetchQsShipments(page, state, search, day)
+      .then((r) => {
+        if (!live) return;
+        setRows(r.items);
+        setPages(r.pageInfo.totalPages);
+        setErr(null);
+      })
+      .catch((e) => live && setErr(friendlyMessage(e).message));
+    return () => {
+      live = false;
+    };
+  }, [page, state, search, day, tick]);
+
+  const retry = (orderId: string) =>
+    run(orderId, async () => {
+      const [r] = await qsRetryMove([orderId]);
+      if (r?.moved) notify.success("Moved to DIP");
+      else notify.error(r?.message ?? "Failed");
+      setTick((t) => t + 1);
+    });
 
   return (
     <section className={card}>
@@ -515,7 +637,7 @@ function ShipmentsTab() {
             setPage(1);
           }}
         >
-          <option value="">All states</option>
+          <option value="">All</option>
           {["pushing", "pushed", "out_of_stock", "failed", "delivered", "returned", "cancelled"].map((x) => (
             <option key={x} value={x}>
               {x}
@@ -524,10 +646,19 @@ function ShipmentsTab() {
         </select>
         <input
           className={`${input} max-w-xs`}
-          placeholder="Order id / AWB / reference"
+          placeholder="Order ID / AWB"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
+            setPage(1);
+          }}
+        />
+        <input
+          type="date"
+          className={`${input} max-w-[170px]`}
+          value={day}
+          onChange={(e) => {
+            setDay(e.target.value);
             setPage(1);
           }}
         />
@@ -544,6 +675,7 @@ function ShipmentsTab() {
               <th className="p-2">Tries</th>
               <th className="p-2">Problem</th>
               <th className="p-2">Created</th>
+              <th className="p-2" />
             </tr>
           </thead>
           <tbody>
@@ -558,12 +690,19 @@ function ShipmentsTab() {
                 <td className="p-2">{r.attempts}</td>
                 <td className="max-w-xs p-2 text-xs text-danger">{r.moveError ?? r.lastError ?? ""}</td>
                 <td className="p-2 text-xs">{when(r.createdAt)}</td>
+                <td className="p-2">
+                  {(r.state === "failed" || r.state === "out_of_stock" || (r.state === "pushed" && !r.orderMovedAt)) && (
+                    <Button size="sm" variant="outline" loading={busy === r.orderId} onClick={() => retry(r.orderId)}>
+                      Retry
+                    </Button>
+                  )}
+                </td>
               </tr>
             ))}
             {rows.length === 0 && (
               <tr>
-                <td className="p-3 text-[var(--text-body)]" colSpan={7}>
-                  No shipments yet.
+                <td className="p-3 text-[var(--text-body)]" colSpan={8}>
+                  No shipments.
                 </td>
               </tr>
             )}
@@ -597,9 +736,6 @@ function LogTab() {
 
   return (
     <section className={card}>
-      <p className="mb-2 text-xs text-[var(--text-body)]">
-        Every call to QS, 14 days. Credentials and customer details are never stored here.
-      </p>
       <table className="w-full text-left text-sm">
         <thead className="text-xs text-[var(--text-body)]">
           <tr>

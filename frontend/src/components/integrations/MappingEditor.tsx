@@ -46,6 +46,7 @@ export function MappingEditor({
   onChange,
   typeLabel,
   detectedHeaders,
+  isGoogleSheet,
 }: {
   value: { fields: MappingLine[]; products: MappingLine[]; extras: MappingLine[] } | null;
   onChange: (
@@ -55,6 +56,8 @@ export function MappingEditor({
   /** Real column names read from row 1 of a linked Google Sheet (053). When
    *  present, the auto-fill button matches them against the canonical vocabulary. */
   detectedHeaders?: string[] | null;
+  /** Whether this is a Google Sheet integration (for showing template download). */
+  isGoogleSheet?: boolean;
 }) {
   const { t } = useI18n();
 
@@ -209,7 +212,7 @@ export function MappingEditor({
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold">Field mapping</h2>
-          {detectedHeaders?.length ? (
+          {isGoogleSheet ? (
             <div className="flex items-center gap-2">
               <a
                 href="/Template.xlsx"
@@ -220,14 +223,16 @@ export function MappingEditor({
                 <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 Template
               </a>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={applyAutofill}
-              >
-                Auto fill
-              </Button>
+              {detectedHeaders?.length ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={applyAutofill}
+                >
+                  Auto fill
+                </Button>
+              ) : null}
             </div>
           ) : null}
         </div>
