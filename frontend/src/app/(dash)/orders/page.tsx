@@ -81,12 +81,12 @@ type ViewKey =
   | "returned";
 
 /**
- * Orders lands on the current month, not all-time. The value is shared by the
+ * Orders lands on the current year, not all-time. The value is shared by the
  * table (its date baseline) and the status strip (which must count the SAME
  * window) — an untouched URL carries no `date` param, so the strip cannot read
  * this back and has to be told.
  */
-const ORDERS_DATE_PRESET = "this_month" as const;
+const ORDERS_DATE_PRESET = "this_year" as const;
 
 /**
  * Sheet columns offered by the export dialog's "Customize Columns". Keys mirror
