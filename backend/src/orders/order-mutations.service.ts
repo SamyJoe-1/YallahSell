@@ -75,6 +75,11 @@ const CONTEXT_SELECT = {
   /// resolved on read: the feed must still read correctly after the order is
   /// archived or the client renamed.
   clientName: true,
+  /// The confirm checkpoint reads these four — see `transition`.
+  clientPhone: true,
+  clientAddress: true,
+  clientCity: true,
+  clientCityId: true,
   /// Needed by the notification addressed arm: the assigned agent is one of the
   /// two people an order event is delivered to by name.
   agentId: true,
@@ -283,7 +288,26 @@ export class OrderMutationsService {
                 { rule: 'illegal_transition' },
               );
             }
-            if (to === 'cancelled' && !cancelReasonId) {
+            // ▲ CONFIRM CHECKPOINT. An order cannot be confirmed without a way to
+          // reach and deliver to the customer: phone, country, city, address.
+          // Every field missing is named at once, not one failed click each.
+          if (to === 'confirmed') {
+            const blank = (v: string | null | undefined): boolean =>
+              !v || v.trim() === '';
+            const missing: string[] = [];
+            if (blank(order.clientPhone)) missing.push('phone');
+            if (!order.countryId) missing.push('country');
+            if (!order.clientCityId && blank(order.clientCity))
+              missing.push('city');
+            if (blank(order.clientAddress)) missing.push('address');
+            if (missing.length > 0) {
+              throw AppException.validation(
+                `Cannot confirm — missing: ${missing.join(', ')}`,
+                { field: missing[0], missing },
+              );
+            }
+          }
+          if (to === 'cancelled' && !cancelReasonId) {
               throw AppException.validation(
                 'A cancellation reason is required',
                 {

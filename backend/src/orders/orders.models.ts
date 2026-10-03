@@ -624,6 +624,7 @@ export class OrderDetailModel {
   /** Display glyph for `currencyCode` (`country.currency_symbol`, code as
    *  fallback) — what every money cell renders. */
   @Field() currencySymbol!: string;
+  @Field(() => String, { nullable: true }) countryName!: string | null;
   @Field(() => ID) merchantId!: string;
   @Field(() => String, {
     nullable: true,

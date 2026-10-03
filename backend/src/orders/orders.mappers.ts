@@ -228,6 +228,9 @@ export class OrdersMapper {
       countryId: o.countryId,
       currencyCode: o.currencyCode,
       currencySymbol: o.currencySymbol ?? o.currencyCode,
+      // Absent on a document cached before this field existed — the client
+      // then shows the id and currency without a name.
+      countryName: (o as { countryName?: string | null }).countryName ?? null,
       merchantId: o.merchantId.toString(),
       merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,

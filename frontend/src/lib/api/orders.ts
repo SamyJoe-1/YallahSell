@@ -296,6 +296,8 @@ export interface OrderDetail {
   dispatchStageLabelKey: MessageKey | null;
   epoch: number;
   countryId: number;
+  /** Null on a document cached before the field existed. */
+  countryName: string | null;
   currencyCode: string;
   /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
   currencySymbol: string;
@@ -594,7 +596,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
     `query Order($id: ID!) {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
-         epoch countryId currencyCode currencySymbol
+         epoch countryId countryName currencyCode currencySymbol
          merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng

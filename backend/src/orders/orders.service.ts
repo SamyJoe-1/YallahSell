@@ -1651,6 +1651,10 @@ export class OrdersService {
         });
         const currencySymbol =
           currencyRow?.currencySymbol ?? order.currencyCode;
+        const countryRow = await this.db.country.findUnique({
+          where: { id: order.countryId },
+          select: { nameEn: true },
+        });
 
         // WHO made each call. Resolved as ONE batched query over the distinct
         // agent ids on this order — never a lookup per contact row, which is
@@ -1701,6 +1705,7 @@ export class OrdersService {
         return {
           ...order,
           currencySymbol,
+          countryName: countryRow?.nameEn ?? null,
           estimatedDeliveryFee: estimatedFees?.deliveryFee ?? null,
           estimatedCallcenterFee: estimatedFees?.callcenterFee ?? null,
           items: order.items.map((i) => ({

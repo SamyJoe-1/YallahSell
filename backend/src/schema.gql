@@ -2759,6 +2759,7 @@ type OrderDetail {
   confirmedAt: DateTime
   contacts: [OrderContact!]!
   countryId: Int!
+  countryName: String
   createdAt: DateTime!
   currencyCode: String!
   currencySymbol: String!
