@@ -17,7 +17,8 @@
  *
  * Idempotent. Re-running changes nothing and reports zero new grants.
  *
- *   node scripts/sync-permissions.mjs
+ *   node scripts/sync-permissions.mjs            additive only
+ *   node scripts/sync-permissions.mjs --reset    also re-grant developer + merchant everything
  */
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -91,9 +92,15 @@ console.log(`permissions: ${PERMISSIONS.length} declared, ${created} newly creat
 // before AND after `node scripts/sync-roles.mjs` has run on a given database.
 const everythingRoleKey =
   (await prisma.role.findUnique({ where: { key: 'developer' } })) ? 'developer' : 'super-admin';
+// Default: ADDITIVE ONLY. Developer and merchant receive just the keys created
+// by this run, so a grant you removed from them in the dashboard stays removed.
+// `--reset` is the one deliberate way to re-grant them everything:
+//   node scripts/sync-permissions.mjs --reset
+const RESET = process.argv.includes('--reset');
+const everything = PERMISSIONS.map(([k]) => k);
 const granted =
-  (await link(everythingRoleKey, PERMISSIONS.map(([k]) => k))) +
-  (await link('merchant', SELLER_PERMS));
+  (await link(everythingRoleKey, RESET ? everything : everything.filter((k) => newKeys.has(k)))) +
+  (await link('merchant', RESET ? SELLER_PERMS : SELLER_PERMS.filter((k) => newKeys.has(k))));
 
 /**
  * ADDITIVE role backfill — hands out ONLY the keys created by this run, and
