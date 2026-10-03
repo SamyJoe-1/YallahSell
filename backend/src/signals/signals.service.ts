@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { AuthzService } from '../authz/authz.service';
 import {
@@ -55,13 +60,32 @@ type Tx = Pick<
  * `NotificationsService.emit`, for the same reason.
  */
 @Injectable()
-export class SignalsService {
+export class SignalsService implements OnModuleInit, OnModuleDestroy {
   private static readonly logger = new Logger(SignalsService.name);
+
+  /** Daily. Rows past the 2-day window are invisible anyway; this reclaims them. */
+  private static readonly SWEEP_MS = 86_400_000;
+  private timer?: NodeJS.Timeout;
 
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly authz: AuthzService,
   ) {}
+
+  onModuleInit(): void {
+    const run = (): void => {
+      this.sweep().catch((err: Error) =>
+        SignalsService.logger.error(`signal sweep failed: ${err.message}`),
+      );
+    };
+    run();
+    this.timer = setInterval(run, SignalsService.SWEEP_MS);
+    this.timer.unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.timer) clearInterval(this.timer);
+  }
 
   // ── Produce ────────────────────────────────────────────────────────────────
 

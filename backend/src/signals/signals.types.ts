@@ -123,11 +123,10 @@ export const SIGNAL_WINDOW_HOURS = 48;
 export const SIGNAL_CAP = 99;
 
 /**
- * How long a signal row survives. The badge only ever looks at
- * SIGNAL_WINDOW_HOURS; the extra days exist so "why did the counter say 12 on
- * Tuesday?" is answerable, not because anything reads them.
+ * How long a signal row survives. Matches SIGNAL_WINDOW_HOURS (2 days): older
+ * signals are never shown and are deleted by the daily sweep.
  */
-export const SIGNAL_RETENTION_DAYS = 7;
+export const SIGNAL_RETENTION_DAYS = 3;
 
 /** What an emit site supplies. */
 export interface SignalInput {
