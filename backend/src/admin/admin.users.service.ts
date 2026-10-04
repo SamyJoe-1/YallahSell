@@ -372,6 +372,20 @@ export class AdminUsersService {
     });
   }
 
+  /**
+   * A pasted list of user ids, or null when the box is anything else.
+   * Strict on purpose: 2+ tokens, EVERY token 1–18 digits with no leading zero
+   * (ids never have one; a phone like "050 123 4567" does, so it stays a phone).
+   */
+  private static bulkIdList(raw?: string | null): bigint[] | null {
+    const q = (raw ?? '').trim();
+    if (!q) return null;
+    const tokens = [...new Set(q.split(/[\s,;]+/).filter(Boolean))];
+    if (tokens.length < 2) return null;
+    if (!tokens.every((t) => /^[1-9]\d{0,17}$/.test(t))) return null;
+    return tokens.map((t) => BigInt(t));
+  }
+
   private buildWhere(args: AdminUsersArgs): Prisma.UserWhereInput {
     const w = resolveDateWindow(args.datePreset, args.dateFrom, args.dateTo);
     const where: Prisma.UserWhereInput = {
@@ -389,7 +403,9 @@ export class AdminUsersService {
     // A checked-rows export means "exactly these users". Applying the date
     // window on top would silently drop any picked user created outside it,
     // which is why the client also hides the date control once rows are ticked.
-    if (!picked && (w.gte || w.lt)) {
+    // Same reasoning for a pasted id list: "these exact users", wherever created.
+    const bulkIds = AdminUsersService.bulkIdList(args.search);
+    if (!picked && !bulkIds && (w.gte || w.lt)) {
       where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
     }
 
@@ -397,7 +413,12 @@ export class AdminUsersService {
     // (see common/search-query.ts). `contains` cannot use a B-tree prefix, so
     // the text path is a scan on a large table — which is exactly why the date
     // window defaults to this_month and bounds it. The id path is a PK seek.
-    const found = searchWhere<Prisma.UserWhereInput>(
+    // Bulk: 2+ plain ids pasted (comma / space / newline separated) → one
+    // indexed PK `IN`. Anything else — a single id, text, a "john doe" name, a
+    // phone — never enters this branch and takes the exact path below.
+    const found = bulkIds
+      ? { OR: [{ id: { in: bulkIds } }] }
+      : searchWhere<Prisma.UserWhereInput>(
       args.search,
       (q) => [
         // Username first: it is the only one of these a viewer without
@@ -414,7 +435,7 @@ export class AdminUsersService {
     // "+" or spaces is digits-only too — so for users, 4+ digits ALSO matches
     // phone (short ones stay id-only: "12" as a phone fragment is noise).
     const digits = (args.search ?? '').trim();
-    if (found && 'OR' in found && /^\d{4,18}$/.test(digits)) {
+    if (!bulkIds && found && 'OR' in found && /^\d{4,18}$/.test(digits)) {
       found.OR.push({ phone: { contains: digits } });
     }
     if (found) {
