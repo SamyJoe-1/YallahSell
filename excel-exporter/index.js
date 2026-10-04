@@ -128,12 +128,7 @@ function styleHeader(headerRow) {
  * so peak memory is one row regardless of row count — an `image` column is just
  * a formula cell, it costs nothing extra.
  */
-async function writeStreaming(res, sheetName, columns, rows) {
-  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
-    stream: res,
-    useSharedStrings: false,
-    useStyles: true,
-  });
+async function writeSheet(wb, sheetName, columns, rows) {
   const sheet = wb.addWorksheet(String(sheetName || 'Export').slice(0, 31), {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
@@ -168,6 +163,24 @@ async function writeStreaming(res, sheetName, columns, rows) {
     row.commit();
   }
   await sheet.commit();
+}
+
+/**
+ * One streaming path for every export. Rows are flushed as they are committed,
+ * so peak memory is one row regardless of row count — an `image` column is just
+ * a formula cell, it costs nothing extra. `extraSheets` are written one after
+ * another (the streaming writer needs each sheet committed before the next).
+ */
+async function writeStreaming(res, sheetName, columns, rows, extraSheets = []) {
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
+    stream: res,
+    useSharedStrings: false,
+    useStyles: true,
+  });
+  await writeSheet(wb, sheetName, columns, rows);
+  for (const s of extraSheets) {
+    await writeSheet(wb, s.name, s.columns, s.rows);
+  }
   await wb.commit();
 }
 
@@ -175,14 +188,15 @@ async function writeStreaming(res, sheetName, columns, rows) {
  * POST /export
  *   { filename?: string, sheetName?: string,
  *     columns: [{ key, label, type?: text|number|date|bool|image, width? }],
- *     rows: [ {...} ] }
+ *     rows: [ {...} ],
+ *     extraSheets?: [{ name, columns, rows }] }   // additional worksheets
  *   → 200 application/vnd.openxmlformats-...sheet (binary)
  *
  * `type: 'image'` — the row value is an http(s) URL, written into the cell as
  * `=IMAGE("<url>", 1)`. See the block at the top of this file.
  */
 app.post('/export', async (req, res) => {
-  const { filename, sheetName, columns, rows } = req.body || {};
+  const { filename, sheetName, columns, rows, extraSheets } = req.body || {};
 
   if (!Array.isArray(columns) || !Array.isArray(rows)) {
     return res
@@ -205,7 +219,13 @@ app.post('/export', async (req, res) => {
   res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
 
   try {
-    await writeStreaming(res, sheetName, columns, rows);
+    const extras = Array.isArray(extraSheets)
+      ? extraSheets.filter(
+          (s) =>
+            s && Array.isArray(s.columns) && s.columns.length && Array.isArray(s.rows),
+        )
+      : [];
+    await writeStreaming(res, sheetName, columns, rows, extras);
   } catch (err) {
     console.error('[exporter] failed:', err);
     // Once streaming has begun the headers are already sent, so a mid-stream

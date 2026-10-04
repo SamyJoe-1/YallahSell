@@ -20,6 +20,14 @@ import { describeWindow, resolveDateWindow } from './admin.util';
 export interface ExportChunk {
   rows: object[];
   total: number;
+  /** Rows for the optional second sheet (see `ExportSheet`), for this chunk. */
+  extraRows?: object[];
+}
+
+/** A second worksheet written after the main one, fed by `ExportChunk.extraRows`. */
+export interface ExportSheet {
+  name: string;
+  columns: ExportColumn[];
 }
 
 /** Fetch one page of a list, for export. Supplied by the resolver per kind. */
@@ -120,6 +128,8 @@ export class AdminExportService {
     opts: {
       kind: string;
       columns: ExportColumn[];
+      /** Optional second worksheet; the fetcher fills it via `extraRows`. */
+      extraSheet?: ExportSheet;
       args: AdminListArgs;
       ownerId: bigint;
     },
@@ -136,7 +146,11 @@ export class AdminExportService {
       rowsTotal: 0,
       filename: `${opts.kind}-${stamp}.xlsx`,
       windowLabel: describeWindow(
-        resolveDateWindow(opts.args.datePreset, opts.args.dateFrom, opts.args.dateTo),
+        resolveDateWindow(
+          opts.args.datePreset,
+          opts.args.dateFrom,
+          opts.args.dateTo,
+        ),
       ),
     };
     await this.put(state);
@@ -144,11 +158,13 @@ export class AdminExportService {
     // Fire and forget. The catch is not optional: an unhandled rejection here
     // would take down the process, and a failed export must fail the JOB, not
     // the API.
-    void this.run(state, opts.columns, fetch).catch((e: unknown) => {
-      this.logger.error(
-        `export ${id} crashed: ${e instanceof Error ? e.message : String(e)}`,
-      );
-    });
+    void this.run(state, opts.columns, fetch, opts.extraSheet).catch(
+      (e: unknown) => {
+        this.logger.error(
+          `export ${id} crashed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      },
+    );
 
     return this.toModel(state);
   }
@@ -157,12 +173,14 @@ export class AdminExportService {
     state: JobState,
     columns: ExportColumn[],
     fetch: ExportFetcher,
+    extraSheet?: ExportSheet,
   ): Promise<void> {
     try {
       state.status = 'running';
       await this.put(state);
 
       const all: object[] = [];
+      const extra: object[] = [];
       let page = 1;
 
       for (;;) {
@@ -176,6 +194,7 @@ export class AdminExportService {
           }
         }
         all.push(...chunk.rows);
+        if (chunk.extraRows) extra.push(...chunk.extraRows);
         state.rowsDone = all.length;
         // Progress is the real ratio of rows fetched. It is reported at 99%
         // maximum until the file exists, because encoding and transfer are
@@ -197,7 +216,12 @@ export class AdminExportService {
         page += 1;
       }
 
-      const buf = await this.encode(state.filename, columns, all);
+      const buf = await this.encode(
+        state.filename,
+        columns,
+        all,
+        extraSheet ? { ...extraSheet, rows: extra } : undefined,
+      );
       await mkdir(this.dir, { recursive: true });
       await writeFile(join(this.dir, `${state.id}.xlsx`), buf);
 
@@ -226,6 +250,7 @@ export class AdminExportService {
     filename: string,
     columns: ExportColumn[],
     rows: object[],
+    extraSheet?: ExportSheet & { rows: object[] },
   ): Promise<Buffer> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 120_000);
@@ -233,7 +258,12 @@ export class AdminExportService {
       const res = await fetch(`${this.serviceUrl}/export`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename, columns, rows }),
+        body: JSON.stringify({
+          filename,
+          columns,
+          rows,
+          ...(extraSheet ? { extraSheets: [extraSheet] } : {}),
+        }),
         signal: controller.signal,
       });
       if (!res.ok) {

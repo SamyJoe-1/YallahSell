@@ -125,6 +125,7 @@ import {
   AdminExportService,
   type ExportColumn,
   type ExportFetcher,
+  type ExportSheet,
 } from './admin.export.service';
 import { absoluteMediaUrl, productPublicUrl } from '../common/public-urls';
 
@@ -373,17 +374,13 @@ export class AdminResolver {
 
   @Query(() => AdminTraderPageModel)
   @Permissions('traders.view')
-  adminTraders(
-    @Args() args: AdminTradersArgs,
-  ): Promise<AdminTraderPageModel> {
+  adminTraders(@Args() args: AdminTradersArgs): Promise<AdminTraderPageModel> {
     return this.catalog.traders(args);
   }
 
   @Mutation(() => Int)
   @Permissions('traders.manage')
-  adminSaveTrader(
-    @Args('input') input: TraderInput,
-  ): Promise<number> {
+  adminSaveTrader(@Args('input') input: TraderInput): Promise<number> {
     return this.writes.saveTrader(input);
   }
 
@@ -1248,7 +1245,9 @@ export class AdminResolver {
       { key: 'productUrl', label: 'Product Link', width: 48 },
       { key: 'categoryName', label: 'Category', width: 22 },
       { key: 'markets', label: 'Markets', width: 34 },
-      { key: 'skus', label: 'SKUs', width: 40 },
+      // First SKU only (drop-shipping first, then lowest id) — its stock and its
+      // price. Every SKU is on the "SKUs" sheet.
+      { key: 'skus', label: 'SKU', width: 28 },
       { key: 'availableUnits', label: 'Stock', type: 'number', width: 10 },
       { key: 'fromPrice', label: 'Price', type: 'number', width: 12 },
       { key: 'currencyCode', label: 'Currency', width: 10 },
@@ -1408,6 +1407,21 @@ export class AdminResolver {
     ],
   };
 
+  /** The "SKUs" worksheet of the Products export: one row per live SKU. */
+  private static readonly PRODUCT_SKU_SHEET: ExportSheet = {
+    name: 'SKUs',
+    columns: [
+      { key: 'productId', label: 'Product ID', type: 'int', width: 11 },
+      { key: 'productTitle', label: 'Product title', width: 40 },
+      { key: 'code', label: 'SKU', width: 28 },
+      { key: 'countryName', label: 'Country', width: 18 },
+      { key: 'supplyModel', label: 'Supply model', width: 16 },
+      { key: 'stock', label: 'Stock', type: 'number', width: 10 },
+      { key: 'price', label: 'Price', type: 'number', width: 12 },
+      { key: 'currencyCode', label: 'Currency', width: 10 },
+    ],
+  };
+
   /**
    * Start an export of the list the user is looking at.
    *
@@ -1427,7 +1441,17 @@ export class AdminResolver {
     if (!columns || !fetcher) {
       throw new Error(`Unknown export kind: ${kind}`);
     }
-    return this.exports.start({ kind, columns, args, ownerId: me.id }, fetcher);
+    return this.exports.start(
+      {
+        kind,
+        columns,
+        extraSheet:
+          kind === 'products' ? AdminResolver.PRODUCT_SKU_SHEET : undefined,
+        args,
+        ownerId: me.id,
+      },
+      fetcher,
+    );
   }
 
   @Query(() => ExportJobModel)
@@ -1480,39 +1504,61 @@ export class AdminResolver {
           const r = await this.catalog.products(
             withPage(base as AdminProductsArgs, page, perPage),
           );
-          // SKU codes for this page — a bounded follow-up, so the sheet lists
-          // the codes themselves, not a count.
-          const skus = await this.catalog.skuCodesForProducts(
+          // A merchant exports only his own products/SKUs — the same pin the
+          // list applies; never trusted from the client.
+          const merchantId = (await this.isMerchantCaller(me.id))
+            ? me.id.toString()
+            : ((base as AdminProductsArgs).merchantId ?? undefined);
+          // SKUs for this page — a bounded follow-up. The product row carries
+          // the FIRST SKU (+ its stock/price); the rest go on the SKUs sheet.
+          const skus = await this.catalog.skusForProducts(
             r.rows.map((p) => Number(p.id)),
+            merchantId,
+          );
+          const extraRows = r.rows.flatMap((p) =>
+            (skus.get(Number(p.id)) ?? []).map((s) => ({
+              productId: p.id,
+              productTitle: p.title,
+              ...s,
+            })),
           );
           return {
             total: r.pageInfo.total,
-            rows: r.rows.map((p) => ({
-              ...p,
-              titleEn: p.title,
-              // Country NAMES, not ISO codes — the same list the Markets column
-              // shows on screen, spelled out.
-              markets: p.markets.map((m) => m.name).join(', '),
-              skus: (skus.get(Number(p.id)) ?? []).join(', '),
-              productUrl: productPublicUrl(p.slug),
-              supplyModel:
-                p.isDropshipping && p.isWholesale
-                  ? 'Both'
-                  : p.isDropshipping
-                    ? 'Drop-shipping'
-                    : p.isWholesale
-                      ? 'Wholesale'
-                      : '—',
-              // The EXACT three-way label the table's Status column derives from
-              // the same two fields: not admin-approved → Pending; approved and
-              // listed → Live; approved but unlisted → Hidden.
-              status:
-                p.status !== 'accepted_admin'
-                  ? 'Pending'
-                  : p.availability
-                    ? 'Live'
-                    : 'Hidden',
-            })),
+            extraRows,
+            rows: r.rows.map((p) => {
+              const first = skus.get(Number(p.id))?.[0];
+              return {
+                ...p,
+                titleEn: p.title,
+                // Country NAMES, not ISO codes — the same list the Markets column
+                // shows on screen, spelled out.
+                markets: p.markets.map((m) => m.name).join(', '),
+                // First SKU only. The list's own Stock/Price are drop-shipping
+                // rollups (0 for a Services product), so the sheet reads the SKU.
+                skus: first?.code ?? '',
+                availableUnits: first?.stock,
+                fromPrice: first?.price,
+                currencyCode: first?.currencyCode,
+                productUrl: productPublicUrl(p.slug),
+                supplyModel:
+                  p.isDropshipping && p.isWholesale
+                    ? 'Both'
+                    : p.isDropshipping
+                      ? 'Drop-shipping'
+                      : p.isWholesale
+                        ? 'Wholesale'
+                        : '—',
+                // The EXACT three-way label the table's Status column derives from
+                // the same two fields: not admin-approved → Pending; approved and
+                // listed → Live; approved but unlisted → Hidden.
+                status:
+                  p.status !== 'accepted_admin'
+                    ? 'Pending'
+                    : p.availability
+                      ? 'Live'
+                      : 'Hidden',
+              };
+            }),
           };
         };
       case 'service-requests':

@@ -42,6 +42,16 @@ function range(min: number, max: number): string {
  * AdminUsersService. Nothing here joins across the two; a screen that needs
  * both composes them in the resolver.
  */
+/** One live SKU as the Products export needs it. */
+export interface ExportSkuRow {
+  code: string;
+  stock: number;
+  price?: string;
+  currencyCode: string;
+  countryName: string;
+  supplyModel: 'Drop-shipping' | 'Wholesale';
+}
+
 @Injectable()
 export class AdminCatalogService {
   constructor(
@@ -157,7 +167,10 @@ export class AdminCatalogService {
     // window on top would silently drop any picked product created outside it,
     // which is why the client also hides the date control once rows are ticked.
     if (!picked && (w.gte || w.lt)) {
-      where.createdAt = { ...(w.gte && { gte: w.gte }), ...(w.lt && { lt: w.lt }) };
+      where.createdAt = {
+        ...(w.gte && { gte: w.gte }),
+        ...(w.lt && { lt: w.lt }),
+      };
     }
     if (args.search?.trim()) {
       const q = args.search.trim();
@@ -222,7 +235,10 @@ export class AdminCatalogService {
     // that would then have to be kept true on every SKU write.
     if (args.countryCode) {
       where.offers = {
-        some: { active: true, country: { code: args.countryCode.toUpperCase() } },
+        some: {
+          active: true,
+          country: { code: args.countryCode.toUpperCase() },
+        },
       };
     }
     // "Show me this merchant's products." A merchant is on a product when he
@@ -235,7 +251,11 @@ export class AdminCatalogService {
     // than counting his whole catalog to answer a yes/no question.
     if (args.merchantId) {
       where.product_skus = {
-        some: { merchantId: BigInt(args.merchantId), active: true, deletedAt: null },
+        some: {
+          merchantId: BigInt(args.merchantId),
+          active: true,
+          deletedAt: null,
+        },
       };
     }
     if (args.saleType) {
@@ -307,7 +327,9 @@ export class AdminCatalogService {
             },
           },
         },
-        traders: { select: { trader: { select: { id: true, name: true, code: true } } } },
+        traders: {
+          select: { trader: { select: { id: true, name: true, code: true } } },
+        },
       },
     });
 
@@ -443,10 +465,13 @@ export class AdminCatalogService {
         if (!r) continue;
         r.servicesUnits = g._sum.stock ?? 0;
         const first = firstById.get(g._min.id!);
-        const offer = src.get(g.productId)?.offers.find((o) => o.countryId === first?.countryId);
+        const offer = src
+          .get(g.productId)
+          ?.offers.find((o) => o.countryId === first?.countryId);
         if (first?.traderPrice && offer) {
           r.servicesPrice = first.traderPrice.toFixed(2);
-          r.servicesCurrencySymbol = offer.country.currencySymbol ?? offer.country.currencyCode;
+          r.servicesCurrencySymbol =
+            offer.country.currencySymbol ?? offer.country.currencyCode;
         }
       }
     }
@@ -455,28 +480,63 @@ export class AdminCatalogService {
   }
 
   /**
-   * SKU CODES for a page of products, grouped by product id — for the Products
-   * export, which lists the codes themselves rather than a count.
+   * Live SKUs for a page of products, grouped by product id — for the Products
+   * export, which shows the FIRST SKU on the product row and every SKU on the
+   * "SKUs" sheet.
    *
    * A bounded follow-up on the ≤ perPage ids just fetched (one indexed `IN` on
    * `product_skus.productId`), never a per-row query and never joined onto the
-   * hot list query — the on-screen table only needs the count. Live SKUs only,
-   * ordered so the cell reads the same every time.
+   * hot list query. Per product the order is: drop-shipping before Services
+   * (drop-shipping numbers win when both exist, same rule as the list's
+   * Stock/Price), then lowest id — so "first SKU" is stable and matches the
+   * Services price rule. `merchantId` scopes to that merchant's own wholesale
+   * rows, exactly like the list's `merchantId` filter, so a merchant's export
+   * never carries another merchant's stock.
    */
-  async skuCodesForProducts(
+  async skusForProducts(
     productIds: number[],
-  ): Promise<Map<number, string[]>> {
-    const out = new Map<number, string[]>();
+    merchantId?: string,
+  ): Promise<Map<number, ExportSkuRow[]>> {
+    const out = new Map<number, ExportSkuRow[]>();
     if (productIds.length === 0) return out;
     const rows = await this.db.productSku.findMany({
-      where: { productId: { in: productIds }, active: true, deletedAt: null },
-      orderBy: { code: 'asc' },
-      select: { productId: true, code: true },
+      where: {
+        productId: { in: productIds },
+        active: true,
+        deletedAt: null,
+        ...(merchantId
+          ? { saleType: 'wholesale' as const, merchantId: BigInt(merchantId) }
+          : {}),
+      },
+      orderBy: { id: 'asc' },
+      select: {
+        productId: true,
+        code: true,
+        stock: true,
+        traderPrice: true,
+        saleType: true,
+        country: { select: { nameEn: true, currencyCode: true } },
+      },
     });
     for (const r of rows) {
       const list = out.get(r.productId) ?? [];
-      list.push(r.code);
+      list.push({
+        code: r.code,
+        stock: r.stock,
+        price: r.traderPrice?.toFixed(2),
+        currencyCode: r.country.currencyCode,
+        countryName: r.country.nameEn,
+        supplyModel:
+          r.saleType === 'dropshipping' ? 'Drop-shipping' : 'Wholesale',
+      });
       out.set(r.productId, list);
+    }
+    // Stable partition: drop-shipping rows first, id order kept inside each.
+    for (const [id, list] of out) {
+      out.set(id, [
+        ...list.filter((s) => s.supplyModel === 'Drop-shipping'),
+        ...list.filter((s) => s.supplyModel !== 'Drop-shipping'),
+      ]);
     }
     return out;
   }
@@ -576,7 +636,9 @@ export class AdminCatalogService {
         exchangeRate: true,
         active: true,
         productsCount: true,
-        fees: { select: { deliveryFee: true, rtoFee: true, callcenterFee: true } },
+        fees: {
+          select: { deliveryFee: true, rtoFee: true, callcenterFee: true },
+        },
         _count: { select: { lanesTo: true } },
       },
     });
@@ -600,8 +662,12 @@ export class AdminCatalogService {
           ),
         ])
       : [[], []];
-    const citiesBy = new Map(cityCounts.map((r) => [r.countryId, r._count._all]));
-    const areasBy = new Map(areaCounts.map((r) => [Number(r.country_id), Number(r.n)]));
+    const citiesBy = new Map(
+      cityCounts.map((r) => [r.countryId, r._count._all]),
+    );
+    const areasBy = new Map(
+      areaCounts.map((r) => [Number(r.country_id), Number(r.n)]),
+    );
 
     return {
       rows: rows.map((c) => ({
@@ -664,7 +730,9 @@ export class AdminCatalogService {
    * keyed by the full filter. Cities change a few times a year.
    */
   async cities(args: AdminCitiesArgs): Promise<AdminCityPageModel> {
-    return this.reads.read('cities.list', args, [], () => this.loadCities(args));
+    return this.reads.read('cities.list', args, [], () =>
+      this.loadCities(args),
+    );
   }
 
   private async loadCities(args: AdminCitiesArgs): Promise<AdminCityPageModel> {
@@ -692,7 +760,12 @@ export class AdminCatalogService {
 
     const rows = await this.db.city.findMany({
       where,
-      orderBy: orderBy(AdminCatalogService.CITY_SORTS, args.sort, args.dir, 'sortOrder'),
+      orderBy: orderBy(
+        AdminCatalogService.CITY_SORTS,
+        args.sort,
+        args.dir,
+        'sortOrder',
+      ),
       skip,
       take,
       select: {
@@ -745,7 +818,8 @@ export class AdminCatalogService {
     const picked = numericIds(args.ids);
     if (picked) where.id = { in: picked.map(BigInt) };
     if (args.cityId) where.cityId = BigInt(args.cityId);
-    if (args.countryId) where.city = { deletedAt: null, countryId: args.countryId };
+    if (args.countryId)
+      where.city = { deletedAt: null, countryId: args.countryId };
     if (args.active !== undefined) where.active = args.active;
     Object.assign(
       where,
@@ -763,7 +837,12 @@ export class AdminCatalogService {
 
     const rows = await this.db.area.findMany({
       where,
-      orderBy: orderBy(AdminCatalogService.AREA_SORTS, args.sort, args.dir, 'sortOrder'),
+      orderBy: orderBy(
+        AdminCatalogService.AREA_SORTS,
+        args.sort,
+        args.dir,
+        'sortOrder',
+      ),
       skip,
       take,
       select: {
@@ -774,7 +853,11 @@ export class AdminCatalogService {
         active: true,
         sortOrder: true,
         city: {
-          select: { nameEn: true, countryId: true, country: { select: { nameEn: true } } },
+          select: {
+            nameEn: true,
+            countryId: true,
+            country: { select: { nameEn: true } },
+          },
         },
       },
     });
