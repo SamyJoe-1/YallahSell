@@ -17,7 +17,11 @@ import {
   qsSyncNow,
   saveQsSettings,
   setQsEnabled,
-  testQsConnection,
+  testQsAccount,
+  deleteQsAccount,
+  fetchQsAccounts,
+  saveQsAccount,
+  type QsAccount,
   type QsAttempt,
   type QsCallLogRow,
   type QsQuantity,
@@ -127,6 +131,27 @@ function useBusy() {
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+type AccountDraft = {
+  id?: number;
+  countryCode: string;
+  label: string;
+  baseUrl: string;
+  accountNumber: string;
+  accessToken: string;
+  timeoutMs: string;
+  enabled: boolean;
+};
+
+const blankDraft = (): AccountDraft => ({
+  countryCode: "",
+  label: "",
+  baseUrl: "https://erp.quick-silver.express",
+  accountNumber: "",
+  accessToken: "",
+  timeoutMs: "20000",
+  enabled: true,
+});
+
 function ConnectionTab({
   s,
   onChange,
@@ -135,35 +160,71 @@ function ConnectionTab({
   onChange: (s: QsSettings) => void;
 }) {
   const ro = !s.canEditConnection;
-  const [account, setAccount] = React.useState(s.accountNumber ?? "");
-  const [token, setToken] = React.useState("");
-  const [baseUrl, setBaseUrl] = React.useState(s.baseUrl);
-  const [timeoutMs, setTimeoutMs] = React.useState(String(s.timeoutMs));
-  const [countries, setCountries] = React.useState(s.countryCodes ?? "");
+  const [accounts, setAccounts] = React.useState<QsAccount[]>([]);
+  const [draft, setDraft] = React.useState<AccountDraft | null>(null);
   const [actor, setActor] = React.useState(s.systemActorId ?? "");
   const { busy, run } = useBusy();
 
-  const save = () =>
-    run("save", async () => {
-      const next = await saveQsSettings({
-        baseUrl,
-        accountNumber: account,
-        ...(token ? { accessToken: token } : {}),
-        timeoutMs: Number(timeoutMs),
-        countryCodes: countries,
-        ...(actor ? { systemActorId: actor } : {}),
+  const reload = React.useCallback(async () => {
+    try {
+      setAccounts(await fetchQsAccounts());
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    }
+  }, []);
+  React.useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const edit = (a: QsAccount) =>
+    setDraft({
+      id: a.id,
+      countryCode: a.countryCode,
+      label: a.label ?? "",
+      baseUrl: a.baseUrl,
+      accountNumber: a.accountNumber,
+      accessToken: "",
+      timeoutMs: String(a.timeoutMs),
+      enabled: a.enabled,
+    });
+
+  const saveAccount = () =>
+    run("account", async () => {
+      if (!draft) return;
+      await saveQsAccount({
+        ...(draft.id ? { id: draft.id } : {}),
+        countryCode: draft.countryCode,
+        label: draft.label,
+        baseUrl: draft.baseUrl,
+        accountNumber: draft.accountNumber,
+        ...(draft.accessToken ? { accessToken: draft.accessToken } : {}),
+        timeoutMs: Number(draft.timeoutMs),
+        enabled: draft.enabled,
       });
-      setToken("");
-      onChange(next);
+      setDraft(null);
+      await reload();
       notify.success("Saved");
     });
 
-  const test = () =>
-    run("test", async () => {
-      const r = await testQsConnection();
-      onChange(await fetchQsSettings());
+  const test = (id: number) =>
+    run(`test${id}`, async () => {
+      const r = await testQsAccount(id);
+      await reload();
       if (r.ok) notify.success(r.message);
       else notify.error(r.message);
+    });
+
+  const remove = (a: QsAccount) =>
+    run(`del${a.id}`, async () => {
+      await deleteQsAccount(a.id);
+      await reload();
+      notify.success("Deleted");
+    });
+
+  const saveActor = () =>
+    run("actor", async () => {
+      onChange(await saveQsSettings({ systemActorId: actor }));
+      notify.success("Saved");
     });
 
   const toggle = () =>
@@ -172,49 +233,125 @@ function ConnectionTab({
       notify.success(s.enabled ? "Disabled" : "Enabled");
     });
 
+  const set = (patch: Partial<AccountDraft>) =>
+    setDraft((d) => (d ? { ...d, ...patch } : d));
+
   return (
     <div className="grid gap-4">
       <section className={card}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <span className={label}>Account number</span>
-            <input className={input} disabled={ro} value={account} onChange={(e) => setAccount(e.target.value)} />
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-medium">Accounts</h2>
+          <Button size="sm" disabled={ro} onClick={() => setDraft(blankDraft())}>
+            Add account
+          </Button>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs text-[var(--text-body)]">
+              <tr>
+                <th className="p-2">Country</th>
+                <th className="p-2">Label</th>
+                <th className="p-2">Account</th>
+                <th className="p-2">Status</th>
+                <th className="p-2">Test</th>
+                <th className="p-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.map((a) => (
+                <tr key={a.id} className="border-t border-[var(--border)]">
+                  <td className="p-2 font-mono">{a.countryCode}</td>
+                  <td className="p-2">{a.label ?? "—"}</td>
+                  <td className="p-2 font-mono">{a.accountNumber}</td>
+                  <td className="p-2">{a.enabled ? "Enabled" : "Disabled"}</td>
+                  <td className={`p-2 text-xs ${a.lastTestOk ? "text-success" : a.lastTestOk === false ? "text-danger" : ""}`}>
+                    {a.lastTestAt ? `${a.lastTestOk ? "OK" : "Failed"} · ${when(a.lastTestAt)}` : "—"}
+                  </td>
+                  <td className="flex flex-wrap justify-end gap-2 p-2">
+                    <Button size="sm" variant="outline" disabled={ro} loading={busy === `test${a.id}`} onClick={() => test(a.id)}>
+                      Test
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={ro} onClick={() => edit(a)}>
+                      Edit
+                    </Button>
+                    <Button size="sm" variant="danger" disabled={ro} loading={busy === `del${a.id}`} onClick={() => remove(a)}>
+                      Delete
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+              {accounts.length === 0 && (
+                <tr>
+                  <td className="p-3 text-[var(--text-body)]" colSpan={6}>
+                    No accounts.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {draft && (
+        <section className={card}>
+          <h2 className="mb-3 font-medium">{draft.id ? "Edit account" : "New account"}</h2>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <span className={label}>Country</span>
+              <input className={input} disabled={ro} value={draft.countryCode} maxLength={2} placeholder="SA" onChange={(e) => set({ countryCode: e.target.value.toUpperCase() })} />
+            </div>
+            <div>
+              <span className={label}>Label</span>
+              <input className={input} disabled={ro} value={draft.label} onChange={(e) => set({ label: e.target.value })} />
+            </div>
+            <div>
+              <span className={label}>Account number</span>
+              <input className={input} disabled={ro} value={draft.accountNumber} onChange={(e) => set({ accountNumber: e.target.value })} />
+            </div>
+            <div>
+              <span className={label}>Access token</span>
+              <input
+                className={input}
+                disabled={ro}
+                type="password"
+                autoComplete="new-password"
+                value={draft.accessToken}
+                placeholder={draft.id ? "••••••••" : ""}
+                onChange={(e) => set({ accessToken: e.target.value })}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <span className={label}>Base URL</span>
+              <input className={input} disabled={ro} value={draft.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} />
+            </div>
+            <div>
+              <span className={label}>Timeout (ms)</span>
+              <input className={input} disabled={ro} value={draft.timeoutMs} onChange={(e) => set({ timeoutMs: e.target.value })} />
+            </div>
+            <label className="flex items-end gap-2 pb-2 text-sm">
+              <input type="checkbox" disabled={ro} checked={draft.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
+              Enabled
+            </label>
           </div>
-          <div>
-            <span className={label}>Access token</span>
-            <input
-              className={input}
-              disabled={ro}
-              type="password"
-              autoComplete="new-password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder={s.hasAccessToken ? "••••••••" : ""}
-            />
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" disabled={ro} onClick={saveAccount} loading={busy === "account"}>
+              Save
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setDraft(null)}>
+              Cancel
+            </Button>
           </div>
-          <div className="sm:col-span-2">
-            <span className={label}>Base URL</span>
-            <input className={input} disabled={ro} value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>Timeout (ms)</span>
-            <input className={input} disabled={ro} value={timeoutMs} onChange={(e) => setTimeoutMs(e.target.value)} />
-          </div>
-          <div>
-            <span className={label}>Countries</span>
-            <input className={input} disabled={ro} value={countries} onChange={(e) => setCountries(e.target.value)} placeholder="SA" />
-          </div>
+        </section>
+      )}
+
+      <section className={card}>
+        <div className="flex flex-wrap items-end gap-3">
           <div>
             <span className={label}>System user ID</span>
-            <input className={input} disabled={ro} value={actor} onChange={(e) => setActor(e.target.value)} />
+            <input className={`${input} w-40`} disabled={ro} value={actor} onChange={(e) => setActor(e.target.value)} />
           </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button size="sm" disabled={ro} onClick={save} loading={busy === "save"}>
+          <Button size="sm" disabled={ro || !actor} onClick={saveActor} loading={busy === "actor"}>
             Save
-          </Button>
-          <Button size="sm" variant="outline" disabled={ro} onClick={test} loading={busy === "test"}>
-            Test
           </Button>
           <Button
             size="sm"
@@ -225,11 +362,6 @@ function ConnectionTab({
           >
             {s.enabled ? "Disable" : "Enable"}
           </Button>
-          {s.lastTestAt && (
-            <span className={`text-xs ${s.lastTestOk ? "text-success" : "text-danger"}`}>
-              {s.lastTestOk ? "OK" : "Failed"} · {when(s.lastTestAt)}
-            </span>
-          )}
         </div>
       </section>
     </div>
@@ -335,6 +467,16 @@ function CronTab({
 // ─────────────────────────────────────────────────────────────────────────────
 
 function BenchTab() {
+  const [accounts, setAccounts] = React.useState<QsAccount[]>([]);
+  const [accountId, setAccountId] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    fetchQsAccounts()
+      .then((r) => {
+        setAccounts(r);
+        setAccountId((cur) => cur ?? r[0]?.id ?? null);
+      })
+      .catch(() => undefined);
+  }, []);
   const [skus, setSkus] = React.useState("test002, test003");
   const [qty, setQty] = React.useState<QsQuantity[] | null>(null);
   const [awbs, setAwbs] = React.useState("QS001700185, QS001700184");
@@ -348,11 +490,22 @@ function BenchTab() {
 
   return (
     <div className="grid gap-4">
+      <select
+        className={`${input} max-w-[220px]`}
+        value={accountId ?? ""}
+        onChange={(e) => setAccountId(Number(e.target.value))}
+      >
+        {accounts.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.countryCode} {a.label ? `· ${a.label}` : ""}
+          </option>
+        ))}
+      </select>
       <section className={card}>
         <h2 className="mb-2 font-medium">Quantity</h2>
         <div className="flex flex-wrap gap-2">
           <input className={`${input} max-w-md`} value={skus} onChange={(e) => setSkus(e.target.value)} />
-          <Button size="sm" loading={busy === "q"} onClick={() => run("q", async () => setQty(await fetchQsQuantities(list(skus))))}>
+          <Button size="sm" loading={busy === "q"} disabled={accountId === null} onClick={() => run("q", async () => setQty(await fetchQsQuantities(accountId!, list(skus))))}>
             Check
           </Button>
         </div>
@@ -372,7 +525,7 @@ function BenchTab() {
         <h2 className="mb-2 font-medium">Track</h2>
         <div className="flex flex-wrap gap-2">
           <input className={`${input} max-w-md`} value={awbs} onChange={(e) => setAwbs(e.target.value)} />
-          <Button size="sm" loading={busy === "t"} onClick={() => run("t", async () => setTrack(await fetchQsTrack(list(awbs))))}>
+          <Button size="sm" loading={busy === "t"} disabled={accountId === null} onClick={() => run("t", async () => setTrack(await fetchQsTrack(accountId!, list(awbs))))}>
             Track
           </Button>
         </div>
@@ -413,10 +566,12 @@ function BenchTab() {
           <Button
             size="sm"
             loading={busy === "s"}
+            disabled={accountId === null}
             onClick={() =>
               run("s", async () =>
                 setRes(
                   await qsSandboxOrder({
+                    accountId: accountId!,
                     name: "Sandbox Test",
                     mobile: "0590232123",
                     city: "Riyadh",
@@ -669,6 +824,7 @@ function ShipmentsTab() {
           <thead className="text-xs text-[var(--text-body)]">
             <tr>
               <th className="p-2">Order</th>
+              <th className="p-2">Country</th>
               <th className="p-2">AWB</th>
               <th className="p-2">State</th>
               <th className="p-2">QS status</th>
@@ -682,6 +838,7 @@ function ShipmentsTab() {
             {rows.map((r) => (
               <tr key={r.id} className="border-t border-[var(--border)]">
                 <td className="p-2 font-mono">#{r.orderId}</td>
+                <td className="p-2">{r.countryCode ?? "—"}</td>
                 <td className="p-2 font-mono">{r.awb ?? "—"}</td>
                 <td className="p-2">{r.state}</td>
                 <td className="p-2">
@@ -701,7 +858,7 @@ function ShipmentsTab() {
             ))}
             {rows.length === 0 && (
               <tr>
-                <td className="p-3 text-[var(--text-body)]" colSpan={8}>
+                <td className="p-3 text-[var(--text-body)]" colSpan={9}>
                   No shipments.
                 </td>
               </tr>

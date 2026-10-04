@@ -7,34 +7,47 @@ export interface QsSettings {
   integrated: boolean;
   canEditConnection: boolean;
   canEditCron: boolean;
-  baseUrl: string;
-  accountNumber: string | null;
-  hasAccessToken: boolean;
-  timeoutMs: number;
   cronEnabled: boolean;
   cronIntervalMin: number;
   maxPushAttempts: number;
-  countryCodes: string | null;
   systemActorId: string | null;
   deliveredCodes: string[];
   returnedCodes: string[];
   cancelledCodes: string[];
-  lastTestAt: string | null;
-  lastTestOk: boolean | null;
-  lastTestMessage: string | null;
   lastCronAt: string | null;
   lastCronSummary: string | null;
 }
 
-export interface QsSettingsInput {
+/** One QS account — one per country. The token is never returned. */
+export interface QsAccount {
+  id: number;
+  countryCode: string;
+  label: string | null;
+  enabled: boolean;
+  baseUrl: string;
+  accountNumber: string;
+  hasAccessToken: boolean;
+  timeoutMs: number;
+  lastTestAt: string | null;
+  lastTestOk: boolean | null;
+  lastTestMessage: string | null;
+}
+
+export interface QsAccountInput {
+  id?: number;
+  countryCode: string;
+  label?: string;
+  enabled?: boolean;
   baseUrl?: string;
   accountNumber?: string;
   accessToken?: string;
   timeoutMs?: number;
+}
+
+export interface QsSettingsInput {
   cronEnabled?: boolean;
   cronIntervalMin?: number;
   maxPushAttempts?: number;
-  countryCodes?: string;
   systemActorId?: string;
   deliveredCodes?: string[];
   returnedCodes?: string[];
@@ -46,6 +59,7 @@ export interface QsShipment {
   orderId: string;
   epoch: number;
   reference: string;
+  countryCode: string | null;
   awb: string | null;
   state: string;
   qsStatusCode: string | null;
@@ -115,6 +129,7 @@ export interface QsSandboxResult {
 }
 
 export interface QsSandboxOrderInput {
+  accountId: number;
   name: string;
   mobile: string;
   city: string;
@@ -133,10 +148,12 @@ interface QsPageInfo {
   totalPages: number;
 }
 
-const SETTINGS_FIELDS = `enabled integrated canEditConnection canEditCron baseUrl accountNumber hasAccessToken
-  timeoutMs cronEnabled cronIntervalMin maxPushAttempts countryCodes systemActorId
-  deliveredCodes returnedCodes cancelledCodes lastTestAt lastTestOk
-  lastTestMessage lastCronAt lastCronSummary`;
+const SETTINGS_FIELDS = `enabled integrated canEditConnection canEditCron
+  cronEnabled cronIntervalMin maxPushAttempts systemActorId
+  deliveredCodes returnedCodes cancelledCodes lastCronAt lastCronSummary`;
+
+const ACCOUNT_FIELDS = `id countryCode label enabled baseUrl accountNumber hasAccessToken
+  timeoutMs lastTestAt lastTestOk lastTestMessage`;
 
 const A = { auth: true } as const;
 
@@ -158,13 +175,35 @@ export async function saveQsSettings(input: QsSettingsInput): Promise<QsSettings
   return r.qsSaveSettings;
 }
 
-export async function testQsConnection(): Promise<{ ok: boolean; message: string }> {
-  const r = await gql<{ qsTestConnection: { ok: boolean; message: string } }>(
-    `mutation { qsTestConnection { ok message } }`,
+export async function fetchQsAccounts(): Promise<QsAccount[]> {
+  const r = await gql<{ qsAccounts: QsAccount[] }>(
+    `query { qsAccounts { ${ACCOUNT_FIELDS} } }`,
     {},
     A,
   );
-  return r.qsTestConnection;
+  return r.qsAccounts;
+}
+
+export async function saveQsAccount(input: QsAccountInput): Promise<QsAccount> {
+  const r = await gql<{ qsSaveAccount: QsAccount }>(
+    `mutation($input: QsAccountInput!) { qsSaveAccount(input: $input) { ${ACCOUNT_FIELDS} } }`,
+    { input },
+    A,
+  );
+  return r.qsSaveAccount;
+}
+
+export async function deleteQsAccount(id: number): Promise<void> {
+  await gql(`mutation($id: Int!) { qsDeleteAccount(id: $id) }`, { id }, A);
+}
+
+export async function testQsAccount(id: number): Promise<{ ok: boolean; message: string }> {
+  const r = await gql<{ qsTestAccount: { ok: boolean; message: string } }>(
+    `mutation($id: Int!) { qsTestAccount(id: $id) { ok message } }`,
+    { id },
+    A,
+  );
+  return r.qsTestAccount;
 }
 
 export async function setQsEnabled(enabled: boolean): Promise<QsSettings> {
@@ -176,19 +215,19 @@ export async function setQsEnabled(enabled: boolean): Promise<QsSettings> {
   return r.qsSetEnabled;
 }
 
-export async function fetchQsQuantities(skus: string[]): Promise<QsQuantity[]> {
+export async function fetchQsQuantities(accountId: number, skus: string[]): Promise<QsQuantity[]> {
   const r = await gql<{ qsProductQuantities: QsQuantity[] }>(
-    `query($skus: [String!]!) { qsProductQuantities(skus: $skus) { sku found name available message } }`,
-    { skus },
+    `query($accountId: Int!, $skus: [String!]!) { qsProductQuantities(accountId: $accountId, skus: $skus) { sku found name available message } }`,
+    { accountId, skus },
     A,
   );
   return r.qsProductQuantities;
 }
 
-export async function fetchQsTrack(awbs: string[]): Promise<QsTrackRow[]> {
+export async function fetchQsTrack(accountId: number, awbs: string[]): Promise<QsTrackRow[]> {
   const r = await gql<{ qsTrack: QsTrackRow[] }>(
-    `query($awbs: [String!]!) { qsTrack(awbs: $awbs) { awb reference code substatus updatedOn orderStatus hold recognised } }`,
-    { awbs },
+    `query($accountId: Int!, $awbs: [String!]!) { qsTrack(accountId: $accountId, awbs: $awbs) { awb reference code substatus updatedOn orderStatus hold recognised } }`,
+    { accountId, awbs },
     A,
   );
   return r.qsTrack;
@@ -203,10 +242,10 @@ export async function qsSandboxOrder(input: QsSandboxOrderInput): Promise<QsSand
   return r.qsSandboxOrder;
 }
 
-export async function qsRenameProduct(sku: string, name: string): Promise<void> {
+export async function qsRenameProduct(accountId: number, sku: string, name: string): Promise<void> {
   await gql(
-    `mutation($sku: String!, $name: String!) { qsRenameProduct(sku: $sku, name: $name) { sku } }`,
-    { sku, name },
+    `mutation($accountId: Int!, $sku: String!, $name: String!) { qsRenameProduct(accountId: $accountId, sku: $sku, name: $name) { sku } }`,
+    { accountId, sku, name },
     A,
   );
 }
@@ -296,7 +335,7 @@ export async function fetchQsShipments(
   const r = await gql<{ qsShipments: { items: QsShipment[]; pageInfo: QsPageInfo } }>(
     `query($page: Int, $state: String, $search: String, $from: DateTime, $to: DateTime) {
        qsShipments(page: $page, perPage: 15, state: $state, search: $search, from: $from, to: $to) {
-         items { id orderId epoch reference awb state qsStatusCode qsSubstatus attempts
+         items { id orderId epoch reference countryCode awb state qsStatusCode qsSubstatus attempts
                  lastError moveError orderMovedAt finalMovedAt createdAt }
          pageInfo { page perPage total totalPages }
        }

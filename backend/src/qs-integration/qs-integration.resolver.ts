@@ -10,11 +10,15 @@ import { PermissionsGuard } from '../authz/permissions.guard';
 import { QS_ORDER_MOVER } from './qs-order-mover';
 import type { QsOrderMover } from './qs-order-mover';
 import { QsAdminService } from './qs-admin.service';
+import { QsAccountService } from './qs-account.service';
 import { QsCronService } from './qs-cron.service';
 import { QsSettingsService } from './qs-settings.service';
 import type { QsSettings } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import {
+  QsAccountIdArgs,
+  QsAccountInput,
+  QsAccountModel,
   QsAttemptPageModel,
   QsAwbsArgs,
   QsCallLogPageModel,
@@ -59,6 +63,7 @@ export class QsIntegrationResolver {
     private readonly cron: QsCronService,
     @Inject(QS_ORDER_MOVER) private readonly mover: QsOrderMover,
     private readonly authz: AuthzService,
+    private readonly accounts: QsAccountService,
   ) {}
 
   private async need(me: AuthContextUser, key: string): Promise<void> {
@@ -82,22 +87,14 @@ export class QsIntegrationResolver {
       integrated: this.mover.wired,
       canEditConnection,
       canEditCron,
-      baseUrl: s.baseUrl,
-      accountNumber: s.accountNumber,
-      hasAccessToken: s.hasAccessToken,
-      timeoutMs: s.timeoutMs,
       cronEnabled: s.cronEnabled,
       cronIntervalMin: s.cronIntervalMin,
       maxPushAttempts: s.maxPushAttempts,
-      countryCodes: s.countryCodes,
       systemActorId:
         s.systemActorId === null ? null : s.systemActorId.toString(),
       deliveredCodes: s.statusMap?.delivered ?? [],
       returnedCodes: s.statusMap?.returned ?? [],
       cancelledCodes: s.statusMap?.cancelled ?? [],
-      lastTestAt: s.lastTestAt,
-      lastTestOk: s.lastTestOk,
-      lastTestMessage: s.lastTestMessage,
       lastCronAt: s.lastCronAt,
       lastCronSummary: s.lastCronSummary,
     };
@@ -117,13 +114,7 @@ export class QsIntegrationResolver {
     @Args('input') i: QsSettingsInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<QsSettingsModel> {
-    const touchesConnection =
-      i.baseUrl !== undefined ||
-      i.accountNumber !== undefined ||
-      i.accessToken !== undefined ||
-      i.timeoutMs !== undefined ||
-      i.countryCodes !== undefined ||
-      i.systemActorId !== undefined;
+    const touchesConnection = i.systemActorId !== undefined;
     const touchesCron =
       i.cronEnabled !== undefined ||
       i.cronIntervalMin !== undefined ||
@@ -145,14 +136,9 @@ export class QsIntegrationResolver {
     return this.model(
       await this.settings.update(
         {
-          baseUrl: i.baseUrl,
-          accountNumber: i.accountNumber,
-          accessToken: i.accessToken,
-          timeoutMs: i.timeoutMs,
           cronEnabled: i.cronEnabled,
           cronIntervalMin: i.cronIntervalMin,
           maxPushAttempts: i.maxPushAttempts,
-          countryCodes: i.countryCodes,
           systemActorId:
             i.systemActorId === undefined ? undefined : BigInt(i.systemActorId),
           statusMap: touchesMap
@@ -169,12 +155,39 @@ export class QsIntegrationResolver {
     );
   }
 
+  // ── country accounts (one per country) ───────────────────────────────────
+
+  @Query(() => [QsAccountModel])
+  qsAccounts(): Promise<QsAccountModel[]> {
+    return this.accounts.list();
+  }
+
+  @Mutation(() => QsAccountModel)
+  async qsSaveAccount(
+    @Args('input') i: QsAccountInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsAccountModel> {
+    await this.need(me, CONNECTION);
+    return this.accounts.upsert(i, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  async qsDeleteAccount(
+    @Args() { id }: QsAccountIdArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    await this.need(me, CONNECTION);
+    await this.accounts.remove(id);
+    return true;
+  }
+
   @Mutation(() => QsTestResultModel)
-  async qsTestConnection(
+  async qsTestAccount(
+    @Args() { id }: QsAccountIdArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<QsTestResultModel> {
     await this.need(me, CONNECTION);
-    return this.settings.testConnection();
+    return this.accounts.test(id);
   }
 
   /** The master switch. A separate mutation on purpose — never a side effect of Save. */
@@ -191,14 +204,14 @@ export class QsIntegrationResolver {
 
   @Query(() => [QsQuantityModel])
   qsProductQuantities(
-    @Args() { skus }: QsSkusArgs,
+    @Args() { accountId, skus }: QsSkusArgs,
   ): Promise<QsQuantityModel[]> {
-    return this.admin.quantities(skus);
+    return this.admin.quantities(accountId, skus);
   }
 
   @Query(() => [QsTrackRowModel])
-  qsTrack(@Args() { awbs }: QsAwbsArgs): Promise<QsTrackRowModel[]> {
-    return this.admin.track(awbs);
+  qsTrack(@Args() { accountId, awbs }: QsAwbsArgs): Promise<QsTrackRowModel[]> {
+    return this.admin.track(accountId, awbs);
   }
 
   @Mutation(() => QsSandboxResultModel)
@@ -210,7 +223,7 @@ export class QsIntegrationResolver {
 
   @Mutation(() => QsQuantityModel)
   async qsRenameProduct(@Args() a: QsUpdateNameArgs): Promise<QsQuantityModel> {
-    const r = await this.admin.renameProduct(a.sku, a.name);
+    const r = await this.admin.renameProduct(a.accountId, a.sku, a.name);
     return {
       sku: r.sku,
       found: true,

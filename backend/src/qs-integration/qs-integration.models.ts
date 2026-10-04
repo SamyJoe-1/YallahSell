@@ -30,28 +30,47 @@ export class QsSettingsModel {
   /** The viewer may edit the connection fields / the cron fields. */
   @Field() canEditConnection!: boolean;
   @Field() canEditCron!: boolean;
-  @Field() baseUrl!: string;
-  @Field(() => String, { nullable: true }) accountNumber!: string | null;
-  /** The token itself is never returned. */
-  @Field() hasAccessToken!: boolean;
-  @Field(() => Int) timeoutMs!: number;
   @Field() cronEnabled!: boolean;
   @Field(() => Int) cronIntervalMin!: number;
   @Field(() => Int) maxPushAttempts!: number;
-  @Field(() => String, { nullable: true }) countryCodes!: string | null;
   @Field(() => ID, { nullable: true }) systemActorId!: string | null;
   @Field(() => [String]) deliveredCodes!: string[];
   @Field(() => [String]) returnedCodes!: string[];
   @Field(() => [String]) cancelledCodes!: string[];
-  @Field(() => Date, { nullable: true }) lastTestAt!: Date | null;
-  @Field(() => Boolean, { nullable: true }) lastTestOk!: boolean | null;
-  @Field(() => String, { nullable: true }) lastTestMessage!: string | null;
   @Field(() => Date, { nullable: true }) lastCronAt!: Date | null;
   @Field(() => String, { nullable: true }) lastCronSummary!: string | null;
 }
 
+/** One QS account — one per country. The token is never returned. */
+@ObjectType('QsAccount')
+export class QsAccountModel {
+  @Field(() => Int) id!: number;
+  @Field() countryCode!: string;
+  @Field(() => String, { nullable: true }) label!: string | null;
+  @Field() enabled!: boolean;
+  @Field() baseUrl!: string;
+  @Field() accountNumber!: string;
+  @Field() hasAccessToken!: boolean;
+  @Field(() => Int) timeoutMs!: number;
+  @Field(() => Date, { nullable: true }) lastTestAt!: Date | null;
+  @Field(() => Boolean, { nullable: true }) lastTestOk!: boolean | null;
+  @Field(() => String, { nullable: true }) lastTestMessage!: string | null;
+}
+
 @InputType()
-export class QsSettingsInput {
+export class QsAccountInput {
+  /** Omit to create; set to edit. */
+  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() id?: number;
+  @Field() @IsString() @MaxLength(2) countryCode!: string;
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  label?: string;
+  @Field(() => Boolean, { nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  enabled?: boolean;
   @Field(() => String, { nullable: true })
   @IsOptional()
   @IsString()
@@ -74,6 +93,10 @@ export class QsSettingsInput {
   @Min(2000)
   @Max(120000)
   timeoutMs?: number;
+}
+
+@InputType()
+export class QsSettingsInput {
   @Field(() => Boolean, { nullable: true })
   @IsOptional()
   @IsBoolean()
@@ -90,11 +113,6 @@ export class QsSettingsInput {
   @Min(1)
   @Max(20)
   maxPushAttempts?: number;
-  @Field(() => String, { nullable: true })
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  countryCodes?: string;
   @Field(() => ID, { nullable: true })
   @IsOptional()
   @IsString()
@@ -128,6 +146,7 @@ export class QsShipmentModel {
   @Field(() => ID) orderId!: string;
   @Field(() => Int) epoch!: number;
   @Field() reference!: string;
+  @Field(() => String, { nullable: true }) countryCode!: string | null;
   @Field(() => String, { nullable: true }) awb!: string | null;
   @Field() state!: string;
   @Field(() => String, { nullable: true }) qsStatusCode!: string | null;
@@ -260,6 +279,7 @@ export class QsSandboxItemInput {
 
 @InputType()
 export class QsSandboxOrderInput {
+  @Field(() => Int) @IsInt() accountId!: number;
   @Field() @IsString() @MaxLength(120) name!: string;
   @Field() @IsString() @MaxLength(32) mobile!: string;
   @Field() @IsString() @MaxLength(120) city!: string;
@@ -300,6 +320,11 @@ export class QsOrderIdsArgs {
 }
 
 @ArgsType()
+export class QsAccountIdArgs {
+  @Field(() => Int) @IsInt() id!: number;
+}
+
+@ArgsType()
 export class QsIdsArgs {
   @Field(() => [ID])
   @IsArray()
@@ -310,6 +335,7 @@ export class QsIdsArgs {
 
 @ArgsType()
 export class QsSkusArgs {
+  @Field(() => Int) @IsInt() accountId!: number;
   @Field(() => [String])
   @IsArray()
   @ArrayNotEmpty()
@@ -319,6 +345,7 @@ export class QsSkusArgs {
 
 @ArgsType()
 export class QsAwbsArgs {
+  @Field(() => Int) @IsInt() accountId!: number;
   @Field(() => [String])
   @IsArray()
   @ArrayNotEmpty()
@@ -355,6 +382,7 @@ export class QsListArgs {
 
 @ArgsType()
 export class QsUpdateNameArgs {
+  @Field(() => Int) @IsInt() accountId!: number;
   @Field() @IsString() @MaxLength(64) sku!: string;
   @Field() @IsString() @MaxLength(190) name!: string;
 }

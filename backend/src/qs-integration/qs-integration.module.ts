@@ -10,6 +10,7 @@ import { QsIntegrationResolver } from './qs-integration.resolver';
 import { QS_ORDER_MOVER } from './qs-order-mover';
 import { QsOrdersMover } from './qs-orders-mover';
 import { QsAttemptService } from './qs-attempt.service';
+import { QsAccountService } from './qs-account.service';
 import { QsDispatchService } from './qs-dispatch.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
@@ -29,6 +30,7 @@ import { QsShipmentService } from './qs-shipment.service';
   imports: [AuthModule, AuthzModule, CacheModule, OrdersModule],
   providers: [
     { provide: QS_ORDER_MOVER, useClass: QsOrdersMover },
+    QsAccountService,
     QsAttemptService,
     QsDispatchService,
     QsSettingsService,

@@ -103,7 +103,9 @@ export class QsAdminService {
     );
     const info = pageInfo(args.page, args.perPage, Number(n));
     const rows = await this.db.$queryRaw<Record<string, unknown>[]>(Prisma.sql`
-      SELECT * FROM qs_shipments ${where}
+      SELECT qs_shipments.*,
+             (SELECT a.country_code FROM qs_accounts a WHERE a.id = qs_shipments.account_id) AS country_code
+        FROM qs_shipments ${where}
        ORDER BY id DESC LIMIT ${args.perPage} OFFSET ${(info.page - 1) * args.perPage}`);
     return {
       items: rows.map((r) => ({
@@ -111,6 +113,7 @@ export class QsAdminService {
         orderId: String(r.order_id),
         epoch: Number(r.epoch),
         reference: r.qs_reference as string,
+        countryCode: (r.country_code as string) ?? null,
         awb: (r.awb as string) ?? null,
         state: r.state as string,
         qsStatusCode: (r.qs_status_code as string) ?? null,
@@ -156,8 +159,13 @@ export class QsAdminService {
     };
   }
 
-  async quantities(skus: string[]): Promise<QsQuantityModel[]> {
-    const r = await this.gateway.bulkProductQuantity([...new Set(skus)]);
+  async quantities(
+    accountId: number,
+    skus: string[],
+  ): Promise<QsQuantityModel[]> {
+    const r = await this.gateway.bulkProductQuantity(accountId, [
+      ...new Set(skus),
+    ]);
     if (!r.ok) throw new Error(r.message);
     return r.data.map((q) =>
       q.found
@@ -178,9 +186,9 @@ export class QsAdminService {
     );
   }
 
-  async track(awbs: string[]): Promise<QsTrackRowModel[]> {
+  async track(accountId: number, awbs: string[]): Promise<QsTrackRowModel[]> {
     const cfg = await this.settings.get();
-    const r = await this.gateway.bulkTracking([...new Set(awbs)]);
+    const r = await this.gateway.bulkTracking(accountId, [...new Set(awbs)]);
     if (!r.ok) throw new Error(r.message);
     return r.data.map((t) => {
       const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
@@ -194,10 +202,11 @@ export class QsAdminService {
   }
 
   async renameProduct(
+    accountId: number,
     sku: string,
     name: string,
   ): Promise<{ sku: string; name: string }> {
-    const r = await this.gateway.updateProductName(sku, name);
+    const r = await this.gateway.updateProductName(accountId, sku, name);
     if (!r.ok) throw new Error(r.message);
     return r.data;
   }
@@ -215,7 +224,7 @@ export class QsAdminService {
     const reference = input.reference?.trim() || `sbx-${Date.now()}`;
     const skus = [...new Set(input.items.map((i) => i.sku))];
     if (!input.skipStockCheck) {
-      const q = await this.gateway.bulkProductQuantity(skus);
+      const q = await this.gateway.bulkProductQuantity(input.accountId, skus);
       if (!q.ok) {
         return {
           ok: false,
@@ -246,6 +255,7 @@ export class QsAdminService {
       }
     }
     const r = await this.gateway.createOrder(
+      input.accountId,
       {
         reference,
         name: input.name,

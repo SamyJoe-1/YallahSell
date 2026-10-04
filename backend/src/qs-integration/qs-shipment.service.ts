@@ -3,6 +3,7 @@ import { AppException } from '../common/errors/app.exception';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { QsGateway } from './qs-gateway.service';
+import { QsAccountService } from './qs-account.service';
 import { QsSettingsService } from './qs-settings.service';
 import { buildQsPayload, qsReference } from './qs-payload';
 import type { QsOrderInput } from './qs-payload';
@@ -53,6 +54,8 @@ interface OrderRow {
   client_lng: Prisma.Decimal | null;
   cod: Prisma.Decimal | null;
   country_code: string;
+  /** The QS account of this order's country (068). Set by pushOrders. */
+  accountId: number;
   stock_managed: number | bigint | boolean;
   stock_applied_at: Date | null;
 }
@@ -67,6 +70,7 @@ interface ShipRow {
   id: bigint;
   order_id: bigint;
   epoch: number;
+  account_id: number | null;
   qs_reference: string;
   awb: string | null;
   state: ShipmentState;
@@ -123,6 +127,7 @@ export class QsShipmentService {
     private readonly settings: QsSettingsService,
     @Inject(QS_ORDER_MOVER) private readonly mover: QsOrderMover,
     private readonly attempts: QsAttemptService,
+    private readonly accounts: QsAccountService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -161,22 +166,25 @@ export class QsShipmentService {
       });
     };
 
-    const scope = cfg.countryCodes
-      ? new Set(cfg.countryCodes.split(',').map((c) => c.trim().toUpperCase()))
-      : null;
+    // ONE QS ACCOUNT PER COUNTRY. A country with no usable account has no QS
+    // integration: its orders are skipped here and move like any other.
+    const accountOf = await this.accounts.usableByCountry();
     const candidates: OrderRow[] = [];
     for (const id of unique) {
       const o = orders.get(id.toString());
       if (!o) res(id, 'skipped', 'Order not found (or deleted).');
       else if (o.status !== 'wfd') {
         res(id, 'skipped', `Order is ${o.status}, not WFD.`);
-      } else if (scope && !scope.has(o.country_code.toUpperCase())) {
+      } else if (!accountOf.has(o.country_code.toUpperCase())) {
         res(
           id,
           'skipped',
-          `Country ${o.country_code} is outside the QS country scope.`,
+          `No QS account for ${o.country_code} — not a QS country.`,
         );
-      } else candidates.push(o);
+      } else {
+        o.accountId = accountOf.get(o.country_code.toUpperCase())!;
+        candidates.push(o);
+      }
     }
     if (candidates.length === 0) return this.ordered(unique, results);
 
@@ -207,41 +215,43 @@ export class QsShipmentService {
       }
       if (afterLocal.length > 0) {
         const stock = await this.checkStock(afterLocal, items);
-        if (stock.kind === 'unavailable') {
-          // Refusing to push blind: QS accepts anything, so without its stock
-          // answer we would mint phantom parcels. Nothing was claimed, no
-          // attempt consumed.
-          for (const o of afterLocal) {
-            res(o.id, 'failed', stock.message);
-            await this.logRefusal(o, opts, stock.message);
+        for (const o of afterLocal) {
+          const down = stock.unavailable.get(o.id.toString());
+          if (down) {
+            // Refusing to push blind: QS accepts anything, so without its stock
+            // answer we would mint phantom parcels. Nothing was claimed, no
+            // attempt consumed.
+            res(o.id, 'failed', down);
+            await this.logRefusal(o, opts, down);
+            continue;
           }
-        } else {
-          for (const o of afterLocal) {
-            const verdict = stock.byOrder.get(o.id.toString())!;
-            if (verdict.ok) {
-              toPush.push(o);
-            } else {
-              await this.markBlocked(o, 'out_of_stock', verdict.message);
-              res(o.id, 'out_of_stock', verdict.message);
-              await this.logRefusal(o, opts, verdict.message);
-            }
+          const verdict = stock.byOrder.get(o.id.toString())!;
+          if (verdict.ok) {
+            toPush.push(o);
+          } else {
+            await this.markBlocked(o, 'out_of_stock', verdict.message);
+            res(o.id, 'out_of_stock', verdict.message);
+            await this.logRefusal(o, opts, verdict.message);
           }
         }
       }
     }
 
-    let authFailed = false;
+    // An auth failure aborts THAT ACCOUNT's remaining orders only — another
+    // country's account is unaffected.
+    const authFailed = new Set<number>();
     let cursor = 0;
     const worker = async (): Promise<void> => {
-      while (cursor < toPush.length && !authFailed) {
+      while (cursor < toPush.length) {
         const o = toPush[cursor++];
+        if (authFailed.has(o.accountId)) continue;
         const r = await this.pushOne(
           o,
           items.get(o.id.toString()) ?? [],
           opts,
           cfg.maxPushAttempts,
         );
-        if (r.authFailed) authFailed = true;
+        if (r.authFailed) authFailed.add(o.accountId);
         results.set(o.id.toString(), r.result);
       }
     };
@@ -314,8 +324,8 @@ export class QsShipmentService {
 
     // Claim (or find) the one shipment row for this (order, epoch).
     await this.db.$executeRaw`
-      INSERT INTO qs_shipments (order_id, epoch, qs_reference, state, attempts)
-      VALUES (${o.id}, ${epoch}, ${payload.reference}, 'pushing', 0)
+      INSERT INTO qs_shipments (order_id, epoch, account_id, qs_reference, state, attempts)
+      VALUES (${o.id}, ${epoch}, ${o.accountId}, ${payload.reference}, 'pushing', 0)
       ON DUPLICATE KEY UPDATE id = id`;
     const [row] = await this.db.$queryRaw<ShipRow[]>`
       SELECT id, order_id, epoch, qs_reference, awb, state, attempts, order_moved_at
@@ -366,7 +376,7 @@ export class QsShipmentService {
       };
     }
 
-    const r = await this.gateway.createOrder(payload, o.id);
+    const r = await this.gateway.createOrder(o.accountId, payload, o.id);
     let awb: string | null = null;
     let recovered = false;
     if (r.ok) {
@@ -429,7 +439,39 @@ export class QsShipmentService {
   // STOCK
   // ───────────────────────────────────────────────────────────────────────────
 
+  /** QS stock is per ACCOUNT: each country's orders are balanced against its own. */
   private async checkStock(
+    orders: OrderRow[],
+    items: Map<string, ItemRow[]>,
+  ): Promise<{
+    byOrder: Map<string, { ok: true } | { ok: false; message: string }>;
+    /** Orders whose account's stock answer could not be obtained. */
+    unavailable: Map<string, string>;
+  }> {
+    const byOrder = new Map<
+      string,
+      { ok: true } | { ok: false; message: string }
+    >();
+    const unavailable = new Map<string, string>();
+    const groups = new Map<number, OrderRow[]>();
+    for (const o of orders) {
+      const g = groups.get(o.accountId) ?? [];
+      g.push(o);
+      groups.set(o.accountId, g);
+    }
+    for (const [accountId, group] of groups) {
+      const r = await this.checkStockFor(accountId, group, items);
+      if (r.kind === 'unavailable') {
+        for (const o of group) unavailable.set(o.id.toString(), r.message);
+      } else {
+        for (const [k, v] of r.byOrder) byOrder.set(k, v);
+      }
+    }
+    return { byOrder, unavailable };
+  }
+
+  private async checkStockFor(
+    accountId: number,
     orders: OrderRow[],
     items: Map<string, ItemRow[]>,
   ): Promise<
@@ -448,7 +490,7 @@ export class QsShipmentService {
     ];
     const available = new Map<string, QsBulkQuantity>();
     for (const part of chunk(skus, 50)) {
-      const r = await this.gateway.bulkProductQuantity(part);
+      const r = await this.gateway.bulkProductQuantity(accountId, part);
       if (!r.ok) {
         return {
           kind: 'unavailable',
@@ -550,48 +592,59 @@ export class QsShipmentService {
     };
     // Oldest-polled first, so a backlog is worked fairly across runs.
     const open = await this.db.$queryRaw<ShipRow[]>`
-      SELECT id, order_id, epoch, qs_reference, awb, state, attempts, order_moved_at
+      SELECT id, order_id, epoch, account_id, qs_reference, awb, state, attempts, order_moved_at
         FROM qs_shipments
-       WHERE state = 'pushed' AND awb IS NOT NULL
+       WHERE state = 'pushed' AND awb IS NOT NULL AND account_id IS NOT NULL
        ORDER BY COALESCE(last_polled_at, '1970-01-01'), id
        LIMIT ${limit}`;
     const actor = cfg.systemActorId;
     const unrecognised = new Set<string>();
 
-    for (const part of chunk(open, 100)) {
-      const r = await this.gateway.bulkTracking(part.map((s) => s.awb!));
-      if (!r.ok) {
-        out.error = r.message;
-        break;
-      }
-      const byAwb = new Map(r.data.map((t) => [t.awb, t]));
-      for (const s of part) {
-        out.checked++;
-        const t = byAwb.get(s.awb!);
-        if (!t) {
-          out.unknownAwb++;
-          await this.db.$executeRaw`
+    const byAccount = new Map<number, ShipRow[]>();
+    for (const s of open) {
+      const a = Number(s.account_id);
+      const g = byAccount.get(a) ?? [];
+      g.push(s);
+      byAccount.set(a, g);
+    }
+    for (const [accountId, rows] of byAccount) {
+      for (const part of chunk(rows, 100)) {
+        const r = await this.gateway.bulkTracking(
+          accountId,
+          part.map((s) => s.awb!),
+        );
+        if (!r.ok) {
+          out.error = r.message;
+          break;
+        }
+        const byAwb = new Map(r.data.map((t) => [t.awb, t]));
+        for (const s of part) {
+          out.checked++;
+          const t = byAwb.get(s.awb!);
+          if (!t) {
+            out.unknownAwb++;
+            await this.db.$executeRaw`
             UPDATE qs_shipments SET last_polled_at = NOW(),
                    last_error = 'QS does not return this AWB in bulk tracking'
              WHERE id = ${s.id}`;
-          continue;
-        }
-        const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
-        if (!m.recognised) unrecognised.add(`${t.code}/${t.substatus}`);
-        if (!isFinal(m)) {
-          await this.db.$executeRaw`
+            continue;
+          }
+          const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
+          if (!m.recognised) unrecognised.add(`${t.code}/${t.substatus}`);
+          if (!isFinal(m)) {
+            await this.db.$executeRaw`
             UPDATE qs_shipments
                SET qs_status_code = ${t.code}, qs_substatus = ${t.substatus},
                    qs_updated_on = ${t.updatedOn}, last_polled_at = NOW(), last_error = NULL
              WHERE id = ${s.id}`;
-          continue;
-        }
-        // Final. The `state = 'pushed'` guard makes this exactly-once even if
-        // two syncers race on the same row. A HOLD (QS cancel) is stored as the
-        // shipment state `cancelled` (QS's word, shipment-only) and never touches
-        // the order.
-        const shipState = m.hold ? 'cancelled' : m.status;
-        const won = await this.db.$executeRaw`
+            continue;
+          }
+          // Final. The `state = 'pushed'` guard makes this exactly-once even if
+          // two syncers race on the same row. A HOLD (QS cancel) is stored as the
+          // shipment state `cancelled` (QS's word, shipment-only) and never touches
+          // the order.
+          const shipState = m.hold ? 'cancelled' : m.status;
+          const won = await this.db.$executeRaw`
           UPDATE qs_shipments
              SET state = ${shipState}, qs_status_code = ${t.code},
                  qs_substatus = ${t.substatus}, qs_updated_on = ${t.updatedOn},
@@ -602,12 +655,13 @@ export class QsShipmentService {
                      : null
                  }
            WHERE id = ${s.id} AND state = 'pushed'`;
-        if (won === 0) continue;
-        if (m.hold) out.cancelled++;
-        else if (m.status === 'delivered') out.delivered++;
-        else if (m.status === 'returned') out.returned++;
-        if (!m.hold && m.status !== 'dip' && cfg.enabled && actor) {
-          await this.applyFinalMove(s.id, m.status, actor);
+          if (won === 0) continue;
+          if (m.hold) out.cancelled++;
+          else if (m.status === 'delivered') out.delivered++;
+          else if (m.status === 'returned') out.returned++;
+          if (!m.hold && m.status !== 'dip' && cfg.enabled && actor) {
+            await this.applyFinalMove(s.id, m.status, actor);
+          }
         }
       }
     }
@@ -732,19 +786,16 @@ export class QsShipmentService {
   async catchUpWfd(limit = 200): Promise<PushResult[]> {
     const cfg = await this.settings.get();
     if (!cfg.enabled || !cfg.systemActorId) return [];
-    const scope = cfg.countryCodes
-      ? cfg.countryCodes.split(',').map((c) => c.trim().toUpperCase())
-      : null;
     const rows = await this.db.$queryRaw<{ id: bigint }[]>(Prisma.sql`
       SELECT o.id
         FROM orders o
         JOIN countries c ON c.id = o.country_id
+        JOIN qs_accounts a ON a.country_code = c.code AND a.enabled = 1
         LEFT JOIN qs_shipments s ON s.order_id = o.id AND s.epoch = o.epoch
        WHERE o.status = 'wfd' AND o.deleted_at IS NULL
          AND (s.id IS NULL
               OR s.state = 'out_of_stock'
               OR (s.state = 'failed' AND s.attempts < ${cfg.maxPushAttempts}))
-         ${scope ? Prisma.sql`AND c.code IN (${Prisma.join(scope)})` : Prisma.empty}
        ORDER BY o.id
        LIMIT ${limit}`);
     if (rows.length === 0) return [];
