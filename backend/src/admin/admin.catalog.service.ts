@@ -480,7 +480,7 @@ export class AdminCatalogService {
   }
 
   /**
-   * Live SKUs for a page of products, grouped by product id — for the Products
+   * Every SKU (active or not, not deleted) for a page of products, grouped by product id — for the Products
    * export, which shows the FIRST SKU on the product row and every SKU on the
    * "SKUs" sheet.
    *
@@ -502,7 +502,6 @@ export class AdminCatalogService {
     const rows = await this.db.productSku.findMany({
       where: {
         productId: { in: productIds },
-        active: true,
         deletedAt: null,
         ...(merchantId
           ? { saleType: 'wholesale' as const, merchantId: BigInt(merchantId) }

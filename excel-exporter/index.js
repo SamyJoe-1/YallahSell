@@ -52,6 +52,7 @@ const PORT = Number(process.env.PORT || 4010);
  *     reads the 2nd arg as alt-text and still renders the image.
  */
 const IMG_ROW_HEIGHT = 74;
+const TEXT_ROW_HEIGHT = 26;
 const IMG_COL_WIDTH = 14;
 
 /** `=IMAGE("...")` cell for a URL, or null for anything that is not one. */
@@ -95,7 +96,7 @@ function coerce(value, type) {
 }
 
 function numFmt(type) {
-  if (type === 'number') return '#,##0.##';
+  if (type === 'number') return '#,##0.00';
   // `int` — an identifier / raw count, shown plain: no thousands separator, no
   // decimals. `1246`, never `1,246` (which reads as money).
   if (type === 'int') return '0';
@@ -153,8 +154,12 @@ async function writeSheet(wb, sheetName, columns, rows) {
           : coerce(src[c.key], c.type);
     }
     const row = sheet.addRow(out);
-    // A tall row so the fetched image has somewhere to render.
-    if (hasImages) row.height = IMG_ROW_HEIGHT;
+    // A tall row so the fetched image has somewhere to render; without images
+    // a still-roomy row, so text never sits flush against the cell borders.
+    row.height = hasImages ? IMG_ROW_HEIGHT : TEXT_ROW_HEIGHT;
+    row.eachCell({ includeEmpty: true }, (cell) => {
+      cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    });
     if (i % 2 === 1) {
       row.eachCell((cell) => {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA_BG } };

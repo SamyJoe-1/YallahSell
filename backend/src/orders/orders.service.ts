@@ -729,10 +729,12 @@ export class OrdersService {
         assignedAt: true,
         clientName: true,
         clientPhone: true,
+        clientPhoneCode: true,
         clientPhoneAlt: true,
         clientEmail: true,
         clientCity: true,
         clientAddress: true,
+        area: { select: { nameEn: true } },
         primaryTotal: true,
         liftTotal: true,
         grandTotal: true,
@@ -761,6 +763,7 @@ export class OrdersService {
           distinct: ['orderId'],
           select: {
             orderId: true,
+            unitPrice: true,
             sku: {
               select: {
                 products: {
@@ -776,6 +779,22 @@ export class OrdersService {
           },
         })
       : [];
+    // Every line (not just the first primary) for the SKU / Pieces columns.
+    const allItems = orderIds.length
+      ? await this.db.orderItem.findMany({
+          where: { orderId: { in: orderIds } },
+          orderBy: { id: 'asc' },
+          select: { orderId: true, qty: true, sku: { select: { code: true } } },
+        })
+      : [];
+    const linesByOrder = new Map<string, { pieces: number; skus: string[] }>();
+    for (const i of allItems) {
+      const k = i.orderId.toString();
+      const e = linesByOrder.get(k) ?? { pieces: 0, skus: [] };
+      e.pieces += i.qty;
+      if (i.sku?.code && !e.skus.includes(i.sku.code)) e.skus.push(i.sku.code);
+      linesByOrder.set(k, e);
+    }
     const firstByOrder = new Map(
       firstItems.map((i) => [
         i.orderId.toString(),
@@ -783,6 +802,7 @@ export class OrdersService {
           title: i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? '',
           productId: i.sku?.products.id?.toString() ?? '',
           thumbnail: absoluteMediaUrl(i.sku?.products.thumbnail),
+          unitPrice: i.unitPrice ? i.unitPrice.toFixed(2) : '',
         },
       ]),
     );
@@ -800,10 +820,17 @@ export class OrdersService {
         assignedAt: o.assignedAt?.toISOString() ?? null,
         clientName: o.clientName,
         clientPhone: o.clientPhone,
+        mobile: `${o.clientPhoneCode}${o.clientPhone}`.replace(/\D/g, ''),
         clientPhoneAlt: o.clientPhoneAlt ?? '',
         clientEmail: o.clientEmail ?? '',
         clientCity: o.clientCity ?? '',
         clientAddress: o.clientAddress ?? '',
+        area: o.area?.nameEn ?? '',
+        sku: linesByOrder.get(o.id.toString())?.skus.join(', ') ?? '',
+        pieces: linesByOrder.get(o.id.toString())?.pieces ?? 0,
+        paymentType: 'COD',
+        weight: '',
+        unitPrice: firstByOrder.get(o.id.toString())?.unitPrice ?? '',
         product: firstByOrder.get(o.id.toString())?.title ?? '',
         productId: firstByOrder.get(o.id.toString())?.productId ?? '',
         productThumb: firstByOrder.get(o.id.toString())?.thumbnail,

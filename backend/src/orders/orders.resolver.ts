@@ -740,39 +740,44 @@ export class OrdersResolver {
 
   /** Sheet columns. Server-side, so no caller can widen the projection. */
   private static readonly EXPORT_COLUMNS: ExportColumn[] = [
-    { key: 'id', label: 'Order ID', type: 'number', width: 12 },
-    { key: 'status', label: 'Status', width: 14 },
-    { key: 'type', label: 'Type', width: 16 },
-    { key: 'dispatchStage', label: 'Dispatch stage', width: 16 },
-    { key: 'clientName', label: 'Client', width: 24 },
-    { key: 'clientPhone', label: 'Phone', width: 18 },
-    { key: 'clientPhoneAlt', label: 'Alt phone', width: 18 },
-    { key: 'clientEmail', label: 'Email', width: 26 },
-    { key: 'country', label: 'Country', width: 18 },
+    // The courier-sheet block FIRST, in the exact order and spelling the
+    // owner's template uses. Each header is only a rename: the value still comes
+    // from the same row field it always did. The sheet follows THIS order
+    // whatever order the picker sent (the request is intersected, never sorted).
+    { key: 'product', label: 'Product Description', width: 34 },
+    { key: 'sku', label: 'SKU', width: 20 },
+    { key: 'id', label: 'Reference', type: 'int', width: 12 },
+    { key: 'clientName', label: 'Name', width: 24 },
+    { key: 'mobile', label: 'Mobile', width: 18 },
     { key: 'clientCity', label: 'City', width: 18 },
+    { key: 'area', label: 'Area', width: 18 },
     { key: 'clientAddress', label: 'Address', width: 40 },
+    { key: 'country', label: 'Country', width: 18 },
+    { key: 'paymentType', label: 'Payment Type', width: 14 },
+    { key: 'payableTotal', label: 'COD Amount', type: 'number', width: 14 },
+    { key: 'pieces', label: 'Pieces', type: 'number', width: 8 },
+    { key: 'unitPrice', label: 'Price', type: 'number', width: 14 },
+    { key: 'weight', label: 'Weight', width: 10 },
+    { key: 'status', label: 'status', width: 14 },
+    { key: 'createdAt', label: 'created_at', type: 'date', width: 20 },
+    { key: 'updatedAt', label: 'updated_at', type: 'date', width: 20 },
+    // Everything else, original names.
+    { key: 'type', label: 'Type', width: 16 },
     { key: 'productThumb', label: 'Thumbnail', type: 'image' },
-    { key: 'product', label: 'Product', width: 34 },
-    { key: 'productId', label: 'Product ID', type: 'number', width: 11 },
-    { key: 'itemCount', label: 'Lines', type: 'number', width: 8 },
+    { key: 'productId', label: 'Product ID', type: 'int', width: 11 },
     { key: 'primaryTotal', label: 'Primary total', type: 'number', width: 14 },
     { key: 'liftTotal', label: 'Lift total', type: 'number', width: 12 },
-    { key: 'grandTotal', label: 'Grand total', type: 'number', width: 14 },
-    { key: 'payableTotal', label: 'Payable', type: 'number', width: 14 },
     { key: 'deliveryFee', label: 'Delivery fee', type: 'number', width: 12 },
     { key: 'rtoFee', label: 'RTO fee', type: 'number', width: 12 },
     { key: 'currencyCode', label: 'Currency', width: 10 },
     { key: 'merchant', label: 'Merchant', width: 24 },
     { key: 'agent', label: 'Operator', width: 24 },
     { key: 'assignedAt', label: 'Assigned', type: 'date', width: 20 },
-    { key: 'callAttempts', label: 'Calls', type: 'number', width: 8 },
-    { key: 'noAnswerStreak', label: 'No-answer streak', type: 'number', width: 10 },
+    { key: 'callAttempts', label: 'Calls', type: 'int', width: 8 },
     { key: 'cancelReason', label: 'Cancel reason', width: 28 },
-    { key: 'createdAt', label: 'Created', type: 'date', width: 20 },
     { key: 'confirmedAt', label: 'Confirmed', type: 'date', width: 20 },
     { key: 'deliveredAt', label: 'Delivered', type: 'date', width: 20 },
     { key: 'cancelledAt', label: 'Cancelled', type: 'date', width: 20 },
-    { key: 'updatedAt', label: 'Modified', type: 'date', width: 20 },
   ];
 
   @Mutation(() => ExportJobModel, {

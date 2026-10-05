@@ -213,7 +213,7 @@ export function buildMappingDocument(input: MappingInput): MappingDocument {
     const seenAs = claimed.get(`${scope}:${param.toLowerCase()}`);
     if (seenAs) {
       throw new MappingError(
-        `"${param}" is already mapped to "${seenAs}" — one field cannot fill two.`,
+        `"${param}" is mapped to both "${seenAs}" and "${ourKey}" — one field cannot fill two. Clear it from one of them.`,
       );
     }
     claimed.set(`${scope}:${param.toLowerCase()}`, ourKey);
