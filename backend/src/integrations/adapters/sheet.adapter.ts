@@ -51,6 +51,24 @@ function parsePieces(v: unknown): number {
   return n > 0 && n < 100_000 ? n : 0;
 }
 
+/**
+ * Read a column by its mapped name. Exact match first, then trimmed and
+ * case-insensitive — the same rule `unmappedColumns` uses to accept the
+ * mapping, so a mapping that passes the preflight always reads its cell.
+ */
+export function cellByColumn(
+  rec: Record<string, any> | null | undefined,
+  col: string,
+): any {
+  if (!rec) return undefined;
+  if (Object.prototype.hasOwnProperty.call(rec, col)) return rec[col];
+  const want = col.trim().toLowerCase();
+  for (const k of Object.keys(rec)) {
+    if (k.trim().toLowerCase() === want) return rec[k];
+  }
+  return undefined;
+}
+
 export function sheetAdapter(
   record: Record<string, any>,
   cfg: SheetAdapterConfig,
@@ -59,7 +77,7 @@ export function sheetAdapter(
 
   const read = (ourKey: string): unknown => {
     for (const [theirCol, mapped] of fields) {
-      if (mapped === ourKey) return record[theirCol];
+      if (mapped === ourKey) return cellByColumn(record, theirCol);
     }
     return undefined;
   };
@@ -83,7 +101,7 @@ export function sheetAdapter(
   const extras: Record<string, string> = {};
   for (const [theirCol, ourKey] of fields) {
     if (CANONICAL_TOP.has(ourKey)) continue;
-    const v = str(record[theirCol]);
+    const v = str(cellByColumn(record, theirCol));
     if (v) extras[ourKey] = v;
   }
 
@@ -99,7 +117,7 @@ export function sheetAdapter(
     lng: null,
     codAmount: num(read('COD Amount')),
     lines: rawLines.map((li) => ({
-      sku: skuParam ? str(li?.[skuParam]) : null,
+      sku: skuParam ? str(cellByColumn(li, skuParam)) : null,
       // Pieces is a REQUIRED line key. Sheet cells arrive as strings, so the
       // old `Number.isInteger(li[qtyParam])` was always false and every line
       // silently became qty 1 — a 3-piece row shipped as 1. Parse the string;
@@ -107,8 +125,8 @@ export function sheetAdapter(
       // so the ingest required-field gate rejects the whole order to intake
       // instead of inventing a quantity. An unmapped Pieces column (legacy
       // mapping) keeps the old lenient default of 1.
-      quantity: qtyParam ? parsePieces(li?.[qtyParam]) : 1,
-      unitPrice: priceParam ? num(li?.[priceParam]) : null,
+      quantity: qtyParam ? parsePieces(cellByColumn(li, qtyParam)) : 1,
+      unitPrice: priceParam ? num(cellByColumn(li, priceParam)) : null,
     })),
     provenance: {
       source: cfg.source,

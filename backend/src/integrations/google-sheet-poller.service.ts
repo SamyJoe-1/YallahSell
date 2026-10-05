@@ -526,13 +526,18 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     const { fields } = invertMapping(mapping);
     const refHeader =
       [...fields].find(([, k]) => k === 'Reference')?.[0] ?? null;
-    const refIdx = refHeader ? header.indexOf(refHeader) : -1;
+    const headerIdx = (name: string | null): number => {
+      if (!name) return -1;
+      const want = name.trim().toLowerCase();
+      return header.findIndex((h) => h.trim().toLowerCase() === want);
+    };
+    const refIdx = headerIdx(refHeader);
     // Grouping key = Reference when the row carries one, else Phone. A merchant
     // who repeats the customer per product line without a Reference column
     // still gets ONE multi-line order instead of N single-line orders.
     const phoneHeader =
       [...fields].find(([, k]) => k === 'Phone')?.[0] ?? null;
-    const phoneIdx = phoneHeader ? header.indexOf(phoneHeader) : -1;
+    const phoneIdx = headerIdx(phoneHeader);
 
     interface Group {
       firstRow: number;
