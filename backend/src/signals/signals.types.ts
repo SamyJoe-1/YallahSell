@@ -126,7 +126,7 @@ export const SIGNAL_CAP = 99;
  * How long a signal row survives. Matches SIGNAL_WINDOW_HOURS (2 days): older
  * signals are never shown and are deleted by the daily sweep.
  */
-export const SIGNAL_RETENTION_DAYS = 3;
+export const SIGNAL_RETENTION_DAYS = 2;
 
 /** What an emit site supplies. */
 export interface SignalInput {
