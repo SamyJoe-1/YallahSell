@@ -136,6 +136,8 @@ registerEnumType(OrderDateFieldGql, {
 @ObjectType('OrderListItem')
 export class OrderListItemModel {
   @Field(() => ID) id!: string;
+  /** The integration's / sheet's own order number; NULL for in-house orders. */
+  @Field(() => String, { nullable: true }) reference!: string | null;
   @Field(() => OrderTypeGql) type!: OrderTypeGql;
   @Field(() => OrderStatusGql) status!: OrderStatusGql;
   /**

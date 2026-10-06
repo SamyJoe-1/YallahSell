@@ -592,6 +592,7 @@ const en = {
 
   "orders.products": "Products",
   "orders.productManager": "Product Manager",
+  "orders.refCopied": "Reference {ref} copied",
   "orders.itemsLocked": "Locked - reset the order to edit",
   "orders.itemsLockedPlain": "Locked",
   "orders.noItems": "No products on this order.",
@@ -1597,6 +1598,7 @@ const ar: Record<MessageKey, string> = {
 
   "orders.products": "المنتجات",
   "orders.productManager": "مدير المنتجات",
+  "orders.refCopied": "تم نسخ المرجع {ref}",
   "orders.itemsLocked": "مقفل - أعد ضبط الطلب للتعديل",
   "orders.itemsLockedPlain": "مقفل",
   "orders.noItems": "لا توجد منتجات في هذا الطلب.",

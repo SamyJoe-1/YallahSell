@@ -485,6 +485,18 @@ export default function OrdersPage() {
     [view, cardKey, meId],
   );
 
+  const copyReference = React.useCallback(
+    async (ref: string): Promise<void> => {
+      try {
+        await navigator.clipboard.writeText(ref);
+        notify.success(t("orders.refCopied", { ref }));
+      } catch {
+        notify.info(ref);
+      }
+    },
+    [t],
+  );
+
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
@@ -494,7 +506,30 @@ export default function OrdersPage() {
         primary: true,
         sortable: true,
         label: t("col.id"),
-        render: (o) => <span className="font-semibold">{o.id}</span>,
+        // `<span>`, not `<div>`: the mobile card renders the primary column
+        // inside a `<p>`, and a block-level child there is a hydration error.
+        render: (o) => (
+          <span className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
+            <span className="font-semibold">{o.id}</span>
+            {o.reference && (
+              // Chip — copies ONLY the reference; capped at 8 chars, full value
+              // on the tooltip. stopPropagation so it never activates the row.
+              <button
+                type="button"
+                title={o.reference}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void copyReference(o.reference as string);
+                }}
+                className="inline-flex max-w-full items-center whitespace-nowrap rounded-full bg-[var(--surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-body)] tabular-nums transition hover:text-[var(--text)] hover:ring-1 hover:ring-[var(--border)]"
+              >
+                {o.reference.length > 8
+                  ? `${o.reference.slice(0, 8)}…`
+                  : o.reference}
+              </button>
+            )}
+          </span>
+        ),
       },
       // Client — name over the FULL dialable number: `+<code> <national>`, with
       // the country flag kept right before it. The code was implicit before
@@ -720,7 +755,7 @@ export default function OrdersPage() {
       },
     );
     return cols;
-  }, [t, locale, canAssign, agentNames, flags]);
+  }, [t, locale, canAssign, agentNames, flags, copyReference]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row

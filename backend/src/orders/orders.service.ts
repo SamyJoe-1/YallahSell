@@ -568,6 +568,8 @@ export class OrdersService {
         take,
         select: {
           id: true,
+          // The integration's / sheet's own order number — shown under the id.
+          reference: true,
           type: true,
           status: true,
           dispatchStage: true,

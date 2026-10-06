@@ -3013,6 +3013,7 @@ type OrderListItem {
   What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
   """
   payableTotal: String!
+  reference: String
   status: OrderStatus!
   statusLabelKey: String!
   stockManaged: Boolean!

@@ -58,6 +58,8 @@ export type ContactResult = "answered" | "no_answer" | "sent";
 
 export interface OrderRow {
   id: string;
+  /** The integration's / sheet's own order number; null for in-house orders. */
+  reference: string | null;
   type: OrderType;
   status: OrderStatus;
   /**
@@ -448,7 +450,7 @@ export function formatMoney(value: string, currency?: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ORDER_ROW_FIELDS = `
-  id type status statusLabelKey dispatchStage dispatchStageLabelKey
+  id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
   merchantId merchantLabel agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal integrationId firstProductEn firstProductAr
