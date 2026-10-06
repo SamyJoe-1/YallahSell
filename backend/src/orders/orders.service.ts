@@ -763,19 +763,24 @@ export class OrdersService {
       },
     });
 
-    // First primary line's product title — the same bounded follow-up `list`
-    // uses, keyed on the ids just fetched. No join on the page query.
+    // EVERY line of the page's orders: one bounded follow-up keyed on the ids
+    // just fetched (idx_items_order). The sheet is one row PER LINE — an order
+    // with a primary + an up-sell + a free gift becomes three rows that repeat
+    // every order-level column (COD Amount included) and differ only in the
+    // line columns (product, SKU, pieces, price, line type).
     const orderIds = rows.map((o) => o.id);
-    const firstItems = orderIds.length
+    const allItems = orderIds.length
       ? await this.db.orderItem.findMany({
-          where: { orderId: { in: orderIds }, kind: 'primary' },
+          where: { orderId: { in: orderIds } },
           orderBy: { id: 'asc' },
-          distinct: ['orderId'],
           select: {
             orderId: true,
+            kind: true,
+            qty: true,
             unitPrice: true,
             sku: {
               select: {
+                code: true,
                 products: {
                   select: {
                     id: true,
@@ -789,77 +794,107 @@ export class OrdersService {
           },
         })
       : [];
-    // Every line (not just the first primary) for the SKU / Pieces columns.
-    const allItems = orderIds.length
-      ? await this.db.orderItem.findMany({
-          where: { orderId: { in: orderIds } },
-          orderBy: { id: 'asc' },
-          select: { orderId: true, qty: true, sku: { select: { code: true } } },
-        })
-      : [];
-    const linesByOrder = new Map<string, { pieces: number; skus: string[] }>();
+    const KIND_RANK: Record<string, number> = {
+      primary: 0,
+      up_sell: 1,
+      cross_sell: 2,
+      free_gift: 3,
+    };
+    interface ExportLine {
+      kind: string;
+      sku: string;
+      pieces: number;
+      unitPrice: string;
+      product: string;
+      productId: string;
+      thumbnail: string | undefined;
+    }
+    const linesByOrder = new Map<string, ExportLine[]>();
     for (const i of allItems) {
       const k = i.orderId.toString();
-      const e = linesByOrder.get(k) ?? { pieces: 0, skus: [] };
-      e.pieces += i.qty;
-      if (i.sku?.code && !e.skus.includes(i.sku.code)) e.skus.push(i.sku.code);
-      linesByOrder.set(k, e);
+      const list = linesByOrder.get(k) ?? [];
+      list.push({
+        kind: i.kind,
+        sku: i.sku?.code ?? '',
+        pieces: i.qty,
+        // The line's own price per piece when it has one (up/cross-sell; a
+        // free gift is 0). Blank for a primary line: its revenue is
+        // order-level and is never invented here — COD Amount is the figure.
+        unitPrice: i.unitPrice ? i.unitPrice.toFixed(2) : '',
+        product: i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? '',
+        productId: i.sku?.products.id?.toString() ?? '',
+        thumbnail: absoluteMediaUrl(i.sku?.products.thumbnail),
+      });
+      linesByOrder.set(k, list);
     }
-    const firstByOrder = new Map(
-      firstItems.map((i) => [
-        i.orderId.toString(),
-        {
-          title: i.sku?.products.titleEn ?? i.sku?.products.titleAr ?? '',
-          productId: i.sku?.products.id?.toString() ?? '',
-          thumbnail: absoluteMediaUrl(i.sku?.products.thumbnail),
-          unitPrice: i.unitPrice ? i.unitPrice.toFixed(2) : '',
-        },
-      ]),
-    );
+    // primary -> up_sell -> cross_sell -> free_gift; stable within a kind.
+    for (const list of linesByOrder.values()) {
+      list.sort((x, y) => (KIND_RANK[x.kind] ?? 9) - (KIND_RANK[y.kind] ?? 9));
+    }
+    const NO_LINE: ExportLine = {
+      kind: '',
+      sku: '',
+      pieces: 0,
+      unitPrice: '',
+      product: '',
+      productId: '',
+      thumbnail: undefined,
+    };
 
     return {
-      rows: rows.map((o) => ({
-        id: o.id.toString(),
-        type: o.type,
-        status: o.status,
-        dispatchStage: o.dispatchStage ?? '',
-        country: o.country?.nameEn ?? '',
-        currencyCode: o.currencyCode,
-        merchantId: o.merchantId.toString(),
-        agentId: o.agentId?.toString() ?? null,
-        assignedAt: o.assignedAt?.toISOString() ?? null,
-        clientName: o.clientName,
-        clientPhone: o.clientPhone,
-        mobile: `${o.clientPhoneCode}${o.clientPhone}`.replace(/\D/g, ''),
-        clientPhoneAlt: o.clientPhoneAlt ?? '',
-        clientEmail: o.clientEmail ?? '',
-        clientCity: o.clientCity ?? '',
-        clientAddress: o.clientAddress ?? '',
-        area: o.area?.nameEn ?? '',
-        sku: linesByOrder.get(o.id.toString())?.skus.join(', ') ?? '',
-        pieces: linesByOrder.get(o.id.toString())?.pieces ?? 0,
-        paymentType: 'COD',
-        weight: '',
-        unitPrice: firstByOrder.get(o.id.toString())?.unitPrice ?? '',
-        product: firstByOrder.get(o.id.toString())?.title ?? '',
-        productId: firstByOrder.get(o.id.toString())?.productId ?? '',
-        productThumb: firstByOrder.get(o.id.toString())?.thumbnail,
-        itemCount: o._count.items,
-        primaryTotal: o.primaryTotal.toFixed(2),
-        liftTotal: o.liftTotal.toFixed(2),
-        grandTotal: o.grandTotal.toFixed(2),
-        payableTotal: (o.finalTotal ?? o.grandTotal).toFixed(2),
-        deliveryFee: o.deliveryFee.toFixed(2),
-        rtoFee: o.rtoFee.toFixed(2),
-        callAttempts: o.callAttempts,
-        noAnswerStreak: o.noAnswerStreak,
-        cancelReason: o.cancelReason?.content ?? '',
-        confirmedAt: o.confirmedAt?.toISOString() ?? null,
-        deliveredAt: o.deliveredAt?.toISOString() ?? null,
-        cancelledAt: o.cancelledAt?.toISOString() ?? null,
-        createdAt: o.createdAt.toISOString(),
-        updatedAt: o.updatedAt.toISOString(),
-      })),
+      // Orders consumed by THIS page. The export engine pages by order, so it
+      // needs this (not rows.length, which now exceeds it) to know when to stop.
+      consumed: rows.length,
+      rows: rows.flatMap((o) => {
+        const base = {
+          id: o.id.toString(),
+          type: o.type,
+          status: o.status,
+          dispatchStage: o.dispatchStage ?? '',
+          country: o.country?.nameEn ?? '',
+          currencyCode: o.currencyCode,
+          merchantId: o.merchantId.toString(),
+          agentId: o.agentId?.toString() ?? null,
+          assignedAt: o.assignedAt?.toISOString() ?? null,
+          clientName: o.clientName,
+          clientPhone: o.clientPhone,
+          mobile: `${o.clientPhoneCode}${o.clientPhone}`.replace(/\D/g, ''),
+          clientPhoneAlt: o.clientPhoneAlt ?? '',
+          clientEmail: o.clientEmail ?? '',
+          clientCity: o.clientCity ?? '',
+          clientAddress: o.clientAddress ?? '',
+          area: o.area?.nameEn ?? '',
+          paymentType: 'COD',
+          weight: '',
+          itemCount: o._count.items,
+          primaryTotal: o.primaryTotal.toFixed(2),
+          liftTotal: o.liftTotal.toFixed(2),
+          grandTotal: o.grandTotal.toFixed(2),
+          payableTotal: (o.finalTotal ?? o.grandTotal).toFixed(2),
+          deliveryFee: o.deliveryFee.toFixed(2),
+          rtoFee: o.rtoFee.toFixed(2),
+          callAttempts: o.callAttempts,
+          noAnswerStreak: o.noAnswerStreak,
+          cancelReason: o.cancelReason?.content ?? '',
+          confirmedAt: o.confirmedAt?.toISOString() ?? null,
+          deliveredAt: o.deliveredAt?.toISOString() ?? null,
+          cancelledAt: o.cancelledAt?.toISOString() ?? null,
+          createdAt: o.createdAt.toISOString(),
+          updatedAt: o.updatedAt.toISOString(),
+        };
+        const lines = linesByOrder.get(o.id.toString());
+        // An order with no line yet still gets its one row.
+        return (lines?.length ? lines : [NO_LINE]).map((l) => ({
+          ...base,
+          lineKind: l.kind,
+          sku: l.sku,
+          pieces: l.pieces,
+          unitPrice: l.unitPrice,
+          product: l.product,
+          productId: l.productId,
+          productThumb: l.thumbnail,
+        }));
+      }),
       total: info.total,
     };
   }

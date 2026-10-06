@@ -20,6 +20,12 @@ import { describeWindow, resolveDateWindow } from './admin.util';
 export interface ExportChunk {
   rows: object[];
   total: number;
+  /**
+   * Source records this chunk consumed, when it is not one-row-per-record (the
+   * orders export emits one row per order LINE). `total` and the paging then
+   * count records, not rows. Omitted => rows.length, the old behaviour.
+   */
+  consumed?: number;
   /** Rows for the optional second sheet (see `ExportSheet`), for this chunk. */
   extraRows?: object[];
 }
@@ -182,6 +188,7 @@ export class AdminExportService {
       const all: object[] = [];
       const extra: object[] = [];
       let page = 1;
+      let done = 0;
 
       for (;;) {
         const chunk = await fetch(page, AdminExportService.CHUNK);
@@ -195,7 +202,9 @@ export class AdminExportService {
         }
         all.push(...chunk.rows);
         if (chunk.extraRows) extra.push(...chunk.extraRows);
-        state.rowsDone = all.length;
+        const consumed = chunk.consumed ?? chunk.rows.length;
+        done += consumed;
+        state.rowsDone = done;
         // Progress is the real ratio of rows fetched. It is reported at 99%
         // maximum until the file exists, because encoding and transfer are
         // still ahead — a bar that sits at 100% while nothing has downloaded
@@ -203,12 +212,12 @@ export class AdminExportService {
         state.percent =
           state.rowsTotal === 0
             ? 99
-            : Math.min(99, Math.floor((all.length / state.rowsTotal) * 95));
+            : Math.min(99, Math.floor((done / state.rowsTotal) * 95));
         await this.put(state);
 
         if (
-          chunk.rows.length < AdminExportService.CHUNK ||
-          all.length >= state.rowsTotal ||
+          consumed < AdminExportService.CHUNK ||
+          done >= state.rowsTotal ||
           all.length >= AdminExportService.MAX_ROWS
         ) {
           break;

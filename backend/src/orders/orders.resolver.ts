@@ -763,6 +763,8 @@ export class OrdersResolver {
     { key: 'updatedAt', label: 'updated_at', type: 'date', width: 20 },
     // Everything else, original names.
     { key: 'type', label: 'Type', width: 16 },
+    // Which kind of line this row is: primary / up_sell / cross_sell / free_gift.
+    { key: 'lineKind', label: 'Line type', width: 12 },
     { key: 'productThumb', label: 'Thumbnail', type: 'image' },
     { key: 'productId', label: 'Product ID', type: 'int', width: 11 },
     { key: 'primaryTotal', label: 'Primary total', type: 'number', width: 14 },
@@ -801,7 +803,7 @@ export class OrdersResolver {
     const canViewPii = await this.authz.hasAll(me.id, ['users.viewPii']);
 
     const fetcher: ExportFetcher = async (page, perPage) => {
-      const { rows, total } = await this.orders.exportPage(
+      const { rows, total, consumed } = await this.orders.exportPage(
         viewer,
         args,
         page,
@@ -821,6 +823,7 @@ export class OrdersResolver {
       ]);
       return {
         total,
+        consumed,
         rows: rows.map((r) => ({
           ...r,
           merchant: merchantLabels.get(r.merchantId) ?? `#${r.merchantId}`,

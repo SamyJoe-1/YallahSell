@@ -111,7 +111,7 @@ const ORDER_EXPORT_COLUMNS: ExportColumnOption[] = [
   ["status", "status"],
   ["createdAt", "created_at"],
   ["updatedAt", "updated_at"],
-  ["type", "Type"], ["productThumb", "Thumbnail"], ["productId", "Product ID"], ["primaryTotal", "Primary total"], ["liftTotal", "Lift total"],
+  ["type", "Type"], ["lineKind", "Line type"], ["productThumb", "Thumbnail"], ["productId", "Product ID"], ["primaryTotal", "Primary total"], ["liftTotal", "Lift total"],
   ["deliveryFee", "Delivery fee"], ["rtoFee", "RTO fee"],
   ["currencyCode", "Currency"], ["merchant", "Merchant"], ["agent", "Operator"],
   ["assignedAt", "Assigned"], ["callAttempts", "Calls"],
