@@ -402,6 +402,8 @@ export class OrdersService {
     if (digits.length <= 15) or.push({ id: BigInt(digits) });
     const nat = OrdersService.nationalDigits(digits);
     if (nat) or.push({ clientPhone: { startsWith: nat } });
+    // An integration's own number can be all digits too (Shopify 1011).
+    or.push({ reference: digits });
     return { OR: or };
   }
 
@@ -419,7 +421,9 @@ export class OrdersService {
       /^[\d +()-]+$/.test(q) && (/^(\+|00)/.test(q) || !/\s/.test(q));
     if (isPhone) {
       const nat = OrdersService.nationalDigits(q);
-      return nat ? { clientPhone: { startsWith: nat } } : {};
+      // `1011-2` is phone-shaped yet also a plausible integration number.
+      const ref: Prisma.OrderWhereInput = { reference: q };
+      return nat ? { OR: [{ clientPhone: { startsWith: nat } }, ref] } : ref;
     }
 
     // A token that carries both a '-' and a digit is a SKU code, never a name.
@@ -437,6 +441,8 @@ export class OrdersService {
       if (/^\d+$/.test(one)) return OrdersService.digitTermClause(one);
       const or: Prisma.OrderWhereInput[] = [
         { clientName: { contains: one } },
+        // Exact match on the integration's own number (idx_orders_reference).
+        { reference: one },
       ];
       if (looksLikeCode(one)) {
         or.push({ items: { some: { sku: { code: { contains: one } } } } });
@@ -456,7 +462,9 @@ export class OrdersService {
     if (skuCodes.length) {
       or.push({ items: { some: { sku: { code: { in: skuCodes } } } } });
     }
-    return or.length ? { OR: or } : {};
+    // Every token may also be an integration's own number — one indexed IN.
+    or.push({ reference: { in: tokens } });
+    return { OR: or };
   }
 
   /**

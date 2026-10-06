@@ -2023,6 +2023,7 @@ model Order {
   @@index([agentId, status, createdAt], map: "idx_orders_agent")
   @@index([countryId, status, createdAt], map: "idx_orders_country")
   @@index([clientPhone], map: "idx_orders_phone")
+  @@index([reference], map: "idx_orders_reference")
   @@index([createdAt, id], map: "idx_orders_created")
   @@index([deletedBatch], map: "idx_orders_batch")
   @@index([feeProfileId], map: "idx_orders_profile")
