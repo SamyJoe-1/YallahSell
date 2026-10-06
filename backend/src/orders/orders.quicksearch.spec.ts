@@ -94,6 +94,7 @@ describe('OrdersService.quickSearch — routing', () => {
       OR: [
         { id: 90053n },
         { clientPhone: { startsWith: '90053' } },
+        { reference: '90053' },
       ],
     });
     // A real SKU code can be purely numeric — the product/SKU arm must not be
@@ -106,10 +107,11 @@ describe('OrdersService.quickSearch — routing', () => {
     });
   });
 
-  it('any other dash-code searches PRODUCTS only (SKU code)', async () => {
+  it('any other dash-code searches PRODUCTS (SKU code) and orders by exact reference only', async () => {
     const { svc, order, product } = harness({});
     await svc.quickSearch({ id: 1n, canViewAll: true }, 'EBP-201');
-    expect(order.findMany).not.toHaveBeenCalled();
+    const oAnd = argOf(order.findMany).where.AND as Array<Record<string, unknown>>;
+    expect(oAnd[1]).toEqual({ reference: 'EBP-201' });
     const and = argOf(product.findMany).where.AND as Array<
       Record<string, unknown>
     >;
@@ -125,8 +127,10 @@ describe('OrdersService.quickSearch — routing', () => {
     const orderAnd = argOf(order.findMany).where.AND as Array<
       Record<string, unknown>
     >;
-    // No `reference` / SKU arm on the order side for a bare word.
-    expect(orderAnd[1]).toEqual({ clientName: { contains: 'wireless' } });
+    // Client name OR an exact reference on the order side; no SKU arm.
+    expect(orderAnd[1]).toEqual({
+      OR: [{ clientName: { contains: 'wireless' } }, { reference: 'wireless' }],
+    });
 
     const prodAnd = argOf(product.findMany).where.AND as Array<
       Record<string, unknown>
@@ -155,7 +159,7 @@ describe('OrdersService.quickSearch — scope, cache, shape', () => {
       OR: [{ merchantId: 42n }, { agentId: 42n }],
     });
     expect((arg.where.AND as unknown[])[1]).toEqual({
-      clientName: { contains: 'Rana Diab' },
+      OR: [{ clientName: { contains: 'Rana Diab' } }, { reference: 'Rana Diab' }],
     });
     expect(arg.take).toBe(6);
   });

@@ -1394,6 +1394,8 @@ export class OrdersService {
       const or: Prisma.OrderWhereInput[] = [];
       if (q.length <= 15) or.push({ id: BigInt(q) });
       or.push({ clientPhone: { startsWith: q } });
+      // An integration's own number can be all digits (Shopify 1011).
+      or.push({ reference: q });
       return { orderWhere: { OR: or }, productWhere: skuWhere };
     }
 
@@ -1402,22 +1404,25 @@ export class OrdersService {
     // Orders only: a phone-punctuated string is never a SKU code.
     if (/^[\d+()\s-]+$/.test(q) && /\d/.test(q)) {
       const nat = OrdersService.nationalDigits(q);
+      // `1011-2` is phone-shaped yet also a plausible integration number.
+      const ref: Prisma.OrderWhereInput = { reference: q };
       return {
-        orderWhere: nat ? { clientPhone: { startsWith: nat } } : {},
+        orderWhere: nat ? { OR: [{ clientPhone: { startsWith: nat } }, ref] } : ref,
         productWhere: null,
       };
     }
 
-    // Any other code shape (a dash and a digit) — a SKU code, products only.
+    // Any other code shape (a dash and a digit) — a SKU code (products) or an
+    // integration's own order number (orders, exact match on idx_orders_reference).
     if (q.includes('-') && /\d/.test(q)) {
-      return { orderWhere: null, productWhere: skuWhere };
+      return { orderWhere: { reference: q }, productWhere: skuWhere };
     }
 
     // Plain text — a name or a title. Orders match the client name ONLY;
     // products match title / description / SKU code. Kept apart so the two
     // never contaminate each other.
     return {
-      orderWhere: { clientName: { contains: q } },
+      orderWhere: { OR: [{ clientName: { contains: q } }, { reference: q }] },
       productWhere: {
         OR: [
           { titleEn: { contains: q } },
