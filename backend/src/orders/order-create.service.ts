@@ -57,8 +57,6 @@ import {
   REPORTS_CACHE_NS,
   INSIGHTS_CACHE_NS,
   AGENT_PERF_CACHE_NS,
-  ORDER_FEE_PROFILE_TTL,
-  orderFeeProfileKey,
 } from './orders.cache';
 import type { OrderType } from './order-status';
 
@@ -229,38 +227,28 @@ export class OrderCreateService {
     Array<{ id: number; name: string; isPublic: boolean; inventory: boolean; payment: boolean }>
   > {
     if (!needsFeeProfile(type)) return [];
-    return this.cache.getOrLoad(
-      orderFeeProfileKey(countryId, type),
-      ORDER_FEE_PROFILE_TTL,
-      async () => {
-        const rows = await this.db.profileFee.findMany({
-          // `type` is narrowed to the three non-drop-shipping values by the
-          // `needsFeeProfile` guard above, but TypeScript cannot see that
-          // through the helper — and ProfileOperation has no `drop_shipping`
-          // member, which is the point: the two enums agree on exactly the
-          // three operations that can be billed.
-          where: { countryId, operation: type as ProfileOperation },
-          select: {
-            id: true,
-            name: true,
-            public: true,
-            inventory: true,
-            payment: true,
-          },
-          // Public price lists first: they are the answer for most orders, and
-          // a negotiated one is a deliberate choice the operator goes looking
-          // for rather than the top of the list.
-          orderBy: [{ public: 'desc' }, { name: 'asc' }],
-        });
-        return rows.map((r) => ({
-          id: r.id,
-          name: r.name,
-          isPublic: r.public,
-          inventory: r.inventory,
-          payment: r.payment,
-        }));
+    // Deliberately uncached: profile_fees is tens of rows behind (country,
+    // operation), and a saved profile must appear instantly — FinanceService
+    // never invalidated the old `ord:fprof:*` key. Public and private both
+    // returned; public first.
+    const rows = await this.db.profileFee.findMany({
+      where: { countryId, operation: type as ProfileOperation },
+      select: {
+        id: true,
+        name: true,
+        public: true,
+        inventory: true,
+        payment: true,
       },
-    );
+      orderBy: [{ public: 'desc' }, { name: 'asc' }],
+    });
+    return rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      isPublic: r.public,
+      inventory: r.inventory,
+      payment: r.payment,
+    }));
   }
 
   /* ══════════════════════════════════════════════════════════════════════
