@@ -728,6 +728,7 @@ export class OrdersService {
       take,
       select: {
         id: true,
+        reference: true,
         type: true,
         status: true,
         dispatchStage: true,
@@ -848,6 +849,7 @@ export class OrdersService {
       rows: rows.flatMap((o) => {
         const base = {
           id: o.id.toString(),
+          reference: o.reference ?? '',
           type: o.type,
           status: o.status,
           dispatchStage: o.dispatchStage ?? '',

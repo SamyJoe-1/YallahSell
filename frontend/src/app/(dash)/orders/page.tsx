@@ -97,6 +97,7 @@ const ORDER_EXPORT_COLUMNS: ExportColumnOption[] = [
   ["product", "Product Description"],
   ["sku", "SKU"],
   ["id", "Reference"],
+  ["reference", "Ext. Reference"],
   ["clientName", "Name"],
   ["mobile", "Mobile"],
   ["clientCity", "City"],

@@ -747,6 +747,7 @@ export class OrdersResolver {
     { key: 'product', label: 'Product Description', width: 34 },
     { key: 'sku', label: 'SKU', width: 20 },
     { key: 'id', label: 'Reference', type: 'int', width: 12 },
+    { key: 'reference', label: 'Ext. Reference', width: 18 },
     { key: 'clientName', label: 'Name', width: 24 },
     { key: 'mobile', label: 'Mobile', width: 18 },
     { key: 'clientCity', label: 'City', width: 18 },
