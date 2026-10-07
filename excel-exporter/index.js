@@ -78,6 +78,7 @@ function coerce(value, type) {
   if (value === null || value === undefined || value === '') return null;
   switch (type) {
     case 'int':
+    case 'plain':
     case 'number': {
       const n = typeof value === 'number' ? value : Number(value);
       // A non-numeric value in a number column is data, not a crash. Keep the
@@ -100,6 +101,9 @@ function numFmt(type) {
   // `int` — an identifier / raw count, shown plain: no thousands separator, no
   // decimals. `1246`, never `1,246` (which reads as money).
   if (type === 'int') return '0';
+  // `plain` — Excel's General: 218 stays 218, 218.5 stays 218.5. Decimals only
+  // when the value actually has them; no forced `.00`, no thousands separator.
+  if (type === 'plain') return 'General';
   if (type === 'date') return 'yyyy-mm-dd hh:mm';
   return undefined;
 }

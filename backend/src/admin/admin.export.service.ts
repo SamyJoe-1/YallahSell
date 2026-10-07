@@ -53,7 +53,7 @@ export interface ExportColumn {
    * thumbnail. No download here, so it costs the same as a text column at any
    * row count.
    */
-  type?: 'text' | 'int' | 'number' | 'date' | 'bool' | 'image';
+  type?: 'text' | 'int' | 'number' | 'plain' | 'date' | 'bool' | 'image';
   width?: number;
 }
 
