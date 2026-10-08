@@ -722,6 +722,25 @@ export class OrdersService {
    * the document's invalidation hears about. Any failure reads as "no AWB": the
    * Tracking button is a convenience and must never break the order view.
    */
+  /**
+   * Which of these orders have a carrier AWB — ONE indexed read for the whole
+   * page (`idx_qs_ship_order` via the unique (order_id, epoch)), computed per
+   * request and kept OUT of the cached list for the same reason as `qsAwbFor`.
+   * Drives whether the row's Tracking action is offered at all.
+   */
+  async orderIdsWithAwb(orderIds: bigint[]): Promise<Set<string>> {
+    if (orderIds.length === 0) return new Set();
+    try {
+      const rows = await this.db.$queryRaw<{ order_id: bigint }[]>(
+        Prisma.sql`SELECT DISTINCT order_id FROM qs_shipments
+           WHERE order_id IN (${Prisma.join(orderIds)}) AND awb IS NOT NULL`,
+      );
+      return new Set(rows.map((r) => r.order_id.toString()));
+    } catch {
+      return new Set();
+    }
+  }
+
   async qsAwbFor(orderId: bigint): Promise<string | null> {
     try {
       const [r] = await this.db.$queryRaw<{ awb: string }[]>`

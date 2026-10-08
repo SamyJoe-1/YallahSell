@@ -131,18 +131,6 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
               {t("orders.editAwb")}
             </Button>
           )}
-          {order?.qsAwb && (
-            <Button
-              size="sm"
-              variant="warning"
-              onClick={() => {
-                onClose();
-                router.push(`/shipment-tracking?awb=${encodeURIComponent(order.qsAwb!)}`);
-              }}
-            >
-              {t("orders.tracking")}
-            </Button>
-          )}
           {order && !isMerchant && (
             <Button
               size="sm"

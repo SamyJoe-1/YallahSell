@@ -1096,7 +1096,8 @@ export default function OrdersPage() {
       icon: <TruckIcon />,
       tone: "warning",
       menu: !isMerchantUser,
-      hidden: (o) => !["dip", "delivered", "returned"].includes(o.status),
+      // Only when a parcel exists: an order without an AWB has nothing to track.
+      hidden: (o) => !o.hasAwb,
       onSelect: (o) => router.push(`/shipment-tracking?order=${o.id}`),
       permission: "orders.view",
     },

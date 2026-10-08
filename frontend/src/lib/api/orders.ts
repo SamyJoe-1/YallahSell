@@ -85,6 +85,8 @@ export interface OrderRow {
    * half is gone for a viewer without the grant. Nullable only defensively.
    */
   merchantLabel: string | null;
+  /** The order has a carrier AWB — gates the row's Tracking action. */
+  hasAwb: boolean;
   agentId: string | null;
   /** When the operator was set. NULL when unassigned / never assigned. */
   assignedAt: string | null;
@@ -454,7 +456,7 @@ export function formatMoney(value: string, currency?: string): string {
 const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
-  merchantId merchantLabel agentId assignedAt clientName clientPhone clientPhoneCode
+  merchantId merchantLabel hasAwb agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
 `;

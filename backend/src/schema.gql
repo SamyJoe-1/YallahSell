@@ -3013,6 +3013,7 @@ type OrderListItem {
 
   """Decimal string. Never a Float."""
   grandTotal: String!
+  hasAwb: Boolean!
   id: ID!
 
   """The storefront this order came from. NULL for in-house orders."""

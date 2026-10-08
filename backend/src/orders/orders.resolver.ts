@@ -207,11 +207,16 @@ export class OrdersResolver {
       canViewPii,
     );
 
+    const withAwb = await this.orders.orderIdsWithAwb(
+      page.rows.map((r) => BigInt(r.id as string)),
+    );
+
     return this.mapper.toPage({
       ...page,
       rows: page.rows.map((r) => ({
         ...r,
         merchantLabel: labels.get(String(r.merchantId)) ?? null,
+        hasAwb: withAwb.has(String(r.id)),
       })),
     });
   }

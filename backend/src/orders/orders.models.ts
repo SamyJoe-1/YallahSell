@@ -171,6 +171,8 @@ export class OrderListItemModel {
    * fallback; effectively always present.
    */
   @Field(() => String, { nullable: true }) merchantLabel!: string | null;
+  /** The order has a carrier AWB — gates the row's Tracking action. */
+  @Field() hasAwb!: boolean;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Date, {
     nullable: true,
