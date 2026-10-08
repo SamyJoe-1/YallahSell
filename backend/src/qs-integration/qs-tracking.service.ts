@@ -5,6 +5,7 @@ import { CacheService } from '../cache/cache.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { QsGateway } from './qs-gateway.service';
 import { QsAccountRouter } from './qs-account-router.service';
+import { OrdersService } from '../orders/orders.service';
 import { ActivityService } from '../activity/activity.service';
 import { qsReference } from './qs-payload';
 import type { QsHistory } from './qs.types';
@@ -85,6 +86,7 @@ export class QsTrackingService {
     private readonly cache: CacheService,
     private readonly router: QsAccountRouter,
     private readonly activity: ActivityService,
+    private readonly orders: OrdersService,
   ) {}
 
   // ── reads ──────────────────────────────────────────────────────────────────
@@ -221,6 +223,8 @@ export class QsTrackingService {
         SELECT id FROM qs_shipments WHERE order_id = ${orderId} AND epoch = ${epoch}`;
       return { shipmentId: c.id, old: null, changed: true };
     });
+    // Even when unchanged: cheap, and a re-save heals a stale entry.
+    await this.orders.invalidateAwb(orderId);
     if (out.changed) {
       await this.cache.del(trackKey(out.shipmentId)).catch(() => undefined);
       this.activity.record({

@@ -181,6 +181,36 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * One round trip for many string keys (a page of rows). Missing keys — and
+   * every key when Redis is down — come back null, so the caller loads them
+   * from the DB exactly as on a plain miss.
+   */
+  async mgetStrings(keys: string[]): Promise<Array<string | null>> {
+    if (keys.length === 0) return [];
+    if (!this.up || !this.redis) return keys.map(() => null);
+    try {
+      return await this.redis.mget(...keys);
+    } catch {
+      return keys.map(() => null);
+    }
+  }
+
+  /** Many SET … EX in one pipeline round trip. Best-effort, like `set`. */
+  async msetEx(
+    entries: Array<[string, string]>,
+    ttlSec: number,
+  ): Promise<void> {
+    if (!this.up || !this.redis || entries.length === 0) return;
+    try {
+      const p = this.redis.pipeline();
+      for (const [k, v] of entries) p.set(k, v, 'EX', ttlSec);
+      await p.exec();
+    } catch {
+      /* treat as not cached */
+    }
+  }
+
   /** Invalidate specific keys (after the DB write commits). */
   async del(...keys: string[]): Promise<void> {
     if (!this.up || !this.redis || keys.length === 0) return;
@@ -347,7 +377,8 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
     totalKeys: number;
     usedMemory: string;
   } | null> {
-    if (!this.up || !this.redis) return { up: false, totalKeys: 0, usedMemory: '—' };
+    if (!this.up || !this.redis)
+      return { up: false, totalKeys: 0, usedMemory: '—' };
     try {
       const [dbsize, info] = await Promise.all([
         this.redis.dbsize(),

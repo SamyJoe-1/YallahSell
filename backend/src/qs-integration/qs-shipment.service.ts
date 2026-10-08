@@ -6,6 +6,7 @@ import { QsGateway } from './qs-gateway.service';
 import { QsAccountService } from './qs-account.service';
 import { QsTrackingService } from './qs-tracking.service';
 import { QsAccountRouter } from './qs-account-router.service';
+import { OrdersService } from '../orders/orders.service';
 import { QsSettingsService } from './qs-settings.service';
 import type { QsSettings } from './qs-settings.service';
 import { buildQsPayload, qsReference } from './qs-payload';
@@ -133,6 +134,7 @@ export class QsShipmentService {
     private readonly accounts: QsAccountService,
     private readonly tracking: QsTrackingService,
     private readonly router: QsAccountRouter,
+    private readonly orders: OrdersService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -432,6 +434,8 @@ export class QsShipmentService {
          SET awb = ${awb}, state = 'pushed', pushed_at = NOW(), last_error = NULL,
              last_error_code = NULL, request_json = ${JSON.stringify(payload)}
        WHERE id = ${row.id}`;
+    // The order now has an AWB — the orders list must show it at once.
+    await this.orders.invalidateAwb(o.id);
     const moved = opts.moveOrders
       ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
       : false;

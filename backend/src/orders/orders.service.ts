@@ -723,34 +723,78 @@ export class OrdersService {
    * Tracking button is a convenience and must never break the order view.
    */
   /**
-   * Which of these orders have a carrier AWB — ONE indexed read for the whole
-   * page (`idx_qs_ship_order` via the unique (order_id, epoch)), computed per
-   * request and kept OUT of the cached list for the same reason as `qsAwbFor`.
-   * Drives whether the row's Tracking action is offered at all.
+   * The carrier AWB of each order (latest epoch that has one), for a page of
+   * orders, CACHE-FIRST.
+   *
+   *   Key   qs:awb:{orderId}   value {"a": "<awb>"} or {"a": null}
+   *         (NEGATIVE entries are cached too — most orders have no AWB, and an
+   *         uncached "no" would be the query we are trying not to run)
+   *   TTL   30d. It only reclaims keys nobody reads; freshness is NOT the TTL.
+   *   Fresh `invalidateAwb()` on EVERY write of qs_shipments.awb — the push,
+   *         Edit AWB, the webhook's adoption — so a new AWB is live at once.
+   *   Cold  ONE batched query for all misses on the page, then one pipeline SET.
+   *   Down  Redis unavailable → every id is a miss → straight to the DB.
+   *
+   * Kept OUT of the cached order list/document (those cannot hear about an AWB
+   * written by the integration), which is why it is its own small cache.
    */
-  async orderIdsWithAwb(orderIds: bigint[]): Promise<Set<string>> {
-    if (orderIds.length === 0) return new Set();
+  async awbsFor(orderIds: bigint[]): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    if (orderIds.length === 0) return out;
+    const keys = orderIds.map((id) => `qs:awb:${id}`);
+    const hits = await this.cache.mgetStrings(keys);
+    const missing: bigint[] = [];
+    orderIds.forEach((id, i) => {
+      const raw = hits[i];
+      if (raw === null) return void missing.push(id);
+      try {
+        out.set(id.toString(), (JSON.parse(raw) as { a: string | null }).a);
+      } catch {
+        missing.push(id);
+      }
+    });
+    if (missing.length === 0) return out;
+
+    const loaded = new Map<string, string>();
     try {
-      const rows = await this.db.$queryRaw<{ order_id: bigint }[]>(
-        Prisma.sql`SELECT DISTINCT order_id FROM qs_shipments
-           WHERE order_id IN (${Prisma.join(orderIds)}) AND awb IS NOT NULL`,
+      const rows = await this.db.$queryRaw<{ order_id: bigint; awb: string }[]>(
+        Prisma.sql`SELECT order_id, awb FROM qs_shipments
+           WHERE order_id IN (${Prisma.join(missing)}) AND awb IS NOT NULL
+           ORDER BY epoch DESC, id DESC`,
       );
-      return new Set(rows.map((r) => r.order_id.toString()));
+      for (const r of rows) {
+        const k = r.order_id.toString();
+        if (!loaded.has(k)) loaded.set(k, r.awb); // newest epoch first
+      }
     } catch {
-      return new Set();
+      // qs_shipments unreadable (migration not applied): read as "no AWB" and
+      // do NOT cache it — the convenience must never break the order list.
+      for (const id of missing) out.set(id.toString(), null);
+      return out;
     }
+    const entries: Array<[string, string]> = [];
+    for (const id of missing) {
+      const awb = loaded.get(id.toString()) ?? null;
+      out.set(id.toString(), awb);
+      entries.push([`qs:awb:${id}`, JSON.stringify({ a: awb })]);
+    }
+    await this.cache.msetEx(entries, 30 * 24 * 3600);
+    return out;
   }
 
+  /** Call right after ANY write of qs_shipments.awb commits. */
+  async invalidateAwb(...orderIds: bigint[]): Promise<void> {
+    await this.cache.del(...orderIds.map((id) => `qs:awb:${id}`));
+  }
+
+  async orderIdsWithAwb(orderIds: bigint[]): Promise<Set<string>> {
+    const m = await this.awbsFor(orderIds);
+    return new Set([...m].filter(([, awb]) => awb !== null).map(([id]) => id));
+  }
+
+  /** The AWB of one order (the pop-up / detail), same cache. */
   async qsAwbFor(orderId: bigint): Promise<string | null> {
-    try {
-      const [r] = await this.db.$queryRaw<{ awb: string }[]>`
-        SELECT awb FROM qs_shipments
-         WHERE order_id = ${orderId} AND awb IS NOT NULL
-         ORDER BY epoch DESC, id DESC LIMIT 1`;
-      return r?.awb ?? null;
-    } catch {
-      return null;
-    }
+    return (await this.awbsFor([orderId])).get(orderId.toString()) ?? null;
   }
 
   async exportPage(viewer: Viewer, f: OrderListFilter, page: number, perPage: number) {

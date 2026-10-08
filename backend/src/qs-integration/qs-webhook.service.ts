@@ -4,6 +4,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import { QsTrackingService } from './qs-tracking.service';
+import { OrdersService } from '../orders/orders.service';
 
 /** The header QS must send the token in (HTTP header names are case-insensitive). */
 export const QS_WEBHOOK_HEADER = 'x-webhook-token';
@@ -111,6 +112,7 @@ export class QsWebhookService {
     private readonly settings: QsSettingsService,
     private readonly tracking: QsTrackingService,
     private readonly shipments: QsShipmentService,
+    private readonly orders: OrdersService,
   ) {}
 
   /** New token; only its hash is stored. Returned once, for the URL. */
@@ -185,6 +187,9 @@ export class QsWebhookService {
         if (s) {
           await this.db.$executeRaw`
             UPDATE qs_shipments SET awb = ${awb} WHERE id = ${s.id} AND awb IS NULL`;
+          const [o] = await this.db.$queryRaw<{ order_id: bigint }[]>`
+            SELECT order_id FROM qs_shipments WHERE id = ${s.id}`;
+          if (o) await this.orders.invalidateAwb(BigInt(o.order_id));
         }
       }
       if (!s) {
