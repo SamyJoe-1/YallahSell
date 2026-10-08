@@ -34,6 +34,7 @@ import { DEFAULT_TIMEZONE, timezoneForCountry } from '../common/datetime/country
 import { ErrorCode } from '../common/errors/error-codes';
 import {
   AdditionalInfoInput,
+  CompleteProfileInput,
   GoogleLoginInput,
   IdentityInput,
   LoginInput,
@@ -1150,6 +1151,44 @@ export class AuthService {
     await this.prisma.user.update({
       where: { id: userId },
       data: { timezone },
+    });
+    await this.invalidateMe(userId);
+  }
+
+  /**
+   * Fills the country + phone an account arrived without (Google sign-in) and
+   * re-derives the timezone from the country — the country is what the
+   * timezone, and everything date-bucketed downstream of it, hangs off.
+   * Cache: the `me()` snapshot is dropped so the gate lifts on the next read.
+   */
+  async completeProfile(
+    userId: bigint,
+    input: CompleteProfileInput,
+  ): Promise<void> {
+    const countryCode = input.countryCode.trim().toUpperCase();
+    const phone = input.phone.trim();
+
+    const taken = await this.prisma.user.findFirst({
+      where: { phone, NOT: { id: userId } },
+      select: { id: true },
+    });
+    if (taken) {
+      throw AppException.conflict(
+        'An account with this phone number already exists.',
+        { field: 'phone' },
+      );
+    }
+    const legacy = await this.legacyLink.checkAvailability({ phone });
+    if (legacy?.phoneTaken) {
+      throw AppException.conflict(
+        'An account with this phone number already exists.',
+        { field: 'phone' },
+      );
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { countryCode, phone, timezone: timezoneForCountry(countryCode) },
     });
     await this.invalidateMe(userId);
   }

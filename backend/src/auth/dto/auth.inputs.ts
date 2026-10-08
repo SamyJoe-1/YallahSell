@@ -172,6 +172,26 @@ export class RedeemAccessLinkInput {
   @Field() @IsString() @Length(64, 64) token!: string;
 }
 
+/**
+ * The forced "complete your profile" step for accounts that arrived without a
+ * phone / country (Google sign-in hands us an email and nothing else). Same
+ * shape and rules as the register form's country + phone.
+ */
+@InputType()
+export class CompleteProfileInput {
+  @Field()
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[A-Za-z]{2}$/, { message: 'countryCode must be ISO-3166 alpha-2' })
+  countryCode!: string;
+
+  @Field()
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^\+?[0-9]{6,20}$/, { message: 'phone must be a valid number' })
+  phone!: string;
+}
+
 @InputType()
 export class UpdateUserTimezoneInput {
   @Field()

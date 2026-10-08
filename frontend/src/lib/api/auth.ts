@@ -44,6 +44,15 @@ export interface RegisterResult {
   payload?: AuthPayload | null;
 }
 
+/**
+ * A merchant with no phone or no country must be sent to /complete-profile
+ * before using the app — country → timezone, and a COD order needs a phone to
+ * call. Google sign-in creates exactly this kind of account.
+ */
+export function needsProfileCompletion(u: AuthUser): boolean {
+  return u.roleKey === "merchant" && (!u.phone?.trim() || !u.countryCode);
+}
+
 const USER_FIELDS = `
   id username firstName lastName email emailVerified phone countryCode avatar
   status twoFactorEmail roleKey permissions createdAt`;
@@ -201,6 +210,34 @@ export async function me(): Promise<AuthUser> {
     { auth: true },
   );
   return me;
+}
+
+/**
+ * Visitor's country (ISO-3166 alpha-2) from the edge's IP geolocation, or null
+ * when it can't be told (local dev, Tor, unknown). Public — used by the
+ * register form before any session exists. One request per page load.
+ */
+let detectedCountry: Promise<string | null> | undefined;
+export function detectCountry(): Promise<string | null> {
+  detectedCountry ??= gql<{ detectCountry: { countryCode?: string | null } }>(
+    `query DetectCountry { detectCountry { countryCode } }`,
+    {},
+  )
+    .then((r) => r.detectCountry.countryCode ?? null)
+    .catch(() => null);
+  return detectedCountry;
+}
+
+/** Fill the country + phone an account arrived without (Google sign-in). */
+export async function completeMyProfile(input: {
+  countryCode: string;
+  phone: string;
+}): Promise<void> {
+  await gql(
+    `mutation CompleteMyProfile($input: CompleteProfileInput!){ completeMyProfile(input:$input){ ok } }`,
+    { input },
+    { auth: true },
+  );
 }
 
 /** Change own password — old password must match. */

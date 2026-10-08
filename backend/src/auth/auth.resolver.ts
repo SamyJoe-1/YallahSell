@@ -7,6 +7,7 @@ import type { AuthContextUser } from './auth.types';
 import {
   AdditionalInfoInput,
   ChangeMyPasswordInput,
+  CompleteProfileInput,
   GoogleLoginInput,
   IdentityInput,
   LoginInput,
@@ -28,6 +29,7 @@ import {
   AuthPayload,
   AuthTokens,
   AuthUser,
+  DetectedCountry,
   LoginResult,
   OkResult,
   PasswordResetToken,
@@ -47,6 +49,23 @@ export class AuthResolver {
   @Query(() => AuthConfig)
   authConfig(): AuthConfig {
     return { googleClientId: this.config.get<string>('google.clientId') ?? '' };
+  }
+
+  /**
+   * Visitor's country, read from Cloudflare's `CF-IPCountry` edge header (the
+   * origin is only reachable through Cloudflare — see requestMeta). No lookup,
+   * no dependency, no per-request cost. Null when the header is absent (local
+   * dev) or Cloudflare couldn't tell (`XX`) / saw Tor (`T1`): the form then
+   * leaves the country EMPTY rather than guessing one.
+   * Cache policy: none — a header read; nothing to cache.
+   */
+  @Query(() => DetectedCountry)
+  detectCountry(@Context() ctx: { req: any }): DetectedCountry {
+    const raw = ctx.req.headers['cf-ipcountry'];
+    const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
+    return {
+      countryCode: /^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'T1' ? code : null,
+    };
   }
 
   // ── registration ──
@@ -204,6 +223,16 @@ export class AuthResolver {
       requestMeta(ctx.req),
     );
     return ok('Password updated.');
+  }
+
+  @Mutation(() => OkResult)
+  @UseGuards(GqlAuthGuard)
+  async completeMyProfile(
+    @Args('input') input: CompleteProfileInput,
+    @CurrentUser() user: AuthContextUser,
+  ): Promise<OkResult> {
+    await this.auth.completeProfile(user.id, input);
+    return ok('Profile completed.');
   }
 
   @Mutation(() => OkResult)

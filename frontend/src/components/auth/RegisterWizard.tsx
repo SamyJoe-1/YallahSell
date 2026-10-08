@@ -17,9 +17,10 @@ import { OtpInput } from "@/components/ui/OtpInput";
 import { PasswordToggle } from "@/components/ui/PasswordToggle";
 import { PhoneField } from "@/components/orders/PhoneField";
 import { COUNTRIES } from "@/lib/countries";
-import { dialCodeFor } from "@/lib/dial-codes";
+import { phoneCodeForCountry } from "@/lib/phone-code";
 import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import {
+  detectCountry,
   register,
   saveAdditionalInfo,
   saveIdentity,
@@ -103,8 +104,9 @@ export function RegisterWizard({
   const [firstName, setFirstName] = React.useState("");
   const [lastName, setLastName] = React.useState("");
   const [country, setCountry] = React.useState<SelectOption | null>(null);
-  // Default to Saudi Arabia so the picker opens showing a flag and real prefix.
-  const [phoneCode, setPhoneCode] = React.useState("966");
+  // Empty until the country is known — detected from the visitor's IP below,
+  // or picked by hand. Never a hardcoded country (it used to be Saudi for all).
+  const [phoneCode, setPhoneCode] = React.useState("");
   const [phone, setPhone] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -122,6 +124,21 @@ export function RegisterWizard({
   // Step 4
   const [code, setCode] = React.useState("");
   const [resent, setResent] = React.useState(false);
+
+  // Preselect the visitor's country from their IP — only if they haven't
+  // already chosen one by the time the answer lands.
+  React.useEffect(() => {
+    let live = true;
+    void detectCountry().then((code) => {
+      const opt = countryOptions.find((o) => o.value === code);
+      if (!live || !opt) return;
+      setCountry((cur) => cur ?? opt);
+      setPhoneCode((cur) => cur || phoneCodeForCountry(opt.value));
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const go = (to: number, direction: number) => {
     setError(null);
@@ -288,10 +305,7 @@ export function RegisterWizard({
                       const opt = v as SelectOption | null;
                       setCountry(opt);
                       // Seed the phone prefix from the chosen country.
-                      // dialCodeFor covers the 9 DB countries; world list covers the rest.
-                      const d =
-                        dialCodeFor(opt?.value) ||
-                        (WORLD_DIAL_CODES.find((w) => w.code === opt?.value)?.phoneCode ?? "");
+                      const d = phoneCodeForCountry(opt?.value);
                       if (d) setPhoneCode(d);
                     }}
                     placeholder="Select your country"

@@ -4,7 +4,7 @@ import { restoreParkedQuery } from "./QueryParkScript";
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { LocaleProvider, useI18n } from "@/lib/i18n";
-import { me, logout, type AuthUser } from "@/lib/api/auth";
+import { me, logout, needsProfileCompletion, type AuthUser } from "@/lib/api/auth";
 import { authStore } from "@/lib/auth-store";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { Sidebar } from "./Sidebar";
@@ -84,6 +84,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     }
     me()
       .then((u) => {
+        // Missing phone/country (Google sign-in) → forced form, no dashboard.
+        if (needsProfileCompletion(u)) {
+          router.replace("/complete-profile");
+          return;
+        }
         setUser(u);
         setReady(true);
       })

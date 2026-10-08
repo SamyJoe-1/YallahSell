@@ -102,6 +102,12 @@ export class PasswordResetToken {
  * served from here rather than baked in as NEXT_PUBLIC_ (see api-url.ts) so
  * one frontend build stays correct across environments.
  */
+/** Visitor's country from the edge (Cloudflare `CF-IPCountry`); null when unknown. */
+@ObjectType()
+export class DetectedCountry {
+  @Field(() => String, { nullable: true }) countryCode?: string | null;
+}
+
 @ObjectType()
 export class AuthConfig {
   /** Empty string when Google sign-in isn't configured; the button hides itself. */
