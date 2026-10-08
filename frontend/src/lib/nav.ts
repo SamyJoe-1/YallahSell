@@ -490,6 +490,10 @@ const MERCHANT_SECTIONS: NavSection[] = [
           { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping" },
           { key: "orders-delivered", labelKey: "nav.ordersDelivered", href: "/orders?view=delivered" },
           { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned" },
+          // Last row, like the staff sidebar. The merchant list is curated, so it
+          // is NOT inherited from the staff tree — it has to be added here too.
+          // The server only lets him read AWBs of his own orders.
+          { key: "orders-tracking", labelKey: "nav.shipmentTracking", href: "/shipment-tracking" },
         ],
       },
       { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
