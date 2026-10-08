@@ -202,6 +202,10 @@ export class AdminProductRowModel {
   @Field() createdAt!: string;
   /** Last edit to the product row. Carried for the export ("Modified"). */
   @Field() updatedAt!: string;
+  /** Creator's user id (072). Nullable: older cached pages lack it, and old rows may have no known creator. */
+  @Field({ nullable: true }) createdById?: string;
+  /** `#<id> <username>` for a `users.viewPii` holder, `#<id>` otherwise — filled per request in the resolver, never cached. */
+  @Field({ nullable: true }) createdByLabel?: string;
 }
 
 @ObjectType('AdminProductPage')

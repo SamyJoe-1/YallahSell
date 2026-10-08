@@ -214,6 +214,7 @@ export class OrdersMapper {
      * resolver, not here — this layer does no I/O.
      */
     merchantLabel: string | null;
+    qsAwb?: string | null;
   }): OrderDetailModel {
     const o = d.order;
     const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
@@ -231,6 +232,7 @@ export class OrdersMapper {
       // Absent on a document cached before this field existed — the client
       // then shows the id and currency without a name.
       countryName: (o as { countryName?: string | null }).countryName ?? null,
+      qsAwb: d.qsAwb ?? null,
       merchantId: o.merchantId.toString(),
       merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,

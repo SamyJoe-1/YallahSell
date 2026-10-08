@@ -307,6 +307,7 @@ export class AdminCatalogService {
         status: true,
         createdAt: true,
         updatedAt: true,
+        createdBy: true,
         category: { select: { nameEn: true } },
         offers: {
           where: { active: true },
@@ -377,6 +378,8 @@ export class AdminCatalogService {
         servicesCurrencySymbol: undefined as string | undefined,
         createdAt: p.createdAt.toISOString(),
         updatedAt: p.updatedAt.toISOString(),
+        createdById: p.createdBy === null ? undefined : String(p.createdBy),
+        createdByLabel: undefined as string | undefined,
       };
     });
 

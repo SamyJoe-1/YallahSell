@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { DataTable } from "@/components/table/DataTable";
 import {
   ChipRow,
@@ -59,6 +60,7 @@ function clipSlug(slug: string): string {
  *  and the full text stays available in the `title` tooltip. */
 const TITLE_MAX = 30;
 const CATEGORY_MAX = 18;
+const CREATOR_MAX = 22;
 function clipText(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max)}…` : value;
 }
@@ -136,6 +138,7 @@ export default function ProductsPage() {
   // Gating the whole action on `products.pricing` would hide from a supervisor
   // the very numbers he is asked about on the phone.
   const canPrice = (me?.permissions ?? []).includes("products.pricing");
+  const canViewProfiles = (me?.permissions ?? []).includes("users.view");
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const bulkArchive = useBulkArchive<AdminProductRow>({
@@ -361,10 +364,36 @@ export default function ProductsPage() {
         sortable: true,
         label: t("col.created"),
         secondary: true,
-        render: (p) => <DateCell iso={p.createdAt} />,
+        // Date, then who created it: `#id username` for a users.viewPii holder,
+        // `#id` otherwise (the server decides — the label arrives pre-gated).
+        // Clipped and titled so a long username never widens the column.
+        render: (p) => (
+          <TwoLine
+            primary={<DateCell iso={p.createdAt} />}
+            secondary={
+              p.createdByLabel ? (
+                // Link only for someone who can open profiles (users.view —
+                // the same grant the /users/[id] page itself requires).
+                canViewProfiles && p.createdById ? (
+                  <Link
+                    href={`/users/${p.createdById}`}
+                    title={p.createdByLabel}
+                    className="hover:text-[var(--color-primary)] hover:underline"
+                  >
+                    {clipText(p.createdByLabel, CREATOR_MAX)}
+                  </Link>
+                ) : (
+                  <span title={p.createdByLabel}>
+                    {clipText(p.createdByLabel, CREATOR_MAX)}
+                  </span>
+                )
+              ) : undefined
+            }
+          />
+        ),
       },
     ],
-    [t],
+    [t, canViewProfiles],
   );
 
   const filters: FilterDef[] = React.useMemo(() => {

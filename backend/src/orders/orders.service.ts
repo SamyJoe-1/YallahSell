@@ -715,6 +715,25 @@ export class OrdersService {
    * and every filter behave identically to the screen. Export is not a second,
    * weaker door.
    */
+  /**
+   * The AWB this order has at the carrier (QS), or null. One indexed read on
+   * `qs_shipments`, computed per request and NOT folded into the cached order
+   * document — the AWB appears when the parcel is pushed, which is not a moment
+   * the document's invalidation hears about. Any failure reads as "no AWB": the
+   * Tracking button is a convenience and must never break the order view.
+   */
+  async qsAwbFor(orderId: bigint): Promise<string | null> {
+    try {
+      const [r] = await this.db.$queryRaw<{ awb: string }[]>`
+        SELECT awb FROM qs_shipments
+         WHERE order_id = ${orderId} AND awb IS NOT NULL
+         ORDER BY epoch DESC, id DESC LIMIT 1`;
+      return r?.awb ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   async exportPage(viewer: Viewer, f: OrderListFilter, page: number, perPage: number) {
     const where = this.whereFor(viewer, f);
     const total = await this.db.order.count({ where });

@@ -284,7 +284,8 @@ export class OrdersResolver {
       detail.order.merchantId as bigint,
       perms.has('users.viewPii'),
     );
-    return this.mapper.toDetail({ ...detail, can, merchantLabel });
+    const qsAwb = await this.orders.qsAwbFor(detail.order.id as bigint);
+    return this.mapper.toDetail({ ...detail, can, merchantLabel, qsAwb });
   }
 
   @Query(() => OrderNeighborsModel, {

@@ -243,6 +243,11 @@ model Product {
   deletedBy       BigInt?               @map("deleted_by")
   /// The cascade that took this row down. Restore replays exactly one batch.
   deletedBatch    String?               @map("deleted_batch") @db.Char(36)
+  /// WHO created the product (072). Soft reference to users(id), resolved per
+  /// page in the resolver like `deletedBy` — never a Prisma relation. NULL =
+  /// predates the column and had no `product.created` activity row to backfill
+  /// from (or was created by the system). Set once on create, never rewritten.
+  createdBy       BigInt?               @map("created_by") @db.UnsignedBigInt
   collections     CollectionProduct[]
   offers          ProductCountryOffer[]
   linksFrom       ProductLink[]         @relation("LinkSource")

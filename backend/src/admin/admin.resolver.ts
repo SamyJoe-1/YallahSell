@@ -286,7 +286,21 @@ export class AdminResolver {
     if (await this.isMerchantCaller(me.id)) {
       args.merchantId = me.id.toString();
     }
-    return this.catalog.products(args);
+    const page = await this.catalog.products(args);
+    // The cached page carries only the creator's id; the label depends on the
+    // viewer's `users.viewPii`, so it is resolved here, per request, and the
+    // cached object is never mutated.
+    const labels = await this.products.creatorLabels(
+      page.rows.map((r) => r.createdById),
+      me.id,
+    );
+    return {
+      ...page,
+      rows: page.rows.map((r) => ({
+        ...r,
+        createdByLabel: r.createdById ? labels.get(r.createdById) : undefined,
+      })),
+    };
   }
 
   /**

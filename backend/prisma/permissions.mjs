@@ -26,6 +26,9 @@ export const PERMISSIONS = [
   ['orders.viewAll', 'orders'],
   //   status.advance     move an order forward. The ordinary call-centre grant.
   ['orders.status.advance', 'orders'],
+  // Correct an order's carrier AWB (QS) while it is in DIP. Staff only — it is in
+  // no seller set; admin tiers receive it through their "everything minus" sets.
+  ['orders.awbEdit', 'orders'],
   //   status.cancel      kill it. Terminal AND billable — a call-centre profile
   //                      charges for a cancellation — and it is where fraud
   //                      hides, so it is not the same grant as advancing.

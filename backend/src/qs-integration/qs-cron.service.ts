@@ -9,6 +9,7 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import { QsAttemptService } from './qs-attempt.service';
+import { QsTrackingService } from './qs-tracking.service';
 
 export interface CronReport {
   ran: boolean;
@@ -53,6 +54,7 @@ export class QsCronService implements OnModuleInit, OnModuleDestroy {
     private readonly cache: CacheService,
     private readonly db: CatalogPrismaService,
     private readonly attempts: QsAttemptService,
+    private readonly tracking: QsTrackingService,
   ) {}
 
   onModuleInit(): void {
@@ -97,6 +99,7 @@ export class QsCronService implements OnModuleInit, OnModuleDestroy {
       const rec = await this.shipments.reconcile();
       const caught = await this.shipments.catchUpWfd();
       const sync = await this.shipments.syncOpen();
+      const hist = await this.tracking.syncOpen();
       const rec2 = await this.shipments.reconcile();
       await this.db.$executeRaw`
         DELETE FROM qs_call_log WHERE created_at < NOW() - INTERVAL 14 DAY LIMIT 5000`;
@@ -108,6 +111,7 @@ export class QsCronService implements OnModuleInit, OnModuleDestroy {
         `${c('out_of_stock')} out-of-stock, ${c('failed') + c('invalid')} failed/invalid · ` +
         `sync: ${sync.checked} checked, ${sync.delivered} delivered, ` +
         `${sync.returned} returned, ${sync.cancelled} cancelled` +
+        ` · history: ${hist.checked} checked, ${hist.added} new events` +
         (sync.error ? `, ERROR ${sync.error}` : '') +
         ` · repaired: ${rec.repushed + rec.moved + rec.finalised + rec2.moved + rec2.finalised}`;
       await this.settings.recordCron(`[${reason}] ${summary}`);

@@ -85,6 +85,8 @@ export type ActivityAction =
   // no stock or money moved, and the logistics timeline reads it apart from the
   // real status edges.
   | 'order.dispatch_changed'
+  // `order.awb_changed` — staff corrected the carrier AWB while the order was in DIP.
+  | 'order.awb_changed'
   // Two more from 018, and both are their own verb for the same reason as the
   // four above — each answers a question `.updated` cannot:
   //

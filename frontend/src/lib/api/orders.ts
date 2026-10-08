@@ -300,6 +300,8 @@ export interface OrderDetail {
   countryId: number;
   /** Null on a document cached before the field existed. */
   countryName: string | null;
+  /** The carrier AWB when the order has one. */
+  qsAwb: string | null;
   currencyCode: string;
   /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
   currencySymbol: string;
@@ -598,7 +600,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
     `query Order($id: ID!) {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
-         epoch countryId countryName currencyCode currencySymbol
+         epoch countryId countryName qsAwb currencyCode currencySymbol
          merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng

@@ -11,11 +11,14 @@ import { QS_ORDER_MOVER } from './qs-order-mover';
 import type { QsOrderMover } from './qs-order-mover';
 import { QsAdminService } from './qs-admin.service';
 import { QsAccountService } from './qs-account.service';
+import { QsWebhookService, QS_WEBHOOK_HEADER } from './qs-webhook.service';
+import { ConfigService } from '@nestjs/config';
 import { QsCronService } from './qs-cron.service';
 import { QsSettingsService } from './qs-settings.service';
 import type { QsSettings } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
 import {
+  QsWebhookSetupModel,
   QsAccountIdArgs,
   QsAccountInput,
   QsAccountModel,
@@ -64,6 +67,8 @@ export class QsIntegrationResolver {
     @Inject(QS_ORDER_MOVER) private readonly mover: QsOrderMover,
     private readonly authz: AuthzService,
     private readonly accounts: QsAccountService,
+    private readonly webhooks: QsWebhookService,
+    private readonly config: ConfigService,
   ) {}
 
   private async need(me: AuthContextUser, key: string): Promise<void> {
@@ -87,6 +92,7 @@ export class QsIntegrationResolver {
       integrated: this.mover.wired,
       canEditConnection,
       canEditCron,
+      hasWebhook: await this.webhooks.hasToken(),
       cronEnabled: s.cronEnabled,
       cronIntervalMin: s.cronIntervalMin,
       maxPushAttempts: s.maxPushAttempts,
@@ -153,6 +159,32 @@ export class QsIntegrationResolver {
       ),
       me,
     );
+  }
+
+  // ── webhook ───────────────────────────────────────────────────────────────
+
+  /**
+   * Generate (or replace) the webhook URL. The token is shown ONLY in this
+   * answer — only its hash is stored — and a new one invalidates the old URL.
+   */
+  @Mutation(() => QsWebhookSetupModel)
+  async qsRotateWebhook(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<QsWebhookSetupModel> {
+    await this.need(me, CONNECTION);
+    const token = await this.webhooks.rotateToken(me.id);
+    const origin =
+      this.config.get<string>('publicApiUrl') ??
+      process.env.PUBLIC_API_URL ??
+      'http://localhost:4000';
+    return {
+      url: `${origin.replace(/\/+$/, '')}/webhook/qs`,
+      // Same header the controller reads (names are case-insensitive).
+      headerName: QS_WEBHOOK_HEADER.replace(/(^|-)([a-z])/g, (m) =>
+        m.toUpperCase(),
+      ),
+      token,
+    };
   }
 
   // ── country accounts (one per country) ───────────────────────────────────

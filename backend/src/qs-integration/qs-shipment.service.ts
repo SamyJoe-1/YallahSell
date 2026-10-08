@@ -4,7 +4,10 @@ import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { QsGateway } from './qs-gateway.service';
 import { QsAccountService } from './qs-account.service';
+import { QsTrackingService } from './qs-tracking.service';
+import { QsAccountRouter } from './qs-account-router.service';
 import { QsSettingsService } from './qs-settings.service';
+import type { QsSettings } from './qs-settings.service';
 import { buildQsPayload, qsReference } from './qs-payload';
 import type { QsOrderInput } from './qs-payload';
 import { isFinal, mapQsStatus } from './qs-status';
@@ -12,7 +15,7 @@ import { QS_ORDER_MOVER } from './qs-order-mover';
 import { QsAttemptService } from './qs-attempt.service';
 import type { DispatchSource } from '../orders/dispatch-gate';
 import type { QsOrderMover } from './qs-order-mover';
-import type { QsBulkQuantity, ShipmentState } from './qs.types';
+import type { ShipmentState } from './qs.types';
 
 export type PushOutcome =
   | 'pushed' // QS has it and (if asked) the order moved to DIP
@@ -128,6 +131,8 @@ export class QsShipmentService {
     @Inject(QS_ORDER_MOVER) private readonly mover: QsOrderMover,
     private readonly attempts: QsAttemptService,
     private readonly accounts: QsAccountService,
+    private readonly tracking: QsTrackingService,
+    private readonly router: QsAccountRouter,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -166,8 +171,9 @@ export class QsShipmentService {
       });
     };
 
-    // ONE QS ACCOUNT PER COUNTRY. A country with no usable account has no QS
-    // integration: its orders are skipped here and move like any other.
+    // A country with no usable QS account has no QS integration: its orders are
+    // skipped here and move like any other. WHICH of its accounts ships an order
+    // is decided below, by stock (QsAccountRouter.stockPicker).
     const accountOf = await this.accounts.usableByCountry();
     const candidates: OrderRow[] = [];
     for (const id of unique) {
@@ -175,16 +181,13 @@ export class QsShipmentService {
       if (!o) res(id, 'skipped', 'Order not found (or deleted).');
       else if (o.status !== 'wfd') {
         res(id, 'skipped', `Order is ${o.status}, not WFD.`);
-      } else if (!accountOf.has(o.country_code.toUpperCase())) {
+      } else if (!accountOf.get(o.country_code.toUpperCase())?.length) {
         res(
           id,
           'skipped',
           `No QS account for ${o.country_code} — not a QS country.`,
         );
-      } else {
-        o.accountId = accountOf.get(o.country_code.toUpperCase())!;
-        candidates.push(o);
-      }
+      } else candidates.push(o);
     }
     if (candidates.length === 0) return this.ordered(unique, results);
 
@@ -214,24 +217,40 @@ export class QsShipmentService {
         }
       }
       if (afterLocal.length > 0) {
-        const stock = await this.checkStock(afterLocal, items);
-        for (const o of afterLocal) {
-          const down = stock.unavailable.get(o.id.toString());
-          if (down) {
+        // WHICH ACCOUNT: the first of the order's country accounts (priority
+        // order) that carries every SKU with enough stock — see QsAccountRouter.
+        // In id order, so the first order to ask gets the unit.
+        const picker = this.router.stockPicker([
+          ...new Set(
+            afterLocal.flatMap((o) =>
+              (items.get(o.id.toString()) ?? []).map((i) => i.code),
+            ),
+          ),
+        ]);
+        for (const o of [...afterLocal].sort((a, b) =>
+          a.id < b.id ? -1 : 1,
+        )) {
+          const need = new Map<string, number>();
+          for (const l of items.get(o.id.toString()) ?? []) {
+            need.set(l.code, (need.get(l.code) ?? 0) + Number(l.qty));
+          }
+          const p = await picker.pick(
+            accountOf.get(o.country_code.toUpperCase()) ?? [],
+            need,
+          );
+          if (p.ok) {
+            o.accountId = p.accountId;
+            toPush.push(o);
+          } else if (p.kind === 'unavailable') {
             // Refusing to push blind: QS accepts anything, so without its stock
             // answer we would mint phantom parcels. Nothing was claimed, no
             // attempt consumed.
-            res(o.id, 'failed', down);
-            await this.logRefusal(o, opts, down);
-            continue;
-          }
-          const verdict = stock.byOrder.get(o.id.toString())!;
-          if (verdict.ok) {
-            toPush.push(o);
+            res(o.id, 'failed', p.message);
+            await this.logRefusal(o, opts, p.message);
           } else {
-            await this.markBlocked(o, 'out_of_stock', verdict.message);
-            res(o.id, 'out_of_stock', verdict.message);
-            await this.logRefusal(o, opts, verdict.message);
+            await this.markBlocked(o, 'out_of_stock', p.message);
+            res(o.id, 'out_of_stock', p.message);
+            await this.logRefusal(o, opts, p.message);
           }
         }
       }
@@ -322,13 +341,20 @@ export class QsShipmentService {
     const payload = built.payload;
     const epoch = Number(o.epoch);
 
-    // Claim (or find) the one shipment row for this (order, epoch).
+    // Claim (or find) the one shipment row for this (order, epoch). The picked
+    // account replaces an older one only while no parcel exists yet AND no call
+    // may still be in flight there (state 'pushing' with attempts > 0 = a crash
+    // mid-call: that retry MUST go back to the same account, whose duplicate-
+    // reference answer (code 22) is what makes it idempotent).
+    const picked = o.accountId ?? null;
     await this.db.$executeRaw`
       INSERT INTO qs_shipments (order_id, epoch, account_id, qs_reference, state, attempts)
-      VALUES (${o.id}, ${epoch}, ${o.accountId}, ${payload.reference}, 'pushing', 0)
-      ON DUPLICATE KEY UPDATE id = id`;
+      VALUES (${o.id}, ${epoch}, ${picked}, ${payload.reference}, 'pushing', 0)
+      ON DUPLICATE KEY UPDATE
+        account_id = IF(awb IS NULL AND NOT (state = 'pushing' AND attempts > 0),
+                        COALESCE(VALUES(account_id), account_id), account_id)`;
     const [row] = await this.db.$queryRaw<ShipRow[]>`
-      SELECT id, order_id, epoch, qs_reference, awb, state, attempts, order_moved_at
+      SELECT id, order_id, epoch, account_id, qs_reference, awb, state, attempts, order_moved_at
         FROM qs_shipments WHERE order_id = ${o.id} AND epoch = ${epoch}`;
 
     if (row.awb) {
@@ -376,7 +402,8 @@ export class QsShipmentService {
       };
     }
 
-    const r = await this.gateway.createOrder(o.accountId, payload, o.id);
+    const accountId = Number(row.account_id ?? picked);
+    const r = await this.gateway.createOrder(accountId, payload, o.id);
     let awb: string | null = null;
     let recovered = false;
     if (r.ok) {
@@ -439,103 +466,6 @@ export class QsShipmentService {
   // STOCK
   // ───────────────────────────────────────────────────────────────────────────
 
-  /** QS stock is per ACCOUNT: each country's orders are balanced against its own. */
-  private async checkStock(
-    orders: OrderRow[],
-    items: Map<string, ItemRow[]>,
-  ): Promise<{
-    byOrder: Map<string, { ok: true } | { ok: false; message: string }>;
-    /** Orders whose account's stock answer could not be obtained. */
-    unavailable: Map<string, string>;
-  }> {
-    const byOrder = new Map<
-      string,
-      { ok: true } | { ok: false; message: string }
-    >();
-    const unavailable = new Map<string, string>();
-    const groups = new Map<number, OrderRow[]>();
-    for (const o of orders) {
-      const g = groups.get(o.accountId) ?? [];
-      g.push(o);
-      groups.set(o.accountId, g);
-    }
-    for (const [accountId, group] of groups) {
-      const r = await this.checkStockFor(accountId, group, items);
-      if (r.kind === 'unavailable') {
-        for (const o of group) unavailable.set(o.id.toString(), r.message);
-      } else {
-        for (const [k, v] of r.byOrder) byOrder.set(k, v);
-      }
-    }
-    return { byOrder, unavailable };
-  }
-
-  private async checkStockFor(
-    accountId: number,
-    orders: OrderRow[],
-    items: Map<string, ItemRow[]>,
-  ): Promise<
-    | {
-        kind: 'ok';
-        byOrder: Map<string, { ok: true } | { ok: false; message: string }>;
-      }
-    | { kind: 'unavailable'; message: string }
-  > {
-    const skus = [
-      ...new Set(
-        orders.flatMap((o) =>
-          (items.get(o.id.toString()) ?? []).map((i) => i.code),
-        ),
-      ),
-    ];
-    const available = new Map<string, QsBulkQuantity>();
-    for (const part of chunk(skus, 50)) {
-      const r = await this.gateway.bulkProductQuantity(accountId, part);
-      if (!r.ok) {
-        return {
-          kind: 'unavailable',
-          message: `QS stock check failed (${r.message}) — not pushing without it.`,
-        };
-      }
-      for (const q of r.data) available.set(q.sku, q);
-    }
-
-    // A running balance in id order: the first order to ask gets the unit.
-    const balance = new Map<string, number>();
-    for (const q of available.values())
-      if (q.found) balance.set(q.sku, q.available);
-    const byOrder = new Map<
-      string,
-      { ok: true } | { ok: false; message: string }
-    >();
-    for (const o of [...orders].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-      const need = new Map<string, number>();
-      for (const l of items.get(o.id.toString()) ?? []) {
-        need.set(l.code, (need.get(l.code) ?? 0) + Number(l.qty));
-      }
-      const short: string[] = [];
-      for (const [sku, n] of need) {
-        const q = available.get(sku);
-        if (!q || !q.found) {
-          short.push(`${sku}: not found at QS`);
-        } else if ((balance.get(sku) ?? 0) < n) {
-          short.push(`${sku}: need ${n}, QS has ${balance.get(sku) ?? 0}`);
-        }
-      }
-      if (short.length > 0) {
-        byOrder.set(o.id.toString(), {
-          ok: false,
-          message: `QS stock: ${short.join('; ')}`,
-        });
-      } else {
-        for (const [sku, n] of need)
-          balance.set(sku, (balance.get(sku) ?? 0) - n);
-        byOrder.set(o.id.toString(), { ok: true });
-      }
-    }
-    return { kind: 'ok', byOrder };
-  }
-
   // ───────────────────────────────────────────────────────────────────────────
   // MOVES (all through the mover port)
   // ───────────────────────────────────────────────────────────────────────────
@@ -597,7 +527,6 @@ export class QsShipmentService {
        WHERE state = 'pushed' AND awb IS NOT NULL AND account_id IS NOT NULL
        ORDER BY COALESCE(last_polled_at, '1970-01-01'), id
        LIMIT ${limit}`;
-    const actor = cfg.systemActorId;
     const unrecognised = new Set<string>();
 
     const byAccount = new Map<number, ShipRow[]>();
@@ -629,38 +558,15 @@ export class QsShipmentService {
              WHERE id = ${s.id}`;
             continue;
           }
-          const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
-          if (!m.recognised) unrecognised.add(`${t.code}/${t.substatus}`);
-          if (!isFinal(m)) {
-            await this.db.$executeRaw`
-            UPDATE qs_shipments
-               SET qs_status_code = ${t.code}, qs_substatus = ${t.substatus},
-                   qs_updated_on = ${t.updatedOn}, last_polled_at = NOW(), last_error = NULL
-             WHERE id = ${s.id}`;
-            continue;
-          }
-          // Final. The `state = 'pushed'` guard makes this exactly-once even if
-          // two syncers race on the same row. A HOLD (QS cancel) is stored as the
-          // shipment state `cancelled` (QS's word, shipment-only) and never touches
-          // the order.
-          const shipState = m.hold ? 'cancelled' : m.status;
-          const won = await this.db.$executeRaw`
-          UPDATE qs_shipments
-             SET state = ${shipState}, qs_status_code = ${t.code},
-                 qs_substatus = ${t.substatus}, qs_updated_on = ${t.updatedOn},
-                 last_polled_at = NOW(), terminal_at = NOW(), last_error = NULL,
-                 move_error = ${
-                   m.hold
-                     ? 'QS cancelled this parcel — the order is still open here and needs a decision.'
-                     : null
-                 }
-           WHERE id = ${s.id} AND state = 'pushed'`;
-          if (won === 0) continue;
-          if (m.hold) out.cancelled++;
-          else if (m.status === 'delivered') out.delivered++;
-          else if (m.status === 'returned') out.returned++;
-          if (!m.hold && m.status !== 'dip' && cfg.enabled && actor) {
-            await this.applyFinalMove(s.id, m.status, actor);
+          const a = await this.applyStatus(s.id, t, cfg);
+          if (!a.recognised) unrecognised.add(`${t.code}/${t.substatus}`);
+          if (a.outcome === 'closed') {
+            // The parcel just closed: store its final events once, now, because
+            // the 6-hourly history sweep only covers shipments still open.
+            void this.tracking.syncShipment(s.id);
+            if (a.hold) out.cancelled++;
+            else if (a.status === 'delivered') out.delivered++;
+            else if (a.status === 'returned') out.returned++;
           }
         }
       }
@@ -672,6 +578,69 @@ export class QsShipmentService {
       );
     }
     return out;
+  }
+
+  /**
+   * THE ONE PLACE a QS status lands on our side — the 6-hourly sync and the
+   * webhook both call it. Not final → record it, the order stays where it is.
+   * delivered / returned → close the shipment (exactly once: `state = 'pushed'`
+   * guard) and move the order to match. A QS cancel is a HOLD: the shipment is
+   * marked `cancelled`, the order is left in DIP for a person to decide.
+   */
+  async applyStatus(
+    shipmentId: bigint,
+    t: { code: string; substatus: string; updatedOn: string | null },
+    cfg: QsSettings,
+  ): Promise<{
+    outcome: 'open' | 'closed' | 'noop';
+    status: 'dip' | 'delivered' | 'returned';
+    hold: boolean;
+    recognised: boolean;
+  }> {
+    const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
+    if (!isFinal(m)) {
+      await this.db.$executeRaw`
+        UPDATE qs_shipments
+           SET qs_status_code = ${t.code}, qs_substatus = ${t.substatus},
+               qs_updated_on = ${t.updatedOn}, last_polled_at = NOW(), last_error = NULL
+         WHERE id = ${shipmentId}`;
+      return {
+        outcome: 'open',
+        status: 'dip',
+        hold: false,
+        recognised: m.recognised,
+      };
+    }
+    const shipState = m.hold ? 'cancelled' : m.status;
+    const won = await this.db.$executeRaw`
+      UPDATE qs_shipments
+         SET state = ${shipState}, qs_status_code = ${t.code},
+             qs_substatus = ${t.substatus}, qs_updated_on = ${t.updatedOn},
+             last_polled_at = NOW(), terminal_at = NOW(), last_error = NULL,
+             move_error = ${
+               m.hold
+                 ? 'QS cancelled this parcel — the order is still open here and needs a decision.'
+                 : null
+             }
+       WHERE id = ${shipmentId} AND state = 'pushed'`;
+    if (won === 0) {
+      return {
+        outcome: 'noop',
+        status: m.status,
+        hold: m.hold,
+        recognised: m.recognised,
+      };
+    }
+    const actor = cfg.systemActorId;
+    if (!m.hold && m.status !== 'dip' && cfg.enabled && actor) {
+      await this.applyFinalMove(shipmentId, m.status, actor);
+    }
+    return {
+      outcome: 'closed',
+      status: m.status,
+      hold: m.hold,
+      recognised: m.recognised,
+    };
   }
 
   /** delivered / returned → move the order to match, dragging it through DIP first if needed. */

@@ -659,7 +659,7 @@ export class AdminProductService {
       async (tx) => {
         const product = input.id
           ? await tx.product.update({ where: { id: input.id }, data })
-          : await tx.product.create({ data });
+          : await tx.product.create({ data: { ...data, createdBy: actorId } });
 
         for (const [i, offer] of offers.entries()) {
           await this.writeOffer(tx, product.id, offer, i, data.titleEn);
@@ -1295,6 +1295,23 @@ export class AdminProductService {
     return new Map(
       users.map((u) => [String(u.id), merchantRef(u.id, u.username, canViewPii)]),
     );
+  }
+
+  /**
+   * Products-list "Created by" labels: user id → `#<id> <username>` / `#<id>`,
+   * gated on the viewer's `users.viewPii`. Resolved per request on top of the
+   * CACHED page (which carries only the raw id), so the viewer's capability
+   * never has to enter the list's cache key. One query per page, never per row.
+   */
+  async creatorLabels(
+    ids: Array<string | null | undefined>,
+    viewerId: bigint | null | undefined,
+  ): Promise<Map<string, string>> {
+    const unique = [
+      ...new Set(ids.filter((i): i is string => !!i).map((i) => BigInt(i))),
+    ];
+    if (unique.length === 0) return new Map();
+    return this.userLabels(unique, await this.canSeeMerchantName(viewerId));
   }
 
   /** Movement-log page size. Cold path (one SKU's detail page) — a wide window. */

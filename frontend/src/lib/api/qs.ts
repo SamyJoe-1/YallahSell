@@ -7,6 +7,7 @@ export interface QsSettings {
   integrated: boolean;
   canEditConnection: boolean;
   canEditCron: boolean;
+  hasWebhook: boolean;
   cronEnabled: boolean;
   cronIntervalMin: number;
   maxPushAttempts: number;
@@ -18,11 +19,13 @@ export interface QsSettings {
   lastCronSummary: string | null;
 }
 
-/** One QS account — one per country. The token is never returned. */
+/** One QS account. A country may have several, asked in priority order. */
 export interface QsAccount {
   id: number;
   countryCode: string;
   label: string | null;
+  /** Lower is asked first among the same country's accounts. */
+  priority: number;
   enabled: boolean;
   baseUrl: string;
   accountNumber: string;
@@ -37,6 +40,7 @@ export interface QsAccountInput {
   id?: number;
   countryCode: string;
   label?: string;
+  priority?: number;
   enabled?: boolean;
   baseUrl?: string;
   accountNumber?: string;
@@ -148,11 +152,11 @@ interface QsPageInfo {
   totalPages: number;
 }
 
-const SETTINGS_FIELDS = `enabled integrated canEditConnection canEditCron
+const SETTINGS_FIELDS = `enabled integrated canEditConnection canEditCron hasWebhook
   cronEnabled cronIntervalMin maxPushAttempts systemActorId
   deliveredCodes returnedCodes cancelledCodes lastCronAt lastCronSummary`;
 
-const ACCOUNT_FIELDS = `id countryCode label enabled baseUrl accountNumber hasAccessToken
+const ACCOUNT_FIELDS = `id countryCode label priority enabled baseUrl accountNumber hasAccessToken
   timeoutMs lastTestAt lastTestOk lastTestMessage`;
 
 const A = { auth: true } as const;
@@ -173,6 +177,22 @@ export async function saveQsSettings(input: QsSettingsInput): Promise<QsSettings
     A,
   );
   return r.qsSaveSettings;
+}
+
+export interface QsWebhookSetup {
+  url: string;
+  headerName: string;
+  token: string;
+}
+
+/** New webhook token (the old one stops working). Shown once — only its hash is stored. */
+export async function rotateQsWebhook(): Promise<QsWebhookSetup> {
+  const r = await gql<{ qsRotateWebhook: QsWebhookSetup }>(
+    `mutation { qsRotateWebhook { url headerName token } }`,
+    {},
+    A,
+  );
+  return r.qsRotateWebhook;
 }
 
 export async function fetchQsAccounts(): Promise<QsAccount[]> {

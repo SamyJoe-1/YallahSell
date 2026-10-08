@@ -8,6 +8,8 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
+import { setOrderAwb } from "@/lib/api/tracking";
+import { friendlyMessage } from "@/lib/useResource";
 import { ClientCard } from "@/components/orders/ClientCard";
 import { MiniTotals, MiniFinance } from "@/components/orders/OrderMiniFacts";
 import { OrderStatusMini } from "@/components/orders/OrderStatusMini";
@@ -57,7 +59,14 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
   // "Full details" links to `/orders/[id]`, the operator/admin surface. A
   // merchant's world ends at this pop-up — hide the button for them, keep it
   // for every other role (admin included).
-  const isMerchant = useDashboardUser()?.roleKey === "merchant";
+  const me = useDashboardUser();
+  const isMerchant = me?.roleKey === "merchant";
+  // Correcting the AWB: staff with the grant, and only while the order is in
+  // DIP — once delivered/returned the parcel is history (server enforces both).
+  const canEditAwb = !isMerchant && (me?.permissions.includes("orders.awbEdit") ?? false);
+  const [awbOpen, setAwbOpen] = React.useState(false);
+  const [awbDraft, setAwbDraft] = React.useState("");
+  const [awbSaving, setAwbSaving] = React.useState(false);
   // The parent keys this component by the order id, so every open is a fresh
   // mount — initial state IS the reset state and the effect only fetches.
   const [order, setOrder] = React.useState<OrderDetail | null>(null);
@@ -110,6 +119,30 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
           <Button size="sm" variant="outline" onClick={onClose}>
             {t("common.close")}
           </Button>
+          {order && canEditAwb && order.status === "dip" && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setAwbDraft(order.qsAwb ?? "");
+                setAwbOpen(true);
+              }}
+            >
+              {t("orders.editAwb")}
+            </Button>
+          )}
+          {order?.qsAwb && (
+            <Button
+              size="sm"
+              variant="warning"
+              onClick={() => {
+                onClose();
+                router.push(`/shipment-tracking?awb=${encodeURIComponent(order.qsAwb!)}`);
+              }}
+            >
+              {t("orders.tracking")}
+            </Button>
+          )}
           {order && !isMerchant && (
             <Button
               size="sm"
@@ -236,6 +269,50 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
             />
           </div>
         </div>
+      )}
+      {order && (
+        <Modal
+          open={awbOpen}
+          onClose={() => setAwbOpen(false)}
+          size="sm"
+          title={t("orders.editAwb")}
+          footer={
+            <>
+              <Button size="sm" variant="outline" onClick={() => setAwbOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button
+                size="sm"
+                loading={awbSaving}
+                disabled={!awbDraft.trim() || awbDraft.trim() === (order.qsAwb ?? "")}
+                onClick={async () => {
+                  setAwbSaving(true);
+                  try {
+                    await setOrderAwb(order.id, awbDraft.trim());
+                    setAwbOpen(false);
+                    notify.success(t("common.save"));
+                    await reload();
+                  } catch (e) {
+                    notify.error(friendlyMessage(e).message);
+                  } finally {
+                    setAwbSaving(false);
+                  }
+                }}
+              >
+                {t("common.save")}
+              </Button>
+            </>
+          }
+        >
+          <input
+            className="h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 font-mono text-sm"
+            value={awbDraft}
+            maxLength={40}
+            placeholder="AWB"
+            onChange={(e) => setAwbDraft(e.target.value)}
+            autoFocus
+          />
+        </Modal>
       )}
     </Modal>
   );

@@ -627,6 +627,8 @@ export class OrderDetailModel {
    *  fallback) — what every money cell renders. */
   @Field() currencySymbol!: string;
   @Field(() => String, { nullable: true }) countryName!: string | null;
+  /** The carrier AWB, when the order has one — drives the Tracking button. */
+  @Field(() => String, { nullable: true }) qsAwb!: string | null;
   @Field(() => ID) merchantId!: string;
   @Field(() => String, {
     nullable: true,

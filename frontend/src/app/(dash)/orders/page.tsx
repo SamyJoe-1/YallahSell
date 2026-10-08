@@ -246,6 +246,27 @@ function AssignIcon() {
   );
 }
 
+function TruckIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M1 3h15v13H1z" />
+      <path d="M16 8h4l3 3v5h-7z" />
+      <circle cx="5.5" cy="18.5" r="2.5" />
+      <circle cx="18.5" cy="18.5" r="2.5" />
+    </svg>
+  );
+}
+
 function EditIcon() {
   return (
     <svg
@@ -1015,6 +1036,7 @@ export default function OrdersPage() {
   // — collapses into the shared "Options" trigger (`menu: true`), exactly like
   // the Users section. This changes NOTHING for a merchant: they hold none of
   // those grants, so all they ever saw (and still see) is the bare "View".
+  const isMerchantUser = user?.roleKey === "merchant";
   const rowActions: Array<RowAction<OrderRow>> = [
     {
       key: "view",
@@ -1064,6 +1086,19 @@ export default function OrdersPage() {
       menu: true,
       onSelect: (o) => setProductMgrFor(o.id),
       permission: "orders.items.edit",
+    },
+    {
+      // The carrier flow of this order's parcel. Only where a parcel can exist
+      // (DIP and after). Admins find it in "Options"; for a merchant — whose only
+      // other action is View — it is its own button.
+      key: "tracking",
+      label: t("orders.tracking"),
+      icon: <TruckIcon />,
+      tone: "warning",
+      menu: !isMerchantUser,
+      hidden: (o) => !["dip", "delivered", "returned"].includes(o.status),
+      onSelect: (o) => router.push(`/shipment-tracking?order=${o.id}`),
+      permission: "orders.view",
     },
     {
       key: "delete",

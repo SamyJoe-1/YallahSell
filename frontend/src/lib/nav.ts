@@ -221,6 +221,9 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "orders-shipping", labelKey: "nav.ordersShipping", href: "/orders?view=shipping", permission: "orders.status.advance" },
           { key: "orders-delivered", labelKey: "nav.ordersDelivered", href: "/orders?view=delivered", permission: "orders.status.advance" },
           { key: "orders-returned", labelKey: "nav.ordersReturned", href: "/orders?view=returned", permission: "orders.status.advance" },
+          // Last row on purpose: a lookup tool, not a queue. Open to anyone who
+          // can see orders; the server scopes which AWBs they may read.
+          { key: "orders-tracking", labelKey: "nav.shipmentTracking", href: "/shipment-tracking" },
         ],
       },
       {

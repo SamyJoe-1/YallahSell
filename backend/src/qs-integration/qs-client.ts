@@ -2,6 +2,7 @@ import { request as httpsRequest } from 'node:https';
 import { request as httpRequest } from 'node:http';
 import { URL } from 'node:url';
 import type {
+  QsHistory,
   QsBulkQuantity,
   QsCreatePayload,
   QsCreated,
@@ -88,6 +89,51 @@ export class QsClient {
         code: str(res.status) ?? '',
         substatus: str(res.substatus) ?? '',
         updatedOn: str(res.updated_on),
+      },
+    };
+  }
+
+  /**
+   * The full status flow of one AWB. GET-with-body, like status/latest.
+   * Answer: { status:"success", tracking_number, current_status,
+   * current_substatus, updated_at, history:[{status, updated_at, reason,
+   * proof_url}] } — or { status:"error", message } (no `error` key, so the
+   * generic envelope check lets it through and it is read here).
+   */
+  async statusHistory(awb: string): Promise<QsResult<QsHistory>> {
+    const r = await this.call('GET', '/v2/api/status/history', {
+      params: { orders: { awb } },
+    });
+    if (!r.ok) return r;
+    const res = asObj(asObj(r.raw).result);
+    if (res.status !== 'success') {
+      return failure(
+        'business',
+        null,
+        str(res.message) ?? 'History unavailable',
+        r.raw,
+      );
+    }
+    const events = asArr(res.history)
+      .map((h) => {
+        const o = asObj(h);
+        return {
+          status: str(o.status) ?? '',
+          at: str(o.updated_at) ?? '',
+          reason: str(o.reason),
+          proofUrl: str(o.proof_url),
+        };
+      })
+      .filter((e) => e.status || e.at);
+    return {
+      ok: true,
+      raw: r.raw,
+      data: {
+        awb: str(res.tracking_number) ?? awb,
+        currentCode: str(res.current_status) ?? '',
+        currentSubstatus: str(res.current_substatus) ?? '',
+        updatedAt: str(res.updated_at),
+        events,
       },
     };
   }

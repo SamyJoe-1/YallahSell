@@ -9,6 +9,8 @@ export interface QsAccount {
   id: number;
   countryCode: string;
   label: string | null;
+  /** Lower is asked first among the same country's accounts. */
+  priority: number;
   enabled: boolean;
   baseUrl: string;
   accountNumber: string;
@@ -23,6 +25,7 @@ export interface QsAccountInput {
   id?: number;
   countryCode: string;
   label?: string | null;
+  priority?: number;
   enabled?: boolean;
   baseUrl?: string;
   accountNumber?: string;
@@ -35,6 +38,7 @@ interface Row {
   id: number;
   country_code: string;
   label: string | null;
+  priority: number;
   enabled: number | bigint | boolean;
   base_url: string;
   account_number: string;
@@ -48,11 +52,11 @@ interface Row {
 const truthy = (v: number | bigint | boolean | null): boolean =>
   v === true || Number(v) === 1;
 
-const COLS = `id, country_code, label, enabled, base_url, account_number,
+const COLS = `id, country_code, label, priority, enabled, base_url, account_number,
   access_token_enc, timeout_ms, last_test_at, last_test_ok, last_test_message`;
 
 /**
- * qs_accounts (068) — one QS account per country.
+ * qs_accounts (068, 070) — QS accounts, several per country, in priority order.
  *
  * CACHE POLICY: none. A handful of rows, read once per push/sync BATCH (never
  * per order), carrying credentials — a decryptable secret has no business in
@@ -68,6 +72,7 @@ export class QsAccountService {
       id: Number(r.id),
       countryCode: r.country_code,
       label: r.label,
+      priority: Number(r.priority),
       enabled: truthy(r.enabled),
       baseUrl: r.base_url,
       accountNumber: r.account_number,
@@ -81,7 +86,7 @@ export class QsAccountService {
 
   async list(): Promise<QsAccount[]> {
     const rows = await this.db.$queryRawUnsafe<Row[]>(
-      `SELECT ${COLS} FROM qs_accounts ORDER BY country_code`,
+      `SELECT ${COLS} FROM qs_accounts ORDER BY country_code, priority, id`,
     );
     return rows.map((r) => this.toAccount(r));
   }
@@ -100,18 +105,22 @@ export class QsAccountService {
   }
 
   /**
-   * country code → account id, for accounts that can actually be used right now
-   * (enabled, with credentials). A country absent from this map has NO QS
-   * integration, and its orders are not sent to QS.
+   * country code → its usable account ids (enabled, with credentials), in the
+   * order they are asked: priority, then id. A country absent from this map has
+   * NO QS integration, and its orders are not sent to QS.
    */
-  async usableByCountry(): Promise<Map<string, number>> {
+  async usableByCountry(): Promise<Map<string, number[]>> {
     const rows = await this.db.$queryRaw<
       { id: number; country_code: string }[]
     >`SELECT id, country_code FROM qs_accounts
-       WHERE enabled = 1 AND account_number <> '' AND access_token_enc IS NOT NULL`;
-    return new Map(
-      rows.map((r) => [r.country_code.toUpperCase(), Number(r.id)]),
-    );
+       WHERE enabled = 1 AND account_number <> '' AND access_token_enc IS NOT NULL
+       ORDER BY country_code, priority, id`;
+    const m = new Map<string, number[]>();
+    for (const r of rows) {
+      const k = r.country_code.toUpperCase();
+      m.set(k, [...(m.get(k) ?? []), Number(r.id)]);
+    }
+    return m;
   }
 
   async credentials(id: number): Promise<QsCredentials> {
@@ -161,10 +170,8 @@ export class QsAccountService {
         'SECRETS_KEY is not configured — cannot store the access token safely.',
       );
     }
-    const [dup] = await this.db.$queryRaw<{ id: number }[]>`
-      SELECT id FROM qs_accounts WHERE country_code = ${code}`;
-    if (dup && Number(dup.id) !== i.id) {
-      throw AppException.conflict(`${code} already has a QS account.`);
+    if (i.priority !== undefined && !Number.isInteger(i.priority)) {
+      throw AppException.validation('Priority must be a whole number.');
     }
 
     if (!i.id) {
@@ -175,13 +182,16 @@ export class QsAccountService {
       }
       await this.db.$executeRaw`
         INSERT INTO qs_accounts
-          (country_code, label, enabled, base_url, account_number, access_token_enc, timeout_ms, updated_by)
-        VALUES (${code}, ${i.label?.trim() || null}, ${i.enabled === false ? 0 : 1},
+          (country_code, label, priority, enabled, base_url, account_number, access_token_enc, timeout_ms, updated_by)
+        VALUES (${code}, ${i.label?.trim() || null}, ${i.priority ?? 100}, ${i.enabled === false ? 0 : 1},
                 ${(i.baseUrl ?? 'https://erp.quick-silver.express').replace(/\/+$/, '')},
                 ${i.accountNumber.trim()}, ${seal(i.accessToken.trim())},
                 ${i.timeoutMs ?? 20000}, ${actorId})`;
+      // Not LAST_INSERT_ID(): the pool may answer it from another connection.
       const [created] = await this.db.$queryRaw<{ id: number }[]>`
-        SELECT id FROM qs_accounts WHERE country_code = ${code}`;
+        SELECT id FROM qs_accounts
+         WHERE country_code = ${code} AND account_number = ${i.accountNumber.trim()}
+         ORDER BY id DESC LIMIT 1`;
       return this.get(Number(created.id));
     }
 
@@ -193,12 +203,14 @@ export class QsAccountService {
       args.push(v);
     };
     if (i.label !== undefined) add('label', i.label?.trim() || null);
+    if (i.priority !== undefined) add('priority', i.priority);
     if (i.enabled !== undefined) add('enabled', i.enabled ? 1 : 0);
     if (i.baseUrl !== undefined) add('base_url', i.baseUrl.replace(/\/+$/, ''));
     if (i.accountNumber !== undefined) {
       add('account_number', i.accountNumber.trim());
     }
-    if (i.accessToken?.trim()) add('access_token_enc', seal(i.accessToken.trim()));
+    if (i.accessToken?.trim())
+      add('access_token_enc', seal(i.accessToken.trim()));
     if (i.timeoutMs !== undefined) add('timeout_ms', i.timeoutMs);
     // New credentials invalidate the last test result.
     if (

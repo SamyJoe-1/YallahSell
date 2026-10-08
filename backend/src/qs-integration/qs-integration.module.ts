@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { OrdersModule } from '../orders/orders.module';
+import { ActivityModule } from '../activity/activity.module';
 import { AuthzModule } from '../authz/authz.module';
 import { CacheModule } from '../cache/cache.module';
 import { QsAdminService } from './qs-admin.service';
@@ -11,6 +12,11 @@ import { QS_ORDER_MOVER } from './qs-order-mover';
 import { QsOrdersMover } from './qs-orders-mover';
 import { QsAttemptService } from './qs-attempt.service';
 import { QsAccountService } from './qs-account.service';
+import { QsTrackingService } from './qs-tracking.service';
+import { QsAccountRouter } from './qs-account-router.service';
+import { QsWebhookService } from './qs-webhook.service';
+import { QsWebhookController } from './qs-webhook.controller';
+import { ShipmentTrackingResolver } from './qs-tracking.resolver';
 import { QsDispatchService } from './qs-dispatch.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
@@ -27,10 +33,15 @@ import { QsShipmentService } from './qs-shipment.service';
  * TO INTEGRATE, see the header of qs-order-mover.ts (three small steps).
  */
 @Module({
-  imports: [AuthModule, AuthzModule, CacheModule, OrdersModule],
+  imports: [AuthModule, AuthzModule, CacheModule, OrdersModule, ActivityModule],
+  controllers: [QsWebhookController],
   providers: [
     { provide: QS_ORDER_MOVER, useClass: QsOrdersMover },
     QsAccountService,
+    QsAccountRouter,
+    QsWebhookService,
+    QsTrackingService,
+    ShipmentTrackingResolver,
     QsAttemptService,
     QsDispatchService,
     QsSettingsService,

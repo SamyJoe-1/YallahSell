@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { QsAccountService } from './qs-account.service';
 import type {
+  QsHistory,
   QsBulkQuantity,
   QsCreatePayload,
   QsCreated,
@@ -53,6 +54,12 @@ export class QsGateway {
   ): Promise<QsResult<QsLatestStatus>> {
     return this.run(accountId, 'status/latest', null, `awb=${awb}`, (c) =>
       c.latestStatus(awb),
+    );
+  }
+
+  statusHistory(accountId: number, awb: string): Promise<QsResult<QsHistory>> {
+    return this.run(accountId, 'status/history', null, `awb=${awb}`, (c) =>
+      c.statusHistory(awb),
     );
   }
 

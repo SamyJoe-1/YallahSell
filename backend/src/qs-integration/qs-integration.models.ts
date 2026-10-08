@@ -30,6 +30,8 @@ export class QsSettingsModel {
   /** The viewer may edit the connection fields / the cron fields. */
   @Field() canEditConnection!: boolean;
   @Field() canEditCron!: boolean;
+  /** A webhook URL has been generated (the token itself is never returned). */
+  @Field() hasWebhook!: boolean;
   @Field() cronEnabled!: boolean;
   @Field(() => Int) cronIntervalMin!: number;
   @Field(() => Int) maxPushAttempts!: number;
@@ -42,11 +44,21 @@ export class QsSettingsModel {
 }
 
 /** One QS account — one per country. The token is never returned. */
+/** What QS needs to call us. The token is shown ONLY in this answer. */
+@ObjectType('QsWebhookSetup')
+export class QsWebhookSetupModel {
+  @Field() url!: string;
+  @Field() headerName!: string;
+  @Field() token!: string;
+}
+
 @ObjectType('QsAccount')
 export class QsAccountModel {
   @Field(() => Int) id!: number;
   @Field() countryCode!: string;
   @Field(() => String, { nullable: true }) label!: string | null;
+  /** Lower is asked first among the same country's accounts. */
+  @Field(() => Int) priority!: number;
   @Field() enabled!: boolean;
   @Field() baseUrl!: string;
   @Field() accountNumber!: string;
@@ -67,6 +79,12 @@ export class QsAccountInput {
   @IsString()
   @MaxLength(80)
   label?: string;
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100000)
+  priority?: number;
   @Field(() => Boolean, { nullable: true })
   @IsOptional()
   @IsBoolean()
@@ -385,4 +403,26 @@ export class QsUpdateNameArgs {
   @Field(() => Int) @IsInt() accountId!: number;
   @Field() @IsString() @MaxLength(64) sku!: string;
   @Field() @IsString() @MaxLength(190) name!: string;
+}
+
+@ObjectType('ShipmentTrackingEvent')
+export class ShipmentTrackingEventModel {
+  @Field() status!: string;
+  /** QS's own timestamp text, shown as given. */
+  @Field() at!: string;
+  @Field(() => String, { nullable: true }) reason!: string | null;
+  @Field(() => String, { nullable: true }) proofUrl!: string | null;
+}
+
+@ObjectType('ShipmentTracking')
+export class ShipmentTrackingModel {
+  @Field() awb!: string;
+  @Field(() => ID) orderId!: string;
+  @Field(() => String, { nullable: true }) currentStatus!: string | null;
+  @Field(() => String, { nullable: true }) updatedAt!: string | null;
+  @Field(() => String, { nullable: true }) syncedAt!: string | null;
+  /** Null = Refresh is available now. The UI shows only a disabled button. */
+  @Field(() => Date, { nullable: true }) nextRefreshAt!: Date | null;
+  @Field(() => [ShipmentTrackingEventModel])
+  events!: ShipmentTrackingEventModel[];
 }

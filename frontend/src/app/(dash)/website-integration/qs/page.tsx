@@ -18,6 +18,8 @@ import {
   saveQsSettings,
   setQsEnabled,
   testQsAccount,
+  rotateQsWebhook,
+  type QsWebhookSetup,
   deleteQsAccount,
   fetchQsAccounts,
   saveQsAccount,
@@ -135,6 +137,7 @@ type AccountDraft = {
   id?: number;
   countryCode: string;
   label: string;
+  priority: string;
   baseUrl: string;
   accountNumber: string;
   accessToken: string;
@@ -145,6 +148,7 @@ type AccountDraft = {
 const blankDraft = (): AccountDraft => ({
   countryCode: "",
   label: "",
+  priority: "100",
   baseUrl: "https://erp.quick-silver.express",
   accountNumber: "",
   accessToken: "",
@@ -163,7 +167,14 @@ function ConnectionTab({
   const [accounts, setAccounts] = React.useState<QsAccount[]>([]);
   const [draft, setDraft] = React.useState<AccountDraft | null>(null);
   const [actor, setActor] = React.useState(s.systemActorId ?? "");
+  const [hook, setHook] = React.useState<QsWebhookSetup | null>(null);
   const { busy, run } = useBusy();
+
+  const rotateHook = () =>
+    run("hook", async () => {
+      setHook(await rotateQsWebhook());
+      onChange({ ...s, hasWebhook: true });
+    });
 
   const reload = React.useCallback(async () => {
     try {
@@ -181,6 +192,7 @@ function ConnectionTab({
       id: a.id,
       countryCode: a.countryCode,
       label: a.label ?? "",
+      priority: String(a.priority),
       baseUrl: a.baseUrl,
       accountNumber: a.accountNumber,
       accessToken: "",
@@ -195,6 +207,7 @@ function ConnectionTab({
         ...(draft.id ? { id: draft.id } : {}),
         countryCode: draft.countryCode,
         label: draft.label,
+        priority: Number(draft.priority),
         baseUrl: draft.baseUrl,
         accountNumber: draft.accountNumber,
         ...(draft.accessToken ? { accessToken: draft.accessToken } : {}),
@@ -251,6 +264,7 @@ function ConnectionTab({
               <tr>
                 <th className="p-2">Country</th>
                 <th className="p-2">Label</th>
+                <th className="p-2">Priority</th>
                 <th className="p-2">Account</th>
                 <th className="p-2">Status</th>
                 <th className="p-2">Test</th>
@@ -262,6 +276,7 @@ function ConnectionTab({
                 <tr key={a.id} className="border-t border-[var(--border)]">
                   <td className="p-2 font-mono">{a.countryCode}</td>
                   <td className="p-2">{a.label ?? "—"}</td>
+                  <td className="p-2">{a.priority}</td>
                   <td className="p-2 font-mono">{a.accountNumber}</td>
                   <td className="p-2">{a.enabled ? "Enabled" : "Disabled"}</td>
                   <td className={`p-2 text-xs ${a.lastTestOk ? "text-success" : a.lastTestOk === false ? "text-danger" : ""}`}>
@@ -282,7 +297,7 @@ function ConnectionTab({
               ))}
               {accounts.length === 0 && (
                 <tr>
-                  <td className="p-3 text-[var(--text-body)]" colSpan={6}>
+                  <td className="p-3 text-[var(--text-body)]" colSpan={7}>
                     No accounts.
                   </td>
                 </tr>
@@ -303,6 +318,10 @@ function ConnectionTab({
             <div>
               <span className={label}>Label</span>
               <input className={input} disabled={ro} value={draft.label} onChange={(e) => set({ label: e.target.value })} />
+            </div>
+            <div>
+              <span className={label}>Priority</span>
+              <input className={input} disabled={ro} inputMode="numeric" value={draft.priority} onChange={(e) => set({ priority: e.target.value.replace(/\D/g, "") })} />
             </div>
             <div>
               <span className={label}>Account number</span>
@@ -343,6 +362,41 @@ function ConnectionTab({
           </div>
         </section>
       )}
+
+      <section className={card}>
+        <h2 className="mb-2 font-medium">Webhook</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={ro} onClick={rotateHook} loading={busy === "hook"}>
+            {s.hasWebhook ? "New token" : "Generate token"}
+          </Button>
+        </div>
+        {hook && (
+          <div className="mt-3 grid gap-2">
+            {(
+              [
+                ["URL", hook.url],
+                ["Header", hook.headerName],
+                ["Token", hook.token],
+              ] as const
+            ).map(([k, v]) => (
+              <div key={k} className="flex items-center gap-2">
+                <span className={`${label} mb-0 w-14 shrink-0`}>{k}</span>
+                <input className={`${input} min-w-0 flex-1 font-mono text-xs`} readOnly value={v} onFocus={(e) => e.target.select()} />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(v);
+                    notify.success("Copied");
+                  }}
+                >
+                  Copy
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section className={card}>
         <div className="flex flex-wrap items-end gap-3">

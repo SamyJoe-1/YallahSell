@@ -383,6 +383,8 @@ type AdminProductRow {
   categoryName: String
   countryCodes: [String!]!
   createdAt: String!
+  createdById: String
+  createdByLabel: String
   currencyCode: String
   currencySymbol: String
   fromPrice: String
@@ -2421,6 +2423,7 @@ type Mutation {
   qsRenameProduct(accountId: Int!, name: String!, sku: String!): QsQuantity!
   qsRetryMove(ids: [ID!]!): [QsPushResult!]!
   qsRetryShipments(ids: [ID!]!): Int!
+  qsRotateWebhook: QsWebhookSetup!
   qsRunCycle: QsCycleResult!
   qsSandboxOrder(input: QsSandboxOrderInput!): QsSandboxResult!
   qsSaveAccount(input: QsAccountInput!): QsAccount!
@@ -2436,6 +2439,9 @@ type Mutation {
   recordInvoicePayment(input: RecordInvoicePaymentInput!): InvoicePaymentModel!
   recordPageView(input: RecordPageViewInput!): Boolean!
   redeemAccessLink(input: RedeemAccessLinkInput!): AuthPayload!
+
+  """Pull the latest flow from QS. One call per AWB per minute."""
+  refreshShipmentTracking(awb: String!): ShipmentTracking!
   refreshToken(input: RefreshInput!): AuthTokens!
   register(input: RegisterInput!): RegisterResult!
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
@@ -2492,6 +2498,11 @@ type Mutation {
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
+
+  """
+  Correct the AWB of an order in DIP. Staff only (orders.awbEdit). Returns the saved AWB.
+  """
+  setOrderAwb(awb: String!, orderId: ID!): String!
 
   """
   What the customer pays at the door. NULL clears the override. Its OWN permission, and it takes no part in settlement — the marketer’s payout is computed from the lines.
@@ -2793,6 +2804,7 @@ type OrderDetail {
   nextDispatchStages: [OrderDispatchStage!]!
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
+  qsAwb: String
   status: OrderStatus!
   statusLabelKey: String!
   stockAppliedAt: DateTime
@@ -3665,6 +3677,7 @@ type QsAccount {
   lastTestAt: DateTime
   lastTestMessage: String
   lastTestOk: Boolean
+  priority: Int!
   timeoutMs: Int!
 }
 
@@ -3676,6 +3689,7 @@ input QsAccountInput {
   enabled: Boolean
   id: Int
   label: String
+  priority: Int
   timeoutMs: Int
 }
 
@@ -3771,6 +3785,7 @@ type QsSettings {
   cronIntervalMin: Int!
   deliveredCodes: [String!]!
   enabled: Boolean!
+  hasWebhook: Boolean!
   integrated: Boolean!
   lastCronAt: DateTime
   lastCronSummary: String
@@ -3839,6 +3854,12 @@ type QsTrackRow {
   reference: String
   substatus: String!
   updatedOn: String
+}
+
+type QsWebhookSetup {
+  headerName: String!
+  token: String!
+  url: String!
 }
 
 type Query {
@@ -4242,6 +4263,11 @@ type Query {
   Per-section "new arrivals" counters for the signed-in viewer. Only sections they may see are returned.
   """
   sectionBadges: [SectionBadge!]!
+
+  """
+  The stored status flow of an AWB. Served from our database; QS is called only when nothing is stored yet.
+  """
+  shipmentTracking(awb: String, orderId: ID): ShipmentTracking!
   socialPlatforms: [SocialPlatformOption!]!
 
   """
@@ -4713,6 +4739,23 @@ type SheetHeaders {
 type SheetRetryResult {
   cleared: Int!
   message: String!
+}
+
+type ShipmentTracking {
+  awb: String!
+  currentStatus: String
+  events: [ShipmentTrackingEvent!]!
+  nextRefreshAt: DateTime
+  orderId: ID!
+  syncedAt: String
+  updatedAt: String
+}
+
+type ShipmentTrackingEvent {
+  at: String!
+  proofUrl: String
+  reason: String
+  status: String!
 }
 
 """

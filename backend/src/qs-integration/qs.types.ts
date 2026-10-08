@@ -71,6 +71,23 @@ export interface QsLatestStatus {
   updatedOn: string | null;
 }
 
+/** One entry of QS's /v2/api/status/history. QS sends no location. */
+export interface QsHistoryEvent {
+  status: string;
+  /** QS's own timestamp string, kept as given (no timezone is stated). */
+  at: string;
+  reason: string | null;
+  proofUrl: string | null;
+}
+
+export interface QsHistory {
+  awb: string;
+  currentCode: string;
+  currentSubstatus: string;
+  updatedAt: string | null;
+  events: QsHistoryEvent[];
+}
+
 export interface QsTrackRow extends QsLatestStatus {
   reference: string | null;
 }
