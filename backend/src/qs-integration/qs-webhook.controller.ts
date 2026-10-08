@@ -71,13 +71,28 @@ export class QsWebhookController {
     }
     const awb = extractAwb(body);
     const reference = extractReference(body);
-    await this.webhooks.logCall(
-      `awb=${awb ?? '?'} ref=${reference ?? '-'} ${extractEvent(body)}`,
-      raw,
-      !!awb,
-      awb ? null : 'no AWB found in payload',
-    );
-    if (!awb) return { status: 'ignored' };
+    const summary = `awb=${awb ?? '?'} ref=${reference ?? '-'} ${extractEvent(body)}`;
+    if (!awb) {
+      await this.webhooks.logCall(
+        summary,
+        raw,
+        false,
+        'no AWB found in payload',
+      );
+      return { status: 'ignored' };
+    }
+    if (!(await this.webhooks.knows(awb, reference))) {
+      // Authentic call about a parcel we have no record of. Still 200 (a retry
+      // would not create the order), but say so instead of "accepted".
+      await this.webhooks.logCall(
+        summary,
+        raw,
+        false,
+        'AWB not found in our shipments',
+      );
+      return { status: 'unknown_awb' };
+    }
+    await this.webhooks.logCall(summary, raw, true, null);
 
     void this.webhooks.handle(awb, reference);
     return { status: 'accepted' };

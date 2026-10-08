@@ -158,6 +158,18 @@ export class QsWebhookService {
     }
   }
 
+  /**
+   * Is this AWB (or, failing that, our reference) one of OUR parcels? One indexed
+   * read, done BEFORE answering so the response can say so honestly.
+   */
+  async knows(awb: string, reference: string | null): Promise<boolean> {
+    const [r] = await this.db.$queryRaw<{ n: bigint }[]>`
+      SELECT COUNT(*) AS n FROM qs_shipments
+       WHERE awb = ${awb}
+          OR (${reference} IS NOT NULL AND qs_reference = ${reference} AND awb IS NULL)`;
+    return Number(r?.n ?? 0) > 0;
+  }
+
   /** The work after the 200: re-read the AWB from QS, store it, move if final. */
   async handle(awb: string, reference: string | null = null): Promise<void> {
     try {
