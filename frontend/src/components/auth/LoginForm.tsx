@@ -77,28 +77,33 @@ export function LoginForm() {
     }
   }, [router]);
 
+  // GIS keeps the callback it was initialized with, so route it through a ref:
+  // initialize() then runs once instead of on every render.
+  const credentialRef = React.useRef(onGoogleCredential);
+  credentialRef.current = onGoogleCredential;
+
+  // GIS's button lives in a cross-origin iframe, so we can't forward a click to
+  // it from script. Instead it is rendered at full width, transparent, ON TOP
+  // of our styled button — the user's click lands on the real thing.
   React.useEffect(() => {
-    if (!gsiReady || !googleClientId || !gsiButtonHostRef.current) return;
+    const host = gsiButtonHostRef.current;
     const google = window.google;
-    if (!google) return;
+    if (!gsiReady || !googleClientId || !host || !google) return;
     google.accounts.id.initialize({
       client_id: googleClientId,
-      callback: onGoogleCredential,
+      callback: (resp) => credentialRef.current(resp),
       ux_mode: "popup",
     });
-    gsiButtonHostRef.current.innerHTML = "";
-    google.accounts.id.renderButton(gsiButtonHostRef.current, { type: "standard" });
-  }, [gsiReady, googleClientId, onGoogleCredential]);
-
-  const onGoogleButtonClick = () => {
-    if (!googleClientId) {
-      setError("Google sign-in isn't configured yet (no client ID).");
-      return;
-    }
-    // Forward the click to GIS's real (hidden) button so its popup counts as
-    // a direct user gesture — required by browser popup blockers.
-    gsiButtonHostRef.current?.querySelector<HTMLElement>("div[role=button]")?.click();
-  };
+    const render = () => {
+      host.innerHTML = "";
+      const width = Math.min(400, Math.max(200, Math.round(host.offsetWidth)));
+      google.accounts.id.renderButton(host, { type: "standard", size: "large", width });
+    };
+    render();
+    const ro = new ResizeObserver(render);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, [gsiReady, googleClientId]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -219,15 +224,16 @@ export function LoginForm() {
           strategy="afterInteractive"
           onReady={() => setGsiReady(true)}
         />
-        {/* GIS renders its real, clickable button here — kept off-screen so
-            our styled button above can trigger it (see onGoogleButtonClick). */}
-        <div ref={gsiButtonHostRef} className="absolute h-0 w-0 overflow-hidden" aria-hidden />
-
+        <div className="relative">
         <Button
           type="button"
           variant="outline"
           fullWidth
-          onClick={onGoogleButtonClick}
+          className="pointer-events-none"
+          tabIndex={-1}
+          onClick={() => {
+            if (!googleClientId) setError("Google sign-in isn't configured yet (no client ID).");
+          }}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden>
             <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5a5.6 5.6 0 0 1-2.4 3.7v3h3.9c2.3-2.1 3.5-5.2 3.5-8.9Z" />
@@ -237,6 +243,12 @@ export function LoginForm() {
           </svg>
           Continue with Google
         </Button>
+        {/* Real GIS button, invisible, covering our styled one. */}
+        <div
+          ref={gsiButtonHostRef}
+          className="absolute inset-0 flex items-center justify-center overflow-hidden opacity-[0.01]"
+        />
+        </div>
 
         <p className="text-center text-sm text-[var(--text-muted)]">
           New to YallahSell?{" "}
