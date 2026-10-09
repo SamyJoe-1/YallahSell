@@ -9,6 +9,8 @@ import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { cn } from "@/lib/cn";
 import { Avatar, Card, CardButton, RelativeTime } from "./ui";
+import { Button } from "@/components/ui/Button";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { STATUS_ICON } from "@/app/(dash)/orders/OrderStatusBadge";
 import {
   advanceOrderDispatch,
@@ -133,6 +135,7 @@ export function StatusCard({
   onChanged: () => Promise<void> | void;
 }) {
   const { t } = useI18n();
+  const router = useAppRouter();
 
   const [picked, setPicked] = React.useState<OrderStatus | null>(null);
   const [reasonId, setReasonId] = React.useState<number | "">("");
@@ -215,7 +218,10 @@ export function StatusCard({
         actions={
           <div className="flex items-center gap-2">
             <Pill tone={order.status === "cancelled" || order.status === "returned" ? "danger" : "info"}>
-              {t(order.statusLabelKey)}
+              {/* In DIP with a carrier status the ONE widget reads "DIP - <status>". */}
+              {order.status === "dip" && order.qsSubstatus
+                ? `DIP - ${order.qsSubstatus}`
+                : t(order.statusLabelKey)}
             </Pill>
             {/* The reason sits BESIDE the current status, which is where the
                 question "why is this cancelled?" is actually asked. */}
@@ -230,6 +236,19 @@ export function StatusCard({
                   date: new Date(order.delayedTo).toLocaleDateString(),
                 })}
               </span>
+            )}
+            {/* Only when a parcel exists to track. Deliberately small. */}
+            {order.status === "dip" && order.qsAwb && (
+              <Button
+                size="sm"
+                variant="warning"
+                className="h-6 px-2 text-[11px]"
+                onClick={() =>
+                  router.push(`/shipment-tracking?awb=${encodeURIComponent(order.qsAwb!)}`)
+                }
+              >
+                {t("orders.tracking")}
+              </Button>
             )}
           </div>
         }

@@ -113,13 +113,12 @@ export function OrderStatusMini({
         </h3>
         <span className="flex items-center gap-2">
           <Pill tone={danger || order.status === "cancelled" || order.status === "returned" ? "danger" : "info"}>
-            {t(order.statusLabelKey)}
+            {/* In DIP with a carrier status the ONE widget reads "DIP - <status>" —
+                not the translated name ("In Transit" on a logistic order). */}
+            {order.status === "dip" && order.qsSubstatus
+              ? `DIP - ${order.qsSubstatus}`
+              : t(order.statusLabelKey)}
           </Pill>
-          {order.status === "dip" && order.qsSubstatus && (
-            <span className="text-[11px] text-[var(--text-muted)]">
-              {order.qsSubstatus}
-            </span>
-          )}
           {order.status === "delayed" && order.delayedTo && (
             <span className="text-[11px] text-orange-600 dark:text-orange-300">
               {t("orders.delayedToBadge", {

@@ -636,8 +636,10 @@ export default function OrdersPage() {
               status={o.status}
               label={t(STATUS_KEY[o.status])}
               title={[
+                // Literally "DIP - <latest carrier status>" — not the translated
+                // status name ("In Transit" for a logistic order).
                 o.status === "dip" && o.qsSubstatus
-                  ? `${t(STATUS_KEY[o.status])} - ${o.qsSubstatus}`
+                  ? `DIP - ${o.qsSubstatus}`
                   : t(STATUS_KEY[o.status]),
                 TYPE_LABEL[o.type],
                 o.dispatchStageLabelKey ? t(o.dispatchStageLabelKey) : null,
