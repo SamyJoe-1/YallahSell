@@ -115,6 +115,11 @@ export function OrderStatusMini({
           <Pill tone={danger || order.status === "cancelled" || order.status === "returned" ? "danger" : "info"}>
             {t(order.statusLabelKey)}
           </Pill>
+          {order.status === "dip" && order.qsSubstatus && (
+            <span className="text-[11px] text-[var(--text-muted)]">
+              {order.qsSubstatus}
+            </span>
+          )}
           {order.status === "delayed" && order.delayedTo && (
             <span className="text-[11px] text-orange-600 dark:text-orange-300">
               {t("orders.delayedToBadge", {

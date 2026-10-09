@@ -170,13 +170,16 @@ const ANIM: Record<OrderStatus, string> = {
 export function OrderStatusBadge({
   status,
   label,
+  title,
 }: {
   status: OrderStatus;
   label: string;
+  /** Hover text; defaults to the label. */
+  title?: string;
 }) {
   const Icon = STATUS_ICON[status];
   return (
-    <Pill tone={STATUS_TONE[status]} title={label}>
+    <Pill tone={STATUS_TONE[status]} title={title ?? label}>
       <Icon className={cn("cs-ost shrink-0", ANIM[status])} />
       <span>{label}</span>
     </Pill>

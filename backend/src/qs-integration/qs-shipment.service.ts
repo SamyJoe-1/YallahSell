@@ -435,7 +435,7 @@ export class QsShipmentService {
              last_error_code = NULL, request_json = ${JSON.stringify(payload)}
        WHERE id = ${row.id}`;
     // The order now has an AWB — the orders list must show it at once.
-    await this.orders.invalidateAwb(o.id);
+    await this.orders.invalidateQs(o.id);
     const moved = opts.moveOrders
       ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
       : false;
@@ -601,6 +601,8 @@ export class QsShipmentService {
     hold: boolean;
     recognised: boolean;
   }> {
+    // The stored status changes below on every path — drop the cached view of it.
+    await this.orders.invalidateQsByShipment(shipmentId);
     const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
     if (!isFinal(m)) {
       await this.db.$executeRaw`

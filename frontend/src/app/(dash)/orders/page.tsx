@@ -175,22 +175,6 @@ function callsTone(attempts: number): OrderTone {
   return "success";
 }
 
-/**
- * The order TYPE now rides UNDER the status badge (its own column is gone —
- * that slot is the Merchant now). It is drawn as a small solid dot + a muted
- * label, NOT a second tinted pill: stacked under the status pill a same-hue
- * pill would read as a duplicate of it. The dot keeps the type's colour (so
- * types are still told apart at a glance) while the form — dot vs. filled
- * chip — stays unmistakably different even when the two colours collide.
- * Hues track TYPE_TONE 1:1 (info→primary, warning, success, neutral→muted).
- */
-const TYPE_DOT: Record<OrderType, string> = {
-  drop_shipping: "bg-primary-500",
-  call_center: "bg-warning",
-  logistic: "bg-success",
-  full_operation: "bg-[var(--text-muted)]",
-};
-
 function PlusIcon() {
   return (
     <svg
@@ -644,25 +628,23 @@ export default function OrdersPage() {
           // `items-end` on the mobile card, where every value hugs the row's
           // end beside its label. 727px is the table→card cutover
           // (`useIsMobile`), so the two never disagree at a boundary width.
-          <div className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
-            <OrderStatusBadge status={o.status} label={t(STATUS_KEY[o.status])} />
-            {/* Order TYPE — moved here from its own column. Dot + muted label,
-                never a second pill (see TYPE_DOT). */}
-            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-              <span
-                className={cn(
-                  "h-1.5 w-1.5 shrink-0 rounded-full",
-                  TYPE_DOT[o.type],
-                )}
-              />
-              {TYPE_LABEL[o.type]}
-            </span>
-            {/* Dispatch sub-stage — logistic orders in wfd only. */}
-            {o.dispatchStageLabelKey && (
-              <span className="text-[11px] text-[var(--text-muted)]">
-                {t(o.dispatchStageLabelKey)}
-              </span>
-            )}
+          <div className="flex items-start max-[727px]:justify-end">
+            {/* ONE line: just the badge. Everything else is its hover title —
+                "<status> - <latest carrier status>" while in DIP, then the
+                order type and, for a logistic order in wfd, the dispatch stage. */}
+            <OrderStatusBadge
+              status={o.status}
+              label={t(STATUS_KEY[o.status])}
+              title={[
+                o.status === "dip" && o.qsSubstatus
+                  ? `${t(STATUS_KEY[o.status])} - ${o.qsSubstatus}`
+                  : t(STATUS_KEY[o.status]),
+                TYPE_LABEL[o.type],
+                o.dispatchStageLabelKey ? t(o.dispatchStageLabelKey) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
           </div>
         ),
       },

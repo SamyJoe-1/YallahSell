@@ -207,7 +207,7 @@ export class OrdersResolver {
       canViewPii,
     );
 
-    const withAwb = await this.orders.orderIdsWithAwb(
+    const qs = await this.orders.qsInfoFor(
       page.rows.map((r) => BigInt(r.id as string)),
     );
 
@@ -216,7 +216,10 @@ export class OrdersResolver {
       rows: page.rows.map((r) => ({
         ...r,
         merchantLabel: labels.get(String(r.merchantId)) ?? null,
-        hasAwb: withAwb.has(String(r.id)),
+        hasAwb: !!qs.get(String(r.id))?.awb,
+        // Only while the order is in DIP — anywhere else the sub-status is noise.
+        qsSubstatus:
+          r.status === 'dip' ? (qs.get(String(r.id))?.sub ?? null) : null,
       })),
     });
   }
@@ -289,8 +292,16 @@ export class OrdersResolver {
       detail.order.merchantId as bigint,
       perms.has('users.viewPii'),
     );
-    const qsAwb = await this.orders.qsAwbFor(detail.order.id as bigint);
-    return this.mapper.toDetail({ ...detail, can, merchantLabel, qsAwb });
+    const qs = (await this.orders.qsInfoFor([detail.order.id as bigint])).get(
+      String(detail.order.id),
+    );
+    return this.mapper.toDetail({
+      ...detail,
+      can,
+      merchantLabel,
+      qsAwb: qs?.awb ?? null,
+      qsSubstatus: detail.status === 'dip' ? (qs?.sub ?? null) : null,
+    });
   }
 
   @Query(() => OrderNeighborsModel, {
@@ -801,7 +812,9 @@ export class OrdersResolver {
     // Narrowing only: the requested keys are INTERSECTED with the server's own
     // set, so a caller can drop columns but never add one it was not given.
     const wanted = new Set(args.columns ?? []);
-    const picked = OrdersResolver.EXPORT_COLUMNS.filter((c) => wanted.has(c.key));
+    const picked = OrdersResolver.EXPORT_COLUMNS.filter((c) =>
+      wanted.has(c.key),
+    );
     const sheetColumns = picked.length ? picked : OrdersResolver.EXPORT_COLUMNS;
     const viewer = await this.viewer(me);
     // The exported merchant column follows the same gate as the on-screen chip:

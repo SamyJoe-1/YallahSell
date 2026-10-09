@@ -191,12 +191,7 @@ function hydrateOrderDoc<
 
 /** Which timestamp the date window targets. Mirrors OrderDateFieldGql. */
 export type OrderDateField =
-  | 'created'
-  | 'updated'
-  | 'confirmed'
-  | 'assigned'
-  | 'delivered'
-  | 'cancelled';
+  'created' | 'updated' | 'confirmed' | 'assigned' | 'delivered' | 'cancelled';
 
 /** Date field → the Prisma column it filters. */
 const DATE_COLUMN: Record<OrderDateField, keyof Prisma.OrderWhereInput> = {
@@ -280,10 +275,7 @@ export class OrdersService {
     return { OR: [{ merchantId: viewer.id }, { agentId: viewer.id }] };
   }
 
-  private whereFor(
-    viewer: Viewer,
-    f: OrderListFilter,
-  ): Prisma.OrderWhereInput {
+  private whereFor(viewer: Viewer, f: OrderListFilter): Prisma.OrderWhereInput {
     const picked = numericIds(f.ids ?? undefined);
     return {
       deletedAt: null,
@@ -427,7 +419,8 @@ export class OrdersService {
     }
 
     // A token that carries both a '-' and a digit is a SKU code, never a name.
-    const looksLikeCode = (s: string): boolean => s.includes('-') && /\d/.test(s);
+    const looksLikeCode = (s: string): boolean =>
+      s.includes('-') && /\d/.test(s);
 
     const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
     if (tokens.length <= 1) {
@@ -487,7 +480,10 @@ export class OrdersService {
     if (!w.gte && !w.lt) return {};
     const col = DATE_COLUMN[field ?? 'created'];
     return {
-      [col]: { ...(w.gte ? { gte: w.gte } : {}), ...(w.lt ? { lt: w.lt } : {}) },
+      [col]: {
+        ...(w.gte ? { gte: w.gte } : {}),
+        ...(w.lt ? { lt: w.lt } : {}),
+      },
     };
   }
 
@@ -503,7 +499,17 @@ export class OrdersService {
   static nationalDigits(raw: string): string {
     let d = raw.replace(/\D/g, '');
     if (/^(\+|00)/.test(raw.trim())) d = d.replace(/^0+/, '');
-    for (const code of ['966', '971', '974', '973', '965', '968', '964', '962', '218']) {
+    for (const code of [
+      '966',
+      '971',
+      '974',
+      '973',
+      '965',
+      '968',
+      '964',
+      '962',
+      '218',
+    ]) {
       if (d.startsWith(code) && d.length > code.length) {
         d = d.slice(code.length);
         break;
@@ -534,7 +540,9 @@ export class OrdersService {
       f.merchantId ?? '-',
       f.unassigned ? 'unassigned' : (f.agentId ?? '-'),
       f.cancelReasonId ?? '-',
-      f.productIds?.length ? [...f.productIds].sort((a, b) => a - b).join(',') : '-',
+      f.productIds?.length
+        ? [...f.productIds].sort((a, b) => a - b).join(',')
+        : '-',
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
       f.callCount ?? '-',
       f.search?.trim() || '-',
@@ -628,7 +636,11 @@ export class OrdersService {
               // always physically present; this read returns it regardless of
               // its tombstone. Locked by leak-verify ("archived product still
               // renders in its order").
-              sku: { select: { products: { select: { titleEn: true, titleAr: true } } } },
+              sku: {
+                select: {
+                  products: { select: { titleEn: true, titleAr: true } },
+                },
+              },
             },
           })
         : [];
@@ -652,7 +664,10 @@ export class OrdersService {
       const symCodes = [...new Set(rows.map((o) => o.currencyCode))];
       const symRows = symCodes.length
         ? await this.db.country.findMany({
-            where: { currencyCode: { in: symCodes }, currencySymbol: { not: null } },
+            where: {
+              currencyCode: { in: symCodes },
+              currencySymbol: { not: null },
+            },
             select: { currencyCode: true, currencySymbol: true },
           })
         : [];
@@ -662,12 +677,14 @@ export class OrdersService {
 
       return {
         rows: rows.map((o) => {
-          const first = firstByOrder.get(o.id.toString()) ?? { en: null, ar: null };
+          const first = firstByOrder.get(o.id.toString()) ?? {
+            en: null,
+            ar: null,
+          };
           return {
             ...o,
             id: o.id.toString(),
-            currencySymbol:
-              symbolByCode.get(o.currencyCode) ?? o.currencyCode,
+            currencySymbol: symbolByCode.get(o.currencyCode) ?? o.currencyCode,
             merchantId: o.merchantId.toString(),
             // NULL in the DB for a legacy row without a normalised code — the
             // non-nullable GQL field would blow up the whole page on that one
@@ -723,81 +740,109 @@ export class OrdersService {
    * Tracking button is a convenience and must never break the order view.
    */
   /**
-   * The carrier AWB of each order (latest epoch that has one), for a page of
-   * orders, CACHE-FIRST.
+   * What the carrier (QS) knows about each order — its AWB and the latest
+   * sub-status — for a page of orders, CACHE-FIRST. Latest epoch that has an AWB.
    *
-   *   Key   qs:awb:{orderId}   value {"a": "<awb>"} or {"a": null}
+   *   Key   qs:info:{orderId}   value {"a": awb|null, "s": substatus|null}
    *         (NEGATIVE entries are cached too — most orders have no AWB, and an
    *         uncached "no" would be the query we are trying not to run)
    *   TTL   30d. It only reclaims keys nobody reads; freshness is NOT the TTL.
-   *   Fresh `invalidateAwb()` on EVERY write of qs_shipments.awb — the push,
-   *         Edit AWB, the webhook's adoption — so a new AWB is live at once.
+   *   Fresh `invalidateQs()` on EVERY write of qs_shipments.awb or its status —
+   *         the push, Edit AWB, the webhook, a history pull (page / cron /
+   *         refresh) and every status check — so a change is live at once.
    *   Cold  ONE batched query for all misses on the page, then one pipeline SET.
    *   Down  Redis unavailable → every id is a miss → straight to the DB.
    *
-   * Kept OUT of the cached order list/document (those cannot hear about an AWB
-   * written by the integration), which is why it is its own small cache.
+   * Kept OUT of the cached order list/document (those cannot hear about a QS
+   * update), which is why it is its own small cache. Whether the sub-status is
+   * SHOWN (only while the order is in DIP) is decided per request from the live
+   * order status, never from this cache.
    */
-  async awbsFor(orderIds: bigint[]): Promise<Map<string, string | null>> {
-    const out = new Map<string, string | null>();
+  async qsInfoFor(
+    orderIds: bigint[],
+  ): Promise<Map<string, { awb: string | null; sub: string | null }>> {
+    type Info = { awb: string | null; sub: string | null };
+    const out = new Map<string, Info>();
     if (orderIds.length === 0) return out;
-    const keys = orderIds.map((id) => `qs:awb:${id}`);
+    const keys = orderIds.map((id) => `qs:info:${id}`);
     const hits = await this.cache.mgetStrings(keys);
     const missing: bigint[] = [];
     orderIds.forEach((id, i) => {
       const raw = hits[i];
       if (raw === null) return void missing.push(id);
       try {
-        out.set(id.toString(), (JSON.parse(raw) as { a: string | null }).a);
+        const v = JSON.parse(raw) as { a: string | null; s: string | null };
+        out.set(id.toString(), { awb: v.a ?? null, sub: v.s ?? null });
       } catch {
         missing.push(id);
       }
     });
     if (missing.length === 0) return out;
 
-    const loaded = new Map<string, string>();
+    const loaded = new Map<string, Info>();
     try {
-      const rows = await this.db.$queryRaw<{ order_id: bigint; awb: string }[]>(
-        Prisma.sql`SELECT order_id, awb FROM qs_shipments
+      const rows = await this.db.$queryRaw<
+        { order_id: bigint; awb: string; qs_substatus: string | null }[]
+      >(
+        Prisma.sql`SELECT order_id, awb, qs_substatus FROM qs_shipments
            WHERE order_id IN (${Prisma.join(missing)}) AND awb IS NOT NULL
            ORDER BY epoch DESC, id DESC`,
       );
       for (const r of rows) {
         const k = r.order_id.toString();
-        if (!loaded.has(k)) loaded.set(k, r.awb); // newest epoch first
+        if (!loaded.has(k)) {
+          loaded.set(k, { awb: r.awb, sub: r.qs_substatus || null }); // newest epoch first
+        }
       }
     } catch {
-      // qs_shipments unreadable (migration not applied): read as "no AWB" and
+      // qs_shipments unreadable (migration not applied): read as "nothing" and
       // do NOT cache it — the convenience must never break the order list.
-      for (const id of missing) out.set(id.toString(), null);
+      for (const id of missing)
+        out.set(id.toString(), { awb: null, sub: null });
       return out;
     }
     const entries: Array<[string, string]> = [];
     for (const id of missing) {
-      const awb = loaded.get(id.toString()) ?? null;
-      out.set(id.toString(), awb);
-      entries.push([`qs:awb:${id}`, JSON.stringify({ a: awb })]);
+      const info = loaded.get(id.toString()) ?? { awb: null, sub: null };
+      out.set(id.toString(), info);
+      entries.push([
+        `qs:info:${id}`,
+        JSON.stringify({ a: info.awb, s: info.sub }),
+      ]);
     }
     await this.cache.msetEx(entries, 30 * 24 * 3600);
     return out;
   }
 
-  /** Call right after ANY write of qs_shipments.awb commits. */
-  async invalidateAwb(...orderIds: bigint[]): Promise<void> {
-    await this.cache.del(...orderIds.map((id) => `qs:awb:${id}`));
+  /** Call right after ANY write of a shipment's AWB or status commits. */
+  async invalidateQs(...orderIds: bigint[]): Promise<void> {
+    await this.cache.del(...orderIds.map((id) => `qs:info:${id}`));
   }
 
-  async orderIdsWithAwb(orderIds: bigint[]): Promise<Set<string>> {
-    const m = await this.awbsFor(orderIds);
-    return new Set([...m].filter(([, awb]) => awb !== null).map(([id]) => id));
+  /** Same, when only the shipment id is at hand. */
+  async invalidateQsByShipment(shipmentId: bigint): Promise<void> {
+    try {
+      const [r] = await this.db.$queryRaw<{ order_id: bigint }[]>`
+        SELECT order_id FROM qs_shipments WHERE id = ${shipmentId}`;
+      if (r) await this.invalidateQs(BigInt(r.order_id));
+    } catch {
+      /* the entry then waits for its TTL — logged by cache.del on real failures */
+    }
   }
 
-  /** The AWB of one order (the pop-up / detail), same cache. */
+  /** The AWB of one order (detail), same cache. */
   async qsAwbFor(orderId: bigint): Promise<string | null> {
-    return (await this.awbsFor([orderId])).get(orderId.toString()) ?? null;
+    return (
+      (await this.qsInfoFor([orderId])).get(orderId.toString())?.awb ?? null
+    );
   }
 
-  async exportPage(viewer: Viewer, f: OrderListFilter, page: number, perPage: number) {
+  async exportPage(
+    viewer: Viewer,
+    f: OrderListFilter,
+    page: number,
+    perPage: number,
+  ) {
     const where = this.whereFor(viewer, f);
     const total = await this.db.order.count({ where });
     const { skip, take, info } = paginate({ page, perPage }, total);
@@ -1013,18 +1058,22 @@ export class OrdersService {
     // memoised 5s in-process, so the cards catch up within ~5s of a transition
     // across the fleet rather than after the 5m TTL.
     const v = await this.cache.version(ORDER_COUNTS_NS);
-    return this.cache.getOrLoad(orderCountsKey(v, sig), ORDER_COUNTS_TTL, async () => {
-      const grouped = await this.db.order.groupBy({
-        by: ['status'],
-        where: this.whereFor(viewer, listOnly),
-        _count: { _all: true },
-      });
-      const byStatus = new Map(grouped.map((g) => [g.status, g._count._all]));
-      return ORDER_STATUSES.map((s) => ({
-        status: s,
-        count: byStatus.get(s) ?? 0,
-      }));
-    });
+    return this.cache.getOrLoad(
+      orderCountsKey(v, sig),
+      ORDER_COUNTS_TTL,
+      async () => {
+        const grouped = await this.db.order.groupBy({
+          by: ['status'],
+          where: this.whereFor(viewer, listOnly),
+          _count: { _all: true },
+        });
+        const byStatus = new Map(grouped.map((g) => [g.status, g._count._all]));
+        return ORDER_STATUSES.map((s) => ({
+          status: s,
+          count: byStatus.get(s) ?? 0,
+        }));
+      },
+    );
   }
 
   /**
@@ -1036,23 +1085,27 @@ export class OrdersService {
    */
   async countriesWithOrders(viewer: Viewer): Promise<number[]> {
     const scope = viewer.canViewAll ? 'all' : `u:${viewer.id}`;
-    return this.cache.getOrLoad(orderCountriesKey(scope), ORDER_COUNTRIES_TTL, async () => {
-      const countries = await this.db.country.findMany({
-        where: { deletedAt: null },
-        select: { id: true },
-      });
-      const scoped = this.scopeFor(viewer);
-      const probes = await Promise.all(
-        countries.map(async (c) => ({
-          id: c.id,
-          has: !!(await this.db.order.findFirst({
-            where: { countryId: c.id, deletedAt: null, ...scoped },
-            select: { id: true },
+    return this.cache.getOrLoad(
+      orderCountriesKey(scope),
+      ORDER_COUNTRIES_TTL,
+      async () => {
+        const countries = await this.db.country.findMany({
+          where: { deletedAt: null },
+          select: { id: true },
+        });
+        const scoped = this.scopeFor(viewer);
+        const probes = await Promise.all(
+          countries.map(async (c) => ({
+            id: c.id,
+            has: !!(await this.db.order.findFirst({
+              where: { countryId: c.id, deletedAt: null, ...scoped },
+              select: { id: true },
+            })),
           })),
-        })),
-      );
-      return probes.filter((p) => p.has).map((p) => p.id);
-    });
+        );
+        return probes.filter((p) => p.has).map((p) => p.id);
+      },
+    );
   }
 
   /**
@@ -1065,24 +1118,33 @@ export class OrdersService {
    * document (see ORDER_AGENTS_KEY).
    */
   async agentOptions(): Promise<Array<{ id: string; label: string }>> {
-    return this.cache.getOrLoad(ORDER_AGENTS_KEY, ORDER_AGENTS_TTL, async () => {
-      const rows = await this.db.users.findMany({
-        where: {
-          deleted_at: null,
-          status: 'active',
-          user_roles: {
-            some: { roles: { key: { in: [...OPERATOR_ROLE_KEYS] } } },
+    return this.cache.getOrLoad(
+      ORDER_AGENTS_KEY,
+      ORDER_AGENTS_TTL,
+      async () => {
+        const rows = await this.db.users.findMany({
+          where: {
+            deleted_at: null,
+            status: 'active',
+            user_roles: {
+              some: { roles: { key: { in: [...OPERATOR_ROLE_KEYS] } } },
+            },
           },
-        },
-        select: { id: true, first_name: true, last_name: true, username: true },
-        orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
-        take: 500,
-      });
-      return rows.map((u) => ({
-        id: u.id.toString(),
-        label: `${u.first_name} ${u.last_name}`.trim() || u.username,
-      }));
-    });
+          select: {
+            id: true,
+            first_name: true,
+            last_name: true,
+            username: true,
+          },
+          orderBy: [{ first_name: 'asc' }, { username: 'asc' }],
+          take: 500,
+        });
+        return rows.map((u) => ({
+          id: u.id.toString(),
+          label: `${u.first_name} ${u.last_name}`.trim() || u.username,
+        }));
+      },
+    );
   }
 
   /** True iff `agentId` is one of the assignable operators. */
@@ -1230,7 +1292,10 @@ export class OrdersService {
             deletedAt: null,
             ...(searchWhere<Prisma.ProductWhereInput>(
               q,
-              (w) => [{ titleEn: { contains: w } }, { titleAr: { contains: w } }],
+              (w) => [
+                { titleEn: { contains: w } },
+                { titleAr: { contains: w } },
+              ],
               (id) => {
                 const n = intId(id);
                 return n === null ? null : { id: n };
@@ -1387,98 +1452,94 @@ export class OrdersService {
     const take = OrdersService.QUICK_LIMIT;
     const plan = OrdersService.quickPlan(term);
 
-    return this.cache.getOrLoad(
-      key,
-      ORDER_FILTER_OPT_TTL,
-      async () => {
-        const [orderRows, productRows] = await Promise.all([
-          plan.orderWhere
-            ? this.db.order.findMany({
-                where: {
-                  deletedAt: null,
-                  // AND, not spread: both `scopeFor` (own rows for a non-viewAll
-                  // caller) and the routed term clause can carry a top-level
-                  // OR, so spreading would let one overwrite the other.
-                  AND: [this.scopeFor(viewer), plan.orderWhere],
-                },
-                orderBy: { id: 'desc' },
-                take,
-                select: { id: true, clientName: true, clientPhone: true },
-              })
-            : Promise.resolve(
-                [] as Array<{
-                  id: bigint;
-                  clientName: string;
-                  clientPhone: string | null;
-                }>,
-              ),
-          plan.productWhere
-            ? this.db.product.findMany({
-                where: { deletedAt: null, AND: [plan.productWhere] },
-                orderBy: { titleEn: 'asc' },
-                take,
-                select: {
-                  id: true,
-                  titleEn: true,
-                  titleAr: true,
-                  slug: true,
-                  thumbnail: true,
-                  price: true,
-                },
-              })
-            : Promise.resolve(
-                [] as Array<{
-                  id: number;
-                  titleEn: string;
-                  titleAr: string;
-                  slug: string;
-                  thumbnail: string | null;
-                  price: Prisma.Decimal | null;
-                }>,
-              ),
-        ]);
-
-        // First primary line's product thumbnail per order — the same bounded
-        // follow-up the queue list runs, no join on the hits query.
-        const orderIds = orderRows.map((o) => o.id);
-        const firstItems = orderIds.length
-          ? await this.db.orderItem.findMany({
-              where: { orderId: { in: orderIds }, kind: 'primary' },
-              orderBy: { id: 'asc' },
-              distinct: ['orderId'],
+    return this.cache.getOrLoad(key, ORDER_FILTER_OPT_TTL, async () => {
+      const [orderRows, productRows] = await Promise.all([
+        plan.orderWhere
+          ? this.db.order.findMany({
+              where: {
+                deletedAt: null,
+                // AND, not spread: both `scopeFor` (own rows for a non-viewAll
+                // caller) and the routed term clause can carry a top-level
+                // OR, so spreading would let one overwrite the other.
+                AND: [this.scopeFor(viewer), plan.orderWhere],
+              },
+              orderBy: { id: 'desc' },
+              take,
+              select: { id: true, clientName: true, clientPhone: true },
+            })
+          : Promise.resolve(
+              [] as Array<{
+                id: bigint;
+                clientName: string;
+                clientPhone: string | null;
+              }>,
+            ),
+        plan.productWhere
+          ? this.db.product.findMany({
+              where: { deletedAt: null, AND: [plan.productWhere] },
+              orderBy: { titleEn: 'asc' },
+              take,
               select: {
-                orderId: true,
-                sku: {
-                  select: { products: { select: { thumbnail: true } } },
-                },
+                id: true,
+                titleEn: true,
+                titleAr: true,
+                slug: true,
+                thumbnail: true,
+                price: true,
               },
             })
-          : [];
-        const thumbByOrder = new Map(
-          firstItems.map((i) => [
-            i.orderId.toString(),
-            absoluteMediaUrl(i.sku?.products.thumbnail) ?? null,
-          ]),
-        );
+          : Promise.resolve(
+              [] as Array<{
+                id: number;
+                titleEn: string;
+                titleAr: string;
+                slug: string;
+                thumbnail: string | null;
+                price: Prisma.Decimal | null;
+              }>,
+            ),
+      ]);
 
-        return {
-          orders: orderRows.map((o) => ({
-            id: o.id.toString(),
-            clientName: o.clientName,
-            phone: o.clientPhone ?? null,
-            thumbnail: thumbByOrder.get(o.id.toString()) ?? null,
-          })),
-          products: productRows.map((p) => ({
-            id: p.id.toString(),
-            titleEn: p.titleEn,
-            titleAr: p.titleAr,
-            slug: p.slug,
-            thumbnail: absoluteMediaUrl(p.thumbnail) ?? null,
-            price: p.price != null ? p.price.toFixed(2) : null,
-          })),
-        };
-      },
-    );
+      // First primary line's product thumbnail per order — the same bounded
+      // follow-up the queue list runs, no join on the hits query.
+      const orderIds = orderRows.map((o) => o.id);
+      const firstItems = orderIds.length
+        ? await this.db.orderItem.findMany({
+            where: { orderId: { in: orderIds }, kind: 'primary' },
+            orderBy: { id: 'asc' },
+            distinct: ['orderId'],
+            select: {
+              orderId: true,
+              sku: {
+                select: { products: { select: { thumbnail: true } } },
+              },
+            },
+          })
+        : [];
+      const thumbByOrder = new Map(
+        firstItems.map((i) => [
+          i.orderId.toString(),
+          absoluteMediaUrl(i.sku?.products.thumbnail) ?? null,
+        ]),
+      );
+
+      return {
+        orders: orderRows.map((o) => ({
+          id: o.id.toString(),
+          clientName: o.clientName,
+          phone: o.clientPhone ?? null,
+          thumbnail: thumbByOrder.get(o.id.toString()) ?? null,
+        })),
+        products: productRows.map((p) => ({
+          id: p.id.toString(),
+          titleEn: p.titleEn,
+          titleAr: p.titleAr,
+          slug: p.slug,
+          thumbnail: absoluteMediaUrl(p.thumbnail) ?? null,
+          price: p.price != null ? p.price.toFixed(2) : null,
+        })),
+      };
+    });
   }
 
   /** Dropdown, not a listing: a hard cap per side for the navbar omni-search. */
@@ -1526,7 +1587,9 @@ export class OrdersService {
       // `1011-2` is phone-shaped yet also a plausible integration number.
       const ref: Prisma.OrderWhereInput = { reference: q };
       return {
-        orderWhere: nat ? { OR: [{ clientPhone: { startsWith: nat } }, ref] } : ref,
+        orderWhere: nat
+          ? { OR: [{ clientPhone: { startsWith: nat } }, ref] }
+          : ref,
         productWhere: null,
       };
     }
@@ -1610,7 +1673,12 @@ export class OrdersService {
    */
   private async itemOfferability(
     merchantKey: bigint,
-    items: readonly { id: bigint; kind: string; skuId: bigint; productId: number }[],
+    items: readonly {
+      id: bigint;
+      kind: string;
+      skuId: bigint;
+      productId: number;
+    }[],
   ): Promise<
     Map<
       bigint,
@@ -1660,9 +1728,16 @@ export class OrdersService {
     });
     const priceable = skuRows
       .filter((s) => s.traderPrice !== null)
-      .map((s) => ({ id: s.id, traderPrice: s.traderPrice!, countryId: s.countryId }));
+      .map((s) => ({
+        id: s.id,
+        traderPrice: s.traderPrice!,
+        countryId: s.countryId,
+      }));
 
-    const upsellPrices = await this.sellPrices.upSellMap(merchantKey, priceable);
+    const upsellPrices = await this.sellPrices.upSellMap(
+      merchantKey,
+      priceable,
+    );
 
     // PRIMARY per-piece floor (043) — `cost + operation`. Drop-shipping only
     // (`primaryMap` reads the platform pricing at merchantKey 0). Same source
@@ -1715,9 +1790,13 @@ export class OrdersService {
         where: { productId_countryId: { productId: productIds[0], countryId } },
         select: { deliveryFeeOverride: true },
       });
-      if (pco?.deliveryFeeOverride != null) deliveryFee = pco.deliveryFeeOverride;
+      if (pco?.deliveryFeeOverride != null)
+        deliveryFee = pco.deliveryFeeOverride;
     }
-    return { deliveryFee: deliveryFee.toFixed(2), callcenterFee: callcenterFee.toFixed(2) };
+    return {
+      deliveryFee: deliveryFee.toFixed(2),
+      callcenterFee: callcenterFee.toFixed(2),
+    };
   }
 
   /**
@@ -1765,7 +1844,10 @@ export class OrdersService {
             // an agent logging this morning's call after lunch must not push it
             // above one that happened since. The card shows the latest attempt
             // on top, and "latest" has to mean the customer's clock.
-            contacts: { orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }], take: 50 },
+            contacts: {
+              orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+              take: 50,
+            },
             fees: { orderBy: { createdAt: 'asc' } },
             cancelReason: true,
             // Tiny joins on indexed FKs, inside the SAME cached document. The
@@ -1787,10 +1869,18 @@ export class OrdersService {
                 // columns that would go stale the day a merchant moves domain
                 // or renames the store.
                 shopify: {
-                  select: { storeName: true, storefrontUrl: true, shopDomain: true },
+                  select: {
+                    storeName: true,
+                    storefrontUrl: true,
+                    shopDomain: true,
+                  },
                 },
                 easyOrder: {
-                  select: { storeName: true, storefrontUrl: true, shopDomain: true },
+                  select: {
+                    storeName: true,
+                    storefrontUrl: true,
+                    shopDomain: true,
+                  },
                 },
                 custom: { select: { platformName: true, platformUrl: true } },
                 googleSheet: { select: { sheetName: true } },
@@ -1832,7 +1922,12 @@ export class OrdersService {
         const agents = agentIds.length
           ? await this.db.users.findMany({
               where: { id: { in: agentIds.map((id) => BigInt(id)) } },
-              select: { id: true, first_name: true, last_name: true, username: true },
+              select: {
+                id: true,
+                first_name: true,
+                last_name: true,
+                username: true,
+              },
             })
           : [];
 
@@ -2035,7 +2130,9 @@ export class OrdersService {
    * would defeat the warning.
    */
   async deletePreview(viewer: Viewer, ids: bigint[]) {
-    const uniq = [...new Set(ids.map((v) => v.toString()))].map((v) => BigInt(v));
+    const uniq = [...new Set(ids.map((v) => v.toString()))].map((v) =>
+      BigInt(v),
+    );
     if (uniq.length === 0) {
       return { archivable: 0, blockers: [], links: [] };
     }

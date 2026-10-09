@@ -224,7 +224,7 @@ export class QsTrackingService {
       return { shipmentId: c.id, old: null, changed: true };
     });
     // Even when unchanged: cheap, and a re-save heals a stale entry.
-    await this.orders.invalidateAwb(orderId);
+    await this.orders.invalidateQs(orderId);
     if (out.changed) {
       await this.cache.del(trackKey(out.shipmentId)).catch(() => undefined);
       this.activity.record({
@@ -354,6 +354,7 @@ export class QsTrackingService {
        WHERE id = ${shipmentId}`;
     // Always: current status and sync time change even when no event is new.
     await this.cache.del(trackKey(shipmentId)).catch(() => undefined);
+    await this.orders.invalidateQsByShipment(shipmentId);
     return inserted;
   }
 

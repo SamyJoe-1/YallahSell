@@ -173,6 +173,8 @@ export class OrderListItemModel {
   @Field(() => String, { nullable: true }) merchantLabel!: string | null;
   /** The order has a carrier AWB — gates the row's Tracking action. */
   @Field() hasAwb!: boolean;
+  /** Latest carrier sub-status — set ONLY while the order is in DIP. */
+  @Field(() => String, { nullable: true }) qsSubstatus!: string | null;
   @Field(() => ID, { nullable: true }) agentId!: string | null;
   @Field(() => Date, {
     nullable: true,
@@ -631,6 +633,8 @@ export class OrderDetailModel {
   @Field(() => String, { nullable: true }) countryName!: string | null;
   /** The carrier AWB, when the order has one — drives the Tracking button. */
   @Field(() => String, { nullable: true }) qsAwb!: string | null;
+  /** Latest carrier sub-status — set ONLY while the order is in DIP. */
+  @Field(() => String, { nullable: true }) qsSubstatus!: string | null;
   @Field(() => ID) merchantId!: string;
   @Field(() => String, {
     nullable: true,

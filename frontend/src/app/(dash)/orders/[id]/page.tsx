@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import { Pill, TONE_CLASS } from "@/components/table/cells";
+import { Button } from "@/components/ui/Button";
 import { Icon, type IconName } from "@/components/shell/icons";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -178,6 +179,23 @@ export default function OrderViewPage() {
             keeps its own status colour. */}
         <Pill tone={TYPE_TONE[order.type]}>{TYPE_LABEL[order.type]}</Pill>
         <Pill tone={STATUS_TONE[order.status]}>{t(order.statusLabelKey)}</Pill>
+        {/* Latest carrier status — only while in DIP, small, beside the pill. */}
+        {order.status === "dip" && order.qsSubstatus && (
+          <span className="text-[11px] text-[var(--text-muted)]">
+            {order.qsSubstatus}
+          </span>
+        )}
+        {order.status === "dip" && order.qsAwb && (
+          <Button
+            size="sm"
+            variant="warning"
+            onClick={() =>
+              router.push(`/shipment-tracking?awb=${encodeURIComponent(order.qsAwb!)}`)
+            }
+          >
+            {t("orders.tracking")}
+          </Button>
+        )}
         {/* Dispatch sub-stage — only ever set on a logistic order in wfd. */}
         {order.dispatchStageLabelKey && (
           <Pill tone="neutral">{t(order.dispatchStageLabelKey)}</Pill>

@@ -215,6 +215,7 @@ export class OrdersMapper {
      */
     merchantLabel: string | null;
     qsAwb?: string | null;
+    qsSubstatus?: string | null;
   }): OrderDetailModel {
     const o = d.order;
     const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
@@ -233,6 +234,7 @@ export class OrdersMapper {
       // then shows the id and currency without a name.
       countryName: (o as { countryName?: string | null }).countryName ?? null,
       qsAwb: d.qsAwb ?? null,
+      qsSubstatus: d.qsSubstatus ?? null,
       merchantId: o.merchantId.toString(),
       merchantLabel: d.merchantLabel,
       agentId: o.agentId?.toString() ?? null,

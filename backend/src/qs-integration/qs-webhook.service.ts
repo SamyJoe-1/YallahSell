@@ -189,7 +189,7 @@ export class QsWebhookService {
             UPDATE qs_shipments SET awb = ${awb} WHERE id = ${s.id} AND awb IS NULL`;
           const [o] = await this.db.$queryRaw<{ order_id: bigint }[]>`
             SELECT order_id FROM qs_shipments WHERE id = ${s.id}`;
-          if (o) await this.orders.invalidateAwb(BigInt(o.order_id));
+          if (o) await this.orders.invalidateQs(BigInt(o.order_id));
         }
       }
       if (!s) {

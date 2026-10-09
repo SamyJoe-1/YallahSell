@@ -27,6 +27,7 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
+    "orders:recalc-finance": "ts-node -r tsconfig-paths/register src/cli/recalc-finance.ts",
     "softdelete:verify": "ts-node -r tsconfig-paths/register src/cli/soft-delete-verify.ts",
     "purge:verify": "ts-node -r tsconfig-paths/register src/cli/purge-verify.ts",
     "catalog:migrate": "node scripts/catalog-migrate.mjs",

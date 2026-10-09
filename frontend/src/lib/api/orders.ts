@@ -87,6 +87,8 @@ export interface OrderRow {
   merchantLabel: string | null;
   /** The order has a carrier AWB — gates the row's Tracking action. */
   hasAwb: boolean;
+  /** Latest carrier sub-status — set only while the order is in DIP. */
+  qsSubstatus: string | null;
   agentId: string | null;
   /** When the operator was set. NULL when unassigned / never assigned. */
   assignedAt: string | null;
@@ -304,6 +306,8 @@ export interface OrderDetail {
   countryName: string | null;
   /** The carrier AWB when the order has one. */
   qsAwb: string | null;
+  /** Latest carrier sub-status — set only while the order is in DIP. */
+  qsSubstatus: string | null;
   currencyCode: string;
   /** Display glyph for `currencyCode` (country's symbol, code as fallback). */
   currencySymbol: string;
@@ -456,7 +460,7 @@ export function formatMoney(value: string, currency?: string): string {
 const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
-  merchantId merchantLabel hasAwb agentId assignedAt clientName clientPhone clientPhoneCode
+  merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
 `;
@@ -602,7 +606,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
     `query Order($id: ID!) {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
-         epoch countryId countryName qsAwb currencyCode currencySymbol
+         epoch countryId countryName qsAwb qsSubstatus currencyCode currencySymbol
          merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng

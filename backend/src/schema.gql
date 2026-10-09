@@ -1081,6 +1081,11 @@ type CollectionTile {
   slug: String!
 }
 
+input CompleteProfileInput {
+  countryCode: String!
+  phone: String!
+}
+
 type Country {
   code: String!
   flagSvg: String
@@ -1233,6 +1238,10 @@ type DeletePreviewModel {
   label: String
   steps: [StepCountModel!]!
   total: Int!
+}
+
+type DetectedCountry {
+  countryCode: String
 }
 
 type DialCode {
@@ -2299,6 +2308,7 @@ type Mutation {
   changeMyPassword(input: ChangeMyPasswordInput!): OkResult!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
+  completeMyProfile(input: CompleteProfileInput!): OkResult!
 
   """
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
@@ -2805,6 +2815,7 @@ type OrderDetail {
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
   qsAwb: String
+  qsSubstatus: String
   status: OrderStatus!
   statusLabelKey: String!
   stockAppliedAt: DateTime
@@ -3026,6 +3037,7 @@ type OrderListItem {
   What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
   """
   payableTotal: String!
+  qsSubstatus: String
   reference: String
   status: OrderStatus!
   statusLabelKey: String!
@@ -3967,6 +3979,7 @@ type Query {
   """
   countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
+  detectCountry: DetectedCountry!
 
   """
   Countries we operate in, with their dial prefix. The phone field’s country picker.
