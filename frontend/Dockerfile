@@ -67,6 +67,9 @@ ENV INTERNAL_GRAPHQL_URL=${INTERNAL_GRAPHQL_URL}
 # apps sit under (".yallahsell.com") so the two subdomains read one cookie.
 ARG NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=
 ENV NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN}
+# Platform Meta pixel id (empty = disabled); static pages bake it in at build.
+ARG META_PIXEL_ID=
+ENV META_PIXEL_ID=${META_PIXEL_ID}
 
 # Build in production mode so Next tree-shakes and minifies as it will at run.
 ENV NEXT_TELEMETRY_DISABLED=1 \

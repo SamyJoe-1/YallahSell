@@ -209,6 +209,9 @@ services:
         # ${APP_DOMAIN} and ${PRODUCTS_DOMAIN} (e.g. ".yallahsell.com"). Set it
         # in the root .env. Empty ⇒ host-only cookie ⇒ no cross-subdomain share.
         NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
+        # Platform Meta pixel id; empty = pixel disabled. Needed at build too,
+        # because statically rendered pages bake it in.
+        META_PIXEL_ID: ${META_PIXEL_ID:-}
     image: clickshare/frontend:${TAG:-latest}
     restart: unless-stopped
     init: true
@@ -224,6 +227,7 @@ services:
       CONTENT_DATA_DIR: /data/content
       # Same flag as the backend — decides how many steps /register renders.
       REGISTRATION_MODE: ${REGISTRATION_MODE:-1}
+      META_PIXEL_ID: ${META_PIXEL_ID:-}
     volumes:
       # Survives `docker compose up --build`. Without it the edits made through
       # /home/mdf/content vanish on the next deploy.
@@ -245,6 +249,7 @@ services:
         # Parent domain of both apps (e.g. ".yallahsell.com"); root .env. Must
         # match the dashboard's arg or the shared cookie is not shared.
         NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
+        META_PIXEL_ID: ${META_PIXEL_ID:-}
     image: clickshare/products-frontend:${TAG:-latest}
     restart: unless-stopped
     init: true
@@ -254,6 +259,7 @@ services:
       HOSTNAME: 0.0.0.0
       INTERNAL_GRAPHQL_URL: http://backend:4000/graphql
       NEXT_REVALIDATE_SECRET: ${NEXT_REVALIDATE_SECRET:?NEXT_REVALIDATE_SECRET is required}
+      META_PIXEL_ID: ${META_PIXEL_ID:-}
     depends_on:
       backend:
         condition: service_healthy

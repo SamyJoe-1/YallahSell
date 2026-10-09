@@ -1,3 +1,4 @@
+import { MetaPixel } from "@/components/analytics/MetaPixel";
 import { MarketingShell } from "@/components/marketing/MarketingShell";
 import { MarketingContentProvider } from "@/lib/marketing/content-context";
 import { getRenderedContent } from "@/lib/marketing/content-store";
@@ -21,6 +22,7 @@ export default async function MarketingLayout({
       <MarketingContentProvider content={content}>
         <MarketingShell>{children}</MarketingShell>
       </MarketingContentProvider>
+      <MetaPixel />
     </>
   );
 }

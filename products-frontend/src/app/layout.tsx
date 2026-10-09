@@ -10,6 +10,7 @@ import { Footer } from "@/components/shell/Footer";
 import { ThemeSwitcherDock } from "@/components/shell/ThemeSwitcherDock";
 import { WhatsAppDock } from "@/components/shell/WhatsAppDock";
 import { ShellGate } from "@/components/shell/ShellGate";
+import { MetaPixel } from "@/components/analytics/MetaPixel";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -143,6 +144,10 @@ export default function RootLayout({
             <Navbar />
           </ShellGate>
           <main className="flex-1">{children}</main>
+          {/* Platform pixel — skipped on /lp/* (sellers' pages) by ShellGate. */}
+          <ShellGate>
+            <MetaPixel />
+          </ShellGate>
           <ShellGate>
             <Footer />
             {/* Floating theme capsule — same widget and same `cs-theme` key as
