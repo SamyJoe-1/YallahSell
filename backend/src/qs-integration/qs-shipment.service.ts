@@ -312,6 +312,21 @@ export class QsShipmentService {
       ...extra,
     });
 
+    // ONE PARCEL PER ORDER, EVER. If QS already has this order (an earlier
+    // epoch, before a Reset — it may even be delivered by now) reuse that AWB.
+    // Done BEFORE the payload is built: an order that already has its parcel
+    // does not need a valid new one, so an empty address must not block this.
+    const epoch0 = Number(o.epoch);
+    if (await this.adoptEarlierParcel(o, epoch0)) {
+      const [row0] = await this.db.$queryRaw<ShipRow[]>`
+        SELECT id, order_id, epoch, account_id, qs_reference, awb, state, attempts, order_moved_at
+          FROM qs_shipments WHERE order_id = ${o.id} AND epoch = ${epoch0}`;
+      return {
+        result: await this.finishExisting(o, row0, opts, true, mk),
+        authFailed: false,
+      };
+    }
+
     const input: QsOrderInput = {
       id: o.id,
       epoch: Number(o.epoch),
@@ -361,14 +376,8 @@ export class QsShipmentService {
 
     if (row.awb) {
       // QS already has it (an earlier run, or another worker). Just finish the move.
-      const moved = opts.moveOrders
-        ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
-        : false;
       return {
-        result: mk('already', `Already at QS as ${row.awb}.`, {
-          awb: row.awb,
-          moved,
-        }),
+        result: await this.finishExisting(o, row, opts, false, mk),
         authFailed: false,
       };
     }
@@ -449,6 +458,55 @@ export class QsShipmentService {
       ),
       authFailed: false,
     };
+  }
+
+  /**
+   * The order already has a parcel at QS: finish the move, and — when the parcel
+   * was just carried over from an earlier epoch — read its status NOW and let
+   * the order follow (it may already be delivered / returned), rather than
+   * waiting for the cron.
+   */
+  private async finishExisting(
+    o: OrderRow,
+    row: ShipRow,
+    opts: PushOptions,
+    adopted: boolean,
+    mk: (
+      outcome: PushOutcome,
+      message: string,
+      extra?: Partial<PushResult>,
+    ) => PushResult,
+  ): Promise<PushResult> {
+    const moved = opts.moveOrders
+      ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
+      : false;
+    if (adopted && opts.moveOrders) {
+      try {
+        const h = await this.tracking.pullHistory(row.id);
+        if (h) {
+          await this.applyStatus(
+            row.id,
+            {
+              code: h.currentCode,
+              substatus: h.currentSubstatus,
+              updatedOn: h.updatedAt,
+            },
+            await this.settings.get(),
+          );
+        }
+      } catch (e) {
+        this.logger.warn(
+          `Reused parcel ${row.awb}: status check failed — the cron will retry: ${(e as Error).message}`,
+        );
+      }
+    }
+    return mk(
+      'already',
+      adopted
+        ? `Already at QS as ${row.awb} (reused after Reset).`
+        : `Already at QS as ${row.awb}.`,
+      { awb: row.awb, moved },
+    );
   }
 
   /** Record why an order was NOT sent, without disturbing a shipment that is already live. */
@@ -811,20 +869,55 @@ export class QsShipmentService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /** Orders (of these) whose CURRENT epoch already has an AWB at QS. */
+  /**
+   * Orders (of these) that ALREADY have a parcel at QS — in ANY epoch. A Reset
+   * raises the epoch but does not un-ship the parcel (it may even be delivered
+   * by now), so "has an AWB" is a fact about the ORDER, not about one epoch.
+   */
   private async loadHeldAwbs(orders: OrderRow[]): Promise<Set<string>> {
     if (orders.length === 0) return new Set();
-    const rows = await this.db.$queryRaw<{ order_id: bigint; epoch: number }[]>(
+    const rows = await this.db.$queryRaw<{ order_id: bigint }[]>(
       Prisma.sql`
-        SELECT order_id, epoch FROM qs_shipments
+        SELECT DISTINCT order_id FROM qs_shipments
          WHERE order_id IN (${Prisma.join(orders.map((o) => o.id))})
            AND awb IS NOT NULL`,
     );
-    const have = new Set(rows.map((r) => `${r.order_id}:${Number(r.epoch)}`));
-    return new Set(
-      orders
-        .filter((o) => have.has(`${o.id}:${Number(o.epoch)}`))
-        .map((o) => o.id.toString()),
-    );
+    return new Set(rows.map((r) => r.order_id.toString()));
+  }
+
+  /**
+   * The order has a parcel from an EARLIER epoch (it was Reset): carry that AWB
+   * onto the current epoch's row instead of creating a second parcel. The row is
+   * (re)opened as `pushed` with its QS status cleared, so the very next status
+   * check — done right after, below — applies whatever QS says now (e.g.
+   * delivered) to the order.
+   */
+  private async adoptEarlierParcel(
+    o: OrderRow,
+    epoch: number,
+  ): Promise<boolean> {
+    const [prior] = await this.db.$queryRaw<
+      { awb: string; account_id: number | null }[]
+    >`SELECT awb, account_id FROM qs_shipments
+       WHERE order_id = ${o.id} AND epoch <> ${epoch} AND awb IS NOT NULL
+       ORDER BY epoch DESC, id DESC LIMIT 1`;
+    if (!prior) return false;
+    const [cur] = await this.db.$queryRaw<{ awb: string | null }[]>`
+      SELECT awb FROM qs_shipments WHERE order_id = ${o.id} AND epoch = ${epoch}`;
+    if (cur?.awb) return false; // already has its own
+    await this.db.$executeRaw`
+      INSERT INTO qs_shipments
+        (order_id, epoch, account_id, qs_reference, awb, state, pushed_at)
+      VALUES (${o.id}, ${epoch}, ${prior.account_id}, ${qsReference(o.id, epoch)},
+              ${prior.awb}, 'pushed', NOW())
+      ON DUPLICATE KEY UPDATE
+        awb = VALUES(awb), account_id = VALUES(account_id), state = 'pushed',
+        qs_status_code = NULL, qs_substatus = NULL, qs_updated_on = NULL,
+        last_error = NULL, move_error = NULL, terminal_at = NULL,
+        final_moved_at = NULL, order_moved_at = NULL,
+        pushed_at = COALESCE(pushed_at, NOW())`;
+    await this.orders.invalidateQs(o.id);
+    return true;
   }
 
   /**
