@@ -4,7 +4,7 @@ import * as React from "react";
 import { cn } from "@/lib/cn";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { Pill } from "@/components/table/cells";
+import { Pill, TONE_CLASS } from "@/components/table/cells";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import {
@@ -28,6 +28,9 @@ import {
  * If the caller holds `wallet.review`, the footer carries the three accountant
  * actions. Approving / holding / rejecting moves the wallet cards; it never
  * touches the ledger.
+ *
+ * Layout: dense on purpose — one header strip of facts, then small two-column
+ * tables side by side, so the whole thing fits one screen without scrolling.
  */
 interface Props {
   open: boolean;
@@ -37,73 +40,97 @@ interface Props {
   onChanged: () => void;
 }
 
-/**
- * One label/value pair, stacked. These live inside a `Section` grid, so several
- * sit side by side on a row instead of each eating a full line — the panel that
- * used to scroll now fits.
- *
- * `span` promotes a cell to the full grid width (running-total lines, dividers);
- * `accent` tints the value.
- */
-function Cell({
+type FactTone = keyof typeof TONE_CLASS;
+
+/** Header pill: tiny label + value on a tinted capsule. */
+function Fact({
   label,
   value,
-  span,
-  accent,
+  tone = "neutral",
 }: {
   label: string;
   value: React.ReactNode;
-  span?: boolean;
+  tone?: FactTone;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-baseline gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1",
+        TONE_CLASS[tone],
+      )}
+    >
+      <span className="text-[9px] font-bold uppercase tracking-wider opacity-70">
+        {label}
+      </span>
+      <span className="text-[12px] font-semibold tabular-nums">{value}</span>
+    </span>
+  );
+}
+
+/** Order status → pill tone: delivered is good, dead ends are bad, rest in flight. */
+function orderTone(status: string): FactTone {
+  if (status === "delivered") return "success";
+  if (["returned", "cancelled", "canceled", "rejected"].includes(status))
+    return "danger";
+  return "warning";
+}
+
+/** A titled, dense two-column table (label left, value right). */
+function Tbl({
+  title,
+  children,
+  className,
+}: {
+  title: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={cn(
+        "overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]",
+        className,
+      )}
+    >
+      <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+        {title}
+      </h4>
+      <table className="w-full text-[12px] tabular-nums">
+        <tbody>{children}</tbody>
+      </table>
+    </section>
+  );
+}
+
+function Row({
+  label,
+  value,
+  strong,
+  accent,
+}: {
+  label: React.ReactNode;
+  value: React.ReactNode;
+  /** A running-total line — bold with a faint tint. */
+  strong?: boolean;
   accent?: "success";
 }) {
   return (
-    <div className={cn("flex min-w-0 flex-col gap-0.5 py-1", span && "col-span-full")}>
-      <span className="text-[11px] uppercase tracking-wide text-[var(--text-faint)]">
-        {label}
-      </span>
-      <span
+    <tr
+      className={cn(
+        "border-b border-[var(--border-subtle)] last:border-0",
+        strong && "bg-[var(--surface-muted)] font-semibold",
+      )}
+    >
+      <td className="px-2.5 py-[3px] text-[var(--text-muted)]">{label}</td>
+      <td
         className={cn(
-          "truncate text-[13px] tabular-nums",
+          "px-2.5 py-[3px] text-end",
           accent === "success" && "font-semibold text-[var(--color-success)]",
         )}
       >
         {value}
-      </span>
-    </div>
-  );
-}
-
-/** Full-width rule between running-total blocks inside a `Section`. */
-function Divider() {
-  return <div className="col-span-full my-1 border-t border-[var(--border-subtle)]" />;
-}
-
-function Section({
-  title,
-  children,
-  cols = 3,
-}: {
-  title: string;
-  children: React.ReactNode;
-  /** Max columns at the widest breakpoint. */
-  cols?: 2 | 3;
-}) {
-  return (
-    <section className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3">
-      <h4 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
-        {title}
-      </h4>
-      <div
-        className={cn(
-          "grid gap-x-6 gap-y-1",
-          cols === 2
-            ? "sm:grid-cols-2"
-            : "sm:grid-cols-2 md:grid-cols-3",
-        )}
-      >
-        {children}
-      </div>
-    </section>
+      </td>
+    </tr>
   );
 }
 
@@ -159,7 +186,7 @@ export function WalletTxnDrawer({
       open={open}
       onClose={onClose}
       loading={loading}
-      size="xl"
+      size="lg"
       title={
         <span className="flex items-center gap-2">
           Transaction
@@ -215,144 +242,154 @@ export function WalletTxnDrawer({
       }
     >
       {detail && (
-        <div className="space-y-3">
-          <div
-            className={cn(
-              "grid gap-3",
-              isOrder && detail.row.orderId && "md:grid-cols-2",
+        <div className="space-y-2">
+          {/* One header strip replaces the two Transaction / Order cards. */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Fact
+              label="USD"
+              tone={detail.row.grossBase.trimStart().startsWith("-") ? "danger" : "success"}
+              value={formatUsd(detail.row.grossBase)}
+            />
+            {detail.row.grossSrc && (
+              <Fact
+                label={cur || "Local"}
+                tone={detail.row.grossSrc.trimStart().startsWith("-") ? "danger" : "success"}
+                value={formatMoney(detail.row.grossSrc, cur)}
+              />
             )}
-          >
-            <Section title="Transaction">
-              <Cell
-                label="Amount (USD)"
-                accent="success"
-                value={formatUsd(detail.row.grossBase)}
-              />
-              {detail.row.grossSrc && (
-                <Cell
-                  label="Amount (order currency)"
-                  value={formatMoney(detail.row.grossSrc, cur)}
-                />
-              )}
-              <Cell label="Kind" value={detail.row.kind} />
-              <Cell
-                label="Created"
-                value={new Date(detail.row.createdAt).toLocaleString()}
-              />
-              {detail.row.note && (
-                <Cell label="Note" span value={detail.row.note} />
-              )}
-            </Section>
-
+            <Fact label="Kind" tone="info" value={detail.row.kind} />
+            <Fact
+              label="Created"
+              value={new Date(detail.row.createdAt).toLocaleString()}
+            />
             {isOrder && detail.row.orderId && (
-              <Section title="Order">
-                <Cell
-                  label="Order ID"
-                  value={
-                    <button
-                      type="button"
-                      className="font-mono text-[var(--color-primary)] hover:underline"
-                      onClick={() => {
-                        onClose();
-                        router.push(`/orders/${detail.row.orderId}`);
-                      }}
-                    >
-                      #{detail.row.orderId}
-                    </button>
-                  }
-                />
-                {detail.orderType && (
-                  <Cell label="Type" value={detail.orderType} />
-                )}
-                {detail.orderStatus && (
-                  <Cell label="Status" value={detail.orderStatus} />
-                )}
-                <Cell label="Epoch" value={detail.row.epoch} />
-              </Section>
+              <Fact
+                label="Order"
+                tone="info"
+                value={
+                  <button
+                    type="button"
+                    className="font-mono hover:underline"
+                    onClick={() => {
+                      onClose();
+                      router.push(`/orders/${detail.row.orderId}`);
+                    }}
+                  >
+                    #{detail.row.orderId}
+                  </button>
+                }
+              />
             )}
+            {isOrder && detail.orderType && (
+              <Fact label="Type" value={detail.orderType} />
+            )}
+            {isOrder && detail.orderStatus && (
+              <Fact label="Status" tone={orderTone(detail.orderStatus)} value={detail.orderStatus} />
+            )}
+            {isOrder && <Fact label="Epoch" value={detail.row.epoch} />}
+            {detail.row.note && <Fact label="Note" tone="warning" value={detail.row.note} />}
           </div>
 
           {b && (
-            <Section title={`Settlement (${cur})`}>
-              <Cell label="Primary total" value={formatMoney(b.primaryTotal, cur)} />
-              <Cell
-                label="Primary cost"
-                value={formatMoney(`-${b.primaryCostTotal}`, cur)}
-              />
-              <Cell
-                label="Delivery fee"
-                value={formatMoney(`-${b.deliveryFee}`, cur)}
-              />
-              {Number(b.rtoFee) > 0 && (
-                <Cell label="RTO fee" value={formatMoney(`-${b.rtoFee}`, cur)} />
-              )}
-              <Cell
-                label="= Primary net"
-                span
-                value={<strong>{formatMoney(b.primaryNet, cur)}</strong>}
-              />
-              <Divider />
-              <Cell label="Lift total" value={formatMoney(b.liftTotal, cur)} />
-              <Cell
-                label="Lift cost"
-                value={formatMoney(`-${b.liftCostTotal}`, cur)}
-              />
-              <Cell label="Lift profit" value={formatMoney(b.liftProfit, cur)} />
-              {Number(b.freeGiftCost) > 0 && (
-                <Cell
-                  label="Free-gift cost"
-                  value={formatMoney(`-${b.freeGiftCost}`, cur)}
+            <div className="grid gap-2 md:grid-cols-2">
+              <Tbl title={`Primary (${cur})`}>
+                <Row
+                  label="Primary total"
+                  value={formatMoney(b.primaryTotal, cur)}
                 />
-              )}
-              <Cell
-                label="= Merchant lift net"
-                span
-                value={<strong>{formatMoney(b.marketerLiftNet, cur)}</strong>}
-              />
-              <Divider />
-              {Number(b.feesTotal) > 0 && (
-                <Cell
-                  label="Fees charged"
-                  value={formatMoney(`-${b.feesTotal}`, cur)}
+                <Row
+                  label="Primary cost"
+                  value={formatMoney(`-${b.primaryCostTotal}`, cur)}
                 />
-              )}
-              <Cell
-                label="Payout"
-                accent="success"
-                value={<strong>{formatMoney(b.payout, cur)}</strong>}
-              />
-              <Cell label="FX rate (local per USD)" value={b.exchangeRate} />
-            </Section>
+                <Row
+                  label="Delivery fee"
+                  value={formatMoney(`-${b.deliveryFee}`, cur)}
+                />
+                {Number(b.rtoFee) > 0 && (
+                  <Row
+                    label="RTO fee"
+                    value={formatMoney(`-${b.rtoFee}`, cur)}
+                  />
+                )}
+                <Row
+                  strong
+                  label="= Primary net"
+                  value={formatMoney(b.primaryNet, cur)}
+                />
+              </Tbl>
+
+              <Tbl title={`Lift (${cur})`}>
+                <Row label="Lift total" value={formatMoney(b.liftTotal, cur)} />
+                <Row
+                  label="Lift cost"
+                  value={formatMoney(`-${b.liftCostTotal}`, cur)}
+                />
+                <Row
+                  label="Lift profit"
+                  value={formatMoney(b.liftProfit, cur)}
+                />
+                {Number(b.freeGiftCost) > 0 && (
+                  <Row
+                    label="Free-gift cost"
+                    value={formatMoney(`-${b.freeGiftCost}`, cur)}
+                  />
+                )}
+                <Row
+                  strong
+                  label="= Merchant lift net"
+                  value={formatMoney(b.marketerLiftNet, cur)}
+                />
+              </Tbl>
+
+              <Tbl title="Result" className="md:col-span-2">
+                {Number(b.feesTotal) > 0 && (
+                  <Row
+                    label="Fees charged"
+                    value={formatMoney(`-${b.feesTotal}`, cur)}
+                  />
+                )}
+                <Row
+                  strong
+                  accent="success"
+                  label="Payout"
+                  value={formatMoney(b.payout, cur)}
+                />
+                <Row label="FX rate (local per USD)" value={b.exchangeRate} />
+              </Tbl>
+            </div>
           )}
 
-          {detail.fees.length > 0 && (
-            <Section title="Fee lines">
-              {detail.fees.map((f) => (
-                <Cell
-                  key={f.feeKey}
-                  label={f.label}
-                  value={formatMoney(f.amount, cur)}
-                />
-              ))}
-            </Section>
-          )}
-
-          {detail.costLines.length > 0 && (
-            <Section title="Product cost">
-              {detail.costLines.map((l, i) => (
-                <Cell
-                  key={i}
-                  label={`#${l.productId} · ${l.kind} × ${l.qty}`}
-                  value={formatMoney(l.lineCost, cur)}
-                />
-              ))}
-            </Section>
+          {(detail.fees.length > 0 || detail.costLines.length > 0) && (
+            <div className="grid gap-2 md:grid-cols-2">
+              {detail.fees.length > 0 && (
+                <Tbl title="Fee lines">
+                  {detail.fees.map((f) => (
+                    <Row
+                      key={f.feeKey}
+                      label={f.label}
+                      value={formatMoney(f.amount, cur)}
+                    />
+                  ))}
+                </Tbl>
+              )}
+              {detail.costLines.length > 0 && (
+                <Tbl title="Product cost">
+                  {detail.costLines.map((l, i) => (
+                    <Row
+                      key={i}
+                      label={`#${l.productId} · ${l.kind} × ${l.qty}`}
+                      value={formatMoney(l.lineCost, cur)}
+                    />
+                  ))}
+                </Tbl>
+              )}
+            </div>
           )}
 
           {detail.ledger.length > 0 && (
-            <Section title="Ledger split" cols={2}>
+            <Tbl title="Ledger split">
               {detail.ledger.map((l, i) => (
-                <Cell
+                <Row
                   key={i}
                   label={`${l.account} (${l.reason})`}
                   value={
@@ -365,7 +402,7 @@ export function WalletTxnDrawer({
                   }
                 />
               ))}
-            </Section>
+            </Tbl>
           )}
         </div>
       )}

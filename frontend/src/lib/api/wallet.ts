@@ -155,12 +155,14 @@ const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$userId: ID, $status: WalletTxnStatus, $kind: WalletTxnKind, $docType: WalletDocType, " +
-  "$orderRef: String, $currencyCode: String, $minAmount: String, $maxAmount: String";
+  "$orderRef: String, $currencyCode: String, $minAmount: String, $maxAmount: String, " +
+  "$orderIds: [String!], $countryIds: [Int!]";
 const LIST_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "userId: $userId, status: $status, kind: $kind, docType: $docType, " +
-  "orderRef: $orderRef, currencyCode: $currencyCode, minAmount: $minAmount, maxAmount: $maxAmount";
+  "orderRef: $orderRef, currencyCode: $currencyCode, minAmount: $minAmount, maxAmount: $maxAmount, " +
+  "orderIds: $orderIds, countryIds: $countryIds";
 
 function listVars(q: URLSearchParams): Record<string, unknown> {
   return {
@@ -180,7 +182,31 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     currencyCode: q.get("currencyCode") || undefined,
     minAmount: q.get("minAmount") || undefined,
     maxAmount: q.get("maxAmount") || undefined,
+    orderIds: q.getAll("orderIds").length ? q.getAll("orderIds") : undefined,
+    countryIds: q.getAll("countryIds").length
+      ? q.getAll("countryIds").map(Number).filter((n) => Number.isInteger(n))
+      : undefined,
   };
+}
+
+export interface WalletCountry {
+  id: number;
+  code: string;
+  nameEn: string;
+  nameAr: string;
+}
+
+/** Countries that actually have wallet rows — the "Source" filter's options. */
+export function fetchWalletCountries(
+  userId?: string | null,
+): Promise<WalletCountry[]> {
+  return gql<{ walletCountries: WalletCountry[] }>(
+    `query WalletCountries($userId: ID) {
+       walletCountries(userId: $userId) { id code nameEn nameAr }
+     }`,
+    { userId: userId ?? null },
+    { auth: true },
+  ).then((r) => r.walletCountries);
 }
 
 export function fetchWalletTransactions(

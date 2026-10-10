@@ -2,9 +2,10 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
-import { Pill } from "@/components/table/cells";
+import { Pill, EyeIcon } from "@/components/table/cells";
 import { Icon } from "@/components/shell/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import type {
@@ -45,6 +46,7 @@ import {
  */
 export default function WalletsPage() {
   const { t } = useI18n();
+  const router = useAppRouter();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = () => setRefreshKey((k) => k + 1);
   const [target, setTarget] = React.useState<{
@@ -138,7 +140,7 @@ export default function WalletsPage() {
     () => [
       {
         key: "reset",
-        label: "Reset wallet",
+        label: "Reset",
         icon: <Icon name="refresh" size={15} />,
         tone: "danger",
         permission: "wallet.reset",
@@ -162,6 +164,15 @@ export default function WalletsPage() {
         emptyHint="No merchant currently has an open balance."
         bulkActions={bulkActions}
         rowActions={[
+          {
+            // Opens this merchant's own wallet page (cards + transactions).
+            key: "view",
+            label: "View",
+            icon: <EyeIcon />,
+            tone: "primary",
+            permission: "wallet.viewAll",
+            onSelect: (r) => router.push(`/wallet?userId=${r.userId}`),
+          },
           {
             key: "review",
             label: "Review",
@@ -188,7 +199,7 @@ export default function WalletsPage() {
           },
           {
             key: "reset",
-            label: "Reset wallet",
+            label: "Reset",
             icon: <Icon name="refresh" size={15} />,
             tone: "danger",
             permission: "wallet.reset",

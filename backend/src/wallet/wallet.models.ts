@@ -8,6 +8,8 @@ import {
   registerEnumType,
 } from '@nestjs/graphql';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEnum,
   IsNumberString,
   IsOptional,
@@ -286,6 +288,26 @@ export class WalletTxnListArgs extends AdminListArgs {
   @MaxLength(20)
   orderRef?: string;
 
+  /**
+   * Several order ids at once (the filter's pasted chips). Any text is allowed
+   * through — a non-numeric or non-existent id simply matches nothing. Bounded
+   * so a paste cannot build an unbounded IN list.
+   */
+  @Field(() => [String], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  orderIds?: string[];
+
+  /** Countries of the ORDER behind the row (adjustments have none → excluded). */
+  @Field(() => [Int], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  countryIds?: number[];
+
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
@@ -302,4 +324,13 @@ export class WalletTxnListArgs extends AdminListArgs {
   @IsOptional()
   @IsNumberString()
   maxAmount?: string;
+}
+
+/** A country that actually has wallet rows — the "Source" filter's options. */
+@ObjectType('WalletCountry')
+export class WalletCountryModel {
+  @Field(() => Int) id!: number;
+  @Field() code!: string;
+  @Field() nameEn!: string;
+  @Field() nameAr!: string;
 }

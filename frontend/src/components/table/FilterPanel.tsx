@@ -624,8 +624,21 @@ export function AsyncField({
     }
   };
 
+  // Free-entry: turn typed / pasted text into chips (split on whitespace,
+  // commas, semicolons). Duplicates are ignored.
+  const commitText = (text: string): void => {
+    const tokens = text.split(/[\s,;]+/).filter(Boolean);
+    if (tokens.length === 0) return;
+    const cur = (value as string[]) ?? [];
+    const next = [...cur];
+    for (const tk of tokens) if (!next.includes(tk)) next.push(tk);
+    onChange(next.length ? next : undefined);
+    setQuery("");
+  };
+
   const menu =
     open &&
+    !(filter.freeEntry && !(filter.options ?? []).length) &&
     createPortal(
       <div
         ref={menuRef}
@@ -728,7 +741,24 @@ export function AsyncField({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          onPaste={(e) => {
+            if (!filter.freeEntry) return;
+            e.preventDefault();
+            commitText(e.clipboardData.getData("text"));
+          }}
+          onBlur={() => {
+            if (filter.freeEntry && query.trim()) commitText(query);
+          }}
           onKeyDown={(e) => {
+            if (
+              filter.freeEntry &&
+              query.trim() &&
+              (e.key === "Enter" || e.key === " " || e.key === "," || e.key === "Tab")
+            ) {
+              if (e.key !== "Tab") e.preventDefault();
+              commitText(query);
+              return;
+            }
             // First Escape closes just the menu — don't let it bubble to the
             // panel's own Escape-to-close handler.
             if (e.key === "Escape" && open) {

@@ -10,6 +10,7 @@ import { WalletService, type WalletViewer } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
 import {
   SetWalletTxnStatusInput,
+  WalletCountryModel,
   WalletOverviewModel,
   WalletTxnDetailModel,
   WalletTxnListArgs,
@@ -76,6 +77,19 @@ export class WalletResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<WalletTxnPageModel> {
     return this.wallet.list(await this.viewer(me), args);
+  }
+
+  @Query(() => [WalletCountryModel], {
+    name: 'walletCountries',
+    description:
+      'Countries that have wallet rows — the Source filter options. Scoped like the grid.',
+  })
+  @Permissions('wallet.view')
+  async walletCountries(
+    @CurrentUser() me: AuthContextUser,
+    @Args('userId', { type: () => ID, nullable: true }) userId?: string,
+  ): Promise<WalletCountryModel[]> {
+    return this.wallet.countries(await this.viewer(me), userId ?? null);
   }
 
   @Query(() => WalletTxnPageModel, {

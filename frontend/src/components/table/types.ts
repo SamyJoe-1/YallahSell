@@ -175,6 +175,13 @@ export interface FilterDef {
    * (e.g. Product + SKU on the Orders filter panel).
    */
   halfWidth?: boolean;
+  /**
+   * `tagselect` only — accept ANY typed or pasted text as a chip (split on
+   * whitespace / commas), not just picks from `options`. For id lists where the
+   * user may paste values the page has never heard of. No dropdown is shown
+   * unless the page also supplies `options`.
+   */
+  freeEntry?: boolean;
 }
 
 /**

@@ -2564,6 +2564,7 @@ type Mutation {
 type MyInvoiceModel {
   amountBase: String!
   amountSrc: String!
+  blendedRate: String
   currencyCode: String!
   direction: InvoiceDirection!
   openRequest: InvoicePaymentModel
@@ -3937,7 +3938,7 @@ type Query {
   """
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
   """
-  adminWalletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  adminWalletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 
   """
   Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
@@ -4329,6 +4330,11 @@ type Query {
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   userProfile(userId: ID!): UserProfile!
 
+  """
+  Countries that have wallet rows — the Source filter options. Scoped like the grid.
+  """
+  walletCountries(userId: ID): [WalletCountry!]!
+
   """The three wallet cards: Pending, Withdrawn, Estimated Revenue. USD."""
   walletOverview(userId: ID): WalletOverview!
 
@@ -4338,7 +4344,7 @@ type Query {
   walletTransaction(id: ID!): WalletTxnDetail!
 
   """The wallet transaction grid. Page-paginated; never unbounded."""
-  walletTransactions(currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  walletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 }
 
 type QuickSearch {
@@ -5193,6 +5199,13 @@ input VerifyPasswordResetCodeInput {
   email: String!
 }
 
+type WalletCountry {
+  code: String!
+  id: Int!
+  nameAr: String!
+  nameEn: String!
+}
+
 """
 payout = we owe the merchant; invoice = he owes us. Derived from the sign of grossBase.
 """
@@ -5205,11 +5218,17 @@ type WalletOverview {
   baseCurrency: String!
   displayCurrencyCode: String
   estimatedBase: String!
+  estimatedCurrency: String
+  estimatedLocal: String
   invoiceAmount: String!
   invoiceCurrency: String!
   isInvoice: Boolean!
   pendingBase: String!
+  pendingCurrency: String
+  pendingLocal: String
   withdrawnBase: String!
+  withdrawnCurrency: String
+  withdrawnLocal: String
 }
 
 type WalletTxnBreakdown {

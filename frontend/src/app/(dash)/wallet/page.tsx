@@ -9,12 +9,15 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import {
+  fetchWalletCountries,
   fetchWalletTransactions,
   formatMoney,
   formatUsd,
   WALLET_STATUS_TONE,
+  type WalletCountry,
   type WalletTxnRow,
 } from "@/lib/api/wallet";
+import { useI18n } from "@/lib/i18n";
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
 import { WithdrawBar } from "./WithdrawBar";
@@ -43,6 +46,19 @@ export default function WalletPage() {
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
   const drawer = useRowDialog<WalletTxnRow>();
+  const { locale } = useI18n();
+
+  // "Source" filter options: only countries that actually have wallet rows.
+  const [countries, setCountries] = React.useState<WalletCountry[]>([]);
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchWalletCountries(userId)
+      .then((c) => !cancelled && setCountries(c))
+      .catch(() => !cancelled && setCountries([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, refreshKey]);
 
   const columns: Array<Column<WalletTxnRow>> = React.useMemo(
     () => [
@@ -113,10 +129,13 @@ export default function WalletPage() {
   const filters: FilterDef[] = React.useMemo(
     () => [
       {
-        key: "search",
-        label: "Filters",
-        kind: "search",
-        placeholder: "order id…",
+        // Paste "5219 30490 582912" → one chip per id. Any text is accepted,
+        // existing order or not; the server just matches what it can.
+        key: "orderIds",
+        label: "Order ID",
+        kind: "tagselect",
+        freeEntry: true,
+        placeholder: "paste order ids…",
       },
       {
         key: "status",
@@ -136,23 +155,62 @@ export default function WalletPage() {
         label: "Type",
         kind: "select",
         options: [
-          { value: "payout", label: "Payout — we owe" },
-          { value: "invoice", label: "Invoice — they owe" },
+          { value: "payout", label: "Payout" },
+          { value: "invoice", label: "Invoice" },
         ],
       },
       {
-        key: "kind",
+        key: "countryIds",
         label: "Source",
-        kind: "select",
-        options: [
-          { value: "order", label: "order" },
-          { value: "adjustment", label: "adjustment" },
-          { value: "payout", label: "payout" },
-        ],
+        kind: "tagselect",
+        placeholder: "any country",
+        options: countries.map((c) => ({
+          value: String(c.id),
+          label: locale === "ar" ? c.nameAr : c.nameEn,
+        })),
       },
     ],
-    [],
+    [countries, locale],
   );
+
+  // Footer: approved rows on this page only, summed per currency (local) and
+  // in USD — pending/rejected never count toward a total.
+  const footer = React.useCallback((rows: WalletTxnRow[]) => {
+    const local = new Map<string, number>();
+    let usd = 0;
+    let n = 0;
+    for (const r of rows) {
+      if (r.status !== "approved") continue;
+      n++;
+      usd += Number(r.grossBase);
+      const cur = r.currencyCode ?? "USD";
+      local.set(cur, (local.get(cur) ?? 0) + Number(r.grossSrc ?? r.grossBase));
+    }
+    const fmt = (v: number, c: string) => formatMoney(v.toFixed(2), c);
+    return {
+      label: <span>Total approved ({n})</span>,
+      amount: (
+        <span className="flex flex-col items-end leading-tight tabular-nums">
+          {[...local.entries()].map(([c, v]) => (
+            <span
+              key={c}
+              dir="ltr"
+              style={{
+                color: v < 0 ? "var(--color-danger)" : "var(--text-heading)",
+              }}
+            >
+              {fmt(v, c)}
+            </span>
+          ))}
+          {(local.size > 1 || !local.has("USD")) && (
+            <span className="text-[11px] font-normal text-[var(--text-faint)]">
+              {formatUsd(usd.toFixed(2))}
+            </span>
+          )}
+        </span>
+      ),
+    };
+  }, []);
 
   const load = React.useCallback(
     (q: URLSearchParams) => {
@@ -179,6 +237,7 @@ export default function WalletPage() {
         refreshKey={refreshKey}
         showDate
         hideHeader
+        footer={footer}
         rowActions={[
           {
             key: "details",

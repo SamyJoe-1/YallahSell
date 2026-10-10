@@ -91,6 +91,12 @@ export interface DataTableProps<Row> {
    */
   hideHeader?: boolean;
   /**
+   * A footer row (`<tfoot>`) built from the rows currently on screen. Returns a
+   * node per column key; columns it omits render empty. Omit the prop for no
+   * footer (the legacy `payableTotal` footer below is unaffected).
+   */
+  footer?: (rows: Row[]) => Partial<Record<string, React.ReactNode>>;
+  /**
    * Show the dismissible "N new" pill beside the heading, for this section.
    *
    * A prop and not something the table derives from the route: `/users` and
@@ -130,6 +136,7 @@ export function DataTable<Row>({
   showDate = true,
   defaultDatePreset,
   hideHeader = false,
+  footer,
   signalSection,
   emptyHint,
   refreshKey = 0,
@@ -629,7 +636,34 @@ export function DataTable<Row>({
                   );
                 })}
             </tbody>
-            {!loading && !error && rows.length > 0 && (() => {
+            {!loading && !error && rows.length > 0 && footer && (() => {
+              const cells = footer(rows);
+              return (
+                <tfoot>
+                  <tr className="border-t border-[var(--border)] bg-[var(--surface-muted)]/60 align-top font-semibold">
+                    {showCheckbox && <td className="px-3 py-2" />}
+                    {columns.map((c) => (
+                      <td
+                        key={c.key}
+                        className={cn(
+                          "px-3 py-2",
+                          c.align === "end"
+                            ? "text-end"
+                            : c.align === "center"
+                              ? "text-center"
+                              : "text-start",
+                          c.secondary && "hidden md:table-cell",
+                        )}
+                      >
+                        {cells[c.key] ?? null}
+                      </td>
+                    ))}
+                    {showActionColumn && <td className="px-3 py-2" />}
+                  </tr>
+                </tfoot>
+              );
+            })()}
+            {!loading && !error && rows.length > 0 && !footer && (() => {
               const hasPayableTotal = rows.length > 0 && "payableTotal" in (rows[0] as any);
               if (!hasPayableTotal) return null;
 

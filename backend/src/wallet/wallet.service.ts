@@ -162,6 +162,8 @@ export class WalletService {
       args.kind ?? '',
       args.docType ?? '',
       args.orderRef ?? '',
+      (args.orderIds ?? []).join(','),
+      (args.countryIds ?? []).join(','),
       args.currencyCode ?? '',
       args.minAmount ?? '',
       args.maxAmount ?? '',
@@ -234,6 +236,8 @@ export class WalletService {
       args.kind ?? '',
       args.docType ?? '',
       args.orderRef ?? '',
+      (args.orderIds ?? []).join(','),
+      (args.countryIds ?? []).join(','),
       args.currencyCode ?? '',
       args.minAmount ?? '',
       args.maxAmount ?? '',
@@ -505,6 +509,52 @@ export class WalletService {
     return { amount: local.toFixed(2), currency: [...codes][0] };
   }
 
+  /**
+   * Countries that have at least one wallet row — options for the "Source"
+   * filter. Scoped like every other read (self unless `wallet.viewAll`), cached
+   * under the wallet-list version so a settlement refreshes it.
+   */
+  async countries(
+    viewer: WalletViewer,
+    forUserId?: string | null,
+  ): Promise<{ id: number; code: string; nameEn: string; nameAr: string }[]> {
+    const scoped = !viewer.canViewAll
+      ? viewer.id
+      : forUserId
+        ? this.resolveTarget(viewer, forUserId)
+        : null;
+    const v = await this.cache.version(WALLET_LIST_NS);
+    return this.cache.getOrLoad(
+      `wallet:countries:v${v}:${scoped ?? 'all'}`,
+      WALLET_LIST_TTL,
+      async () => {
+        const rows =
+          scoped === null
+            ? await this.db.$queryRaw<
+                { id: number; code: string; name_en: string; name_ar: string }[]
+              >`SELECT DISTINCT c.id, c.code, c.name_en, c.name_ar
+                 FROM wallet_txn t
+                 JOIN orders o ON o.id = t.order_id
+                 JOIN countries c ON c.id = o.country_id
+                 ORDER BY c.name_en`
+            : await this.db.$queryRaw<
+                { id: number; code: string; name_en: string; name_ar: string }[]
+              >`SELECT DISTINCT c.id, c.code, c.name_en, c.name_ar
+                 FROM wallet_txn t
+                 JOIN orders o ON o.id = t.order_id
+                 JOIN countries c ON c.id = o.country_id
+                 WHERE t.user_id = ${scoped}
+                 ORDER BY c.name_en`;
+        return rows.map((r) => ({
+          id: Number(r.id),
+          code: r.code,
+          nameEn: r.name_en,
+          nameAr: r.name_ar,
+        }));
+      },
+    );
+  }
+
   // ── Cache invalidation (called by the write service after commit) ───────────
 
   async invalidateOverview(userId: bigint | string): Promise<void> {
@@ -636,6 +686,19 @@ export class WalletService {
     if (ref) {
       if (/^\d{1,15}$/.test(ref)) w.orderId = BigInt(ref);
       else w.orderId = BigInt(0);
+    }
+
+    // Pasted order ids. Tokens that are not plain numbers are dropped; if
+    // nothing usable is left the filter still applies and matches nothing.
+    if (args.orderIds?.length) {
+      const ids = args.orderIds
+        .map((x) => x.trim())
+        .filter((x) => /^\d{1,15}$/.test(x))
+        .map((x) => BigInt(x));
+      w.orderId = { in: ids.length ? ids : [BigInt(0)] };
+    }
+    if (args.countryIds?.length) {
+      w.order = { is: { countryId: { in: args.countryIds } } };
     }
 
     // One predicate on `gross_base` carries both the amount range and the
