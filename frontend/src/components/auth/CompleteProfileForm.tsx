@@ -13,6 +13,7 @@ import { phoneCodeForCountry } from "@/lib/phone-code";
 import {
   completeMyProfile,
   detectCountry,
+  logout,
   me,
   needsProfileCompletion,
 } from "@/lib/api/auth";
@@ -40,6 +41,7 @@ export function CompleteProfileForm() {
   const router = useAppRouter();
   const [ready, setReady] = React.useState(false);
   const [loading, setLoading] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [fieldErr, setFieldErr] = React.useState<Record<string, string>>({});
   const [country, setCountry] = React.useState<SelectOption | null>(null);
@@ -113,6 +115,12 @@ export function CompleteProfileForm() {
     }
   };
 
+  const onLogout = async () => {
+    setSigningOut(true);
+    await logout(); // never throws; always clears the local session
+    router.replace("/login");
+  };
+
   if (!ready) return null;
 
   return (
@@ -161,6 +169,17 @@ export function CompleteProfileForm() {
         <Button className="w-full" onClick={submit} disabled={loading}>
           {loading ? "Saving…" : "Continue"}
         </Button>
+
+        {/* The gate is forced, so it must never be a trap: wrong Google account,
+            or simply not ready to give a phone — sign out and leave. */}
+        <button
+          type="button"
+          onClick={onLogout}
+          disabled={loading || signingOut}
+          className="w-full text-center text-sm text-[var(--text-muted)] hover:underline disabled:opacity-50"
+        >
+          {signingOut ? "Signing out…" : "Wrong account? Sign out"}
+        </button>
       </CardBody>
     </Card>
   );
