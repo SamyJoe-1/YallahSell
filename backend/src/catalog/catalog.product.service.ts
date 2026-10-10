@@ -300,6 +300,7 @@ export class CatalogProductService {
                 nameRu: true,
                 currencyCode: true,
                 currencySymbol: true,
+                exchangeRate: true,
                 flagSvg: true,
               },
             },
@@ -578,6 +579,12 @@ export class CatalogProductService {
         flagSvg: o.country.flagSvg ?? undefined,
         currencyCode: cur,
         currencySymbol: sym ?? undefined,
+        // Local units per 1 USD. Omitted for a USD country or a non-positive
+        // rate so the client's USD toggle simply does not render.
+        usdRate:
+          cur !== 'USD' && o.country.exchangeRate.greaterThan(0)
+            ? o.country.exchangeRate.toString()
+            : undefined,
         fulfillmentFee: money(fee, cur, sym),
         // Offer-level logistics is now the DEFAULT, not the truth: it is what a
         // SKU inherits and what renders before one is selected. The buy box

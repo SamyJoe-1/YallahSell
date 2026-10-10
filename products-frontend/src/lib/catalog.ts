@@ -185,6 +185,8 @@ export interface CountryOffer {
   flagSvg?: string | null;
   currencyCode: string;
   currencySymbol?: string | null;
+  /** Local units per 1 USD (decimal string). Absent for USD countries. */
+  usdRate?: string | null;
   /** Call centre + delivery, already summed server-side. Never split here. */
   fulfillmentFee: Money;
   logistics: OfferLogistics;
@@ -479,7 +481,7 @@ const PRODUCT_QUERY = `
       varieties { key label kind values { value label hex hex2 image } }
       specs { key value }
       offers {
-        countryCode countryName flagSvg currencyCode currencySymbol
+        countryCode countryName flagSvg currencyCode currencySymbol usdRate
         availableUnits
         fulfillmentFee { amount currencyCode currencySymbol }
         logistics { shipsFromCode shipsFromName dispatchDays deliveryDays domestic }

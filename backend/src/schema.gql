@@ -1116,6 +1116,7 @@ type CountryOffer {
   fulfillmentFee: Money!
   logistics: OfferLogistics!
   skus: [ProductSku!]!
+  usdRate: String
 }
 
 type CountryTile {

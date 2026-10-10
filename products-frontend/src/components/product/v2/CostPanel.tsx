@@ -3,7 +3,7 @@
 import * as React from "react";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import { formatMoney, type CountryOffer, type ProductSku } from "@/lib/catalog";
+import { formatMoney, type CountryOffer, type Money, type ProductSku } from "@/lib/catalog";
 import { CONTACT } from "@/lib/site";
 import { InfoTip } from "./InfoTip";
 import { Row } from "./Sheet";
@@ -70,6 +70,35 @@ export function PriceBlock({
 }) {
   const { t, locale } = useI18n();
 
+  // Display-only USD view. State lives here (above every early return) so one
+  // flip converts the whole band in the same frame — no refetch. The target
+  // "local" currency is always the offer's own, so switching SKU/country keeps
+  // the toggle honest by construction.
+  const [usd, setUsd] = React.useState(false);
+  const rate = Number(offer.usdRate);
+  const canSwitch = Number.isFinite(rate) && rate > 0;
+  const inUsd = usd && canSwitch;
+
+  const fmt = (m: Money, round = true): string =>
+    inUsd
+      ? formatMoney(
+          {
+            amount: String(Number(m.amount) / rate),
+            currencyCode: "USD",
+            currencySymbol: "$",
+          },
+          locale,
+        )
+      : formatMoney(m, locale, round ? ROUND : undefined);
+
+  const toggle = canSwitch ? (
+    <CurrencyToggle
+      inUsd={inUsd}
+      localCode={offer.currencyCode}
+      onToggle={() => setUsd((v) => !v)}
+    />
+  ) : null;
+
   if (!sku) {
     return (
       <Row label={t("product.costBreakdown")}>
@@ -105,7 +134,7 @@ export function PriceBlock({
           {info ? (
             <Addend
               label={t("product.supplyPrice")}
-              value={formatMoney(sku.traderPrice, locale, ROUND)}
+              value={fmt(sku.traderPrice)}
             />
           ) : (
           <>
@@ -115,7 +144,7 @@ export function PriceBlock({
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2">
             <Addend
               label={t("product.supplyPrice")}
-              value={formatMoney(sku.traderPrice, locale, ROUND)}
+              value={fmt(sku.traderPrice)}
             />
             <span
               aria-hidden="true"
@@ -126,7 +155,7 @@ export function PriceBlock({
             <Addend
               align="end"
               label={t("product.fulfillment")}
-              value={formatMoney(offer.fulfillmentFee, locale, ROUND)}
+              value={fmt(offer.fulfillmentFee)}
               hint={t("product.fulfillmentHint")}
             />
           </div>
@@ -152,7 +181,7 @@ export function PriceBlock({
             </p>
             <p className="mt-1.5 flex flex-wrap items-baseline justify-center gap-x-1.5">
               <span className="text-[34px] font-extrabold leading-none tracking-tight tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)] sm:text-[40px]">
-                {formatMoney(sku.costToDoor, locale, ROUND)}
+                {fmt(sku.costToDoor)}
               </span>
               <span className="text-[11px] font-medium text-white/85">
                 {t("product.costUnit")}
@@ -163,7 +192,7 @@ export function PriceBlock({
           )}
         </div>
 
-        <Earnings sku={sku} hideCommission={info} />
+        <Earnings sku={sku} hideCommission={info} fmt={fmt} toggle={toggle} />
       </div>
     </section>
   );
@@ -247,33 +276,42 @@ function WhatsAppGlyph({ className }: { className?: string }) {
  * SKU whose recommended price does not clear its own floor is a data problem,
  * and printing "commission 0" would read as a promise the page cannot keep.
  */
-function Earnings({ sku, hideCommission = false }: { sku: ProductSku; hideCommission?: boolean }) {
-  const { t, locale } = useI18n();
+function Earnings({
+  sku,
+  hideCommission = false,
+  fmt,
+  toggle,
+}: {
+  sku: ProductSku;
+  hideCommission?: boolean;
+  fmt: (m: Money) => string;
+  toggle: React.ReactNode;
+}) {
+  const { t } = useI18n();
 
   const high = Number(sku.suggestedMax.amount) - Number(sku.costToDoor.amount);
   const hasCommission = !hideCommission && Number.isFinite(high) && high > 0;
 
   const money = (n: number) =>
-    formatMoney(
-      {
-        amount: String(n),
-        currencyCode: sku.suggestedMax.currencyCode,
-        currencySymbol: sku.suggestedMax.currencySymbol,
-      },
-      locale,
-      ROUND,
-    );
+    fmt({
+      amount: String(n),
+      currencyCode: sku.suggestedMax.currencyCode,
+      currencySymbol: sku.suggestedMax.currencySymbol,
+    });
 
   return (
     <div className="flex min-w-0 flex-1 basis-[210px] flex-col justify-center gap-2.5 rounded-[var(--radius-sm)] border border-[color-mix(in_srgb,var(--color-accent-500)_38%,transparent)] bg-[color-mix(in_srgb,var(--color-accent-500)_7%,var(--surface))] px-3.5 py-3">
       <div>
-        <p className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.1em] text-[var(--color-accent-700)] dark:text-[var(--color-accent-300)]">
-          {t("product.sellFor")}
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.1em] text-[var(--color-accent-700)] dark:text-[var(--color-accent-300)]">
+            {t("product.sellFor")}
+          </p>
+          {toggle}
+        </div>
         <p className="mt-1.5 text-[18px] font-extrabold leading-none tabular-nums text-[var(--color-accent-700)] dark:text-[var(--color-accent-300)]">
-          {formatMoney(sku.suggestedMin, locale, ROUND)}
+          {fmt(sku.suggestedMin)}
           <span className="mx-1 font-normal opacity-55">–</span>
-          {formatMoney(sku.suggestedMax, locale, ROUND)}
+          {fmt(sku.suggestedMax)}
         </p>
       </div>
 
@@ -301,6 +339,53 @@ function Earnings({ sku, hideCommission = false }: { sku: ProductSku; hideCommis
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Small pill that flips the band between the offer's local currency and USD.
+ * It names the currency you will GET ("USD" while local, the local code while
+ * in USD). The icon is the only animated part: it half-turns on every flip and
+ * nudges on hover.
+ */
+function CurrencyToggle({
+  inUsd,
+  localCode,
+  onToggle,
+}: {
+  inUsd: boolean;
+  localCode: string;
+  onToggle: () => void;
+}) {
+  const target = inUsd ? localCode : "USD";
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-label={`Show prices in ${target}`}
+      title={`Show prices in ${target}`}
+      className="group inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--brand)] bg-[color-mix(in_srgb,var(--brand)_10%,transparent)] px-2 py-[3px] text-[10px] font-extrabold leading-none tracking-[0.06em] text-[var(--brand)] transition hover:bg-[color-mix(in_srgb,var(--brand)_18%,transparent)] active:bg-[color-mix(in_srgb,var(--brand)_26%,transparent)]"
+    >
+      {target}
+      <svg
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        className={cn(
+          "h-3 w-3 transition-transform duration-500 ease-out motion-reduce:transition-none group-hover:scale-110",
+          inUsd ? "rotate-180" : "rotate-0",
+        )}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M4 8h15" />
+        <path d="m15 4 4 4-4 4" />
+        <path d="M20 16H5" />
+        <path d="m9 12-4 4 4 4" />
+      </svg>
+    </button>
   );
 }
 

@@ -379,6 +379,12 @@ export class CountryOfferModel {
   @Field({ nullable: true }) flagSvg?: string;
   @Field() currencyCode!: string;
   @Field({ nullable: true }) currencySymbol?: string;
+  /**
+   * Local-currency units per 1 USD, as a decimal string. Null for USD countries.
+   * Powers the display-only "USD" toggle on the price band; never used for a
+   * mutation decision.
+   */
+  @Field({ nullable: true }) usdRate?: string;
 
   /**
    * Call-centre + delivery, ALREADY SUMMED. The split is real in the database
