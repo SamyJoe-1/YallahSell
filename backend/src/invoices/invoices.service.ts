@@ -306,6 +306,7 @@ export class InvoicesService {
       amountSrc: magnitudeSrc.toFixed(2),
       currencyCode: cur.currency,
       amountBase: magnitudeBase.toFixed(2),
+      blendedRate: cur.currency === 'USD' ? '1' : cur.blendedRate.toString(),
       openRequest: open ? this.toPaymentRow(open, null, null) : null,
     };
   }

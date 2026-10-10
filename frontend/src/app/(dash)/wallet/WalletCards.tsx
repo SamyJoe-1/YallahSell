@@ -86,6 +86,19 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
   const unit = data?.baseCurrency ?? "USD";
   const invoiced = Boolean(data?.isInvoice);
 
+  // Local-money view of a card (display only). Returns null ⇒ USD-only, which
+  // is also what an older cached overview (no local fields) falls back to.
+  const localOf = (key: Tile["key"]): { amount: string; currency: string } | null => {
+    if (!data) return null;
+    const m = {
+      pendingBase: [data.pendingLocal, data.pendingCurrency],
+      withdrawnBase: [data.withdrawnLocal, data.withdrawnCurrency],
+      estimatedBase: [data.estimatedLocal, data.estimatedCurrency],
+    }[key];
+    const [amount, currency] = m;
+    return amount && currency && currency !== "USD" ? { amount, currency } : null;
+  };
+
   return (
     <div className="grid auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-3">
       {TILES.map((tile) => {
@@ -101,6 +114,13 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
         const text = asInvoice
           ? "text-red-700 dark:text-red-300"
           : tile.text;
+        // Local money headlines only when the card is single-currency; the
+        // USD truth then drops to a tiny line beneath. Otherwise USD alone.
+        const local = asInvoice ? null : localOf(tile.key);
+        const invoiceLocal =
+          asInvoice && data && data.invoiceCurrency !== "USD"
+            ? formatUsd(data.withdrawnBase.replace("-", ""))
+            : null;
         const value =
           failed || !data
             ? failed
@@ -108,8 +128,16 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
               : "…"
             : asInvoice
               ? formatMoney(data.invoiceAmount, null)
-              : formatUsd(data[tile.key]);
-        const valUnit = asInvoice ? (data?.invoiceCurrency ?? "USD") : unit;
+              : local
+                ? formatMoney(local.amount, null)
+                : formatUsd(data[tile.key]);
+        const valUnit = asInvoice
+          ? (data?.invoiceCurrency ?? "USD")
+          : local
+            ? local.currency
+            : unit;
+        const usdNote =
+          local && data ? formatUsd(data[tile.key]) : invoiceLocal;
         return (
           <div
             key={tile.key}
@@ -141,6 +169,11 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
               </span>
               <span className={cn("text-sm font-bold", text)}>{valUnit}</span>
             </p>
+            {usdNote && (
+              <p className="mt-0.5 text-[11px] tabular-nums text-[var(--text-muted)]">
+                ≈ {usdNote}
+              </p>
+            )}
           </div>
         );
       })}

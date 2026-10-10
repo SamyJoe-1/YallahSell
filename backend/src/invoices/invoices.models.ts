@@ -130,6 +130,11 @@ export class MyInvoiceModel {
   @Field() amountSrc!: string;
   @Field() currencyCode!: string;
   @Field() amountBase!: string;
+  /**
+   * Local-per-USD rate `prepare()` divides by ('1' for USD). Lets the dialog
+   * show the exact USD that will be recorded. Nullable for older clients.
+   */
+  @Field(() => String, { nullable: true }) blendedRate?: string | null;
   @Field(() => InvoicePaymentModel, { nullable: true })
   openRequest!: InvoicePaymentModel | null;
 }

@@ -45,6 +45,17 @@ export interface WalletOverview {
   invoiceAmount: string;
   /** Single local currency of the debt, or 'USD' when it spans currencies. */
   invoiceCurrency: string;
+  /**
+   * Local-currency view of each card — display only. `*Currency` is a single
+   * local code when every row behind the card shares it, else 'USD'. Null/absent
+   * (older cached document) ⇒ show USD only.
+   */
+  pendingLocal?: string | null;
+  pendingCurrency?: string | null;
+  withdrawnLocal?: string | null;
+  withdrawnCurrency?: string | null;
+  estimatedLocal?: string | null;
+  estimatedCurrency?: string | null;
 }
 
 export interface WalletTxnRow {
@@ -129,6 +140,8 @@ export function fetchWalletOverview(
        walletOverview(userId: $userId) {
          pendingBase withdrawnBase estimatedBase baseCurrency displayCurrencyCode
          isInvoice invoiceAmount invoiceCurrency
+         pendingLocal pendingCurrency withdrawnLocal withdrawnCurrency
+         estimatedLocal estimatedCurrency
        }
      }`,
     { userId: userId ?? null },

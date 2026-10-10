@@ -113,7 +113,20 @@ export class WalletService {
           ? await this.resolveInvoiceView(userId, withdrawnBase)
           : { amount: '0.00', currency: 'USD' };
 
+        const pendingBase = rollup?.pendingBase ?? ZERO;
+        const [pendingView, withdrawnView, estimatedView] = await Promise.all([
+          this.localViewOfTxns(userId, 'pending', pendingBase),
+          this.localViewOfTxns(userId, 'approved', withdrawnBase),
+          this.localViewOfOrders(userId, est._sum.projectedPayoutBase ?? ZERO),
+        ]);
+
         return {
+          pendingLocal: pendingView.amount,
+          pendingCurrency: pendingView.currency,
+          withdrawnLocal: withdrawnView.amount,
+          withdrawnCurrency: withdrawnView.currency,
+          estimatedLocal: estimatedView.amount,
+          estimatedCurrency: estimatedView.currency,
           pendingBase: (rollup?.pendingBase ?? ZERO).toFixed(2),
           withdrawnBase: withdrawnBase.toFixed(2),
           estimatedBase: (est._sum.projectedPayoutBase ?? ZERO).toFixed(2),
@@ -433,6 +446,63 @@ export class WalletService {
       amount: outstandingBase.mul(rate).toFixed(2),
       currency,
     };
+  }
+
+  /**
+   * Local-currency display of a settled-money card. Same rule and blended rate
+   * as `InvoicesService.resolveCurrencies` (what the withdraw dialog uses), so
+   * the Withdrawn card and the dialog can never disagree: exactly ONE currency
+   * among the user's rows in `status` ⇒ that currency, else USD. Display only —
+   * the USD figure is never derived from this.
+   */
+  private async localViewOfTxns(
+    userId: bigint,
+    status: 'pending' | 'approved',
+    base: Prisma.Decimal,
+  ): Promise<{ amount: string; currency: string }> {
+    const usd = { amount: base.toFixed(2), currency: 'USD' };
+    if (base.isZero()) return usd;
+    const groups = await this.db.walletTxn.groupBy({
+      by: ['currencyCode'],
+      where: { userId, status, currencyCode: { not: null } },
+      _sum: { grossBase: true, grossSrc: true },
+    });
+    const only = groups[0];
+    if (groups.length !== 1 || !only?.currencyCode) return usd;
+    const b = only._sum.grossBase ?? ZERO;
+    const s = only._sum.grossSrc ?? ZERO;
+    const rate = b.isZero() || s.isZero() ? new D(1) : s.div(b).abs();
+    return { amount: base.mul(rate).toFixed(2), currency: only.currencyCode };
+  }
+
+  /**
+   * Estimated Revenue in local money. Each open order froze its own
+   * `exchange_rate`, so local = Σ projected_payout_base × rate, grouped by
+   * (currency, rate) — a handful of distinct pairs, not a row scan.
+   */
+  private async localViewOfOrders(
+    userId: bigint,
+    base: Prisma.Decimal,
+  ): Promise<{ amount: string; currency: string }> {
+    const usd = { amount: base.toFixed(2), currency: 'USD' };
+    if (base.isZero()) return usd;
+    const groups = await this.db.order.groupBy({
+      by: ['currencyCode', 'exchangeRate'],
+      where: {
+        merchantId: userId,
+        deletedAt: null,
+        financeManaged: true,
+        status: { in: ['confirmed', 'wfd', 'dip'] },
+      },
+      _sum: { projectedPayoutBase: true },
+    });
+    const codes = new Set(groups.map((g) => g.currencyCode));
+    if (codes.size !== 1) return usd;
+    let local = ZERO;
+    for (const g of groups) {
+      local = local.add((g._sum.projectedPayoutBase ?? ZERO).mul(g.exchangeRate));
+    }
+    return { amount: local.toFixed(2), currency: [...codes][0] };
   }
 
   // ── Cache invalidation (called by the write service after commit) ───────────

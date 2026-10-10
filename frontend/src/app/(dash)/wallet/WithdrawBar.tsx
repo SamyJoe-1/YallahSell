@@ -76,6 +76,7 @@ export function WithdrawBar({
           amountSrc: data.amountSrc,
           currencyCode: data.currencyCode,
           amountBase: data.amountBase,
+          blendedRate: data.blendedRate ?? null,
         }}
         onClose={() => setOpen(false)}
         onDone={() => {

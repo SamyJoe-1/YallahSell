@@ -111,6 +111,20 @@ export class WalletOverviewModel {
   @Field() invoiceAmount!: string;
   /** Single local currency of the debt, or 'USD' when it spans currencies. */
   @Field() invoiceCurrency!: string;
+
+  /**
+   * Local-currency view of each card (display only — the `*Base` USD figures
+   * above stay the truth). A card is shown in local money ONLY when every row
+   * behind it shares one currency; otherwise `*Currency` is 'USD' and `*Local`
+   * equals the USD figure. Nullable so a cached pre-upgrade document still
+   * resolves — the client treats null as "USD only".
+   */
+  @Field(() => String, { nullable: true }) pendingLocal?: string | null;
+  @Field(() => String, { nullable: true }) pendingCurrency?: string | null;
+  @Field(() => String, { nullable: true }) withdrawnLocal?: string | null;
+  @Field(() => String, { nullable: true }) withdrawnCurrency?: string | null;
+  @Field(() => String, { nullable: true }) estimatedLocal?: string | null;
+  @Field(() => String, { nullable: true }) estimatedCurrency?: string | null;
 }
 
 // ── Transaction grid ────────────────────────────────────────────────────────

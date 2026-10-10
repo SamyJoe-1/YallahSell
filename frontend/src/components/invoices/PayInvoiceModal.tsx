@@ -45,6 +45,31 @@ interface Ctx {
   amountSrc: string;
   currencyCode: string;
   amountBase: string;
+  /** Local-per-USD rate the server divides by. Absent ⇒ derived from the balance. */
+  blendedRate?: string | null;
+}
+
+/**
+ * The USD the server will record for `amountSrc` — mirrors
+ * `InvoicesWriteService.prepare`: USD passes through; local is src ÷ blended
+ * rate rounded to cents; within a cent of the whole balance snaps to it.
+ */
+function usdPreview(amount: string, ctx: Ctx | null, currency: string): string {
+  const src = Number(amount || 0);
+  if (!ctx || !(src > 0)) return "0.00";
+  const outBase = Number(ctx.amountBase);
+  let base: number;
+  if (currency === "USD") {
+    base = src;
+  } else {
+    const rate =
+      Number(ctx.blendedRate) > 0
+        ? Number(ctx.blendedRate)
+        : Number(ctx.amountSrc) / outBase;
+    base = Math.round((src / rate + Number.EPSILON) * 100) / 100;
+  }
+  if (Math.abs(base - outBase) <= 0.01) base = outBase;
+  return base.toFixed(2);
 }
 
 export function PayInvoiceModal({
@@ -303,6 +328,24 @@ export function PayInvoiceModal({
               {amountError && amount.trim() !== "" && (
                 <p className="mt-1 text-xs text-[var(--color-danger)]">
                   {amountError}
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
+                {isWithdraw ? "You will receive" : "Counted against balance"}{" "}
+                (USD)
+              </label>
+              <input
+                readOnly
+                tabIndex={-1}
+                value={usdPreview(amount, ctx, currency)}
+                className="h-9 w-full cursor-default rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-2 text-sm font-semibold tabular-nums outline-none"
+              />
+              {currency !== "USD" && (
+                <p className="mt-1 text-[11px] text-[var(--text-faint)]">
+                  The USD amount is the one recorded against your balance.
                 </p>
               )}
             </div>

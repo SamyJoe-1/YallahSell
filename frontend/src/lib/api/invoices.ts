@@ -59,6 +59,8 @@ export interface MyInvoice {
   amountSrc: string;
   currencyCode: string;
   amountBase: string;
+  /** Local-per-USD rate the server divides by ('1' for USD). */
+  blendedRate?: string | null;
   openRequest: InvoicePaymentRow | null;
 }
 
@@ -141,7 +143,7 @@ export function fetchMyWithdrawable(): Promise<MyInvoice | null> {
   return gql<{ myWithdrawable: MyInvoice | null }>(
     `query MyWithdrawable {
        myWithdrawable {
-         direction amountSrc currencyCode amountBase
+         direction amountSrc currencyCode amountBase blendedRate
          openRequest { ${PAYMENT_FIELDS} }
        }
      }`,
