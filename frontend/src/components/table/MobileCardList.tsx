@@ -33,6 +33,8 @@ interface Props<Row> {
   selectable: boolean;
   selected: Set<string>;
   onToggle: (key: string) => void;
+  /** Select/clear every row on the page. Shown only once something is ticked. */
+  onToggleAll?: () => void;
   t: Translate;
 }
 
@@ -44,6 +46,7 @@ export function MobileCardList<Row>({
   selectable,
   selected,
   onToggle,
+  onToggleAll,
   t,
 }: Props<Row>) {
   // `secondary` columns are the ones already hidden on a laptop; showing them
@@ -53,8 +56,29 @@ export function MobileCardList<Row>({
     (c) => c !== primary && !c.hideOnCard && !c.secondary,
   );
 
+  const allTicked = rows.length > 0 && rows.every((r) => selected.has(rowKey(r)));
+  // The desktop header checkbox has no card equivalent, so the control appears
+  // only once a selection exists — it never adds chrome to an untouched list.
+  const showSelectAll = selectable && !!onToggleAll && selected.size > 0;
+
   return (
     <ul className="flex flex-col gap-2.5 p-2.5">
+      {showSelectAll && (
+        <li className="sticky top-0 z-10 -mx-0.5 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+          <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
+            <input
+              type="checkbox"
+              checked={allTicked}
+              ref={(el) => {
+                if (el) el.indeterminate = !allTicked;
+              }}
+              onChange={onToggleAll}
+              className="h-5 w-5 shrink-0 accent-[var(--color-primary)]"
+            />
+            <span>{t("table.selectAll")}</span>
+          </label>
+        </li>
+      )}
       {rows.map((row) => {
         const k = rowKey(row);
         const on = selected.has(k);

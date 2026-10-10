@@ -457,6 +457,7 @@ export function DataTable<Row>({
                 selectable={showCheckbox}
                 selected={selected}
                 onToggle={toggleOne}
+                onToggleAll={toggleAll}
                 t={t}
               />
             )}
