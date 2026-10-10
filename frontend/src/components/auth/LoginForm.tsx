@@ -11,7 +11,14 @@ import { Checkbox } from "@/components/ui/Checkbox";
 import { Alert } from "@/components/ui/Alert";
 import { OtpInput } from "@/components/ui/OtpInput";
 import { PasswordToggle } from "@/components/ui/PasswordToggle";
-import { authConfig, login, loginWithGoogle, me, verifyLoginOtp } from "@/lib/api/auth";
+import {
+  authConfig,
+  login,
+  loginWithGoogle,
+  me,
+  needsProfileCompletion,
+  verifyLoginOtp,
+} from "@/lib/api/auth";
 import { useRedirectIfAuthenticated } from "@/lib/auth-store";
 import { GraphQLError } from "@/lib/graphql";
 
@@ -65,7 +72,12 @@ export function LoginForm() {
     setLoading(true);
     try {
       const payload = await loginWithGoogle(resp.credential);
-      if (payload.legacyLoginUrl) {
+      if (needsProfileCompletion(payload.user)) {
+        // A Google account arrives with no phone/country. The legacy V1 bridge
+        // needs a phone to create its row, so following it first lands the user
+        // on the old app's login page and the forced form never gets a turn.
+        router.replace("/complete-profile");
+      } else if (payload.legacyLoginUrl) {
         // Legacy V1 Bridge — same as password login, see docs/LEGACY_V1_BRIDGE.md.
         window.location.href = payload.legacyLoginUrl;
       } else {
