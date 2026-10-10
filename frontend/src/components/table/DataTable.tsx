@@ -384,6 +384,7 @@ export function DataTable<Row>({
               rows={selectedRows}
               count={selected.size}
               t={t}
+              align="start"
             />
             <button
               type="button"
@@ -766,11 +767,15 @@ function BulkMenu<Row>({
   rows,
   count,
   t,
+  align = "end",
 }: {
   actions: Array<BulkAction<Row>>;
   rows: Row[];
   count: number;
   t: Translate;
+  /** Which edge of the button the menu hangs from. The mobile strip puts the
+   *  button at the start of the row, so it must open toward the end. */
+  align?: "start" | "end";
 }) {
   const [open, setOpen] = React.useState(false);
   return (
@@ -781,7 +786,7 @@ function BulkMenu<Row>({
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
-          <div className="absolute end-0 z-40 mt-1 min-w-48 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-xl">
+          <div className={cn("absolute z-40 mt-1 min-w-48 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 shadow-xl", align === "start" ? "start-0" : "end-0")}>
             {actions.map((a) => (
               <button
                 key={a.key}
