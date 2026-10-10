@@ -459,14 +459,9 @@ export default function ProductsPage() {
   }, [t, merchants, loadMerchants, traders, countries, isMerchant]);
 
   // ── Header actions ───────────────────────────────────────────────────────
-  // Merchant: "Add product" (into the same form staff use, gated on
-  // `products.request`) plus the same Marketplace link staff get.
-  const marketAction: HeaderAction = {
-    key: "market",
-    label: t("act.marketplace"),
-    href: PRODUCTS_URL,
-    variant: "outline",
-  };
+  // Merchant: "Add product" only (into the same form staff use, gated on
+  // `products.request`). The Marketplace link lives in the sidebar now
+  // ("Products ▸ Drop Marketplace").
   const headerActions: HeaderAction[] = isMerchant
     ? [
         {
@@ -475,7 +470,6 @@ export default function ProductsPage() {
           href: "/products/create",
           permission: "products.request",
         },
-        marketAction,
       ]
     : [
         { key: "add", label: t("act.addProduct"), href: "/products/create", permission: "products.manage" },

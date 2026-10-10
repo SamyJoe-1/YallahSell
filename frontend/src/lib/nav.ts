@@ -9,6 +9,9 @@ import type { SignalSection } from "@/lib/api/signals";
  * demo values today; wired to realtime unread counters later).
  */
 
+/** Public catalog on the products subdomain (same env var the dashboard uses). */
+const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
+
 export interface NavLeaf {
   key: string;
   labelKey: MessageKey;
@@ -454,7 +457,7 @@ export const NAV_SECTIONS: NavSection[] = [
  * staff tree above can shift what a seller sees.
  *
  *   Get Started · Dashboard (3 service pages) · Profile · Wallet ·
- *   Orders (All / Pending / Processing / Shipping / Returned) · Products ·
+ *   Orders (All / Pending / Processing / Shipping / Returned) · Products (My Products / Drop Marketplace) ·
  *   Reports (Overview / Stock Management) · Stores (Integrations / Landing Pages) ·
  *   Invoices (My Invoices / Bank Accounts) — pinned last
  *
@@ -496,7 +499,19 @@ const MERCHANT_SECTIONS: NavSection[] = [
           { key: "orders-tracking", labelKey: "nav.shipmentTracking", href: "/shipment-tracking" },
         ],
       },
-      { key: "products", labelKey: "nav.products", icon: "products", href: "/products", badgeKey: "product" },
+      {
+        // A toggler: "My Products" is the merchant's own list (the header opens
+        // onto children[0]); "Drop Marketplace" is the public catalog on the
+        // products subdomain, which used to be a header button on that list.
+        key: "products",
+        labelKey: "nav.products",
+        icon: "products",
+        badgeKey: "product",
+        children: [
+          { key: "products-mine", labelKey: "nav.myProducts", href: "/products" },
+          { key: "products-drop-marketplace", labelKey: "nav.dropMarketplace", href: PRODUCTS_URL },
+        ],
+      },
       {
         // Reports — a TOGGLER for the merchant now: the money view, Stock
         // Management, and Insights. All three are force-scoped to this
