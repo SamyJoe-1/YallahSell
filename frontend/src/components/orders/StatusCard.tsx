@@ -237,8 +237,8 @@ export function StatusCard({
                 })}
               </span>
             )}
-            {/* Only when a parcel exists to track. Deliberately small. */}
-            {order.status === "dip" && order.qsAwb && (
+            {/* Whenever an AWB exists — no status condition. Deliberately small. */}
+            {order.qsAwb && (
               <Button
                 size="sm"
                 variant="warning"

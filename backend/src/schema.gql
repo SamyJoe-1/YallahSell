@@ -3253,6 +3253,26 @@ type OrderStatusCount {
   status: OrderStatus!
 }
 
+type OrderStatusFlowEntry {
+  """
+  Who did it. Null for the order’s own merchant (never disclosed to them) and for system moves.
+  """
+  actorLabel: String
+  at: DateTime!
+
+  """Dispatch sub-stage entered — set on dispatch only."""
+  dispatchStage: String
+
+  """Status left — set on reset only."""
+  fromStatus: String
+
+  """'created' | 'status' | 'dispatch' | 'reset'"""
+  kind: String!
+
+  """Status entered (status/reset) — null for created/dispatch."""
+  status: String
+}
+
 type OrderStockWarning {
   band: String!
   remaining: Int!
@@ -4208,6 +4228,11 @@ type Query {
     """Only orders with no assigned operator. Takes precedence over agentId."""
     unassigned: Boolean
   ): [OrderStatusCount!]!
+
+  """
+  The marketer-facing status flow of one order, oldest first: creation, then every status / dispatch-stage movement and reset. The mover is named only to viewers who are not the order’s own merchant.
+  """
+  orderStatusFlow(orderId: ID!): [OrderStatusFlowEntry!]!
 
   """The order queue. Cursor-paginated; never returns an unbounded list."""
   orders(

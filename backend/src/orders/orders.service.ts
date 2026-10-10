@@ -2102,6 +2102,31 @@ export class OrdersService {
   }
 
   /**
+   * Status / dispatch / reset movements of one order, oldest first — the raw
+   * material of the marketer status flow. Same table, same index range, same
+   * "not cached" reasoning as `activity()`; capped so a pathological order
+   * (hundreds of resets) can never return an unbounded list.
+   */
+  async statusFlowRows(id: bigint, limit = 200) {
+    return this.db.$queryRaw<
+      Array<{
+        occurredAt: Date;
+        actorLabel: string | null;
+        action: string;
+        diffJson: string | null;
+      }>
+    >`
+      SELECT occurred_at AS occurredAt, actor_label AS actorLabel, action,
+             diff_json AS diffJson
+        FROM activity_log
+       WHERE entity_type = 'order' AND entity_id = ${id.toString()}
+         AND action IN ('order.status_changed', 'order.reset', 'order.dispatch_changed')
+       ORDER BY occurred_at ASC, id ASC
+       LIMIT ${limit}
+    `;
+  }
+
+  /**
    * The cancellation picklist. Reference tier — whole table, one key, 30 days.
    * `type: 0` is the cancellation category; the same table carries the others.
    */

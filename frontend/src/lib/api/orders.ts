@@ -683,6 +683,31 @@ export function fetchOrderActivity(
   ).then((r) => r.orderActivity);
 }
 
+export interface OrderStatusFlowEntry {
+  at: string;
+  kind: "created" | "status" | "dispatch" | "reset";
+  status: OrderStatus | null;
+  fromStatus: OrderStatus | null;
+  dispatchStage: DispatchStage | null;
+  /** Null for the order's own merchant (never disclosed) and for system moves. */
+  actorLabel: string | null;
+}
+
+/** Marketer-facing status flow, oldest first. Not cached server-side. */
+export function fetchOrderStatusFlow(
+  orderId: string,
+): Promise<OrderStatusFlowEntry[]> {
+  return gql<{ orderStatusFlow: OrderStatusFlowEntry[] }>(
+    `query OrderStatusFlow($orderId: ID!) {
+       orderStatusFlow(orderId: $orderId) {
+         at kind status fromStatus dispatchStage actorLabel
+       }
+     }`,
+    { orderId },
+    { auth: true },
+  ).then((r) => r.orderStatusFlow);
+}
+
 /**
  * Prev/Next targets for the order-view pager.
  *

@@ -763,6 +763,43 @@ export class OrderActivityChangeModel {
   @Field(() => String, { nullable: true }) after!: string | null;
 }
 
+/**
+ * One movement on the order's status flow — the marketer-facing history.
+ *
+ * Codes, not labels: the client owns the vocabulary (`statusFlow.*` keys), the
+ * same contract as `statusLabelKey`. `kind` says which of the other fields is
+ * meaningful.
+ */
+@ObjectType('OrderStatusFlowEntry')
+export class OrderStatusFlowEntryModel {
+  @Field() at!: Date;
+  @Field({
+    description: "'created' | 'status' | 'dispatch' | 'reset'",
+  })
+  kind!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Status entered (status/reset) — null for created/dispatch.',
+  })
+  status!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Status left — set on reset only.',
+  })
+  fromStatus!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Dispatch sub-stage entered — set on dispatch only.',
+  })
+  dispatchStage!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      'Who did it. Null for the order’s own merchant (never disclosed to them) and for system moves.',
+  })
+  actorLabel!: string | null;
+}
+
 @ObjectType('CancelReason')
 export class CancelReasonModel {
   @Field(() => Int) id!: number;

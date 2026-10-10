@@ -127,11 +127,6 @@ export function CompleteProfileForm() {
     <Card className="overflow-hidden">
       <CardBody className="space-y-4 p-6 py-5">
         <CardTitle>Complete your profile</CardTitle>
-        <p className="text-sm text-[var(--text-muted)]">
-          We need your country and phone number before you continue. Your
-          country sets your timezone, which every report and order date uses.
-        </p>
-
         {error && <Alert tone="error">{error}</Alert>}
 
         <div className="space-y-3">

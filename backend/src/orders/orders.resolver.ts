@@ -33,6 +33,7 @@ import {
   OrderCapabilitiesModel,
   OrderDetailModel,
   OrderActivityModel,
+  OrderStatusFlowEntryModel,
   OrderFilterOptionArgs,
   OrderExportArgs,
   OrderListArgs,
@@ -295,13 +296,22 @@ export class OrdersResolver {
     const qs = (await this.orders.qsInfoFor([detail.order.id as bigint])).get(
       String(detail.order.id),
     );
-    return this.mapper.toDetail({
+    const out = this.mapper.toDetail({
       ...detail,
       can,
       merchantLabel,
       qsAwb: qs?.awb ?? null,
       qsSubstatus: detail.status === 'dip' ? (qs?.sub ?? null) : null,
     });
+    // Who made each call is for staff only (holders of the work-orders grant) — a merchant never
+    // receives it (same rule as `orderStatusFlow`).
+    if (!(perms.has('orders.status.advance') || perms.has('orders.viewAll'))) {
+      for (const c of out.contacts) {
+        c.agentId = null;
+        c.agentLabel = null;
+      }
+    }
+    return out;
   }
 
   @Query(() => OrderNeighborsModel, {
@@ -338,6 +348,78 @@ export class OrdersResolver {
       summary: r.summary,
       changes: this.mapper.toActivityChanges(r.diffJson),
     }));
+  }
+
+  @Query(() => [OrderStatusFlowEntryModel], {
+    description:
+      'The marketer-facing status flow of one order, oldest first: creation, then every status / dispatch-stage movement and reset. The mover is named only to viewers who are not the order’s own merchant.',
+  })
+  @Permissions('orders.view')
+  async orderStatusFlow(
+    @Args('orderId', { type: () => ID }) orderId: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderStatusFlowEntryModel[]> {
+    // Scope first — same door as `orderActivity`. NOT cached, same reason: a
+    // click-through on one order, one bounded index range, and the whole point
+    // is to show what just happened.
+    const detail = await this.orders.detail(await this.viewer(me), BigInt(orderId));
+    const order = detail.order as { merchantId: bigint; createdAt: string | Date };
+    const perms = await this.authz.getEffectivePermissions(me.id);
+    const showActor =
+      perms.has('orders.status.advance') || perms.has('orders.viewAll');
+    const logistic = detail.type === 'logistic';
+    const rows = await this.orders.statusFlowRows(BigInt(orderId));
+
+    const out: OrderStatusFlowEntryModel[] = [
+      {
+        at: new Date(order.createdAt),
+        kind: 'created',
+        status: null,
+        fromStatus: null,
+        dispatchStage: null,
+        actorLabel: null,
+      },
+    ];
+    // A logistic order is BORN in wfd + label_created, and again after a reset
+    // into wfd — neither writes a row, so the flow states it itself.
+    if (logistic) {
+      out.push(
+        this.flowEntry(new Date(order.createdAt), 'status', 'wfd', null, null),
+        this.flowEntry(new Date(order.createdAt), 'dispatch', null, null, 'label_created'),
+      );
+    }
+    for (const r of rows) {
+      const at = r.occurredAt;
+      const actor = showActor ? r.actorLabel : null;
+      const ch = this.mapper.toActivityChanges(r.diffJson);
+      const get = (f: string) => ch.find((c) => c.field === f);
+      if (r.action === 'order.dispatch_changed') {
+        const to = get('dispatchStage')?.after;
+        if (to) out.push(this.flowEntry(at, 'dispatch', null, null, to, actor));
+      } else {
+        const st = get('status');
+        if (!st?.after) continue;
+        const isReset = r.action === 'order.reset';
+        out.push(
+          this.flowEntry(at, isReset ? 'reset' : 'status', st.after, isReset ? st.before : null, null, actor),
+        );
+        if (isReset && logistic && st.after === 'wfd') {
+          out.push(this.flowEntry(at, 'dispatch', null, null, 'label_created'));
+        }
+      }
+    }
+    return out;
+  }
+
+  private flowEntry(
+    at: Date,
+    kind: string,
+    status: string | null,
+    fromStatus: string | null,
+    dispatchStage: string | null,
+    actorLabel: string | null = null,
+  ): OrderStatusFlowEntryModel {
+    return { at, kind, status, fromStatus, dispatchStage, actorLabel };
   }
 
   @Query(() => OrderDeletePreviewModel, {

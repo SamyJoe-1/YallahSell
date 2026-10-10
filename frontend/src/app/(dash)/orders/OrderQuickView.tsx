@@ -14,6 +14,9 @@ import { ClientCard } from "@/components/orders/ClientCard";
 import { MiniTotals, MiniFinance } from "@/components/orders/OrderMiniFacts";
 import { OrderStatusMini } from "@/components/orders/OrderStatusMini";
 import { ImageZoom } from "@/components/ui/ImageZoom";
+import { ChevronRight } from "lucide-react";
+import { OrderStatusFlowDialog } from "./OrderStatusFlowDialog";
+import { OrderCallsHistoryDialog } from "./OrderCallsHistoryDialog";
 import {
   fetchOrder,
   STATUS_TONE,
@@ -67,6 +70,8 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
   const [awbOpen, setAwbOpen] = React.useState(false);
   const [awbDraft, setAwbDraft] = React.useState("");
   const [awbSaving, setAwbSaving] = React.useState(false);
+  const [flowOpen, setFlowOpen] = React.useState(false);
+  const [callsOpen, setCallsOpen] = React.useState(false);
   // The parent keys this component by the order id, so every open is a fresh
   // mount — initial state IS the reset state and the effect only fetches.
   const [order, setOrder] = React.useState<OrderDetail | null>(null);
@@ -155,9 +160,17 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
         <div className="flex flex-col gap-4">
           {/* Status line — full width */}
           <div className="flex flex-wrap items-center gap-2">
-            <Pill tone={STATUS_TONE[order.status]}>
-              {t(order.statusLabelKey)}
-            </Pill>
+            <button
+              type="button"
+              onClick={() => setFlowOpen(true)}
+              title={t("statusFlow.title")}
+              className="inline-flex cursor-pointer items-center rounded-full leading-none transition hover:brightness-110 active:scale-95"
+            >
+              <Pill tone={STATUS_TONE[order.status]}>
+                {t(order.statusLabelKey)}
+                <ChevronRight className="ms-1 h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2.8} aria-hidden="true" />
+              </Pill>
+            </button>
             {order.cancelReason && (
               <span className="text-xs text-danger" title={order.cancelReason}>
                 {order.cancelReason}
@@ -170,9 +183,17 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
                 })}
               </span>
             )}
-            <Pill tone="neutral" title={t("orders.calls")}>
-              {t("orders.calls")}: {order.callAttempts}
-            </Pill>
+            <button
+              type="button"
+              onClick={() => setCallsOpen(true)}
+              title={t("callsHistory.title")}
+              className="inline-flex cursor-pointer items-center rounded-full leading-none transition hover:brightness-110 active:scale-95"
+            >
+              <Pill tone="neutral">
+                {t("orders.calls")}: {order.callAttempts}
+                <ChevronRight className="ms-1 h-3.5 w-3.5 rtl:rotate-180" strokeWidth={2.8} aria-hidden="true" />
+              </Pill>
+            </button>
             {latest ? (
               <span className="text-xs text-[var(--text-muted)]">
                 {t(`orders.channel.${latest.channel}` as MessageKey)} ·{" "}
@@ -257,6 +278,21 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
             />
           </div>
         </div>
+      )}
+      {order && (
+        <>
+          <OrderStatusFlowDialog
+            key={`flow:${flowOpen}`}
+            open={flowOpen}
+            orderId={order.id}
+            onClose={() => setFlowOpen(false)}
+          />
+          <OrderCallsHistoryDialog
+            open={callsOpen}
+            order={order}
+            onClose={() => setCallsOpen(false)}
+          />
+        </>
       )}
       {order && (
         <Modal
