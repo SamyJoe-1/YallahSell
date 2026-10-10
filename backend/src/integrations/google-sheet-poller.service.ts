@@ -701,7 +701,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     entries: Array<{
       rows: number[];
       ref: string | null;
-      outcome: 'success' | 'failed';
+      outcome: 'success' | 'failed' | 'retrying';
       log?: string;
     }>,
   ): Promise<void> {
@@ -750,9 +750,11 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
       e.rows.map((r) => ({
         row: r,
         status: e.outcome,
-        fetch: e.outcome === 'success' ? now : '',
+        // Every outcome carries the date of THIS attempt, so the merchant sees
+        // when it last ran. The reason is written for failed + retrying.
+        fetch: now,
         logs:
-          e.outcome === 'failed' ? (e.log ?? 'Rejected.').slice(0, 200) : '',
+          e.outcome === 'success' ? '' : (e.log ?? 'Rejected.').slice(0, 200),
       })),
     );
 
@@ -777,7 +779,7 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
     );
     for (const e of entries) {
       for (const r of e.rows) {
-        if (e.outcome === 'success') failed.delete(r);
+        if (e.outcome !== 'failed') failed.delete(r);
         else if (!failed.has(r))
           failed.set(r, { row: r, ref: e.ref, tries: 0 });
       }
@@ -794,6 +796,94 @@ export class GoogleSheetPollerService implements OnModuleInit, OnModuleDestroy {
         },
       })
       .catch(() => undefined);
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+   * RETRY RE-READS THE ROW — never the stored payload
+   * ══════════════════════════════════════════════════════════════════════ */
+
+  /**
+   * Rebuild a queued sheet job's payload from the LIVE sheet rows it came from
+   * (`x-gsheet-rows`), so a retry sees what the merchant fixed. Same grouping
+   * shape as the poll: first row = head, every row = a line.
+   *
+   * `terminal` = the row can never succeed as it stands (blank / deleted);
+   * everything else (Google hiccup, auth) is retryable.
+   */
+  async refreshPayload(
+    headers: unknown,
+  ): Promise<
+    | { ok: true; body: string }
+    | { ok: false; terminal: boolean; reason: string }
+  > {
+    const h = (headers && typeof headers === 'object' ? headers : {}) as Record<
+      string,
+      unknown
+    >;
+    const sheetRowId = Number(h['x-gsheet-sheet-id']);
+    let rows: number[] = [];
+    try {
+      const parsed = JSON.parse(String(h['x-gsheet-rows'] ?? '[]')) as unknown;
+      if (Array.isArray(parsed)) {
+        rows = parsed.map(Number).filter((n) => Number.isInteger(n) && n > 1);
+      }
+    } catch {
+      /* no rows recorded */
+    }
+    if (!Number.isInteger(sheetRowId) || sheetRowId <= 0 || rows.length === 0) {
+      return { ok: false, terminal: true, reason: 'Sheet row is unknown.' };
+    }
+    try {
+      const cfg = await this.db.integrationGoogleSheet.findUnique({
+        where: { id: sheetRowId },
+        select: {
+          oauthAccountId: true,
+          spreadsheetId: true,
+          sheetName: true,
+          columnMapping: true,
+        },
+      });
+      if (!cfg?.oauthAccountId || !cfg.spreadsheetId) {
+        return { ok: false, terminal: false, reason: 'Sheet link is not ready.' };
+      }
+      const sid = this.sheetId(cfg.spreadsheetId)!;
+      const tab = cfg.sheetName ?? null;
+      const lastCol = columnLetter(GoogleSheetPollerService.LAST_DATA_COL);
+      const token = await this.oauth.accessTokenFor(cfg.oauthAccountId);
+      const ranges = [
+        rangeOf(tab, `A1:${lastCol}1`),
+        ...rows.map((r) => rangeOf(tab, `A${r}:${lastCol}${r}`)),
+      ];
+      const got = await this.writer.batchGet(token, sid, ranges);
+      const header = (got[ranges[0]]?.[0] ?? []).map(cellText);
+      const recs = rows.map((_, i) => {
+        const raw = got[ranges[i + 1]]?.[0] ?? [];
+        const rec: Record<string, string> = {};
+        header.forEach((name, c) => {
+          if (name) rec[name] = cellText(raw[c] ?? '');
+        });
+        return rec;
+      });
+      const live = recs.filter((r) => Object.values(r).some((v) => v !== ''));
+      if (live.length === 0) {
+        return {
+          ok: false,
+          terminal: true,
+          reason: `Row ${rows.join(', ')} is empty now.`,
+        };
+      }
+      const payload: Record<string, unknown> = { ...live[0] };
+      if (invertMapping(cfg.columnMapping as MappingDocument).products.size > 0) {
+        payload.Products = live;
+      }
+      return { ok: true, body: JSON.stringify(payload) };
+    } catch (e) {
+      return {
+        ok: false,
+        terminal: false,
+        reason: `Could not re-read the sheet row: ${errText(e)}`.slice(0, 300),
+      };
+    }
   }
 
   /* ══════════════════════════════════════════════════════════════════════

@@ -30,6 +30,7 @@ function make(current: {
     headersJson: null,
     attempts: current.attempts,
     maxAttempts: current.maxAttempts,
+    lastError: null,
   };
   return { svc, job, updates };
 }

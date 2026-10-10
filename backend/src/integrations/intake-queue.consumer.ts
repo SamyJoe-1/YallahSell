@@ -33,7 +33,7 @@ import { GoogleSheetPollerService } from './google-sheet-poller.service';
 interface SheetStamp {
   rows: number[];
   ref: string | null;
-  outcome: 'success' | 'failed';
+  outcome: 'success' | 'failed' | 'retrying';
   log?: string;
 }
 
@@ -118,20 +118,43 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
     job: ClaimedJob,
     stamps: Map<number, SheetStamp[]>,
   ): Promise<void> {
+    const isSheet = job.source === 'google_sheet';
     try {
+      // A sheet retry re-reads the SAME ROW from the live sheet — never the
+      // payload stored on the first attempt — so a merchant's fix is seen.
+      if (isSheet && (job.attempts > 0 || job.lastError)) {
+        const fresh = await this.sheetPoller.refreshPayload(job.headersJson);
+        if (!fresh.ok) {
+          if (fresh.terminal) throw new IntakeTerminal(fresh.reason);
+          throw new Error(fresh.reason);
+        }
+        if (fresh.body !== job.rawPayload) {
+          await this.queue.updatePayload(job.id, fresh.body);
+          job.rawPayload = fresh.body;
+        }
+      }
       await this.ingest.run(job);
       // `run()` flipped the job to `done` inside its own transaction.
       this.collectStamp(job, stamps, 'success');
     } catch (e) {
-      const terminal = e instanceof IntakeTerminal;
+      // A sheet row can always be fixed by its owner, so a "terminal" order
+      // validation error still gets the full retry ladder; only a vanished row
+      // (thrown as terminal by the refresh above) parks immediately.
+      const terminal =
+        e instanceof IntakeTerminal &&
+        (!isSheet || e.message.endsWith('is empty now.') || e.message === 'Sheet row is unknown.');
       const msg = e instanceof Error ? e.message : String(e);
-      const { dead } = await this.queue.markFailed(job, {
-        terminal,
-        error: msg,
-      });
-      // A row is only stamped 'failed' once it is truly done trying. A row
-      // still on the hourly retry cadence stays unmarked.
-      if (dead) this.collectStamp(job, stamps, 'failed', msg);
+      const r = await this.queue.markFailed(job, { terminal, error: msg });
+      if (r.dead) {
+        this.collectStamp(job, stamps, 'failed', msg);
+      } else {
+        this.collectStamp(
+          job,
+          stamps,
+          'retrying',
+          `Attempt ${r.attempts}/${r.maxAttempts} failed, retrying in 1h: ${msg}`,
+        );
+      }
     }
   }
 
@@ -139,7 +162,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
   private collectStamp(
     job: ClaimedJob,
     stamps: Map<number, SheetStamp[]>,
-    outcome: 'success' | 'failed',
+    outcome: 'success' | 'failed' | 'retrying',
     log?: string,
   ): void {
     if (job.source !== 'google_sheet') return;

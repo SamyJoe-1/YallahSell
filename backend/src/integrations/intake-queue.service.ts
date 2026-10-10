@@ -51,6 +51,8 @@ export interface ClaimedJob {
   headersJson: unknown;
   attempts: number;
   maxAttempts: number;
+  /** Non-null ⇒ this job has failed before (auto retry or manual re-queue). */
+  lastError: string | null;
 }
 
 interface ErrorLogEntry {
@@ -147,6 +149,7 @@ export class IntakeQueueService {
         headersJson: true,
         attempts: true,
         maxAttempts: true,
+        lastError: true,
         status: true,
       },
     });
@@ -168,6 +171,7 @@ export class IntakeQueueService {
           headersJson: row.headersJson,
           attempts: row.attempts,
           maxAttempts: row.maxAttempts,
+          lastError: row.lastError,
         });
       }
     }
@@ -189,12 +193,12 @@ export class IntakeQueueService {
   async markFailed(
     job: ClaimedJob,
     opts: { terminal: boolean; error: string },
-  ): Promise<{ dead: boolean }> {
+  ): Promise<{ dead: boolean; attempts: number; maxAttempts: number }> {
     const current = await this.db.integrationIntakeJob.findUnique({
       where: { id: job.id },
       select: { attempts: true, maxAttempts: true, errorLog: true },
     });
-    if (!current) return { dead: false };
+    if (!current) return { dead: false, attempts: 0, maxAttempts: 0 };
 
     const attempts = current.attempts + 1;
     const dead = opts.terminal || attempts >= current.maxAttempts;
@@ -228,7 +232,7 @@ export class IntakeQueueService {
         dead ? 'DEAD' : `retry ${attempts}/${current.maxAttempts}`
       }: ${opts.error}`,
     );
-    return { dead };
+    return { dead, attempts, maxAttempts: current.maxAttempts };
   }
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -248,10 +252,20 @@ export class IntakeQueueService {
         status: 'pending',
         attempts: 0,
         nextAttemptAt: new Date(),
-        lastError: null,
+        // lastError is KEPT on purpose: a google_sheet job that has failed
+        // before re-reads its sheet row on the next run instead of reusing the
+        // stale payload (see IntakeQueueConsumer.process).
       },
     });
     return count;
+  }
+
+  /** Replace a job's payload with a fresh re-read (sheet retries). */
+  async updatePayload(id: bigint, rawPayload: string): Promise<void> {
+    await this.db.integrationIntakeJob.update({
+      where: { id },
+      data: { rawPayload },
+    });
   }
 
   async remove(ids: bigint[]): Promise<number> {

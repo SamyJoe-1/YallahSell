@@ -46,6 +46,15 @@ export const CHECKPOINT_HEADERS = {
   logs: 'fetch_logs',
 } as const;
 
+const ROW_COLOURS: Record<
+  string,
+  { red: number; green: number; blue: number }
+> = {
+  success: { red: 0.8, green: 0.93, blue: 0.8 },
+  failed: { red: 0.96, green: 0.78, blue: 0.78 },
+  retrying: { red: 1, green: 0.95, blue: 0.75 },
+};
+
 export interface ResolvedWriter {
   mode: WriterMode;
   /** email / identity that will do the writing — for the checklist message. */
@@ -80,7 +89,7 @@ export interface CheckpointColumns {
 export interface CheckpointWrite {
   /** 1-based sheet row. */
   row: number;
-  status?: 'success' | 'failed' | '';
+  status?: 'success' | 'failed' | 'retrying' | '';
   fetch?: string;
   logs?: string;
 }
@@ -300,6 +309,74 @@ export class GoogleSheetsWriterService {
     }
     if (data.length === 0) return;
     await this.batchUpdate(writerToken, spreadsheetId, data);
+
+    // Colour is cosmetic — a failure here must never undo or fail the stamp.
+    try {
+      await this.colourRows(writerToken, spreadsheetId, sheetName, cols, rows);
+    } catch (e) {
+      GoogleSheetsWriterService.logger.warn(
+        `row colouring failed for ${spreadsheetId}: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Paint the WHOLE row: green = success, red = failed, amber = retrying, and
+   * a cleared status resets the row to no fill. Rows never tried are never
+   * touched. One `spreadsheets.batchUpdate` for the lot.
+   */
+  private async colourRows(
+    token: string,
+    spreadsheetId: string,
+    sheetName: string | null,
+    cols: CheckpointColumns,
+    rows: CheckpointWrite[],
+  ): Promise<void> {
+    const painted = rows.filter((r) => r.status !== undefined);
+    if (painted.length === 0) return;
+    const meta = await this.getMeta(token, spreadsheetId);
+    const tab = sheetName
+      ? meta.tabs.find(
+          (t) => t.title.trim().toLowerCase() === sheetName.trim().toLowerCase(),
+        )
+      : meta.tabs[0];
+    if (!tab) return;
+    const width = Math.max(cols.status, cols.fetch, cols.logs) + 1;
+    const requests = painted.map((r) => ({
+      repeatCell: {
+        range: {
+          sheetId: tab.sheetId,
+          startRowIndex: r.row - 1,
+          endRowIndex: r.row,
+          startColumnIndex: 0,
+          endColumnIndex: width,
+        },
+        cell: {
+          userEnteredFormat: ROW_COLOURS[r.status as string]
+            ? { backgroundColor: ROW_COLOURS[r.status as string] }
+            : {},
+        },
+        fields: 'userEnteredFormat.backgroundColor',
+      },
+    }));
+    const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+      spreadsheetId,
+    )}:batchUpdate`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ requests }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new SheetsHttpError(res.status, body.slice(0, 300));
+    }
   }
 
   /* ── low-level HTTP ─────────────────────────────────────────────────── */
