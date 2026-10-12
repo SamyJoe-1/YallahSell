@@ -9,7 +9,8 @@ type Variant =
   | "ghost"
   | "text"
   | "danger"
-  | "warning";
+  | "warning"
+  | "success";
 type Size = "sm" | "md" | "lg";
 
 const base =
@@ -33,6 +34,7 @@ const variants: Record<Variant, string> = {
   // Same warning token Alert.tsx and the products-table row-action tone
   // already use — no new color introduced. Dark text for contrast on the
   // amber background, matching RowActionGroup/SaleTypeSections' warning tone.
+  success: "bg-success text-white shadow-sm hover:brightness-110 active:brightness-95",
   warning: "bg-warning text-primary-950 shadow-sm hover:brightness-110 active:brightness-95",
 };
 

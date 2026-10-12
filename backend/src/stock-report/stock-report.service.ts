@@ -41,6 +41,7 @@ interface MoveSqlRow {
   ownership: string;
   owner_name: string | null;
   order_id: bigint | null;
+  by_name: string | null;
   status_at_move: string;
   qty: number | bigint;
   stock_after: number | bigint;
@@ -170,6 +171,7 @@ export class StockReportService {
       SELECT m.sku_id AS sku_id, m.created_at AS at, 0 AS src, m.id AS row_id,
              m.qty AS qty, m.reason AS reason,
              m.order_id AS order_id,
+             m.actor_id AS actor_id,
              o.merchant_id AS order_merchant_id,
              ${moveScopeCol} AS in_scope
         FROM order_stock_moves m
@@ -180,6 +182,7 @@ export class StockReportService {
              (CAST(JSON_EXTRACT(a.diff_json,'$.stock[1]') AS SIGNED)
               - CAST(JSON_EXTRACT(a.diff_json,'$.stock[0]') AS SIGNED)) AS qty,
              'manual' AS reason, NULL AS order_id,
+             a.actor_id AS actor_id,
              NULL AS order_merchant_id,
              ${manualScopeCol} AS in_scope
         FROM activity_log a
@@ -222,6 +225,7 @@ export class StockReportService {
           (${OWNERSHIP_EXPR}) AS ownership,
           usr.username AS owner_name,
           u.order_id AS order_id,
+          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', act.first_name, act.last_name)), ''), act.username) AS by_name,
           (${STATUS_AT_MOVE_EXPR}) AS status_at_move,
           CAST(u.qty AS SIGNED) AS qty,
           (CAST(s.stock AS SIGNED) - COALESCE(SUM(u.qty) OVER (
@@ -233,6 +237,7 @@ export class StockReportService {
         JOIN products p ON p.id = s.product_id
         JOIN countries c ON c.id = s.country_id
         LEFT JOIN users usr ON usr.id = COALESCE(s.merchant_id, s.owner_seller_id)
+        LEFT JOIN users act ON act.id = u.actor_id
       ) w
       WHERE w.at >= ${from} AND w.in_scope = 1`;
 
@@ -278,6 +283,10 @@ export class StockReportService {
               ? undefined
               : (r.owner_name ?? undefined),
           orderId: r.order_id ? r.order_id.toString() : undefined,
+          // Who DID it. Staff only — a merchant's ledger never names the staff
+          // member (or another party) behind a move. No actor = automatic.
+          byName:
+            scope.merchantId != null ? undefined : (r.by_name ?? 'System'),
           statusAtMove: toMoveStatus(r.status_at_move),
           changeKind: qty < 0 ? StockChangeKind.DEC : StockChangeKind.INC,
           qty,

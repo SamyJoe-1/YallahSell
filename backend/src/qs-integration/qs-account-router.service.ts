@@ -84,6 +84,61 @@ export class QsAccountRouter {
   }
 
   /**
+   * Where does each SKU live? Bulk form of `firstHit`: accounts are asked in
+   * priority order and a SKU is settled by the FIRST account that carries it
+   * (stock 0 included — "has the SKU" is existence, not availability). SKUs an
+   * account does not know go on to the next one. An account that errors
+   * (auth/network) is skipped and remembered as `down`, so a SKU nobody found
+   * is `qs_error` only when some account could not answer — never a false
+   * "not found".
+   */
+  async resolveQuantities(
+    accountIds: number[],
+    skus: string[],
+  ): Promise<
+    Map<
+      string,
+      | { found: true; accountId: number; available: number }
+      | { found: false; down: boolean; message: string }
+    >
+  > {
+    const out = new Map<
+      string,
+      | { found: true; accountId: number; available: number }
+      | { found: false; down: boolean; message: string }
+    >();
+    let left = [...new Set(skus)];
+    const downMsgs: string[] = [];
+    for (const accountId of accountIds) {
+      if (left.length === 0) break;
+      const next: string[] = [];
+      for (const part of chunk(left, 50)) {
+        const r = await this.gateway.bulkProductQuantity(accountId, part);
+        if (!r.ok) {
+          downMsgs.push(`account #${accountId}: ${r.message}`);
+          next.push(...part);
+          continue;
+        }
+        for (const q of r.data) {
+          if (q.found) {
+            out.set(q.sku, { found: true, accountId, available: q.available });
+          } else next.push(q.sku);
+        }
+      }
+      left = next;
+    }
+    for (const sku of left) {
+      out.set(
+        sku,
+        downMsgs.length > 0
+          ? { found: false, down: true, message: `QS did not answer — ${downMsgs.join(' | ')}` }
+          : { found: false, down: false, message: 'Inventory not found on QS' },
+      );
+    }
+    return out;
+  }
+
+  /**
    * Build a picker for one batch. `skus` = every SKU code the batch needs; each
    * account's quantities for them are fetched lazily, once, the first time an
    * order reaches that account.

@@ -70,5 +70,7 @@ import { PricingModule } from '../pricing/pricing.module';
     AdminProductService,
     AdminActivityService,
   ],
+  // QsStockSyncService writes stock through adjustStock.
+  exports: [AdminProductService],
 })
 export class AdminModule {}

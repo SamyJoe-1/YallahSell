@@ -2441,6 +2441,11 @@ type Mutation {
   qsSaveAccount(input: QsAccountInput!): QsAccount!
   qsSaveSettings(input: QsSettingsInput!): QsSettings!
   qsSetEnabled(enabled: Boolean!): QsSettings!
+
+  """
+  Sync one batch (≤ 100) of SKUs from QS. `bulk` applies the approved-admin-product gate; the row button does not.
+  """
+  qsStockSyncBatch(bulk: Boolean! = false, skuIds: [ID!]!): [QsStockSyncOutcome!]!
   qsSyncNow: QsSyncResult!
   qsTestAccount(id: Int!): QsTestResult!
   recordClientError(input: RecordClientErrorInput!): String!
@@ -3884,6 +3889,26 @@ type QsShipmentPage {
   pageInfo: AdminPageInfo!
 }
 
+type QsStockSyncOutcome {
+  accountId: Int
+  after: Int
+  before: Int
+  countryCode: String!
+  message: String!
+  productId: String!
+  productTitle: String!
+  qsQuantity: Int
+  skuCode: String!
+  skuId: ID!
+  status: String!
+}
+
+type QsStockSyncPlan {
+  batchSize: Int!
+  skuIds: [ID!]!
+  uniqueCodes: Int!
+}
+
 type QsSyncResult {
   cancelled: Int!
   checked: Int!
@@ -4301,6 +4326,11 @@ type Query {
   qsProductQuantities(accountId: Int!, skus: [String!]!): [QsQuantity!]!
   qsSettings: QsSettings!
   qsShipments(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsShipmentPage!
+
+  """
+  Every platform SKU of an approved admin product — what the bulk sync covers. Ids only.
+  """
+  qsStockSyncPlan: QsStockSyncPlan!
   qsTrack(accountId: Int!, awbs: [String!]!): [QsTrackRow!]!
 
   """
@@ -4942,6 +4972,7 @@ input StockMovementQueryArgs {
 
 type StockMovementRowModel {
   at: String!
+  byName: String
   changeKind: StockChangeKind!
   countryCode: String!
   id: ID!

@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/Button";
 import { Modal, Spinner } from "@/components/ui/Modal";
 import { controlClass } from "@/components/form/Field";
 import { StockMovementsTable } from "@/components/product/StockMovementsTable";
-import { notify } from "@/lib/notify";
+import { notify, popup } from "@/lib/notify";
+import { syncStockBatch } from "@/lib/api/qs-stock-sync";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   adjustSkuStock,
@@ -40,18 +41,63 @@ export function StockSkuActions({
   onSaved: () => void;
 }): React.JSX.Element {
   const [mode, setMode] = React.useState<"view" | "edit" | null>(null);
+  const [syncing, setSyncing] = React.useState(false);
   const close = React.useCallback(() => setMode(null), []);
+
+  // Syncing = ask QS first; only a SKU that exists there is modified.
+  const sync = async (): Promise<void> => {
+    const ok = await popup.confirm({
+      type: "warning",
+      title: "Sync this SKU from QS?",
+      message: `${row.skuCode}: we will check this SKU on the QS account and, if it exists there, set its stock to the QS quantity. The change is logged in Stock Movements under your name.`,
+      confirmText: "Sync",
+      cancelText: "Cancel",
+      showCancel: true,
+    });
+    if (!ok) return;
+    setSyncing(true);
+    try {
+      const [r] = await syncStockBatch([row.skuId], false);
+      if (!r) notify.error("Nothing was synced.");
+      else if (r.status === "updated") {
+        notify.success(`Stock synced from QS: ${r.before} → ${r.after}`);
+        onSaved();
+      } else if (r.status === "unchanged") {
+        notify.success(`Already matches QS (${r.after}).`);
+      } else if (r.status === "not_found") {
+        notify.error("Inventory not found on QS for this SKU.");
+      } else {
+        notify.error(r.message || "The SKU could not be synced.");
+      }
+    } catch (err) {
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   return (
     <div className="flex items-center justify-end gap-1.5">
       {canView && (
-        <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs" onClick={() => setMode("view")}>
+        <Button size="sm" variant="success" className="h-7 px-2.5 text-xs" onClick={() => setMode("view")}>
           View
         </Button>
       )}
       {canEdit && (
-        <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs" onClick={() => setMode("edit")}>
+        <Button size="sm" variant="primary" className="h-7 px-2.5 text-xs" onClick={() => setMode("edit")}>
           Edit
+        </Button>
+      )}
+      {canEdit && (
+        <Button
+          size="sm"
+          variant="warning"
+          className="h-7 px-2.5 text-xs"
+          loading={syncing}
+          onClick={() => void sync()}
+        >
+          Syncing
         </Button>
       )}
       {mode && (

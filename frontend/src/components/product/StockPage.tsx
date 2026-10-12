@@ -254,15 +254,15 @@ function StockTables({
                   </td>
                   <td className="px-4 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1.5">
-                      <Link href={`/products/${productId}/stock/${sku.id}`}>
+                      <Link href={`/products/${productId}/skus`}>
                         <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs">
                           View
                         </Button>
                       </Link>
-                      {/* Plain redirect to the SKUs tab — no scroll-to or
-                          highlight for this row, by design. */}
+                      {/* Edit opens this SKU's stock page; View is the plain
+                          redirect to the SKUs tab (no scroll-to/highlight). */}
                       {canEditSkus && (
-                        <Link href={`/products/${productId}/skus`}>
+                        <Link href={`/products/${productId}/stock/${sku.id}`}>
                           <Button size="sm" variant="ghost" className="h-7 px-2.5 text-xs">
                             Edit
                           </Button>

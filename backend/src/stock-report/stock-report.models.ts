@@ -208,6 +208,8 @@ export class StockMovementRowModel {
   @Field({ nullable: true }) ownerName?: string;
 
   @Field(() => ID, { nullable: true }) orderId?: string;
+  /** The person who made the move ("System" when automatic). Null for merchants. */
+  @Field({ nullable: true }) byName?: string;
   @Field(() => StockMoveStatus) statusAtMove!: StockMoveStatus;
 
   @Field(() => StockChangeKind) changeKind!: StockChangeKind;

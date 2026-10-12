@@ -20,6 +20,10 @@ import { ShipmentTrackingResolver } from './qs-tracking.resolver';
 import { QsDispatchService } from './qs-dispatch.service';
 import { QsSettingsService } from './qs-settings.service';
 import { QsShipmentService } from './qs-shipment.service';
+import { AdminModule } from '../admin/admin.module';
+import { QsStockSyncService } from './qs-stock-sync.service';
+import { QsStockSyncResolver } from './qs-stock-sync.resolver';
+import { QsStockSyncController } from './qs-stock-sync.controller';
 
 /**
  * Website Integration → QS Integration (066).
@@ -33,8 +37,16 @@ import { QsShipmentService } from './qs-shipment.service';
  * TO INTEGRATE, see the header of qs-order-mover.ts (three small steps).
  */
 @Module({
-  imports: [AuthModule, AuthzModule, CacheModule, OrdersModule, ActivityModule],
-  controllers: [QsWebhookController],
+  imports: [
+    AuthModule,
+    AuthzModule,
+    CacheModule,
+    OrdersModule,
+    ActivityModule,
+    // AdminProductService.adjustStock — the one writer of SKU stock.
+    AdminModule,
+  ],
+  controllers: [QsWebhookController, QsStockSyncController],
   providers: [
     { provide: QS_ORDER_MOVER, useClass: QsOrdersMover },
     QsAccountService,
@@ -50,6 +62,8 @@ import { QsShipmentService } from './qs-shipment.service';
     QsAdminService,
     QsCronService,
     QsIntegrationResolver,
+    QsStockSyncService,
+    QsStockSyncResolver,
   ],
   exports: [QsShipmentService],
 })

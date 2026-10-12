@@ -12,6 +12,7 @@ import { StatCard } from "@/components/analytics/StatCard";
 import { ChartCard } from "@/components/analytics/ChartCard";
 import { StockFilterBar } from "@/components/stock/StockFilterBar";
 import { StockExportAll } from "@/components/stock/StockExport";
+import { StockSyncAll } from "@/components/stock/StockSyncAll";
 import { StockTable, type StockColumn, type StockSort } from "@/components/stock/StockTable";
 import { useStockFilters } from "@/components/stock/useStockFilters";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
@@ -85,7 +86,7 @@ export default function StockManagementPage() {
     const cols = staff
       ? movementColumns
       : movementColumns
-          .filter((c) => c.key !== "ownership")
+          .filter((c) => c.key !== "ownership" && c.key !== "by")
           .map((c) =>
             c.key === "order"
               ? { ...c, render: (r: StockMovementRow) => <OrderCellMerchant row={r} onOpen={setQuickViewOrderId} /> }
@@ -114,7 +115,10 @@ export default function StockManagementPage() {
             row={r}
             canView={canViewSku}
             canEdit={canEditSku}
-            onSaved={() => setSkReload((n) => n + 1)}
+            onSaved={() => {
+              setSkReload((n) => n + 1);
+              setMvReload((n) => n + 1);
+            }}
           />
         ),
       };
@@ -152,6 +156,7 @@ export default function StockManagementPage() {
   const [sk, setSk] = React.useState<StockSkuPage | null>(null);
   const [skLoading, setSkLoading] = React.useState(true);
   const [skReload, setSkReload] = React.useState(0);
+  const [mvReload, setMvReload] = React.useState(0);
 
   const [error, setError] = React.useState<string | null>(null);
 
@@ -181,7 +186,7 @@ export default function StockManagementPage() {
     return () => {
       alive = false;
     };
-  }, [apiFilter, mvPage, mvSize, mvSort]);
+  }, [apiFilter, mvPage, mvSize, mvSort, mvReload]);
 
   React.useEffect(() => {
     if (!apiFilter) return;
@@ -208,7 +213,7 @@ export default function StockManagementPage() {
       <header className="mb-4">
         <div className="cs-report-bar sticky top-0 z-30 -mx-4 flex flex-wrap items-center gap-2 border-b border-[var(--border)]/70 bg-[var(--bg)]/85 px-4 py-2.5 backdrop-blur-xl print:hidden sm:-mx-7 sm:px-7">
           <StockFilterBar data={data} range={data.range} />
-          <div className="ms-auto shrink-0">
+          <div className="ms-auto flex shrink-0 items-center gap-2">
             <StockExportAll filter={apiFilter} />
           </div>
         </div>
@@ -296,7 +301,20 @@ export default function StockManagementPage() {
           />
         </ChartCard>
 
-        <ChartCard title="Product List">
+        <ChartCard
+          title="Product List"
+          actions={
+            staff && canEditSku ? (
+              <StockSyncAll
+                onDone={() => {
+                  setSkReload((n) => n + 1);
+                  setMvPage(1);
+                  setMvReload((n) => n + 1);
+                }}
+              />
+            ) : undefined
+          }
+        >
           <StockTable
             rows={sk?.rows ?? []}
             columns={skColumns}
@@ -451,6 +469,15 @@ const movementColumns: Array<StockColumn<StockMovementRow>> = [
     label: "Ownership",
     sortField: "OWNERSHIP",
     render: (r) => <OwnershipChip ownership={r.ownership} name={r.ownerName} />,
+  },
+  {
+    key: "by",
+    label: "By",
+    render: (r) => (
+      <span className="block max-w-[140px] truncate text-[var(--text)]" title={r.byName ?? ""}>
+        {r.byName ?? "—"}
+      </span>
+    ),
   },
   {
     key: "order",
