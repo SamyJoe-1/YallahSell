@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
  * the dashboard looks assembled rather than designed.
  */
 
-export type Tone = "neutral" | "success" | "danger" | "warning" | "info";
+export type Tone = "neutral" | "success" | "danger" | "warning" | "info" | "orange";
 
 /**
  * The pill palette, exported so anything that needs to read as "the same chip"
@@ -23,6 +23,7 @@ export const TONE_CLASS: Record<Tone, string> = {
   success: "bg-success/10 text-success",
   danger: "bg-danger/10 text-danger",
   warning: "bg-warning/10 text-warning",
+  orange: "bg-orange-500/10 text-orange-600 dark:text-orange-300",
   info: "bg-primary-500/10 text-primary-600 dark:text-primary-300",
 };
 
@@ -32,17 +33,25 @@ export function Pill({
   children,
   tone = "neutral",
   title,
+  outline = false,
+  outlineClass,
 }: {
   children: React.ReactNode;
   tone?: Tone;
   title?: string;
+  /** Dashed hollow chip — "not final yet" (e.g. an estimate). */
+  outline?: boolean;
+  /** Border colour of the outline; defaults to the text colour. */
+  outlineClass?: string;
 }) {
   return (
     <span
       title={title}
+      style={outline ? { background: "transparent" } : undefined}
       className={cn(
         "inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold",
         TONES[tone],
+        outline && ["border border-dashed", outlineClass ?? "border-current"],
       )}
     >
       {children}

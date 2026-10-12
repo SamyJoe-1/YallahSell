@@ -3040,6 +3040,14 @@ type OrderListItem {
   What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
   """
   payableTotal: String!
+
+  """Decimal string in the order currency; pairs with profitKind."""
+  profitAmount: String
+
+  """
+  Queue money badge: 'estimated' (profit before delivery), 'actual' (profit once delivered) or 'fees' (fees owed — returned, or a Payment-off fee profile). NULL = nothing to show. Cached per order in Redis.
+  """
+  profitKind: String
   qsSubstatus: String
   reference: String
   status: OrderStatus!

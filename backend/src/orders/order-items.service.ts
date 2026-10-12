@@ -61,6 +61,7 @@ import {
   INSIGHTS_CACHE_NS,
   ORDER_LIST_NS,
   orderCacheKey,
+  orderFinKey,
   REPORTS_CACHE_NS,
 } from './orders.cache';
 import { WALLET_LIST_NS } from '../wallet/wallet.cache';
@@ -463,7 +464,7 @@ export class OrderItemsService {
       });
     });
 
-    await this.cache.del(orderCacheKey(input.orderId));
+    await this.cache.del(orderCacheKey(input.orderId), orderFinKey(input.orderId));
 
     await this.cache.bumpVersion(ORDER_LIST_NS);
 
@@ -574,7 +575,7 @@ export class OrderItemsService {
       });
     });
 
-    await this.cache.del(orderCacheKey(orderId));
+    await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
     await this.cache.bumpVersion(ORDER_LIST_NS);
 
@@ -621,7 +622,7 @@ export class OrderItemsService {
       });
     });
 
-    await this.cache.del(orderCacheKey(orderId));
+    await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
     await this.cache.bumpVersion(ORDER_LIST_NS);
 
@@ -707,7 +708,7 @@ export class OrderItemsService {
       });
     });
 
-    await this.cache.del(orderCacheKey(orderId));
+    await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
     await this.cache.bumpVersion(ORDER_LIST_NS);
 
@@ -799,7 +800,7 @@ export class OrderItemsService {
       });
     });
 
-    await this.cache.del(orderCacheKey(orderId));
+    await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
     await this.cache.bumpVersion(ORDER_LIST_NS);
 

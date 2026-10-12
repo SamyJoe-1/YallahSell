@@ -29,7 +29,7 @@ import { AppModule } from '../app.module';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { OrderApplyService, type ApplyContext } from '../orders/order-apply.service';
 import { CacheService } from '../cache/cache.service';
-import { ORDER_LIST_NS, ORDER_COUNTS_NS, REPORTS_CACHE_NS, orderCacheKey } from './../orders/orders.cache';
+import { ORDER_LIST_NS, ORDER_COUNTS_NS, REPORTS_CACHE_NS, orderCacheKey, orderFinKey } from './../orders/orders.cache';
 import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
       );
     }
 
-    for (const o of orders) await cache.del(orderCacheKey(o.id));
+    for (const o of orders) await cache.del(orderCacheKey(o.id), orderFinKey(o.id));
     for (const ns of [ORDER_LIST_NS, ORDER_COUNTS_NS, WALLET_LIST_NS, INVOICES_LIST_NS, REPORTS_CACHE_NS]) {
       await cache.bumpVersion(ns);
     }

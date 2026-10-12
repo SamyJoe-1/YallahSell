@@ -52,6 +52,7 @@ import {
   noteOrderAssignee,
   REPORTS_CACHE_NS,
   orderCacheKey,
+  orderFinKey,
 } from './orders.cache';
 import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
@@ -183,7 +184,7 @@ export class OrderMutationsService {
    * `false`: they do not move the order between status buckets.
    */
   private async invalidate(id: bigint, countsMoved = false): Promise<void> {
-    await this.cache.del(orderCacheKey(id));
+    await this.cache.del(orderCacheKey(id), orderFinKey(id));
     // The queue rows show more than the status — agent, calls, totals, client —
     // so EVERY write to an order orphans the cached list, not only the ones that
     // move a status bucket. Gating this on `countsMoved` left a logged call or

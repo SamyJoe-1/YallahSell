@@ -55,6 +55,8 @@ import {
   ORDER_LIST_TTL,
   ORDER_TTL,
   orderCacheKey,
+  orderFinKey,
+  ORDER_FIN_TTL,
   orderCountsKey,
   orderFilterOptKey,
   orderListKey,
@@ -675,14 +677,21 @@ export class OrdersService {
         symRows.map((c) => [c.currencyCode, c.currencySymbol]),
       );
 
+      // Money badge (est./actual profit or fees) — per-order Redis keys, one
+      // MGET for the page; see `finBadgesFor`.
+      const fin = await this.finBadgesFor(orderIds);
+
       return {
         rows: rows.map((o) => {
           const first = firstByOrder.get(o.id.toString()) ?? {
             en: null,
             ar: null,
           };
+          const badge = fin.get(o.id.toString()) ?? null;
           return {
             ...o,
+            profitKind: badge?.kind ?? null,
+            profitAmount: badge?.amount ?? null,
             id: o.id.toString(),
             currencySymbol: symbolByCode.get(o.currencyCode) ?? o.currencyCode,
             merchantId: o.merchantId.toString(),
@@ -1797,6 +1806,186 @@ export class OrdersService {
       deliveryFee: deliveryFee.toFixed(2),
       callcenterFee: callcenterFee.toFixed(2),
     };
+  }
+
+  /**
+   * The queue's money badge per order — what the Product column shows beside the
+   * final price: the ESTIMATED profit (not delivered yet), the ACTUAL profit
+   * (delivered), or the FEES owed (returned, or the merchant's fee profile has
+   * Payment off so the order only ever settles fees).
+   *
+   * Cache  `ord:fin:{id}` per order, one MGET for the page. Invalidated by every
+   *        write that drops `ord:one:{id}` (items, status, client edit). TTL 24h
+   *        only bounds a missed drop / a country-fee change.
+   * Cold   ONE batched read for all misses on the page (orders+lines, fee
+   *        accruals, country fees, product offers) — never a query per row —
+   *        then one pipeline SET. The list's own 30s cache sits on top, so a
+   *        page refresh never reaches here.
+   * Down   Redis unavailable → every id is a miss → straight to the DB.
+   *
+   * Same math as `detail()`: rollUp + settle over the row's snapshots, and the
+   * live country/product delivery rate for a drop-shipping order that has not
+   * been billed yet (mirrors `estimateShipmentFees`).
+   */
+  async finBadgesFor(
+    orderIds: bigint[],
+  ): Promise<Map<string, { kind: 'estimated' | 'actual' | 'fees'; amount: string } | null>> {
+    type Badge = { kind: 'estimated' | 'actual' | 'fees'; amount: string } | null;
+    const out = new Map<string, Badge>();
+    if (orderIds.length === 0) return out;
+    const keys = orderIds.map((id) => orderFinKey(id));
+    const hits = await this.cache.mgetStrings(keys);
+    const missing: bigint[] = [];
+    orderIds.forEach((id, i) => {
+      const raw = hits[i];
+      if (raw === null) return void missing.push(id);
+      try {
+        const v = JSON.parse(raw) as { k: string; a: string } | null;
+        out.set(
+          id.toString(),
+          v ? { kind: v.k as 'estimated' | 'actual' | 'fees', amount: v.a } : null,
+        );
+      } catch {
+        missing.push(id);
+      }
+    });
+    if (missing.length === 0) return out;
+
+    const ZERO = new Prisma.Decimal(0);
+    const orders = await this.db.order.findMany({
+      where: { id: { in: missing } },
+      select: {
+        id: true,
+        type: true,
+        status: true,
+        countryId: true,
+        feeProfileId: true,
+        financeManaged: true,
+        epoch: true,
+        primaryTotal: true,
+        deliveryFee: true,
+        rtoFee: true,
+        callcenterFee: true,
+        liftSplitBp: true,
+        feesTotal: true,
+        items: {
+          select: {
+            kind: true,
+            qty: true,
+            unitCost: true,
+            unitPrice: true,
+            sku: { select: { productId: true } },
+          },
+        },
+      },
+    });
+
+    // Accrued profile fees for the whole page: one grouped read.
+    const feeRows = await this.db.orderFee.groupBy({
+      by: ['orderId', 'epoch'],
+      where: { orderId: { in: missing } },
+      _sum: { amount: true },
+    });
+    const accruedBy = new Map<string, Prisma.Decimal>();
+    for (const f of feeRows) {
+      const o = orders.find((x) => x.id === f.orderId);
+      if (o && o.epoch === f.epoch)
+        accruedBy.set(f.orderId.toString(), f._sum.amount ?? ZERO);
+    }
+
+    // Live rates, only for drop-shipping orders that are not billed yet.
+    const needsRate = orders.filter(
+      (o) =>
+        o.type === 'drop_shipping' &&
+        o.status !== 'delivered' &&
+        o.status !== 'returned' &&
+        o.status !== 'cancelled',
+    );
+    const countryIds = [...new Set(needsRate.map((o) => o.countryId))];
+    const cfs = countryIds.length
+      ? await this.db.countryFee.findMany({
+          where: { countryId: { in: countryIds } },
+          select: { countryId: true, deliveryFee: true, callcenterFee: true },
+        })
+      : [];
+    const cfBy = new Map(cfs.map((c) => [c.countryId, c]));
+    const productOf = (o: (typeof orders)[number]): number | null => {
+      const ids = [
+        ...new Set(
+          o.items.filter((i) => i.kind === 'primary').map((i) => i.sku.productId),
+        ),
+      ];
+      return ids.length === 1 ? ids[0] : null;
+    };
+    const offerProductIds = [
+      ...new Set(needsRate.map(productOf).filter((p): p is number => p !== null)),
+    ];
+    const offers = offerProductIds.length
+      ? await this.db.productCountryOffer.findMany({
+          where: {
+            productId: { in: offerProductIds },
+            countryId: { in: countryIds },
+          },
+          select: {
+            productId: true,
+            countryId: true,
+            deliveryFeeOverride: true,
+          },
+        })
+      : [];
+    const offerBy = new Map(
+      offers.map((p) => [`${p.productId}:${p.countryId}`, p.deliveryFeeOverride]),
+    );
+
+    const entries: Array<[string, string]> = [];
+    for (const o of orders) {
+      const accrued = accruedBy.get(o.id.toString()) ?? ZERO;
+      const feesNow = o.feesTotal ?? accrued;
+      let badge: Badge = null;
+
+      if (
+        o.status === 'returned' ||
+        (o.feeProfileId !== null && !o.financeManaged)
+      ) {
+        badge = { kind: 'fees', amount: o.rtoFee.add(feesNow).toFixed(2) };
+      } else if (o.status === 'cancelled') {
+        if (accrued.gt(0)) badge = { kind: 'fees', amount: accrued.toFixed(2) };
+      } else {
+        const totals = rollUp(o.items as LineInput[], o.primaryTotal);
+        let deliveryFee = o.deliveryFee;
+        let callcenterFee = o.callcenterFee ?? ZERO;
+        if (needsRate.includes(o)) {
+          const cf = cfBy.get(o.countryId);
+          deliveryFee = cf?.deliveryFee ?? ZERO;
+          callcenterFee = cf?.callcenterFee ?? ZERO;
+          const pid = productOf(o);
+          const ov = pid === null ? null : offerBy.get(`${pid}:${o.countryId}`);
+          if (ov != null) deliveryFee = ov;
+        }
+        const s = settle({
+          primaryTotal: o.primaryTotal,
+          primaryCostTotal: totals.primaryCostTotal,
+          deliveryFee,
+          rtoFee: o.rtoFee ?? ZERO,
+          callcenterFee,
+          liftTotal: totals.liftTotal,
+          liftCostTotal: totals.liftCostTotal,
+          freeGiftCost: totals.freeGiftCost,
+          liftSplitBp: o.liftSplitBp,
+        });
+        badge = {
+          kind: o.status === 'delivered' ? 'actual' : 'estimated',
+          amount: s.payout.minus(feesNow).toFixed(2),
+        };
+      }
+      out.set(o.id.toString(), badge);
+      entries.push([
+        orderFinKey(o.id),
+        JSON.stringify(badge ? { k: badge.kind, a: badge.amount } : null),
+      ]);
+    }
+    await this.cache.msetEx(entries, ORDER_FIN_TTL);
+    return out;
   }
 
   /**

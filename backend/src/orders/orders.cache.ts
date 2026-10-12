@@ -58,6 +58,19 @@ export const orderCacheKey = (id: bigint | string): string => `ord:one:${id}`;
 export const ORDER_TTL = 60;
 
 /**
+ * The queue's per-row money badge (final price is separate): the estimated /
+ * actual profit, or the fees owed. One slim key per order so the list reads a
+ * page with ONE MGET and only recomputes the rows whose key is gone.
+ *
+ * Invalidated at EXACTLY the sites that drop `orderCacheKey` (every item add /
+ * edit / remove, every status move, every client edit) — they delete both in
+ * one call. The 24h TTL only bounds a missed invalidation and a country-fee
+ * change (the pre-delivery estimate reads the live rate).
+ */
+export const orderFinKey = (id: bigint | string): string => `ord:fin:${id}`;
+export const ORDER_FIN_TTL = 24 * 60 * 60;
+
+/**
  * A page of the queue. The filter signature AND the list version are IN THE
  * KEY — the version is bumped by every status-moving write so the next list
  * fetch misses the cache and reads fresh data. Old keys expire by their 30s

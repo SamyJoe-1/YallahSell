@@ -193,6 +193,17 @@ export class OrderListItemModel {
       'What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.',
   })
   payableTotal!: string;
+  @Field(() => String, {
+    nullable: true,
+    description:
+      "Queue money badge: 'estimated' (profit before delivery), 'actual' (profit once delivered) or 'fees' (fees owed — returned, or a Payment-off fee profile). NULL = nothing to show. Cached per order in Redis.",
+  })
+  profitKind!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Decimal string in the order currency; pairs with profitKind.',
+  })
+  profitAmount!: string | null;
   @Field(() => ID, {
     nullable: true,
     description:

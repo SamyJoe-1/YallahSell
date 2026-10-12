@@ -43,6 +43,8 @@ import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
 import { BulkStatusDialog } from "./BulkStatusDialog";
 import { OrderQuickView } from "./OrderQuickView";
+import { OrderStatusFlowDialog } from "./OrderStatusFlowDialog";
+import { OrderCallsHistoryById } from "./OrderCallsHistoryDialog";
 import { OrderProductManagerDialog } from "./OrderProductManagerDialog";
 import { AddCallDialog } from "@/components/orders/CallsCard";
 import { OrderDeleteDialog } from "./OrderDeleteDialog";
@@ -360,6 +362,8 @@ export default function OrdersPage() {
   const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
   const [callsFor, setCallsFor] = React.useState<string | null>(null);
+  const [flowFor, setFlowFor] = React.useState<string | null>(null);
+  const [historyFor, setHistoryFor] = React.useState<string | null>(null);
   const [productMgrFor, setProductMgrFor] = React.useState<string | null>(null);
   const [deleteFor, setDeleteFor] = React.useState<string[] | null>(null);
   const [refreshKey, setRefreshKey] = React.useState(0);
@@ -610,9 +614,53 @@ export default function OrdersPage() {
                 <span title={title ?? undefined}>{shortTitle ?? "—"}</span>
               }
               secondary={
-                <Pill tone={zeroTotal ? "danger" : "success"}>
-                  {formatMoney(o.payableTotal, o.currencySymbol)}
-                </Pill>
+                // Final price (warning) + the money badge: estimated profit
+                // (dashed, green text) → actual profit once delivered (success) → fees owed
+                // (danger) on returned / Payment-off orders. The badge comes
+                // from the per-order Redis key, not computed here.
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  <Pill
+                    tone={zeroTotal ? "danger" : "warning"}
+                    title={t("orders.finalPriceTip")}
+                  >
+                    {formatMoney(o.payableTotal, o.currencySymbol)}
+                  </Pill>
+                  {o.profitKind && o.profitAmount !== null && (
+                    <Pill
+                      // Dashed = still moving: an estimate, or fees accruing on
+                      // an order that has not finished. Border = text colour.
+                      outline={
+                        o.profitKind === "estimated" ||
+                        (o.profitKind === "fees" &&
+                          o.status !== "returned" &&
+                          o.status !== "delivered" &&
+                          o.status !== "cancelled")
+                      }
+                      tone={
+                        o.profitKind === "fees"
+                          ? "danger"
+                          : // A loss is never green — estimated or delivered.
+                            Number(o.profitAmount) < 0
+                            ? "danger"
+                            : "success"
+                      }
+                      title={t(
+                        o.profitKind === "fees"
+                          ? "orders.feesTip"
+                          : o.profitKind === "actual"
+                            ? "orders.actualProfitTip"
+                            : "orders.estProfitTip",
+                      )}
+                    >
+                      {/* No sign on any of them — the red tone carries a loss. */}
+                      {o.profitKind === "estimated" && "≈ "}
+                      {formatMoney(
+                        o.profitAmount.replace(/^[-+]/, ""),
+                        o.currencySymbol,
+                      )}
+                    </Pill>
+                  )}
+                </span>
               }
             />
           );
@@ -633,6 +681,16 @@ export default function OrdersPage() {
             {/* ONE line: just the badge. Everything else is its hover title —
                 "<status> - <latest carrier status>" while in DIP, then the
                 order type and, for a logistic order in wfd, the dispatch stage. */}
+            {/* Click opens the status history right here. The hover title
+                below stays on the badge itself. */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setFlowFor(o.id);
+              }}
+              className="inline-flex cursor-pointer items-center rounded-full transition hover:brightness-110 active:scale-95"
+            >
             <OrderStatusBadge
               status={o.status}
               label={t(STATUS_KEY[o.status])}
@@ -648,6 +706,7 @@ export default function OrdersPage() {
                 .filter(Boolean)
                 .join(" · ")}
             />
+            </button>
           </div>
         ),
       },
@@ -736,11 +795,22 @@ export default function OrdersPage() {
         label: t("col.calls"),
         align: "end",
         render: (o) => (
-          <Pill tone={callsTone(o.callAttempts)} title={t("orders.noAnswerStreak")}>
-            <span className="tabular-nums">
-              {o.callAttempts}/{STREAK_LIMIT}
-            </span>
-          </Pill>
+          // Click opens the call history right here (no View → widget detour).
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setHistoryFor(o.id);
+            }}
+            title={t("callsHistory.title")}
+            className="inline-flex cursor-pointer rounded-full transition hover:brightness-110 active:scale-95"
+          >
+            <Pill tone={callsTone(o.callAttempts)}>
+              <span className="tabular-nums">
+                {o.callAttempts}/{STREAK_LIMIT}
+              </span>
+            </Pill>
+          </button>
         ),
       },
       {
@@ -1132,6 +1202,67 @@ export default function OrdersPage() {
     },
   ];
 
+  // Footer — the page's rows summed per currency, in the same widgets the
+  // Product column uses: final price (warning), estimated profit (orange),
+  // actual profit (success), fees owed (danger). Integer cents so a column of
+  // 2-decimal strings never drifts. Rows with no badge simply add nothing.
+  const ordersFooter = (rows: OrderRow[]): Partial<Record<string, React.ReactNode>> => {
+    type Sum = { final: number; estimated: number; actual: number; fees: number };
+    const bySymbol = new Map<string, Sum>();
+    let calls = 0;
+    for (const r of rows) {
+      const sum =
+        bySymbol.get(r.currencySymbol) ??
+        { final: 0, estimated: 0, actual: 0, fees: 0 };
+      sum.final += Math.round(Number(r.payableTotal) * 100);
+      if (r.profitKind && r.profitAmount !== null)
+        sum[r.profitKind] += Math.round(Number(r.profitAmount) * 100);
+      bySymbol.set(r.currencySymbol, sum);
+      calls += r.callAttempts;
+    }
+    const money = (cents: number, sym: string) =>
+      formatMoney((cents / 100).toFixed(2), sym);
+    return {
+      id: (
+        <span className="whitespace-nowrap text-sm">
+          {t("orders.foot.total")} ({rows.length})
+        </span>
+      ),
+      product: (
+        <div className="flex flex-col gap-1.5">
+          {[...bySymbol.entries()].map(([sym, v]) => (
+            <span key={sym} className="inline-flex flex-wrap items-center gap-1">
+              <Pill tone="warning" title={t("orders.foot.final")}>
+                {money(v.final, sym)}
+              </Pill>
+              {v.estimated !== 0 && (
+                <Pill outline tone={v.estimated < 0 ? "danger" : "success"} title={t("orders.foot.estimated")}>
+                  ≈ {money(Math.abs(v.estimated), sym)}
+                </Pill>
+              )}
+              {v.actual !== 0 && (
+                <Pill
+                  tone={v.actual < 0 ? "danger" : "success"}
+                  title={t("orders.foot.actual")}
+                >
+                  {money(Math.abs(v.actual), sym)}
+                </Pill>
+              )}
+              {v.fees !== 0 && (
+                <Pill tone="danger" title={t("orders.foot.fees")}>
+                  {money(Math.abs(v.fees), sym)}
+                </Pill>
+              )}
+            </span>
+          ))}
+        </div>
+      ),
+      calls: (
+        <span className="whitespace-nowrap text-sm tabular-nums">{calls}</span>
+      ),
+    };
+  };
+
   return (
     <div className="space-y-4">
       {showStats && (
@@ -1144,6 +1275,7 @@ export default function OrdersPage() {
 
       <DataTable<OrderRow>
         title={t(VIEW_TITLE[view])}
+        footer={ordersFooter}
         columns={columns}
         filters={filters}
         rowKey={(o) => o.id}
@@ -1213,6 +1345,22 @@ export default function OrdersPage() {
         orderId={viewFor}
         onClose={() => setViewFor(null)}
       />
+
+      {flowFor !== null && (
+        <OrderStatusFlowDialog
+          key={`flow:${flowFor}`}
+          open
+          orderId={flowFor}
+          onClose={() => setFlowFor(null)}
+        />
+      )}
+      {historyFor !== null && (
+        <OrderCallsHistoryById
+          key={`hist:${historyFor}`}
+          orderId={historyFor}
+          onClose={() => setHistoryFor(null)}
+        />
+      )}
 
       <OrderProductManagerDialog
         key={`pm:${productMgrFor ?? "none"}`}

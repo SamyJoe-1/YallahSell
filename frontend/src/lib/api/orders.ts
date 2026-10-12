@@ -100,6 +100,9 @@ export interface OrderRow {
   grandTotal: string;
   /** finalTotal ?? grandTotal — what the customer actually pays. Decimal string. */
   payableTotal: string;
+  /** Queue money badge: estimated / actual profit, or fees owed. NULL = none. */
+  profitKind: "estimated" | "actual" | "fees" | null;
+  profitAmount: string | null;
   /** The storefront this order came from. NULL for in-house orders. */
   integrationId: string | null;
   /** First primary line's product title. NULL when the order has no line yet. */
@@ -461,7 +464,7 @@ const ORDER_ROW_FIELDS = `
   id reference type status statusLabelKey dispatchStage dispatchStageLabelKey
   countryId currencyCode currencySymbol
   merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
-  grandTotal payableTotal integrationId firstProductEn firstProductAr
+  grandTotal payableTotal profitKind profitAmount integrationId firstProductEn firstProductAr
   callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
 `;
 

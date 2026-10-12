@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/lib/cn";
 import { Check, Mail, MessageCircle, Phone, PhoneMissed, Send, User, X } from "lucide-react";
-import type { OrderDetail } from "@/lib/api/orders";
+import { fetchOrder, type OrderDetail } from "@/lib/api/orders";
 
 /**
  * The call history of an order — opened from the Calls widget in the quick view.
@@ -59,6 +59,52 @@ interface Props {
   open: boolean;
   order: OrderDetail;
   onClose: () => void;
+}
+
+/**
+ * Same history, opened straight from the orders list (no quick view): the list
+ * row carries no contacts, so fetch the order once — the same `fetchOrder` the
+ * quick view uses, scope check included — and render the dialog on it. Mount it
+ * only while open and key it by order id.
+ */
+export function OrderCallsHistoryById({
+  orderId,
+  onClose,
+}: {
+  orderId: string;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [order, setOrder] = React.useState<OrderDetail | null>(null);
+  const [failed, setFailed] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    fetchOrder(orderId)
+      .then((o) => !cancelled && setOrder(o))
+      .catch((e: Error) => !cancelled && setFailed(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId]);
+
+  if (order) return <OrderCallsHistoryDialog open order={order} onClose={onClose} />;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      size="md"
+      loading={!failed}
+      title={`${t("callsHistory.title")} · #${orderId}`}
+      footer={
+        <Button size="sm" variant="outline" onClick={onClose}>
+          {t("common.close")}
+        </Button>
+      }
+    >
+      {failed && <p className="text-xs text-danger">{failed}</p>}
+    </Modal>
+  );
 }
 
 export function OrderCallsHistoryDialog({ open, order, onClose }: Props) {
