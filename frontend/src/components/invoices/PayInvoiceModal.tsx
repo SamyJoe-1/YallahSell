@@ -30,7 +30,8 @@ import {
  *
  * `amountSrc` is entered in the wallet currency (a single local currency, or
  * USD). "Full amount" fills the balance; the server clamps and refuses anything
- * over it. Proof is REQUIRED on the merchant modes and optional on `record`.
+ * over it. Proof is required only when a merchant pays an invoice (`request`); a
+ * withdrawal asks for none, and it stays optional on `record`.
  */
 
 type Mode = "record" | "request" | "withdraw" | "decide";
@@ -143,7 +144,7 @@ export function PayInvoiceModal({
 
   async function submitPayment(): Promise<void> {
     if (!ctx || amountError) return;
-    if (isMerchantSubmit && !file) {
+    if (mode === "request" && !file) {
       notify.error("Attach a document — proof is required.");
       return;
     }
@@ -167,11 +168,16 @@ export function PayInvoiceModal({
         const payload = {
           amountSrc: amount.trim(),
           bankAccountId: bankId || null,
-          proofPath: proofPath as string,
+          proofPath,
           note: note.trim() || null,
         };
         if (mode === "withdraw") await requestWithdrawal(payload);
-        else await requestInvoicePayment(payload);
+        else
+          await requestInvoicePayment({
+            ...payload,
+            // `request` mode refuses to submit without a file (checked above).
+            proofPath: proofPath as string,
+          });
         notify.success("Request sent — an admin will review it.");
       }
       onDone();
@@ -187,10 +193,17 @@ export function PayInvoiceModal({
     if (!request) return;
     setBusy(true);
     try {
+      // Whoever SENDS the money attaches the receipt: approving a withdrawal
+      // means the platform is paying, so it may attach its own (optional).
+      let proofPath: string | null = null;
+      if (decision === "approve" && request.direction === "withdrawal" && file) {
+        proofPath = await uploadInvoiceProof(file);
+      }
       await decideInvoicePayment({
         id: request.id,
         decision,
         note: note.trim() || null,
+        proofPath,
       });
       notify.success(
         decision === "approve"
@@ -272,6 +285,7 @@ export function PayInvoiceModal({
               <Line label="Bank">{request.bankLabel}</Line>
             )}
             {request.note && <Line label="Merchant note">{request.note}</Line>}
+            {request.direction !== "withdrawal" && (
             <Line label="Proof">
               {request.proofUrl ? (
                 <a
@@ -286,6 +300,7 @@ export function PayInvoiceModal({
                 <span className="text-[var(--text-faint)]">none</span>
               )}
             </Line>
+            )}
           </div>
         ) : (
           <>
@@ -376,13 +391,17 @@ export function PayInvoiceModal({
               </div>
             )}
 
+            {/* A withdrawal needs no receipt from him — the platform pays and
+                attaches its own proof. Only an invoice payment asks for one. */}
+            {mode !== "withdraw" && (
             <ProofDrop
               file={file}
-              required={isMerchantSubmit}
+              required={mode === "request"}
               dragOver={dragOver}
               onDragOver={setDragOver}
               onPick={setFile}
             />
+            )}
 
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
@@ -396,6 +415,17 @@ export function PayInvoiceModal({
               />
             </div>
           </>
+        )}
+
+        {mode === "decide" && request?.direction === "withdrawal" && (
+          <ProofDrop
+            label="Your transfer receipt (optional)"
+            file={file}
+            required={false}
+            dragOver={dragOver}
+            onDragOver={setDragOver}
+            onPick={setFile}
+          />
         )}
 
         {mode === "decide" && (
@@ -435,12 +465,14 @@ function Line({
 const PROOF_ACCEPT = "image/jpeg,image/png,image/webp,application/pdf";
 
 function ProofDrop({
+  label = "Proof of payment",
   file,
   required = false,
   dragOver,
   onDragOver,
   onPick,
 }: {
+  label?: string;
   file: File | null;
   required?: boolean;
   dragOver: boolean;
@@ -451,7 +483,7 @@ function ProofDrop({
   return (
     <div>
       <label className="mb-1 block text-xs font-medium text-[var(--text-heading)]">
-        Proof of payment {required ? "*" : ""}
+        {label} {required ? "*" : ""}
       </label>
       <div
         onDragOver={(e) => {

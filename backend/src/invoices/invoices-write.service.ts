@@ -116,6 +116,11 @@ export class InvoicesWriteService {
     merchantId: bigint,
     direction: Direction,
   ): Promise<bigint> {
+    // Paying an invoice needs his transfer receipt; withdrawing his own money
+    // does not — the platform is the one who pays, and attaches its own proof.
+    if (direction === 'invoice' && !input.proofPath) {
+      throw AppException.validation('Attach your payment proof.');
+    }
     const prepared = await this.prepare(merchantId, direction, {
       amountSrc: input.amountSrc,
       bankAccountId: input.bankAccountId ?? null,
@@ -262,7 +267,9 @@ export class InvoicesWriteService {
         bankAccountId: row.bankAccountId,
         bankNameSnap: row.bankNameSnap,
         accountNumberSnap: row.accountNumberSnap,
-        proofPath: row.proofPath,
+        // Sender's receipt: the merchant's own on an invoice payment; the
+        // platform's (optional, given now) on a withdrawal it is about to pay.
+        proofPath: input.proofPath ?? row.proofPath,
         note: input.note ?? row.note,
       },
       actorId,
@@ -842,6 +849,7 @@ export class InvoicesWriteService {
             decidedBy: actorId,
             decidedAt: new Date(),
             note: prepared.note,
+            proofPath: prepared.proofPath,
           },
         });
         return existingId;

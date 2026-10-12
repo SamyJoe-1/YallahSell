@@ -1230,6 +1230,7 @@ input DecideInvoicePaymentInput {
   decision: InvoiceDecision!
   id: ID!
   note: String
+  proofPath: String
 }
 
 type DeletePreviewModel {
@@ -4554,7 +4555,7 @@ input RequestInvoicePaymentInput {
   amountSrc: String!
   bankAccountId: ID
   note: String
-  proofPath: String!
+  proofPath: String
 }
 
 input RequestPasswordResetInput {

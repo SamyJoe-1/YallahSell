@@ -251,11 +251,11 @@ export function requestInvoicePayment(input: {
   ).then((r) => r.requestInvoicePayment);
 }
 
-/** 052 — merchant requests a cash-out of his positive balance. Proof required. */
+/** 052 — merchant requests a cash-out of his positive balance. No proof — the platform pays. */
 export function requestWithdrawal(input: {
   amountSrc: string;
   bankAccountId?: string | null;
-  proofPath: string;
+  proofPath?: string | null;
   note?: string | null;
 }): Promise<InvoicePaymentRow> {
   return gql<{ requestWithdrawal: InvoicePaymentRow }>(
@@ -297,6 +297,8 @@ export function decideInvoicePayment(input: {
   id: string;
   decision: "approve" | "reject";
   note?: string | null;
+  /** Sender's receipt — the platform's, when approving a withdrawal. Optional. */
+  proofPath?: string | null;
 }): Promise<InvoicePaymentRow> {
   return gql<{ decideInvoicePayment: InvoicePaymentRow }>(
     `mutation DecideInvoicePayment($input: DecideInvoicePaymentInput!) {

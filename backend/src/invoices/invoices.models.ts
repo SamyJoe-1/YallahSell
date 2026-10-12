@@ -256,10 +256,11 @@ export class RecordInvoicePaymentInput {
 
 /**
  * A merchant-submitted request — an invoice payment OR a withdrawal (052). The
- * resolver picks the direction; the shape is identical. `proofPath` is REQUIRED
- * here (owner's rule: the merchant always attaches a document — his transfer
- * receipt when he pays, his bank/identity proof when he draws). It stays
- * OPTIONAL on the admin `Record*` inputs.
+ * resolver picks the direction; the shape is identical. `proofPath` is
+ * required for an INVOICE payment (his transfer receipt — enforced in
+ * `InvoicesWriteService.requestPayment`) and NOT for a withdrawal: when he draws
+ * his own money it is the platform that pays, so the receipt is the platform's
+ * to attach (admin `Record*` input, optional).
  */
 @InputType()
 export class RequestInvoicePaymentInput {
@@ -274,11 +275,12 @@ export class RequestInvoicePaymentInput {
   @MaxLength(20)
   bankAccountId?: string;
 
-  /** `/uploads/invoice-proofs/…` from `uploadInvoiceProof`. Required. */
-  @Field()
+  /** `/uploads/invoice-proofs/…` from `uploadInvoiceProof`. Invoice payments only. */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
   @IsString()
   @MaxLength(255)
-  proofPath!: string;
+  proofPath?: string | null;
 
   @Field({ nullable: true })
   @IsOptional()
@@ -298,6 +300,16 @@ export class DecideInvoicePaymentInput {
   @IsString()
   @MaxLength(500)
   note?: string;
+  /**
+   * The SENDER's transfer receipt. Whoever sends the money attaches it: on
+   * approving a withdrawal that is the platform (optional); an invoice
+   * payment already carries the merchant's own proof from the request.
+   */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  proofPath?: string | null;
 }
 
 @InputType()

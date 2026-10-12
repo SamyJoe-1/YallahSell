@@ -546,19 +546,20 @@ export default function OrdersPage() {
         label: t("col.client"),
         render: (o) => {
           const flag = flags[o.countryId];
-          // Hard 14-char cap with an ellipsis — the full name stays on the
-          // `title` tooltip. A char cap, not just CSS `truncate`, because the
-          // column has no fixed width and a long unbroken name otherwise
-          // widens it and forces the table to scroll sideways.
-          const CLIENT_MAX = 12;
-          const shortName =
-            o.clientName && o.clientName.length > CLIENT_MAX
-              ? `${o.clientName.slice(0, CLIENT_MAX).trimEnd()}…`
-              : o.clientName;
+          // The name is clipped to the width of the flag + phone line under
+          // it, not a fixed char count: the name line is `w-0 min-w-full`, so
+          // it contributes nothing to the column's intrinsic width (the phone
+          // line alone sets it) and then stretches to exactly that width and
+          // ellipsises. Full name stays on the `title` tooltip.
           return (
-            <TwoLine
-              primary={<span title={o.clientName}>{shortName}</span>}
-              secondary={
+            <span className="grid">
+              <span
+                title={o.clientName}
+                className="w-0 min-w-full truncate font-medium"
+              >
+                {o.clientName}
+              </span>
+              <span className="text-xs text-[var(--text-body)]">
                 <span className="inline-flex items-center gap-1">
                   {flag?.flagSvg && (
                     // eslint-disable-next-line @next/next/no-img-element -- a
@@ -576,8 +577,8 @@ export default function OrdersPage() {
                     {o.clientPhone}
                   </span>
                 </span>
-              }
-            />
+              </span>
+            </span>
           );
         },
       },
