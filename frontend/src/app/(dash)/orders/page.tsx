@@ -559,8 +559,8 @@ export default function OrdersPage() {
               >
                 {o.clientName}
               </span>
-              <span className="text-xs text-[var(--text-body)]">
-                <span className="inline-flex items-center gap-1">
+              <span className="whitespace-nowrap text-xs text-[var(--text-body)]">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap">
                   {flag?.flagSvg && (
                     // eslint-disable-next-line @next/next/no-img-element -- a
                     // 14px static flag; next/image is all overhead here.

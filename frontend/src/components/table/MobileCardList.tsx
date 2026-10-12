@@ -62,9 +62,18 @@ export function MobileCardList<Row>({
   const showSelectAll = selectable && !!onToggleAll && selected.size > 0;
 
   return (
-    <ul className="flex flex-col gap-2.5 p-2.5">
+    // Up to 2 cards per row, each at least 300px; when two 300px cards don't
+    // fit the container, the single column fills the full width. The max() makes
+    // the minimum at least half the row, so a third column can never appear.
+    <ul
+      className="grid gap-2.5 p-2.5"
+      style={{
+        gridTemplateColumns:
+          "repeat(auto-fit, minmax(max(280px, calc((100% - 10px) / 2)), 1fr))",
+      }}
+    >
       {showSelectAll && (
-        <li className="sticky top-0 z-10 -mx-0.5 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+        <li className="sticky top-0 z-10 col-span-full -mx-0.5 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
           <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold">
             <input
               type="checkbox"
