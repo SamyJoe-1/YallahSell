@@ -399,6 +399,19 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
   {
+    id: 'orders.finBadges',
+    label: 'Order money badges',
+    description:
+      'The per-order estimated/actual profit or fees shown in the Orders table (`ord:fin:{id}`). Refreshed automatically by every item/status/client edit and by every fee-profile save; this button is for after editing orders, fee profiles or country fees directly in SQL. One atomic version bump.',
+    strategy: {
+      kind: 'version',
+      ns: 'orderfin',
+      orphanPrefixes: ['ord:fin'],
+    },
+    inspect: async (ctx) => [`ord:fin:{id} (v${await ctx.version('orderfin')})`],
+    impact: 'low',
+  },
+  {
     id: 'orders.feeProfiles',
     label: 'Order fee-profile resolution',
     description:

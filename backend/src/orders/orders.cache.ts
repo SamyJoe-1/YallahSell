@@ -71,6 +71,14 @@ export const orderFinKey = (id: bigint | string): string => `ord:fin:${id}`;
 export const ORDER_FIN_TTL = 24 * 60 * 60;
 
 /**
+ * The badge depends on the fee PROFILE (its Payment flag and its rates), which
+ * no order write touches — so a per-order DEL can never refresh it. Every
+ * profile save/delete bumps this namespace instead; an entry stores the version
+ * it was built under and reads as a miss when it no longer matches.
+ */
+export const ORDER_FIN_NS = 'orderfin';
+
+/**
  * A page of the queue. The filter signature AND the list version are IN THE
  * KEY — the version is bumped by every status-moving write so the next list
  * fetch misses the cache and reads fresh data. Old keys expire by their 30s

@@ -303,6 +303,11 @@ export class OrdersResolver {
       qsAwb: qs?.awb ?? null,
       qsSubstatus: detail.status === 'dip' ? (qs?.sub ?? null) : null,
     });
+    // Fee-profile orders: the projected "if delivered" fees and the profile's
+    // CURRENT Payment flag — the same numbers the queue badge shows.
+    const est = await this.orders.estimatedFeesFor(detail.order, detail.status);
+    out.estimatedFees = est.lines;
+    out.paymentOn = est.paymentOn;
     // Who made each call is for staff only (holders of the work-orders grant) — a merchant never
     // receives it (same rule as `orderStatusFlow`).
     if (!(perms.has('orders.status.advance') || perms.has('orders.viewAll'))) {

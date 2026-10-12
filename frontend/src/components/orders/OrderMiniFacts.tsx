@@ -249,7 +249,7 @@ export function MiniFinance({
   const nothing =
     !can.viewFees && !can.viewMarketerFinance && !can.viewCompanyFinance;
 
-  const operationLines: Line[] = isVoid
+  const baseOperationLines: Line[] = isVoid
     ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]
     : isDrop
       ? isReturned
@@ -278,7 +278,7 @@ export function MiniFinance({
   const estimatedProfit = (
     Number(m.payableTotal) - Number(m.productCost) - Number(m.estimatedOperationFee ?? "0")
   ).toFixed(2);
-  const merchantLines: Line[] = isVoid
+  const baseMerchantLines: Line[] = isVoid
     ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]
     : isDrop
       ? isReturned
@@ -353,6 +353,45 @@ export function MiniFinance({
             },
           ];
 
+  // Fee-profile order still on its way: show the SAME estimate the queue badge
+  // does (server-projected, fee-projection.ts) — every fee delivery will charge,
+  // then by the profile's Payment flag:
+  //   Payment ON  → Final price − estimated fees = Estimated profit
+  //   Payment OFF → the estimated fees only (nothing is paid out)
+  const feeOpen =
+    !isDrop && !isVoid && !isReturned && !isDelivered && order.estimatedFees.length > 0;
+  const estFees = order.estimatedFees.reduce((n, f) => n + Number(f.amount), 0);
+  const estProfit = (Number(m.payableTotal) - estFees).toFixed(2);
+  const operationLines: Line[] = feeOpen
+    ? order.estimatedFees.map((f) => ({
+        label: f.label,
+        value: `≈ ${neg(f.amount)}`,
+        tone: "danger" as const,
+      }))
+    : baseOperationLines;
+  const merchantLines: Line[] = !feeOpen
+    ? baseMerchantLines
+    : order.paymentOn
+      ? [
+          { label: t("orders.tile.final"), value: signed(m.payableTotal), tone: "success" },
+          { label: t("orders.estimatedFees"), value: `≈ ${neg(estFees.toFixed(2))}`, tone: "danger" },
+          {
+            label: t("orders.estimatedProfit"),
+            value: `≈ ${money(estProfit.replace(/^-/, ""))}`,
+            tone: Number(estProfit) < 0 ? "danger" : "strong",
+            big: true,
+          },
+        ]
+      : [
+          { label: t("orders.tile.final"), value: money(m.payableTotal), tone: "muted" },
+          {
+            label: t("orders.feesToPay"),
+            value: `≈ ${money(estFees.toFixed(2))}`,
+            tone: "danger",
+            big: true,
+          },
+        ];
+
   const groups: Group[] = [];
   if (can.viewFees) {
     groups.push({
@@ -392,20 +431,22 @@ export function MiniFinance({
       ) : (
         <div
           className={cn(
-            // auto-fit: three side by side when they fit, one per row when they
-            // do not. Height is natural — no forced match to the client form.
-            "grid gap-2",
-            // `min(100%, 150px)` not a bare `150px`: in a container narrower
-            // than 150px (the pop-up on a phone) a fixed track min overflows
-            // and the panel clips it. This clamps the min to the container.
-            "[grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))]",
+            // Flex-wrap, not equal grid tracks: the Merchant block is sized to
+            // its OWN content (`max-content`) so "Estimated Profit ≈ 685.00"
+            // reads in full, and the other blocks take whatever is left (their
+            // labels ellipsise first). When the merchant block cannot fit next
+            // to the others it wraps onto its own full-width row.
+            "flex flex-wrap gap-2",
           )}
         >
           {groups.map((g) => (
             <div
               key={g.key}
               className={cn(
-                "flex flex-col rounded-[var(--radius-md)] border p-2.5",
+                "flex min-w-0 flex-col rounded-[var(--radius-md)] border p-2.5",
+                g.key === "merchant"
+                  ? "flex-[1_0_max-content]"
+                  : "flex-[1_1_150px]",
                 g.skin,
               )}
             >

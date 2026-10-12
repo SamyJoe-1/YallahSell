@@ -287,6 +287,8 @@ export class OrdersMapper {
       // Filter to the CURRENT epoch only. After a Reset the epoch increments,
       // but old rows stay in order_fees — showing all epochs duplicates every
       // fee the order carried before the reset.
+      estimatedFees: [],
+      paymentOn: o.financeManaged,
       fees: (o.fees ?? [])
         .filter((f: any) => f.epoch === o.epoch)
         .map((f: any) => ({

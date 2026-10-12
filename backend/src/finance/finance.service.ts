@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
+import { ORDER_FIN_NS } from '../orders/orders.cache';
 import { ActivityService } from '../activity/activity.service';
 import { AppException } from '../common/errors/app.exception';
 import {
@@ -366,6 +367,9 @@ export class FinanceService {
 
   private async invalidate(): Promise<void> {
     await this.cache.del(FinanceService.KEY);
+    // Queue badges / pop-up estimates are built from a profile's Payment flag
+    // and rates — rebuild them all.
+    await this.cache.bumpVersion(ORDER_FIN_NS);
   }
 
   /** Changed fields only, for the activity feed. */

@@ -351,6 +351,10 @@ export interface OrderDetail {
   items: OrderItemRow[];
   contacts: OrderContactRow[];
   fees: Array<{ feeKey: string; label: string; amount: string }>;
+  /** Fees delivery WILL charge (fee-profile orders still open). Empty otherwise. */
+  estimatedFees: Array<{ feeKey: string; label: string; amount: string }>;
+  /** The fee profile's CURRENT Payment flag; true for drop-shipping. */
+  paymentOn: boolean;
   money: OrderMoney;
   /**
    * Capabilities come from the SERVER. The client renders the buttons it is
@@ -626,6 +630,8 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          }
          contacts { id channel result note agentId agentLabel occurredAt createdAt }
          fees { feeKey label amount }
+         estimatedFees { feeKey label amount }
+         paymentOn
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
            freeGiftCost deliveryFee rtoFee callcenterFee operationFee estimatedOperationFee liftSplitBp marketerPrimaryNet

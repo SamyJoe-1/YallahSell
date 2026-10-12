@@ -708,6 +708,16 @@ export class OrderDetailModel {
   @Field(() => [OrderItemModel]) items!: OrderItemModel[];
   @Field(() => [OrderContactModel]) contacts!: OrderContactModel[];
   @Field(() => [OrderFeeModel]) fees!: OrderFeeModel[];
+  @Field(() => [OrderFeeModel], {
+    description:
+      'Fee-profile orders not yet delivered/returned/cancelled: every fee delivery WILL charge (already-accrued ones at their real amount). Empty otherwise. Same projection as the queue badge.',
+  })
+  estimatedFees!: OrderFeeModel[];
+  @Field({
+    description:
+      "The fee profile's CURRENT Payment flag (the order's own snapshot can be stale). true for drop-shipping.",
+  })
+  paymentOn!: boolean;
   @Field(() => OrderMoneyModel) money!: OrderMoneyModel;
 
   /**

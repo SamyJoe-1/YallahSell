@@ -2794,6 +2794,11 @@ type OrderDetail {
   dispatchStageLabelKey: String
   epoch: Int!
 
+  """
+  Fee-profile orders not yet delivered/returned/cancelled: every fee delivery WILL charge (already-accrued ones at their real amount). Empty otherwise. Same projection as the queue badge.
+  """
+  estimatedFees: [OrderFee!]!
+
   """Free-form pairs the source sent. Usually empty."""
   extra: [OrderExtra!]!
   feeProfileId: Int
@@ -2817,6 +2822,11 @@ type OrderDetail {
   nextDispatchStages: [OrderDispatchStage!]!
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
+
+  """
+  The fee profile's CURRENT Payment flag (the order's own snapshot can be stale). true for drop-shipping.
+  """
+  paymentOn: Boolean!
   qsAwb: String
   qsSubstatus: String
   status: OrderStatus!

@@ -177,6 +177,18 @@ function callsTone(attempts: number): OrderTone {
   return "success";
 }
 
+/**
+ * The order TYPE rides UNDER the status badge: a small solid dot + a muted
+ * label, never a second tinted pill (a same-hue pill under the status reads as
+ * a duplicate of it). Hues track TYPE_TONE 1:1.
+ */
+const TYPE_DOT: Record<OrderType, string> = {
+  drop_shipping: "bg-primary-500",
+  call_center: "bg-warning",
+  logistic: "bg-success",
+  full_operation: "bg-[var(--text-muted)]",
+};
+
 function PlusIcon() {
   return (
     <svg
@@ -677,7 +689,7 @@ export default function OrdersPage() {
           // `items-end` on the mobile card, where every value hugs the row's
           // end beside its label. 727px is the table→card cutover
           // (`useIsMobile`), so the two never disagree at a boundary width.
-          <div className="flex items-start max-[727px]:justify-end">
+          <div className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
             {/* ONE line: just the badge. Everything else is its hover title —
                 "<status> - <latest carrier status>" while in DIP, then the
                 order type and, for a logistic order in wfd, the dispatch stage. */}
@@ -707,6 +719,12 @@ export default function OrdersPage() {
                 .join(" · ")}
             />
             </button>
+            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+              <span
+                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_DOT[o.type])}
+              />
+              {TYPE_LABEL[o.type]}
+            </span>
           </div>
         ),
       },

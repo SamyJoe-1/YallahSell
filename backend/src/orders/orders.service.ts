@@ -57,6 +57,7 @@ import {
   orderCacheKey,
   orderFinKey,
   ORDER_FIN_TTL,
+  ORDER_FIN_NS,
   orderCountsKey,
   orderFilterOptKey,
   orderListKey,
@@ -75,6 +76,7 @@ import {
   type OrderType,
 } from './order-status';
 import { rollUp, settle, type LineInput } from './order-money';
+import { projectDeliveredFeeLines, sumFeeLines } from './fee-projection';
 import { SellPriceService } from '../pricing/sell-price.service';
 
 /**
@@ -1833,6 +1835,7 @@ export class OrdersService {
     type Badge = { kind: 'estimated' | 'actual' | 'fees'; amount: string } | null;
     const out = new Map<string, Badge>();
     if (orderIds.length === 0) return out;
+    const finVer = await this.cache.version(ORDER_FIN_NS);
     const keys = orderIds.map((id) => orderFinKey(id));
     const hits = await this.cache.mgetStrings(keys);
     const missing: bigint[] = [];
@@ -1840,10 +1843,17 @@ export class OrdersService {
       const raw = hits[i];
       if (raw === null) return void missing.push(id);
       try {
-        const v = JSON.parse(raw) as { k: string; a: string } | null;
+        const w = JSON.parse(raw) as {
+          v: number;
+          b: { k: string; a: string } | null;
+        };
+        // Built under an older fee-profile version → rebuild.
+        if (w.v !== finVer) return void missing.push(id);
         out.set(
           id.toString(),
-          v ? { kind: v.k as 'estimated' | 'actual' | 'fees', amount: v.a } : null,
+          w.b
+            ? { kind: w.b.k as 'estimated' | 'actual' | 'fees', amount: w.b.a }
+            : null,
         );
       } catch {
         missing.push(id);
@@ -1868,6 +1878,8 @@ export class OrdersService {
         callcenterFee: true,
         liftSplitBp: true,
         feesTotal: true,
+        grandTotal: true,
+        finalTotal: true,
         items: {
           select: {
             kind: true,
@@ -1880,18 +1892,66 @@ export class OrdersService {
       },
     });
 
-    // Accrued profile fees for the whole page: one grouped read.
-    const feeRows = await this.db.orderFee.groupBy({
-      by: ['orderId', 'epoch'],
+    // Accrued profile fees for the whole page: one read of the CURRENT-epoch
+    // rows, kept per fee key — the delivered projection below must know which
+    // keys already charged (uq_fees_event) so it never double-counts them.
+    const feeRows = await this.db.orderFee.findMany({
       where: { orderId: { in: missing } },
-      _sum: { amount: true },
+      select: { orderId: true, epoch: true, feeKey: true, amount: true },
     });
+    const epochOf = new Map(orders.map((o) => [o.id.toString(), o.epoch]));
     const accruedBy = new Map<string, Prisma.Decimal>();
+    const keysBy = new Map<string, Map<string, Prisma.Decimal>>();
     for (const f of feeRows) {
-      const o = orders.find((x) => x.id === f.orderId);
-      if (o && o.epoch === f.epoch)
-        accruedBy.set(f.orderId.toString(), f._sum.amount ?? ZERO);
+      const k = f.orderId.toString();
+      if (epochOf.get(k) !== f.epoch) continue;
+      accruedBy.set(k, (accruedBy.get(k) ?? ZERO).add(f.amount));
+      const m = keysBy.get(k) ?? new Map<string, Prisma.Decimal>();
+      m.set(f.feeKey, f.amount);
+      keysBy.set(k, m);
     }
+
+    // Fee profiles of the not-yet-billed non-drop orders — the price list the
+    // delivered outcome will be charged against.
+    const OPEN_END = ['delivered', 'returned', 'cancelled'];
+    const profileIds = [
+      ...new Set(
+        orders
+          .filter((o) => o.feeProfileId !== null)
+          .map((o) => o.feeProfileId as number),
+      ),
+    ];
+    const profiles = profileIds.length
+      ? await this.db.profileFee.findMany({
+          where: { id: { in: profileIds } },
+          select: { id: true, details: true, payment: true },
+        })
+      : [];
+    // `orders.finance_managed` is a SNAPSHOT of the profile's Payment flag taken
+    // at creation, so an order made while Payment was off keeps reading "off"
+    // after the contract is switched on (the recalc-finance CLI exists for that
+    // drift). The badge follows the profile's CURRENT flag — the contract the
+    // owner sees — and falls back to the snapshot only if the profile is gone.
+    const paymentBy = new Map(profiles.map((p) => [p.id, p.payment]));
+    const detailsBy = new Map(
+      profiles.map((p) => [
+        p.id,
+        p.details as Record<string, Record<string, string>> | null,
+      ]),
+    );
+    // Same projection the view pop-up uses (fee-projection.ts).
+    const projectDeliveredFees = (o: (typeof orders)[number]): Prisma.Decimal => {
+      const qty = (kind: string) =>
+        o.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
+      return sumFeeLines(
+        projectDeliveredFeeLines({
+          details: detailsBy.get(o.feeProfileId as number) ?? null,
+          accrued: keysBy.get(o.id.toString()) ?? new Map(),
+          upsellQty: qty('up_sell'),
+          crosssellQty: qty('cross_sell'),
+        }),
+      );
+    };
 
     // Live rates, only for drop-shipping orders that are not billed yet.
     const needsRate = orders.filter(
@@ -1943,13 +2003,30 @@ export class OrdersService {
       const feesNow = o.feesTotal ?? accrued;
       let badge: Badge = null;
 
-      if (
-        o.status === 'returned' ||
-        (o.feeProfileId !== null && !o.financeManaged)
-      ) {
+      if (o.status === 'returned') {
+        // A returned order owes only its real, final fees.
         badge = { kind: 'fees', amount: o.rtoFee.add(feesNow).toFixed(2) };
       } else if (o.status === 'cancelled') {
         if (accrued.gt(0)) badge = { kind: 'fees', amount: accrued.toFixed(2) };
+      } else if (o.feeProfileId !== null) {
+        // Fee-profile order (logistic / call centre / full operation). The
+        // profile's Payment flag decides what the widget means:
+        //   Payment ON  → profit  = final price − fees
+        //   Payment OFF → fees only (nothing is paid out, the merchant owes them)
+        // Not delivered yet → the fees delivery WILL charge (profile
+        // projection), flagged as an estimate; delivered → the real ones.
+        const open = !OPEN_END.includes(o.status);
+        const fees = open ? projectDeliveredFees(o) : feesNow;
+        const paymentOn = paymentBy.get(o.feeProfileId) ?? o.financeManaged;
+        if (paymentOn) {
+          const payable = o.finalTotal ?? o.grandTotal;
+          badge = {
+            kind: open ? 'estimated' : 'actual',
+            amount: payable.minus(fees).toFixed(2),
+          };
+        } else {
+          badge = { kind: 'fees', amount: fees.toFixed(2) };
+        }
       } else {
         const totals = rollUp(o.items as LineInput[], o.primaryTotal);
         let deliveryFee = o.deliveryFee;
@@ -1973,19 +2050,81 @@ export class OrdersService {
           freeGiftCost: totals.freeGiftCost,
           liftSplitBp: o.liftSplitBp,
         });
+        // Not delivered yet → the fees the delivered outcome WILL charge, not
+        // just what has accrued so far (before delivery most of the profile's
+        // events have not fired, so "accrued" alone overstates the profit).
+        const fees =
+          o.feeProfileId !== null && !OPEN_END.includes(o.status)
+            ? projectDeliveredFees(o)
+            : feesNow;
         badge = {
           kind: o.status === 'delivered' ? 'actual' : 'estimated',
-          amount: s.payout.minus(feesNow).toFixed(2),
+          amount: s.payout.minus(fees).toFixed(2),
         };
       }
       out.set(o.id.toString(), badge);
       entries.push([
         orderFinKey(o.id),
-        JSON.stringify(badge ? { k: badge.kind, a: badge.amount } : null),
+        JSON.stringify({
+          v: finVer,
+          b: badge ? { k: badge.kind, a: badge.amount } : null,
+        }),
       ]);
     }
     await this.cache.msetEx(entries, ORDER_FIN_TTL);
     return out;
+  }
+
+  /**
+   * The view pop-up's twin of the queue badge: the fees an open fee-profile
+   * order will owe if delivered, line by line, plus the profile's CURRENT
+   * Payment flag. One profile read; the order document supplies items and the
+   * accrued rows. Same `projectDeliveredFeeLines` as `finBadgesFor`.
+   */
+  async estimatedFeesFor(
+    order: {
+      feeProfileId: number | null;
+      financeManaged: boolean;
+      epoch: number;
+      items: Array<{ kind: string; qty: number }>;
+      fees?: Array<{ feeKey: string; epoch: number; amount: Prisma.Decimal }>;
+    },
+    status: string,
+  ): Promise<{
+    lines: Array<{ feeKey: string; label: string; amount: string }>;
+    paymentOn: boolean;
+  }> {
+    if (order.feeProfileId === null)
+      return { lines: [], paymentOn: order.financeManaged };
+    const profile = await this.db.profileFee.findUnique({
+      where: { id: order.feeProfileId },
+      select: { details: true, payment: true },
+    });
+    const paymentOn = profile?.payment ?? order.financeManaged;
+    if (['delivered', 'returned', 'cancelled'].includes(status))
+      return { lines: [], paymentOn };
+    const accrued = new Map<string, Prisma.Decimal>();
+    for (const f of order.fees ?? [])
+      if (f.epoch === order.epoch) accrued.set(f.feeKey, f.amount);
+    const qty = (kind: string) =>
+      order.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
+    const lines = projectDeliveredFeeLines({
+      details: (profile?.details ?? null) as Record<
+        string,
+        Record<string, string>
+      > | null,
+      accrued,
+      upsellQty: qty('up_sell'),
+      crosssellQty: qty('cross_sell'),
+    });
+    return {
+      lines: lines.map((l) => ({
+        feeKey: l.feeKey,
+        label: l.label,
+        amount: l.amount.toFixed(2),
+      })),
+      paymentOn,
+    };
   }
 
   /**
