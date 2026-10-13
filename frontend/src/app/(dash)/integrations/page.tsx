@@ -429,6 +429,19 @@ export default function IntegrationsPage() {
           onSelect: log.show,
           permission: "integrations.view",
         },
+        // Options-menu only, and only for a merchant an admin granted
+        // `integrations.fetch` to as a custom permission override.
+        {
+          key: "fetch",
+          label: "Fetch",
+          icon: <DownloadIcon />,
+          tone: "warning" as const,
+          menu: true,
+          hidden: (r: IntegrationRow) => r.type !== "google_sheet",
+          disabled: (r: IntegrationRow) => pendingRow === r.id,
+          onSelect: (r: IntegrationRow) => void runFetch(r),
+          permission: "integrations.fetch",
+        },
       ]
     : [
         {
