@@ -28,6 +28,8 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "order-money:verify": "ts-node -r tsconfig-paths/register src/cli/order-money-verify.ts",
+    "order-money:rebuild:prod": "node dist/src/cli/order-money-rebuild.js",
+    "order-money:verify:prod": "node dist/src/cli/order-money-verify.js",
     "order-money:rebuild": "ts-node -r tsconfig-paths/register src/cli/order-money-rebuild.ts",
     "orders:recalc-finance": "ts-node -r tsconfig-paths/register src/cli/recalc-finance.ts",
     "softdelete:verify": "ts-node -r tsconfig-paths/register src/cli/soft-delete-verify.ts",
