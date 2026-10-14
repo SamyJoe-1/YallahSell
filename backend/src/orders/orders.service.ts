@@ -1160,7 +1160,11 @@ export class OrdersService {
    */
   async moneySummary(viewer: Viewer, f: OrderListFilter) {
     const scope = this.rollupScope(viewer, f);
-    if (scope) return this.moneyFromRollup(viewer, f, scope);
+    // Only once the rollup has been fully backfilled — before that it holds
+    // just the orders written since deploy and would show partial totals.
+    if (scope && (await this.rollup.isReady())) {
+      return this.moneyFromRollup(viewer, f, scope);
+    }
     return this.moneyLive(viewer, f);
   }
 

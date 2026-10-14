@@ -64,6 +64,11 @@ const FLUSH_AT = 2000;
 const RECONCILE_EVERY_MS = 24 * 60 * 60 * 1000;
 const RECONCILE_DAYS = 2;
 const DEADLOCK_RETRIES = 3;
+const BACKFILL_DELAY_MS = 5_000;
+const BACKFILL_LOCK = 'ordmoney:backfill';
+const BACKFILL_LOCK_TTL = 6 * 60 * 60;
+/** Sentinel snapshot row: `order_id = 0` is never a real order. Its presence = backfilled. */
+const READY_ID = 0n;
 
 interface OrderRow {
   id: bigint;
@@ -275,6 +280,16 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit(): void {
+    // First boot after migration 074 (or after the table was emptied): the
+    // rollup knows only the orders written since deploy, so it must NOT serve
+    // reads until a full backfill has completed. Kick it off in the background;
+    // until it finishes, `OrdersService.moneySummary` answers from the live scan.
+    const kick = setTimeout(() => {
+      void this.ensureBackfill().catch((e: Error) =>
+        this.logger.error(`order money backfill failed: ${e.message}`),
+      );
+    }, BACKFILL_DELAY_MS);
+    kick.unref();
     // Daily drift sweep. Idempotent, so several instances each running it is
     // harmless (just redundant). `unref` so it never holds the process open.
     this.reconcileTimer = setInterval(() => {
@@ -466,6 +481,63 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  // ── readiness / backfill ─────────────────────────────────────────────────
+
+  private ready = false;
+  private readyCheckedAt = 0;
+
+  /**
+   * True once a full backfill has completed. Until then the rollup holds only
+   * the orders written since it was deployed, and serving it would show partial
+   * totals (the 2026-10-14 production incident: "15 orders", Earnings $0).
+   * The marker is a DB row, so it survives a Redis flush and a restart; a
+   * negative answer is re-checked every 30s so a backfill finishing on another
+   * instance is picked up without a restart.
+   */
+  async isReady(): Promise<boolean> {
+    if (this.ready) return true;
+    if (Date.now() - this.readyCheckedAt < 30_000) return false;
+    this.readyCheckedAt = Date.now();
+    try {
+      const r = await this.db.$queryRaw<Array<{ n: number }>>(
+        Prisma.sql`SELECT 1 AS n FROM order_money_snap WHERE order_id = ${READY_ID} LIMIT 1`,
+      );
+      this.ready = r.length > 0;
+    } catch {
+      this.ready = false; // table missing / DB hiccup → safe path (live scan)
+    }
+    return this.ready;
+  }
+
+  private async markReady(): Promise<void> {
+    await this.db.$executeRaw(Prisma.sql`
+      INSERT IGNORE INTO order_money_snap
+        (order_id, day, merchant_id, agent_id, country_id, type, status,
+         currency_code, exchange_rate, grand, margin, ret_fees)
+      VALUES (${READY_ID}, '1970-01-01', 0, 0, 0, 'ready', 'ready', 'XXX', 1, 0, 0, 0)`);
+    this.ready = true;
+  }
+
+  /**
+   * Full backfill if the marker is missing. One instance wins the lock; the
+   * rest skip and keep serving the live scan until they see the marker.
+   */
+  async ensureBackfill(): Promise<void> {
+    if (await this.isReady()) return;
+    const won = await this.cache.setNx(BACKFILL_LOCK, '1', BACKFILL_LOCK_TTL);
+    if (!won) return;
+    this.logger.warn('order money rollup not backfilled — running full backfill in the background');
+    const t = Date.now();
+    try {
+      const r = await this.reconcile(null);
+      this.logger.warn(
+        `order money backfill done: ${r.scanned} order(s) in ${((Date.now() - t) / 1000).toFixed(1)}s`,
+      );
+    } finally {
+      await this.cache.del(BACKFILL_LOCK);
+    }
+  }
+
   // ── reconcile / backfill ─────────────────────────────────────────────────
 
   /**
@@ -516,8 +588,9 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
     await this.db.$executeRaw(
       Prisma.sql`DELETE FROM order_money_daily WHERE orders = 0 AND grand = 0 AND margin = 0 AND ret_fees = 0`,
     );
-    if (fixed > 0) {
-      this.logger.warn(`order money reconcile corrected ${fixed} order(s)`);
+    if (days === null) await this.markReady();
+    if (fixed > 0 || days === null) {
+      if (fixed > 0) this.logger.warn(`order money reconcile corrected ${fixed} order(s)`);
       await this.cache.bumpVersion(ORDER_MONEY_NS);
     }
     return { scanned, fixed };
