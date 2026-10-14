@@ -40,11 +40,22 @@ import { useTightBar } from "./useIsMobile";
  * `drop-shadow` filter on the group — it follows the composite silhouette,
  * bump included, instead of outlining each piece.
  *
+ * SEPARATION FROM THE PAGE
+ * The bar uses `--surface-raised` + `--border-strong`, not `--surface`/`--border`
+ * (the card tokens): on dark those are a few shades off the page and the bar
+ * read as part of it. Raised is one step lighter than cards in dark and pure
+ * white on the light page; the halo comes from `--cs-bar-shadow`.
+ *
  * Every number below was verified in the browser at 320px and 390px, not
  * eyeballed.
  */
 
-/** Shorter than the previous 62px: this is a control strip, not a nav bar. */
+/**
+ * Back to the original 54px. The labels under the icons take NO height: they are
+ * absolutely positioned inside the 44px touch target (see `BarLabel`), so adding
+ * or changing a caption can never grow the bar. The bump geometry derives from
+ * this number.
+ */
 const BAR_H = 54;
 const FAB = 52;
 /** Gap from the screen edges and from the bottom. */
@@ -224,6 +235,27 @@ export function MobileActionBar({
           <RoadSurface bump={!!primary} />
 
           {/*
+            ENTRANCE SWEEP — a band of light runs once along the bar's edge,
+            bump included, when the page opens ("hello, I'm here").
+
+            It is the same outline drawn again with no fill and a bright edge,
+            revealed through a moving gradient mask (see `.cs-bar-sweep`). The
+            mask clips to its own box, and the bump rises ABOVE the bar, so the
+            masked wrapper is taller than the bar by HEAD (+ room for the
+            glow) and the outline sits in an inner box at the bar's own size.
+            Pointer-transparent and hidden under reduced-motion.
+          */}
+          <div
+            aria-hidden="true"
+            className="cs-bar-sweep pointer-events-none absolute inset-x-0 bottom-0"
+            style={{ height: BAR_H + HEAD + 16 }}
+          >
+            <div className="absolute inset-x-0 bottom-0" style={{ height: BAR_H }}>
+              <RoadSurface bump={!!primary} glow />
+            </div>
+          </div>
+
+          {/*
             `items-center` with equal padding top and bottom — the icons sit on
             the true vertical centre. The previous version padded only the top,
             which pushed everything a few pixels low.
@@ -302,15 +334,26 @@ export function MobileActionBar({
  * segment's fill colour, so the seams have nothing to show. The segment's SVG
  * overflows upward — the parent must never clip it.
  */
-function RoadSurface({ bump }: { bump: boolean }) {
-  const shadow = { filter: "drop-shadow(0 6px 12px rgba(0,0,0,0.22))" };
+function RoadSurface({ bump, glow = false }: { bump: boolean; glow?: boolean }) {
+  // `glow` draws the same outline with no fill and a bright edge — the layer the
+  // one-time entrance sweep is masked onto. Inline styles (not classes) because
+  // the colours switch at runtime.
+  const fill = glow ? "transparent" : "var(--surface-raised)";
+  const edge = glow ? "var(--color-primary-300, #93bbfd)" : "var(--border-strong)";
+  // The sweep line is 2px (the bar's own edge stays 1px) so the light reads as
+  // a beam, not a hairline.
+  const bw = glow ? "border-2" : "border";
+  const capStyle = { background: fill, borderColor: edge };
+  // Theme-aware (see globals.css): on dark a black shadow is invisible against
+  // a near-black page, so the dark value adds a faint brand-blue halo instead.
+  const shadow = glow ? undefined : { filter: "var(--cs-bar-shadow)" };
 
   if (!bump) {
     return (
       <div
         aria-hidden="true"
-        className="absolute inset-0 rounded-full border border-[var(--border)] bg-[var(--surface)]"
-        style={shadow}
+        className={cn("absolute inset-0 rounded-full", bw)}
+        style={{ ...shadow, ...capStyle }}
       />
     );
   }
@@ -324,7 +367,13 @@ function RoadSurface({ bump }: { bump: boolean }) {
       // seams the rest of this is built to hide.
       style={shadow}
     >
-      <div className="min-w-0 flex-1 rounded-s-full border border-e-0 border-[var(--border)] bg-[var(--surface)]" />
+      <div
+        className={cn("min-w-0 flex-1 rounded-s-full", bw)}
+        // Inline, not `border-e-0`: the thicker sweep border outranked the
+        // class and drew a vertical line at the seam — a box edge either side
+        // of the button. The inner side must have NO border at all.
+        style={{ ...capStyle, borderInlineEndWidth: 0 }}
+      />
       <div
         className="relative shrink-0"
         style={{ width: SEG_W, transform: `translate(0, ${SEAM_NUDGE}px)` }}
@@ -347,11 +396,23 @@ function RoadSurface({ bump }: { bump: boolean }) {
           viewBox={`${-OVERLAP} 0 ${SEG_W + OVERLAP * 2} ${SEG_H}`}
           fill="none"
         >
-          <path d={FILL_D} fill="var(--surface)" />
-          <path d={`${EDGE_D} ${BOTTOM_D}`} stroke="var(--border)" strokeWidth={1} />
+          <path d={FILL_D} fill={fill} />
+          {glow ? (
+            // 2px strokes, nudged half a pixel so they cover the same rows as
+            // the caps' 2px CSS borders (top edge hangs down, bottom hangs up).
+            <>
+              <path d={EDGE_D} stroke={edge} strokeWidth={2} transform="translate(0 0.5)" />
+              <path d={BOTTOM_D} stroke={edge} strokeWidth={2} transform="translate(0 -0.5)" />
+            </>
+          ) : (
+            <path d={`${EDGE_D} ${BOTTOM_D}`} stroke={edge} strokeWidth={1} />
+          )}
         </svg>
       </div>
-      <div className="min-w-0 flex-1 rounded-e-full border border-s-0 border-[var(--border)] bg-[var(--surface)]" />
+      <div
+        className={cn("min-w-0 flex-1 rounded-e-full", bw)}
+        style={{ ...capStyle, borderInlineStartWidth: 0 }}
+      />
     </div>
   );
 }
@@ -375,20 +436,34 @@ function BarButton({
       onClick={onClick}
       aria-label={label}
       className={cn(
-        // 44px touch target — the platform floor — inside a 54px bar.
-        "relative inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors " + ICON_BAR,
+        // 44px square — the touch floor; the label is positioned inside it.
+        "relative inline-flex h-11 w-11 items-center justify-center rounded-[14px] transition-colors " + ICON_BTN,
         active
           ? "text-primary-600 dark:text-primary-300"
-          : "text-[var(--text-body)] active:bg-[var(--surface-muted)]",
+          : "text-[var(--text-heading)] active:bg-primary-500/15",
       )}
     >
       {children}
+      <BarLabel>{label}</BarLabel>
       {badge ? (
-        <span className="absolute end-1 top-1 min-w-[16px] rounded-full bg-primary-600 px-1 text-[10px] font-bold leading-4 text-white">
+        <span className="absolute end-0 top-0 min-w-[18px] rounded-full bg-primary-600 px-1 text-center text-[11px] font-bold leading-[18px] text-white ring-2 ring-[var(--surface-raised)]">
           {badge}
         </span>
       ) : null}
     </button>
+  );
+}
+
+/**
+ * The caption under a bar icon. Absolutely positioned at the foot of the 44px
+ * button, so it is out of the layout flow and adds no height. The icon is
+ * lifted by ICON_BTN to make room. One line, clipped rather than wrapped.
+ */
+function BarLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="pointer-events-none absolute inset-x-0 bottom-[3px] block truncate text-center text-[10px] font-semibold leading-none">
+      {children}
+    </span>
   );
 }
 
@@ -404,6 +479,8 @@ function BarButton({
  */
 const ICON_FAB = "[&_svg]:!h-[28px] [&_svg]:!w-[28px]";
 const ICON_BAR = "[&_svg]:!h-[24px] [&_svg]:!w-[24px]";
+/** Bar buttons that carry a label: a touch smaller, so icon + text fit. */
+const ICON_BTN = "[&_svg]:!h-[20px] [&_svg]:!w-[20px] [&_svg]:-translate-y-[7px]";
 
 /**
  * The raised centre button.
@@ -441,15 +518,21 @@ function PrimaryAction({ action }: { action: HeaderAction }) {
  */
 function InlineAction({ action }: { action: HeaderAction }) {
   const cls =
-    "inline-flex h-11 w-11 items-center justify-center rounded-full text-accent-400 active:bg-[var(--surface-muted)] " + ICON_BAR;
+    "inline-flex h-11 w-11 items-center justify-center rounded-[14px] text-accent-400 active:bg-primary-500/15 " + ICON_BTN;
   const icon = action.icon ?? <StoreIcon />;
+  const body = (
+    <>
+      {icon}
+      <BarLabel>{action.label}</BarLabel>
+    </>
+  );
   return action.href ? (
     <Link href={action.href} className={cls} aria-label={action.label} title={action.label}>
-      {icon}
+      {body}
     </Link>
   ) : (
     <button type="button" onClick={action.onSelect} className={cls} aria-label={action.label} title={action.label}>
-      {icon}
+      {body}
     </button>
   );
 }

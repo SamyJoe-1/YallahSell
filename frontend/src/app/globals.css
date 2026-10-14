@@ -79,6 +79,7 @@
 
 /* Semantic surface tokens — flip with the theme. */
 :root {
+  --cs-bar-shadow: drop-shadow(0 8px 18px rgba(15,23,42,0.28)) drop-shadow(0 1px 2px rgba(15,23,42,0.18));
   --bg: var(--color-neutral-50);
   --surface: var(--color-neutral-0);
   --surface-muted: var(--color-neutral-100);
@@ -89,6 +90,7 @@
 }
 
 .dark {
+  --cs-bar-shadow: drop-shadow(0 0 1px rgba(96,165,250,0.45)) drop-shadow(0 6px 16px rgba(0,0,0,0.65)) drop-shadow(0 0 14px rgba(59,130,246,0.22));
   --bg: #0b0f14;
   --surface: #0d1b2a;
   --surface-muted: #142639;
@@ -3078,4 +3080,26 @@ html[lang="ar"] .mk-title {
   }
   .cs-badge-pill::after { opacity: 0; }
   .group:hover .cs-badge-pill { transform: none; }
+}
+
+/* Mobile action bar — one-time entrance sweep of light along the bar's edge.
+   A narrow bright band in a 300%-wide mask slides left→right once, 0.6s after
+   the bar mounts. `both` keeps the band off-screen before and after, so the
+   outline is invisible except while the band passes. */
+@keyframes cs-bar-sweep {
+  from { -webkit-mask-position: 100% 50%; mask-position: 100% 50%; }
+  to { -webkit-mask-position: 0% 50%; mask-position: 0% 50%; }
+}
+.cs-bar-sweep {
+  -webkit-mask-image: linear-gradient(100deg, transparent 0 38%, #000 50%, transparent 62% 100%);
+  mask-image: linear-gradient(100deg, transparent 0 38%, #000 50%, transparent 62% 100%);
+  -webkit-mask-size: 300% 100%;
+  mask-size: 300% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  filter: drop-shadow(0 0 8px rgba(147, 187, 253, 0.95));
+  animation: cs-bar-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) 0.6s 1 both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-bar-sweep { display: none; }
 }
