@@ -575,12 +575,50 @@ const COUNT_ARGS =
  * `?date=` window included. `overrides` carries the "My Orders" agent pin, which
  * the sidebar view injects and never puts in the URL.
  */
-export function fetchOrderStatusCounts(
+export interface OrderMoneyBlock {
+  count: number;
+  localAmount: string;
+  usdAmount: string;
+  /** Single currency → its code; mixed currencies → null (show USD only). */
+  currencyCode: string | null;
+  currencySymbol: string | null;
+}
+
+export interface OrderMoneySummary {
+  revenue: OrderMoneyBlock;
+  earnings: OrderMoneyBlock;
+  returns: OrderMoneyBlock;
+  delivered: number;
+  shipped: number;
+}
+
+const MONEY_BLOCK = "count localAmount usdAmount currencyCode currencySymbol";
+
+/** Revenue / Earnings / Returns for the cards under the status strip. */
+export function fetchOrderMoneySummary(
   q: URLSearchParams,
   overrides?: { agentId?: string | null; unassigned?: boolean },
-): Promise<Array<{ status: OrderStatus; count: number }>> {
+): Promise<OrderMoneySummary> {
+  return gql<{ orderMoneySummary: OrderMoneySummary }>(
+    `query OrderMoneySummary(${COUNT_VARS}) {
+       orderMoneySummary(${COUNT_ARGS}) {
+         revenue { ${MONEY_BLOCK} }
+         earnings { ${MONEY_BLOCK} }
+         returns { ${MONEY_BLOCK} }
+         delivered shipped
+       }
+     }`,
+    countVars(q, overrides),
+    { auth: true },
+  ).then((r) => r.orderMoneySummary);
+}
+
+function countVars(
+  q: URLSearchParams,
+  overrides?: { agentId?: string | null; unassigned?: boolean },
+): Record<string, unknown> {
   const v = listVars(q);
-  const vars: Record<string, unknown> = {
+  return {
     search: v.search,
     datePreset: v.datePreset,
     dateFrom: v.dateFrom,
@@ -597,13 +635,19 @@ export function fetchOrderStatusCounts(
     callCount: v.callCount,
     dateField: v.dateField,
   };
+}
+
+export function fetchOrderStatusCounts(
+  q: URLSearchParams,
+  overrides?: { agentId?: string | null; unassigned?: boolean },
+): Promise<Array<{ status: OrderStatus; count: number }>> {
   return gql<{ orderStatusCounts: Array<{ status: OrderStatus; count: number }> }>(
     `query OrderStatusCounts(${COUNT_VARS}) {
        orderStatusCounts(${COUNT_ARGS}) {
          status count
        }
      }`,
-    vars,
+    countVars(q, overrides),
     { auth: true },
   ).then((r) => r.orderStatusCounts);
 }

@@ -9,6 +9,7 @@ import { WalletModule } from '../wallet/wallet.module';
 import { ExportModule } from '../export/export.module';
 import { OrdersResolver } from './orders.resolver';
 import { OrdersService } from './orders.service';
+import { OrderMoneyModule } from './order-money.module';
 import { OrdersMapper } from './orders.mappers';
 import { OrderApplyService } from './order-apply.service';
 import { OrderMutationsService } from './order-mutations.service';
@@ -79,6 +80,8 @@ import { DispatchGateRegistry } from './dispatch-gate';
 @Module({
   imports: [
     CacheModule,
+    // Pre-summed money for the /orders cards; every order write touches it.
+    OrderMoneyModule,
     AuthModule,
     AuthzModule,
     ActivityModule,

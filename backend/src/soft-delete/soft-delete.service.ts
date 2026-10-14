@@ -1,4 +1,5 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from '@nestjs/common';
+import { OrderMoneyRollupService } from '../orders/order-money-rollup.service';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -193,6 +194,7 @@ export class SoftDeleteService {
     private readonly activity: ActivityService,
     private readonly reads: AdminReadCacheService,
     private readonly storefront: StorefrontPublisherService,
+    private readonly orderMoney: OrderMoneyRollupService,
   ) {}
 
   // ── SQL binding ────────────────────────────────────────────────────────────
@@ -1137,6 +1139,12 @@ export class SoftDeleteService {
    * would be a production incident of its own.
    */
   private async invalidate(rootType?: EntityKey | string, rootId?: string): Promise<void> {
+    // Archive / restore / purge of an order adds or removes its contribution to
+    // the /orders money cards. `sync` reads the row's CURRENT state, so it is
+    // right for all three (a purged row simply has no contribution).
+    if (rootType === 'order' && rootId && /^\d+$/.test(rootId)) {
+      this.orderMoney.touch([rootId]);
+    }
     // These strings MUST match the `NS` constants on the services that own the
     // caches — 'catalog' (CatalogService + CatalogProductService), 'admincount'
     // (AdminCountService), 'export' (AdminExportService), 'authz'

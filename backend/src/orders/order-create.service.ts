@@ -33,6 +33,7 @@
  * hypothetical here, it is what a bulk import IS.
  */
 
+import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -102,6 +103,7 @@ export class OrderCreateService {
     private readonly activity: ActivityService,
     private readonly actorLabels: ActorLabelService,
     private readonly signals: SignalsService,
+    private readonly rollup: OrderMoneyRollupService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -531,6 +533,7 @@ export class OrderCreateService {
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
     void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    this.rollup.touch([created.id]);
 
     /* ══════════════════════════════════════════════════════════════════════
      * THE ORDERS COUNTER (038) — and why it does nothing today

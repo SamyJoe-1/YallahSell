@@ -42,6 +42,7 @@
  *   order and a `done` job, and the retry is a no-op.
  */
 
+import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -108,6 +109,7 @@ export class OrderIngestService {
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
     private readonly signals: SignalsService,
+    private readonly rollup: OrderMoneyRollupService,
   ) {}
 
   /**
@@ -486,6 +488,7 @@ export class OrderIngestService {
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
     void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    this.rollup.touch([created.id]);
     this.activity.record({
       action: 'order.created',
       entityType: 'order',

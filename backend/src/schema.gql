@@ -3180,6 +3180,30 @@ type OrderMoney {
   totalProfit: String!
 }
 
+type OrderMoneyBlock {
+  count: Int!
+
+  """Single currency across the block → its code; mixed → null."""
+  currencyCode: String
+  currencySymbol: String
+
+  """Local-currency total (two decimals)."""
+  localAmount: String!
+
+  """The same total converted to USD (two decimals)."""
+  usdAmount: String!
+}
+
+type OrderMoneySummary {
+  delivered: Int!
+  earnings: OrderMoneyBlock!
+  returns: OrderMoneyBlock!
+  revenue: OrderMoneyBlock!
+
+  """Delivery-rate denominator: wfd + dip + delivered + returned."""
+  shipped: Int!
+}
+
 type OrderNeighbors {
   nextId: ID
   prevId: ID
@@ -4241,6 +4265,39 @@ type Query {
     limit: Int
     search: String
   ): [OrderMarketerOption!]!
+
+  """
+  Revenue / Earnings / Returns cards above the queue. Same filters as orderStatusCounts, cached with them.
+  """
+  orderMoneySummary(
+    """Assigned operator. The "My Orders" view pins this to the caller."""
+    agentId: ID
+    callCount: String
+
+    """Cancellation reason id."""
+    cancelReasonId: Int
+    cityId: ID
+    countryId: Int
+    dateField: OrderDateField
+    dateFrom: String
+    datePreset: DatePreset! = all
+    dateTo: String
+    dir: SortDir! = desc
+    ids: [ID!]
+    merchantId: ID
+    page: Int! = 1
+    perPage: Int! = 25
+    productIds: [Int!]
+    search: String
+    skuIds: [ID!]
+    sort: String
+    status: OrderStatus
+    statuses: [OrderStatus!]
+    type: OrderType
+
+    """Only orders with no assigned operator. Takes precedence over agentId."""
+    unassigned: Boolean
+  ): OrderMoneySummary!
 
   """
   Prev/Next targets for the order-view pager: the caller's pending/processing queue, ordered by id, no wrap. null at the ends.

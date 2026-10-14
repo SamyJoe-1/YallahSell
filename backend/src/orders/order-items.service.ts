@@ -48,6 +48,7 @@
  * order's merchant scope, whatever this file does.
  */
 
+import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -93,6 +94,7 @@ export class OrderItemsService {
     private readonly actorLabels: ActorLabelService,
     private readonly sellPrices: SellPriceService,
     private readonly sellRules: SellRulesService,
+    private readonly rollup: OrderMoneyRollupService,
   ) {}
 
   /**
@@ -473,6 +475,8 @@ export class OrderItemsService {
     await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
 
     await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    // Lines moved grand_total / costs — keep the money rollup in step.
+    this.rollup.touch([input.orderId]);
 
     await this.cache.bumpVersion(WALLET_LIST_NS);
   }
@@ -584,6 +588,8 @@ export class OrderItemsService {
     await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
 
     await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    // Lines moved grand_total / costs — keep the money rollup in step.
+    this.rollup.touch([orderId]);
 
     await this.cache.bumpVersion(WALLET_LIST_NS);
   }
@@ -631,6 +637,8 @@ export class OrderItemsService {
     await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
 
     await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    // Lines moved grand_total / costs — keep the money rollup in step.
+    this.rollup.touch([orderId]);
 
     await this.cache.bumpVersion(WALLET_LIST_NS);
   }
@@ -717,6 +725,8 @@ export class OrderItemsService {
     await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
 
     await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    // Lines moved grand_total / costs — keep the money rollup in step.
+    this.rollup.touch([orderId]);
 
     await this.cache.bumpVersion(WALLET_LIST_NS);
   }
@@ -809,6 +819,8 @@ export class OrderItemsService {
     await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
 
     await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    // Lines moved grand_total / costs — keep the money rollup in step.
+    this.rollup.touch([orderId]);
 
     await this.cache.bumpVersion(WALLET_LIST_NS);
   }

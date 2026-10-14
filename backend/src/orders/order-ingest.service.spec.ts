@@ -48,6 +48,7 @@ function harness(overrides: {
     { bumpVersion: jest.fn() } as never,
     { record: jest.fn() } as never,
     { recordIfExternal: jest.fn() } as never,
+    { touch: jest.fn() } as never,
   );
   const job: IntakeJob = {
     id: 1n,

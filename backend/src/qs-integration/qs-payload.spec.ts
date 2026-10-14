@@ -97,52 +97,52 @@ describe('buildQsPayload', () => {
 
 describe('mapQsStatus — QS → OUR order status', () => {
   it('new_order and approve both mean: order stays in dip', () => {
-    expect(mapQsStatus('new_order', 'Data Created')).toEqual({
+    expect(mapQsStatus('new_order')).toEqual({
       status: 'dip',
       hold: false,
       recognised: true,
     });
     // "Delivery On Progress" must NOT be mistaken for delivered.
-    expect(mapQsStatus('approve', 'Delivery On Progress')).toEqual({
+    expect(mapQsStatus('approve')).toEqual({
       status: 'dip',
       hold: false,
       recognised: true,
     });
   });
   it('cancel keeps the order in dip and raises a hold (no dip → cancelled edge)', () => {
-    expect(mapQsStatus('cancel', 'Cancel')).toEqual({
+    expect(mapQsStatus('cancel')).toEqual({
       status: 'dip',
       hold: true,
       recognised: true,
     });
   });
   it('an unknown word changes nothing and is flagged unrecognised', () => {
-    expect(mapQsStatus('weird_code', 'Something')).toEqual({
+    expect(mapQsStatus('weird_code')).toEqual({
       status: 'dip',
       hold: false,
       recognised: false,
     });
   });
   it('lets the owner extend the vocabulary from settings', () => {
-    const m = mapQsStatus('handed_over', 'x', { delivered: ['handed_over'] });
+    const m = mapQsStatus('handed_over', { delivered: ['handed_over'] });
     expect(m.status).toBe('delivered');
     expect(isFinal(m)).toBe(true);
   });
   it('lets the owner map QS-cancel to returned', () => {
-    const m = mapQsStatus('cancel', 'Cancel', { returned: ['cancel'] });
+    const m = mapQsStatus('cancel', { returned: ['cancel'] });
     expect(m).toEqual({ status: 'returned', hold: false, recognised: true });
   });
   it('only real order statuses ever come out', () => {
-    for (const [c, sub] of [
-      ['new_order', ''],
-      ['approve', ''],
-      ['cancel', ''],
-      ['x', 'y'],
-      ['delivered', ''],
-      ['rto', ''],
+    for (const [c] of [
+      ['new_order'],
+      ['approve'],
+      ['cancel'],
+      ['x'],
+      ['delivered'],
+      ['rto'],
     ]) {
       expect(['dip', 'delivered', 'returned']).toContain(
-        mapQsStatus(c, sub).status,
+        mapQsStatus(c).status,
       );
     }
   });

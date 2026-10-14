@@ -59,6 +59,9 @@ import {
   ORDER_FIN_TTL,
   ORDER_FIN_NS,
   orderCountsKey,
+  ORDER_MONEY_NS,
+  ORDER_MONEY_TTL,
+  orderMoneyKey,
   orderFilterOptKey,
   orderListKey,
   REASONS_KEY,
@@ -76,6 +79,13 @@ import {
   type OrderType,
 } from './order-status';
 import { rollUp, settle, type LineInput } from './order-money';
+import { foldMoneySummary, foldRollup } from './order-money-summary';
+import {
+  OrderMoneyRollupService,
+  isLocalMidnight,
+  localDay,
+  type RollupScope,
+} from './order-money-rollup.service';
 import { projectDeliveredFeeLines, sumFeeLines } from './fee-projection';
 import { SellPriceService } from '../pricing/sell-price.service';
 
@@ -261,6 +271,7 @@ export class OrdersService {
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
     private readonly sellPrices: SellPriceService,
+    private readonly rollup: OrderMoneyRollupService,
   ) {}
 
   /**
@@ -1087,6 +1098,160 @@ export class OrdersService {
           status: s,
           count: byStatus.get(s) ?? 0,
         }));
+      },
+    );
+  }
+
+  /**
+   * Can this filter be answered from `order_money_daily`? The rollup is keyed on
+   * day × merchant × agent × country × type × status, so it serves exactly those
+   * axes over whole-day CREATED windows. Everything else (free-text search,
+   * product/SKU, city, call-count, cancel reason, picked ids, any other date
+   * field, a window that starts or ends mid-day) needs the orders themselves and
+   * takes the live path. Returns `null` for those.
+   */
+  private rollupScope(viewer: Viewer, f: OrderListFilter): RollupScope | null {
+    if (
+      f.search?.trim() ||
+      f.productIds?.length ||
+      f.skuIds?.length ||
+      f.cityId ||
+      f.callCount ||
+      f.cancelReasonId ||
+      f.ids?.length ||
+      (f.dateField && f.dateField !== 'created')
+    ) {
+      return null;
+    }
+    const w = resolveDateWindow(
+      f.datePreset ?? DatePreset.all,
+      f.dateFrom ?? undefined,
+      f.dateTo ?? undefined,
+    );
+    if ((w.gte && !isLocalMidnight(w.gte)) || (w.lt && !isLocalMidnight(w.lt))) {
+      return null;
+    }
+    return {
+      viewerId: viewer.canViewAll ? null : viewer.id,
+      merchantId: f.merchantId ? BigInt(f.merchantId) : null,
+      agentId: f.agentId ? BigInt(f.agentId) : null,
+      unassigned: !!f.unassigned,
+      countryId: f.countryId ?? null,
+      type: f.type ?? null,
+      fromDay: w.gte ? localDay(w.gte) : null,
+      toDay: w.lt ? localDay(w.lt) : null,
+    };
+  }
+
+  /**
+   * The three money cards (Revenue / Earnings / Returns) under the status strip.
+   *
+   * TWO PATHS, one answer:
+   *  • ROLLUP (common filters): a small indexed SUM over `order_money_daily`
+   *    (migration 074), flat in the number of orders. Cache key
+   *    `ord:money:v<N>:<sig>` on ORDER_MONEY_NS, TTL 6h (combinatorial tier);
+   *    freshness is the version bump `OrderMoneyRollupService` fires when a
+   *    flush moves a row, so a batch of new orders shows within ~150ms.
+   *  • LIVE (search / product / SKU / city / call-count / cancel-reason / ids /
+   *    other date fields / mid-day windows): the original `GROUP BY` over
+   *    `orders`, cached 5m on ORDER_COUNTS_NS. Rare and exact.
+   * Both feed the same `foldRollup`, so the figures are identical by
+   * construction. Display only — never a mutation decision.
+   */
+  async moneySummary(viewer: Viewer, f: OrderListFilter) {
+    const scope = this.rollupScope(viewer, f);
+    if (scope) return this.moneyFromRollup(viewer, f, scope);
+    return this.moneyLive(viewer, f);
+  }
+
+  private async moneyFromRollup(
+    viewer: Viewer,
+    f: OrderListFilter,
+    scope: RollupScope,
+  ) {
+    const listOnly: OrderListFilter = {
+      ...f,
+      status: null,
+      statuses: null,
+      page: null,
+      perPage: null,
+      sort: null,
+      dir: null,
+    };
+    const v = await this.cache.version(ORDER_MONEY_NS);
+    return this.cache.getOrLoad(
+      orderMoneyKey(v, this.signature(viewer, listOnly)),
+      ORDER_MONEY_TTL,
+      async () => {
+        const groups = await this.rollup.groups(scope);
+        const symbols = await this.currencySymbols(
+          groups.map((g) => g.currencyCode),
+        );
+        return foldRollup(groups, (code) => symbols.get(code) ?? null);
+      },
+    );
+  }
+
+  private async currencySymbols(
+    codes: string[],
+  ): Promise<Map<string, string | null>> {
+    const symbols = new Map<string, string | null>();
+    await Promise.all(
+      [...new Set(codes)].map(async (code) => {
+        const row = await this.db.country.findFirst({
+          where: { currencyCode: code, currencySymbol: { not: null } },
+          select: { currencySymbol: true },
+        });
+        symbols.set(code, row?.currencySymbol ?? null);
+      }),
+    );
+    return symbols;
+  }
+
+  private async moneyLive(viewer: Viewer, f: OrderListFilter) {
+    const listOnly: OrderListFilter = {
+      ...f,
+      status: null,
+      statuses: null,
+      page: null,
+      perPage: null,
+      sort: null,
+      dir: null,
+    };
+    const sig = this.signature(viewer, listOnly);
+    const v = await this.cache.version(ORDER_COUNTS_NS);
+    return this.cache.getOrLoad(
+      orderCountsKey(v, `m:${sig}`),
+      ORDER_COUNTS_TTL,
+      async () => {
+        const grouped = await this.db.order.groupBy({
+          by: ['status', 'currencyCode', 'exchangeRate'],
+          where: this.whereFor(viewer, listOnly),
+          _count: { _all: true },
+          _sum: {
+            grandTotal: true,
+            primaryCostTotal: true,
+            liftCostTotal: true,
+            freeGiftCost: true,
+            deliveryFee: true,
+            callcenterFee: true,
+            rtoFee: true,
+            feesTotal: true,
+          },
+        });
+        const symbols = await this.currencySymbols(
+          grouped.map((g) => g.currencyCode),
+        );
+        return foldMoneySummary(
+          grouped.map((g) => ({
+            status: g.status,
+            currencyCode: g.currencyCode,
+            exchangeRate: g.exchangeRate,
+            count: g._count._all,
+            ...g._sum,
+          })),
+          (code) => symbols.get(code) ?? null,
+        );
       },
     );
   }

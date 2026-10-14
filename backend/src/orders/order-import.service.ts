@@ -81,6 +81,7 @@
  * typo is an importer nobody can use.
  */
 
+import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -260,6 +261,7 @@ export class OrderImportService {
     private readonly activity: ActivityService,
     private readonly actorLabels: ActorLabelService,
     private readonly cache: CacheService,
+    private readonly rollup: OrderMoneyRollupService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -719,6 +721,8 @@ export class OrderImportService {
     void this.cache.bumpVersion(REPORTS_CACHE_NS);
     void this.cache.bumpVersion(INSIGHTS_CACHE_NS);
     void this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+    // One touch for the whole chunk — the rollup batches it into a few upserts.
+    this.rollup.touch([...written.values()].map((w) => w.id));
 
     for (const s of staged) {
       const hit = written.get(s.key)!;

@@ -191,7 +191,7 @@ export class QsAdminService {
     const r = await this.gateway.bulkTracking(accountId, [...new Set(awbs)]);
     if (!r.ok) throw new Error(r.message);
     return r.data.map((t) => {
-      const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
+      const m = mapQsStatus(t.code, cfg.statusMap);
       return {
         ...t,
         orderStatus: m.status,

@@ -661,7 +661,7 @@ export class QsShipmentService {
   }> {
     // The stored status changes below on every path — drop the cached view of it.
     await this.orders.invalidateQsByShipment(shipmentId);
-    const m = mapQsStatus(t.code, t.substatus, cfg.statusMap);
+    const m = mapQsStatus(t.code, cfg.statusMap);
     if (!isFinal(m)) {
       await this.db.$executeRaw`
         UPDATE qs_shipments

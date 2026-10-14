@@ -3,6 +3,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { CacheModule } from '../cache/cache.module';
 import { AdminReadCacheModule } from '../admin/admin.read-cache.module';
 import { StorefrontModule } from '../cache-admin/storefront.module';
+import { OrderMoneyModule } from '../orders/order-money.module';
 import { SoftDeleteService } from './soft-delete.service';
 
 /**
@@ -14,7 +15,7 @@ import { SoftDeleteService } from './soft-delete.service';
  * The Archive SCREEN's queries live in the admin resolver for the same reason.
  */
 @Module({
-  imports: [PrismaModule, CacheModule, AdminReadCacheModule, StorefrontModule],
+  imports: [PrismaModule, CacheModule, AdminReadCacheModule, StorefrontModule, OrderMoneyModule],
   providers: [SoftDeleteService],
   exports: [SoftDeleteService],
 })

@@ -137,6 +137,18 @@ export const orderCountsKey = (version: number, signature: string): string =>
 export const ORDER_COUNTS_TTL = 5 * 60;
 
 /**
+ * The money cards (Revenue / Earnings / Returns) on /orders — namespace bumped
+ * by `OrderMoneyRollupService` ONLY when a flush actually moved a rollup row
+ * (and by its daily reconcile only on drift). Freshness is that bump; the TTL
+ * just reclaims the combinatorial keyspace (one key per filter combination),
+ * hence the 6h tier. Display only — never a mutation decision.
+ */
+export const ORDER_MONEY_NS = 'ordmoney';
+export const orderMoneyKey = (version: number, signature: string): string =>
+  `ord:money:v${version}:${signature}`;
+export const ORDER_MONEY_TTL = 6 * 60 * 60;
+
+/**
  * The assignable-operators list for the Assign dialog.
  *
  * Identity tier (§5.1): the staff directory changes a handful of times a

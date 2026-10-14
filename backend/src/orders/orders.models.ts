@@ -282,6 +282,33 @@ export class OrderStatusCountModel {
   @Field(() => Int) count!: number;
 }
 
+@ObjectType('OrderMoneyBlock')
+export class OrderMoneyBlockModel {
+  @Field(() => Int) count!: number;
+  @Field({ description: 'Local-currency total (two decimals).' })
+  localAmount!: string;
+  @Field({ description: 'The same total converted to USD (two decimals).' })
+  usdAmount!: string;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Single currency across the block → its code; mixed → null.',
+  })
+  currencyCode!: string | null;
+  @Field(() => String, { nullable: true }) currencySymbol!: string | null;
+}
+
+@ObjectType('OrderMoneySummary')
+export class OrderMoneySummaryModel {
+  @Field(() => OrderMoneyBlockModel) revenue!: OrderMoneyBlockModel;
+  @Field(() => OrderMoneyBlockModel) earnings!: OrderMoneyBlockModel;
+  @Field(() => OrderMoneyBlockModel) returns!: OrderMoneyBlockModel;
+  @Field(() => Int) delivered!: number;
+  @Field(() => Int, {
+    description: 'Delivery-rate denominator: wfd + dip + delivered + returned.',
+  })
+  shipped!: number;
+}
+
 /**
  * Prev/Next targets for the order-view pager. Either is null at the end of the
  * caller's queue — the button disables, it does not wrap. Ordered by `id`, so

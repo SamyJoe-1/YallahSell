@@ -19,6 +19,7 @@
  * another route into them.
  */
 
+import { OrderMoneyRollupService } from './order-money-rollup.service';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -128,6 +129,7 @@ export class OrderMutationsService {
     private readonly orders: OrdersService,
     private readonly notifications: NotificationsService,
     private readonly gates: DispatchGateRegistry,
+    private readonly rollup: OrderMoneyRollupService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -184,6 +186,10 @@ export class OrderMutationsService {
    * `false`: they do not move the order between status buckets.
    */
   private async invalidate(id: bigint, countsMoved = false): Promise<void> {
+    // EVERY order write ends here, so this is the one place the money rollup
+    // hears about status / agent / total changes. Fire-and-forget (see
+    // OrderMoneyRollupService); a failure never fails the write.
+    this.rollup.touch([id]);
     await this.cache.del(orderCacheKey(id), orderFinKey(id));
     // The queue rows show more than the status — agent, calls, totals, client —
     // so EVERY write to an order orphans the cached list, not only the ones that

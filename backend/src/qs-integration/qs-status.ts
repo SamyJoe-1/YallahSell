@@ -3,6 +3,9 @@ import type { QsTargetStatus, StatusMapOverride } from './qs.types';
 /**
  * QS status  →  OUR order status. A pure mapping table, nothing more.
  *
+ * Decided on the status CODE ONLY. The substatus is free text that may be empty
+ * or absent on QS's side, so it is never read here.
+ *
  * The module has NO statuses of its own. The only values that come out of here
  * are real order statuses from the order flow
  * (`wfd → dip → delivered | returned`):
@@ -60,14 +63,12 @@ export interface MappedStatus {
 
 export function mapQsStatus(
   code: string,
-  substatus: string,
   override?: StatusMapOverride | null,
 ): MappedStatus {
   const c = norm(code);
-  const s = norm(substatus);
   const extra = (k: keyof StatusMapOverride): Set<string> =>
     new Set((override?.[k] ?? []).map(norm));
-  const hit = (set: Set<string>): boolean => set.has(c) || set.has(s);
+  const hit = (set: Set<string>): boolean => set.has(c);
 
   // Overrides win: the owner corrects the vocabulary from real data.
   if (hit(extra('delivered'))) return known('delivered');
@@ -77,10 +78,6 @@ export function mapQsStatus(
   if (HOLD.has(c)) return hold();
   if (RETURNED.has(c)) return known('returned');
   if (DELIVERED.has(c)) return known('delivered');
-  // "Delivery On Progress" contains "deliver" and must NOT read as delivered, so
-  // the substatus is matched as a whole word at the START, never as a substring.
-  if (/^delivered\b/.test(s)) return known('delivered');
-  if (/^(returned|return to)\b/.test(s)) return known('returned');
   if (STAYS_IN_DIP.has(c)) return known('dip');
   return { status: 'dip', hold: false, recognised: false };
 }

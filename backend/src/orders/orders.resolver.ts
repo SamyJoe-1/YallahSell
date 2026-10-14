@@ -45,6 +45,7 @@ import {
   OrderProductFilterOptionModel,
   OrderSkuFilterOptionModel,
   OrderStatusCountModel,
+  OrderMoneySummaryModel,
   OrderTransitionResultModel,
   ProductOptionModel,
   QuickSearchModel,
@@ -240,6 +241,18 @@ export class OrdersResolver {
     )) as OrderStatusCountModel[];
   }
 
+  @Query(() => OrderMoneySummaryModel, {
+    description:
+      'Revenue / Earnings / Returns cards above the queue. Same filters as orderStatusCounts, cached with them.',
+  })
+  @Permissions('orders.view')
+  async orderMoneySummary(
+    @Args() args: OrderListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<OrderMoneySummaryModel> {
+    return this.orders.moneySummary(await this.viewer(me), args);
+  }
+
   /**
    * The dashboard navbar's omni-search box.
    *
@@ -385,14 +398,8 @@ export class OrdersResolver {
         actorLabel: null,
       },
     ];
-    // A logistic order is BORN in wfd + label_created, and again after a reset
-    // into wfd — neither writes a row, so the flow states it itself.
-    if (logistic) {
-      out.push(
-        this.flowEntry(new Date(order.createdAt), 'status', 'wfd', null, null),
-        this.flowEntry(new Date(order.createdAt), 'dispatch', null, null, 'label_created'),
-      );
-    }
+    // Only what has a source: creation + logged movements. No birth-time
+    // wfd / label_created is invented — a pending order never was there.
     for (const r of rows) {
       const at = r.occurredAt;
       const actor = showActor ? r.actorLabel : null;

@@ -58,7 +58,7 @@ function harness(rows: {
   );
   const version = jest.fn().mockResolvedValue(1);
   const cache = { getOrLoad, version };
-  const svc = new OrdersService(db as never, cache as never, {} as never);
+  const svc = new OrdersService(db as never, cache as never, {} as never, {} as never);
   return { svc, cache, order, product, orderItem };
 }
 
