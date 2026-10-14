@@ -132,7 +132,7 @@ export function skuScopeWhere(
         Prisma.sql`(${direct} OR EXISTS (
            SELECT 1 FROM my_products_skus mps
             WHERE mps.merchant_id = ${scope.merchantId}
-              AND mps.sku = s.code AND mps.product_id = s.product_id
+              AND mps.sku = ${SKU_CODE_EXPR} AND mps.product_id = s.product_id
         ))`,
       );
     } else {
@@ -165,6 +165,15 @@ export function skuScopeWhere(
  * otherwise (a seller's own wholesale units, or a seller's private share of our
  * pool). Expression on alias `s`.
  */
+/**
+ * 073: the SKU code lives on `sku_list`. A correlated PK lookup on alias `s`
+ * (product_skus) — usable in SELECT, WHERE and ORDER BY without adding a join
+ * to every query that shares the scope helpers.
+ */
+export const SKU_CODE_EXPR = Prisma.raw(
+  '(SELECT sl.code FROM sku_list sl WHERE sl.id = s.sku_list_id)',
+);
+
 export const OWNERSHIP_EXPR = Prisma.raw(
   `CASE WHEN s.owner_key = 0 AND s.sale_type = 'dropshipping' THEN 'MARKETPLACE' ELSE 'MERCHANT' END`,
 );
@@ -208,7 +217,7 @@ export function skuOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {
   const d = Prisma.raw(dir === 'ASC' ? 'ASC' : 'DESC');
   switch (field) {
     case 'PRODUCT':
-      return Prisma.sql`p.title_en ${d}, s.code ASC`;
+      return Prisma.sql`p.title_en ${d}, ${SKU_CODE_EXPR} ASC`;
     case 'OWNERSHIP':
       return Prisma.sql`ownership ${d}, s.stock ASC`;
     case 'BAND':
@@ -217,10 +226,10 @@ export function skuOrderBy(field: string, dir: 'ASC' | 'DESC'): Prisma.Sql {
     case 'COUNTRY':
       return Prisma.sql`c.code ${d}, s.stock ASC`;
     case 'STOCK':
-      return Prisma.sql`s.stock ${d}, s.code ASC`;
+      return Prisma.sql`s.stock ${d}, ${SKU_CODE_EXPR} ASC`;
     case 'SKU':
     default:
-      return Prisma.sql`s.code ${d}`;
+      return Prisma.sql`${SKU_CODE_EXPR} ${d}`;
   }
 }
 

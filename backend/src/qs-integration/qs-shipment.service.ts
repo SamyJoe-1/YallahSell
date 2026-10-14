@@ -951,7 +951,9 @@ export class QsShipmentService {
     const shelf = await this.db.$queryRaw<
       { id: bigint; code: string; stock: number | bigint }[]
     >(
-      Prisma.sql`SELECT id, code, stock FROM product_skus WHERE id IN (${Prisma.join(skuIds)})`,
+      Prisma.sql`SELECT s.id, l.code, s.stock FROM product_skus s
+                   JOIN sku_list l ON l.id = s.sku_list_id
+                  WHERE s.id IN (${Prisma.join(skuIds)})`,
     );
     const balance = new Map(
       shelf.map((s) => [s.id.toString(), Number(s.stock)]),
@@ -1017,8 +1019,9 @@ export class QsShipmentService {
 
   private async loadItems(orderIds: bigint[]): Promise<Map<string, ItemRow[]>> {
     const rows = await this.db.$queryRaw<ItemRow[]>(Prisma.sql`
-      SELECT i.order_id, i.sku_id, s.code, i.qty, i.unit_price
+      SELECT i.order_id, i.sku_id, l.code, i.qty, i.unit_price
         FROM order_items i JOIN product_skus s ON s.id = i.sku_id
+        JOIN sku_list l ON l.id = s.sku_list_id
        WHERE i.order_id IN (${Prisma.join(orderIds)})
        ORDER BY i.order_id, i.id`);
     const m = new Map<string, ItemRow[]>();

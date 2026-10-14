@@ -1,4 +1,7 @@
+"use client";
+
 import type { StockMovement } from "@/lib/api/product-pages";
+import { useRowsViewport } from "@/lib/useRowsViewport";
 import { SALE_TYPE_LABEL, type SaleType } from "./SaleTypeSections";
 
 /**
@@ -14,15 +17,39 @@ import { SALE_TYPE_LABEL, type SaleType } from "./SaleTypeSections";
  * that view would be the same data behind a different shape, and every future
  * change to a column would need to land twice.
  */
+/** Marketplace (the platform's own stock) or the merchant who owns it. */
+function OwnershipChip({ saleType, name }: { saleType: string; name?: string }) {
+  return saleType === "wholesale" ? (
+    <span
+      className="inline-flex max-w-[11rem] items-center truncate rounded-full bg-violet-500/12 px-2 py-0.5 text-[11px] font-semibold text-violet-700 dark:text-violet-300"
+      title={name ?? "Merchant"}
+    >
+      {name ?? "Merchant"}
+    </span>
+  ) : (
+    <span className="inline-flex items-center rounded-full bg-primary-500/12 px-2 py-0.5 text-[11px] font-semibold text-primary-700 dark:text-primary-300">
+      Marketplace
+    </span>
+  );
+}
+
 export function StockMovementsTable({
   movements,
   hasMore,
   emptyLabel = "Nothing has moved through stock yet.",
+  visibleRows,
+  ownerOf,
 }: {
   movements: StockMovement[];
   hasMore: boolean;
   emptyLabel?: string;
+  /** Show this many rows, then scroll vertically (the header stays put). Omit to show all. */
+  visibleRows?: number;
+  /** Who OWNS the stock of a SKU (the merchant of a Services SKU); the page already holds its SKUs. */
+  ownerOf?: (skuId: string) => string | undefined;
 }) {
+  // Hook first — it must run on every render, before the early return.
+  const { boxRef, style } = useRowsViewport(visibleRows ?? Number.MAX_SAFE_INTEGER);
   if (movements.length === 0) {
     return (
       <p className="p-8 text-center text-sm text-[var(--text-body)]">{emptyLabel}</p>
@@ -30,15 +57,17 @@ export function StockMovementsTable({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div>
+      <div ref={boxRef} className="overflow-auto" style={style}>
       <table className="w-full min-w-[54rem] text-sm">
-        <thead className="bg-[var(--surface-muted)]/60 text-[11px] uppercase tracking-wide text-[var(--text-body)]">
+        <thead className="sticky top-0 z-10 bg-[var(--surface-muted)] text-[11px] uppercase tracking-wide text-[var(--text-body)]">
           <tr>
             <th className="px-4 py-2.5 text-start font-semibold">Date</th>
             <th className="px-4 py-2.5 text-start font-semibold">SKU</th>
             <th className="px-4 py-2.5 text-start font-semibold">Label</th>
             <th className="px-4 py-2.5 text-start font-semibold">Type</th>
-            <th className="px-4 py-2.5 text-start font-semibold">Merchant</th>
+            <th className="px-4 py-2.5 text-start font-semibold">Ownership</th>
+            <th className="px-4 py-2.5 text-start font-semibold">By</th>
             <th className="px-4 py-2.5 text-end font-semibold">In / Out</th>
             <th className="px-4 py-2.5 text-end font-semibold">Balance</th>
           </tr>
@@ -54,8 +83,18 @@ export function StockMovementsTable({
               <td className="px-4 py-2.5 text-xs text-[var(--text-body)]">
                 {SALE_TYPE_LABEL[m.saleType as SaleType] ?? m.saleType}
               </td>
-              <td className="px-4 py-2.5 text-xs text-[var(--text-body)]">
-                {m.merchantName ?? ""}
+              <td className="px-4 py-2.5">
+                <OwnershipChip
+                  saleType={m.saleType}
+                  name={ownerOf?.(m.skuId) ?? m.merchantName}
+                />
+              </td>
+              <td className="px-4 py-2.5 text-xs">
+                {m.actorLabel ? (
+                  <span className="font-medium text-[var(--text)]">{m.actorLabel}</span>
+                ) : (
+                  <span className="text-[var(--text-muted)]">System</span>
+                )}
               </td>
               <td
                 className={`px-4 py-2.5 text-end font-semibold ${
@@ -69,6 +108,7 @@ export function StockMovementsTable({
           ))}
         </tbody>
       </table>
+      </div>
 
       {hasMore && (
         <p className="border-t border-[var(--border)] px-4 py-2.5 text-center text-xs text-[var(--text-body)]">

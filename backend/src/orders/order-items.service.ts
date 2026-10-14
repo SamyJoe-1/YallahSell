@@ -172,7 +172,7 @@ export class OrderItemsService {
         countryId: true,
         merchantKey: true,
         traderPrice: true,
-        code: true,
+        skuList: { select: { code: true } },
         isFreeGift: true,
         saleType: true,
       },
@@ -458,7 +458,7 @@ export class OrderItemsService {
         entityType: 'order',
         entityId: order.id,
         entityLabel: String(order.id),
-        summary: `Added ${input.qty} × ${sku.code} as ${input.kind}`,
+        summary: `Added ${input.qty} × ${sku.skuList.code} as ${input.kind}`,
         actorId,
         actorLabel,
       });

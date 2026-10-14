@@ -45,6 +45,11 @@ export type ActivityAction =
   // into `product.updated` would bury every warehouse movement in a feed of
   // description tweaks. The dedicated stock page reads `LIKE 'sku.%'`.
   | 'sku.stock_changed'
+  // The row moved to another code (its physical SKU changed) — the stock page's SKU edit.
+  | 'sku.code_changed'
+  // 073: a PHYSICAL total (sku_list) set by a person or a QS sync, apart from
+  // any owner row. Deliberately NOT `sku.` — the row ledgers read `sku.%`.
+  | 'sku_list.stock_changed'
   // An integration's lifecycle is not "updated". Verifying one claims a store
   // domain platform-wide, toggling it starts or stops real orders arriving, and
   // rotating its secret instantly breaks the URL pasted into somebody's Shopify

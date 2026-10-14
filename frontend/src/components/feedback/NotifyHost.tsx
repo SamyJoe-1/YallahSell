@@ -335,6 +335,15 @@ function ActionButton({
   buttonRef?: React.RefObject<HTMLButtonElement | null>;
 }) {
   const variant = action.variant ?? "primary";
+  // A tone is a solid, explicitly-coloured button (red = destructive, amber = cautious).
+  const toneColor =
+    action.tone === "danger"
+      ? statusColor("error")
+      : action.tone === "warning"
+        ? statusColor("warning")
+        : action.tone === "primary"
+          ? "var(--brand)"
+          : null;
   return (
     <button
       ref={buttonRef}
@@ -344,17 +353,17 @@ function ActionButton({
       }
       className={cn(
         "h-10 min-w-[7rem] rounded-full px-5 text-[13px] font-bold outline-none transition-all focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
-        variant === "primary" && "text-white hover:brightness-110",
+        (toneColor || variant === "primary") && "text-white hover:brightness-110",
         variant === "outline" &&
           "border border-[var(--border)] bg-[var(--surface-card)]/70 text-[var(--text-body)] hover:text-[var(--brand)]",
         variant === "ghost" &&
           "text-[var(--text-muted)] hover:text-[var(--text-body)]",
       )}
       style={
-        variant === "primary"
+        toneColor || variant === "primary"
           ? {
-              background: color,
-              boxShadow: `0 8px 22px color-mix(in srgb, ${color} 35%, transparent)`,
+              background: toneColor ?? color,
+              boxShadow: `0 8px 22px color-mix(in srgb, ${toneColor ?? color} 35%, transparent)`,
             }
           : undefined
       }

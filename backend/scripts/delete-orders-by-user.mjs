@@ -150,8 +150,8 @@ async function main() {
 
   for (const [skuId, qty] of outstanding) {
     await conn.query(
-      'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
-      [qty, qty, skuId],
+      'UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + ?, s.virtual_stock = s.virtual_stock + ?, l.stock = l.stock + ? WHERE s.id = ?',
+      [qty, qty, qty, skuId],
     );
   }
   console.log(`Stock restored for ${outstanding.size} SKUs.`);

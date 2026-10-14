@@ -134,15 +134,26 @@ export class StockBandService {
         product_id: number;
       }[]
     >(
-      `SELECT id, code, stock, stock_band, merchant_key, product_id
-         FROM product_skus
-        WHERE id IN (${placeholders})`,
+      `SELECT s.id, l.code, s.stock, s.stock_band, s.merchant_key, s.product_id
+         FROM product_skus s
+         JOIN sku_list l ON l.id = s.sku_list_id
+        WHERE s.id IN (${placeholders})`,
       ...skuIds,
     );
 
     const staged: StagedNotification[] = [];
 
-    for (const row of rows) {
+    // ▲ The driver returns INT UNSIGNED as BigInt on a raw query. Left as is,
+    // `stock` / `product_id` reached the notification's JSON `data` and every
+    // worsening alert died with "Do not know how to serialize a BigInt" (the
+    // band itself was saved, the alert was lost). Normalised once, here.
+    for (const raw of rows) {
+      const row = {
+        ...raw,
+        stock: Number(raw.stock),
+        product_id: Number(raw.product_id),
+        merchant_key: BigInt(raw.merchant_key),
+      };
       const next = StockBandService.bandOf(row.stock);
       if (next === row.stock_band) continue;
 

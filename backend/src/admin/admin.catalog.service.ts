@@ -193,7 +193,7 @@ export class AdminCatalogService {
           { descriptionRu: { contains: w } },
           { category: { nameEn: { contains: w } } },
           { category: { nameAr: { contains: w } } },
-          { product_skus: { some: { code: { contains: w } } } },
+          { product_skus: { some: { skuList: { code: { contains: w } } } } },
         ],
         (id) => {
           const n = intId(id);
@@ -218,7 +218,9 @@ export class AdminCatalogService {
         if (ids.length) or.push({ id: { in: ids } });
         if (codes.length) {
           or.push({ code: { in: codes } });
-          or.push({ product_skus: { some: { code: { in: codes } } } });
+          or.push({
+            product_skus: { some: { skuList: { code: { in: codes } } } },
+          });
         }
         if (codes.length && textWhere && 'AND' in textWhere) {
           or.push({ AND: textWhere.AND });
@@ -513,7 +515,7 @@ export class AdminCatalogService {
       orderBy: { id: 'asc' },
       select: {
         productId: true,
-        code: true,
+        skuList: { select: { code: true } },
         stock: true,
         traderPrice: true,
         saleType: true,
@@ -523,7 +525,7 @@ export class AdminCatalogService {
     for (const r of rows) {
       const list = out.get(r.productId) ?? [];
       list.push({
-        code: r.code,
+        code: r.skuList.code,
         stock: r.stock,
         price: r.traderPrice?.toFixed(2),
         currencyCode: r.country.currencyCode,

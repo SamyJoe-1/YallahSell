@@ -67,7 +67,8 @@ async function main(): Promise<void> {
 
   const cleanup = async (): Promise<void> => {
     // Children first — these are REAL deletes, undoing the fixture itself.
-    await catalog.$executeRawUnsafe(`DELETE FROM product_skus WHERE code LIKE '${TAG}%'`);
+    await catalog.$executeRawUnsafe(`DELETE s FROM product_skus s JOIN sku_list l ON l.id = s.sku_list_id WHERE l.code LIKE '${TAG}%'`);
+    await catalog.$executeRawUnsafe(`DELETE FROM sku_list WHERE code LIKE '${TAG}%'`);
     await catalog.$executeRawUnsafe(
       `DELETE FROM product_country_offers WHERE product_id IN (SELECT id FROM products WHERE slug LIKE '${TAG}%')`,
     );
@@ -137,7 +138,8 @@ async function main(): Promise<void> {
         await catalog.productSku.create({
           data: {
             productId: p.id, countryId: country.id,
-            code: `${TAG}-${suffix}-${i}`, varietyKey: `size:${i}`,
+            skuListId: (await catalog.skuList.create({ data: { productId: p.id, countryId: country.id, code: `${TAG}-${suffix}-${i}`, stock: 5, isDropshipping: true } })).id,
+            varietyKey: `size:${i}`,
             traderPrice: '100.00', stock: 5, shippingLaneId: lane.id,
           },
         });
@@ -196,7 +198,7 @@ async function main(): Promise<void> {
 
     // THE orphan check the requirement names explicitly.
     const orphans = await catalog.$queryRawUnsafe<Array<{ n: bigint }>>(
-      `SELECT COUNT(*) n FROM product_skus WHERE code LIKE '${TAG}%' AND country_id IS NULL`,
+      `SELECT COUNT(*) n FROM product_skus s JOIN sku_list l ON l.id = s.sku_list_id WHERE l.code LIKE '${TAG}%' AND s.country_id IS NULL`,
     );
     check('no SKU was orphaned to a NULL country_id', Number(orphans[0].n), 0);
 

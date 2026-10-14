@@ -2443,9 +2443,19 @@ type Mutation {
   qsSetEnabled(enabled: Boolean!): QsSettings!
 
   """
-  Sync one batch (≤ 100) of SKUs from QS. `bulk` applies the approved-admin-product gate; the row button does not.
+  APPLY chunk `chunk` of a scan: writes exactly what the scan found, each SKU guarded by the figures seen at scan time. Needs stock.sync-apply.
   """
-  qsStockSyncBatch(bulk: Boolean! = false, skuIds: [ID!]!): [QsStockSyncOutcome!]!
+  qsStockApply(chunk: Int!, scanId: ID!): [QsStockSyncOutcome!]!
+
+  """
+  SCAN one batch (≤ 100 physical SKUs) against QS. Writes NOTHING to stock; the findings are held server-side under the scan id for qsStockApply.
+  """
+  qsStockScan(chunk: Int!, scanId: ID!, skuListIds: [ID!]!): [QsStockSyncOutcome!]!
+
+  """
+  The row Syncing button: scan + apply of ONE SKU (the owner row `skuId`), behind its own confirmation. One owner → row + total; several → total only, the rest is unallocated.
+  """
+  qsStockSyncRow(skuId: ID!): [QsStockSyncOutcome!]!
   qsSyncNow: QsSyncResult!
   qsTestAccount(id: Int!): QsTestResult!
   recordClientError(input: RecordClientErrorInput!): String!
@@ -2536,6 +2546,18 @@ type Mutation {
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
   """
   setWalletTxnStatus(input: SetWalletTxnStatusInput!): Boolean!
+  skuListAllocate(input: SkuListAllocateInput!): [SkuListEntry!]!
+  skuListSetTotal(input: SkuListSetTotalInput!): SkuListEntry!
+
+  """
+  Change ONE owner rows SKU code. The row moves to that code (created if new); with several owners the others keep the old code. Refused if another product owns the code or this owner already has it.
+  """
+  skuRowSetCode(input: SkuRowCodeInput!): SkuListEntry!
+
+  """
+  Edit ONE owner rows stock directly. A sole owner moves the physical total with it; with several owners the units come from (or return to) what is unallocated, and anything beyond that changes the physical total — refused (rule allocation_excess) until confirmExcess.
+  """
+  skuRowSetStock(input: SkuRowStockInput!): SkuListEntry!
 
   """
   Generate a full-set export (xlsx or PDF) of one Stock Management table for the current filter.
@@ -3895,18 +3917,21 @@ type QsStockSyncOutcome {
   before: Int
   countryCode: String!
   message: String!
+  owners: Int!
   productId: String!
   productTitle: String!
   qsQuantity: Int
   skuCode: String!
-  skuId: ID!
+  skuId: String!
+  skuListId: ID!
   status: String!
+  unallocated: Int
 }
 
 type QsStockSyncPlan {
   batchSize: Int!
-  skuIds: [ID!]!
-  uniqueCodes: Int!
+  scanId: ID!
+  skuListIds: [ID!]!
 }
 
 type QsSyncResult {
@@ -4328,7 +4353,7 @@ type Query {
   qsShipments(from: DateTime, onlyFailed: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, state: String, to: DateTime): QsShipmentPage!
 
   """
-  Every platform SKU of an approved admin product — what the bulk sync covers. Ids only.
+  Every physical SKU of an approved admin product — what a bulk scan covers — and a fresh scan id. Ids only.
   """
   qsStockSyncPlan: QsStockSyncPlan!
   qsTrack(accountId: Int!, awbs: [String!]!): [QsTrackRow!]!
@@ -4358,6 +4383,16 @@ type Query {
   The stored status flow of an AWB. Served from our database; QS is called only when nothing is stored yet.
   """
   shipmentTracking(awb: String, orderId: ID): ShipmentTracking!
+
+  """
+  Physical SKUs of a product, of an id list, or every one with stock left to allocate.
+  """
+  skuLists(ids: [ID!], onlyUnallocated: Boolean, productId: Int): [SkuListEntry!]!
+
+  """
+  How many physical SKUs have units left to allocate (positive or negative).
+  """
+  skuListsToAllocateCount: Int!
   socialPlatforms: [SocialPlatformOption!]!
 
   """
@@ -4871,6 +4906,65 @@ type SitemapEntry {
 type SkuCrossSell {
   code: String!
   unitPrice: Money!
+}
+
+input SkuListAllocateInput {
+  confirmExcess: Boolean! = false
+  items: [SkuListAllocationInput!]!
+}
+
+input SkuListAllocationInput {
+  expectedStock: Int!
+  moves: [SkuListMoveInput!]!
+  skuListId: ID!
+}
+
+type SkuListEntry {
+  code: String!
+  countryCode: String!
+  id: ID!
+  isDropshipping: Boolean!
+  isServices: Boolean!
+  owners: [SkuListOwner!]!
+  productId: Int!
+  productTitle: String!
+  stock: Int!
+  unallocated: Int!
+}
+
+input SkuListMoveInput {
+  qty: Int!
+  skuId: ID!
+}
+
+type SkuListOwner {
+  active: Boolean!
+  countryCode: String!
+  editable: Boolean!
+  merchantName: String
+  saleType: String!
+  skuId: ID!
+  stock: Int!
+  variety: String
+}
+
+input SkuListSetTotalInput {
+  expectedStock: Int!
+  skuListId: ID!
+  stock: Int!
+}
+
+input SkuRowCodeInput {
+  code: String!
+  skuId: ID!
+}
+
+input SkuRowStockInput {
+  confirmExcess: Boolean! = false
+  expectedStock: Int!
+  skuId: ID!
+  stock: Int!
+  virtualStock: Int
 }
 
 type SkuSelection {

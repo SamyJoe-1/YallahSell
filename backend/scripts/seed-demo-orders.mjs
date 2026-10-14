@@ -47,9 +47,10 @@ if (UNDO) {
   await c.query(`DELETE FROM order_items WHERE order_id IN (${ORDER_IDS.join(',')})`);
   await c.query(`DELETE FROM orders WHERE id IN (${ORDER_IDS.join(',')})`);
   // Restore platform stock the confirmed demo order (90003) took.
-  await c.query(`UPDATE product_skus SET stock = stock + 4 WHERE id = 2060`); // Stanley 350ml
+  await c.query(`UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + (4), l.stock = l.stock + (4) WHERE s.id = 2060`); // Stanley 350ml (+ physical total, 073)
   await c.query(`DELETE FROM product_links WHERE id IN (900001, 900002)`);
   await c.query(`DELETE FROM product_skus WHERE id IN (900001, 900002)`); // demo wholesale SKUs
+  await c.query(`DELETE FROM sku_list WHERE code IN ('DEMO-WH-1206', 'DEMO-WH-1203') AND NOT EXISTS (SELECT 1 FROM product_skus s WHERE s.sku_list_id = sku_list.id)`);
   await c.query(`DELETE FROM profile_fees WHERE id = 90001`);
   console.log('demo orders, wholesale SKUs, links and fee profile removed; platform stock restored');
   await c.end();
@@ -68,13 +69,20 @@ await c.query(`
 `);
 
 // ── two demo wholesale SKUs, owned by the demo merchant ──────────────────────
+// 073: each physical SKU first (its total = the row's 50 units), then the row.
+await c.query(`
+  INSERT IGNORE INTO sku_list (country_id, code, product_id, is_services, stock)
+  VALUES (1, 'DEMO-WH-1206', 1206, 1, 50), (1, 'DEMO-WH-1203', 1203, 1, 50)
+`);
 await c.query(`
   INSERT IGNORE INTO product_skus
-    (id, product_id, country_id, code, variety_key, sale_type, merchant_id, merchant_key,
+    (id, product_id, country_id, sku_list_id, variety_key, sale_type, merchant_id, merchant_key,
      owner_key, trader_price, stock, active)
-  VALUES
-    (900001, 1206, 1, 'DEMO-WH-1206', '', 'wholesale', ${MERCHANT}, ${MERCHANT}, 0, 31.99, 50, 1),
-    (900002, 1203, 1, 'DEMO-WH-1203', '', 'wholesale', ${MERCHANT}, ${MERCHANT}, 0, 16.99, 50, 1)
+  SELECT 900001, 1206, 1, (SELECT id FROM sku_list WHERE country_id = 1 AND code = 'DEMO-WH-1206'),
+         '', 'wholesale', ${MERCHANT}, ${MERCHANT}, 0, 31.99, 50, 1
+  UNION ALL
+  SELECT 900002, 1203, 1, (SELECT id FROM sku_list WHERE country_id = 1 AND code = 'DEMO-WH-1203'),
+         '', 'wholesale', ${MERCHANT}, ${MERCHANT}, 0, 16.99, 50, 1
 `);
 
 // ── product_links: one cross-sell edge, one global free gift ────────────────
@@ -161,7 +169,7 @@ async function insertItem(orderId, merchantKey, item) {
   // Manually applied exactly what OrderApplyService.applyStock/settleFinance
   // would do, so the row looks like it went through the real flow: stock
   // taken, guard claimed, settlement posted. primaryNet = 1000-356-25 = 619.
-  await c.query(`UPDATE product_skus SET stock = stock - 4 WHERE id = 2060`);
+  await c.query(`UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + (-4), l.stock = l.stock + (-4) WHERE s.id = 2060`);
   await c.query(
     `INSERT INTO order_stock_moves (order_id, epoch, sku_id, qty, reason, actor_id) VALUES (90003,1,2060,-4,'confirm',?)`,
     [AGENT],
@@ -210,7 +218,7 @@ async function insertItem(orderId, merchantKey, item) {
     primaryTotal: 600.00, deliveryFee: 0.00,
   });
   await insertItem(90005, mk, { skuId: 900002, productId: 1203, kind: 'primary', qty: 3, unitCost: 16.99, unitPrice: null });
-  await c.query(`UPDATE product_skus SET stock = stock - 3 WHERE id = 900002`);
+  await c.query(`UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + (-3), l.stock = l.stock + (-3) WHERE s.id = 900002`);
   await c.query(
     `INSERT INTO order_stock_moves (order_id, epoch, sku_id, qty, reason, actor_id) VALUES (90005,1,900002,-3,'confirm',?)`,
     [AGENT],

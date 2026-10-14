@@ -602,6 +602,13 @@ async function main() {
       // order's own SKUs up straight in SQL — going through adjustStock would
       // fire stock-band notifications and pollute the counts this phase asserts.
       q(
+        // 073: the physical total first, by the exact top-up each row gets.
+        `UPDATE sku_list l JOIN product_skus s ON s.sku_list_id = l.id
+            SET l.stock = l.stock + GREATEST(500 - CAST(s.stock AS SIGNED), 0)
+          WHERE s.id IN (SELECT sku_id FROM order_items WHERE order_id = ${orderId})`,
+        { table: false },
+      );
+      q(
         `UPDATE product_skus SET stock = GREATEST(stock, 500), stock_band = 'ok'
            WHERE id IN (SELECT sku_id FROM order_items WHERE order_id = ${orderId})`,
         { table: false },
@@ -775,6 +782,13 @@ async function main() {
       q(`UPDATE orders SET agent_id = ${assigned.id} WHERE id = ${orderId}`, {
         table: false,
       });
+      q(
+        // 073: the physical total first, by the exact top-up each row gets.
+        `UPDATE sku_list l JOIN product_skus s ON s.sku_list_id = l.id
+            SET l.stock = l.stock + GREATEST(500 - CAST(s.stock AS SIGNED), 0)
+          WHERE s.id IN (SELECT sku_id FROM order_items WHERE order_id = ${orderId})`,
+        { table: false },
+      );
       q(
         `UPDATE product_skus SET stock = GREATEST(stock, 500), stock_band = 'ok'
            WHERE id IN (SELECT sku_id FROM order_items WHERE order_id = ${orderId})`,

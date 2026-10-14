@@ -101,6 +101,11 @@ export default function StockManagementPage() {
   const perms = useDashboardUser()?.permissions;
   const canViewSku = !!perms?.includes("products.view");
   const canEditSku = !!perms?.includes("products.stock");
+  // QS sync + allocation are ADMIN-ONLY grants no seller holds; every button
+  // below needs its own one (and the merchant dashboard never shows them).
+  const canSync = staff && !!perms?.includes("stock.sync");
+  const canApply = staff && !!perms?.includes("stock.sync-apply");
+  const canAllocate = staff && !!perms?.includes("stock.allocate");
   const skColumns = React.useMemo(() => {
     if (staff) {
       // Actions: staff only, never on the merchant dashboard. Same grants as
@@ -115,6 +120,8 @@ export default function StockManagementPage() {
             row={r}
             canView={canViewSku}
             canEdit={canEditSku}
+            canSync={canSync}
+            canAllocate={canAllocate}
             onSaved={() => {
               setSkReload((n) => n + 1);
               setMvReload((n) => n + 1);
@@ -127,7 +134,7 @@ export default function StockManagementPage() {
     return skuColumns
       .filter((c) => c.key !== "ownership" && c.key !== "stock")
       .map((c) => (c.key === "displayed" ? { ...c, label: "Stock" } : c));
-  }, [staff, canViewSku, canEditSku]);
+  }, [staff, canViewSku, canEditSku, canSync, canAllocate]);
 
   const [codeToId, setCodeToId] = React.useState<Map<string, number>>(new Map());
   React.useEffect(() => {
@@ -304,8 +311,11 @@ export default function StockManagementPage() {
         <ChartCard
           title="Product List"
           actions={
-            staff && canEditSku ? (
+            canSync || canAllocate ? (
               <StockSyncAll
+                canSync={canSync}
+                canApply={canApply}
+                canAllocate={canAllocate}
                 onDone={() => {
                   setSkReload((n) => n + 1);
                   setMvPage(1);

@@ -11,6 +11,22 @@ import { SignalsService } from '../signals/signals.service';
 import { StockBandService } from '../notifications/stock-band.service';
 import { AuthzService } from '../authz/authz.service';
 import { merchantRef } from '../common/merchant-ref';
+import {
+  dropOrphans,
+  lockForAllocation,
+  moveTotals,
+  refreshFlags,
+  resolveOrCreate,
+} from '../sku-list/sku-list.store';
+import { AllocationError, planAllocation } from '../sku-list/sku-list.math';
+import {
+  SkuListAllocateInput,
+  SkuListEntryModel,
+  SkuListOwnerModel,
+  SkuListSetTotalInput,
+  SkuRowCodeInput,
+  SkuRowStockInput,
+} from '../sku-list/sku-list.models';
 import { AppException } from '../common/errors/app.exception';
 import { LABELS, type ProductStatus } from '../catalog/product-status';
 import type {
@@ -321,6 +337,7 @@ export class AdminProductService {
             skus: {
               where: { deletedAt: null },
               orderBy: [{ ownerKey: 'asc' }, { varietyKey: 'asc' }],
+              include: { skuList: { select: { code: true } } },
             },
           },
         },
@@ -357,7 +374,7 @@ export class AdminProductService {
       sortOrder: o.sortOrder,
       skus: o.skus.map((s) => ({
         id: String(s.id),
-        code: s.code,
+        code: s.skuList.code,
         varietyKey: s.varietyKey,
         traderPrice: money(s.traderPrice),
         stock: s.stock,
@@ -1227,7 +1244,10 @@ export class AdminProductService {
     const rows = await this.db.productSku.findMany({
       where: { productId, deletedAt: null },
       orderBy: [{ countryId: 'asc' }, { ownerKey: 'asc' }, { varietyKey: 'asc' }],
-      include: { country: { select: { code: true } } },
+      include: {
+        country: { select: { code: true } },
+        skuList: { select: { code: true } },
+      },
     });
     if (rows.length === 0) {
       // Distinguishes "product has no SKUs" from "product does not exist" —
@@ -1356,7 +1376,10 @@ export class AdminProductService {
       // in the system resolves through any product's URL, and the permission
       // check on the product above it stops meaning anything.
       where: { id: BigInt(skuId), productId, deletedAt: null },
-      include: { country: { select: { code: true } } },
+      include: {
+        country: { select: { code: true } },
+        skuList: { select: { code: true } },
+      },
     });
     if (!row) throw AppException.notFound('That SKU does not exist on this product.');
     const sku = toStockSku(
@@ -1391,8 +1414,8 @@ export class AdminProductService {
     const canViewPii = await this.canSeeMerchantName(viewerId);
     const skus = await this.db.productSku.findMany({
       where: { productId, deletedAt: null },
-      select: { id: true, code: true, saleType: true, stock: true },
-    });
+      select: { id: true, skuList: { select: { code: true } }, saleType: true, stock: true },
+    }).then((rows) => rows.map(({ skuList, ...r }) => ({ ...r, code: skuList.code })));
     if (skus.length === 0) {
       const exists = await this.db.product.findFirst({
         where: { id: productId, deletedAt: null },
@@ -1484,7 +1507,10 @@ export class AdminProductService {
     // Actor labels for the order ledger (the correction rows already carry one,
     // captured at write time), and the ORDER's owning merchant/marketer — one
     // batched lookup each, never one per row.
-    const actorIds = ledger
+    // Manual corrections (activity_log) are written with the actor's ID only —
+    // the stored name is usually empty — so THEIR actors are resolved here too,
+    // or the log would say "System" for edits a person made.
+    const actorIds = [...ledger, ...corrections]
       .map((r) => r.actorId)
       .filter((v): v is bigint => v !== null);
     const [actorLabels, orderMerchantLabels] = await Promise.all([
@@ -1556,7 +1582,10 @@ export class AdminProductService {
         // Short on purpose — no order to name, so the pair IS the story.
         // No `merchantName`: a manual correction has no order to attribute.
         summary: `modified from ${pair[0]} to ${pair[1]}`,
-        actorLabel: r.actorLabel ?? undefined,
+        actorLabel:
+          r.actorLabel ??
+          (r.actorId !== null ? actorLabels.get(r.actorId.toString()) : undefined) ??
+          undefined,
         at: r.at,
       });
     }
@@ -1617,11 +1646,18 @@ export class AdminProductService {
     productId: number,
     input: SkuStockInput,
     actorId: bigint | null,
+    opts?: { totalTo?: number },
   ): Promise<AdminStockSkuModel> {
     const id = BigInt(input.skuId);
     const current = await this.db.productSku.findFirst({
       where: { id, productId, deletedAt: null },
-      select: { id: true, code: true, ownerKey: true, stock: true },
+      select: {
+        id: true,
+        skuListId: true,
+        skuList: { select: { code: true } },
+        ownerKey: true,
+        stock: true,
+      },
     });
     if (!current) throw AppException.notFound('That SKU does not exist on this product.');
     // Read only to say WHY. The guarantee is `ownerKey: 0` in the update's
@@ -1646,13 +1682,29 @@ export class AdminProductService {
       });
       if (res.count === 0) {
         throw AppException.conflict(
-          `Stock for ${current.code} moved while this page was open — it is no longer ${input.expectedStock}. Reload to see the current figure before adjusting it.`,
+          `Stock for ${current.skuList.code} moved while this page was open — it is no longer ${input.expectedStock}. Reload to see the current figure before adjusting it.`,
         );
+      }
+
+      // 073: a person typing this row's units is a physical change on the
+      // shelf — the total moves by the same delta, in this transaction, so
+      // unallocated is untouched. (`opts.totalTo` = QS sync of a sole owner:
+      // the total is SET to QS's figure instead.)
+      if (opts?.totalTo !== undefined) {
+        await tx.skuList.update({
+          where: { id: current.skuListId },
+          data: { stock: opts.totalTo },
+        });
+      } else {
+        await moveTotals(tx, [[current.skuListId, input.stock - input.expectedStock]]);
       }
 
       const row = await tx.productSku.findUniqueOrThrow({
         where: { id },
-        include: { country: { select: { code: true } } },
+        include: {
+        country: { select: { code: true } },
+        skuList: { select: { code: true } },
+      },
       });
 
       // The offer's `availableUnits` rollup is what the storefront and the
@@ -1685,9 +1737,9 @@ export class AdminProductService {
       action: 'sku.stock_changed',
       entityType: 'sku',
       entityId: input.skuId,
-      entityLabel: current.code,
+      entityLabel: current.skuList.code,
       summary:
-        `${current.code}: ${input.expectedStock} → ${input.stock} units ` +
+        `${current.skuList.code}: ${input.expectedStock} → ${input.stock} units ` +
         `(${delta >= 0 ? '+' : ''}${delta})` +
         (input.reason ? ` — ${input.reason}` : ''),
       actorId,
@@ -1718,6 +1770,477 @@ export class AdminProductService {
         await this.canSeeMerchantName(actorId),
       ),
     );
+  }
+
+  // ── 073: physical SKUs (sku_list) — read, edit total, allocate ─────────────
+
+  /**
+   * The physical SKUs behind one product (the table under the Drop-shipping /
+   * Services checkboxes), or behind an explicit id list (the bulk Allocate
+   * pop-up), or every one with something unallocated (`onlyUnallocated`).
+   *
+   * NOT CACHED: an admin-only editing surface whose next action is a write
+   * decided against these exact numbers (§5.1 hard limit — the cache is never
+   * the source of a mutation decision); bounded by `take`.
+   */
+  async skuLists(
+    args: { productId?: number; ids?: string[]; onlyUnallocated?: boolean; take?: number },
+    viewerId: bigint | null,
+  ): Promise<SkuListEntryModel[]> {
+    const take = Math.min(Math.max(1, args.take ?? 500), 1000);
+    const idList = (args.ids ?? []).filter((s) => /^\d+$/.test(s)).map((s) => BigInt(s));
+    // A physical SKU with no live owner row can be neither allocated, edited, sold nor deleted — it does not exist
+    // at application level, so it is never listed (its units stay in the table and return with a restored owner).
+    const where: Prisma.Sql[] = [
+      Prisma.sql`p.deleted_at IS NULL`,
+      Prisma.sql`EXISTS (SELECT 1 FROM product_skus o WHERE o.sku_list_id = l.id AND o.deleted_at IS NULL)`,
+    ];
+    if (args.productId != null) where.push(Prisma.sql`l.product_id = ${args.productId}`);
+    if (idList.length) where.push(Prisma.sql`l.id IN (${Prisma.join(idList)})`);
+    if (args.productId == null && !idList.length && !args.onlyUnallocated) return [];
+    // Something to allocate AND somebody to give it to: a SKU with no live owner row is not allocatable, so it is not listed.
+    const having = args.onlyUnallocated
+      ? Prisma.sql`HAVING unallocated <> 0 AND EXISTS (SELECT 1 FROM product_skus o WHERE o.sku_list_id = l.id AND o.deleted_at IS NULL)`
+      : Prisma.empty;
+    const lists = await this.db.$queryRaw<
+      Array<{
+        id: bigint;
+        code: string;
+        product_id: number;
+        title_en: string;
+        country_code: string;
+        is_dropshipping: number;
+        is_services: number;
+        stock: number;
+        unallocated: number | bigint;
+      }>
+    >(Prisma.sql`
+      SELECT l.id, l.code, l.product_id, p.title_en, c.code AS country_code,
+             l.is_dropshipping, l.is_services, l.stock,
+             CAST(l.stock - COALESCE((SELECT SUM(s.stock) FROM product_skus s
+                 WHERE s.sku_list_id = l.id AND s.deleted_at IS NULL), 0) AS SIGNED) AS unallocated
+        FROM sku_list l
+        JOIN products p ON p.id = l.product_id
+        JOIN countries c ON c.id = l.country_id
+       WHERE ${Prisma.join(where, ' AND ')}
+       ${having}
+       ORDER BY l.product_id, l.code
+       LIMIT ${take}`);
+    if (lists.length === 0) return [];
+    const rows = await this.db.productSku.findMany({
+      where: { skuListId: { in: lists.map((l) => l.id) }, deletedAt: null },
+      orderBy: [{ saleType: 'asc' }, { merchantKey: 'asc' }, { id: 'asc' }],
+      select: {
+        id: true,
+        skuListId: true,
+        saleType: true,
+        merchantId: true,
+        ownerKey: true,
+        varietyKey: true,
+        stock: true,
+        active: true,
+        country: { select: { code: true } },
+      },
+    });
+    const names = await this.merchantNames(
+      rows.map((r) => r.merchantId),
+      await this.canSeeMerchantName(viewerId),
+    );
+    const byList = new Map<string, SkuListOwnerModel[]>();
+    for (const r of rows) {
+      const k = r.skuListId.toString();
+      const list = byList.get(k) ?? [];
+      list.push({
+        skuId: r.id.toString(),
+        saleType: r.saleType,
+        merchantName: r.merchantId ? names.get(String(r.merchantId)) ?? `#${r.merchantId}` : undefined,
+        variety: r.varietyKey ? r.varietyKey.split('|').map((p) => p.split(':')[1] ?? p).join(' / ') : undefined,
+        countryCode: r.country.code,
+        stock: r.stock,
+        editable: r.ownerKey === 0n,
+        active: r.active,
+      });
+      byList.set(k, list);
+    }
+    return lists.map((l) => ({
+      id: l.id.toString(),
+      code: l.code,
+      productId: Number(l.product_id),
+      productTitle: l.title_en,
+      countryCode: l.country_code,
+      isDropshipping: Number(l.is_dropshipping) === 1,
+      isServices: Number(l.is_services) === 1,
+      stock: Number(l.stock),
+      unallocated: Number(l.unallocated),
+      owners: byList.get(l.id.toString()) ?? [],
+    }));
+  }
+
+  /** Physical SKUs with units left to allocate (either sign) — the Allocate button's badge. */
+  async countToAllocate(): Promise<number> {
+    const [r] = await this.db.$queryRaw<{ n: bigint }[]>`
+      SELECT COUNT(*) n
+        FROM sku_list l
+        JOIN products p ON p.id = l.product_id
+       WHERE p.deleted_at IS NULL
+         AND EXISTS (SELECT 1 FROM product_skus o WHERE o.sku_list_id = l.id AND o.deleted_at IS NULL)
+         AND l.stock <> COALESCE((SELECT SUM(s.stock) FROM product_skus s
+                                   WHERE s.sku_list_id = l.id AND s.deleted_at IS NULL), 0)`;
+    return Number(r?.n ?? 0);
+  }
+
+  /**
+   * Edit a physical TOTAL (the SKU table on the product page). Only the total
+   * moves; the owners' rows do not — the difference becomes unallocated, and
+   * the page opens Allocate. With exactly one live, editable owner there is
+   * nothing to decide, so that owner moves with it (same rule as a QS sync).
+   */
+  async setSkuListTotal(
+    input: SkuListSetTotalInput,
+    actorId: bigint | null,
+  ): Promise<SkuListEntryModel> {
+    const listId = BigInt(input.skuListId);
+    const sole = await this.db.$transaction(async (tx) => {
+      const locked = (await lockForAllocation(tx, [listId])).get(listId);
+      if (!locked) throw AppException.notFound('That SKU does not exist.');
+      if (locked.total !== input.expectedStock) {
+        throw AppException.conflict(
+          `The stock of ${locked.code} changed while this page was open — it is now ${locked.total}. Reload before editing it.`,
+        );
+      }
+      const editable = locked.rows.filter((r) => r.ownerKey === 0n);
+      if (locked.rows.length === 1 && editable.length === 1) {
+        // One owner: hand back to the single-row writer after the lock is
+        // released — it moves row + total together.
+        return { skuId: editable[0].skuId, stock: editable[0].stock, code: locked.code, productId: locked.productId };
+      }
+      await tx.skuList.update({ where: { id: listId }, data: { stock: input.stock } });
+      return null;
+    });
+    if (sole) {
+      const row = await this.db.productSku.findUniqueOrThrow({
+        where: { id: BigInt(sole.skuId) },
+        select: { virtualStock: true },
+      });
+      await this.adjustStock(
+        sole.productId,
+        {
+          skuId: sole.skuId,
+          stock: input.stock,
+          virtualStock: Math.max(0, row.virtualStock + (input.stock - sole.stock)),
+          expectedStock: sole.stock,
+          reason: 'Physical stock edited',
+        },
+        actorId,
+        { totalTo: input.stock },
+      );
+    } else {
+      this.activity.record({
+        action: 'sku_list.stock_changed',
+        entityType: 'sku_list',
+        entityId: input.skuListId,
+        entityLabel: null,
+        summary: `Physical stock ${input.expectedStock} → ${input.stock}`,
+        actorId,
+        diff: { stock: [input.expectedStock, input.stock] },
+      });
+      await this.invalidate();
+    }
+    const [entry] = await this.skuLists({ ids: [input.skuListId] }, actorId);
+    if (!entry) throw AppException.notFound('That SKU does not exist.');
+    return entry;
+  }
+
+  /**
+   * One owner row's stock typed directly on the product page.
+   *
+   *   sole owner of the physical SKU → the row AND the total follow (nothing
+   *     to decide, no confirmation);
+   *   several owners → the change is an allocation of ±d: it draws on (or
+   *     returns to) what is unallocated, and whatever goes beyond that changes
+   *     the physical total — refused until the person confirms.
+   */
+  async setRowStock(input: SkuRowStockInput, actorId: bigint | null): Promise<SkuListEntryModel> {
+    const id = BigInt(input.skuId);
+    const row = await this.db.productSku.findFirst({
+      where: { id, deletedAt: null },
+      select: { productId: true, skuListId: true, stock: true, virtualStock: true, ownerKey: true },
+    });
+    if (!row) throw AppException.notFound('That SKU does not exist.');
+    if (row.ownerKey !== 0n) {
+      throw AppException.forbidden("That SKU is a seller's own stock — not ours to edit.");
+    }
+    if (row.stock !== input.expectedStock) {
+      throw AppException.conflict(
+        `This SKU's stock changed while the page was open — it is now ${row.stock}. Reload before editing it.`,
+      );
+    }
+    const d = input.stock - row.stock;
+    if (d !== 0) {
+      const live = await this.db.productSku.count({ where: { skuListId: row.skuListId, deletedAt: null } });
+      if (live === 1) {
+        await this.adjustStock(
+          row.productId,
+          {
+            skuId: input.skuId,
+            stock: input.stock,
+            virtualStock: input.virtualStock ?? Math.max(0, row.virtualStock + d),
+            expectedStock: row.stock,
+            reason: 'Stock edited',
+          },
+          actorId,
+        );
+      } else {
+        const list = await this.db.skuList.findUniqueOrThrow({
+          where: { id: row.skuListId },
+          select: { stock: true },
+        });
+        await this.allocate(
+          {
+            items: [
+              {
+                skuListId: row.skuListId.toString(),
+                expectedStock: list.stock,
+                moves: [{ skuId: input.skuId, qty: d }],
+              },
+            ],
+            confirmExcess: input.confirmExcess,
+          },
+          actorId,
+        );
+      }
+    }
+    // Public (storefront) stock, set exactly — after the real stock has landed,
+    // so a refused / cancelled stock change never leaves a half-applied edit.
+    if (input.virtualStock !== undefined) {
+      const cur = await this.db.productSku.findUniqueOrThrow({
+        where: { id },
+        select: { stock: true, virtualStock: true },
+      });
+      if (cur.virtualStock !== input.virtualStock) {
+        await this.adjustStock(
+          row.productId,
+          {
+            skuId: input.skuId,
+            stock: cur.stock,
+            virtualStock: input.virtualStock,
+            expectedStock: cur.stock,
+            reason: 'Public stock edited',
+          },
+          actorId,
+        );
+      }
+    }
+    const [entry] = await this.skuLists({ ids: [row.skuListId.toString()] }, actorId);
+    if (!entry) throw AppException.notFound('That SKU does not exist.');
+    return entry;
+  }
+
+  /**
+   * Change ONE owner row's SKU code (the stock page's SKU edit).
+   *
+   * The row MOVES to the physical SKU of that code — created if it is new — and
+   * carries its own units with it: the old total loses them, the new one gains
+   * them. With a single owner this is simply a rename; with several, the others
+   * keep the old code. A code that belongs to another product, a different
+   * variant, or that this owner already holds is refused with a named error.
+   * An emptied physical SKU is removed (refused while it still holds
+   * unallocated units, so none vanish).
+   */
+  async setRowCode(input: SkuRowCodeInput, actorId: bigint | null): Promise<SkuListEntryModel> {
+    const code = input.code.trim();
+    if (!code) throw AppException.validation('A SKU code is required.');
+    const id = BigInt(input.skuId);
+    const row = await this.db.productSku.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        productId: true,
+        countryId: true,
+        skuListId: true,
+        stock: true,
+        saleType: true,
+        merchantKey: true,
+        varietyKey: true,
+        ownerKey: true,
+        skuList: { select: { code: true } },
+      },
+    });
+    if (!row) throw AppException.notFound('That SKU does not exist.');
+    if (row.ownerKey !== 0n) {
+      throw AppException.forbidden("That SKU is a seller's own stock — not ours to edit.");
+    }
+    const old = row.skuList.code;
+    let newListId = row.skuListId;
+    if (code !== old) {
+      newListId = await this.db.$transaction(async (tx) => {
+        const listId = await resolveOrCreate(tx, {
+          countryId: row.countryId,
+          code,
+          productId: row.productId,
+          varietyKey: row.varietyKey,
+        });
+        const clash = await tx.productSku.findFirst({
+          where: { skuListId: listId, saleType: row.saleType, merchantKey: row.merchantKey, id: { not: id } },
+          select: { id: true },
+        });
+        if (clash) {
+          throw AppException.validation(
+            row.saleType === 'wholesale'
+              ? `SKU "${code}" is already used by this merchant. Choose a different code.`
+              : `SKU "${code}" is already used under Drop-shipping. Choose a different code.`,
+          );
+        }
+        await tx.productSku.update({ where: { id }, data: { skuListId: listId } });
+        await moveTotals(tx, [
+          [row.skuListId, -row.stock],
+          [listId, row.stock],
+        ]);
+        await refreshFlags(tx, [row.skuListId, listId]);
+        await dropOrphans(tx, [row.skuListId]);
+        return listId;
+      });
+      this.activity.record({
+        action: 'sku.code_changed',
+        entityType: 'sku',
+        entityId: input.skuId,
+        entityLabel: code,
+        summary: `${old} → ${code}`,
+        actorId,
+        diff: { code: [old, code] },
+      });
+      await this.invalidate();
+      void this.cache.bumpVersion('reports');
+    }
+    const [entry] = await this.skuLists({ ids: [newListId.toString()] }, actorId);
+    if (!entry) throw AppException.notFound('That SKU does not exist.');
+    return entry;
+  }
+
+  /**
+   * Allocate unallocated units to owners — one SKU or many, ONE transaction.
+   *
+   * Rows and totals are locked (rows first, then totals — the order every
+   * stock writer uses), the plan is priced by `planAllocation` (sku-list.math),
+   * and an over-allocation is refused unless `confirmExcess` — the warning
+   * pop-up the person confirmed. Each moved row writes the same
+   * `sku.stock_changed` activity as a manual edit, so it appears in Stock
+   * Movements under the person who did it. Public stock moves with real stock
+   * (the gap is kept), and each touched market's `availableUnits` is
+   * recomputed in the same transaction.
+   */
+  async allocate(
+    input: SkuListAllocateInput,
+    actorId: bigint | null,
+  ): Promise<SkuListEntryModel[]> {
+    const listIds = [...new Set(input.items.map((i) => BigInt(i.skuListId)))];
+    if (listIds.length !== input.items.length) {
+      throw AppException.validation('Each SKU may appear once per allocation.');
+    }
+    const logs: Array<{ skuId: string; code: string; from: number; to: number; totalDelta: number }> = [];
+    const bandIds: bigint[] = [];
+    await this.db.$transaction(async (tx) => {
+      const locked = await lockForAllocation(tx, listIds);
+      const offers = new Set<string>();
+      for (const item of input.items) {
+        const id = BigInt(item.skuListId);
+        const l = locked.get(id);
+        if (!l) throw AppException.notFound('That SKU does not exist.');
+        if (l.total !== item.expectedStock) {
+          throw AppException.conflict(
+            `The stock of ${l.code} changed while this window was open — it is now ${l.total}. Reload and allocate again.`,
+          );
+        }
+        const moves = new Map<string, number>();
+        for (const m of item.moves) {
+          moves.set(m.skuId, (moves.get(m.skuId) ?? 0) + m.qty);
+        }
+        for (const [skuId, n] of moves) {
+          const row = l.rows.find((r) => r.skuId === skuId);
+          if (row && row.ownerKey !== 0n && n !== 0) {
+            throw AppException.forbidden(
+              `${l.code}: a seller's own units are their record of goods held — they cannot be allocated.`,
+            );
+          }
+        }
+        let plan;
+        try {
+          plan = planAllocation(l.total, l.rows, moves, input.confirmExcess);
+        } catch (e) {
+          if (e instanceof AllocationError) {
+            throw AppException.validation(`${l.code}: ${e.message}`, {
+              rule: input.confirmExcess ? 'allocation_invalid' : 'allocation_excess',
+              // What the physical total WOULD become — the pop-up shows just this.
+              code: l.code,
+              oldTotal: l.total,
+              newTotal: l.total + (e.excessInfo?.totalDelta ?? 0),
+            });
+          }
+          throw e;
+        }
+        for (const r of plan.rows) {
+          const d = r.to - r.from;
+          const done = await tx.$executeRaw`
+            UPDATE product_skus
+               SET stock = ${r.to},
+                   virtual_stock = GREATEST(CAST(virtual_stock AS SIGNED) + ${d}, 0),
+                   on_request = 0
+             WHERE id = ${BigInt(r.skuId)} AND stock = ${r.from} AND owner_key = 0`;
+          if (done === 0) {
+            throw AppException.conflict(`${l.code}: an owner's stock moved meanwhile. Reload and allocate again.`);
+          }
+          bandIds.push(BigInt(r.skuId));
+          logs.push({ skuId: r.skuId, code: l.code, from: r.from, to: r.to, totalDelta: 0 });
+        }
+        if (plan.totalDelta !== 0) {
+          await tx.$executeRaw`UPDATE sku_list SET stock = stock + ${plan.totalDelta} WHERE id = ${id}`;
+          logs.push({ skuId: '', code: l.code, from: l.total, to: l.total + plan.totalDelta, totalDelta: plan.totalDelta });
+        }
+        const touchedRows = await tx.productSku.findMany({
+          where: { id: { in: plan.rows.map((r) => BigInt(r.skuId)) } },
+          select: { productId: true, countryId: true },
+        });
+        for (const t of touchedRows) offers.add(`${t.productId}:${t.countryId}`);
+      }
+      for (const k of offers) {
+        const [productId, countryId] = k.split(':').map(Number);
+        const agg = await tx.productSku.aggregate({
+          where: { productId, countryId, ownerKey: 0, saleType: 'dropshipping', active: true, deletedAt: null },
+          _sum: { stock: true },
+        });
+        await tx.productCountryOffer.updateMany({
+          where: { productId, countryId },
+          data: { availableUnits: agg._sum.stock ?? 0 },
+        });
+      }
+    });
+
+    for (const g of logs) {
+      if (g.skuId) {
+        this.activity.record({
+          action: 'sku.stock_changed',
+          entityType: 'sku',
+          entityId: g.skuId,
+          entityLabel: g.code,
+          summary: `${g.code}: ${g.from} → ${g.to} units (${g.to - g.from >= 0 ? '+' : ''}${g.to - g.from}) — allocated`,
+          actorId,
+          diff: { stock: [g.from, g.to] },
+        });
+      } else {
+        this.activity.record({
+          action: 'sku_list.stock_changed',
+          entityType: 'sku_list',
+          entityId: null,
+          entityLabel: g.code,
+          summary: `${g.code}: physical stock ${g.from} → ${g.to} (confirmed over-allocation)`,
+          actorId,
+          diff: { stock: [g.from, g.to] },
+        });
+      }
+    }
+    await this.invalidate();
+    void this.cache.bumpVersion('reports');
+    if (bandIds.length) void this.stockBands.applyAndPublish(bandIds, actorId);
+    return this.skuLists({ ids: input.items.map((i) => i.skuListId) }, actorId);
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────
@@ -1911,15 +2434,50 @@ export class AdminProductService {
       where: { productId, countryId: offer.countryId, ownerKey: 0, deletedAt: null },
       select: {
         id: true,
-        code: true,
+        skuListId: true,
+        skuList: { select: { code: true } },
         varietyKey: true,
         saleType: true,
         merchantKey: true,
-        // Read only to diff against an incoming count for the activity log —
-        // never used to decide the write itself.
+        // Diffed against the incoming count: the activity log AND the physical
+        // total (073) both move by exactly that difference.
         stock: true,
       },
     });
+    // 073 — what this save does to each physical total, applied once at the
+    // end of the offer in the same transaction. `touched` = lists whose lane
+    // flags may change; `left` = lists a row moved away from (orphan check).
+    const totals = new Map<bigint, number>();
+    const addTotal = (listId: bigint, d: number): void => {
+      totals.set(listId, (totals.get(listId) ?? 0) + d);
+    };
+    const touched = new Set<bigint>();
+    const left = new Set<bigint>();
+    /** A (list, lane, merchant) seat already taken by ANOTHER row → named error. */
+    const assertSeatFree = async (
+      listId: bigint,
+      saleType: string,
+      merchantKey: bigint,
+      code: string,
+      exceptId?: bigint,
+    ): Promise<void> => {
+      const clash = await tx.productSku.findFirst({
+        where: {
+          skuListId: listId,
+          saleType: saleType as 'dropshipping' | 'wholesale',
+          merchantKey,
+          ...(exceptId !== undefined ? { id: { not: exceptId } } : {}),
+        },
+        select: { id: true },
+      });
+      if (clash) {
+        throw AppException.validation(
+          saleType === 'wholesale'
+            ? `SKU "${code}" is already used by this merchant under Services. The same code may be reused for a DIFFERENT merchant or under Drop-shipping, but not twice in one place.`
+            : `SKU "${code}" is already used under Drop-shipping. The same code may be reused under Services, but not twice in one place.`,
+        );
+      }
+    };
     /**
      * THE MATCHING KEY IS THE LANE, NOT THE COMBINATION (012).
      *
@@ -1982,7 +2540,7 @@ export class AdminProductService {
         ) {
           stockLog.push({
             skuId: String(id),
-            code: prior.code,
+            code: prior.skuList.code,
             from: prior.stock,
             to: sku.stock,
           });
@@ -1994,15 +2552,35 @@ export class AdminProductService {
         // create is: NOT NULL/unique per (code, saleType, merchant), so a
         // typo that collides with another product fails with a named error
         // instead of a raw duplicate-key one.
+        //
+        // 073: a retyped code MOVES the row to that code's physical SKU
+        // (created if new). The row carries its own units with it — the old
+        // total loses them, the new total gains them — and the old entry is
+        // dropped if nothing points at it any more.
         const trimmedCode = sku.code?.trim();
-        const codeChanged = trimmedCode && prior && trimmedCode !== prior.code;
+        const codeChanged = !!trimmedCode && !!prior && trimmedCode !== prior.skuList.code;
+        let listId = prior!.skuListId;
+        if (codeChanged) {
+          listId = await resolveOrCreate(tx, {
+            countryId: offer.countryId,
+            code: trimmedCode,
+            productId,
+            varietyKey: sku.varietyKey,
+          });
+          await assertSeatFree(listId, sku.saleType, merchantKey, trimmedCode, id);
+          addTotal(prior!.skuListId, -prior!.stock);
+          addTotal(listId, sku.stock ?? prior!.stock);
+          left.add(prior!.skuListId);
+          touched.add(prior!.skuListId);
+        } else if (sku.stock !== undefined && prior && sku.stock !== prior.stock) {
+          addTotal(listId, sku.stock - prior.stock);
+        }
+        touched.add(listId);
         await tx.productSku.update({
           where: { id },
           data: {
             ...skuData,
-            ...(codeChanged
-              ? { code: await this.assertCodeFree(tx, trimmedCode, sku.saleType, merchantKey) }
-              : {}),
+            ...(codeChanged ? { skuListId: listId } : {}),
           },
         });
       } else {
@@ -2016,6 +2594,19 @@ export class AdminProductService {
           // read, never a real code path.
           countryCode = country?.code ?? 'XX';
         }
+        const newCode = sku.code?.trim()
+          ? sku.code.trim()
+          : await this.skuCode(tx, productId, offer.countryId, countryCode, titleEn);
+        const newListId = await resolveOrCreate(tx, {
+          countryId: offer.countryId,
+          code: newCode,
+          productId,
+          varietyKey: sku.varietyKey,
+        });
+        await assertSeatFree(newListId, sku.saleType, merchantKey, newCode);
+        // The new row's units are new physical units on that shelf.
+        addTotal(newListId, sku.stock ?? 0);
+        touched.add(newListId);
         await tx.productSku.create({
           data: {
             productId,
@@ -2038,16 +2629,10 @@ export class AdminProductService {
               purpose, and rewriting it under them would put a different string
               on the picking slip than the one they entered.
             */
-            code: sku.code
-              ? await this.assertCodeFree(tx, sku.code, sku.saleType, merchantKey)
-              : await this.skuCode(
-                  tx,
-                  productId,
-                  countryCode,
-                  titleEn,
-                  sku.saleType,
-                  merchantKey,
-                ),
+            //
+            // 073: rows sharing a code are ONE physical SKU (sku_list) — a
+            // code already on this product is joined, a new one is created.
+            skuListId: newListId,
             varietyKey: sku.varietyKey,
             ownerKey: 0,
             // The type and its owner are set ONLY on create. A row cannot
@@ -2091,6 +2676,11 @@ export class AdminProductService {
       // Deactivated, not deleted — the row carries stock and order history.
       await tx.productSku.updateMany({ where: { id: { in: gone } }, data: { active: false } });
     }
+
+    // 073 — physical totals move with the rows, in this same transaction.
+    await moveTotals(tx, totals);
+    await refreshFlags(tx, touched);
+    await dropOrphans(tx, left);
 
     // Rollups, in the SAME transaction as the SKU writes that changed them.
     // Recomputed from the rows rather than accumulated in JS: an increment that
@@ -2230,52 +2820,15 @@ export class AdminProductService {
    * this same transaction, not just what was committed before it started.
    */
   /**
-   * "Is this code still free in its own scope?" — for codes the CLIENT chose.
-   *
-   * Returns the code so it can be used inline at the `create` call site. The
-   * scope is (code, saleType, merchantKey), the same three columns
-   * `uq_sku_code_scope` covers, so this never rejects a legal reuse of one code
-   * across drop-shipping and a merchant's wholesale row.
-   *
-   * This is a CHECK, not a lock: the winner of a true tie is decided by the
-   * unique index, which is the only thing that can decide it. What this buys is
-   * that the overwhelmingly common case — someone else's product already owns
-   * the code — fails with a sentence naming the code instead of a driver error
-   * naming an index. The index still backstops the millisecond-wide race, and
-   * that path is now unreachable in practice: the form's generated codes carry
-   * ~2 billion values of entropy (see `sku-generator.ts`).
+   * A fresh code for a new row: `${country}-${initials}-${random}${productId}`,
+   * checked against the physical SKU list (073: unique per country + code).
    */
-  private async assertCodeFree(
-    tx: Prisma.TransactionClient,
-    code: string,
-    saleType: string,
-    merchantKey: bigint,
-  ): Promise<string> {
-    const clash = await tx.productSku.findFirst({
-      where: {
-        code,
-        saleType: saleType as 'dropshipping' | 'wholesale',
-        merchantKey,
-      },
-      select: { productId: true },
-    });
-    if (clash) {
-      throw AppException.validation(
-        saleType === 'wholesale'
-          ? `SKU "${code}" already belongs to this merchant on product #${clash.productId}. Choose a different code.`
-          : `SKU "${code}" is already used by product #${clash.productId}. Choose a different code.`,
-      );
-    }
-    return code;
-  }
-
   private async skuCode(
     tx: Prisma.TransactionClient,
     productId: number,
+    countryId: number,
     countryCode: string,
     titleEn: string,
-    saleType: string,
-    merchantKey: bigint,
   ): Promise<string> {
     const titleInitials =
       titleEn
@@ -2290,12 +2843,8 @@ export class AdminProductService {
       const candidate = `${countryCode}-${titleInitials}-${random}${productId}`
         .slice(0, 64)
         .toUpperCase();
-      const clash = await tx.productSku.findFirst({
-        where: {
-          code: candidate,
-          saleType: saleType as 'dropshipping' | 'wholesale',
-          merchantKey,
-        },
+      const clash = await tx.skuList.findUnique({
+        where: { countryId_code: { countryId, code: candidate } },
         select: { id: true },
       });
       if (!clash) return candidate;
@@ -2390,7 +2939,7 @@ type AnyOfferInput = Omit<ProductOfferInput, 'skus'> & {
 /** A `product_skus` row (with its country joined) as the stock page sees it. */
 function toStockSku(row: {
   id: bigint;
-  code: string;
+  skuList: { code: string };
   varietyKey: string;
   varietyJson: string | null;
   countryId: number;
@@ -2406,7 +2955,7 @@ function toStockSku(row: {
 }, merchantNames?: Map<string, string>): AdminStockSkuModel {
   return {
     id: String(row.id),
-    code: row.code,
+    code: row.skuList.code,
     varietyKey: row.varietyKey,
     varietyJson: row.varietyJson ?? undefined,
     countryId: row.countryId,

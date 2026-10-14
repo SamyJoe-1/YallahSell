@@ -48,9 +48,13 @@ export function OfferEditor({
   isDropshipping = true,
   isWholesale = false,
   onSaleTypeChange,
+  afterSaleType,
+  onPatchSku,
+  onRemoveSku,
+  onCommitStock,
+  newRowsStartAtZero = false,
   productId,
   onAddMerchant,
-  onRemoveMerchant,
   onWholesalePatch,
   traderCode,
 }: {
@@ -75,6 +79,40 @@ export function OfferEditor({
   isWholesale?: boolean;
   /** Wires the toolbar's sale-type toggle back to the caller's state. */
   onSaleTypeChange?: (next: { isDropshipping: boolean; isWholesale: boolean }) => void;
+  /**
+   * Rendered right under the Drop-shipping / Services switches. The edit page
+   * passes the product's physical SKU table (073); the create wizard nothing.
+   */
+  afterSaleType?: React.ReactNode;
+  /** One DROP-SHIPPING row's code / stock, addressed by (market, combination). */
+  onPatchSku?: (
+    countryId: number,
+    varietyKey: string,
+    next: { code?: string; stock?: number },
+  ) => void;
+  /**
+   * Delete ONE SKU row — one variant of one owner. A saved row is archived
+   * (with the usual preview + confirm) before this is called; an unsaved one is
+   * just removed. Every row has its own trash, so each owner keeps exactly the
+   * variants they carry.
+   */
+  onRemoveSku?: (
+    countryId: number,
+    saleType: "dropshipping" | "wholesale",
+    merchantId: string | undefined,
+    varietyKey: string,
+  ) => void;
+  /**
+   * The edit page's direct stock edit of a SAVED row: asks the server, which
+   * decides whether it changes the SKU's physical total (and the page asks the
+   * person to confirm when it does). Resolves true when the change landed.
+   */
+  onCommitStock?: (row: ProductSkuForm, stock: number) => Promise<boolean>;
+  /**
+   * TRUE on the edit page: a SKU created by adding a variant value starts at 0
+   * units instead of copying the market's stock (which would invent units).
+   */
+  newRowsStartAtZero?: boolean;
   /** For linking a saved wholesale SKU to its stock page, edit mode only. */
   productId?: number;
   /**
@@ -124,22 +162,38 @@ export function OfferEditor({
   const [archiveTarget, setArchiveTarget] = React.useState<{
     id: string;
     countryId: number;
-    merchantId: string;
+    saleType: "dropshipping" | "wholesale";
+    merchantId?: string;
+    varietyKey: string;
   } | null>(null);
+
+  /** Delete ONE SKU row: saved → archive dialog first; unsaved → straight away. */
+  const removeRow = (
+    row: ProductSkuForm,
+    countryId: number,
+    saleType: "dropshipping" | "wholesale",
+    merchantId: string | undefined,
+  ): void => {
+    if (row.id) {
+      setArchiveTarget({ id: row.id, countryId, saleType, merchantId, varietyKey: row.varietyKey });
+      return;
+    }
+    onRemoveSku?.(countryId, saleType, merchantId, row.varietyKey);
+  };
 
   // Only one market's discount popover is ever open. It renders through a
   // PORTAL, not inline: every price cell now lives inside `SkuGroupCard`'s
   // `overflow-hidden` card (needed for the card's own rounded corners), and a
   // popover that opens downward from the last row in a short card has nowhere
   // to go but clipped — see `DiscountPopover`.
-  const [discountOpenFor, setDiscountOpenFor] = React.useState<number | null>(null);
+  const [discountOpenFor, setDiscountOpenFor] = React.useState<string | null>(null);
 
   const patch = (i: number, next: Partial<ProductOfferForm>): void =>
     onChange(
       offers.map((o, j) => {
         if (j !== i) return o;
         const merged = { ...o, ...next };
-        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping, groups, titleEn) };
+        return { ...merged, skus: reconcileSkus(merged, keys, isDropshipping, groups, titleEn, { startAtZero: newRowsStartAtZero, newKeys: [] }) };
       }),
     );
 
@@ -156,7 +210,7 @@ export function OfferEditor({
     };
     onChange([
       ...offers,
-      { ...withSeed, skus: reconcileSkus(withSeed, keys, isDropshipping, groups, titleEn) },
+      { ...withSeed, skus: reconcileSkus(withSeed, keys, isDropshipping, groups, titleEn, { startAtZero: newRowsStartAtZero, newKeys: "all" }) },
     ]);
   };
 
@@ -238,7 +292,14 @@ export function OfferEditor({
           // rows for the same merchant+country) from local state the same way
           // an unsaved row is removed, so the row disappears immediately
           // instead of waiting on a full page refetch.
-          if (archiveTarget) onRemoveMerchant?.(archiveTarget.countryId, archiveTarget.merchantId);
+          if (archiveTarget) {
+            onRemoveSku?.(
+              archiveTarget.countryId,
+              archiveTarget.saleType,
+              archiveTarget.merchantId,
+              archiveTarget.varietyKey,
+            );
+          }
           setArchiveTarget(null);
         }}
       />
@@ -258,16 +319,20 @@ export function OfferEditor({
         />
       </div>
 
+      {afterSaleType}
+
+      {!isDropshipping && !isWholesale && (
+        <p className="rounded-[var(--radius-md)] border border-dashed border-[var(--border)] px-3 py-4 text-center text-xs text-[var(--text-body)]">
+          Turn on Drop-shipping or Services above to set up this product&apos;s SKUs.
+        </p>
+      )}
+
+      {isDropshipping && (
       <SkuGroupCard
         saleType="dropshipping"
         owner={PLATFORM_OWNER}
-        skuCount={
-          isDropshipping
-            ? offers.filter((o) => o.skus.some((s) => !s.ownerSellerId && s.saleType !== "wholesale")).length
-            : 0
-        }
+        skuCount={offers.reduce((n, o) => n + o.skus.filter((s) => !s.ownerSellerId && s.saleType !== "wholesale").length, 0)}
         split
-        disabled={!isDropshipping}
       >
         {offers.length === 0 && (
           <p className="px-3 py-3 text-center text-xs text-[var(--text-body)]">
@@ -287,172 +352,210 @@ export function OfferEditor({
               // pick, so the column is dropped entirely (not hidden) and the
               // row's other fields reclaim its width. See `ShippingLineCell`.
               const showShippingChoice = lanes.length > 1;
+              // ONE FULL ROW PER SKU (every variant), never a "set below"
+              // summary. Without variants it is the single market row as before.
+              const platformRows = hasVariants
+                ? keys
+                    .map((k) => offer.skus.find((s) => !s.ownerSellerId && s.saleType !== "wholesale" && s.varietyKey === k))
+                    .filter((s): s is ProductSkuForm => Boolean(s))
+                : [];
+              const dsRows: Array<ProductSkuForm | null> = platformRows.length > 0 ? platformRows : [null];
 
-              return (
-                <div
-                  key={offer.countryId}
-                  className={`grid gap-3 p-3 sm:grid-cols-2 lg:items-end ${
-                    showShippingChoice
-                      ? "lg:grid-cols-[1.1fr_0.9fr_1fr_1fr_1fr_auto]"
-                      : "lg:grid-cols-[1.3fr_1fr_1fr_1fr_auto]"
-                  }`}
-                >
-                  <Cell label="Country">
-                    <Select
-                      aria-label="Country"
-                      isDisabled={disabled}
-                      placeholder="Select a country…"
-                      options={countryOptions}
-                      value={
-                        countryOptions.find((o) => o.value === String(offer.countryId)) ??
-                        null
-                      }
-                      onChange={(opt: SelectOption | null) => {
-                        if (opt) changeCountry(i, Number(opt.value));
-                      }}
-                    />
-                  </Cell>
+              return dsRows.map((row, ri) => {
+                const first = ri === 0;
+                const rowId = `${offer.countryId}-${ri}`;
+                const flat = row === null || !hasVariants;
+                // A market whose every platform SKU was deleted keeps its
+                // country / shipping / price row — no SKU, no stock.
+                const bare = hasVariants && row === null;
+                return (
+                  <div
+                    key={`${offer.countryId}-${row?.varietyKey ?? "flat"}`}
+                    className={`grid gap-3 p-3 sm:grid-cols-2 lg:items-end ${
+                      hasVariants
+                        ? showShippingChoice
+                          ? "lg:grid-cols-[1fr_0.8fr_0.8fr_1.7fr_1fr_0.8fr_auto]"
+                          : "lg:grid-cols-[1.1fr_0.8fr_1.7fr_1fr_0.8fr_auto]"
+                        : showShippingChoice
+                          ? "lg:grid-cols-[1.1fr_0.9fr_1.5fr_1fr_1fr_auto]"
+                          : "lg:grid-cols-[1.3fr_1.5fr_1fr_1fr_auto]"
+                    } ${first ? "" : "border-t border-dashed border-[var(--border)]"}`}
+                  >
+                    <Cell label="Country">
+                      {first ? (
+                        <Select
+                          aria-label="Country"
+                          isDisabled={disabled}
+                          placeholder="Select a country…"
+                          options={countryOptions}
+                          value={countryOptions.find((o) => o.value === String(offer.countryId)) ?? null}
+                          onChange={(opt: SelectOption | null) => {
+                            if (opt) changeCountry(i, Number(opt.value));
+                          }}
+                        />
+                      ) : (
+                        <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-body)]`}>
+                          {country?.name ?? offer.countryId}
+                        </p>
+                      )}
+                    </Cell>
 
-                  {showShippingChoice && (
-                    <ShippingLineCell
-                      lanes={lanes}
-                      countries={lookups.countries}
-                      laneId={offer.laneId}
-                      disabled={disabled}
-                      onChange={(laneId) => {
-                        const lane = lanes.find((l) => l.id === laneId);
-                        patch(i, {
-                          laneId: lane?.id,
-                          shipsFromCountryId: lane?.fromCountryId ?? offer.countryId,
-                        });
-                      }}
-                    />
-                  )}
+                    {showShippingChoice &&
+                      (first ? (
+                        <ShippingLineCell
+                          lanes={lanes}
+                          countries={lookups.countries}
+                          laneId={offer.laneId}
+                          disabled={disabled}
+                          onChange={(laneId) => {
+                            const lane = lanes.find((l) => l.id === laneId);
+                            patch(i, {
+                              laneId: lane?.id,
+                              shipsFromCountryId: lane?.fromCountryId ?? offer.countryId,
+                            });
+                          }}
+                        />
+                      ) : (
+                        <div aria-hidden className="hidden lg:block" />
+                      ))}
 
-                  {/* Once variant groups exist the code lives per combination
-                      in SkuWorkspace instead — this cell would edit a code no
-                      row actually uses. */}
-                  {!hasVariants && (
+                    {hasVariants && row && (
+                      <Cell label="Variant">
+                        <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
+                          {describeKey(row.varietyKey, groups)}
+                        </p>
+                      </Cell>
+                    )}
+
+                    {bare ? (
+                      <div aria-hidden className="hidden lg:block" />
+                    ) : (
                     <Cell label="SKU">
                       <input
                         className={`${fieldClass} font-mono`}
-                        value={offer.baseSku ?? ""}
-                        disabled={disabled}
-                        onChange={(e) => patch(i, { baseSku: e.target.value })}
-                      />
-                    </Cell>
-                  )}
-
-                  <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
-                    <div id={`price-wrap-${offer.countryId}`} className="relative">
-                      <input
-                        aria-label="Product price before discount"
-                        className={`${fieldClass} pe-10`}
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={offer.basePrice ?? ""}
-                        disabled={disabled || pricesReadOnly}
-                        placeholder="0.00"
-                        onChange={(e) => patch(i, repriced(offer, { base: e.target.value }))}
-                      />
-                      <DiscountButton
-                        inInput
-                        active={Boolean(offer.discountPct) || discountOpenFor === i}
-                        disabled={disabled || pricesReadOnly || !offer.basePrice}
-                        onClick={() =>
-                          setDiscountOpenFor(discountOpenFor === i ? null : i)
-                        }
-                      />
-                      {discountOpenFor === i && (
-                        <DiscountPopover
-                          anchorId={`price-wrap-${offer.countryId}`}
-                          onClose={() => setDiscountOpenFor(null)}
-                        >
-                          <Cell label="Discount %">
-                            <input
-                              autoFocus
-                              className={fieldClass}
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.01"
-                              value={offer.discountPct ?? ""}
-                              disabled={disabled || pricesReadOnly}
-                              placeholder="0"
-                              onChange={(e) =>
-                                patch(i, repriced(offer, { pct: e.target.value }))
-                              }
-                            />
-                          </Cell>
-                          <Cell label={`Final price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
-                            <input
-                              className={fieldClass}
-                              type="number"
-                              min={0}
-                              step="0.01"
-                              value={offer.defaultTraderPrice ?? ""}
-                              disabled={disabled || pricesReadOnly}
-                              placeholder="0.00"
-                              onChange={(e) =>
-                                patch(i, repriced(offer, { final: e.target.value }))
-                              }
-                            />
-                            {savedAmount(offer) !== undefined && (
-                              <span className="text-[11px] font-medium text-success">
-                                saves {savedAmount(offer)} {country?.currencySymbol ?? country?.currencyCode ?? ""}
-                              </span>
-                            )}
-                          </Cell>
-                        </DiscountPopover>
-                      )}
-                    </div>
-                  </Cell>
-
-                  {showStock && !hasVariants && (
-                    <Cell label="Stock">
-                      <input
-                        className={fieldClass}
-                        type="number"
-                        min={0}
-                        step={1}
-                        value={offer.baseStock ?? 0}
+                        value={flat ? (offer.baseSku ?? "") : (row?.code ?? "")}
                         disabled={disabled}
                         onChange={(e) =>
-                          patch(i, {
-                            baseStock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                          })
+                          flat
+                            ? patch(i, { baseSku: e.target.value })
+                            : onPatchSku?.(offer.countryId, row!.varietyKey, { code: e.target.value })
                         }
                       />
                     </Cell>
-                  )}
+                    )}
 
-                  <div className="flex items-end justify-end gap-1 lg:justify-self-end">
-                    {/* Only meaningful with exactly one platform SKU on this
-                        row — once variants exist there are several, and each
-                        combination's own stock link lives on its own row in
-                        `SkuWorkspace` instead. */}
-                    {!hasVariants &&
-                      productId &&
-                      (() => {
-                        const platformSku = offer.skus.find(
-                          (s) => !s.ownerSellerId && s.saleType !== "wholesale",
-                        );
-                        return platformSku?.id ? (
-                          <StockRowButton
-                            href={`/products/${productId}/stock/${platformSku.id}`}
-                          />
-                        ) : null;
-                      })()}
-                    <DeleteRowButton
-                      disabled={disabled}
-                      iconOnly
-                      title="Remove market"
-                      onClick={() => removeMarket(i)}
-                    />
+                    <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
+                      <div id={`price-wrap-${rowId}`} className="relative">
+                        <input
+                          aria-label="Product price before discount"
+                          className={`${fieldClass} pe-10`}
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={offer.basePrice ?? ""}
+                          disabled={disabled || pricesReadOnly}
+                          placeholder="0.00"
+                          onChange={(e) => patch(i, repriced(offer, { base: e.target.value }))}
+                        />
+                        <DiscountButton
+                          inInput
+                          active={Boolean(offer.discountPct) || discountOpenFor === rowId}
+                          disabled={disabled || pricesReadOnly || !offer.basePrice}
+                          onClick={() => setDiscountOpenFor(discountOpenFor === rowId ? null : rowId)}
+                        />
+                        {discountOpenFor === rowId && (
+                          <DiscountPopover anchorId={`price-wrap-${rowId}`} onClose={() => setDiscountOpenFor(null)}>
+                            <Cell label="Discount %">
+                              <input
+                                autoFocus
+                                className={fieldClass}
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.01"
+                                value={offer.discountPct ?? ""}
+                                disabled={disabled || pricesReadOnly}
+                                placeholder="0"
+                                onChange={(e) => patch(i, repriced(offer, { pct: e.target.value }))}
+                              />
+                            </Cell>
+                            <Cell label={`Final price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
+                              <input
+                                className={fieldClass}
+                                type="number"
+                                min={0}
+                                step="0.01"
+                                value={offer.defaultTraderPrice ?? ""}
+                                disabled={disabled || pricesReadOnly}
+                                placeholder="0.00"
+                                onChange={(e) => patch(i, repriced(offer, { final: e.target.value }))}
+                              />
+                              {savedAmount(offer) !== undefined && (
+                                <span className="text-[11px] font-medium text-success">
+                                  saves {savedAmount(offer)} {country?.currencySymbol ?? country?.currencyCode ?? ""}
+                                </span>
+                              )}
+                            </Cell>
+                          </DiscountPopover>
+                        )}
+                      </div>
+                    </Cell>
+
+                    {showStock && bare && <div aria-hidden className="hidden lg:block" />}
+                    {showStock && !bare && (
+                      <Cell label="Stock">
+                        <StockInput
+                          value={flat ? (offer.baseStock ?? 0) : (row?.stock ?? 0)}
+                          disabled={disabled}
+                          saved={flat ? (offer.skus.find((s) => !s.ownerSellerId && s.saleType !== "wholesale")?.id ?? null) : (row?.id ?? null)}
+                          onCommit={
+                            onCommitStock
+                              ? (n) => {
+                                  const target = flat
+                                    ? offer.skus.find((s) => !s.ownerSellerId && s.saleType !== "wholesale")
+                                    : row;
+                                  return target ? onCommitStock(target, n) : Promise.resolve(false);
+                                }
+                              : undefined
+                          }
+                          onLocal={(n) =>
+                            flat
+                              ? patch(i, { baseStock: n })
+                              : onPatchSku?.(offer.countryId, row!.varietyKey, { stock: n })
+                          }
+                          onCommitted={(n) => {
+                            if (flat) patch(i, { baseStock: n });
+                            else onPatchSku?.(offer.countryId, row!.varietyKey, { stock: n });
+                          }}
+                        />
+                      </Cell>
+                    )}
+
+                    <div className="flex items-end justify-end gap-1 lg:justify-self-end">
+                      {productId && (flat ? offer.skus.find((s) => !s.ownerSellerId && s.saleType !== "wholesale") : row)?.id && (
+                        <StockRowButton
+                          href={`/products/${productId}/stock/${(flat ? offer.skus.find((s) => !s.ownerSellerId && s.saleType !== "wholesale") : row)!.id}`}
+                        />
+                      )}
+                      {hasVariants && row ? (
+                        <DeleteRowButton
+                          disabled={disabled}
+                          iconOnly
+                          title="Delete this SKU"
+                          onClick={() => removeRow(row, offer.countryId, "dropshipping", undefined)}
+                        />
+                      ) : (
+                        <DeleteRowButton
+                          disabled={disabled}
+                          iconOnly
+                          title="Remove market"
+                          onClick={() => removeMarket(i)}
+                        />
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
+                );
+              });
             })}
           </div>
         )}
@@ -463,13 +566,14 @@ export function OfferEditor({
           lookups={lookups}
         />
       </SkuGroupCard>
+      )}
 
+      {isWholesale && (
       <SkuGroupCard
         saleType="wholesale"
         owner="Merchants"
         skuCount={wholesaleSkuTotal}
         split
-        disabled={!isWholesale}
       >
         <div className="flex flex-col gap-0">
           {merchantGroups.length > 0 &&
@@ -488,48 +592,51 @@ export function OfferEditor({
                     </span>
                   </div>
                   <div className="divide-y divide-[var(--border)]">
-                    {mg.entries.map(({ offer, merchantId, rows }) => {
+                    {mg.entries.flatMap(({ offer, merchantId, rows }) => {
                       const country = lookups.countries.find((c) => c.id === offer.countryId);
-                      const single = rows.length === 1 && rows[0].varietyKey === "";
-                      const savedIds = rows.filter((r) => r.id);
+                      // One FULL row per SKU of this merchant in this market —
+                      // every variant shows its own code, price and stock.
+                      const ordered = hasVariants
+                        ? keys.map((k) => rows.find((r) => r.varietyKey === k)).filter((r): r is ProductSkuForm => Boolean(r))
+                        : rows.slice(0, 1);
+                      return ordered.map((row, ri) => {
+                        const first = ri === 0;
+                        return (
+                          <div
+                            key={`${offer.countryId}-${merchantId}-${row.varietyKey}`}
+                            className={`grid gap-3 p-3 sm:grid-cols-2 lg:items-end ${
+                              hasVariants
+                                ? "lg:grid-cols-[1fr_0.8fr_1.7fr_1fr_0.8fr_auto]"
+                                : "lg:grid-cols-[1fr_1.5fr_1fr_1fr_auto]"
+                            } ${first ? "" : "border-t border-dashed border-[var(--border)]"}`}
+                          >
+                            <Cell label="Country">
+                              <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
+                                {country?.name ?? offer.countryId}
+                              </p>
+                            </Cell>
 
-                      // Country | SKU | Price | Stock — no shipping profile
-                      // (that's a drop-shipping concept: which lane the
-                      // PLATFORM ships a unit through) and no Merchant column
-                      // — that's the group header above.
-                      return (
-                        <div
-                          key={`${offer.countryId}-${merchantId}`}
-                          className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1fr_auto] lg:items-end"
-                        >
-                          <Cell label="Country">
-                            <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
-                              {country?.name ?? offer.countryId}
-                            </p>
-                          </Cell>
+                            {hasVariants && (
+                              <Cell label="Variant">
+                                <p className={`${fieldClass} flex items-center bg-transparent text-sm font-medium`}>
+                                  {describeKey(row.varietyKey, groups)}
+                                </p>
+                              </Cell>
+                            )}
 
-                          {!hasVariants ? (
                             <Cell label="SKU">
                               <input
                                 className={`${fieldClass} font-mono`}
-                                value={single ? (rows[0].code ?? "") : ""}
+                                value={row.code ?? ""}
                                 disabled={disabled}
                                 onChange={(e) =>
-                                  onWholesalePatch?.(offer.countryId, "", merchantId, {
+                                  onWholesalePatch?.(offer.countryId, row.varietyKey, merchantId, {
                                     code: e.target.value,
                                   })
                                 }
                               />
                             </Cell>
-                          ) : (
-                            <Cell label="SKU">
-                              <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-body)]`}>
-                                {rows.length} set below
-                              </p>
-                            </Cell>
-                          )}
 
-                          {!hasVariants ? (
                             <Cell label={`Price (${country?.currencySymbol ?? country?.currencyCode ?? ""})`}>
                               <input
                                 aria-label="Services price"
@@ -537,93 +644,65 @@ export function OfferEditor({
                                 type="number"
                                 min={0}
                                 step="0.01"
-                                value={rows[0].traderPrice ?? ""}
+                                value={row.traderPrice ?? ""}
                                 disabled={disabled || pricesReadOnly}
                                 placeholder={offer.basePrice || "0.00"}
                                 onChange={(e) =>
-                                  onWholesalePatch?.(offer.countryId, "", merchantId, {
+                                  onWholesalePatch?.(offer.countryId, row.varietyKey, merchantId, {
                                     traderPrice: e.target.value,
                                   })
                                 }
                               />
                             </Cell>
-                          ) : (
-                            <div aria-hidden className="hidden lg:block" />
-                          )}
 
-                          {!hasVariants && showStock && (
                             <Cell label="Stock">
-                              <input
-                                className={fieldClass}
-                                type="number"
-                                min={0}
-                                step={1}
-                                value={rows[0].stock ?? 0}
-                                disabled={disabled}
-                                onChange={(e) =>
-                                  onWholesalePatch?.(offer.countryId, "", merchantId, {
-                                    stock: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                                  })
-                                }
-                              />
-                            </Cell>
-                          )}
-
-                          {!hasVariants && !showStock && (
-                            <Cell label="Stock">
-                              {single && rows[0].id && productId ? (
+                              {showStock ? (
+                                <StockInput
+                                  value={row.stock ?? 0}
+                                  disabled={disabled}
+                                  saved={row.id ?? null}
+                                  onCommit={onCommitStock ? (n) => onCommitStock(row, n) : undefined}
+                                  onLocal={(n) =>
+                                    onWholesalePatch?.(offer.countryId, row.varietyKey, merchantId, { stock: n })
+                                  }
+                                  onCommitted={(n) =>
+                                    onWholesalePatch?.(offer.countryId, row.varietyKey, merchantId, { stock: n })
+                                  }
+                                />
+                              ) : row.id && productId ? (
                                 <Link
-                                  href={`/products/${productId}/stock/${rows[0].id}`}
+                                  href={`/products/${productId}/stock/${row.id}`}
                                   className={`${fieldClass} flex items-center bg-transparent font-medium text-[var(--color-primary)] hover:underline`}
                                 >
-                                  {rows[0].stock}
+                                  {row.stock}
                                 </Link>
                               ) : (
                                 <p className={`${fieldClass} flex items-center bg-transparent text-sm text-[var(--text-muted)]`}>
-                                  {single ? rows[0].stock : 0}
+                                  {row.stock}
                                 </p>
                               )}
                             </Cell>
-                          )}
 
-                          <div className="flex items-end justify-end gap-1 lg:justify-self-end">
-                            {!hasVariants && single && rows[0].id && productId && (
-                              <StockRowButton
-                                href={`/products/${productId}/stock/${rows[0].id}`}
+                            <div className="flex items-end justify-end gap-1 lg:justify-self-end">
+                              {row.id && productId && (
+                                <StockRowButton href={`/products/${productId}/stock/${row.id}`} />
+                              )}
+                              {/*
+                                Every SKU row has its own trash — unsaved rows go
+                                at once, a saved one through the archive preview
+                                and confirm. A merchant keeps exactly the
+                                variants he carries.
+                              */}
+                              <DeleteRowButton
+                                disabled={disabled}
+                                iconOnly
+                                title="Delete this SKU"
+                                onClick={() => removeRow(row, offer.countryId, "wholesale", merchantId)}
                               />
-                            )}
-                            {/*
-                              Unsaved rows delete instantly (nothing for the
-                              server to unwind). A saved single row goes
-                              through the real archive-preview-and-confirm
-                              flow. A saved MATRIX of combos (more than one id
-                              here) has no single id to scope that preview to —
-                              those are removed one combination at a time from
-                              the variants workspace below instead.
-                            */}
-                            <DeleteRowButton
-                              disabled={disabled || savedIds.length > 1}
-                              iconOnly
-                              title={
-                                savedIds.length > 1
-                                  ? "Remove individual combinations below instead"
-                                  : "Remove merchant"
-                              }
-                              onClick={() => {
-                                if (savedIds.length === 1) {
-                                  setArchiveTarget({
-                                    id: savedIds[0].id as string,
-                                    countryId: offer.countryId,
-                                    merchantId,
-                                  });
-                                  return;
-                                }
-                                onRemoveMerchant?.(offer.countryId, merchantId);
-                              }}
-                            />
+                            </div>
                           </div>
-                        </div>
-                      );
+                        );
+                      });
                     })}
                   </div>
                 </div>
@@ -640,7 +719,74 @@ export function OfferEditor({
           )}
         </div>
       </SkuGroupCard>
+      )}
     </div>
+  );
+}
+
+/**
+ * A stock box. For a SAVED SKU on a page that supplies `onCommit` (the edit
+ * page) typing is a draft: Enter / leaving the box sends it, and the server
+ * decides whether it touches the SKU's physical total — asking the person to
+ * confirm when it does. A refused or cancelled change snaps back. Everywhere
+ * else (new rows, the create wizard) it is plain form state, saved with the form.
+ */
+function StockInput({
+  value,
+  disabled,
+  saved,
+  onCommit,
+  onLocal,
+  onCommitted,
+}: {
+  value: number;
+  disabled?: boolean;
+  /** The row's id when it exists on the server. */
+  saved: string | null;
+  onCommit?: (n: number) => Promise<boolean>;
+  onLocal: (n: number) => void;
+  onCommitted: (n: number) => void;
+}) {
+  const commits = Boolean(onCommit && saved);
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const clean = (v: string): number => Math.max(0, Math.floor(Number(v) || 0));
+
+  const send = async (): Promise<void> => {
+    if (draft === null || !onCommit) return;
+    const n = clean(draft);
+    if (n === value) {
+      setDraft(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      if (await onCommit(n)) onCommitted(n);
+    } finally {
+      setDraft(null);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <input
+      className={fieldClass}
+      type="number"
+      min={0}
+      step={1}
+      value={commits ? (draft ?? String(value)) : value}
+      disabled={disabled || busy}
+      onChange={(e) => (commits ? setDraft(e.target.value) : onLocal(clean(e.target.value)))}
+      onBlur={() => void send()}
+      // Enter commits on RELEASE: the confirmation pop-up focuses its button, and a
+      // key still held down would otherwise auto-repeat straight into "Confirm".
+      onKeyUp={(e) => {
+        if (commits && e.key === "Enter") (e.target as HTMLInputElement).blur();
+      }}
+      onKeyDown={(e) => {
+        if (commits && e.key === "Escape") setDraft(null);
+      }}
+    />
   );
 }
 
@@ -996,6 +1142,19 @@ export function hydratePricing(offer: ProductOfferForm): Partial<ProductOfferFor
 
 // ── SKU derivation ───────────────────────────────────────────────────────────
 
+export interface ReconcileOpts {
+  /** A NEW combination starts at 0 units (edit page) instead of the market's stock (create wizard). */
+  startAtZero?: boolean;
+  /**
+   * Combinations that did not exist before this change — the only ones that may
+   * get rows that are not already there. `"all"` (or undefined) = every
+   * combination is new (a market being created); `[]` = none (an ordinary edit).
+   */
+  newKeys?: string[] | "all";
+  /** Drop-shipping was just switched ON: rebuild the platform rows even though none exist. */
+  forceDropshipping?: boolean;
+}
+
 /**
  * The offer's SKU rows, derived from its own fields — never typed directly on
  * this step.
@@ -1033,7 +1192,19 @@ export function reconcileSkus(
   groups: VarietyGroupDraft[] = [],
   /** Threaded through to `generateVariantSkuCode` for a new row's title-based base. */
   titleEn = "",
+  opts: ReconcileOpts = {},
 ): ProductSkuForm[] {
+  const newRowsStartAtZero = opts.startAtZero ?? false;
+  /**
+   * WHICH COMBINATIONS MAY GET A ROW THAT DOES NOT EXIST YET.
+   * Owners keep exactly the rows they have — one merchant may hold Black only,
+   * another Black + Blue, another White — so an ordinary edit must never put a
+   * deleted row back. Only a combination that is NEW (a value just added with
+   * its ✓) is created, for every owner, and each owner can delete what they
+   * do not carry.
+   */
+  const isNew = (key: string): boolean =>
+    opts.newKeys === undefined || opts.newKeys === "all" || opts.newKeys.includes(key);
   const owned = offer.skus.filter((s) => s.ownerSellerId);
   const wholesale = offer.skus.filter(
     (s) => !s.ownerSellerId && s.saleType === "wholesale",
@@ -1051,11 +1222,12 @@ export function reconcileSkus(
   const hadCombosBefore = mine.some((s) => s.varietyKey !== "");
   let anchoredOnMainSku = false;
 
-  const rows = (isDropshipping ? keys : []).map((key): ProductSkuForm => {
+  const rows = (isDropshipping ? keys : []).flatMap((key): ProductSkuForm[] => {
     const existing = mine.find((s) => s.varietyKey === key);
+    if (!existing && !isNew(key) && !(opts.forceDropshipping && mine.length === 0)) return [];
     const stock = single
       ? Math.max(0, offer.baseStock ?? 0)
-      : Math.max(0, existing?.stock ?? offer.baseStock ?? 0);
+      : Math.max(0, existing?.stock ?? (newRowsStartAtZero ? 0 : (offer.baseStock ?? 0)));
 
     let code: string | undefined;
     if (single) {
@@ -1073,15 +1245,20 @@ export function reconcileSkus(
       // value builds off the title instead.
       const isFirstNewValue = !hadCombosBefore && !anchoredOnMainSku;
       anchoredOnMainSku = anchoredOnMainSku || isFirstNewValue;
-      code = generateVariantSkuCode({
-        valueLabel: lastValueLabel(key, groups),
-        isFirstNewValue,
-        mainSku: offer.baseSku,
-        titleEn,
-      });
+      // A single-variant combination starts with the value's own DEFAULT SKU
+      // (the box next to its ✓); a multi-variant one has no single default, so
+      // it falls back to the generator.
+      code =
+        valueDefaultSku(key, groups) ||
+        generateVariantSkuCode({
+          valueLabel: lastValueLabel(key, groups),
+          isFirstNewValue,
+          mainSku: offer.baseSku,
+          titleEn,
+        });
     }
 
-    return {
+    return [{
       id: existing?.id,
       varietyKey: key,
       code,
@@ -1097,7 +1274,7 @@ export function reconcileSkus(
       shippingLaneId: offer.laneId,
       active: true,
       saleType: "dropshipping",
-    };
+    }];
   });
 
   /*
@@ -1114,12 +1291,14 @@ export function reconcileSkus(
   */
   const merchants = [...new Set(wholesale.map((s) => s.merchantId ?? ""))];
   const wholesaleRows = merchants.flatMap((merchantId) =>
-    keys.map((key): ProductSkuForm => {
+    keys.flatMap((key): ProductSkuForm[] => {
       const existing = wholesale.find(
         (s) => (s.merchantId ?? "") === merchantId && s.varietyKey === key,
       );
-      return (
-        existing ?? {
+      if (existing) return [existing];
+      if (!isNew(key)) return [];
+      return [
+        {
           varietyKey: key,
           // NEVER EMPTY. A blank code reached the server as "you decide",
           // which is defensible on create and indefensible on screen: the
@@ -1127,19 +1306,55 @@ export function reconcileSkus(
           // the row will end up called. Sharing the drop-shipping code is
           // legal — `uq_sku_code_scope` carries `saleType` and `merchantKey`
           // — so a merchant's row for a combination reads the same as ours.
-          code: offer.baseSku,
+          code: (key !== "" && valueDefaultSku(key, groups)) || offer.baseSku,
           stock: 0,
           virtualStock: 0,
           shippingLaneId: offer.laneId,
           active: true,
           saleType: "wholesale",
           merchantId: merchantId || undefined,
-        }
-      );
+        },
+      ];
     }),
   );
 
   return [...rows, ...wholesaleRows, ...owned];
+}
+
+/**
+ * The code a NEW owner row of one combination starts with: the platform's code
+ * for the same combination in that market (so the owners share one physical
+ * SKU), else the value's default SKU, else a generated one. Never blank.
+ */
+export function ownerCodeFor(
+  offer: ProductOfferForm,
+  key: string,
+  groups: VarietyGroupDraft[],
+  titleEn: string,
+): string {
+  if (key === "") return offer.baseSku ?? "";
+  const platform = offer.skus.find(
+    (s) => !s.ownerSellerId && s.saleType !== "wholesale" && s.varietyKey === key,
+  )?.code?.trim();
+  return (
+    platform ||
+    valueDefaultSku(key, groups) ||
+    generateVariantSkuCode({
+      valueLabel: lastValueLabel(key, groups),
+      isFirstNewValue: true,
+      mainSku: offer.baseSku,
+      titleEn,
+    })
+  );
+}
+
+/** The default SKU of a SINGLE-variant combination key (`color:black`), or "". */
+function valueDefaultSku(key: string, groups: VarietyGroupDraft[]): string {
+  if (!key || key.includes("|")) return "";
+  const i = key.indexOf(":");
+  if (i <= 0) return "";
+  const g = groups.find((x) => x.key.toLowerCase() === key.slice(0, i));
+  return g?.values.find((x) => x.v === key.slice(i + 1))?.sku?.trim() ?? "";
 }
 
 /**

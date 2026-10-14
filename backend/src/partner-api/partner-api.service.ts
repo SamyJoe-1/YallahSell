@@ -237,7 +237,7 @@ export class PartnerApiService {
           sku: {
             select: {
               id: true,
-              code: true,
+              skuList: { select: { code: true } },
               products: { select: { titleEn: true } },
             },
           },
@@ -285,7 +285,7 @@ export class PartnerApiService {
       const sku = item.sku as Record<string, unknown> | null;
       return {
         sku_id: String(sku?.id ?? ''),
-        sku_code: String(sku?.code ?? ''),
+        sku_code: String((sku?.skuList as Record<string, unknown> | null)?.code ?? ''),
         product_name: (sku?.products as Record<string, unknown> | null)?.titleEn as string ?? '',
         kind: String(item.kind),
         qty: Number(item.qty),

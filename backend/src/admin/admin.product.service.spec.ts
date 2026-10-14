@@ -3,9 +3,9 @@ import { AdminProductService, sanitizeDescription } from './admin.product.servic
 /**
  * Focused unit tests for the two pieces of new logic added to this service:
  *
- *  1. `skuCode()` — the new `{countryCode}-{titleInitials}-{random}{productId}`
- *     format, and its retry-on-collision loop (the column is globally
- *     UNIQUE).
+ *  1. `skuCode()` — the `{countryCode}-{titleInitials}-{random}{productId}`
+ *     format, and its retry-on-collision loop against the physical SKU list
+ *     (073: `sku_list` is UNIQUE per country + code).
  *  2. `sanitizeDescription()` — the stored-XSS boundary applied to
  *     descriptionAr/En/Ru before they reach `data` in `save()`.
  *
@@ -17,10 +17,11 @@ import { AdminProductService, sanitizeDescription } from './admin.product.servic
  */
 describe('AdminProductService — skuCode', () => {
   function makeService(codeExists: (code: string) => boolean) {
-    const findFirst = jest.fn((args: { where: { code: string } }) =>
-      Promise.resolve(codeExists(args.where.code) ? { id: 1n } : null),
+    const findFirst = jest.fn(
+      (args: { where: { countryId_code: { countryId: number; code: string } } }) =>
+        Promise.resolve(codeExists(args.where.countryId_code.code) ? { id: 1n } : null),
     );
-    const tx = { productSku: { findFirst } };
+    const tx = { skuList: { findUnique: findFirst } };
 
     const service = new AdminProductService(
       {} as never,
@@ -41,7 +42,7 @@ describe('AdminProductService — skuCode', () => {
   it('formats {countryCode}-{titleInitials}-{random}{productId}, uppercased', async () => {
     const { service, tx } = makeService(() => false);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const code: string = await (service as any).skuCode(tx, 107, 'sa', 'wireless headphones');
+    const code: string = await (service as any).skuCode(tx, 107, 1, 'sa', 'wireless headphones');
 
     expect(code).toMatch(/^SA-WH-\d{3}107$/);
   });
@@ -52,6 +53,7 @@ describe('AdminProductService — skuCode', () => {
     const code: string = await (service as any).skuCode(
       tx,
       5,
+      2,
       'ae',
       '  "Deluxe" — (Pro) Edition!!  ',
     );
@@ -70,7 +72,7 @@ describe('AdminProductService — skuCode', () => {
     });
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const code: string = await (service as any).skuCode(tx, 1, 'sa', 'Test Product');
+    const code: string = await (service as any).skuCode(tx, 1, 1, 'sa', 'Test Product');
 
     expect(findFirst).toHaveBeenCalledTimes(3);
     expect(code).toMatch(/^SA-TP-\d{3}1$/);
@@ -79,7 +81,7 @@ describe('AdminProductService — skuCode', () => {
   it('falls back to X when the title has no alphanumeric characters at all', async () => {
     const { service, tx } = makeService(() => false);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const code: string = await (service as any).skuCode(tx, 9, 'sa', '!!! --- !!!');
+    const code: string = await (service as any).skuCode(tx, 9, 1, 'sa', '!!! --- !!!');
 
     expect(code).toBe('SA-X-' + code.split('-')[2]);
     expect(code).toMatch(/^SA-X-\d{3}9$/);

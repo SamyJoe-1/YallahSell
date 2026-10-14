@@ -6,7 +6,8 @@ import { Modal, Spinner } from "@/components/ui/Modal";
 import { controlClass } from "@/components/form/Field";
 import { StockMovementsTable } from "@/components/product/StockMovementsTable";
 import { notify, popup } from "@/lib/notify";
-import { syncStockBatch } from "@/lib/api/qs-stock-sync";
+import { syncStockRow } from "@/lib/api/qs-stock-sync";
+import { AllocateDialog } from "@/components/stock/AllocateDialog";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   adjustSkuStock,
@@ -33,15 +34,22 @@ export function StockSkuActions({
   row,
   canView,
   canEdit,
+  canSync,
+  canAllocate,
   onSaved,
 }: {
   row: StockSkuRow;
   canView: boolean;
   canEdit: boolean;
+  /** `stock.sync` — admin only; the Syncing button does not exist without it. */
+  canSync: boolean;
+  /** `stock.allocate` — admin only; without it a pooled sync just reports the leftover. */
+  canAllocate: boolean;
   onSaved: () => void;
 }): React.JSX.Element {
   const [mode, setMode] = React.useState<"view" | "edit" | null>(null);
   const [syncing, setSyncing] = React.useState(false);
+  const [allocateId, setAllocateId] = React.useState<string | null>(null);
   const close = React.useCallback(() => setMode(null), []);
 
   // Syncing = ask QS first; only a SKU that exists there is modified.
@@ -57,11 +65,17 @@ export function StockSkuActions({
     if (!ok) return;
     setSyncing(true);
     try {
-      const [r] = await syncStockBatch([row.skuId], false);
+      const r = await syncStockRow(row.skuId);
       if (!r) notify.error("Nothing was synced.");
       else if (r.status === "updated") {
         notify.success(`Stock synced from QS: ${r.before} → ${r.after}`);
         onSaved();
+      } else if (r.status === "unallocated") {
+        // Several owners share this SKU — QS set the physical total; who gets
+        // the difference is a person's decision.
+        notify.success(r.message);
+        onSaved();
+        if (canAllocate) setAllocateId(r.skuListId);
       } else if (r.status === "unchanged") {
         notify.success(`Already matches QS (${r.after}).`);
       } else if (r.status === "not_found") {
@@ -89,7 +103,7 @@ export function StockSkuActions({
           Edit
         </Button>
       )}
-      {canEdit && (
+      {canSync && (
         <Button
           size="sm"
           variant="warning"
@@ -100,6 +114,12 @@ export function StockSkuActions({
           Syncing
         </Button>
       )}
+      <AllocateDialog
+        open={allocateId !== null}
+        ids={allocateId ? [allocateId] : undefined}
+        onClose={() => setAllocateId(null)}
+        onDone={onSaved}
+      />
       {mode && (
         <SkuDialog
           key={mode}

@@ -28,6 +28,7 @@ import {
 } from '../orders/order-ingest.service';
 import { IntakeQueueService, type ClaimedJob } from './intake-queue.service';
 import { GoogleSheetPollerService } from './google-sheet-poller.service';
+import { AutoDispatchService } from './auto-dispatch.service';
 
 /** One sheet-row outcome to stamp back, accumulated across a drain batch. */
 interface SheetStamp {
@@ -51,6 +52,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
     private readonly queue: IntakeQueueService,
     private readonly ingest: OrderIngestService,
     private readonly sheetPoller: GoogleSheetPollerService,
+    private readonly autoDispatch: AutoDispatchService,
   ) {}
 
   onModuleInit(): void {
@@ -77,6 +79,8 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
     // Google Sheet outcomes are batched per sheet-row and flushed once at the
     // end — one `values.batchUpdate` for a whole drain instead of one per job.
     const stamps = new Map<number, SheetStamp[]>();
+    // Orders this drain created from a Google Sheet — the auto-dispatch input.
+    const sheetOrders: bigint[] = [];
     try {
       let total = 0;
       // Keep pulling while a full batch comes back — a burst clears in one
@@ -84,7 +88,7 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
       for (;;) {
         const jobs = await this.queue.claimDue(IntakeQueueConsumer.BATCH);
         if (jobs.length === 0) break;
-        for (const job of jobs) await this.process(job, stamps);
+        for (const job of jobs) await this.process(job, stamps, sheetOrders);
         total += jobs.length;
         if (jobs.length < IntakeQueueConsumer.BATCH) break;
       }
@@ -112,11 +116,16 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
           ),
         );
     }
+
+    // After the stamps, and not awaited: a 100-order QS push must not hold the
+    // drain guard. Never throws (it logs its own failures).
+    if (sheetOrders.length > 0) void this.autoDispatch.run(sheetOrders);
   }
 
   private async process(
     job: ClaimedJob,
     stamps: Map<number, SheetStamp[]>,
+    sheetOrders: bigint[],
   ): Promise<void> {
     const isSheet = job.source === 'google_sheet';
     try {
@@ -133,7 +142,8 @@ export class IntakeQueueConsumer implements OnModuleInit, OnModuleDestroy {
           job.rawPayload = fresh.body;
         }
       }
-      await this.ingest.run(job);
+      const { orderId } = await this.ingest.run(job);
+      if (isSheet && orderId) sheetOrders.push(BigInt(orderId));
       // `run()` flipped the job to `done` inside its own transaction.
       this.collectStamp(job, stamps, 'success');
     } catch (e) {

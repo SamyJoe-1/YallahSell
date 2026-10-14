@@ -541,8 +541,8 @@ async function insertOneOrder(conn, ctx) {
     const candidates = [...skus].sort(() => Math.random() - 0.5);
     for (const cand of candidates) {
       const res = await conn.query(
-        'UPDATE product_skus SET stock = stock - ?, virtual_stock = virtual_stock - ? WHERE id = ? AND stock >= ?',
-        [qty, qty, cand.id, qty],
+        'UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock - ?, s.virtual_stock = s.virtual_stock - ?, l.stock = l.stock - ? WHERE s.id = ? AND s.stock >= ?',
+        [qty, qty, qty, cand.id, qty],
       );
       if (res.affectedRows > 0) {
         sku = cand;
@@ -762,8 +762,8 @@ async function insertOneOrder(conn, ctx) {
     );
     if (isReturned) {
       await conn.query(
-        'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
-        [stockTaken, stockTaken, sku.id],
+        'UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + ?, s.virtual_stock = s.virtual_stock + ?, l.stock = l.stock + ? WHERE s.id = ?',
+        [stockTaken, stockTaken, stockTaken, sku.id],
       );
       await conn.query(
         `INSERT INTO order_stock_moves (order_id, epoch, sku_id, qty, reason, created_at) VALUES (?,1,?,?,'return',?)`,
@@ -844,8 +844,8 @@ async function undo(conn) {
   }
   for (const [skuId, qty] of outstanding) {
     await conn.query(
-      'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
-      [qty, qty, skuId],
+      'UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + ?, s.virtual_stock = s.virtual_stock + ?, l.stock = l.stock + ? WHERE s.id = ?',
+      [qty, qty, qty, skuId],
     );
   }
   console.log(`Stock restored for ${outstanding.size} SKUs.`);
@@ -943,8 +943,8 @@ async function reconcile(conn, merchant) {
   }
   for (const [skuId, qty] of outstanding) {
     await conn.query(
-      'UPDATE product_skus SET stock = stock + ?, virtual_stock = virtual_stock + ? WHERE id = ?',
-      [qty, qty, skuId],
+      'UPDATE product_skus s JOIN sku_list l ON l.id = s.sku_list_id SET s.stock = s.stock + ?, s.virtual_stock = s.virtual_stock + ?, l.stock = l.stock + ? WHERE s.id = ?',
+      [qty, qty, qty, skuId],
     );
   }
   console.log(`Stock restored for ${outstanding.size} SKUs.`);

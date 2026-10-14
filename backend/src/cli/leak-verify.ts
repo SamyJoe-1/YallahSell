@@ -73,7 +73,8 @@ async function main(): Promise<void> {
     } catch {
       /* no orders table here */
     }
-    await catalog.$executeRawUnsafe(`DELETE FROM product_skus WHERE code LIKE '${TAG}%'`);
+    await catalog.$executeRawUnsafe(`DELETE s FROM product_skus s JOIN sku_list l ON l.id = s.sku_list_id WHERE l.code LIKE '${TAG}%'`);
+    await catalog.$executeRawUnsafe(`DELETE FROM sku_list WHERE code LIKE '${TAG}%'`);
     await catalog.$executeRawUnsafe(
       `DELETE FROM product_country_offers WHERE product_id IN (SELECT id FROM products WHERE slug LIKE '${TAG}%')`,
     );
@@ -126,7 +127,8 @@ async function main(): Promise<void> {
     });
     const sku = await catalog.productSku.create({
       data: {
-        productId: product.id, countryId: country.id, code: `${TAG}-sku-1`,
+        productId: product.id, countryId: country.id,
+        skuListId: (await catalog.skuList.create({ data: { productId: product.id, countryId: country.id, code: `${TAG}-sku-1`, stock: 10, isDropshipping: true } })).id,
         varietyKey: '', traderPrice: '99.00', stock: 10, active: true,
       },
     });

@@ -39,7 +39,9 @@ function toHits(r: QuickSearchResult, locale: "ar" | "en", isMerchant: boolean):
   const orders: Hit[] = r.orders.map((o) => ({
     kind: "order",
     id: o.id,
-    href: `/orders/${o.id}`,
+    // Merchants have no full-details page: they land on the orders list
+    // filtered to this order. Staff go to the order's detail page.
+    href: isMerchant ? `/orders?search=${encodeURIComponent(o.id)}&open=1` : `/orders/${o.id}`,
     title: o.clientName || `#${o.id}`,
     sub: o.phone ?? "",
     thumbnail: o.thumbnail,

@@ -241,8 +241,8 @@ export class CatalogSearchService {
    * Product IDs whose SKU codes begin with `q`, either sale type.
    *
    * SKU codes are not in the FULLTEXT index, so they need their own lookup.
-   * The unique index on `(code, sale_type, merchant_key)` starts with `code`,
-   * so a prefix LIKE on the lowercased value hits the index and never scans.
+   * 073: codes live on `sku_list` (one row per physical SKU, which also
+   * carries product_id) — `idx_sku_list_code` leads with `code`.
    *
    * Used to be `AND sale_type = 'dropshipping'` — "wholesale SKUs are
    * merchant-private and never appear in the public catalog" — which was true
@@ -262,7 +262,7 @@ export class CatalogSearchService {
     try {
       const rows = await this.db.$queryRaw<{ product_id: number }[]>`
         SELECT DISTINCT product_id
-          FROM product_skus
+          FROM sku_list
          WHERE LOWER(code) LIKE ${prefix}
          LIMIT ${Prisma.raw(String(CatalogSearchService.MATCH_CAP))}
       `;

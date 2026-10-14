@@ -9,12 +9,13 @@ import { AppException } from '../common/errors/app.exception';
 import type { StockSyncOutcome } from './qs-stock-sync.service';
 
 const TAB_ORDER: Array<{ name: string; statuses: string[] }> = [
+  { name: 'Will update', statuses: ['will_update'] },
   { name: 'Updated', statuses: ['updated'] },
+  { name: 'To allocate', statuses: ['will_allocate', 'unallocated'] },
   { name: 'Unchanged', statuses: ['unchanged'] },
   { name: 'Not found on QS', statuses: ['not_found'] },
-  { name: 'No QS account', statuses: ['no_account'] },
   { name: 'Failed', statuses: ['qs_error', 'conflict'] },
-  { name: 'Skipped', statuses: ['skipped'] },
+  { name: 'Skipped', statuses: ['skipped', 'no_account'] },
 ];
 
 const COLS = [
@@ -25,6 +26,8 @@ const COLS = [
   { key: 'before', label: 'Stock before', type: 'number', width: 14 },
   { key: 'qsQuantity', label: 'QS quantity', type: 'number', width: 14 },
   { key: 'after', label: 'Stock after', type: 'number', width: 14 },
+  { key: 'owners', label: 'Owners', type: 'number', width: 10 },
+  { key: 'unallocated', label: 'Unallocated', type: 'number', width: 14 },
   { key: 'status', label: 'Result', type: 'text', width: 14 },
   { key: 'message', label: 'Detail', type: 'text', width: 54 },
 ];
@@ -55,7 +58,7 @@ export class QsStockSyncController {
     @Res() res: Response,
     @Body() body: { rows?: Array<Partial<StockSyncOutcome>> },
   ): Promise<void> {
-    if (!(await this.authz.hasAll(req.user.id, ['products.stock']))) {
+    if (!(await this.authz.hasAll(req.user.id, ['stock.sync']))) {
       throw AppException.forbidden('You do not have permission to sync stock.');
     }
     const raw = Array.isArray(body?.rows) ? body.rows : [];
@@ -70,6 +73,8 @@ export class QsStockSyncController {
       before: num(r.before),
       qsQuantity: num(r.qsQuantity),
       after: num(r.after),
+      owners: num(r.owners),
+      unallocated: num(r.unallocated),
       status: text(r.status, 20),
       message: text(r.message, 500),
     }));

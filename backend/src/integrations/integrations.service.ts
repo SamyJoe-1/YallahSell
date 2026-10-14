@@ -560,7 +560,7 @@ export class IntegrationsService {
     }
     return {
       skuId: String(sku.id),
-      code: sku.code as string,
+      code: (sku.skuList as { code: string } | undefined)?.code ?? '',
       productId: sku.productId as number,
       productTitle: sku.products?.titleEn ?? '',
       thumbnail: sku.products?.thumbnail ?? undefined,
@@ -600,7 +600,7 @@ export class IntegrationsService {
       ...(needle
         ? {
             OR: [
-              { code: { contains: needle } },
+              { skuList: { code: { contains: needle } } },
               { products: { titleEn: { contains: needle } } },
               { products: { titleAr: { contains: needle } } },
             ],
@@ -611,9 +611,10 @@ export class IntegrationsService {
     const rows = await this.db.productSku.findMany({
       where,
       take: args.limit,
-      orderBy: { code: 'asc' },
+      orderBy: { skuList: { code: 'asc' } },
       include: {
         products: { select: { id: true, titleEn: true, thumbnail: true } },
+        skuList: { select: { code: true } },
       },
     });
     return rows.map((s) => this.skuModel(s));

@@ -59,6 +59,7 @@ import {
 } from '../notifications/stock-band.service';
 import type { StagedNotification } from '../notifications/notifications.types';
 import { WalletWriteService } from '../wallet/wallet-write.service';
+import { listIdsOf, moveTotals } from '../sku-list/sku-list.store';
 
 /** Round half-up to 2dp — money boundary rounding, applied once. */
 const D = Prisma.Decimal;
@@ -373,13 +374,17 @@ export class OrderApplyService {
 
     // ── Lock the whole basket, ascending, and read what is really there ──────
     const placeholders = skuIds.map(() => '?').join(',');
+    // 073: the code is read through sku_list; `FOR UPDATE OF s` locks only the
+    // owner rows here (rows first, physical totals after — the one lock order
+    // every stock writer follows).
     const shelf = await tx.$queryRawUnsafe<
-      { id: bigint; code: string; stock: number }[]
+      { id: bigint; code: string; stock: number; sku_list_id: bigint }[]
     >(
-      `SELECT id, code, stock FROM product_skus
-        WHERE id IN (${placeholders})
-        ORDER BY id
-          FOR UPDATE`,
+      `SELECT s.id, l.code, s.stock, s.sku_list_id FROM product_skus s
+         JOIN sku_list l ON l.id = s.sku_list_id
+        WHERE s.id IN (${placeholders})
+        ORDER BY s.id
+          FOR UPDATE OF s`,
       ...skuIds,
     );
     // ▲ `stock` COMES BACK AS A BigInt. The MariaDB driver maps INT UNSIGNED to
@@ -431,6 +436,8 @@ export class OrderApplyService {
 
     // ── Deduct. The basket is locked, so none of these can fail ──────────────
     const warnings: StockWarning[] = [];
+    // 073: every unit leaving an owner row leaves the physical shelf too.
+    const totalDeltas: Array<[bigint, number]> = [];
     for (const [skuId, qty] of units) {
       const row = onShelf.get(skuId)!;
       // The `AND stock >= ?` guard is redundant now that the row is locked —
@@ -458,6 +465,7 @@ export class OrderApplyService {
           `locked SKU ${row.code} refused its decrement`,
         );
       }
+      totalDeltas.push([BigInt(row.sku_list_id), -qty]);
 
       await tx.orderStockMove.create({
         data: {
@@ -484,6 +492,9 @@ export class OrderApplyService {
         });
       }
     }
+
+    // 073: the physical totals, after every owner row (lock order: rows → totals).
+    await moveTotals(tx, totalDeltas);
 
     // ▲ THE FLAG, written in the same transaction as the moves that justify it.
     // Nothing else in the system may set this column.
@@ -581,7 +592,15 @@ export class OrderApplyService {
       .filter((h) => h.qty > 0)
       .sort((a, b) => (a.skuId < b.skuId ? -1 : a.skuId > b.skuId ? 1 : 0));
 
+    // 073: units coming back to an owner row come back to the shelf total.
+    const listOf = await listIdsOf(
+      tx,
+      outstanding.map((o) => o.skuId),
+    );
+    const totalDeltas: Array<[bigint, number]> = [];
     for (const { skuId, qty } of outstanding) {
+      const listId = listOf.get(skuId);
+      if (listId !== undefined) totalDeltas.push([listId, qty]);
       // Mirror the give-back onto `virtual_stock` too — capped at the new
       // `stock` so a SKU whose public count was throttled below the real one
       // never ends up promising MORE than exists. `stock` in the second
@@ -603,6 +622,7 @@ export class OrderApplyService {
         },
       });
     }
+    await moveTotals(tx, totalDeltas);
 
     if (outstanding.length > 0) {
       await tx.order.update({

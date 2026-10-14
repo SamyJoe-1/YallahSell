@@ -23,7 +23,7 @@ import {
   type FormFailure,
   type FormSchema,
 } from "@/lib/form";
-import { notify } from "@/lib/notify";
+import { notify, popup } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { RichTextField } from "@/components/form/RichTextField";
 import { MediaInput, MediaListInput } from "@/components/form/MediaInput";
@@ -33,11 +33,11 @@ import {
   hydratePricing,
   makeOfferDraft,
   OfferEditor,
+  ownerCodeFor,
   pickLane,
   reconcileSkus,
 } from "./OfferEditor";
 import { Select, type SelectOption } from "@/components/ui/Select";
-import { SkuWorkspace } from "./SkuWorkspace";
 import { StatusPanel } from "./StatusPanel";
 import { DevicePreview } from "./DevicePreview";
 import {
@@ -46,9 +46,11 @@ import {
   publishProduct,
   type ProductFormData,
   type ProductOfferForm,
+  type ProductSkuForm,
 } from "@/lib/api/products";
 import {
   combinations,
+  isApplied,
   MAX_COMBINATIONS,
   parseVarieties,
   serializeVarieties,
@@ -63,7 +65,7 @@ import {
   type ProductDraft,
 } from "@/lib/product-draft";
 import { PRODUCT_BADGES } from "@/lib/product-badges";
-import { generateSkuCode } from "@/lib/sku-generator";
+import { generateSkuCode, generateVariantSkuCode } from "@/lib/sku-generator";
 
 /**
  * Create and edit a product — ONE component for both.
@@ -244,10 +246,12 @@ function buildProductSchema(
             return `Variants exceed the limit of ${MAX_COMBINATIONS} combinations`;
           }
           for (const g of groups) {
-            if (!g.key.trim()) return "Option group key is required";
-            if (g.values.length === 0) return `Option group "${g.key}" has no value`;
-            if (g.values.some((v) => !v.label.trim())) {
-              return `Option value label is required in "${g.key}"`;
+            // A value never added with ✓ is a draft: no SKUs, not saved, never invalid.
+            const added = g.values.filter(isApplied);
+            if (added.length === 0) continue;
+            if (!g.key.trim()) return "The variant needs an English name";
+            if (added.some((v) => !v.label.trim() || !v.v.trim())) {
+              return `A value of "${g.label || g.key}" has no English label`;
             }
           }
           return null;
@@ -522,10 +526,62 @@ export function ProductForm({ productId }: { productId?: number }) {
    * paint one frame with a stale grid.
    */
   const changeGroups = (next: VarietyGroupDraft[]): void => {
+    const before = combinations(groups);
     setGroups(next);
     const keys = combinations(next);
+    // Only a combination that did not exist before gets new rows (for every
+    // owner). Rows an owner already deleted stay deleted.
+    const newKeys = keys.filter((k) => !before.includes(k));
     setOffers((prev) =>
-      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping, next, title.en) })),
+      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping, next, title.en, { newKeys }) })),
+    );
+  };
+
+  /** A sale type was switched off with rows under it: delete them, or keep them hidden (the form skips them). */
+  const askAboutHiddenSkus = async (type: "dropshipping" | "wholesale"): Promise<void> => {
+    const isType = (s: ProductSkuForm): boolean =>
+      !s.ownerSellerId && (type === "wholesale") === (s.saleType === "wholesale");
+    const n = offers.reduce((c, o) => c + o.skus.filter(isType).length, 0);
+    if (n === 0) return;
+    const label = type === "wholesale" ? "Services" : "Drop-shipping";
+    const choice = await popup.choose({
+      type: "warning",
+      title: `${label} still has ${n} SKU${n === 1 ? "" : "s"}`,
+      message: `Delete all ${n}, or keep them hidden?`,
+      actions: [
+        { key: "delete", label: `Delete all ${n}`, tone: "danger" },
+        { key: "hide", label: "Keep them hidden", tone: "warning" },
+      ],
+    });
+    if (choice === "delete") {
+      setOffers((prev) => prev.map((o) => ({ ...o, skus: o.skus.filter((s) => !isType(s)) })));
+    }
+  };
+
+  /** Drop ONE SKU row (one variant of one owner) from the form. */
+  const removeSku = (
+    countryId: number,
+    saleType: "dropshipping" | "wholesale",
+    merchantId: string | undefined,
+    varietyKey: string,
+  ): void => {
+    setOffers((prev) =>
+      prev.map((o) =>
+        o.countryId !== countryId
+          ? o
+          : {
+              ...o,
+              skus: o.skus.filter(
+                (s) =>
+                  s.ownerSellerId ||
+                  !(
+                    s.varietyKey === varietyKey &&
+                    s.saleType === saleType &&
+                    (s.merchantId ?? undefined) === merchantId
+                  ),
+              ),
+            },
+      ),
     );
   };
 
@@ -602,7 +658,7 @@ export function ProductForm({ productId }: { productId?: number }) {
             // Add line never asks for — a wholesale SKU with a blank code is
             // a row the user cannot identify on the screen he just created it
             // on. Same source `reconcileSkus` uses, so the two agree.
-            code: (single ? code : undefined) ?? o.baseSku,
+            code: single ? (code ?? o.baseSku) : ownerCodeFor(o, key, groups, title.en),
             traderPrice: single ? traderPrice : undefined,
             stock: units,
             virtualStock: units,
@@ -626,31 +682,6 @@ export function ProductForm({ productId }: { productId?: number }) {
               ...o,
               skus: o.skus.filter(
                 (s) => !(s.saleType === "wholesale" && s.merchantId === merchantId),
-              ),
-            },
-      ),
-    );
-  };
-
-  /** Edits one SKU's code, addressed by (market, combination, merchant). */
-  const patchSkuCode = (
-    countryId: number,
-    varietyKey: string,
-    merchantId: string | undefined,
-    code: string,
-  ): void => {
-    setOffers((prev) =>
-      prev.map((o) =>
-        o.countryId !== countryId
-          ? o
-          : {
-              ...o,
-              skus: o.skus.map((s) =>
-                s.varietyKey !== varietyKey ||
-                s.ownerSellerId ||
-                (s.merchantId ?? undefined) !== merchantId
-                  ? s
-                  : { ...s, code },
               ),
             },
       ),
@@ -1042,6 +1073,50 @@ export function ProductForm({ productId }: { productId?: number }) {
 
   const lookups = data;
 
+  /** Default code of a new variant value: the product's main SKU + a 2-letter suffix. */
+  const suggestSku = (valueLabel: string): string =>
+    generateVariantSkuCode({
+      valueLabel,
+      isFirstNewValue: true,
+      mainSku: offers.find((o) => o.baseSku)?.baseSku ?? "",
+      titleEn: title.en,
+    });
+
+  /** SKUs (every owner, every market) that belong to one variant value. */
+  const skuCountFor = (groupKey: string, valueKey: string): number => {
+    const part = `${groupKey}:${valueKey}`;
+    return offers.reduce(
+      (n, o) => n + o.skus.filter((x) => !x.ownerSellerId && x.varietyKey.split("|").includes(part)).length,
+      0,
+    );
+  };
+
+  /** Owners' SKU rows — one full row per SKU. Shown on Markets and again under Variants. */
+  const staffOfferEditor = (
+    <OfferEditor
+      offers={offers}
+      onChange={setOffers}
+      lookups={lookups}
+      groups={groups}
+      titleEn={title.en}
+      isDropshipping={isDropshipping}
+      isWholesale={isWholesale}
+      onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
+        setIsDropshipping(d);
+        setIsWholesale(w);
+        // The box has changed — now say what is still under the type just turned off.
+        if (isDropshipping && !d) void askAboutHiddenSkus("dropshipping");
+        if (isWholesale && !w) void askAboutHiddenSkus("wholesale");
+      }}
+      onAddMerchant={addMerchant}
+      onRemoveMerchant={removeMerchant}
+      onWholesalePatch={patchWholesaleSku}
+      onPatchSku={patchSku}
+      onRemoveSku={removeSku}
+      traderCode={traderCode}
+    />
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1217,23 +1292,7 @@ export function ProductForm({ productId }: { productId?: number }) {
                   onRemove={removeMerchantMarket}
                 />
               ) : (
-                <OfferEditor
-                  offers={offers}
-                  onChange={setOffers}
-                  lookups={lookups}
-                  groups={groups}
-                  titleEn={title.en}
-                  isDropshipping={isDropshipping}
-                  isWholesale={isWholesale}
-                  onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
-                    setIsDropshipping(d);
-                    setIsWholesale(w);
-                  }}
-                  onAddMerchant={addMerchant}
-                  onRemoveMerchant={removeMerchant}
-                  onWholesalePatch={patchWholesaleSku}
-                  traderCode={traderCode}
-                />
+                staffOfferEditor
               )}
             </div>
             {(fieldErrors.offers || fieldErrors.saleType) && (
@@ -1261,31 +1320,17 @@ export function ProductForm({ productId }: { productId?: number }) {
                   : undefined
               }
             >
-              <VarietyEditor groups={groups} onChange={changeGroups} />
+              <VarietyEditor
+                groups={groups}
+                onChange={changeGroups}
+                suggestSku={suggestSku}
+                skuCountFor={skuCountFor}
+              />
             </div>
 
-            {/*
-              THE SAME TWO CARDS AS STEP 2's toolbar, now showing the matrix
-              they were missing: one scenario row per market × combination
-              (and × merchant for wholesale) instead of the flat rows above.
-              `SkuWorkspace` is the SAME component the Markets & SKUs edit page
-              uses — a merchant added here and one added after the product
-              exists must produce identical rows, and two implementations is
-              exactly how that stops being true.
-            */}
-            <SkuWorkspace
-              offers={offers}
-              groups={groups}
-              lookups={lookups}
-              productId={productId}
-              isDropshipping={isDropshipping}
-              isWholesale={isWholesale}
-              onCodeChange={patchSkuCode}
-              onPatchSku={patchSku}
-              onWholesaleStockChange={(countryId, key, merchantId, stock) =>
-                patchWholesaleSku(countryId, key, merchantId, { stock })
-              }
-            />
+            {/* The owners' rows — every SKU of every owner, with its code,
+                price and stock. Same component as the Markets step. */}
+            {staffOfferEditor}
 
             {fieldErrors.varieties && (
               <p role="alert" className="sr-only">
@@ -1304,7 +1349,7 @@ export function ProductForm({ productId }: { productId?: number }) {
             onKeywordsChange={setKeywords}
             offers={offers}
             data={lookups}
-            groupCount={groups.length}
+            groupCount={groups.filter((g) => g.values.some(isApplied)).length}
             combinationCount={combinations(groups).length}
             preview={{
               title: title.en,

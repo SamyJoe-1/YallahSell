@@ -109,6 +109,11 @@ export interface PopupAction {
    */
   variant?: "primary" | "outline" | "ghost";
   /**
+   * Solid colour regardless of the popup's own type — `danger` (red) for the
+   * destructive choice, `warning` (amber) for the cautious one. Wins over `variant`.
+   */
+  tone?: "danger" | "warning" | "primary";
+  /**
    * Leave the dialog open after this button is pressed.
    *
    * For actions that do not navigate anywhere — "Download the report" is the

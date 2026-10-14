@@ -110,12 +110,13 @@ export class MyProductsSkusService implements OnModuleInit, OnModuleDestroy {
       // nothing while still resolving the key collision atomically.
       const result = await this.db.$executeRaw`
         INSERT INTO my_products_skus (merchant_id, sku, product_id, created_at)
-        SELECT o.merchant_id, s.code, s.product_id, NOW(3)
+        SELECT o.merchant_id, l.code, s.product_id, NOW(3)
           FROM order_stock_moves m
           JOIN orders o ON o.id = m.order_id
           JOIN product_skus s ON s.id = m.sku_id
+          JOIN sku_list l ON l.id = s.sku_list_id
          WHERE m.id > ${cursor} AND m.id <= ${maxId}
-         GROUP BY o.merchant_id, s.code, s.product_id
+         GROUP BY o.merchant_id, l.code, s.product_id
         ON DUPLICATE KEY UPDATE my_products_skus.merchant_id = my_products_skus.merchant_id
       `;
 

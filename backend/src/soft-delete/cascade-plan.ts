@@ -283,7 +283,10 @@ const SKU: CascadePlan = {
   table: 'product_skus',
   db: 'catalog',
   label: 'SKU',
-  labelColumn: 'code',
+  // 073: the code lives on sku_list. Spliced into `SELECT <expr> AS label FROM
+  // product_skus WHERE id = ?`, so a correlated PK lookup is the label.
+  labelColumn:
+    '(SELECT l.code FROM sku_list l WHERE l.id = product_skus.sku_list_id)',
   steps: [],
 };
 

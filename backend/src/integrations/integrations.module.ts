@@ -3,6 +3,7 @@ import { CacheModule } from '../cache/cache.module';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { OrdersModule } from '../orders/orders.module';
+import { AutoDispatchService } from './auto-dispatch.service';
 import { IntegrationsResolver } from './integrations.resolver';
 import { IntegrationsService } from './integrations.service';
 import { IntegrationVerifyService } from './integration-verify.service';
@@ -76,6 +77,7 @@ import { WebhookController } from './webhook.controller';
     GoogleOAuthResolver,
     GoogleSheetsWriterService,
     GoogleSheetPollerService,
+    AutoDispatchService,
   ],
   exports: [IntegrationsService, IntakeQueueService],
 })

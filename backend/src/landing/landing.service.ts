@@ -676,7 +676,7 @@ export class LandingService {
                 { titleAr: { contains: needle } },
                 { descriptionEn: { contains: needle } },
                 { descriptionAr: { contains: needle } },
-                { product_skus: { some: { ...skuWhere, code: { contains: needle } } } },
+                { product_skus: { some: { ...skuWhere, skuList: { code: { contains: needle } } } } },
               ],
             }
           : {}),
@@ -971,7 +971,7 @@ export class LandingService {
       orderBy: { id: 'asc' },
       select: {
         id: true,
-        code: true,
+        skuList: { select: { code: true } },
         varietyKey: true,
         traderPrice: true,
         virtualStock: true,
@@ -1024,7 +1024,7 @@ export class LandingService {
 
       return {
         skuId: s.id.toString(),
-        code: s.code,
+        code: s.skuList.code,
         varietyKey: s.varietyKey,
         varietyLabel: parseVarietyKey(s.varietyKey)
           .map((sel) => sel.value)

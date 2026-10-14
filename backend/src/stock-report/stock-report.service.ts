@@ -17,6 +17,7 @@ import {
 import {
   MOVEMENT_SKU_CAP,
   OWNERSHIP_EXPR,
+  SKU_CODE_EXPR,
   STATUS_AT_MOVE_EXPR,
   StockScope,
   moveOrderBy,
@@ -219,7 +220,7 @@ export class StockReportService {
         SELECT
           u.src AS src, u.row_id AS row_id, u.at AS at, u.sku_id AS sku_id,
           (u.in_scope = 1 ${merchantGuard}) AS in_scope,
-          s.code AS sku_code, s.variety_json AS variety_json,
+          ${SKU_CODE_EXPR} AS sku_code, s.variety_json AS variety_json,
           s.product_id AS product_id, p.title_en AS product_title,
           c.code AS country_code,
           (${OWNERSHIP_EXPR}) AS ownership,
@@ -350,7 +351,7 @@ export class StockReportService {
         ? []
         : await this.db.$queryRaw<SkuSqlRow[]>(Prisma.sql`
       SELECT
-        s.id AS id, s.code AS code, s.variety_json AS variety_json,
+        s.id AS id, ${SKU_CODE_EXPR} AS code, s.variety_json AS variety_json,
         s.product_id AS product_id, p.title_en AS product_title,
         p.thumbnail AS product_thumbnail,
         p.slug AS product_slug, p.status AS product_status,
@@ -432,14 +433,14 @@ export class StockReportService {
         variety_json: string | null;
       }[]
     >(Prisma.sql`
-      SELECT s.id AS id, s.code AS code, p.title_en AS product_title,
+      SELECT s.id AS id, ${SKU_CODE_EXPR} AS code, p.title_en AS product_title,
              s.variety_json AS variety_json
         FROM product_skus s
         JOIN products p ON p.id = s.product_id
        WHERE s.deleted_at IS NULL
-         AND (s.code LIKE ${term} OR p.title_en LIKE ${term})
+         AND (${SKU_CODE_EXPR} LIKE ${term} OR p.title_en LIKE ${term})
          ${scopeSql}
-       ORDER BY s.code ASC
+       ORDER BY ${SKU_CODE_EXPR} ASC
        LIMIT 20
     `);
     return rows.map((r) => ({

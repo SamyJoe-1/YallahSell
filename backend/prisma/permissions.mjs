@@ -280,6 +280,16 @@ export const PERMISSIONS = [
   // batch). Editing a product and retiring one are not the same decision, and
   // until now both rode `products.manage`.
   ['products.delete', 'products'],
+  // ── QS stock sync + allocation — ADMIN-ONLY, in no seller set ───────────────
+  //   stock.sync        scan QS inventory against ours and read the report (and
+  //                     the single-row Syncing button). The scan writes NOTHING.
+  //   stock.sync-apply  APPLY a bulk scan to real stock. Very risky (it rewrites
+  //                     stock for many SKUs at once) — top-tier only.
+  //   stock.allocate    hand unallocated units to owners (one SKU or in bulk),
+  //                     edit a physical SKU's total.
+  ['stock.sync', 'products'],
+  ['stock.sync-apply', 'products'],
+  ['stock.allocate', 'products'],
   // The three approval gates. Separate from products.manage on purpose:
   // editing a product and DECIDING whether it goes live are different
   // trusts, and each gate is a different person in the real workflow.

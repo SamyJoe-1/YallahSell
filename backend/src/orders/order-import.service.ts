@@ -474,13 +474,13 @@ export class OrderImportService {
             // Deliberately NOT scoped to country / merchant / saleType. Scoping
             // here would make every rejection read "No such SKU", and "no such
             // SKU" versus "that SKU is another merchant's" are two completely
-            // different corrections for the operator to make. `uq_sku_code_scope`
-            // leads with `code`, so the unscoped probe is the same index dives.
-            where: { code: { in: [...codesWanted] }, deletedAt: null },
+            // different corrections for the operator to make. `idx_sku_list_code`
+            // (073) leads with `code`, so the unscoped probe is index dives.
+            where: { skuList: { code: { in: [...codesWanted] } }, deletedAt: null },
             select: {
               id: true,
               productId: true,
-              code: true,
+              skuList: { select: { code: true } },
               countryId: true,
               merchantKey: true,
               saleType: true,
@@ -488,6 +488,11 @@ export class OrderImportService {
               active: true,
             },
           })
+          .then((rows): SkuCandidate[] =>
+            // 073: the code lives on sku_list — flattened back so everything
+            // below keeps reading `s.code`.
+            rows.map(({ skuList, ...r }) => ({ ...r, code: skuList.code })),
+          )
         : Promise.resolve([] as SkuCandidate[]),
       phonesWanted.size
         ? this.db.order.findMany({

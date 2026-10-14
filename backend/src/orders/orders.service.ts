@@ -442,7 +442,9 @@ export class OrdersService {
         { reference: one },
       ];
       if (looksLikeCode(one)) {
-        or.push({ items: { some: { sku: { code: { contains: one } } } } });
+        or.push({
+          items: { some: { sku: { skuList: { code: { contains: one } } } } },
+        });
       }
       return { OR: or };
     }
@@ -457,7 +459,9 @@ export class OrdersService {
     const or: Prisma.OrderWhereInput[] = [];
     if (ids.length) or.push({ id: { in: ids } });
     if (skuCodes.length) {
-      or.push({ items: { some: { sku: { code: { in: skuCodes } } } } });
+      or.push({
+        items: { some: { sku: { skuList: { code: { in: skuCodes } } } } },
+      });
     }
     // Every token may also be an integration's own number — one indexed IN.
     or.push({ reference: { in: tokens } });
@@ -919,7 +923,7 @@ export class OrdersService {
             unitPrice: true,
             sku: {
               select: {
-                code: true,
+                skuList: { select: { code: true } },
                 products: {
                   select: {
                     id: true,
@@ -954,7 +958,7 @@ export class OrdersService {
       const list = linesByOrder.get(k) ?? [];
       list.push({
         kind: i.kind,
-        sku: i.sku?.code ?? '',
+        sku: i.sku?.skuList.code ?? '',
         pieces: i.qty,
         // The line's own price per piece when it has one (up/cross-sell; a
         // free gift is 0). Blank for a primary line: its revenue is
@@ -1356,7 +1360,7 @@ export class OrdersService {
             ...(q
               ? {
                   OR: [
-                    { code: { contains: q } },
+                    { skuList: { code: { contains: q } } },
                     { products: { titleEn: { contains: q } } },
                     { products: { titleAr: { contains: q } } },
                   ],
@@ -1365,16 +1369,16 @@ export class OrdersService {
           },
           select: {
             id: true,
-            code: true,
+            skuList: { select: { code: true } },
             varietyJson: true,
             products: { select: { titleEn: true, titleAr: true } },
           },
-          orderBy: { code: 'asc' },
+          orderBy: { skuList: { code: 'asc' } },
           take,
         });
         return rows.map((s) => ({
           skuId: s.id.toString(),
-          code: s.code,
+          code: s.skuList.code,
           titleEn: s.products?.titleEn ?? '',
           titleAr: s.products?.titleAr ?? '',
           variety: OrdersService.skuVariety(s.varietyJson),
@@ -1575,7 +1579,7 @@ export class OrdersService {
     // here and silently drop product/SKU matching entirely, which is why a
     // numeric SKU code looked "not found" while typing it.
     const skuWhere: Prisma.ProductWhereInput = {
-      product_skus: { some: { code: { contains: q } } },
+      product_skus: { some: { skuList: { code: { contains: q } } } },
     };
 
     // Pure digits — order id (PK, ≤15) / phone prefix,
@@ -1624,7 +1628,7 @@ export class OrdersService {
           { descriptionEn: { contains: q } },
           { descriptionAr: { contains: q } },
           { descriptionRu: { contains: q } },
-          { product_skus: { some: { code: { contains: q } } } },
+          { product_skus: { some: { skuList: { code: { contains: q } } } } },
         ],
       },
     };
@@ -2159,7 +2163,7 @@ export class OrdersService {
               include: {
                 sku: {
                   select: {
-                    code: true,
+                    skuList: { select: { code: true } },
                     varietyJson: true,
                     products: {
                       select: { titleEn: true, titleAr: true, thumbnail: true },

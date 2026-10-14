@@ -373,6 +373,17 @@ export default function OrdersPage() {
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
   const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
+  // `?search=<id>&open=1` (navbar quick-search for a merchant) opens that
+  // order's quick-look popup once on arrival. Only a numeric id qualifies.
+  const autoOpenedRef = React.useRef(false);
+  const openParam = params.get("open");
+  const searchParam = params.get("search");
+  React.useEffect(() => {
+    if (autoOpenedRef.current || openParam !== "1") return;
+    if (!searchParam || !/^\d+$/.test(searchParam)) return;
+    autoOpenedRef.current = true;
+    setViewFor(searchParam);
+  }, [openParam, searchParam]);
   const [callsFor, setCallsFor] = React.useState<string | null>(null);
   const [flowFor, setFlowFor] = React.useState<string | null>(null);
   const [historyFor, setHistoryFor] = React.useState<string | null>(null);

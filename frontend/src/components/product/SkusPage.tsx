@@ -10,10 +10,11 @@ import {
   hydratePricing,
   makeOfferDraft,
   OfferEditor,
+  ownerCodeFor,
   pickLane,
   reconcileSkus,
 } from "./OfferEditor";
-import { SkuWorkspace } from "./SkuWorkspace";
+import { PhysicalSkuTable } from "./PhysicalSkuTable";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import {
   fetchProductForm,
@@ -21,7 +22,7 @@ import {
   type ProductOfferForm,
   type ProductSkuForm,
 } from "@/lib/api/products";
-import { generateSkuCode } from "@/lib/sku-generator";
+import { generateSkuCode, generateVariantSkuCode } from "@/lib/sku-generator";
 import { saveProductMarkets } from "@/lib/api/product-pages";
 import {
   custom,
@@ -30,10 +31,14 @@ import {
   validateValues,
   type FormSchema,
 } from "@/lib/form";
-import { notify } from "@/lib/notify";
+import { notify, popup } from "@/lib/notify";
+import { archiveManyEntities } from "@/lib/api/admin-mutations";
+import { confirmTotalChange, isExcessRefusal, setSkuRowStock } from "@/lib/api/sku-list";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   combinations,
+  fillDefaultSkus,
+  isApplied,
   MAX_COMBINATIONS,
   parseVarieties,
   serializeVarieties,
@@ -111,10 +116,13 @@ function buildSkusSchema(
             return `Variants exceed the limit of ${MAX_COMBINATIONS} combinations`;
           }
           for (const g of groups) {
-            if (!g.key.trim()) return "Option group key is required";
-            if (g.values.length === 0) return `Option group "${g.key}" has no value`;
-            if (g.values.some((v) => !v.label.trim())) {
-              return `Option value label is required in "${g.key}"`;
+            // A value that was never added (✓) is a draft — it makes no SKU and
+            // is not saved, so it cannot make the form invalid.
+            const added = g.values.filter(isApplied);
+            if (added.length === 0) continue;
+            if (!g.key.trim()) return "The variant needs an English name";
+            if (added.some((v) => !v.label.trim() || !v.v.trim())) {
+              return `A value of "${g.label || g.key}" has no English label`;
             }
           }
           return null;
@@ -161,11 +169,15 @@ export function SkusPage({ productId }: { productId: number }) {
    * onto the wire. Whoever holds `products.stock` sets the real count.
    */
   const canStock = permissions.includes("products.stock");
+  /** Unallocated stock / physical totals — admin-only, no seller holds it. */
+  const canAllocate = permissions.includes("stock.allocate");
 
   const [data, setData] = React.useState<ProductFormData | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
+  /** Bumped after every save so the physical SKU table (073) re-reads. */
+  const [physKey, setPhysKey] = React.useState(0);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
 
   const [groups, setGroups] = React.useState<VarietyGroupDraft[]>([]);
@@ -203,8 +215,18 @@ export function SkusPage({ productId }: { productId: number }) {
         setIsDropshipping(p.isDropshipping);
         setShowPrice(p.showPrice);
         setShowRequest(p.showRequest);
-        setGroups(parseVarieties(p.varieties));
-        setOffers(p.offers.map((o) => hydrateOffer(o, d)));
+        const parsed = parseVarieties(p.varieties);
+        const valid = new Set(combinations(parsed));
+        // A SKU whose variant value no longer exists (a value that was deleted
+        // earlier — its SKUs are retired, not erased) is not part of the form:
+        // sending it back would be refused ("… is not a declared value") and
+        // would try to bring a retired SKU back to life.
+        const hydrated = p.offers.map((o) => {
+          const h = hydrateOffer(o, d);
+          return { ...h, skus: h.skus.filter((sk) => sk.ownerSellerId || valid.has(sk.varietyKey)) };
+        });
+        setGroups(fillDefaultSkus(parsed, hydrated));
+        setOffers(hydrated);
         setUpdatedAt(p.updatedAt);
       })
       .catch((e: unknown) =>
@@ -221,26 +243,73 @@ export function SkusPage({ productId }: { productId: number }) {
    * paint one frame with a stale grid.
    */
   const changeGroups = (next: VarietyGroupDraft[]): void => {
+    const before = combinations(groups);
     setGroups(next);
     const keys = combinations(next);
+    // Only a combination that did not exist before gets new rows (for every
+    // owner). Rows an owner already deleted stay deleted.
+    const newKeys = keys.filter((k) => !before.includes(k));
     setOffers((prev) =>
-      prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, isDropshipping, next, title) })),
+      prev.map((o) => ({
+        ...o,
+        skus: reconcileSkus(o, keys, isDropshipping, next, title, { startAtZero: true, newKeys }),
+      })),
     );
   };
 
   /**
-   * Edits one derived SKU row — code only. Stock is not this page's to touch.
-   *
-   * `merchantId` is part of the ADDRESS of a row, not extra information: since
-   * 012 a SKU is identified by (market, combination, saleType, merchant), so
-   * matching on combination alone would rename the platform's code and every
-   * merchant's code for that combination in one keystroke.
+   * A sale type was just switched OFF (the box has already changed on screen).
+   * If SKUs still exist under it — with their stock and prices — say so and let
+   * the person decide: delete them all, or keep them hidden. Closing the alert
+   * means "keep them hidden". Hidden SKUs are never lost: the SKU table and the
+   * stock pages keep listing them, and switching the type back on brings them
+   * back.
    */
-  const patchSkuCode = (
+  const askAboutHiddenSkus = async (type: "dropshipping" | "wholesale"): Promise<void> => {
+    const rows = offers.flatMap((o) =>
+      o.skus.filter((s) => !s.ownerSellerId && (type === "wholesale") === (s.saleType === "wholesale")),
+    );
+    if (rows.length === 0) return;
+    const saved = rows.filter((r) => r.id).map((r) => r.id as string);
+    const label = type === "wholesale" ? "Services" : "Drop-shipping";
+    const choice = await popup.choose({
+      type: "warning",
+      title: `${label} still has ${rows.length} SKU${rows.length === 1 ? "" : "s"}`,
+      message:
+        `${saved.length > 0 ? `${saved.length} of them ${saved.length === 1 ? "is" : "are"} saved, with stock and prices. ` : ""}` +
+        `Delete all ${rows.length}, or keep them hidden?`,
+      actions: [
+        { key: "delete", label: `Delete all ${rows.length}`, tone: "danger" },
+        { key: "hide", label: "Keep them hidden", tone: "warning" },
+      ],
+    });
+    if (choice !== "delete") return;
+    try {
+      // 20 at a time — each SKU is archived with the usual cascade and is
+      // restorable from Archive; a blocked one fails the whole chunk, named.
+      for (let i = 0; i < saved.length; i += 20) {
+        await archiveManyEntities("sku", saved.slice(i, i + 20));
+      }
+      setOffers((prev) =>
+        prev.map((o) => ({
+          ...o,
+          skus: o.skus.filter((s) => s.ownerSellerId || (type === "wholesale") !== (s.saleType === "wholesale")),
+        })),
+      );
+      setPhysKey((k) => k + 1);
+      notify.success(`${rows.length} ${label} SKU${rows.length === 1 ? "" : "s"} deleted`);
+    } catch (err) {
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
+    }
+  };
+
+  /** Drop ONE SKU row (one variant of one owner) from the form. */
+  const removeSku = (
     countryId: number,
-    varietyKey: string,
+    saleType: "dropshipping" | "wholesale",
     merchantId: string | undefined,
-    code: string,
+    varietyKey: string,
   ): void => {
     setOffers((prev) =>
       prev.map((o) =>
@@ -248,12 +317,14 @@ export function SkusPage({ productId }: { productId: number }) {
           ? o
           : {
               ...o,
-              skus: o.skus.map((s) =>
-                s.varietyKey !== varietyKey ||
-                s.ownerSellerId ||
-                (s.merchantId ?? undefined) !== merchantId
-                  ? s
-                  : { ...s, code },
+              skus: o.skus.filter(
+                (s) =>
+                  s.ownerSellerId ||
+                  !(
+                    s.varietyKey === varietyKey &&
+                    s.saleType === saleType &&
+                    (s.merchantId ?? undefined) === merchantId
+                  ),
               ),
             },
       ),
@@ -327,6 +398,50 @@ export function SkusPage({ productId }: { productId: number }) {
     );
   };
 
+  /** The main SKU the default codes of new variant values hang off. */
+  const mainSku = offers.find((o) => o.baseSku)?.baseSku ?? "";
+  const suggestSku = (valueLabel: string): string =>
+    generateVariantSkuCode({ valueLabel, isFirstNewValue: true, mainSku, titleEn: title });
+
+  /** SKUs (every owner, every market) that belong to one variant value. */
+  const skuCountFor = (groupKey: string, valueKey: string): number => {
+    const part = `${groupKey}:${valueKey}`;
+    return offers.reduce(
+      (n, o) =>
+        n +
+        o.skus.filter((s) => !s.ownerSellerId && s.varietyKey.split("|").includes(part)).length,
+      0,
+    );
+  };
+
+  /**
+   * A SAVED row's stock typed directly. The server decides whether it touches
+   * the SKU's physical total (several owners share it); when it does, the
+   * person confirms — they own that decision. Resolves true when it landed.
+   */
+  const commitRowStock = async (row: ProductSkuForm, stock: number): Promise<boolean> => {
+    if (!row.id) return false;
+    const call = (confirmExcess: boolean) =>
+      setSkuRowStock({ skuId: row.id as string, stock, expectedStock: row.stock, confirmExcess });
+    try {
+      try {
+        await call(false);
+      } catch (e) {
+        if (!isExcessRefusal(e)) throw e;
+        const ok = await confirmTotalChange(e);
+        if (!ok) return false;
+        await call(true);
+      }
+      notify.success("Stock updated");
+      setPhysKey((k) => k + 1);
+      return true;
+    } catch (err) {
+      const { message, reference } = friendlyMessage(err);
+      notify.error(message, { reference: reference ?? undefined });
+      return false;
+    }
+  };
+
   /**
    * Give a merchant a wholesale row for every combination of one market.
    *
@@ -373,7 +488,9 @@ export function SkusPage({ productId }: { productId: number }) {
           generateSkuCode(country?.code ?? "", title, productId, traderCode);
         const rows = keys.map((key) => ({
           varietyKey: key,
-          code: key === "" ? generated : undefined,
+          // Never blank: the platform's code for this combination (shared
+          // physical SKU), else the value's default SKU.
+          code: key === "" ? generated : ownerCodeFor(o, key, groups, title),
           traderPrice: key === "" ? traderPrice : undefined,
           stock: 0,
           virtualStock: 0,
@@ -424,6 +541,7 @@ export function SkusPage({ productId }: { productId: number }) {
    * enforcing a price on them would block a save on a field they cannot edit.
    */
   const submit = async (): Promise<void> => {
+    const validKeys = new Set(combinations(groups));
     const found = validateValues(
       buildSkusSchema(
         canPrice,
@@ -465,6 +583,8 @@ export function SkusPage({ productId }: { productId: number }) {
           // refuses a drop-shipping row on a product not marked Drop-shipping.
           skus: o.skus
             .filter((s) => isLiveSku(s, { isDropshipping, isWholesale }))
+            // Safety net: only combinations the declared variants still make.
+            .filter((s) => validKeys.has(s.varietyKey))
             .map((s) => ({
               // Carried from the row: the server matches an existing SKU on
               // (saleType, merchant, varietyKey), so a wrong type here does not
@@ -494,6 +614,7 @@ export function SkusPage({ productId }: { productId: number }) {
         })),
       });
       setSaved(true);
+      setPhysKey((k) => k + 1);
       notify.success("Markets & SKUs saved");
       // Re-read: the server generated SKU codes and moved `updatedAt`, and the
       // next save needs the fresh token or it is refused as a stale edit.
@@ -582,19 +703,37 @@ export function SkusPage({ productId }: { productId: number }) {
           onSaleTypeChange={({ isDropshipping: d, isWholesale: w }) => {
             setIsDropshipping(d);
             setIsWholesale(w);
+            // The box has changed — NOW tell the person what is still under it.
+            if (isDropshipping && !d) void askAboutHiddenSkus("dropshipping");
+            if (isWholesale && !w) void askAboutHiddenSkus("wholesale");
             // Turning Drop-shipping ON must (re)derive its rows — a market
             // created while it was off holds only Services rows.
             if (d && !isDropshipping) {
               const keys = combinations(groups);
               setOffers((prev) =>
-                prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, true, groups, title) })),
+                prev.map((o) => ({ ...o, skus: reconcileSkus(o, keys, true, groups, title, { startAtZero: true, newKeys: [], forceDropshipping: true }) })),
               );
             }
           }}
           onAddMerchant={addMerchant}
           onRemoveMerchant={removeMerchant}
           onWholesalePatch={patchWholesaleSku}
+          onPatchSku={patchSku}
+          onRemoveSku={removeSku}
+          onCommitStock={canStock ? commitRowStock : undefined}
+          newRowsStartAtZero
           traderCode={traderCode}
+          afterSaleType={
+            // Admin-only: physical totals / unallocated stock need `stock.allocate`.
+            canAllocate ? (
+              <PhysicalSkuTable
+                productId={productId}
+                canStock={canAllocate}
+                reloadKey={physKey}
+                onChanged={load}
+              />
+            ) : undefined
+          }
         />
       </section>
 
@@ -608,30 +747,17 @@ export function SkusPage({ productId }: { productId: number }) {
       >
         <SectionTitle>Variants</SectionTitle>
         <p className="mb-3 text-xs text-[var(--text-body)]">
-          Optional — a product with no option groups sells as a single SKU per
-          market.
+          Optional. Add a value with its ✓ to create its SKUs for every owner;
+          each owner&apos;s SKU is then edited in the Markets section above.
         </p>
-        <VarietyEditor groups={groups} onChange={changeGroups} disabled={!canEdit} />
+        <VarietyEditor
+          groups={groups}
+          onChange={changeGroups}
+          disabled={!canEdit}
+          suggestSku={suggestSku}
+          skuCountFor={skuCountFor}
+        />
       </section>
-
-      {groups.length > 0 && (
-        <section className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4">
-          <SectionTitle>SKUs</SectionTitle>
-          <SkuWorkspace
-            offers={offers}
-            groups={groups}
-            lookups={data}
-            productId={productId}
-            disabled={!canEdit}
-            isDropshipping={isDropshipping}
-            isWholesale={isWholesale}
-            onCodeChange={patchSkuCode}
-            // Editable per-combination stock for a `products.stock` holder;
-            // otherwise `SkuWorkspace` keeps the read-only link to the Stock tab.
-            onPatchSku={canStock ? patchSku : undefined}
-          />
-        </section>
-      )}
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {saved && <span className="text-xs font-semibold text-success">Saved</span>}

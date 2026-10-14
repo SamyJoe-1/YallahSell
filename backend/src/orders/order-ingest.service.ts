@@ -277,16 +277,21 @@ export class OrderIngestService {
 
     const skuRows = await this.db.productSku.findMany({
       where: {
-        code: { in: wantedCodes },
+        skuList: { code: { in: wantedCodes } },
         deletedAt: null,
         saleType: wantSaleType,
         merchantKey: ctx.shape.merchantKey,
         countryId: integ.countryId,
         active: true,
       },
-      select: { id: true, productId: true, code: true, traderPrice: true },
+      select: {
+        id: true,
+        productId: true,
+        skuList: { select: { code: true } },
+        traderPrice: true,
+      },
     });
-    const byCode = new Map(skuRows.map((s) => [s.code, s]));
+    const byCode = new Map(skuRows.map((s) => [s.skuList.code, s]));
 
     // `uq_items_line (order_id, sku_id, kind)` allows ONE primary row per SKU —
     // a payload listing the same code twice is 4+2 units of one line.

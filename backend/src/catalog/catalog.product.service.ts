@@ -331,7 +331,7 @@ export class CatalogProductService {
               orderBy: { id: 'asc' },
               select: {
                 id: true,
-                code: true,
+                skuList: { select: { code: true } },
                 varietyKey: true,
                 traderPrice: true,
                 virtualStock: true,
@@ -419,9 +419,9 @@ export class CatalogProductService {
         if (edges.length) {
           const targets = await this.db.productSku.findMany({
             where: { id: { in: [...new Set(edges.map((e) => e.targetSkuId))] } },
-            select: { id: true, code: true },
+            select: { id: true, skuList: { select: { code: true } } },
           });
-          const codeOf = new Map(targets.map((t) => [t.id, t.code]));
+          const codeOf = new Map(targets.map((t) => [t.id, t.skuList.code]));
           for (const e of edges) {
             const code = codeOf.get(e.targetSkuId);
             if (!code) continue;
@@ -507,7 +507,7 @@ export class CatalogProductService {
         const landed = trader.plus(fee);
         return {
           id: String(s.id),
-          code: s.code,
+          code: s.skuList.code,
           varietyKey: s.varietyKey,
           selection: parseVarietyKey(s.varietyKey),
           traderPrice: money(trader, cur, sym),

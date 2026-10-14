@@ -20,6 +20,32 @@ export interface VarietyValueDraft {
   /** Swatches only. A colour NAME cannot be turned into a colour by code. */
   hex?: string;
   image?: string;
+  /**
+   * FALSE = a draft row: typed but not added yet, so it generates NO SKUs and is
+   * not saved on the product. Missing/true = applied (everything loaded from the
+   * server is applied). Client-only — never serialised.
+   */
+  applied?: boolean;
+  /**
+   * The code a NEW SKU of this value starts with, for every owner. Changing it
+   * later never rewrites SKUs that already exist — each owner's own code is
+   * edited on its own row. Client-only — never serialised.
+   */
+  sku?: string;
+  /** The person typed this default themselves — stop auto-suggesting it. */
+  skuTouched?: boolean;
+}
+
+/** A value counts only once it has been added (✓). */
+export const isApplied = (v: VarietyValueDraft): boolean => v.applied !== false;
+
+/** "Dark Blue" → "dark-blue": the group key, derived from the English label. */
+export function slugKey(label: string): string {
+  return label
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 export interface VarietyGroupDraft {
@@ -43,6 +69,7 @@ export function serializeVarieties(groups: VarietyGroupDraft[]): string | undefi
         ...(g.labelAr?.trim() ? { ar: g.labelAr.trim() } : {}),
       },
       values: g.values
+        .filter(isApplied)
         .map((v) => ({
           v: v.v.trim().toLowerCase(),
           label: {
@@ -133,7 +160,7 @@ function text(v: unknown): string {
  */
 export function combinations(groups: VarietyGroupDraft[]): string[] {
   const usable = groups
-    .filter((g) => g.key.trim() !== "" && g.values.length > 0)
+    .filter((g) => g.key.trim() !== "" && g.values.some((v) => isApplied(v) && v.v.trim() !== ""))
     .sort((a, b) => a.key.localeCompare(b.key));
   if (usable.length === 0) return [""];
 
@@ -141,7 +168,7 @@ export function combinations(groups: VarietyGroupDraft[]): string[] {
   for (const g of usable) {
     const next: string[] = [];
     for (const prefix of acc) {
-      for (const v of g.values) {
+      for (const v of g.values.filter((x) => isApplied(x) && x.v.trim() !== "")) {
         const part = `${g.key.trim().toLowerCase()}:${v.v.trim().toLowerCase()}`;
         next.push(prefix ? `${prefix}|${part}` : part);
       }
@@ -166,4 +193,28 @@ export function describeKey(key: string, groups: VarietyGroupDraft[]): string {
       return v?.label ?? part.slice(i + 1);
     })
     .join(" · ");
+}
+
+/**
+ * Show the SKU each ALREADY-ADDED value really uses in its "Default SKU" box
+ * (the platform's code for that value, else the first owner's). Only fills a
+ * blank one, and only for single-variant keys (`color:black`); it changes what
+ * is displayed, never an existing SKU.
+ */
+export function fillDefaultSkus(
+  groups: VarietyGroupDraft[],
+  offers: Array<{ skus: Array<{ varietyKey: string; code?: string; saleType: string; ownerSellerId?: string }> }>,
+): VarietyGroupDraft[] {
+  const rows = offers.flatMap((o) => o.skus).filter((r) => !r.ownerSellerId && r.code?.trim());
+  return groups.map((g) => ({
+    ...g,
+    values: g.values.map((v) => {
+      if (v.sku?.trim() || v.applied === false) return v;
+      const key = `${g.key}:${v.v}`;
+      const row =
+        rows.find((r) => r.varietyKey === key && r.saleType !== "wholesale") ??
+        rows.find((r) => r.varietyKey === key);
+      return row?.code ? { ...v, sku: row.code } : v;
+    }),
+  }));
 }

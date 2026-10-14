@@ -94,6 +94,7 @@ model Country {
   offers          ProductCountryOffer[] @relation("OfferDestination")
   offersShipped   ProductCountryOffer[] @relation("OfferSource")
   skus            ProductSku[]          @relation("SkuDestination")
+  skuLists        SkuList[]
   sellPrices      ProductSellPrice[]
   feeProfiles     ProfileFee[]
   marginProfiles  MarginProfile[]
@@ -253,6 +254,7 @@ model Product {
   linksFrom       ProductLink[]         @relation("LinkSource")
   linksTo         ProductLink[]         @relation("LinkTarget")
   product_skus    ProductSku[]
+  skuLists        SkuList[]
   sellPriceReqs   ProductSellPriceRequest[]
   category        Category?             @relation(fields: [categoryId], references: [id], map: "fk_products_category")
   users           users?                @relation(fields: [ownerSellerId], references: [id], map: "fk_products_owner_seller")
@@ -494,9 +496,11 @@ model ProductSku {
   id                                        BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
   productId                                 Int                  @map("product_id") @db.UnsignedInt
   countryId                                 Int                  @map("country_id") @db.UnsignedInt
-  /// NOT globally unique any more (012): unique per (code, saleType,
-  /// merchantKey) — see `uq_sku_code_scope` at the bottom of the model.
-  code                                      String               @db.VarChar(64)
+  /// 073: the code moved to `sku_list` — one physical SKU per (country,
+  /// code). Unique per (skuListId, saleType, merchantKey): one row per lane
+  /// and merchant on a physical SKU. Composite FKs pin the row to the
+  /// sku_list entry's product AND country.
+  skuListId                                 BigInt               @map("sku_list_id") @db.UnsignedBigInt
   /// Canonical, lowercased, key-sorted encoding of the combination:
   /// `color:black|size:m`. Empty string when the product has no varieties, so
   /// option-less products take the identical code path — no special case
@@ -640,6 +644,8 @@ model ProductSku {
   offer                                     ProductCountryOffer  @relation(fields: [productId, countryId], references: [productId, countryId], onDelete: Cascade, map: "fk_sku_offer")
   users_product_skus_owner_seller_idTousers users?               @relation("product_skus_owner_seller_idTousers", fields: [ownerSellerId], references: [id], onDelete: Restrict, map: "fk_sku_owner_seller")
   products                                  Product              @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_product")
+  skuList                                   SkuList              @relation("SkuListRows", fields: [skuListId, productId], references: [id, productId], onDelete: Cascade, map: "fk_sku_list_product_pin")
+  skuListCountry                            SkuList              @relation("SkuListCountryPin", fields: [skuListId, countryId], references: [id, countryId], onDelete: Cascade, map: "fk_sku_list_country_pin")
   sellPrices                                ProductSellPrice[]
 
   @@unique([id, merchantKey], map: "uq_sku_id_merchant")
@@ -647,7 +653,7 @@ model ProductSku {
   /// alone is already unique — this exists only so `sku_cross_sells` can lock
   /// both its SKUs into one country.
   @@unique([id, countryId], map: "uq_sku_id_country")
-  @@unique([code, saleType, merchantKey], map: "uq_sku_code_scope")
+  @@unique([skuListId, saleType, merchantKey], map: "uq_sku_list_scope")
   @@unique([productId, countryId, varietyKey, ownerKey, saleType, merchantKey], map: "uq_sku_combo")
   @@index([deletedAt], map: "idx_sku_deleted")
   @@index([deletedBatch], map: "idx_sku_batch")
@@ -3271,4 +3277,37 @@ model SectionSignalSeen {
 
   @@id([userId, section])
   @@map("section_signal_seen")
+}
+
+/// 073 — ONE row per physical SKU (one shelf / one QS inventory line),
+/// identified by (country, code). Every `product_skus` row (drop-shipping +
+/// each Services merchant) points here.
+///
+/// `stock` = physical total. Unallocated = stock − Σ stock of LIVE rows — it
+/// is DERIVED, never stored (see `SkuStockLedger` / sku-list.math.ts).
+/// Every stock writer moves the row AND this total by the same delta in one
+/// transaction; only an allocation moves a row without moving the total.
+model SkuList {
+  id             BigInt       @id @default(autoincrement()) @db.UnsignedBigInt
+  countryId      Int          @map("country_id") @db.UnsignedInt
+  code           String       @db.VarChar(64)
+  productId      Int          @map("product_id") @db.UnsignedInt
+  isDropshipping Boolean      @default(false) @map("is_dropshipping")
+  isServices     Boolean      @default(false) @map("is_services")
+  /// SIGNED: orders decrement it exactly like the row; it dips below zero only
+  /// when QS reported fewer units than the rows hold.
+  stock          Int          @default(0)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  country        Country      @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_sku_list_country")
+  product        Product      @relation(fields: [productId], references: [id], onDelete: Cascade, map: "fk_sku_list_product")
+  rows           ProductSku[] @relation("SkuListRows")
+  countryRows    ProductSku[] @relation("SkuListCountryPin")
+
+  @@unique([countryId, code], map: "uq_sku_list_code")
+  @@unique([id, productId], map: "uq_sku_list_id_product")
+  @@unique([id, countryId], map: "uq_sku_list_id_country")
+  @@index([code], map: "idx_sku_list_code")
+  @@index([productId], map: "idx_sku_list_product")
+  @@map("sku_list")
 }

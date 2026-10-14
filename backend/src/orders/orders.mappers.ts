@@ -113,7 +113,7 @@ export class OrdersMapper {
     primaryMinPrice?: string | null;
     lineTotal: { toFixed(n: number): string };
     sku?: {
-      code: string;
+      skuList: { code: string };
       varietyJson: unknown;
       products: { titleEn: string; titleAr: string; thumbnail: string | null };
     } | null;
@@ -124,7 +124,7 @@ export class OrdersMapper {
       productId: i.productId,
       // Falls back to the id rather than to an empty string: a line whose SKU
       // row went missing must still be identifiable in the table.
-      skuCode: i.sku?.code ?? `#${i.skuId.toString()}`,
+      skuCode: i.sku?.skuList.code ?? `#${i.skuId.toString()}`,
       titleEn: i.sku?.products.titleEn ?? '',
       titleAr: i.sku?.products.titleAr ?? '',
       variety: OrdersMapper.variety(i.sku?.varietyJson),

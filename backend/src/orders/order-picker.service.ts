@@ -343,7 +343,7 @@ export class OrderPickerService {
 
     if (search) {
       where.OR = [
-        { code: { contains: search } },
+        { skuList: { code: { contains: search } } },
         { products: { titleEn: { contains: search } } },
         { products: { titleAr: { contains: search } } },
         { products: { code: { contains: search } } },
@@ -359,7 +359,7 @@ export class OrderPickerService {
       select: {
         id: true,
         productId: true,
-        code: true,
+        skuList: { select: { code: true } },
         varietyJson: true,
         traderPrice: true,
         stock: true,
@@ -438,7 +438,7 @@ export class OrderPickerService {
       items.push({
         skuId: s.id.toString(),
         productId: s.productId,
-        code: s.code,
+        code: s.skuList.code,
         titleEn: s.products.titleEn,
         titleAr: s.products.titleAr,
         variety: OrderPickerService.varietyLabel(s.varietyJson),

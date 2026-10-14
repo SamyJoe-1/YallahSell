@@ -127,6 +127,8 @@ const TOP_TIER_ONLY_KEYS = [
   'qs-integration.access',
   'qs-integration.connection',
   'qs-integration.cron',
+  // Applying a bulk QS scan to real stock — rewrites many SKUs at once.
+  'stock.sync-apply',
 ];
 
 const developerPerms = ALL_PERMISSION_KEYS;

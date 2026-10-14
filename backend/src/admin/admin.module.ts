@@ -22,6 +22,7 @@ import { WalletModule } from '../wallet/wallet.module';
 import { InvoicesModule } from '../invoices/invoices.module';
 import { GeoModule } from '../geo/geo.module';
 import { PricingModule } from '../pricing/pricing.module';
+import { SkuListResolver } from '../sku-list/sku-list.resolver';
 
 /**
  * Admin read surface: every list screen in the dashboard, plus their exports.
@@ -69,6 +70,8 @@ import { PricingModule } from '../pricing/pricing.module';
     AdminContentService,
     AdminProductService,
     AdminActivityService,
+    // 073 — physical SKUs (sku_list): read, edit total, allocate.
+    SkuListResolver,
   ],
   // QsStockSyncService writes stock through adjustStock.
   exports: [AdminProductService],

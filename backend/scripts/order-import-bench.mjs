@@ -57,9 +57,9 @@ async function main() {
   token = login.login.payload.tokens.accessToken;
 
   const sku = q(
-    `SELECT code, country_id FROM product_skus
-      WHERE sale_type='dropshipping' AND merchant_key=0 AND active=1
-        AND deleted_at IS NULL AND trader_price IS NOT NULL LIMIT 1`,
+    `SELECT l.code, s.country_id FROM product_skus s JOIN sku_list l ON l.id = s.sku_list_id
+      WHERE s.sale_type='dropshipping' AND s.merchant_key=0 AND s.active=1
+        AND s.deleted_at IS NULL AND s.trader_price IS NOT NULL LIMIT 1`,
     { table: false },
   ).trim().split('\t');
   const SKU = sku[0];

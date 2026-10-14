@@ -143,7 +143,7 @@ export class LandingPublicService {
           where: { id: { in: skuIds }, deletedAt: null },
           select: {
             id: true,
-            code: true,
+            skuList: { select: { code: true } },
             varietyKey: true,
             virtualStock: true,
             onRequest: true,
@@ -174,7 +174,7 @@ export class LandingPublicService {
         if (!cat || !cat.active) return null;
         return {
           id: s.skuId.toString(),
-          code: cat.code,
+          code: cat.skuList.code,
           varietyKey: cat.varietyKey,
           selection: parseVarietyKey(cat.varietyKey),
           price: money(s.price),
@@ -412,7 +412,7 @@ export class LandingPublicService {
     const sku = await this.db.productSku.findFirst({
       where: {
         id: { in: rows.map((r) => r.skuId) },
-        code,
+        skuList: { code },
         active: true,
         deletedAt: null,
       },

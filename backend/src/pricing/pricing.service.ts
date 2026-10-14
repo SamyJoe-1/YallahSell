@@ -56,7 +56,7 @@ import type {
 /** Rows the dialog and the board both need off a SKU. */
 const SKU_SELECT = {
   id: true,
-  code: true,
+  skuList: { select: { code: true } },
   varietyJson: true,
   countryId: true,
   productId: true,
@@ -240,7 +240,7 @@ export class PricingService {
 
       const out: PricingSkuRow = {
         skuId: sku.id.toString(),
-        code: sku.code,
+        code: sku.skuList.code,
         variety: PricingService.variety(sku.varietyJson),
         countryId: sku.countryId,
         countryCode: sku.country.code,
@@ -339,7 +339,7 @@ export class PricingService {
       // merchant key is a caller-supplied stock pool — the same rule the order
       // picker follows for country and merchant.
       if (sku.merchantKey.toString() !== r.merchantKey) {
-        throw AppException.validation(`SKU ${sku.code} does not belong to that account.`);
+        throw AppException.validation(`SKU ${sku.skuList.code} does not belong to that account.`);
       }
 
       const platform = sku.merchantKey === 0n;
@@ -356,12 +356,12 @@ export class PricingService {
         );
         if (floor === null) {
           throw AppException.validation(
-            `${sku.country.code} has no operation fee configured (Country fees form), so a primary selling price for ${sku.code} cannot be validated.`,
+            `${sku.country.code} has no operation fee configured (Country fees form), so a primary selling price for ${sku.skuList.code} cannot be validated.`,
           );
         }
         if (sellPrice.lessThan(floor)) {
           throw AppException.validation(
-            `${sku.code}: the selling price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
+            `${sku.skuList.code}: the selling price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
           );
         }
       }
@@ -373,12 +373,12 @@ export class PricingService {
         );
         if (floor === null) {
           throw AppException.validation(
-            `${sku.country.code} has no pricing amounts configured, so ${sku.code} cannot be priced. Set the merchant profit and system fee for that country first.`,
+            `${sku.country.code} has no pricing amounts configured, so ${sku.skuList.code} cannot be priced. Set the merchant profit and system fee for that country first.`,
           );
         }
         if (upSellPrice.lessThan(floor)) {
           throw AppException.validation(
-            `${sku.code}: the up-sell price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
+            `${sku.skuList.code}: the up-sell price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
           );
         }
       }
@@ -516,7 +516,7 @@ export class PricingService {
 
     const source = await this.db.productSku.findFirst({
       where: { id: sourceSkuId, merchantKey, deletedAt: null },
-      select: { id: true, code: true, countryId: true, country: { select: { code: true } } },
+      select: { id: true, skuList: { select: { code: true } }, countryId: true, country: { select: { code: true } } },
     });
     if (!source) throw AppException.notFound('Source variant not found.');
 
@@ -596,7 +596,7 @@ export class PricingService {
 
       card.skus.push({
         skuId: sku.id.toString(),
-        code: sku.code,
+        code: sku.skuList.code,
         variety: PricingService.variety(sku.varietyJson),
         countryId: sku.countryId,
         countryCode: sku.country.code,
@@ -610,7 +610,7 @@ export class PricingService {
 
     return {
       sourceSkuId: source.id.toString(),
-      sourceCode: source.code,
+      sourceCode: source.skuList.code,
       countryCode: source.country.code,
       merchantKey: merchantKey.toString(),
       autoFill: platform,
@@ -671,12 +671,12 @@ export class PricingService {
         // Structurally refused by fk_xsell_target_country too; a sentence here
         // rather than a driver error.
         throw AppException.validation(
-          `${sku.code} is in a different country and cannot be cross-sold from this variant.`,
+          `${sku.skuList.code} is in a different country and cannot be cross-sold from this variant.`,
         );
       }
       const price = PricingService.parseMoney(t.price, 'Cross-sell price');
       if (price === null) {
-        throw AppException.validation(`${sku.code}: a selected cross-sell needs a price.`);
+        throw AppException.validation(`${sku.skuList.code}: a selected cross-sell needs a price.`);
       }
       if (platform) {
         const { floor } = SellRulesService.derive(
@@ -685,12 +685,12 @@ export class PricingService {
         );
         if (floor === null) {
           throw AppException.validation(
-            `${sku.country.code} has no pricing amounts configured, so ${sku.code} cannot be priced.`,
+            `${sku.country.code} has no pricing amounts configured, so ${sku.skuList.code} cannot be priced.`,
           );
         }
         if (price.lessThan(floor)) {
           throw AppException.validation(
-            `${sku.code}: the cross-sell price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
+            `${sku.skuList.code}: the cross-sell price cannot be below ${floor.toFixed(2)} (${sku.country.code}).`,
           );
         }
       }

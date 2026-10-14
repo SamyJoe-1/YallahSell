@@ -103,7 +103,7 @@ describe('OrdersService.quickSearch — routing', () => {
       Record<string, unknown>
     >;
     expect(prodAnd[0]).toEqual({
-      product_skus: { some: { code: { contains: '90053' } } },
+      product_skus: { some: { skuList: { code: { contains: '90053' } } } },
     });
   });
 
@@ -116,7 +116,7 @@ describe('OrdersService.quickSearch — routing', () => {
       Record<string, unknown>
     >;
     expect(and[0]).toEqual({
-      product_skus: { some: { code: { contains: 'EBP-201' } } },
+      product_skus: { some: { skuList: { code: { contains: 'EBP-201' } } } },
     });
   });
 
@@ -143,7 +143,7 @@ describe('OrdersService.quickSearch — routing', () => {
         { descriptionEn: { contains: 'wireless' } },
         { descriptionAr: { contains: 'wireless' } },
         { descriptionRu: { contains: 'wireless' } },
-        { product_skus: { some: { code: { contains: 'wireless' } } } },
+        { product_skus: { some: { skuList: { code: { contains: 'wireless' } } } } },
       ],
     });
   });

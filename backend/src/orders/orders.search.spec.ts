@@ -74,7 +74,7 @@ describe('OrdersService.searchClause', () => {
         OR: [
           { clientName: { contains: 'QT-BC1009-1154' } },
           { reference: 'QT-BC1009-1154' },
-          { items: { some: { sku: { code: { contains: 'QT-BC1009-1154' } } } } },
+          { items: { some: { sku: { skuList: { code: { contains: 'QT-BC1009-1154' } } } } } },
         ],
       });
     });
@@ -86,7 +86,7 @@ describe('OrdersService.searchClause', () => {
           { reference: 'CS-260901-ABCD1234' },
           {
             items: {
-              some: { sku: { code: { contains: 'CS-260901-ABCD1234' } } },
+              some: { sku: { skuList: { code: { contains: 'CS-260901-ABCD1234' } } } },
             },
           },
         ],
@@ -113,8 +113,10 @@ describe('OrdersService.searchClause', () => {
             items: {
               some: {
                 sku: {
-                  code: {
-                    in: ['SA-17-MR-1032', 'SA-17-NP-1033', 'SA-17-OI-1034'],
+                  skuList: {
+                    code: {
+                      in: ['SA-17-MR-1032', 'SA-17-NP-1033', 'SA-17-OI-1034'],
+                    },
                   },
                 },
               },
@@ -138,7 +140,7 @@ describe('OrdersService.searchClause', () => {
           {
             items: {
               some: {
-                sku: { code: { in: ['CS-260901-ABCD1234', 'SA-17-MR-1032'] } },
+                sku: { skuList: { code: { in: ['CS-260901-ABCD1234', 'SA-17-MR-1032'] } } },
               },
             },
           },
@@ -152,7 +154,7 @@ describe('OrdersService.searchClause', () => {
     it('splits on commas alone', () => {
       expect(searchClause('SA-1,SA-2')).toEqual({
         OR: [
-          { items: { some: { sku: { code: { in: ['SA-1', 'SA-2'] } } } } },
+          { items: { some: { sku: { skuList: { code: { in: ['SA-1', 'SA-2'] } } } } } },
           { reference: { in: ['SA-1', 'SA-2'] } },
         ],
       });
@@ -164,7 +166,7 @@ describe('OrdersService.searchClause', () => {
         OR: [
           { clientName: { contains: 'QT-BC1010-1155' } },
           { reference: 'QT-BC1010-1155' },
-          { items: { some: { sku: { code: { contains: 'QT-BC1010-1155' } } } } },
+          { items: { some: { sku: { skuList: { code: { contains: 'QT-BC1010-1155' } } } } } },
         ],
       });
     });
@@ -190,7 +192,7 @@ describe('OrdersService.searchClause', () => {
     it('keeps plain-word tokens out of the SKU bucket but tries them as references', () => {
       expect(searchClause('SA-17-MR-1032 gibberish')).toEqual({
         OR: [
-          { items: { some: { sku: { code: { in: ['SA-17-MR-1032'] } } } } },
+          { items: { some: { sku: { skuList: { code: { in: ['SA-17-MR-1032'] } } } } } },
           { reference: { in: ['SA-17-MR-1032', 'gibberish'] } },
         ],
       });
