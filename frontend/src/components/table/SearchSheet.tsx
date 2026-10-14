@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import type { Translate } from "@/lib/i18n";
+import { FilterGlyph } from "./icons";
 
 /**
  * Mobile search — its own sheet, separate from the filter panel.
@@ -19,12 +20,15 @@ export function SearchSheet({
   value,
   onClose,
   onSubmit,
+  onFilters,
   t,
 }: {
   open: boolean;
   value: string;
   onClose: () => void;
   onSubmit: (q: string) => void;
+  /** Swap this sheet for the full filter panel. Omitted ⇒ no button. */
+  onFilters?: () => void;
   t: Translate;
 }) {
   const [q, setQ] = React.useState(value);
@@ -63,6 +67,17 @@ export function SearchSheet({
         className="fixed inset-x-0 top-0 z-[91] border-b border-[var(--border)] bg-[var(--surface)] p-3 shadow-xl cs-tbl-sheet"
       >
         <div className="flex items-center gap-2">
+          {onFilters && (
+            <button
+              type="button"
+              onClick={onFilters}
+              aria-label={t("table.filters")}
+              title={t("table.filters")}
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border)] text-[var(--text-body)] active:bg-[var(--surface-muted)] [&_svg]:!h-[20px] [&_svg]:!w-[20px]"
+            >
+              <FilterGlyph />
+            </button>
+          )}
           <input
             ref={ref}
             type="search"
@@ -75,7 +90,7 @@ export function SearchSheet({
               if (e.key === "Escape") onClose();
             }}
             placeholder={t("table.search")}
-            className="h-11 flex-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-base focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+            className="h-11 min-w-0 flex-1 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-base focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
           />
           <button
             type="button"

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { DataTable } from "@/components/table/DataTable";
+import { useIsMobile } from "@/components/table/useIsMobile";
 import {
   Pill,
   TwoLine,
@@ -530,6 +531,8 @@ export default function OrdersPage() {
     [t],
   );
 
+  const isMobile = useIsMobile();
+
   // ── Columns ──────────────────────────────────────────────────────────────
   const columns: Array<Column<OrderRow>> = React.useMemo(() => {
     const cols: Array<Column<OrderRow>> = [
@@ -542,7 +545,18 @@ export default function OrdersPage() {
         // `<span>`, not `<div>`: the mobile card renders the primary column
         // inside a `<p>`, and a block-level child there is a hydration error.
         render: (o) => (
-          <span className="flex flex-col items-start gap-0.5 max-[727px]:items-end">
+          // Mobile card: one line, reference BEFORE the ID in reading order.
+          // `flex-row-reverse` is direction-aware, so it mirrors by itself:
+          // LTR → [ref][ID], RTL → ref on the right, ID on its left.
+          // No `dir` override — that is what pinned RTL to the LTR order.
+          // Desktop table keeps the stacked pair.
+          <span
+            className={
+              isMobile
+                ? "inline-flex flex-row-reverse items-center gap-2"
+                : "flex flex-col items-start gap-0.5"
+            }
+          >
             <span className="font-semibold">{o.id}</span>
             {o.reference && (
               // Chip — copies ONLY the reference; capped at 8 chars, full value
@@ -861,7 +875,7 @@ export default function OrdersPage() {
       },
     );
     return cols;
-  }, [t, locale, canAssign, agentNames, flags, copyReference]);
+  }, [t, locale, canAssign, agentNames, flags, copyReference, isMobile]);
 
   // ── Filters ──────────────────────────────────────────────────────────────
   // Async loaders. Each caches value→label into `asyncLabels` so the chip row

@@ -16,7 +16,7 @@ import { MobileActionBar } from "./MobileActionBar";
 import { RowActionGroup } from "./RowActionGroup";
 import { SearchSheet } from "./SearchSheet";
 import { EmptyState } from "./EmptyState";
-import { XIcon, CaretUpIcon, CaretDownIcon } from "./icons";
+import { XIcon, CaretUpIcon, CaretDownIcon, SearchGlyph, PlusGlyph } from "./icons";
 import { NewArrivalsBadge } from "@/components/shell/NewArrivalsBadge";
 import type { SignalSection } from "@/lib/api/signals";
 import type {
@@ -42,6 +42,12 @@ import type {
  * A page supplies: title, header buttons, columns, filters, row actions, bulk
  * actions, and a loader. It supplies no layout, no state, and no markup.
  */
+
+/** Mobile header square buttons — outline for search, filled for the primary. */
+const MOBILE_SQUARE =
+  "inline-flex h-9 w-9 items-center justify-center rounded-[6px] border transition-colors active:bg-[var(--surface-muted)] [&_svg]:!h-[18px] [&_svg]:!w-[18px]";
+const MOBILE_SQUARE_PRIMARY =
+  "border-primary-600 bg-primary-600 text-white active:bg-primary-700";
 
 export interface DataTableProps<Row> {
   title: string;
@@ -256,6 +262,12 @@ export function DataTable<Row>({
   // link like "Marketplace" is not "create the first one".
   const createAction = visibleHeaderActions.find((a) => a.onSelect);
 
+  // Same pick rule as MobileActionBar: the action marked "primary", else the
+  // first. Keeps the header square and the raised bar button in agreement.
+  const mobilePrimary =
+    visibleHeaderActions.find((a) => a.variant === "primary") ??
+    visibleHeaderActions[0];
+
   const showActionColumn = visibleRowActions.length > 0;
   const showCheckbox = visibleBulkActions.length > 0;
   const colCount =
@@ -280,6 +292,49 @@ export function DataTable<Row>({
           </span>
           {signalSection && <NewArrivalsBadge section={signalSection} />}
         </div>
+        {/* Mobile only: two square icon buttons at the end of the title row —
+            search (opens the search sheet) and the page's primary action.
+            The primary ALSO stays in the bottom bar's raised centre; any
+            other header actions (Marketplace, Bulk import…) live in the bar
+            only. Desktop is untouched: this group is `min-[728px]:hidden`. */}
+        {isMobile && (
+          <div className="flex shrink-0 items-center gap-2 min-[728px]:hidden">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t("table.search")}
+              title={t("table.search")}
+              className={cn(
+                MOBILE_SQUARE,
+                "border-success bg-success text-white active:brightness-90",
+                Boolean(state.values.search) && "ring-2 ring-success/40",
+              )}
+            >
+              <SearchGlyph />
+            </button>
+            {mobilePrimary &&
+              (mobilePrimary.href ? (
+                <Link
+                  href={mobilePrimary.href}
+                  aria-label={mobilePrimary.label}
+                  title={mobilePrimary.label}
+                  className={cn(MOBILE_SQUARE, MOBILE_SQUARE_PRIMARY)}
+                >
+                  {mobilePrimary.icon ?? <PlusGlyph />}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={mobilePrimary.onSelect}
+                  aria-label={mobilePrimary.label}
+                  title={mobilePrimary.label}
+                  className={cn(MOBILE_SQUARE, MOBILE_SQUARE_PRIMARY)}
+                >
+                  {mobilePrimary.icon ?? <PlusGlyph />}
+                </button>
+              ))}
+          </div>
+        )}
         {/* Header buttons exist on desktop only — on mobile they become the
             raised centre action(s) of the bottom bar. */}
         <div className="hidden flex-wrap gap-2 min-[728px]:flex">
@@ -764,6 +819,10 @@ export function DataTable<Row>({
         value={(state.values.search as string) ?? ""}
         onClose={() => setSearchOpen(false)}
         onSubmit={(q) => table.setFilter("search", q || undefined)}
+        onFilters={() => {
+          setSearchOpen(false);
+          setFilterOpen(true);
+        }}
         t={t}
       />
 
