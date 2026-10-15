@@ -5520,4 +5520,6 @@ enum WalletTxnStatus {
   approved
   pending
   rejected
-}
+}  codAmount: String
+  feesTotal: String
+  primaryTotal: String

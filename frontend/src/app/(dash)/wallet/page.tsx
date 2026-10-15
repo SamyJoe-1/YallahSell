@@ -91,9 +91,44 @@ export default function WalletPage() {
         },
       },
       {
+        key: "cod",
+        label: "COD Amount",
+        align: "end",
+        render: (r) =>
+          r.codAmount == null ? (
+            <span className="text-[13px] text-[var(--text-faint)]">—</span>
+          ) : (
+            <span className="flex flex-col items-end leading-tight">
+              <span className="font-semibold tabular-nums">
+                {formatMoney(r.codAmount, r.currencyCode ?? "USD")}
+              </span>
+              {/* Only when the COD is not just the primary products — i.e.
+                  up-sell / cross-sell lines were added on top. */}
+              {r.primaryTotal != null && r.primaryTotal !== r.codAmount && (
+                <span className="text-[11px] tabular-nums text-[var(--text-faint)]">
+                  primary: {formatMoney(r.primaryTotal, r.currencyCode ?? "USD")}
+                </span>
+              )}
+            </span>
+          ),
+      },
+      {
+        key: "fees",
+        label: "Fees",
+        align: "end",
+        render: (r) =>
+          r.feesTotal == null ? (
+            <span className="text-[13px] text-[var(--text-faint)]">—</span>
+          ) : (
+            <span className="tabular-nums text-[13px]">
+              {formatMoney(r.feesTotal, r.currencyCode ?? "USD")}
+            </span>
+          ),
+      },
+      {
         key: "amount",
         sortable: true,
-        label: "Amount",
+        label: "Commission",
         align: "end",
         render: (r) => {
           const neg = r.grossBase.startsWith("-");
@@ -177,6 +212,9 @@ export default function WalletPage() {
   // in USD — pending/rejected never count toward a total.
   const footer = React.useCallback((rows: WalletTxnRow[]) => {
     const local = new Map<string, number>();
+    // COD and Fees totals — order currency, order rows only (null elsewhere).
+    const cod = new Map<string, number>();
+    const fees = new Map<string, number>();
     let usd = 0;
     let n = 0;
     for (const r of rows) {
@@ -185,10 +223,28 @@ export default function WalletPage() {
       usd += Number(r.grossBase);
       const cur = r.currencyCode ?? "USD";
       local.set(cur, (local.get(cur) ?? 0) + Number(r.grossSrc ?? r.grossBase));
+      if (r.codAmount != null) {
+        cod.set(cur, (cod.get(cur) ?? 0) + Number(r.codAmount));
+      }
+      if (r.feesTotal != null) {
+        fees.set(cur, (fees.get(cur) ?? 0) + Number(r.feesTotal));
+      }
     }
     const fmt = (v: number, c: string) => formatMoney(v.toFixed(2), c);
+    const perCurrency = (m: Map<string, number>) =>
+      m.size === 0 ? null : (
+        <span className="flex flex-col items-end leading-tight tabular-nums">
+          {[...m.entries()].map(([c, v]) => (
+            <span key={c} dir="ltr">
+              {fmt(v, c)}
+            </span>
+          ))}
+        </span>
+      );
     return {
       label: <span>Total approved ({n})</span>,
+      cod: perCurrency(cod),
+      fees: perCurrency(fees),
       amount: (
         <span className="flex flex-col items-end leading-tight tabular-nums">
           {[...local.entries()].map(([c, v]) => (

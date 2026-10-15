@@ -187,7 +187,11 @@ export class WalletService {
           take,
         });
 
-        return { rows: rows.map((r) => this.toRow(r)), pageInfo: info };
+        const money = await this.orderMoneyFor(rows);
+        return {
+          rows: rows.map((r) => this.toRow(r, null, money)),
+          pageInfo: info,
+        };
       },
     );
     return WalletService.hydratePage(page);
@@ -275,9 +279,10 @@ export class WalletService {
           ]),
         );
 
+        const money = await this.orderMoneyFor(rows);
         return {
           rows: rows.map((r) =>
-            this.toRow(r, label.get(r.userId.toString()) ?? null),
+            this.toRow(r, label.get(r.userId.toString()) ?? null, money),
           ),
           pageInfo: info,
         };
@@ -578,6 +583,41 @@ export class WalletService {
   // ── internals ──────────────────────────────────────────────────────────────
 
   /**
+   * COD / primary total / fees for the orders on ONE page of rows — a single
+   * `id IN (…)` primary-key lookup bounded by `perPage`, run inside the cached
+   * loader so a cache hit costs nothing extra. Order currency, 2dp strings.
+   */
+  private async orderMoneyFor(
+    rows: readonly { orderId: bigint | null }[],
+  ): Promise<Map<string, { cod: string; primary: string; fees: string }>> {
+    const ids = [
+      ...new Set(
+        rows.map((r) => r.orderId).filter((x): x is bigint => x != null),
+      ),
+    ];
+    if (ids.length === 0) return new Map();
+    const orders = await this.db.order.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        grandTotal: true,
+        primaryTotal: true,
+        feesTotal: true,
+      },
+    });
+    return new Map(
+      orders.map((o) => [
+        o.id.toString(),
+        {
+          cod: o.grandTotal.toFixed(2),
+          primary: o.primaryTotal.toFixed(2),
+          fees: (o.feesTotal ?? ZERO).toFixed(2),
+        },
+      ]),
+    );
+  }
+
+  /**
    * One `wallet_txn` row → the wire shape. The Prisma enum literals and the
    * GraphQL enums carry identical string values (031 / wallet.models.ts); the
    * cast is the assertion that they still agree.
@@ -585,7 +625,12 @@ export class WalletService {
   private toRow(
     r: Prisma.WalletTxnGetPayload<Record<string, never>>,
     userLabel: string | null = null,
+    money: ReadonlyMap<
+      string,
+      { cod: string; primary: string; fees: string }
+    > = new Map(),
   ) {
+    const m = r.orderId != null ? money.get(r.orderId.toString()) : undefined;
     // The sign IS the document type — see WalletDocTypeGql. A settlement that
     // netted to zero cannot exist (`ck_wtxn_gross`), so there is no third case.
     const docType = r.grossBase.isNegative()
@@ -609,6 +654,9 @@ export class WalletService {
       grossBase: r.grossBase.toFixed(2),
       grossSrc: r.grossSrc?.toFixed(2) ?? null,
       currencyCode: r.currencyCode ?? null,
+      codAmount: m?.cod ?? null,
+      primaryTotal: m?.primary ?? null,
+      feesTotal: m?.fees ?? null,
       note: r.note ?? null,
       createdAt: r.createdAt,
       decidedAt: r.decidedAt ?? null,

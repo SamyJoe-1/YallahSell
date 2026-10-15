@@ -155,6 +155,17 @@ export class WalletTxnRowModel {
   /** Same money in the order's currency — display only. */
   @Field(() => String, { nullable: true }) grossSrc!: string | null;
   @Field(() => String, { nullable: true }) currencyCode!: string | null;
+  /**
+   * The order's money in ITS currency (same as `grossSrc`), for the grid and
+   * the export. All null for a row that is not an order settlement.
+   *   codAmount    — the COD the customer pays (orders.grand_total)
+   *   primaryTotal — the primary products' total; differs from COD when
+   *                  up-sell / cross-sell lines were added
+   *   feesTotal    — fees charged on the order (orders.fees_total)
+   */
+  @Field(() => String, { nullable: true }) codAmount?: string | null;
+  @Field(() => String, { nullable: true }) primaryTotal?: string | null;
+  @Field(() => String, { nullable: true }) feesTotal?: string | null;
   @Field(() => String, { nullable: true }) note!: string | null;
   @Field() createdAt!: Date;
   @Field(() => Date, { nullable: true }) decidedAt!: Date | null;

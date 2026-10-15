@@ -75,6 +75,11 @@ export interface WalletTxnRow {
   /** Same money in the order's currency. */
   grossSrc: string | null;
   currencyCode: string | null;
+  /** Order currency. Null for a row that is not an order settlement. */
+  codAmount?: string | null;
+  /** Differs from `codAmount` when up-sell / cross-sell lines were added. */
+  primaryTotal?: string | null;
+  feesTotal?: string | null;
   note: string | null;
   createdAt: string;
   decidedAt: string | null;
@@ -127,7 +132,8 @@ export interface WalletTxnDetail {
 
 const ROW_FIELDS = `
   id kind docType label status userId userLabel orderId epoch
-  grossBase grossSrc currencyCode note createdAt decidedAt
+  grossBase grossSrc currencyCode codAmount primaryTotal feesTotal
+  note createdAt decidedAt
 `;
 
 // ── Overview ────────────────────────────────────────────────────────────────
