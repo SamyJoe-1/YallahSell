@@ -15,7 +15,37 @@ blog server ─▶ http://backend:4000/graphql   (server-side only, x-blog-inter
 backend     ─▶ http://blog:3004/blog/api/revalidate  (after every blog write)
 ```
 
-## 1. One-time setup
+## 0. Docker quick start (the short version)
+
+```bash
+# 1. root .env  — add these (see .env.example):
+#      BLOG_INTERNAL_TOKEN=<openssl rand -hex 32>
+#      BLOG_REVALIDATE_SECRET=<openssl rand -hex 32>
+#      BLOG_INDEXABLE=1              # production only
+#      (APP_DOMAIN is already there: the blog is https://$APP_DOMAIN/blog)
+
+# 2. MySQL, once, as a privileged user (the app user needs no CREATE privilege):
+#      CREATE DATABASE yallahsell_blog CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+#      GRANT ALL ON yallahsell_blog.* TO '<the app db user>'@'%';
+
+# 3. build + start everything (backend, dashboard, blog, …)
+docker compose up -d --build
+
+# 4. create the blog tables + the new permission rows (inside the backend container)
+docker compose exec backend npm run blog:migrate
+docker compose exec backend npm run perms:sync
+
+# 5. nginx: add the /blog and /blog-api locations (section 3), reload nginx.
+# 6. Give the "Blog" permission group to a role (Roles → Permissions). Done.
+```
+
+**What the blog container does on its own at start-up:** the Docker build has no
+API to read from, so Next bakes the home page, `llms.txt`, sitemap and feeds
+from empty data. `src/instrumentation.ts` waits for the API, refreshes those
+pages, and requests each one — a fresh container shows real posts about
+8 seconds after boot (verified by simulation). Nothing to run by hand.
+
+## 1. One-time setup (without Docker)
 
 ```bash
 # 1. database (creates yallahsell_blog if missing, applies 001…, records checksums)

@@ -40,10 +40,30 @@ const conn = await mariadb.createConnection({
 });
 
 try {
-  await conn.query(
-    `CREATE DATABASE IF NOT EXISTS \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
-  );
-  await conn.query(`USE \`${dbName}\``);
+  // Create the database only if it is missing. A production MySQL user often has
+  // grants on an EXISTING yallahsell_blog but not the global CREATE privilege —
+  // and `CREATE DATABASE IF NOT EXISTS` errors on privilege before it checks
+  // existence. So: try USE first; only create when that fails, and explain how
+  // to create it by hand if the user may not.
+  try {
+    await conn.query(`USE \`${dbName}\``);
+  } catch {
+    try {
+      await conn.query(`CREATE DATABASE \`${dbName}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+      await conn.query(`USE \`${dbName}\``);
+    } catch (e) {
+      console.error(
+        `Cannot create database ${dbName}: ${e.message}
+` +
+          `Create it once as a privileged user, then re-run:
+` +
+          `  CREATE DATABASE ${dbName} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+` +
+          `  GRANT ALL ON ${dbName}.* TO '<app user>'@'%';`,
+      );
+      process.exit(1);
+    }
+  }
   await conn.query(`CREATE TABLE IF NOT EXISTS _blog_migrations (
     name VARCHAR(190) NOT NULL PRIMARY KEY,
     checksum CHAR(64) NOT NULL,
@@ -70,7 +90,9 @@ try {
       console.log(`[pending] ${f}`);
       continue;
     }
-    await conn.query(sql);
+    // The runner already created/selected the database; the file's own
+    // CREATE DATABASE / USE lines would re-require the global privilege.
+    await conn.query(sql.replace(/^\s*(CREATE DATABASE|USE)\b[^;]*;\s*$/gim, ''));
     await conn.query('INSERT INTO _blog_migrations (name, checksum) VALUES (?, ?)', [f, sum]);
     console.log(`[ran]     ${f}`);
   }

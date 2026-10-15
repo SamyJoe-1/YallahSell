@@ -35,6 +35,9 @@ COPY . .
 # server-injected runtime config instead.
 ARG NEXT_PUBLIC_PRODUCTS_URL=http://localhost:3001
 ENV NEXT_PUBLIC_PRODUCTS_URL=${NEXT_PUBLIC_PRODUCTS_URL}
+# The public blog (yallahsell.com/blog) — the admin's "View" links point here.
+ARG NEXT_PUBLIC_BLOG_URL=http://localhost:3004/blog
+ENV NEXT_PUBLIC_BLOG_URL=${NEXT_PUBLIC_BLOG_URL}
 
 # Same reasoning, for uploaded media (src/lib/api/media.ts). This one is NOT
 # eligible for the relative-URL trick /graphql got: the URL this produces is

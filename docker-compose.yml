@@ -205,6 +205,7 @@ services:
       args:
         # Build-time only — inlined into the bundle (see the Dockerfile).
         NEXT_PUBLIC_PRODUCTS_URL: https://${PRODUCTS_DOMAIN}
+        NEXT_PUBLIC_BLOG_URL: https://${APP_DOMAIN}/blog
         # Public origin for uploaded media URLs — nginx (see the file header;
         # it is NOT in this repo) proxies /uploads on this domain straight to
         # the backend, so it resolves correctly even when the image is later

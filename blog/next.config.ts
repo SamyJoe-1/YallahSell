@@ -44,12 +44,19 @@ const nextConfig: NextConfig = {
     // Next 16 refuses to optimize images from private IPs (SSRF guard). Dev
     // serves uploads from 127.0.0.1; production never does.
     dangerouslyAllowLocalIP: process.env.NODE_ENV !== "production",
-    remotePatterns: [
-      { protocol: "https", hostname: "yallahsell.com", pathname: "/uploads/**" },
-      { protocol: "https", hostname: "www.yallahsell.com", pathname: "/uploads/**" },
-      { protocol: "http", hostname: "127.0.0.1", port: "4000", pathname: "/uploads/**" },
-      { protocol: "http", hostname: "127.0.0.1", port: "4100", pathname: "/uploads/**" },
-    ],
+    // Uploaded covers are served from NEXT_PUBLIC_ASSET_ORIGIN (the apex domain
+    // in production, the API in dev) — derived from it, never hardcoded, so the
+    // image optimizer accepts exactly the host this deployment really uses.
+    remotePatterns: (() => {
+      const u = new URL(process.env.NEXT_PUBLIC_ASSET_ORIGIN ?? "http://127.0.0.1:4000");
+      const protocol = u.protocol === "https:" ? ("https" as const) : ("http" as const);
+      const base = { protocol, hostname: u.hostname, pathname: "/uploads/**" };
+      return [
+        u.port ? { ...base, port: u.port } : base,
+        // dev convenience: the second local API port used by tests
+        ...(process.env.NODE_ENV === "production" ? [] : [{ protocol: "http" as const, hostname: "127.0.0.1", port: "4100", pathname: "/uploads/**" }]),
+      ];
+    })(),
   },
   experimental: {
     // Inline the (small) CSS into the HTML: one fewer render-blocking request
