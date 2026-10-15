@@ -384,6 +384,8 @@ export interface AdminCountryRow {
   currencyCode: string;
   currencySymbol?: string | null;
   exchangeRate: string;
+  /** When the rate last CHANGED (ISO); null = not changed since tracking began. */
+  rateUpdatedAt?: string | null;
   usdPerUnit: string;
   active: boolean;
   productsCount: number;
@@ -402,8 +404,8 @@ export async function fetchCountries(
     `query AdminCountries(${LIST_VARS}, $active: Boolean) {
        adminCountries(${LIST_ARGS}, active: $active) {
          rows { id code name flagSvg currencyCode currencySymbol exchangeRate
-                usdPerUnit active productsCount inboundLanes citiesCount areasCount
-                fulfillmentFee }
+                rateUpdatedAt usdPerUnit active productsCount inboundLanes
+                citiesCount areasCount fulfillmentFee }
          ${PAGE_INFO}
        }
      }`,
@@ -411,6 +413,38 @@ export async function fetchCountries(
     { auth: true },
   );
   return res.adminCountries;
+}
+
+export interface ExchangeRateHistoryRow {
+  id: string;
+  countryId: number;
+  countryName: string;
+  countryCode: string;
+  currencyCode: string;
+  oldRate: string;
+  newRate: string;
+  /** "manual" | "auto" | "sync" */
+  source: string;
+  provider?: string | null;
+  changedByName?: string | null;
+  changedAt: string;
+}
+
+/** Newest first. Omit `countryId` for every country. */
+export async function fetchExchangeRateHistory(
+  countryId?: number,
+): Promise<ExchangeRateHistoryRow[]> {
+  const res = await gql<{ adminExchangeRateHistory: ExchangeRateHistoryRow[] }>(
+    `query ExchangeRateHistory($countryId: Int) {
+       adminExchangeRateHistory(countryId: $countryId, limit: 200) {
+         id countryId countryName countryCode currencyCode oldRate newRate
+         source provider changedByName changedAt
+       }
+     }`,
+    { countryId: countryId ?? null },
+    { auth: true },
+  );
+  return res.adminExchangeRateHistory;
 }
 
 // ── Cities / Areas ───────────────────────────────────────────────────────────

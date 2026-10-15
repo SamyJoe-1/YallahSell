@@ -84,7 +84,10 @@ import {
   AdminProductStockMovementsModel,
   AdminSkuStockDetailModel,
   AdminStockSkuModel,
+  ExchangeRateHistoryRowModel,
+  ExchangeRateSyncResultModel,
 } from './admin.models';
+import { AdminRateSyncService } from './admin.rate-sync.service';
 import { AdminUsersService } from './admin.users.service';
 import { AdminCatalogService } from './admin.catalog.service';
 import { AdminAccessService } from './admin.access.service';
@@ -155,6 +158,7 @@ export class AdminResolver {
     private readonly authz: AuthzService,
     private readonly wallet: WalletService,
     private readonly invoices: InvoicesService,
+    private readonly rateSync: AdminRateSyncService,
   ) {}
 
   /** Reject an unknown entity before it reaches a cascade plan lookup. */
@@ -529,9 +533,33 @@ export class AdminResolver {
   @Permissions('exchangeRates.manage')
   async adminUpdateCountryCurrency(
     @Args('input') input: UpdateCountryCurrencyInput,
+    @CurrentUser() me: AuthContextUser,
   ): Promise<boolean> {
-    await this.writes.updateCountryCurrency(input);
+    await this.writes.updateCountryCurrency({ ...input, actorId: me.id });
     return true;
+  }
+
+  /** "Sync rates" button — pull the live rates now and apply what moved. */
+  @Mutation(() => ExchangeRateSyncResultModel)
+  @Permissions('exchangeRates.manage')
+  adminSyncExchangeRates(
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExchangeRateSyncResultModel> {
+    return this.rateSync.run('sync', me.id);
+  }
+
+  /**
+   * Rate history, newest first. `countryId` omitted = every country (the page
+   * level History button); set = one row's History dialog. Cursor-free `limit`
+   * is enough here: the table gains <= ~18 rows a day, and 200 is months.
+   */
+  @Query(() => [ExchangeRateHistoryRowModel])
+  @Permissions('exchangeRates.manage')
+  adminExchangeRateHistory(
+    @Args('countryId', { type: () => Int, nullable: true }) countryId?: number,
+    @Args('limit', { type: () => Int, nullable: true }) limit?: number,
+  ): Promise<ExchangeRateHistoryRowModel[]> {
+    return this.rateSync.history(countryId, limit);
   }
 
   /** The Shipping Lanes screen's own write — delivery + call-centre fee. */

@@ -638,6 +638,7 @@ export class AdminCatalogService {
         currencyCode: true,
         currencySymbol: true,
         exchangeRate: true,
+        rateUpdatedAt: true,
         active: true,
         productsCount: true,
         fees: {
@@ -685,6 +686,7 @@ export class AdminCatalogService {
         currencyCode: c.currencyCode,
         currencySymbol: c.currencySymbol ?? undefined,
         exchangeRate: c.exchangeRate.toFixed(6),
+        rateUpdatedAt: c.rateUpdatedAt?.toISOString(),
         // Inverted here, not in the client: two screens dividing by a rate is
         // two chances to divide by zero. A zero rate is bad data, and the
         // honest render of bad data is "—", not Infinity.

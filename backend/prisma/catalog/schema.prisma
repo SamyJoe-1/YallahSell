@@ -65,6 +65,9 @@ model Country {
   currencyCode    String                @default("USD") @map("currency_code") @db.VarChar(3)
   currencySymbol  String?               @map("currency_symbol") @db.VarChar(8)
   exchangeRate    Decimal               @default(1.000000) @map("exchange_rate") @db.Decimal(16, 6)
+  /// When `exchangeRate` last CHANGED in value (076). NULL = not changed since
+  /// the column existed. A sync that confirms the same rate does not touch it.
+  rateUpdatedAt   DateTime?             @map("rate_updated_at") @db.Timestamp(0)
   /// Compact mark for dense UI (filter rows, search results).
   flagSvg         String                @map("flag_svg") @db.VarChar(255)
   /// Photographic tile for the homepage country grid.
@@ -729,6 +732,27 @@ model CountryFeeHistory {
 
   @@index([countryId, changedAt], map: "idx_cfh_country_time")
   @@map("country_fee_history")
+}
+
+/// One row per CHANGE of a country's exchange rate (076) — never per check.
+/// Append-only, no FK (countries soft-delete; the trail must outlive them).
+model ExchangeRateHistory {
+  id           BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  countryId    Int      @map("country_id") @db.UnsignedInt
+  currencyCode String   @map("currency_code") @db.Char(3)
+  oldRate      Decimal  @map("old_rate") @db.Decimal(16, 6)
+  newRate      Decimal  @map("new_rate") @db.Decimal(16, 6)
+  /// 'manual' (edit dialog) | 'auto' (scheduled job) | 'sync' (Sync button).
+  source       String   @db.VarChar(16)
+  /// The feed that supplied the number on auto/sync. NULL for manual.
+  provider     String?  @db.VarChar(40)
+  /// Soft reference to users(id). NULL = the scheduled job.
+  changedBy    BigInt?  @map("changed_by")
+  changedAt    DateTime @default(now()) @map("changed_at") @db.Timestamp(0)
+
+  @@index([countryId, changedAt], map: "idx_erh_country_time")
+  @@index([changedAt], map: "idx_erh_time")
+  @@map("exchange_rate_history")
 }
 
 /// The per-country UP-SELL / CROSS-SELL MARGIN POLICY (037). Managed on its own

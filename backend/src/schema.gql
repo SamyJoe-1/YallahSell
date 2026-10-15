@@ -201,6 +201,7 @@ type AdminCountryRow {
   name: String!
   nameAr: String
   productsCount: Int!
+  rateUpdatedAt: String
   rtoFee: String
   sortOrder: Int!
   usdPerUnit: String!
@@ -1589,6 +1590,29 @@ type DialCode {
   phoneCode: String!
 }
 
+type ExchangeRateHistoryRow {
+  changedAt: String!
+  changedByName: String
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  currencyCode: String!
+  id: String!
+  newRate: String!
+  oldRate: String!
+  provider: String
+  source: String!
+}
+
+type ExchangeRateSyncResult {
+  message: String!
+  notes: [String!]!
+  ok: Boolean!
+  provider: String
+  unchanged: Int!
+  updated: Int!
+}
+
 type ExportJob {
   downloadUrl: String
   error: String
@@ -2611,6 +2635,7 @@ type Mutation {
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
   adminStartExport(active: Boolean, availability: Boolean, categoryId: Int, countryCode: String, currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderId: Int, txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
+  adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
   adminUpdateCountryFees(input: UpdateCountryFeesInput!): Boolean!
@@ -4348,6 +4373,7 @@ type Query {
   adminCollections(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCollectionPageModel!
   adminCountries(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminCountryPage!
   adminCountry(id: Int!): AdminCountryDetail!
+  adminExchangeRateHistory(countryId: Int, limit: Int): [ExchangeRateHistoryRow!]!
   adminExportJob(id: ID!): ExportJob!
   adminLanesInto(countryId: Float!): [AdminLaneOrigin!]!
   adminPermissionGroups: [String!]!

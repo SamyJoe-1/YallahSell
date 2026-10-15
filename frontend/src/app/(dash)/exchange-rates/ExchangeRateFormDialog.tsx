@@ -15,6 +15,7 @@ import {
 } from "@/lib/form";
 import { updateCountryCurrency } from "@/lib/api/admin-mutations";
 import type { AdminCountryRow } from "@/lib/api/admin";
+import { trimRate } from "./rateFormat";
 
 /**
  * Currency, symbol, exchange rate — the Exchange Rates screen's OWN form, and
@@ -53,7 +54,7 @@ function seed(row: AdminCountryRow | null): CurrencyValues {
   return {
     currencyCode: row.currencyCode ?? "",
     currencySymbol: row.currencySymbol ?? "",
-    exchangeRate: row.exchangeRate ?? "1.000000",
+    exchangeRate: trimRate(row.exchangeRate ?? "1"),
   };
 }
 

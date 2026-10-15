@@ -263,9 +263,45 @@ export class AdminServiceRequestPageModel {
 
 // ── Countries / exchange rates ───────────────────────────────────────────────
 
+/** One rate CHANGE (never a check) — the History dialog's row. */
+@ObjectType('ExchangeRateHistoryRow')
+export class ExchangeRateHistoryRowModel {
+  @Field() id!: string;
+  @Field(() => Int) countryId!: number;
+  @Field() countryName!: string;
+  @Field() countryCode!: string;
+  @Field() currencyCode!: string;
+  @Field() oldRate!: string;
+  @Field() newRate!: string;
+  /** 'manual' | 'auto' | 'sync'. */
+  @Field() source!: string;
+  /** The feed that supplied the number (auto/sync); null for manual. */
+  @Field({ nullable: true }) provider?: string;
+  /** Who changed it; null = the scheduled job. */
+  @Field({ nullable: true }) changedByName?: string;
+  /** ISO-8601, UTC. */
+  @Field() changedAt!: string;
+}
+
+@ObjectType('ExchangeRateSyncResult')
+export class ExchangeRateSyncResultModel {
+  /** False = no feed answered; nothing was changed. */
+  @Field() ok!: boolean;
+  @Field({ nullable: true }) provider?: string;
+  /** Countries whose rate moved. */
+  @Field(() => Int) updated!: number;
+  /** Countries checked whose rate was already current. */
+  @Field(() => Int) unchanged!: number;
+  /** Per-country lines the owner should look at (held jumps, missing codes). */
+  @Field(() => [String]) notes!: string[];
+  @Field() message!: string;
+}
+
 @ObjectType('AdminCountryRow')
 export class AdminCountryRowModel {
   @Field() id!: string;
+  /** When the rate last CHANGED (ISO, UTC); null = not changed since tracking began. */
+  @Field({ nullable: true }) rateUpdatedAt?: string;
   @Field() code!: string;
   @Field() name!: string;
   /** Arabic name. Carried for the export; the list UI shows `name` only. */

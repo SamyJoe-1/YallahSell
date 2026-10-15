@@ -7,7 +7,19 @@ import type { Column, FilterDef } from "@/components/table/types";
 import { fetchCountries, type AdminCountryRow } from "@/lib/api/admin";
 import { useI18n } from "@/lib/i18n";
 import { useRowDialog } from "@/components/table/useRowDialog";
+import { notify } from "@/lib/notify";
+import { syncExchangeRates } from "@/lib/api/admin-mutations";
 import { ExchangeRateFormDialog } from "./ExchangeRateFormDialog";
+import { ExchangeRateHistoryDialog } from "./ExchangeRateHistoryDialog";
+import { trimRate } from "./rateFormat";
+
+function HistoryIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 /**
  * Exchange Rate — the same six rows as All Countries, read as currency.
@@ -26,6 +38,28 @@ export default function ExchangeRatesPage() {
   const edit = useRowDialog<AdminCountryRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
+  const [history, setHistory] = React.useState<{ countryId?: number; title: string } | null>(
+    null,
+  );
+  const [syncing, setSyncing] = React.useState(false);
+
+  // Pull live rates now. The scheduled job does the same twice a day; this is
+  // the manual trigger. A second click while one is in flight is ignored.
+  const sync = React.useCallback(async (): Promise<void> => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const r = await syncExchangeRates();
+      if (!r.ok) notify.error(r.message);
+      else notify.success(r.message);
+      if (r.notes.length > 0) notify.warning(r.notes.join("\n"));
+      if (r.updated > 0) refresh();
+    } catch (e) {
+      notify.error(e instanceof Error ? e.message : "Sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  }, [syncing, refresh]);
 
   const columns: Array<Column<AdminCountryRow>> = React.useMemo(
     () => [
@@ -59,7 +93,7 @@ export default function ExchangeRatesPage() {
         align: "end",
         render: (c) => (
           <Num>
-            {c.currencySymbol ?? c.currencyCode} {c.exchangeRate}
+            {c.currencySymbol ?? c.currencyCode} {trimRate(c.exchangeRate)}
           </Num>
         ),
       },
@@ -70,7 +104,31 @@ export default function ExchangeRatesPage() {
         align: "end",
         // Inverted server-side with Decimal, including the divide-by-zero case.
         // Two screens dividing by a rate is two chances to render Infinity.
-        render: (c) => <Num>$ {c.usdPerUnit}</Num>,
+        render: (c) => <Num>$ {trimRate(c.usdPerUnit)}</Num>,
+      },
+      {
+        key: "rateUpdatedAt",
+        label: t("col.lastUpdate"),
+        // Not server-sortable: the column is a nullable timestamp and
+        // COUNTRY_SORTS has no entry for it; with 9 rows a sort adds nothing.
+        render: (c) =>
+          c.rateUpdatedAt ? (
+            <time
+              dateTime={c.rateUpdatedAt}
+              suppressHydrationWarning
+              className="whitespace-nowrap text-xs text-[var(--text-body)]"
+            >
+              {new Date(c.rateUpdatedAt).toLocaleString(undefined, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </time>
+          ) : (
+            <span className="text-xs text-[var(--text-muted)]">—</span>
+          ),
       },
       {
         key: "products",
@@ -109,7 +167,32 @@ export default function ExchangeRatesPage() {
         load={fetchCountries}
         showDate={false}
         refreshKey={refreshKey}
+        headerActions={[
+          {
+            key: "sync",
+            label: syncing ? t("act.syncing") : t("act.syncRates"),
+            variant: "primary",
+            onSelect: () => void sync(),
+            permission: "exchangeRates.manage",
+          },
+          {
+            key: "history",
+            label: t("act.history"),
+            variant: "outline",
+            onSelect: () => setHistory({ title: t("page.rates") }),
+            permission: "exchangeRates.manage",
+          },
+        ]}
         rowActions={[
+          {
+            key: "history",
+            label: t("act.history"),
+            icon: <HistoryIcon />,
+            tone: "default",
+            onSelect: (c) =>
+              setHistory({ countryId: Number(c.id), title: `${c.name} · ${c.currencyCode}` }),
+            permission: "exchangeRates.manage",
+          },
           {
             key: "edit",
             label: t("act.edit"),
@@ -129,6 +212,13 @@ export default function ExchangeRatesPage() {
         row={edit.row}
         onClose={edit.close}
         onSaved={refresh}
+      />
+
+      <ExchangeRateHistoryDialog
+        open={history !== null}
+        countryId={history?.countryId}
+        title={history?.title ?? ""}
+        onClose={() => setHistory(null)}
       />
     </>
   );

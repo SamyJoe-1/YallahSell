@@ -35,6 +35,27 @@ export async function updateCountryCurrency(
   );
 }
 
+export interface ExchangeRateSyncResult {
+  ok: boolean;
+  provider?: string | null;
+  updated: number;
+  unchanged: number;
+  notes: string[];
+  message: string;
+}
+
+/** "Sync rates" — pull live rates now and apply what moved. */
+export async function syncExchangeRates(): Promise<ExchangeRateSyncResult> {
+  const res = await gql<{ adminSyncExchangeRates: ExchangeRateSyncResult }>(
+    `mutation SyncExchangeRates {
+       adminSyncExchangeRates { ok provider updated unchanged notes message }
+     }`,
+    {},
+    { auth: true },
+  );
+  return res.adminSyncExchangeRates;
+}
+
 export interface UpdateCountryFeesInput {
   id: number;
   deliveryFee?: string;

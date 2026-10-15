@@ -65,6 +65,7 @@ which is far cheaper than re-discovering them by grepping):
 | Mail/SMTP | Built; SMTP auth was failing (535) as of last check — verify before relying on it. |
 | Website Integration → QS Integration (`backend/src/qs-integration/`) | Built 2026-09-30, **wired 2026-10-03**: master switch on = WFD→DIP creates the parcel at QS first (refusal blocks the move), stock deducts on DIP instead of WFD. Switch is off by default. See `qs-integration-066` memory. |
 | Physical SKUs `sku_list` (migration 073) | Built 2026-10-12: `product_skus.code` dropped → `sku_list_id`; one physical SKU per (country, code) with total stock; unallocated = total − Σ owners (derived); Allocate pop-up; QS sync one-owner vs pooled. **Applied locally only.** See `sku-list-073` memory + `docs/sku-list-073/`. |
+| Exchange-rate sync (`/exchange-rates`, migration 076) | Built 2026-10-15: free-API sync twice daily + "Sync rates" button, Last Update column, change-only rate history. **Applied locally only**, backend restart needed. See `exchange-rate-sync-076` memory. |
 | Soft delete, activity log, currency-glyph system, SEO entity graph, cache-flush CLI/dashboard | Built (infra-level, cross-cutting). |
 | Blog (`blog/` app at yallahsell.com/blog + `/blog-admin`) | Built 2026-10-15: own DB `yallahsell_blog`, `blog.*` permission group, first-party analytics, ad slots + adblock wall. **Applied locally only** — needs BLOG_* env + nginx/Cloudflare per `blog/docs/DEPLOY.md`. See `blog-section` memory. |
 

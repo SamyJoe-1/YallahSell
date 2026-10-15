@@ -71,30 +71,106 @@ export class AdminMutationsService {
     currencyCode: string;
     currencySymbol?: string;
     exchangeRate: string;
+    actorId: bigint;
   }): Promise<void> {
-    const rate = new Prisma.Decimal(input.exchangeRate);
+    const rate = new Prisma.Decimal(input.exchangeRate).toDecimalPlaces(6);
     // A zero or negative rate makes every converted price either infinite or
     // negative. Rejected here rather than rendered as "—" forever.
     if (rate.lessThanOrEqualTo(0)) {
       throw AppException.validation('Exchange rate must be greater than zero.');
     }
+    const currencyCode = input.currencyCode.toUpperCase();
 
-    const found = await this.db.country.findUnique({
-      where: { id: input.id },
-      select: { id: true },
-    });
-    if (!found) throw AppException.notFound('Country not found.');
+    // Read + write + history row in ONE transaction: a history row that can be
+    // missing when the rate changed is not a history.
+    await this.db.$transaction(async (tx) => {
+      const found = await tx.country.findUnique({
+        where: { id: input.id },
+        select: { exchangeRate: true },
+      });
+      if (!found) throw AppException.notFound('Country not found.');
 
-    await this.db.country.update({
-      where: { id: input.id },
-      data: {
-        currencyCode: input.currencyCode.toUpperCase(),
-        currencySymbol: input.currencySymbol ?? null,
-        exchangeRate: rate,
-      },
+      const moved = !found.exchangeRate.equals(rate);
+      await tx.country.update({
+        where: { id: input.id },
+        data: {
+          currencyCode,
+          currencySymbol: input.currencySymbol ?? null,
+          exchangeRate: rate,
+          // Only a real change moves "Last Update"; re-saving the same rate
+          // (e.g. fixing the symbol) must not claim the rate was refreshed.
+          ...(moved ? { rateUpdatedAt: new Date() } : {}),
+        },
+      });
+      if (moved) {
+        await tx.exchangeRateHistory.create({
+          data: {
+            countryId: input.id,
+            currencyCode,
+            oldRate: found.exchangeRate,
+            newRate: rate,
+            source: 'manual',
+            changedBy: input.actorId,
+          },
+        });
+      }
     });
 
     await this.invalidateCatalog();
+  }
+
+  /**
+   * The single write path for AUTOMATIC rate changes (the twice-daily job and
+   * the "Sync rates" button). Per country: an optimistic conditional update
+   * (`WHERE exchange_rate = <what we read>`), so a manual edit or a concurrent
+   * sync that landed in between makes this one skip that country instead of
+   * overwriting a newer value. The history row is written in the same
+   * transaction as the change.
+   *
+   * Returns only the countries that actually moved.
+   */
+  async applyRateChanges(
+    changes: Array<{ countryId: number; currencyCode: string; newRate: Prisma.Decimal }>,
+    source: 'auto' | 'sync',
+    provider: string,
+    actorId: bigint | null,
+  ): Promise<Array<{ countryId: number; oldRate: string; newRate: string }>> {
+    const applied: Array<{ countryId: number; oldRate: string; newRate: string }> = [];
+    if (changes.length === 0) return applied;
+
+    await this.db.$transaction(async (tx) => {
+      for (const c of changes) {
+        const cur = await tx.country.findUnique({
+          where: { id: c.countryId },
+          select: { exchangeRate: true },
+        });
+        if (!cur || cur.exchangeRate.equals(c.newRate)) continue;
+        const res = await tx.country.updateMany({
+          where: { id: c.countryId, exchangeRate: cur.exchangeRate },
+          data: { exchangeRate: c.newRate, rateUpdatedAt: new Date() },
+        });
+        if (res.count !== 1) continue;
+        await tx.exchangeRateHistory.create({
+          data: {
+            countryId: c.countryId,
+            currencyCode: c.currencyCode,
+            oldRate: cur.exchangeRate,
+            newRate: c.newRate,
+            source,
+            provider,
+            changedBy: actorId,
+          },
+        });
+        applied.push({
+          countryId: c.countryId,
+          oldRate: cur.exchangeRate.toFixed(6),
+          newRate: c.newRate.toFixed(6),
+        });
+      }
+    });
+
+    if (applied.length > 0) await this.invalidateCatalog();
+    return applied;
   }
 
   /**

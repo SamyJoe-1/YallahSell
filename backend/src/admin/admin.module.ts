@@ -17,6 +17,7 @@ import { AdminCrudService } from './admin.crud.service';
 import { AdminProductService } from './admin.product.service';
 import { AdminActivityService } from './admin.activity.service';
 import { AdminMutationsService } from './admin.mutations.service';
+import { AdminRateSyncService } from './admin.rate-sync.service';
 import { ExportModule } from '../export/export.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { InvoicesModule } from '../invoices/invoices.module';
@@ -66,6 +67,8 @@ import { SkuListResolver } from '../sku-list/sku-list.resolver';
     AdminAccessService,
     AdminCountService,
     AdminMutationsService,
+    // Twice-daily + on-demand exchange-rate sync, and the rate history read.
+    AdminRateSyncService,
     AdminCrudService,
     AdminContentService,
     AdminProductService,
