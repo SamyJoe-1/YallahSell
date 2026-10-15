@@ -1,0 +1,26 @@
+/* Editing surface — close to the public article so what you see is what ships. */
+.prose-editor { font-size: 1rem; line-height: 1.8; color: var(--text); }
+.prose-editor > * + * { margin-top: 0.9em; }
+.prose-editor h2 { font-size: 1.45rem; font-weight: 700; margin-top: 1.6em; }
+.prose-editor h3 { font-size: 1.2rem; font-weight: 650; margin-top: 1.4em; }
+.prose-editor h4 { font-size: 1.05rem; font-weight: 650; }
+.prose-editor ul { list-style: disc; padding-inline-start: 1.4em; }
+.prose-editor ol { list-style: decimal; padding-inline-start: 1.4em; }
+.prose-editor a { color: var(--color-primary-600, #2563ff); text-decoration: underline; }
+.prose-editor blockquote { border-inline-start: 3px solid #ffb642; padding-inline-start: 1em; color: var(--text-muted); font-style: italic; }
+.prose-editor pre { background: #0b1220; color: #e2e8f0; padding: 0.9em 1em; border-radius: 10px; direction: ltr; }
+.prose-editor code { background: rgba(100, 116, 139, 0.15); padding: 0.1em 0.3em; border-radius: 4px; }
+.prose-editor img { max-width: 100%; height: auto; border-radius: 10px; }
+.prose-editor img.ProseMirror-selectednode { outline: 3px solid #2563ff; }
+.prose-editor table { width: 100%; border-collapse: collapse; }
+.prose-editor th, .prose-editor td { border: 1px solid var(--border); padding: 0.4em 0.6em; vertical-align: top; }
+.prose-editor th { background: rgba(37, 99, 255, 0.07); }
+.prose-editor .callout { border: 1px solid rgba(37, 99, 255, 0.35); background: rgba(37, 99, 255, 0.06); border-radius: 10px; padding: 0.8em 1em; }
+.prose-editor div[data-youtube-video] iframe { width: 100%; aspect-ratio: 16 / 9; height: auto; border-radius: 10px; }
+.prose-editor p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+  float: inline-start;
+  height: 0;
+  pointer-events: none;
+}

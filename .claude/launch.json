@@ -48,6 +48,18 @@
       ],
       "port": 3003,
       "autoPort": true
+    },
+    {
+      "name": "blog",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "blog"
+      ],
+      "port": 3004,
+      "autoPort": false
     }
   ]
 }

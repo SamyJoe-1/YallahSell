@@ -9,6 +9,7 @@
 #   nginx (host) ──┬─ https://{APP_DOMAIN}      → 127.0.0.1:3016 → frontend:3000
 #                   │                /graphql    → 127.0.0.1:4000 → backend:4000
 #                   │                /uploads    → 127.0.0.1:4000 → backend:4000
+#                   ├─ https://{APP_DOMAIN}/blog → 127.0.0.1:3018 → blog:3004   (blog/docs/DEPLOY.md)
 #                   ├─ https://{PRODUCTS_DOMAIN} → 127.0.0.1:3015 → products-frontend:3001
 #                   │                /graphql    → 127.0.0.1:4000 → backend:4000
 #                   │                /uploads    → 127.0.0.1:4000 → backend:4000
@@ -128,6 +129,16 @@ services:
       # goes direct and never leaves the host or touches TLS.
       NEXT_REVALIDATE_URL: http://products-frontend:3001/api/revalidate
       NEXT_REVALIDATE_SECRET: ${NEXT_REVALIDATE_SECRET:?NEXT_REVALIDATE_SECRET is required}
+
+      # Blog (blog/). Its own database on the same MySQL server unless
+      # BLOG_DATABASE_URL says otherwise (default: DATABASE_URL → /yallahsell_blog).
+      BLOG_DATABASE_URL: ${BLOG_DATABASE_URL:-}
+      BLOG_INTERNAL_TOKEN: ${BLOG_INTERNAL_TOKEN:?BLOG_INTERNAL_TOKEN is required}
+      BLOG_REVALIDATE_URL: http://blog:3004/blog/api/revalidate
+      BLOG_REVALIDATE_SECRET: ${BLOG_REVALIDATE_SECRET:?BLOG_REVALIDATE_SECRET is required}
+      BLOG_PUBLIC_HOST: ${APP_DOMAIN}
+      BLOG_ADSENSE_CLIENT: ${BLOG_ADSENSE_CLIENT:-}
+      BLOG_ANALYTICS_SALT: ${BLOG_ANALYTICS_SALT:-}
 
       # HMAC key for the unlisted /p/<token>/<slug> product links (>= 32 chars).
       # Empty ⇒ minting refuses ("Private links are not configured") rather than
@@ -260,6 +271,38 @@ services:
       INTERNAL_GRAPHQL_URL: http://backend:4000/graphql
       NEXT_REVALIDATE_SECRET: ${NEXT_REVALIDATE_SECRET:?NEXT_REVALIDATE_SECRET is required}
       META_PIXEL_ID: ${META_PIXEL_ID:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks: [edge]
+    logging: *default-logging
+
+  # ── Blog ───────────────────────────────────────────────────────────────────
+  # yallahsell.com/blog — served under the APEX domain (same-origin, inherits its
+  # authority), routed by nginx: /blog* → blog:3004, /blog-api/ → backend:4000.
+  # See blog/docs/DEPLOY.md. Reads the API server-side only; the browser talks
+  # to nothing but /blog-api/e (analytics) and the ad network.
+  blog:
+    build:
+      context: ./blog
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_BLOG_URL: https://${APP_DOMAIN}/blog
+        NEXT_PUBLIC_MAIN_URL: https://${APP_DOMAIN}
+        NEXT_PUBLIC_ASSET_ORIGIN: https://${APP_DOMAIN}
+        NEXT_PUBLIC_BLOG_INDEXABLE: ${BLOG_INDEXABLE:-0}
+        NEXT_PUBLIC_GSC_VERIFICATION: ${BLOG_GSC_VERIFICATION:-}
+        NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
+    image: clickshare/blog:${TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "3004"
+      HOSTNAME: 0.0.0.0
+      INTERNAL_GRAPHQL_URL: http://backend:4000/graphql
+      BLOG_INTERNAL_TOKEN: ${BLOG_INTERNAL_TOKEN:?BLOG_INTERNAL_TOKEN is required}
+      BLOG_REVALIDATE_SECRET: ${BLOG_REVALIDATE_SECRET:?BLOG_REVALIDATE_SECRET is required}
     depends_on:
       backend:
         condition: service_healthy

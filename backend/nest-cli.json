@@ -9,6 +9,11 @@
         "include": "prisma/catalog/generated/**/*",
         "outDir": "dist/src",
         "watchAssets": true
+      },
+      {
+        "include": "prisma/blog/generated/**/*",
+        "outDir": "dist/src",
+        "watchAssets": true
       }
     ]
   }

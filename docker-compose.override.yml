@@ -11,3 +11,6 @@ services:
   document:
     ports:
       - "127.0.0.1:3017:3002"
+  blog:
+    ports:
+      - "127.0.0.1:3018:3004"

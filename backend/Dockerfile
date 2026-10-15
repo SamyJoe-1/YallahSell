@@ -52,7 +52,8 @@ ENV DATABASE_URL="mysql://build:build@127.0.0.1:3306/build"
 #   - auth client   → node_modules/.prisma/client   (default output)
 #   - catalog client → src/prisma/catalog/generated  (custom output)
 RUN npx prisma generate \
- && npx prisma generate --config prisma.catalog.config.ts
+ && npx prisma generate --config prisma.catalog.config.ts \
+ && npx prisma generate --config prisma.blog.config.ts
 
 # nest-cli.json copies the catalog client into dist as an asset.
 RUN npm run build

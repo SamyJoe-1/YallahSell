@@ -25,6 +25,7 @@ prisma/migrations/**/migration.sql.bak
 # --config prisma.catalog.config.ts`. Committing it would put a 2nd copy of the
 # query engine in the repo and guarantee drift from the schema.
 /src/prisma/catalog/generated
+/src/prisma/blog/generated
 
 # logs (runtime output — perf JSONL logs must never be committed)
 /logs

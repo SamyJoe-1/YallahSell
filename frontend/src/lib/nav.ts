@@ -20,6 +20,11 @@ export interface NavLeaf {
   /** Required permission — omit for always-visible. */
   permission?: string;
   /**
+   * Opens in a NEW TAB (target=_blank). Used by "Blog", which leaves this
+   * sidebar for the blog's own one — the dashboard stays open behind it.
+   */
+  external?: boolean;
+  /**
    * Which section counter this entry shows, from the API's `SignalSection`
    * vocabulary ("user" | "product" | "order"). Absent = no counter.
    *
@@ -127,6 +132,17 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/agents-performance",
           },
         ],
+      },
+      {
+        // Blog — its own dashboard (same shell, its own sidebar: BLOG_NAV_SECTIONS),
+        // opened in a new tab. One grant gates the entry; each blog page then
+        // checks its own `blog.*` key.
+        key: "blog",
+        labelKey: "nav.blog",
+        icon: "penPaper",
+        href: "/blog-admin",
+        permission: "blog.access",
+        external: true,
       },
       {
         // Per-department entries are ONE page filtered by `?group=`, from
@@ -559,6 +575,33 @@ const MERCHANT_SECTIONS: NavSection[] = [
 ];
 
 /**
+ * The Blog dashboard's sidebar (every route under /blog-admin). Same shell,
+ * same permission filter — just a different tree. The last entry leads back.
+ */
+export const BLOG_NAV_SECTIONS: NavSection[] = [
+  {
+    key: "blog",
+    labelKey: "nav.blog",
+    entries: [
+      { key: "blog-overview", labelKey: "nav.blogAnalytics", icon: "chartUp", href: "/blog-admin", permission: "blog.analytics.view" },
+      { key: "blog-posts", labelKey: "nav.blogPosts", icon: "penPaper", href: "/blog-admin/posts", permission: "blog.posts.view" },
+      { key: "blog-new", labelKey: "nav.blogNewPost", icon: "rocket", href: "/blog-admin/posts/new", permission: "blog.posts.manage" },
+      { key: "blog-categories", labelKey: "nav.blogCategories", icon: "archive", href: "/blog-admin/categories", permission: "blog.categories.manage" },
+      { key: "blog-ads", labelKey: "nav.blogAds", icon: "target", href: "/blog-admin/ads", permission: "blog.ads.manage" },
+    ],
+  },
+  {
+    key: "blog-exit",
+    labelKey: "nav.store",
+    entries: [{ key: "blog-back", labelKey: "nav.backToDashboard", icon: "arrowLeft", href: "/dashboard/get-started" }],
+  },
+];
+
+export function isBlogAdminPath(pathname: string): boolean {
+  return pathname === "/blog-admin" || pathname.startsWith("/blog-admin/");
+}
+
+/**
  * Filter nav by the user's effective permission set. Groups are filtered at the
  * child level too, and a group whose children are all denied disappears — so a
  * toggler never opens onto a 403.
@@ -568,10 +611,11 @@ const MERCHANT_SECTIONS: NavSection[] = [
 export function visibleSections(
   permissions: string[],
   roleKey?: string | null,
+  source: NavSection[] = NAV_SECTIONS,
 ): NavSection[] {
   const has = (p?: string) => !p || permissions.includes(p);
-  if (roleKey === "merchant") return MERCHANT_SECTIONS;
-  return NAV_SECTIONS.map((s) => ({
+  if (roleKey === "merchant" && source === NAV_SECTIONS) return MERCHANT_SECTIONS;
+  return source.map((s) => ({
     ...s,
     entries: s.entries
       // `hidden` groups (the "Dashboard" service-pages toggler) stay in the

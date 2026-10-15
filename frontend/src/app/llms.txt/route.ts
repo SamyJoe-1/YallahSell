@@ -55,6 +55,7 @@ export function GET(): Response {
     "## Pages",
     "",
     `- [Product catalog](${PRODUCTS_URL}): the live storefront — every product with supply price, stock and delivery time per market. See ${PRODUCTS_URL}/llms.txt for its index.`,
+    `- [Blog](${SITE.url}/blog): English and Arabic playbooks on cash-on-delivery operations, dropshipping and marketing in the Middle East. See ${SITE.url}/blog/llms.txt for its article index.`,
     `- [About us](${SITE.url}/about): ${en.aboutPage.intro}`,
     `- [FAQ](${SITE.url}/faq): ${en.faqPage.intro}`,
     `- [Contact us](${SITE.url}/contact): ${en.contactPage.intro}`,

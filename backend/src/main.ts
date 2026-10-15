@@ -135,6 +135,11 @@ async function bootstrap() {
     express.raw({ type: '*/*', limit: '25mb' }),
   );
 
+  // Blog analytics beacon: navigator.sendBeacon posts text/plain. 4kb is ten
+  // events with room to spare; anything larger is not ours and is refused by
+  // the parser before any handler runs. Mounted before the JSON parser.
+  app.use('/blog-api/e', express.text({ type: '*/*', limit: '4kb' }));
+
   app.useBodyParser('json', { limit: '12mb' });
   app.useBodyParser('urlencoded', { limit: '12mb', extended: true });
 

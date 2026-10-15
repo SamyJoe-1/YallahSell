@@ -1,0 +1,200 @@
+// yallahsell_blog — the blog's OWN database (see migrations/001_blog_init.sql
+// header for why this one, unlike the catalog, is genuinely separate).
+// Hand-written to match the reviewed SQL; never `prisma migrate`.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/prisma/blog/generated"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum BlogPostStatus {
+  draft
+  scheduled
+  published
+  archived
+}
+
+enum BlogAdProvider {
+  off
+  adsense
+  direct
+}
+
+model BlogCategory {
+  id            Int        @id @default(autoincrement()) @db.UnsignedInt
+  slug          String     @unique(map: "uq_blog_categories_slug") @db.VarChar(80)
+  nameEn        String     @map("name_en") @db.VarChar(120)
+  nameAr        String     @map("name_ar") @db.VarChar(120)
+  descriptionEn String?    @map("description_en") @db.VarChar(300)
+  descriptionAr String?    @map("description_ar") @db.VarChar(300)
+  sortOrder     Int        @default(0) @map("sort_order")
+  postsCount    Int        @default(0) @map("posts_count") @db.UnsignedInt
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt     DateTime?  @map("deleted_at") @db.Timestamp(0)
+  posts         BlogPost[]
+
+  @@map("blog_categories")
+}
+
+model BlogPost {
+  id           BigInt                 @id @default(autoincrement()) @db.UnsignedBigInt
+  categoryId   Int?                   @map("category_id") @db.UnsignedInt
+  status       BlogPostStatus         @default(draft)
+  featured     Boolean                @default(false)
+  coverUrl     String?                @map("cover_url") @db.VarChar(500)
+  coverWidth   Int?                   @map("cover_width") @db.UnsignedSmallInt
+  coverHeight  Int?                   @map("cover_height") @db.UnsignedSmallInt
+  authorUserId BigInt                 @map("author_user_id") @db.UnsignedBigInt
+  authorName   String                 @map("author_name") @db.VarChar(150)
+  publishedAt  DateTime?              @map("published_at") @db.Timestamp(0)
+  version      Int                    @default(1) @db.UnsignedInt
+  viewsTotal   BigInt                 @default(0) @map("views_total") @db.UnsignedBigInt
+  createdBy    BigInt                 @map("created_by") @db.UnsignedBigInt
+  updatedBy    BigInt                 @map("updated_by") @db.UnsignedBigInt
+  createdAt    DateTime               @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt    DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt    DateTime?              @map("deleted_at") @db.Timestamp(0)
+  category     BlogCategory?          @relation(fields: [categoryId], references: [id], onDelete: SetNull, map: "fk_blog_posts_category")
+  translations BlogPostTranslation[]
+  redirects    BlogSlugRedirect[]
+
+  @@index([deletedAt, status, updatedAt], map: "ix_blog_posts_admin")
+  @@index([status, publishedAt], map: "ix_blog_posts_schedule")
+  @@map("blog_posts")
+}
+
+model BlogPostTranslation {
+  id              BigInt         @id @default(autoincrement()) @db.UnsignedBigInt
+  postId          BigInt         @map("post_id") @db.UnsignedBigInt
+  locale          String         @db.Char(2)
+  slug            String         @db.VarChar(160)
+  title           String         @db.VarChar(200)
+  excerpt         String         @db.VarChar(400)
+  metaTitle       String?        @map("meta_title") @db.VarChar(70)
+  metaDescription String?        @map("meta_description") @db.VarChar(170)
+  coverAlt        String?        @map("cover_alt") @db.VarChar(200)
+  contentJson     String         @map("content_json") @db.MediumText
+  contentHtml     String         @map("content_html") @db.MediumText
+  faqJson         String?        @map("faq_json") @db.Text
+  tocJson         String?        @map("toc_json") @db.Text
+  wordCount       Int            @default(0) @map("word_count") @db.UnsignedInt
+  readingMinutes  Int            @default(1) @map("reading_minutes") @db.UnsignedSmallInt
+  status          BlogPostStatus @default(draft)
+  publishedAt     DateTime?      @map("published_at") @db.Timestamp(0)
+  categoryId      Int?           @map("category_id") @db.UnsignedInt
+  updatedAt       DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  post            BlogPost       @relation(fields: [postId], references: [id], onDelete: Cascade, map: "fk_blog_tr_post")
+
+  @@unique([locale, slug], map: "uq_blog_tr_locale_slug")
+  @@unique([postId, locale], map: "uq_blog_tr_post_locale")
+  @@index([locale, status, publishedAt, postId], map: "ix_blog_tr_feed")
+  @@index([locale, categoryId, status, publishedAt, postId], map: "ix_blog_tr_cat_feed")
+  @@fulltext([title, excerpt], map: "ft_blog_tr_search")
+  @@map("blog_post_translations")
+}
+
+model BlogSlugRedirect {
+  locale    String   @db.Char(2)
+  oldSlug   String   @map("old_slug") @db.VarChar(160)
+  postId    BigInt   @map("post_id") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  post      BlogPost @relation(fields: [postId], references: [id], onDelete: Cascade, map: "fk_blog_redirect_post")
+
+  @@id([locale, oldSlug])
+  @@map("blog_slug_redirects")
+}
+
+model BlogAdSlot {
+  id            Int               @id @default(autoincrement()) @db.UnsignedInt
+  slotKey       String            @unique(map: "uq_blog_ad_slots_key") @map("slot_key") @db.VarChar(40)
+  provider      BlogAdProvider    @default(off)
+  adsenseSlotId String?           @map("adsense_slot_id") @db.VarChar(40)
+  updatedBy     BigInt?           @map("updated_by") @db.UnsignedBigInt
+  updatedAt     DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  creatives     BlogAdCreative[]
+
+  @@map("blog_ad_slots")
+}
+
+model BlogAdCreative {
+  id             Int        @id @default(autoincrement()) @db.UnsignedInt
+  slotId         Int        @map("slot_id") @db.UnsignedInt
+  name           String     @db.VarChar(120)
+  imageUrl       String     @map("image_url") @db.VarChar(500)
+  mobileImageUrl String?    @map("mobile_image_url") @db.VarChar(500)
+  linkUrl        String     @map("link_url") @db.VarChar(500)
+  alt            String     @db.VarChar(200)
+  weight         Int        @default(1) @db.UnsignedSmallInt
+  startsAt       DateTime?  @map("starts_at") @db.Timestamp(0)
+  endsAt         DateTime?  @map("ends_at") @db.Timestamp(0)
+  active         Boolean    @default(true)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt      DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  deletedAt      DateTime?  @map("deleted_at") @db.Timestamp(0)
+  slot           BlogAdSlot @relation(fields: [slotId], references: [id], onDelete: Cascade, map: "fk_blog_creatives_slot")
+
+  @@index([slotId, deletedAt, active], map: "ix_blog_creatives_slot")
+  @@map("blog_ad_creatives")
+}
+
+model BlogPostDaily {
+  day         DateTime @db.Date
+  postId      BigInt   @map("post_id") @db.UnsignedBigInt
+  locale      String   @db.Char(2)
+  views       Int      @default(0) @db.UnsignedInt
+  uniques     Int      @default(0) @db.UnsignedInt
+  readCount   Int      @default(0) @map("read_count") @db.UnsignedInt
+  readSeconds BigInt   @default(0) @map("read_seconds") @db.UnsignedBigInt
+  readSamples Int      @default(0) @map("read_samples") @db.UnsignedInt
+  depth25     Int      @default(0) @map("depth_25") @db.UnsignedInt
+  depth50     Int      @default(0) @map("depth_50") @db.UnsignedInt
+  depth75     Int      @default(0) @map("depth_75") @db.UnsignedInt
+  depth100    Int      @default(0) @map("depth_100") @db.UnsignedInt
+
+  @@id([day, postId, locale])
+  @@index([postId, day], map: "ix_blog_post_daily_post")
+  @@map("blog_post_daily")
+}
+
+model BlogSiteDaily {
+  day      DateTime @id @db.Date
+  views    Int      @default(0) @db.UnsignedInt
+  uniques  Int      @default(0) @db.UnsignedInt
+  sessions        Int      @default(0) @db.UnsignedInt
+  engagedSessions Int      @default(0) @map("engaged_sessions") @db.UnsignedInt
+  adblock         Int      @default(0) @db.UnsignedInt
+  readCount       Int      @default(0) @map("read_count") @db.UnsignedInt
+  readSeconds     BigInt   @default(0) @map("read_seconds") @db.UnsignedBigInt
+  readSamples     Int      @default(0) @map("read_samples") @db.UnsignedInt
+  depth25         Int      @default(0) @map("depth_25") @db.UnsignedInt
+  depth50         Int      @default(0) @map("depth_50") @db.UnsignedInt
+  depth75         Int      @default(0) @map("depth_75") @db.UnsignedInt
+  depth100        Int      @default(0) @map("depth_100") @db.UnsignedInt
+
+  @@map("blog_site_daily")
+}
+
+model BlogDimDaily {
+  day   DateTime @db.Date
+  dim   String   @db.VarChar(12)
+  value String   @db.VarChar(120)
+  views Int      @default(0) @db.UnsignedInt
+
+  @@id([day, dim, value])
+  @@map("blog_dim_daily")
+}
+
+model BlogAdDaily {
+  day         DateTime @db.Date
+  slotId      Int      @map("slot_id") @db.UnsignedInt
+  creativeId  Int      @default(0) @map("creative_id") @db.UnsignedInt
+  impressions Int      @default(0) @db.UnsignedInt
+  clicks      Int      @default(0) @db.UnsignedInt
+
+  @@id([day, slotId, creativeId])
+  @@map("blog_ad_daily")
+}

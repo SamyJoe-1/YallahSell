@@ -6,7 +6,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
-import { NAV_SECTIONS, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
+import { BLOG_NAV_SECTIONS, NAV_SECTIONS, isBlogAdminPath, visibleSections, isGroup, type NavEntry, type NavGroup } from "@/lib/nav";
 import { Icon } from "./icons";
 import { ContactWidget } from "./ContactWidget";
 import { fetchOrderCountries } from "@/lib/api/orders";
@@ -534,11 +534,15 @@ function Entry({
     return <GroupEntry entry={entry} collapsed={collapsed} badge={badge} onNavigate={onNavigate} />;
   }
 
-  const active = entry.href === "/dashboard" ? pathname === entry.href : pathMatches(pathname, entry.href);
+  // Blog overview lives at /blog-admin, which every blog page starts with —
+  // match it exactly so it isn't highlighted on /blog-admin/posts too.
+  const exact = entry.href === "/dashboard" || entry.href === "/blog-admin";
+  const active = exact ? pathname === entry.href : pathMatches(pathname, entry.href);
   return (
     <Link
       href={entry.href}
       onClick={onNavigate}
+      {...(entry.external ? { target: "_blank", rel: "noopener" } : {})}
       title={collapsed ? t(entry.labelKey) : undefined}
       className={leafClasses(active, collapsed)}
       style={active ? activeStyle : undefined}
@@ -554,6 +558,11 @@ function Entry({
           <span className="cs-sidebar-label min-w-0 flex-1 truncate text-start">
             {t(entry.labelKey)}
           </span>
+          {entry.external && (
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden className="shrink-0 opacity-60">
+              <path d="M14 3h7v7M10 14 21 3M21 14v7H3V3h7" />
+            </svg>
+          )}
           {badge !== undefined && badge > 0 && <Badge count={badge} active={active} />}
         </>
       )}
@@ -583,9 +592,11 @@ export function Sidebar({
 }) {
   const { t } = useI18n();
   const asideRef = React.useRef<HTMLElement>(null);
+  const pathname = usePathname();
+  const inBlog = isBlogAdminPath(pathname);
   const sections = React.useMemo(
-    () => visibleSections(permissions, roleKey),
-    [permissions, roleKey],
+    () => visibleSections(permissions, roleKey, inBlog ? BLOG_NAV_SECTIONS : NAV_SECTIONS),
+    [permissions, roleKey, inBlog],
   );
   const isCollapsed = collapsed && !inDrawer;
 

@@ -398,6 +398,20 @@ export const PERMISSIONS = [
   // pickers across the whole platform.
   ['traders.view', 'traders'],
   ['traders.manage', 'traders'],
+  // ── Blog (yallahsell.com/blog + its own dashboard) ─────────────────────────
+  // One group, opened from the main sidebar's "Blog" entry in a new tab.
+  //   access       see that entry / enter the blog dashboard at all
+  //   posts.view   read posts in the admin
+  //   posts.manage write drafts, edit, delete
+  //   posts.publish go live / schedule / unpublish — split from manage so a
+  //                writer can draft without being able to publish
+  ['blog.access', 'blog'],
+  ['blog.posts.view', 'blog'],
+  ['blog.posts.manage', 'blog'],
+  ['blog.posts.publish', 'blog'],
+  ['blog.categories.manage', 'blog'],
+  ['blog.ads.manage', 'blog'],
+  ['blog.analytics.view', 'blog'],
 ];
 
 export const SELLER_PERMS = [

@@ -85,6 +85,7 @@ const FOLDERS = [
   'banners',
   'countries',
   'misc',
+  'blog',
 ];
 
 /**
@@ -254,12 +255,17 @@ export class MediaResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
     const canManage = await this.authz.hasAny(me.id, ['products.manage']);
+    // Blog editors (covers, inline images, ad creatives) are PINNED to `blog/`,
+    // the same way a merchant is pinned to `products/`.
+    const isBlogEditor =
+      !canManage &&
+      (await this.authz.hasAny(me.id, ['blog.posts.manage', 'blog.ads.manage']));
     const isMerchant =
-      !canManage && (await this.authz.hasAny(me.id, ['products.request']));
-    if (!canManage && !isMerchant) throw AppException.forbidden();
+      !canManage && !isBlogEditor && (await this.authz.hasAny(me.id, ['products.request']));
+    if (!canManage && !isMerchant && !isBlogEditor) throw AppException.forbidden();
 
     // A merchant may only attach product media; the folder is not his to pick.
-    const folder = isMerchant ? 'products' : input.folder;
+    const folder = isBlogEditor ? 'blog' : isMerchant ? 'products' : input.folder;
     return this.store(input, folder, MAX_BYTES, me);
   }
 

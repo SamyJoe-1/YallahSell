@@ -44,7 +44,9 @@ export default function robots(): MetadataRoute.Robots {
       { userAgent: "*", allow: "/", disallow: DISALLOW },
       { userAgent: AI_CRAWLERS, allow: "/", disallow: DISALLOW },
     ],
-    sitemap: `${SITE.url}/sitemap.xml`,
+    // The blog is served at /blog by its own app (blog/), which cannot own
+    // /robots.txt — so its sitemap index is declared here.
+    sitemap: [`${SITE.url}/sitemap.xml`, `${SITE.url}/blog/sitemap.xml`],
     host: SITE.url,
   };
 }

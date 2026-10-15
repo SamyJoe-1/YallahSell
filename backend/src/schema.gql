@@ -899,6 +899,341 @@ input BannerInput {
   startsAt: String
 }
 
+type BlogAdConfigModel {
+  adsenseClient: String
+  slots: [BlogAdSlotPublicModel!]!
+}
+
+input BlogAdCreativeInput {
+  active: Boolean!
+  alt: String!
+  endsAt: DateTime
+  id: Int
+  imageUrl: String!
+  linkUrl: String!
+  mobileImageUrl: String
+  name: String!
+  slotKey: String!
+  startsAt: DateTime
+  weight: Int!
+}
+
+enum BlogAdProvider {
+  adsense
+  direct
+  off
+}
+
+input BlogAdSlotInput {
+  adsenseSlotId: String
+  provider: BlogAdProvider!
+  slotKey: String!
+}
+
+type BlogAdSlotPublicModel {
+  adsenseSlotId: String
+  creatives: [BlogCreativePublicModel!]!
+  key: String!
+  provider: BlogAdProvider!
+}
+
+type BlogAdStatModel {
+  clicks: Int!
+  ctr: Float!
+  impressions: Int!
+  label: String!
+  slotKey: String!
+}
+
+type BlogAdminCategoryModel {
+  descriptionAr: String
+  descriptionEn: String
+  id: Int!
+  nameAr: String!
+  nameEn: String!
+  postsCount: Int!
+  slug: String!
+  sortOrder: Int!
+}
+
+type BlogAdminCreativeModel {
+  active: Boolean!
+  alt: String!
+  endsAt: DateTime
+  id: Int!
+  imageUrl: String!
+  linkUrl: String!
+  mobileImageUrl: String
+  name: String!
+  slotKey: String!
+  startsAt: DateTime
+  weight: Int!
+}
+
+type BlogAdminPostListModel {
+  items: [BlogAdminPostRowModel!]!
+  nextCursor: String
+  total: Int!
+}
+
+type BlogAdminPostModel {
+  authorName: String!
+  categoryId: Int
+  coverHeight: Int
+  coverUrl: String
+  coverWidth: Int
+  featured: Boolean!
+  id: ID!
+  publishedAt: DateTime
+  status: BlogPostStatus!
+  translations: [BlogAdminTranslationModel!]!
+  version: Int!
+}
+
+type BlogAdminPostRowModel {
+  authorName: String!
+  categoryName: String
+  coverUrl: String
+  featured: Boolean!
+  id: ID!
+  publishedAt: DateTime
+  slugAr: String
+  slugEn: String
+  status: BlogPostStatus!
+  titleAr: String
+  titleEn: String
+  updatedAt: DateTime!
+  viewsTotal: Float!
+}
+
+type BlogAdminSlotModel {
+  adsenseSlotId: String
+  creatives: [BlogAdminCreativeModel!]!
+  key: String!
+  provider: BlogAdProvider!
+}
+
+type BlogAdminTranslationModel {
+  contentJson: String!
+  coverAlt: String
+  excerpt: String!
+  locale: String!
+  metaDescription: String
+  metaTitle: String
+  slug: String!
+  title: String!
+}
+
+type BlogAlternateModel {
+  locale: String!
+  slug: String!
+}
+
+type BlogAnalyticsModel {
+  ads: [BlogAdStatModel!]!
+  aiAssistants: [BlogDimRowModel!]!
+  browsers: [BlogDimRowModel!]!
+  countries: [BlogDimRowModel!]!
+  depth: BlogDepthModel!
+  devices: [BlogDimRowModel!]!
+  from: String!
+  liveViews30m: Int!
+  locales: [BlogDimRowModel!]!
+  previous: BlogTotalsModel!
+  publishedPosts: Int!
+  referrers: [BlogDimRowModel!]!
+  searchEngines: [BlogDimRowModel!]!
+  series: [BlogSeriesPointModel!]!
+  sources: [BlogDimRowModel!]!
+  to: String!
+  topPosts: [BlogTopPostModel!]!
+  totals: BlogTotalsModel!
+}
+
+input BlogCategoryInput {
+  descriptionAr: String
+  descriptionEn: String
+  id: Int
+  nameAr: String!
+  nameEn: String!
+  slug: String!
+  sortOrder: Int!
+}
+
+type BlogCategoryModel {
+  description: String
+  id: Int!
+  name: String!
+  postsCount: Int!
+  slug: String!
+}
+
+type BlogCreativePublicModel {
+  alt: String!
+  id: Int!
+  imageUrl: String!
+  linkUrl: String!
+  mobileImageUrl: String
+  weight: Int!
+}
+
+type BlogDepthModel {
+  d25: Int!
+  d50: Int!
+  d75: Int!
+  d100: Int!
+}
+
+type BlogDimRowModel {
+  value: String!
+  views: Int!
+}
+
+type BlogFaqModel {
+  a: String!
+  q: String!
+}
+
+type BlogFeedModel {
+  items: [BlogPostCardModel!]!
+  nextCursor: String
+}
+
+type BlogPostCardModel {
+  alternates: [BlogAlternateModel!]!
+  authorName: String!
+  categoryName: String
+  categorySlug: String
+  coverAlt: String
+  coverHeight: Int
+  coverUrl: String
+  coverWidth: Int
+  excerpt: String!
+  featured: Boolean!
+  id: ID!
+  locale: String!
+  publishedAt: DateTime!
+  readingMinutes: Int!
+  slug: String!
+  title: String!
+  updatedAt: DateTime!
+}
+
+type BlogPostModel {
+  alternates: [BlogAlternateModel!]!
+  authorName: String!
+  categoryName: String
+  categorySlug: String
+  contentHtml: String!
+  coverAlt: String
+  coverHeight: Int
+  coverUrl: String
+  coverWidth: Int
+  excerpt: String!
+  faq: [BlogFaqModel!]!
+  featured: Boolean!
+  id: ID!
+  locale: String!
+  metaDescription: String
+  metaTitle: String
+  publishedAt: DateTime!
+  readingMinutes: Int!
+  related: [BlogPostCardModel!]!
+  slug: String!
+  title: String!
+  toc: [BlogTocEntryModel!]!
+  updatedAt: DateTime!
+  wordCount: Int!
+}
+
+type BlogPostResultModel {
+  post: BlogPostModel
+  redirectSlug: String
+}
+
+input BlogPostSaveInput {
+  categoryId: Int
+  coverHeight: Int
+  coverUrl: String
+  coverWidth: Int
+  featured: Boolean!
+  id: ID
+  idempotencyKey: String
+  translations: [BlogTranslationInput!]!
+  version: Int
+}
+
+enum BlogPostStatus {
+  archived
+  draft
+  published
+  scheduled
+}
+
+input BlogPostStatusInput {
+  id: ID!
+  publishedAt: DateTime
+  status: BlogPostStatus!
+  version: Int!
+}
+
+type BlogSeriesPointModel {
+  day: String!
+  uniques: Int!
+  views: Int!
+}
+
+type BlogSitemapEntryModel {
+  alternates: [BlogAlternateModel!]!
+  locale: String!
+  slug: String!
+  updatedAt: DateTime!
+}
+
+type BlogSitemapPageModel {
+  entries: [BlogSitemapEntryModel!]!
+  pages: Int!
+}
+
+type BlogTocEntryModel {
+  id: String!
+  level: Int!
+  text: String!
+}
+
+type BlogTopPostModel {
+  avgReadSeconds: Float!
+  locale: String!
+  postId: ID!
+  readRate: Float!
+  slug: String!
+  title: String!
+  uniques: Int!
+  views: Int!
+}
+
+type BlogTotalsModel {
+  adblockRate: Float!
+  avgReadSeconds: Float!
+  bounceRate: Float!
+  pagesPerSession: Float!
+  readRate: Float!
+  sessions: Int!
+  uniques: Int!
+  views: Int!
+}
+
+input BlogTranslationInput {
+  contentJson: String!
+  coverAlt: String
+  excerpt: String!
+  locale: String!
+  metaDescription: String
+  metaTitle: String
+  slug: String!
+  title: String!
+}
+
 type BulkArchiveOpResultModel {
   batchId: String!
   drift: [String!]!
@@ -2320,6 +2655,9 @@ type Mutation {
   Admin approves (moves the balance) or rejects (moves nothing) a merchant request.
   """
   decideInvoicePayment(input: DecideInvoicePaymentInput!): InvoicePaymentModel!
+  deleteBlogAdCreative(id: Int!): [BlogAdminSlotModel!]!
+  deleteBlogCategory(id: Int!): Boolean!
+  deleteBlogPost(id: ID!): Boolean!
   deleteIntakeJobs(ids: [ID!]!): IntakeJobActionResult!
   deleteMarginProfile(id: ID!): Boolean!
   deleteMerchantBankAccount(id: ID!): Boolean!
@@ -2512,6 +2850,10 @@ type Mutation {
   reviewLandingPage(input: ReviewLandingPageInput!): LandingRow!
   revokeSession(sessionId: String!): OkResult!
   rotateIntegrationSecret(id: ID!): IntegrationSecret!
+  saveBlogAdCreative(input: BlogAdCreativeInput!): [BlogAdminSlotModel!]!
+  saveBlogAdSlot(input: BlogAdSlotInput!): [BlogAdminSlotModel!]!
+  saveBlogCategory(input: BlogCategoryInput!): BlogAdminCategoryModel!
+  saveBlogPost(input: BlogPostSaveInput!): BlogAdminPostModel!
   saveCrossSell(input: SaveCrossSellInput!): Int!
   saveIntegration(input: SaveIntegrationInput!): IntegrationSecret!
   saveLandingPage(input: SaveLandingPageInput!): LandingRow!
@@ -2524,6 +2866,7 @@ type Mutation {
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
+  setBlogPostStatus(input: BlogPostStatusInput!): BlogAdminPostModel!
 
   """
   Correct the AWB of an order in DIP. Staff only (orders.awbEdit). Returns the saved AWB.
@@ -4064,6 +4407,19 @@ type Query {
   Compact bank-account list for the payment dialog picker. `userId` is honoured only for staff.
   """
   bankAccountOptions(userId: ID): [BankAccountOptionModel!]!
+  blogAdConfig: BlogAdConfigModel!
+  blogAdminAdSlots: [BlogAdminSlotModel!]!
+  blogAdminCategories: [BlogAdminCategoryModel!]!
+  blogAdminPost(id: ID!): BlogAdminPostModel!
+  blogAdminPosts(categoryId: Int, cursor: String, q: String, status: BlogPostStatus): BlogAdminPostListModel!
+  blogAnalytics(from: String!, to: String!): BlogAnalyticsModel!
+  blogCategories(locale: String!): [BlogCategoryModel!]!
+  blogFeatured(locale: String!): [BlogPostCardModel!]!
+  blogFeed(category: String, cursor: String, locale: String!): BlogFeedModel!
+  blogPost(locale: String!, slug: String!): BlogPostResultModel!
+  blogRecent(limit: Int! = 20, locale: String!): [BlogPostCardModel!]!
+  blogSearch(locale: String!, q: String!): [BlogPostCardModel!]!
+  blogSitemap(page: Int! = 0): BlogSitemapPageModel!
 
   """
   Dry run — resolves the full blast radius (cascades, patterns, storefront tags) without flushing anything.
@@ -5496,11 +5852,13 @@ type WalletTxnPage {
 }
 
 type WalletTxnRow {
+  codAmount: String
   createdAt: DateTime!
   currencyCode: String
   decidedAt: DateTime
   docType: WalletDocType!
   epoch: Int
+  feesTotal: String
   grossBase: String!
   grossSrc: String
   id: ID!
@@ -5508,6 +5866,7 @@ type WalletTxnRow {
   label: String!
   note: String
   orderId: ID
+  primaryTotal: String
   status: WalletTxnStatus!
   userId: ID!
   userLabel: String
@@ -5520,6 +5879,4 @@ enum WalletTxnStatus {
   approved
   pending
   rejected
-}  codAmount: String
-  feesTotal: String
-  primaryTotal: String
+}
