@@ -68,5 +68,35 @@ const cell = (h) => (row2[at(h)]?.match(/<v>([^<]*)<\/v>/) ?? [])[1];
 const first = orderRows[0];
 check('first data row: COD + Fees + Commission match the grid', first && Number(cell('COD Amount')) === Number(first.codAmount) && Number(cell('Fees')) === Number(first.feesTotal) && Number(cell('Commission')) === Number(first.grossSrc), `${cell('COD Amount')}/${cell('Fees')}/${cell('Commission')} vs ${first?.codAmount}/${first?.feesTotal}/${first?.grossSrc}`);
 
+console.log('\nfooter totals (whole filtered set, not just the visible page)');
+{
+  const all = await gql(token, `{walletTransactions(page:1,perPage:200,userId:"${USER}"){rows{kind status currencyCode grossBase grossSrc codAmount feesTotal} pageInfo{total}}}`);
+  const all_rows = all.data.walletTransactions.rows;
+  const total = all.data.walletTransactions.pageInfo.total;
+  const sums = new Map();
+  for (const r of all_rows.filter((x) => x.status === 'approved')) {
+    const c = r.currencyCode ?? 'USD';
+    const t = sums.get(c) ?? { count: 0, cod: 0, fees: 0, commission: 0, base: 0 };
+    t.count += 1; t.cod += Number(r.codAmount ?? 0); t.fees += Number(r.feesTotal ?? 0);
+    t.commission += Number(r.grossSrc ?? r.grossBase); t.base += Number(r.grossBase);
+    sums.set(c, t);
+  }
+  const q = (extra = '') => gql(token, `{walletTotals(userId:"${USER}"${extra}){currencyCode count cod fees commission commissionBase}}`);
+  const t1 = (await q()).data.walletTotals;
+  check(`covers all ${total} rows of the wallet (fits one 200-row page for this check)`, total <= 200, `total=${total}`);
+  const close = (a, b) => Math.abs(Number(a) - b) < 0.015;
+  check('totals equal the sum of every approved row, per currency',
+    t1.length === sums.size && t1.every((t) => { const m = sums.get(t.currencyCode); return m && t.count === m.count && close(t.cod, m.cod) && close(t.fees, m.fees) && close(t.commission, m.commission) && close(t.commissionBase, m.base); }),
+    JSON.stringify({ server: t1, client: [...sums] }));
+  const small = await gql(token, `{walletTransactions(page:1,perPage:2,userId:"${USER}"){rows{id} pageInfo{total}}}`);
+  check('a 2-row page is smaller than the total (so the footer really spans pages)', small.data.walletTransactions.rows.length < total || total <= 2);
+  const t2 = (await gql(token, `{walletTotals(page:2,perPage:2,userId:"${USER}"){currencyCode count cod fees commission commissionBase}}`)).data.walletTotals;
+  check('totals do not change with page / perPage', JSON.stringify(t1) === JSON.stringify(t2));
+  const pay = (await q(',docType:payout')).data.walletTotals;
+  check('totals follow the filters (payout-only is a subset)', pay.reduce((a, t) => a + t.count, 0) <= t1.reduce((a, t) => a + t.count, 0));
+  const none = (await q(',orderIds:["0"]')).data.walletTotals;
+  check('a filter matching nothing gives no totals', none.length === 0);
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

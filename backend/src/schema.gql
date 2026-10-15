@@ -4862,6 +4862,11 @@ type Query {
   walletOverview(userId: ID): WalletOverview!
 
   """
+  Footer totals (approved rows, per currency) over the WHOLE filtered set, not one page. Same filters and scope as walletTransactions.
+  """
+  walletTotals(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): [WalletTotal!]!
+
+  """
   One transaction expanded — order, fee lines, product cost, the ledger split, the settlement math.
   """
   walletTransaction(id: ID!): WalletTxnDetail!
@@ -5812,6 +5817,15 @@ type WalletOverview {
   withdrawnBase: String!
   withdrawnCurrency: String
   withdrawnLocal: String
+}
+
+type WalletTotal {
+  cod: String!
+  commission: String!
+  commissionBase: String!
+  count: Int!
+  currencyCode: String!
+  fees: String!
 }
 
 type WalletTxnBreakdown {

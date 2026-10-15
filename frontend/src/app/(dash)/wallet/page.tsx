@@ -10,11 +10,13 @@ import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { useRowDialog } from "@/components/table/useRowDialog";
 import {
   fetchWalletCountries,
+  fetchWalletTotals,
   fetchWalletTransactions,
   formatMoney,
   formatUsd,
   WALLET_STATUS_TONE,
   type WalletCountry,
+  type WalletTotal,
   type WalletTxnRow,
 } from "@/lib/api/wallet";
 import { useI18n } from "@/lib/i18n";
@@ -49,6 +51,8 @@ export default function WalletPage() {
   const { locale } = useI18n();
 
   // "Source" filter options: only countries that actually have wallet rows.
+  // Footer totals over the WHOLE filtered set (all pages) — null until loaded.
+  const [totals, setTotals] = React.useState<WalletTotal[] | null>(null);
   const [countries, setCountries] = React.useState<WalletCountry[]>([]);
   React.useEffect(() => {
     let cancelled = false;
@@ -81,7 +85,7 @@ export default function WalletPage() {
             <button
               type="button"
               className="text-start text-[13px] text-[var(--color-primary)] hover:underline"
-              onClick={() => router.push(`/orders/${r.orderId}`)}
+              onClick={() => router.push(`/orders?search=${encodeURIComponent(String(r.orderId))}&open=1`)}
             >
               {text}
             </button>
@@ -208,18 +212,17 @@ export default function WalletPage() {
     [countries, locale],
   );
 
-  // Footer: approved rows on this page only, summed per currency (local) and
-  // in USD — pending/rejected never count toward a total.
+  // Footer: approved rows across ALL pages of the current filters (server
+  // totals), per currency and in USD — pending/rejected never count. Falls back
+  // to the visible page only until the totals arrive.
   const footer = React.useCallback((rows: WalletTxnRow[]) => {
     const local = new Map<string, number>();
     // COD and Fees totals — order currency, order rows only (null elsewhere).
     const cod = new Map<string, number>();
     const fees = new Map<string, number>();
     let usd = 0;
-    let n = 0;
     for (const r of rows) {
       if (r.status !== "approved") continue;
-      n++;
       usd += Number(r.grossBase);
       const cur = r.currencyCode ?? "USD";
       local.set(cur, (local.get(cur) ?? 0) + Number(r.grossSrc ?? r.grossBase));
@@ -230,47 +233,72 @@ export default function WalletPage() {
         fees.set(cur, (fees.get(cur) ?? 0) + Number(r.feesTotal));
       }
     }
+    if (totals) {
+      local.clear();
+      cod.clear();
+      fees.clear();
+      usd = 0;
+      for (const t of totals) {
+        usd += Number(t.commissionBase);
+        local.set(t.currencyCode, Number(t.commission));
+        if (Number(t.cod) !== 0) cod.set(t.currencyCode, Number(t.cod));
+        if (Number(t.fees) !== 0) fees.set(t.currencyCode, Number(t.fees));
+      }
+    }
     const fmt = (v: number, c: string) => formatMoney(v.toFixed(2), c);
-    const perCurrency = (m: Map<string, number>) =>
+    // One tinted "widget" per currency, in the column's own colour.
+    const chip = (key: string, tone: string, text: string) => (
+      <span
+        key={key}
+        dir="ltr"
+        className="rounded-[var(--radius-md)] border px-2.5 py-1 text-base font-bold tabular-nums"
+        style={{
+          color: tone,
+          borderColor: `color-mix(in srgb, ${tone} 35%, transparent)`,
+          background: `color-mix(in srgb, ${tone} 13%, transparent)`,
+        }}
+      >
+        {text}
+      </span>
+    );
+    const perCurrency = (m: Map<string, number>, tone: string) =>
       m.size === 0 ? null : (
-        <span className="flex flex-col items-end leading-tight tabular-nums">
-          {[...m.entries()].map(([c, v]) => (
-            <span key={c} dir="ltr">
-              {fmt(v, c)}
-            </span>
-          ))}
+        <span className="flex flex-col items-end gap-1">
+          {[...m.entries()].map(([c, v]) => chip(c, tone, fmt(v, c)))}
         </span>
       );
     return {
-      label: <span>Total approved ({n})</span>,
-      cod: perCurrency(cod),
-      fees: perCurrency(fees),
+      cod: perCurrency(cod, "var(--color-info)"),
+      fees: perCurrency(fees, "var(--color-warning)"),
       amount: (
-        <span className="flex flex-col items-end leading-tight tabular-nums">
-          {[...local.entries()].map(([c, v]) => (
-            <span
-              key={c}
-              dir="ltr"
-              style={{
-                color: v < 0 ? "var(--color-danger)" : "var(--text-heading)",
-              }}
-            >
-              {fmt(v, c)}
-            </span>
-          ))}
+        <span className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+          {[...local.entries()].map(([c, v]) =>
+            chip(
+              c,
+              v < 0 ? "var(--color-danger)" : "var(--color-success)",
+              fmt(v, c),
+            ),
+          )}
           {(local.size > 1 || !local.has("USD")) && (
-            <span className="text-[11px] font-normal text-[var(--text-faint)]">
+            <sub
+              dir="ltr"
+              className="text-[11px] font-normal tabular-nums text-[var(--text-faint)]"
+            >
               {formatUsd(usd.toFixed(2))}
-            </span>
+            </sub>
           )}
         </span>
       ),
     };
-  }, []);
+  }, [totals]);
 
   const load = React.useCallback(
     (q: URLSearchParams) => {
       if (userId) q.set("userId", userId);
+      // Totals ignore the page, so they ride beside the page request and are
+      // cached server-side apart from it. A failed totals call must not break
+      // the table — the footer just falls back to the visible page.
+      void fetchWalletTotals(q).then(setTotals, () => setTotals(null));
       return fetchWalletTransactions(q);
     },
     [userId],
@@ -295,6 +323,7 @@ export default function WalletPage() {
         showDate
         hideHeader
         footer={footer}
+        visibleRows={8}
         rowActions={[
           {
             key: "details",

@@ -197,6 +197,100 @@ export class WalletService {
     return WalletService.hydratePage(page);
   }
 
+  /**
+   * Footer totals over the WHOLE filtered set (approved rows only — pending and
+   * rejected never count), grouped by currency.
+   *
+   * Commission comes from `wallet_txn` itself (`idx_wtxn_*` on the wallet's
+   * user). COD and fees live on `orders`, so they are summed there over the
+   * orders that have a matching approved row — an order counts once, even if a
+   * re-opened order has rows in two epochs. Pinning `merchantId` (the wallet
+   * owner of an order row) keeps that a merchant-index range, not an orders
+   * scan, for the normal one-wallet view.
+   *
+   * Cache: same version namespace as the grid, keyed WITHOUT page/sort so
+   * paging never recomputes it; 30s like the grid.
+   */
+  async totals(
+    viewer: WalletViewer,
+    args: WalletTxnListArgs,
+  ): Promise<
+    {
+      currencyCode: string;
+      count: number;
+      cod: string;
+      fees: string;
+      commission: string;
+      commissionBase: string;
+    }[]
+  > {
+    const userId = this.resolveTarget(viewer, args.userId);
+    const where: Prisma.WalletTxnWhereInput = {
+      ...this.buildWhere(userId, args),
+      status: 'approved',
+    };
+    const v = await this.cache.version(WALLET_LIST_NS);
+    const sig = [
+      'totals',
+      userId,
+      args.kind ?? '',
+      args.docType ?? '',
+      args.orderRef ?? '',
+      (args.orderIds ?? []).join(','),
+      (args.countryIds ?? []).join(','),
+      args.currencyCode ?? '',
+      args.minAmount ?? '',
+      args.maxAmount ?? '',
+      args.search ?? '',
+      args.status ?? '',
+      args.datePreset ?? 'all',
+      args.dateFrom ?? '',
+      args.dateTo ?? '',
+    ].join('|');
+
+    return this.cache.getOrLoad(walletListKey(v, sig), WALLET_LIST_TTL, async () => {
+      const [txn, orders] = await Promise.all([
+        this.db.walletTxn.groupBy({
+          by: ['currencyCode'],
+          where,
+          _sum: { grossBase: true, grossSrc: true },
+          _count: { _all: true },
+        }),
+        this.db.order.groupBy({
+          by: ['currencyCode'],
+          where: {
+            ...(userId === null ? {} : { merchantId: userId }),
+            walletTxns: { some: { ...where, kind: 'order' } },
+          },
+          _sum: { grandTotal: true, feesTotal: true },
+        }),
+      ]);
+      const byCur = new Map(
+        orders.map((o) => [
+          o.currencyCode,
+          {
+            cod: o._sum.grandTotal ?? ZERO,
+            fees: o._sum.feesTotal ?? ZERO,
+          },
+        ]),
+      );
+      return txn
+        .map((t) => {
+          const cur = t.currencyCode ?? 'USD';
+          const o = byCur.get(cur);
+          return {
+            currencyCode: cur,
+            count: t._count._all,
+            cod: (o?.cod ?? ZERO).toFixed(2),
+            fees: (o?.fees ?? ZERO).toFixed(2),
+            commission: (t._sum.grossSrc ?? t._sum.grossBase ?? ZERO).toFixed(2),
+            commissionBase: (t._sum.grossBase ?? ZERO).toFixed(2),
+          };
+        })
+        .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
+    });
+  }
+
   // ── Admin feed: every user's transactions ──────────────────────────────────
 
   /**

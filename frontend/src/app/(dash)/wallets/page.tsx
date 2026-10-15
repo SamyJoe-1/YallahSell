@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
-import { Pill, EyeIcon } from "@/components/table/cells";
+import { Pill, DateCell, EyeIcon } from "@/components/table/cells";
 import { Icon } from "@/components/shell/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -116,6 +116,18 @@ export default function WalletsPage() {
         render: (r) =>
           r.openRequest ? (
             <Pill tone="warning">pending</Pill>
+          ) : (
+            <span className="text-[13px] text-[var(--text-faint)]">—</span>
+          ),
+      },
+      {
+        // When the open request was made; blank when nothing is pending.
+        key: "lastUpdate",
+        label: "Last Update",
+        width: "11rem",
+        render: (r) =>
+          r.openRequest ? (
+            <DateCell iso={r.openRequest.createdAt} />
           ) : (
             <span className="text-[13px] text-[var(--text-faint)]">—</span>
           ),

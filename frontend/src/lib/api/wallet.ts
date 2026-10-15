@@ -215,6 +215,28 @@ export function fetchWalletCountries(
   ).then((r) => r.walletCountries);
 }
 
+/** Footer totals over the WHOLE filtered set (approved rows), per currency. */
+export interface WalletTotal {
+  currencyCode: string;
+  count: number;
+  cod: string;
+  fees: string;
+  commission: string;
+  commissionBase: string;
+}
+
+export function fetchWalletTotals(q: URLSearchParams): Promise<WalletTotal[]> {
+  return gql<{ walletTotals: WalletTotal[] }>(
+    `query WalletTotals(${LIST_VARS}) {
+       walletTotals(${LIST_ARGS}) {
+         currencyCode count cod fees commission commissionBase
+       }
+     }`,
+    listVars(q),
+    { auth: true },
+  ).then((r) => r.walletTotals);
+}
+
 export function fetchWalletTransactions(
   q: URLSearchParams,
 ): Promise<TablePage<WalletTxnRow>> {

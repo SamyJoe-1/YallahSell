@@ -171,6 +171,21 @@ export class WalletTxnRowModel {
   @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
 }
 
+/**
+ * One currency's footer totals over EVERY approved row the filters match — not
+ * just the visible page. Order currency; `commissionBase` is the same money in
+ * USD. `cod` / `fees` cover order settlements only.
+ */
+@ObjectType('WalletTotal')
+export class WalletTotalModel {
+  @Field() currencyCode!: string;
+  @Field(() => Int) count!: number;
+  @Field() cod!: string;
+  @Field() fees!: string;
+  @Field() commission!: string;
+  @Field() commissionBase!: string;
+}
+
 @ObjectType('WalletTxnPage')
 export class WalletTxnPageModel {
   @Field(() => [WalletTxnRowModel]) rows!: WalletTxnRowModel[];

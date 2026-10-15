@@ -1414,6 +1414,7 @@ export class AdminResolver {
         type: 'bool',
         width: 16,
       },
+      { key: 'lastUpdate', label: 'Last Update', type: 'date', width: 20 },
     ],
     // 046 — Finance → Bank Accounts.
     'bank-accounts': [
@@ -1715,6 +1716,7 @@ export class AdminResolver {
             rows: r.rows.map((row) => ({
               ...row,
               hasOpenRequest: row.openRequest != null,
+              lastUpdate: row.openRequest?.createdAt ?? null,
             })),
           };
         };

@@ -166,8 +166,10 @@ export class InvoicesService {
 
         const rollups = await this.db.walletRollup.findMany({
           where,
+          // Biggest withdrawable balance first (what we owe a merchant), down
+          // through zero to the biggest debts (invoices) last. `dir=asc` flips it.
           orderBy: [
-            { withdrawnBase: args.dir === SortDir.asc ? 'desc' : 'asc' },
+            { withdrawnBase: args.dir === SortDir.asc ? 'asc' : 'desc' },
           ],
           skip,
           take,

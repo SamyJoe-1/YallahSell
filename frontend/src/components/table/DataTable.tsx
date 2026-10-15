@@ -19,6 +19,7 @@ import { EmptyState } from "./EmptyState";
 import { XIcon, CaretUpIcon, CaretDownIcon, SearchGlyph, PlusGlyph } from "./icons";
 import { NewArrivalsBadge } from "@/components/shell/NewArrivalsBadge";
 import type { SignalSection } from "@/lib/api/signals";
+import { useRowsViewport } from "@/lib/useRowsViewport";
 import type {
   BulkAction,
   Column,
@@ -110,6 +111,13 @@ export interface DataTableProps<Row> {
    */
   footer?: (rows: Row[]) => Partial<Record<string, React.ReactNode>>;
   /**
+   * Show only this many rows at once and scroll the rest INSIDE the table
+   * (header pinned to the top, `footer` pinned to the bottom). Pagination is
+   * untouched — this caps the height, not the page size. Omit for the normal
+   * full-height table.
+   */
+  visibleRows?: number;
+  /**
    * Show the dismissible "N new" pill beside the heading, for this section.
    *
    * A prop and not something the table derives from the route: `/users` and
@@ -151,6 +159,7 @@ export function DataTable<Row>({
   defaultDatePreset,
   hideHeader = false,
   footer,
+  visibleRows,
   signalSection,
   emptyHint,
   refreshKey = 0,
@@ -246,6 +255,11 @@ export function DataTable<Row>({
   }, [query, load, refreshKey]);
 
   const rows = page?.rows ?? [];
+  // Height cap for `visibleRows` — re-measured whenever the page's rows change.
+  const viewport = useRowsViewport(
+    visibleRows ?? Number.MAX_SAFE_INTEGER,
+    `${rows.length}|${loading}|${Boolean(footer)}`,
+  );
   const allTicked = rows.length > 0 && rows.every((r) => selected.has(rowKey(r)));
   const someTicked = selected.size > 0;
 
@@ -550,7 +564,15 @@ export function DataTable<Row>({
             )}
           </>
         ) : (
-        <div className="overflow-x-auto">
+        <div
+          ref={viewport.boxRef}
+          style={viewport.style}
+          className={cn(
+            visibleRows
+              ? "overflow-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-10 [&_thead_th]:bg-[var(--surface-muted)] [&_tfoot_td]:sticky [&_tfoot_td]:bottom-0 [&_tfoot_td]:z-10 [&_tfoot_td]:bg-[var(--surface-muted)] [&_tfoot_td]:border-t [&_tfoot_td]:border-[var(--border)]"
+              : "overflow-x-auto",
+          )}
+        >
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)]/60">

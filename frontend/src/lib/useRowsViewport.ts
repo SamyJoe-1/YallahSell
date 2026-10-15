@@ -29,7 +29,10 @@ export function useRowsViewport(rows: number, watch?: unknown): {
       }
       const head = el.querySelector("thead")?.getBoundingClientRect().height ?? 0;
       const sum = body.slice(0, rows).reduce((a, r) => a + r.getBoundingClientRect().height, 0);
-      setMaxHeight(Math.ceil(head + sum) + 1);
+      // A pinned <tfoot> sits INSIDE the scroll box, so its height is part of
+      // the viewport — otherwise it would eat into the rows being shown.
+      const foot = el.querySelector("tfoot")?.getBoundingClientRect().height ?? 0;
+      setMaxHeight(Math.ceil(head + sum + foot) + 1);
     };
     measure();
     if (!table || typeof ResizeObserver === "undefined") return;
@@ -40,6 +43,8 @@ export function useRowsViewport(rows: number, watch?: unknown): {
     ro.observe(table);
     const head = el.querySelector("thead");
     if (head) ro.observe(head);
+    const foot = el.querySelector("tfoot");
+    if (foot) ro.observe(foot);
     for (const r of [...el.querySelectorAll("tbody tr")].slice(0, rows)) ro.observe(r);
     void document.fonts?.ready.then(measure);
     return () => ro.disconnect();

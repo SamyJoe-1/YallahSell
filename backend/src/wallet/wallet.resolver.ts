@@ -15,6 +15,7 @@ import {
   WalletTxnDetailModel,
   WalletTxnListArgs,
   WalletTxnPageModel,
+  WalletTotalModel,
 } from './wallet.models';
 
 /**
@@ -77,6 +78,19 @@ export class WalletResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<WalletTxnPageModel> {
     return this.wallet.list(await this.viewer(me), args);
+  }
+
+  @Query(() => [WalletTotalModel], {
+    name: 'walletTotals',
+    description:
+      'Footer totals (approved rows, per currency) over the WHOLE filtered set, not one page. Same filters and scope as walletTransactions.',
+  })
+  @Permissions('wallet.view')
+  async walletTotals(
+    @Args() args: WalletTxnListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<WalletTotalModel[]> {
+    return this.wallet.totals(await this.viewer(me), args);
   }
 
   @Query(() => [WalletCountryModel], {
