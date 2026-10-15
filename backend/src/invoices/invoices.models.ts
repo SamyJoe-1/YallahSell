@@ -17,6 +17,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { WORLD_COUNTRIES } from './world-countries';
 import { AdminListArgs } from '../admin/admin.args';
 import { PageInfoModel } from '../admin/admin.models';
 
@@ -148,7 +149,6 @@ export class BankAccountModel {
   /** Staff-facing. Redacted from a merchant-facing export. */
   @Field() accountNumber!: string;
   @Field(() => String, { nullable: true }) holderName!: string | null;
-  @Field(() => Int, { nullable: true }) countryId!: number | null;
   @Field(() => String, { nullable: true }) countryName!: string | null;
   @Field(() => String, { nullable: true }) countryCode!: string | null;
   @Field() isPrimary!: boolean;
@@ -338,11 +338,12 @@ export class BankAccountInput {
   @IsString()
   @MaxLength(160)
   holderName?: string;
-  @Field(() => Int, { nullable: true })
+  /** ISO-3166 alpha-2 from the world list (075) — not a `countries` id. */
+  @Field(() => String, { nullable: true })
   @IsOptional()
-  @IsInt()
-  @Min(1)
-  countryId?: number;
+  @IsString()
+  @IsIn([...WORLD_COUNTRIES.keys()])
+  countryCode?: string | null;
   @Field({ defaultValue: false })
   @IsOptional()
   @IsBoolean()

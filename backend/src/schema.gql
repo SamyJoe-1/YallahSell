@@ -840,7 +840,7 @@ type BadgeFacet {
 input BankAccountInput {
   accountNumber: String!
   bankName: String!
-  countryId: Int
+  countryCode: String
   holderName: String
   id: ID
   isPrimary: Boolean! = false
@@ -851,7 +851,6 @@ type BankAccountModel {
   accountNumber: String!
   bankName: String!
   countryCode: String
-  countryId: Int
   countryName: String
   createdAt: DateTime!
   holderName: String

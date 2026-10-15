@@ -1,3 +1,4 @@
+import { worldCountryName } from './world-countries';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -392,15 +393,10 @@ export class InvoicesService {
     const canViewPii =
       viewer.canManageAll &&
       (await this.authz.hasAll(viewer.id, ['users.viewPii']));
-    const [labels, countries] = await Promise.all([
-      this.labelsFor(
-        rows.map((r) => r.userId),
-        canViewPii,
-      ),
-      this.countriesFor(
-        rows.map((r) => r.countryId).filter((x): x is number => x != null),
-      ),
-    ]);
+    const labels = await this.labelsFor(
+      rows.map((r) => r.userId),
+      canViewPii,
+    );
 
     return {
       rows: rows.map((r) =>
@@ -409,7 +405,6 @@ export class InvoicesService {
           viewer.canManageAll
             ? (labels.get(r.userId.toString()) ?? null)
             : null,
-          countries,
         ),
       ),
       pageInfo: info,
@@ -477,9 +472,7 @@ export class InvoicesService {
   private toBankRow(
     r: Prisma.MerchantBankAccountGetPayload<Record<string, never>>,
     userLabel: string | null,
-    countries: Map<number, { nameEn: string; code: string }>,
   ): BankAccountModel {
-    const c = r.countryId != null ? countries.get(r.countryId) : undefined;
     return {
       id: r.id.toString(),
       userId: r.userId.toString(),
@@ -487,9 +480,8 @@ export class InvoicesService {
       bankName: r.bankName,
       accountNumber: r.accountNumber,
       holderName: r.holderName ?? null,
-      countryId: r.countryId ?? null,
-      countryName: c?.nameEn ?? null,
-      countryCode: c?.code ?? null,
+      countryName: worldCountryName(r.countryCode),
+      countryCode: r.countryCode ?? null,
       isPrimary: r.isPrimary,
       createdAt: r.createdAt,
     };
@@ -525,18 +517,6 @@ export class InvoicesService {
       where: { userId: { in: ids }, isPrimary: true, deletedAt: null },
     });
     return new Map(banks.map((b) => [b.userId.toString(), b]));
-  }
-
-  private async countriesFor(
-    ids: number[],
-  ): Promise<Map<number, { nameEn: string; code: string }>> {
-    const uniq = [...new Set(ids)];
-    if (uniq.length === 0) return new Map();
-    const rows = await this.db.country.findMany({
-      where: { id: { in: uniq } },
-      select: { id: true, nameEn: true, code: true },
-    });
-    return new Map(rows.map((c) => [c.id, { nameEn: c.nameEn, code: c.code }]));
   }
 
   /** Resolve one payment row by id, scope-checked. Used by the write path's return. */

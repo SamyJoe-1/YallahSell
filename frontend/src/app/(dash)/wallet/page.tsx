@@ -230,6 +230,7 @@ export default function WalletPage() {
       <DataTable<WalletTxnRow>
         title={userId ? "Wallet" : "My Wallet"}
         exportKind="wallet-txn"
+        exportExtra={userId ? { userId } : undefined}
         columns={columns}
         filters={filters}
         rowKey={(r) => r.id}

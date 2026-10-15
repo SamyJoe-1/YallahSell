@@ -7,7 +7,7 @@ import { SearchSelectField } from "@/components/form/Field";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchUsers } from "@/lib/api/admin";
-import { fetchAllCountryPicks, type CountryPick } from "@/lib/api/geo";
+import { WORLD_DIAL_CODES } from "@/lib/world-dial-codes";
 import { saveBankAccount, type BankAccountRow } from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
 
@@ -36,27 +36,14 @@ export function BankAccountModal({
   const [merchants, setMerchants] = React.useState<
     { id: string; label: string }[]
   >([]);
-  const [countries, setCountries] = React.useState<CountryPick[]>([]);
 
   const [userId, setUserId] = React.useState("");
   const [bankName, setBankName] = React.useState("");
   const [accountNumber, setAccountNumber] = React.useState("");
   const [holderName, setHolderName] = React.useState("");
-  const [countryId, setCountryId] = React.useState("");
+  const [countryCode, setCountryCode] = React.useState("");
   const [isPrimary, setIsPrimary] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
-
-  React.useEffect(() => {
-    // A bank account's country has nothing to do with which markets we ship
-    // to, so this deliberately uses `allCountries` (every country, active
-    // market or not) rather than `fetchCountryPicks` (active markets only).
-    // Same auth-only bar — NOT `adminCountries`, which is
-    // `@Permissions('countries.view')` and renders empty for a merchant
-    // opening this from their own dashboard.
-    fetchAllCountryPicks()
-      .then(setCountries)
-      .catch(() => setCountries([]));
-  }, []);
 
   React.useEffect(() => {
     if (scope !== "admin") return;
@@ -100,7 +87,7 @@ export function BankAccountModal({
       setBankName(row?.bankName ?? "");
       setAccountNumber(row?.accountNumber ?? "");
       setHolderName(row?.holderName ?? "");
-      setCountryId(row?.countryId != null ? String(row.countryId) : "");
+      setCountryCode(row?.countryCode ?? "");
       setIsPrimary(row?.isPrimary ?? false);
       setBusy(false);
     });
@@ -125,7 +112,7 @@ export function BankAccountModal({
         bankName: bankName.trim(),
         accountNumber: accountNumber.trim(),
         holderName: holderName.trim() || null,
-        countryId: countryId ? Number(countryId) : null,
+        countryCode: countryCode || null,
         isPrimary,
       });
       notify.success(isEdit ? "Account updated." : "Account added.");
@@ -184,11 +171,11 @@ export function BankAccountModal({
         <Text label="Holder name" value={holderName} onChange={setHolderName} />
         <SearchSelectField
           label="Country"
-          name="countryId"
-          value={countryId}
-          onChange={setCountryId}
-          options={countries.map((c) => ({
-            value: String(c.id),
+          name="countryCode"
+          value={countryCode}
+          onChange={setCountryCode}
+          options={WORLD_DIAL_CODES.map((c) => ({
+            value: c.code,
             label: locale === "ar" ? c.nameAr : c.nameEn,
           }))}
           placeholder="—"

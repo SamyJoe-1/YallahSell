@@ -542,7 +542,7 @@ export class InvoicesWriteService {
       bankName: input.bankName.trim(),
       accountNumber: input.accountNumber.trim(),
       holderName: input.holderName?.trim() || null,
-      countryId: input.countryId ?? null,
+      countryCode: input.countryCode?.trim().toUpperCase() || null,
     };
     if (!data.bankName || !data.accountNumber) {
       throw AppException.validation(

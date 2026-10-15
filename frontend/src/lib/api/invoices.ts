@@ -71,7 +71,6 @@ export interface BankAccountRow {
   bankName: string;
   accountNumber: string;
   holderName: string | null;
-  countryId: number | null;
   countryName: string | null;
   countryCode: string | null;
   isPrimary: boolean;
@@ -189,7 +188,7 @@ export function fetchBankAccounts(
        merchantBankAccounts(page: $page, perPage: $perPage, search: $search, dir: $dir, userId: $userId) {
          rows {
            id userId userLabel bankName accountNumber holderName
-           countryId countryName countryCode isPrimary createdAt
+           countryName countryCode isPrimary createdAt
          }
          pageInfo { page perPage total totalPages from to clamped }
        }
@@ -315,7 +314,8 @@ export function saveBankAccount(input: {
   bankName: string;
   accountNumber: string;
   holderName?: string | null;
-  countryId?: number | null;
+  /** ISO-3166 alpha-2 from the world list — not a `countries` id. */
+  countryCode?: string | null;
   isPrimary: boolean;
 }): Promise<string> {
   return gql<{ saveMerchantBankAccount: string }>(

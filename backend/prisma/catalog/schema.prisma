@@ -2343,7 +2343,8 @@ model MerchantBankAccount {
   bankName      String    @map("bank_name") @db.VarChar(160)
   accountNumber String    @map("account_number") @db.VarChar(64)
   holderName    String?   @map("holder_name") @db.VarChar(160)
-  countryId     Int?      @map("country_id") @db.UnsignedInt
+  /// 075 — ISO-3166 alpha-2, a plain code: NOT a reference to `countries` (those are shipping markets).
+  countryCode   String?   @map("country_code") @db.Char(2)
   isPrimary     Boolean   @default(false) @map("is_primary")
 
   createdBy     BigInt?   @map("created_by")

@@ -69,6 +69,13 @@ export interface DataTableProps<Row> {
   exportArgs?: (state: TableState) => Record<string, unknown>;
   /** Lets the export dialog offer a remembered "Customize columns" picker. */
   exportColumns?: ExportColumnOption[];
+  /**
+   * Fixed filter values the page injects into its own `load` (not part of the
+   * table's filter panel) that the export must carry too — e.g. the wallet
+   * page's `?userId=`, without which staff export their OWN wallet instead of
+   * the merchant on screen. Merged over `state.values` for the export only.
+   */
+  exportExtra?: Record<string, string>;
   columns: Array<Column<Row>>;
   filters: FilterDef[];
   headerActions?: HeaderAction[];
@@ -132,6 +139,7 @@ export function DataTable<Row>({
   exportKind,
   exportArgs,
   exportColumns,
+  exportExtra,
   columns,
   filters,
   headerActions = [],
@@ -159,6 +167,22 @@ export function DataTable<Row>({
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [filterOpen, setFilterOpen] = React.useState(false);
   const [exportOpen, setExportOpen] = React.useState(false);
+  // Stable identity: <ExportDialog> resets itself whenever `state` changes, so
+  // a fresh object per render would wipe an in-flight export.
+  const exportExtraKey = exportExtra ? JSON.stringify(exportExtra) : "";
+  const exportState = React.useMemo(
+    () =>
+      exportExtraKey
+        ? {
+            ...state,
+            values: {
+              ...state.values,
+              ...(JSON.parse(exportExtraKey) as Record<string, string>),
+            },
+          }
+        : state,
+    [state, exportExtraKey],
+  );
   const [searchOpen, setSearchOpen] = React.useState(false);
   const isMobile = useIsMobile();
 
@@ -841,7 +865,7 @@ export function DataTable<Row>({
         open={exportOpen && Boolean(exportKind)}
         onClose={() => setExportOpen(false)}
         kind={exportKind ?? ""}
-        state={state}
+        state={exportState}
         showDate={showDate}
         total={page?.pageInfo.total}
         // Ticked rows → export exactly those; none ticked → whole filtered set.
