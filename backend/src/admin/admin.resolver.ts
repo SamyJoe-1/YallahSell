@@ -1224,7 +1224,7 @@ export class AdminResolver {
    */
   private static readonly COLUMNS: Record<string, ExportColumn[]> = {
     users: [
-      { key: 'id', label: 'ID', type: 'number', width: 9 },
+      { key: 'id', label: 'ID', type: 'int', width: 9 },
       { key: 'username', label: 'Username', width: 22 },
       { key: 'firstName', label: 'First name', width: 16 },
       { key: 'lastName', label: 'Last name', width: 16 },
@@ -1247,7 +1247,7 @@ export class AdminResolver {
         width: 13,
       },
       { key: 'twoFactorEmail', label: '2FA email', type: 'bool', width: 10 },
-      { key: 'overrideCount', label: 'Overrides', type: 'number', width: 10 },
+      { key: 'overrideCount', label: 'Overrides', type: 'int', width: 10 },
       { key: 'countryCode', label: 'Country', width: 9 },
       { key: 'storeName', label: 'Store', width: 24 },
       { key: 'createdAt', label: 'Registered', type: 'date', width: 20 },
@@ -1262,7 +1262,7 @@ export class AdminResolver {
       // First SKU only (drop-shipping first, then lowest id) — its stock and its
       // price. Every SKU is on the "SKUs" sheet.
       { key: 'skus', label: 'SKU', width: 28 },
-      { key: 'availableUnits', label: 'Stock', type: 'number', width: 10 },
+      { key: 'availableUnits', label: 'Stock', type: 'int', width: 10 },
       { key: 'fromPrice', label: 'Price', type: 'number', width: 12 },
       { key: 'currencyCode', label: 'Currency', width: 10 },
       { key: 'supplyModel', label: 'Supply model', width: 16 },
@@ -1293,21 +1293,21 @@ export class AdminResolver {
         type: 'number',
         width: 15,
       },
-      { key: 'productsCount', label: 'Products', type: 'number', width: 11 },
+      { key: 'productsCount', label: 'Products', type: 'int', width: 11 },
       {
         key: 'inboundLanes',
         label: 'Inbound lanes',
-        type: 'number',
+        type: 'int',
         width: 14,
       },
-      { key: 'sortOrder', label: 'Sort', type: 'number', width: 7 },
+      { key: 'sortOrder', label: 'Sort', type: 'int', width: 7 },
       { key: 'active', label: 'Active', type: 'bool', width: 9 },
     ],
     lanes: [
       { key: 'countryCode', label: 'Destination', width: 14 },
       { key: 'countryName', label: 'Country', width: 24 },
       { key: 'originCodes', label: 'Ships from', width: 30 },
-      { key: 'originCount', label: 'Origins', type: 'number', width: 10 },
+      { key: 'originCount', label: 'Origins', type: 'int', width: 10 },
       { key: 'unreachable', label: 'Unreachable', type: 'bool', width: 13 },
       {
         key: 'domesticMissing',
@@ -1317,16 +1317,16 @@ export class AdminResolver {
       },
     ],
     roles: [
-      { key: 'id', label: 'ID', type: 'number', width: 8 },
+      { key: 'id', label: 'ID', type: 'int', width: 8 },
       { key: 'name', label: 'Role', width: 24 },
       { key: 'key', label: 'Key', width: 24 },
       { key: 'scope', label: 'Scope', width: 12 },
       { key: 'description', label: 'Description', width: 40 },
-      { key: 'userCount', label: 'Users', type: 'number', width: 10 },
+      { key: 'userCount', label: 'Users', type: 'int', width: 10 },
       {
         key: 'permissionCount',
         label: 'Permissions',
-        type: 'number',
+        type: 'int',
         width: 13,
       },
       { key: 'permissionGroups', label: 'Sections', width: 34 },
@@ -1337,19 +1337,19 @@ export class AdminResolver {
       { key: 'key', label: 'Permission', width: 30 },
       { key: 'group', label: 'Section', width: 18 },
       { key: 'description', label: 'Description', width: 44 },
-      { key: 'roleCount', label: 'Roles', type: 'number', width: 9 },
-      { key: 'allowCount', label: 'User allows', type: 'number', width: 13 },
-      { key: 'denyCount', label: 'User denies', type: 'number', width: 13 },
+      { key: 'roleCount', label: 'Roles', type: 'int', width: 9 },
+      { key: 'allowCount', label: 'User allows', type: 'int', width: 13 },
+      { key: 'denyCount', label: 'User denies', type: 'int', width: 13 },
       { key: 'orphaned', label: 'Unused', type: 'bool', width: 10 },
     ],
     'wallet-txn': [
-      { key: 'id', label: 'ID', type: 'number', width: 10 },
+      { key: 'id', label: 'ID', type: 'int', width: 10 },
       { key: 'createdAt', label: 'Date', type: 'date', width: 20 },
       { key: 'docType', label: 'Document', width: 14 },
       { key: 'kind', label: 'Kind', width: 14 },
       { key: 'label', label: 'Label', width: 26 },
-      { key: 'orderId', label: 'Order ID', type: 'number', width: 14 },
-      { key: 'epoch', label: 'Epoch', type: 'number', width: 8 },
+      { key: 'orderId', label: 'Order ID', type: 'int', width: 14 },
+      { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'grossBase', label: 'Amount (USD)', type: 'number', width: 14 },
       { key: 'grossSrc', label: 'Order amount', type: 'number', width: 14 },
@@ -1360,7 +1360,7 @@ export class AdminResolver {
     // 046 / 052 — Finance → Wallets: one row per merchant with a non-zero
     // balance, in either direction.
     invoices: [
-      { key: 'userId', label: 'Merchant ID', type: 'number', width: 12 },
+      { key: 'userId', label: 'Merchant ID', type: 'int', width: 12 },
       { key: 'userLabel', label: 'Merchant', width: 26 },
       { key: 'direction', label: 'Direction', width: 12 },
       { key: 'bankLabel', label: 'Bank account', width: 30 },
@@ -1387,8 +1387,8 @@ export class AdminResolver {
     ],
     // 046 — Finance → Bank Accounts.
     'bank-accounts': [
-      { key: 'id', label: 'ID', type: 'number', width: 10 },
-      { key: 'userId', label: 'Merchant ID', type: 'number', width: 12 },
+      { key: 'id', label: 'ID', type: 'int', width: 10 },
+      { key: 'userId', label: 'Merchant ID', type: 'int', width: 12 },
       { key: 'userLabel', label: 'Merchant', width: 26 },
       { key: 'bankName', label: 'Bank', width: 24 },
       { key: 'accountNumber', label: 'Account number', width: 26 },
@@ -1401,7 +1401,7 @@ export class AdminResolver {
     // booleans and the derived "services" label, the note, the public product
     // link, and who submitted it.
     'service-requests': [
-      { key: 'id', label: 'ID', type: 'number', width: 9 },
+      { key: 'id', label: 'ID', type: 'int', width: 9 },
       { key: 'name', label: 'Name', width: 22 },
       { key: 'phone', label: 'Phone', width: 18 },
       { key: 'email', label: 'Email', width: 28 },
@@ -1430,7 +1430,7 @@ export class AdminResolver {
       { key: 'code', label: 'SKU', width: 28 },
       { key: 'countryName', label: 'Country', width: 18 },
       { key: 'supplyModel', label: 'Supply model', width: 16 },
-      { key: 'stock', label: 'Stock', type: 'number', width: 10 },
+      { key: 'stock', label: 'Stock', type: 'int', width: 10 },
       { key: 'price', label: 'Price', type: 'number', width: 12 },
       { key: 'currencyCode', label: 'Currency', width: 10 },
     ],
