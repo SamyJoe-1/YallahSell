@@ -131,7 +131,8 @@ export function OrderStatusFlowDialog({ open, orderId, onClose }: Props) {
         reset: r.kind === "reset",
       });
     });
-    return out;
+    // Built chronologically, shown newest first.
+    return out.reverse();
   }, [rows, carrier, t]);
 
   return (
@@ -173,7 +174,7 @@ export function OrderStatusFlowDialog({ open, orderId, onClose }: Props) {
                       "relative mt-1.5 h-2.5 w-2.5 rounded-full",
                       it.reset
                         ? "bg-red-600 ring-4 ring-red-600/15"
-                        : last
+                        : i === 0
                           ? "bg-primary-600 ring-4 ring-primary-600/15"
                           : "bg-[var(--text-muted)]",
                     )}
