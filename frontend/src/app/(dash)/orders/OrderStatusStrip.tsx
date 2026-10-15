@@ -16,6 +16,7 @@ import {
   type OrderStatus,
   type OrderTone,
 } from "@/lib/api/orders";
+import { isColdPath } from "@/lib/orders-scope";
 
 /**
  * The status STATE CARDS above the Orders table on All / My Orders.
@@ -539,11 +540,14 @@ export function OrderStatusStrip({
   // (date window, type, country, search…), so the numbers never drift from the
   // rows below them. When the URL carries no explicit window, fold in the
   // table's baseline preset so the strip counts the SAME rows the table lists.
+  // Mounted under /orders/cold the cards count the in-house accounts' orders.
+  const cold = isColdPath(pathname);
   const qs = React.useMemo(() => {
     const p = new URLSearchParams(params.toString());
     if (!p.get("date") && defaultDatePreset) p.set("date", defaultDatePreset);
+    if (cold) p.set("cold", "1");
     return p.toString();
-  }, [params, defaultDatePreset]);
+  }, [params, defaultDatePreset, cold]);
 
   const [counts, setCounts] = React.useState<Record<string, number> | null>(null);
   const [money, setMoney] = React.useState<OrderMoneySummary | null>(null);

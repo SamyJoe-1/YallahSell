@@ -260,9 +260,23 @@ export interface OrderListFilter {
   dateTo?: string | null;
 }
 
+/**
+ * In-house ("YallahSell Merchants") partition of the staff queue. Set by the
+ * resolver ONLY for list-shaped reads of a `viewAll` caller who is not himself
+ * one of those accounts — see `OrdersResolver.queueViewer`.
+ *   exclude  the normal queue: orders of these merchants are left out.
+ *   only     Cold Orders: nothing but these merchants' orders.
+ */
+export interface ColdScope {
+  mode: 'only' | 'exclude';
+  ids: bigint[];
+}
+
 export interface Viewer {
   id: bigint;
   canViewAll: boolean;
+  /** Absent/null = no in-house partition (by-id reads, non-staff viewers). */
+  cold?: ColdScope | null;
 }
 
 @Injectable()
@@ -290,11 +304,36 @@ export class OrdersService {
     return { OR: [{ merchantId: viewer.id }, { agentId: viewer.id }] };
   }
 
+  /**
+   * The in-house partition, as one predicate on `merchant_id`. Kept apart from
+   * `scopeFor` (and returned as an element for an `AND` list) because the
+   * Marketer filter also writes `merchantId` — a spread would let a picked
+   * merchant silently override the partition and leak across it.
+   */
+  private static coldClause(viewer: Viewer): Prisma.OrderWhereInput | null {
+    const c = viewer.cold;
+    if (!viewer.canViewAll || !c) return null;
+    if (c.mode === 'only') return { merchantId: { in: c.ids } };
+    return c.ids.length ? { merchantId: { notIn: c.ids } } : null;
+  }
+
   private whereFor(viewer: Viewer, f: OrderListFilter): Prisma.OrderWhereInput {
     const picked = numericIds(f.ids ?? undefined);
+    const cold = OrdersService.coldClause(viewer);
+    const items = OrdersService.itemsClause(f.productIds, f.skuIds);
+    // The search clause is an `OR` — the SAME key `scopeFor` uses for a
+    // non-staff caller. Spread side by side the search replaced the scope, so a
+    // merchant's search matched other merchants' orders. It rides the AND list.
+    const search = OrdersService.searchClause(f.search);
+    const and: Prisma.OrderWhereInput[] = [
+      ...(cold ? [cold] : []),
+      ...((items.AND as Prisma.OrderWhereInput[] | undefined) ?? []),
+      ...(Object.keys(search).length ? [search] : []),
+    ];
     return {
       deletedAt: null,
       ...this.scopeFor(viewer),
+      ...(and.length ? { AND: and } : {}),
       ...(picked ? { id: { in: picked.map((n) => BigInt(n)) } } : {}),
       // `statuses` is the coarse view (Processing = processing + no_answer,
       // Shipping = wfd + dip) and wins over the single `status` when both
@@ -319,8 +358,6 @@ export class OrdersService {
           : {}),
       ...(f.cancelReasonId ? { cancelReasonId: f.cancelReasonId } : {}),
       ...OrdersService.callCountClause(f.callCount),
-      ...OrdersService.itemsClause(f.productIds, f.skuIds),
-      ...OrdersService.searchClause(f.search),
       // A checked-rows export means "exactly these orders". Applying the date
       // window on top would silently drop any picked order outside it, which is
       // why the client also hides the date control once rows are ticked.
@@ -544,7 +581,15 @@ export class OrdersService {
    * changes the result set.
    */
   private signature(viewer: Viewer, f: OrderListFilter): string {
-    const scope = viewer.canViewAll ? 'all' : `u${viewer.id}`;
+    // The in-house partition is part of the scope: the same filters mean a
+    // different result set on /orders and on /orders/cold. The ids ride in the
+    // key so editing the list needs no namespace bump — a new set is new keys.
+    const c = viewer.canViewAll ? viewer.cold : null;
+    const scope = viewer.canViewAll
+      ? c && (c.mode === 'only' || c.ids.length)
+        ? `all:${c.mode === 'only' ? 'c' : 'x'}${c.ids.join('.')}`
+        : 'all'
+      : `u${viewer.id}`;
     return [
       scope,
       // One slot for "which statuses": the sorted group, else the single
@@ -1133,6 +1178,16 @@ export class OrdersService {
     }
     return {
       viewerId: viewer.canViewAll ? null : viewer.id,
+      // The in-house partition, same predicate as `coldClause` — the rollup is
+      // keyed on merchant, so it stays on the fast path.
+      merchantIn:
+        viewer.canViewAll && viewer.cold?.mode === 'only'
+          ? viewer.cold.ids
+          : null,
+      merchantNotIn:
+        viewer.canViewAll && viewer.cold?.mode === 'exclude'
+          ? viewer.cold.ids
+          : null,
       merchantId: f.merchantId ? BigInt(f.merchantId) : null,
       agentId: f.agentId ? BigInt(f.agentId) : null,
       unassigned: !!f.unassigned,
@@ -1372,6 +1427,10 @@ export class OrdersService {
       // would silently vanish from an agent's Prev/Next.
       status: { in: ['pending', 'processing', 'delayed'] },
       ...this.scopeFor(viewer),
+      // Prev/Next stays inside the partition the caller opened the order from.
+      ...(OrdersService.coldClause(viewer)
+        ? { AND: [OrdersService.coldClause(viewer) as Prisma.OrderWhereInput] }
+        : {}),
     };
     const [prev, next] = await Promise.all([
       this.db.order.findFirst({

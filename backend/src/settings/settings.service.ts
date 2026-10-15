@@ -84,7 +84,12 @@ export class SettingsService implements OnModuleInit, OnModuleDestroy {
    * better than a cache. This method exists only to render the settings table.
    */
   async list(): Promise<AppSetting[]> {
-    return this.prisma.appSetting.findMany({ orderBy: { key: 'asc' } });
+    // Only the boolean flags the Settings switches render. Other keys in this
+    // table (the in-house merchant list) have their own typed field.
+    return this.prisma.appSetting.findMany({
+      where: { key: { in: SETTING_KEYS as unknown as string[] } },
+      orderBy: { key: 'asc' },
+    });
   }
 
   async update(

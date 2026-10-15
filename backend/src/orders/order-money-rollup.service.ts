@@ -257,6 +257,10 @@ export interface RollupScope {
   /** Non-staff viewer: rows where this user is the merchant OR the agent. */
   viewerId?: bigint | null;
   merchantId?: bigint | null;
+  /** In-house partition (Cold Orders): only these merchants… */
+  merchantIn?: bigint[] | null;
+  /** …or everyone but these (the normal queue). Empty = no constraint. */
+  merchantNotIn?: bigint[] | null;
   agentId?: bigint | null;
   unassigned?: boolean;
   countryId?: number | null;
@@ -607,6 +611,17 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
       where.push(
         Prisma.sql`(merchant_id = ${scope.viewerId} OR agent_id = ${scope.viewerId})`,
       );
+    }
+    if (scope.merchantIn) {
+      // An empty list is "nobody" — `IN ()` is a syntax error, so say it plainly.
+      where.push(
+        scope.merchantIn.length
+          ? Prisma.sql`merchant_id IN (${Prisma.join(scope.merchantIn)})`
+          : Prisma.sql`1 = 0`,
+      );
+    }
+    if (scope.merchantNotIn?.length) {
+      where.push(Prisma.sql`merchant_id NOT IN (${Prisma.join(scope.merchantNotIn)})`);
     }
     if (scope.merchantId != null) where.push(Prisma.sql`merchant_id = ${scope.merchantId}`);
     if (scope.unassigned) where.push(Prisma.sql`agent_id = 0`);

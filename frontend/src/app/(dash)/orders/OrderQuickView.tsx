@@ -7,6 +7,7 @@ import { Pill } from "@/components/table/cells";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useOrdersScope } from "@/lib/orders-scope";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { setOrderAwb } from "@/lib/api/tracking";
 import { friendlyMessage } from "@/lib/useResource";
@@ -59,6 +60,7 @@ const KIND_KEY: Record<string, MessageKey> = {
 export function OrderQuickView({ open, orderId, onClose }: Props) {
   const { t } = useI18n();
   const router = useAppRouter();
+  const { base } = useOrdersScope();
   // "Full details" links to `/orders/[id]`, the operator/admin surface. A
   // merchant's world ends at this pop-up — hide the button for them, keep it
   // for every other role (admin included).
@@ -141,7 +143,7 @@ export function OrderQuickView({ open, orderId, onClose }: Props) {
               size="sm"
               onClick={() => {
                 onClose();
-                router.push(`/orders/${order.id}`);
+                router.push(`${base}/${order.id}`);
               }}
             >
               {t("orders.fullDetails")}

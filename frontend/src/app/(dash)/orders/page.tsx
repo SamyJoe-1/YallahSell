@@ -37,6 +37,8 @@ import {
 } from "@/lib/api/orders";
 import { fetchDialCodes, fetchCities, placeLabel, type DialCode } from "@/lib/api/geo";
 import { cn } from "@/lib/cn";
+import { useOrdersScope } from "@/lib/orders-scope";
+import { ErrorState } from "@/components/feedback/ErrorState";
 import { notify } from "@/lib/notify";
 import type { TableState } from "@/components/table/types";
 import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
@@ -363,6 +365,8 @@ export default function OrdersPage() {
   const router = useAppRouter();
   const user = useDashboardUser();
   const params = useSearchParams();
+  // Mounted at /orders or /orders/cold — same page, the route picks the set.
+  const { cold, base } = useOrdersScope();
 
   const canAssign = (user?.permissions ?? []).includes("orders.viewAll");
   const view = (params.get("view") as ViewKey) || "all";
@@ -470,9 +474,10 @@ export default function OrdersPage() {
       }
       if (view === "mine" && meId) q.set("agentId", meId);
       if (view === "unassigned") q.set("unassigned", "1");
+      if (cold) q.set("cold", "1");
       return fetchOrders(q);
     },
-    [view, cardKey, meId],
+    [view, cardKey, meId, cold],
   );
 
   // Export args — the SAME projection `load` sends, minus the page/date bits
@@ -514,9 +519,10 @@ export default function OrdersPage() {
       }
       if (view === "mine" && meId) args.agentId = meId;
       if (view === "unassigned") args.unassigned = true;
+      if (cold) args.cold = true;
       return args;
     },
-    [view, cardKey, meId],
+    [view, cardKey, meId, cold],
   );
 
   const copyReference = React.useCallback(
@@ -1167,7 +1173,7 @@ export default function OrdersPage() {
       icon: <EditIcon />,
       tone: "primary",
       menu: true,
-      onSelect: (o) => router.push(`/orders/${o.id}`),
+      onSelect: (o) => router.push(`${base}/${o.id}`),
       permission: "orders.status.advance",
     },
     {
@@ -1306,6 +1312,13 @@ export default function OrdersPage() {
     };
   };
 
+  // Cold Orders are the company's own accounts' orders: admin dashboard only.
+  // The API ignores `cold` for anyone without `orders.viewAll`; this keeps the
+  // route from rendering a normal queue under a Cold Orders title.
+  if (cold && user && !canAssign) {
+    return <ErrorState code={403} showBack homeHref="/orders" />;
+  }
+
   return (
     <div className="space-y-4">
       {showStats && (
@@ -1317,7 +1330,13 @@ export default function OrdersPage() {
       )}
 
       <DataTable<OrderRow>
-        title={t(VIEW_TITLE[view])}
+        title={
+          cold
+            ? view === "all"
+              ? t("nav.coldOrders")
+              : `${t("nav.coldOrders")} · ${t(VIEW_TITLE[view])}`
+            : t(VIEW_TITLE[view])
+        }
         footer={ordersFooter}
         columns={columns}
         filters={filters}
@@ -1350,7 +1369,7 @@ export default function OrdersPage() {
           {
             key: "import",
             label: t("act.importOrders"),
-            href: "/orders/import",
+            href: `${base}/import`,
             variant: "outline",
             permission: "orders.import",
             icon: <UploadIcon />,
@@ -1358,7 +1377,7 @@ export default function OrdersPage() {
           {
             key: "create",
             label: t("act.createOrder"),
-            href: "/orders/create",
+            href: `${base}/create`,
             variant: "primary",
             permission: "orders.create",
             icon: <PlusIcon />,

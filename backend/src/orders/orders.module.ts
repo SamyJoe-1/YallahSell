@@ -7,6 +7,7 @@ import { AuthzModule } from '../authz/authz.module';
 import { ActivityModule } from '../activity/activity.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { ExportModule } from '../export/export.module';
+import { SettingsModule } from '../settings/settings.module';
 import { OrdersResolver } from './orders.resolver';
 import { OrdersService } from './orders.service';
 import { OrderMoneyModule } from './order-money.module';
@@ -98,6 +99,8 @@ import { DispatchGateRegistry } from './dispatch-gate';
     // why it is not a provider here any more. One copy of the rule, and the
     // dependency points one way only — see PricingModule.
     PricingModule,
+    // The "YallahSell Merchants" list (Cold Orders partition), cache-first.
+    SettingsModule,
   ],
   controllers: [OrderImportController],
   providers: [

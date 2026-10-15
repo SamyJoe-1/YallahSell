@@ -483,12 +483,12 @@ const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $dateField: OrderDateField";
+  "$callCount: String, $dateField: OrderDateField, $cold: Boolean";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, dateField: $dateField";
+  "callCount: $callCount, dateField: $dateField, cold: $cold";
 
 const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
@@ -525,6 +525,8 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
       : undefined,
     skuIds: q.getAll("skuIds").length ? q.getAll("skuIds") : undefined,
     callCount: q.get("callCount") || undefined,
+    // Cold Orders (`/orders/cold`): the page injects this; it is never typed in.
+    cold: q.get("cold") === "1" ? true : undefined,
     // `created` is the server default — omit it so it never bloats the URL.
     dateField:
       q.get("dateField") && q.get("dateField") !== "created"
@@ -561,12 +563,12 @@ const COUNT_VARS =
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $dateField: OrderDateField";
+  "$callCount: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, dateField: $dateField";
+  "callCount: $callCount, dateField: $dateField, cold: $cold";
 
 /**
  * Per-status counts for the strip above the queue.
@@ -634,6 +636,7 @@ function countVars(
     skuIds: v.skuIds,
     callCount: v.callCount,
     dateField: v.dateField,
+    cold: v.cold,
   };
 }
 
@@ -774,12 +777,15 @@ export interface OrderNeighbors {
   nextId: string | null;
 }
 
-export function fetchOrderNeighbors(id: string): Promise<OrderNeighbors> {
+export function fetchOrderNeighbors(
+  id: string,
+  cold = false,
+): Promise<OrderNeighbors> {
   return gql<{ orderNeighbors: OrderNeighbors }>(
-    `query OrderNeighbors($id: ID!) {
-       orderNeighbors(id: $id) { prevId nextId }
+    `query OrderNeighbors($id: ID!, $cold: Boolean) {
+       orderNeighbors(id: $id, cold: $cold) { prevId nextId }
      }`,
-    { id },
+    { id, cold: cold || undefined },
     { auth: true },
   ).then((r) => r.orderNeighbors);
 }

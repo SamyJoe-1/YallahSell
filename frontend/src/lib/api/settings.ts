@@ -29,3 +29,25 @@ export async function updateAppSetting(key: string, value: boolean): Promise<App
   );
   return updateAppSetting;
 }
+
+/** The company's own merchant accounts ("YallahSell Merchants"). */
+export async function fetchInHouseMerchants(): Promise<string[]> {
+  const { inHouseMerchants } = await gql<{ inHouseMerchants: { ids: string[] } }>(
+    `query InHouseMerchants { inHouseMerchants { ids } }`,
+    {},
+    { auth: true },
+  );
+  return inHouseMerchants.ids;
+}
+
+/** Replace the list from text like "5212,5921,5485"; the server validates it. */
+export async function setInHouseMerchants(ids: string): Promise<string[]> {
+  const { setInHouseMerchants } = await gql<{ setInHouseMerchants: { ids: string[] } }>(
+    `mutation SetInHouseMerchants($input: SetInHouseMerchantsInput!) {
+      setInHouseMerchants(input: $input) { ids }
+    }`,
+    { input: { ids } },
+    { auth: true },
+  );
+  return setInHouseMerchants.ids;
+}

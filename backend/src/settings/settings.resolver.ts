@@ -8,8 +8,14 @@ import { PermissionsGuard } from '../authz/permissions.guard';
 import { Permissions } from '../authz/permissions.decorator';
 import { runtimeFlags } from '../common/runtime-flags';
 import { UpdateAppSettingInput } from './dto/settings.inputs';
-import { AppSettingModel, ClientConfig } from './settings.models';
+import { SetInHouseMerchantsInput } from './dto/in-house-merchants.input';
+import {
+  AppSettingModel,
+  ClientConfig,
+  InHouseMerchantsModel,
+} from './settings.models';
 import { SettingsService } from './settings.service';
+import { InHouseMerchantsService } from './in-house-merchants.service';
 
 function toModel(row: AppSetting): AppSettingModel {
   return {
@@ -24,7 +30,10 @@ function toModel(row: AppSetting): AppSettingModel {
 
 @Resolver()
 export class SettingsResolver {
-  constructor(private readonly settings: SettingsService) {}
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly inHouse: InHouseMerchantsService,
+  ) {}
 
   /**
    * Public, unauthenticated, in-memory — the frontend polls this to decide
@@ -55,5 +64,29 @@ export class SettingsResolver {
   ): Promise<AppSettingModel> {
     const row = await this.settings.update(input.key, input.value, user.id);
     return toModel(row);
+  }
+
+  @Query(() => InHouseMerchantsModel, {
+    description:
+      'The company’s own merchant accounts. Their orders live under Cold Orders.',
+  })
+  @UseGuards(GqlAuthGuard, PermissionsGuard)
+  @Permissions('settings.manage')
+  async inHouseMerchants(): Promise<InHouseMerchantsModel> {
+    return { ids: (await this.inHouse.ids()).map(String) };
+  }
+
+  @Mutation(() => InHouseMerchantsModel, {
+    description:
+      'Replace the in-house merchant list from text like "5212,5921,5485". Validated; the cache is invalidated in the same call.',
+  })
+  @UseGuards(GqlAuthGuard, PermissionsGuard)
+  @Permissions('settings.manage')
+  async setInHouseMerchants(
+    @Args('input') input: SetInHouseMerchantsInput,
+    @CurrentUser() user: AuthContextUser,
+  ): Promise<InHouseMerchantsModel> {
+    const ids = await this.inHouse.set(input.ids, user.id);
+    return { ids: ids.map(String) };
   }
 }

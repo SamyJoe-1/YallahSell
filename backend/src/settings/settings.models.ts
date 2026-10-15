@@ -11,6 +11,12 @@ export class AppSettingModel {
   @Field() updatedAt!: Date;
 }
 
+/** The company's own merchant accounts ("YallahSell Merchants"). */
+@ObjectType()
+export class InHouseMerchantsModel {
+  @Field(() => [ID]) ids!: string[];
+}
+
 /**
  * Public runtime config — safe for any visitor (booleans only, no secrets).
  * The frontend reads this before login to decide error verbosity and whether

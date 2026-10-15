@@ -9,6 +9,7 @@ import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { cn } from "@/lib/cn";
 import { useI18n } from "@/lib/i18n";
+import { useOrdersScope } from "@/lib/orders-scope";
 import { notify } from "@/lib/notify";
 import { ProductsCard } from "@/components/orders/ProductsCard";
 import { ClientCard } from "@/components/orders/ClientCard";
@@ -79,6 +80,8 @@ export default function OrderViewPage() {
   // bare "Loading…" fallback flashing between orders.
   const router = useAppRouter();
   const id = params?.id;
+  // /orders/cold/<id> walks the in-house partition; /orders/<id> the normal one.
+  const { cold, base } = useOrdersScope();
 
   // THE FULL ORDER PAGE IS STAFF-ONLY. A merchant reaches an order through the
   // read-only quick-look popup on the list and nothing else — this route is the
@@ -108,7 +111,7 @@ export default function OrderViewPage() {
         fetchOrderActivity(id),
         // The pager set moves as orders are worked, so it refreshes on the same
         // path as everything else rather than once on mount.
-        fetchOrderNeighbors(id),
+        fetchOrderNeighbors(id, cold),
       ]);
       setOrder(o);
       setActivity(a);
@@ -122,7 +125,7 @@ export default function OrderViewPage() {
       if (order) notify.error(message);
       setFailed(message);
     }
-  }, [id, order, isMerchant]);
+  }, [id, order, isMerchant, cold]);
 
   React.useEffect(() => {
     void reload();
@@ -135,7 +138,7 @@ export default function OrderViewPage() {
   // Staff-only route — see `isMerchant` above. After every hook, before the
   // page does anything with `order`.
   if (isMerchant) {
-    return <ErrorState code={403} showBack homeHref="/orders" />;
+    return <ErrorState code={403} showBack homeHref={base} />;
   }
 
   if (!order) {
@@ -203,13 +206,13 @@ export default function OrderViewPage() {
             dir="prev"
             targetId={nav?.prevId ?? null}
             label={t("orders.prev")}
-            onGo={(oid) => router.push(`/orders/${oid}`)}
+            onGo={(oid) => router.push(`${base}/${oid}`)}
           />
           <PagerButton
             dir="next"
             targetId={nav?.nextId ?? null}
             label={t("orders.next")}
-            onGo={(oid) => router.push(`/orders/${oid}`)}
+            onGo={(oid) => router.push(`${base}/${oid}`)}
           />
         </nav>
       </header>

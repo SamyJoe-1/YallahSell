@@ -127,8 +127,18 @@ function distinguishingKeys(children: Array<{ href: string }>): string[] {
  * string: without that, a future `/user-groups` route would light up `/users`.
  */
 function pathMatches(pathname: string, path: string): boolean {
-  return pathname === path || pathname.startsWith(path + "/");
+  if (!(pathname === path || pathname.startsWith(path + "/"))) return false;
+  // A section mounted UNDER another's route (Cold Orders at /orders/cold) is its
+  // own sidebar entry: the parent's prefix match must not claim it, or "Orders"
+  // would light up (and win the accordion) while you are in Cold Orders.
+  return !CARVED_OUT_ROUTES.some(
+    (c) =>
+      c.startsWith(path + "/") && (pathname === c || pathname.startsWith(c + "/")),
+  );
 }
+
+/** Routes nested under another nav entry's path that have a row of their own. */
+const CARVED_OUT_ROUTES = ["/orders/cold"];
 
 function hrefMatches(
   pathname: string,

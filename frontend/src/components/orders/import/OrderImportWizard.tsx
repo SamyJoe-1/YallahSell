@@ -11,6 +11,7 @@ import { Field } from "@/components/orders/ui";
 import { ProgressOverlay } from "@/components/feedback/ProgressOverlay";
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useOrdersScope } from "@/lib/orders-scope";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchDialCodes, type DialCode } from "@/lib/api/geo";
@@ -112,6 +113,7 @@ type Phase = "plan" | "write" | "finish";
 export function OrderImportWizard() {
   const { t } = useI18n();
   const router = useAppRouter();
+  const { base } = useOrdersScope();
 
   const [step, setStep] = React.useState(0);
 
@@ -488,7 +490,7 @@ export function OrderImportWizard() {
     <div className="flex h-full min-h-0 w-full flex-col gap-3">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold">{t("intake.importTitle")}</h1>
-        <Link href="/orders" className="text-sm underline">
+        <Link href={base} className="text-sm underline">
           {t("common.cancel")}
         </Link>
       </header>
@@ -658,7 +660,7 @@ export function OrderImportWizard() {
         downloading={downloading}
         onDownload={() => void saveReport()}
         onImportAnother={importAnother}
-        onGoToOrders={() => router.push("/orders")}
+        onGoToOrders={() => router.push(base)}
       />
     </div>
   );

@@ -1045,6 +1045,17 @@ export class OrderListArgs extends AdminListArgs {
   @IsOptional()
   @Matches(/^([0-8]|9plus)$/)
   callCount?: string;
+
+  /**
+   * Cold Orders: `true` = only the company's own ("YallahSell Merchants")
+   * accounts' orders; absent/false = the normal queue, which ALWAYS leaves
+   * them out. Honoured for `orders.viewAll` callers only — for anyone else it
+   * is ignored, and an in-house account itself sees an ordinary merchant view.
+   */
+  @Field(() => Boolean, { nullable: true })
+  @IsOptional()
+  @IsBoolean()
+  cold?: boolean;
 }
 
 /**

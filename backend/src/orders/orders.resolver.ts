@@ -7,7 +7,8 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 import { AuthzService } from '../authz/authz.service';
 import { AppException } from '../common/errors/app.exception';
-import { OrdersService } from './orders.service';
+import { OrdersService, type Viewer } from './orders.service';
+import { InHouseMerchantsService } from '../settings/in-house-merchants.service';
 import { OrderMutationsService } from './order-mutations.service';
 import { OrderItemsService } from './order-items.service';
 import { OrderClientService } from './order-client.service';
@@ -107,6 +108,7 @@ export class OrdersResolver {
     private readonly mapper: OrdersMapper,
     private readonly labels: ActorLabelService,
     private readonly exports: AdminExportService,
+    private readonly inHouse: InHouseMerchantsService,
   ) {}
 
   /**
@@ -115,11 +117,35 @@ export class OrdersResolver {
    * `viewAll` is asked of AuthzService rather than inferred from a role: roles
    * change, and a scope decision derived from one goes stale silently.
    */
-  private async viewer(me: AuthContextUser) {
+  private async viewer(me: AuthContextUser): Promise<Viewer> {
     return {
       id: me.id,
       canViewAll: await this.authz.hasAll(me.id, ['orders.viewAll']),
     };
+  }
+
+  /**
+   * The viewer for LIST-SHAPED reads (queue, status counts, money cards, export,
+   * Prev/Next). On top of `viewer()` it applies the in-house partition:
+   *
+   *   • normal queue (`cold` false/absent) FORCES the exclusion of the
+   *     "YallahSell Merchants" accounts — the client cannot opt out of it;
+   *   • Cold Orders (`cold` true) shows only those accounts' orders.
+   *
+   * Only for a `viewAll` caller. A merchant never reaches either partition (his
+   * scope is his own rows), and one of the in-house accounts itself signs in as
+   * an ordinary merchant, so it gets the plain viewer too. By-id reads (detail,
+   * activity, delete preview) use `viewer()` and so work from either list.
+   */
+  private async queueViewer(
+    me: AuthContextUser,
+    cold?: boolean | null,
+  ): Promise<Viewer> {
+    const base = await this.viewer(me);
+    if (!base.canViewAll) return base;
+    const ids = await this.inHouse.ids();
+    if (ids.includes(me.id)) return base;
+    return { ...base, cold: { mode: cold ? 'only' : 'exclude', ids } };
   }
 
   /**
@@ -195,7 +221,10 @@ export class OrdersResolver {
     @Args() args: OrderListArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderPageModel> {
-    const page = await this.orders.list(await this.viewer(me), args);
+    const page = await this.orders.list(
+      await this.queueViewer(me, args.cold),
+      args,
+    );
 
     // Merchant identity is decorated HERE, not inside the cached list payload:
     // the `#<id> <username>` shape depends on `users.viewPii`, and folding a
@@ -236,7 +265,7 @@ export class OrdersResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderStatusCountModel[]> {
     return (await this.orders.counts(
-      await this.viewer(me),
+      await this.queueViewer(me, args.cold),
       args,
     )) as OrderStatusCountModel[];
   }
@@ -250,7 +279,7 @@ export class OrdersResolver {
     @Args() args: OrderListArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<OrderMoneySummaryModel> {
-    return this.orders.moneySummary(await this.viewer(me), args);
+    return this.orders.moneySummary(await this.queueViewer(me, args.cold), args);
   }
 
   /**
@@ -340,8 +369,9 @@ export class OrdersResolver {
   async orderNeighbors(
     @Args('id', { type: () => ID }) id: string,
     @CurrentUser() me: AuthContextUser,
+    @Args('cold', { type: () => Boolean, nullable: true }) cold?: boolean,
   ): Promise<OrderNeighborsModel> {
-    return this.orders.neighbors(await this.viewer(me), BigInt(id));
+    return this.orders.neighbors(await this.queueViewer(me, cold), BigInt(id));
   }
 
   @Query(() => [OrderActivityModel], {
@@ -910,7 +940,7 @@ export class OrdersResolver {
       wanted.has(c.key),
     );
     const sheetColumns = picked.length ? picked : OrdersResolver.EXPORT_COLUMNS;
-    const viewer = await this.viewer(me);
+    const viewer = await this.queueViewer(me, args.cold);
     // The exported merchant column follows the same gate as the on-screen chip:
     // `#<id>` for everyone, `<username>` only for a `users.viewPii` holder. The
     // operator column is an ACTOR reference and keeps its plain-name resolution.

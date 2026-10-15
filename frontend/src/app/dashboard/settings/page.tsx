@@ -1,6 +1,7 @@
 "use client";
 
 import { PlatformSettingsCard } from "@/components/dashboard/PlatformSettingsCard";
+import { InHouseMerchantsCard } from "@/components/dashboard/InHouseMerchantsCard";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { Card, CardBody, CardTitle, CardDescription } from "@/components/ui/Card";
 
@@ -30,7 +31,10 @@ export default function SettingsPage() {
       </div>
 
       {canManage ? (
-        <PlatformSettingsCard />
+        <>
+          <PlatformSettingsCard />
+          <InHouseMerchantsCard />
+        </>
       ) : (
         <Card>
           <CardBody className="space-y-1">

@@ -9,6 +9,7 @@ import { Card, Field, INPUT } from "@/components/orders/ui";
 import { PhoneField } from "@/components/orders/PhoneField";
 import { useI18n } from "@/lib/i18n";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useOrdersScope } from "@/lib/orders-scope";
 import { notify, popup } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import {
@@ -77,6 +78,7 @@ const TYPES: OrderType[] = [
 export default function CreateOrderPage() {
   const { t } = useI18n();
   const router = useAppRouter();
+  const { base } = useOrdersScope();
 
   const [type, setType] = React.useState<OrderType>("drop_shipping");
   const [merchantId, setMerchantId] = React.useState("");
@@ -229,7 +231,7 @@ export default function CreateOrderPage() {
         ],
       });
 
-      if (next === "view") router.push(`/orders/${created.id}`);
+      if (next === "view") router.push(`${base}/${created.id}`);
       else resetClient();
     } catch (e) {
       // Identical handling to every other write in the dashboard: the API's
@@ -252,7 +254,7 @@ export default function CreateOrderPage() {
         <div>
           <h1 className="text-xl font-semibold">{t("intake.createTitle")}</h1>
         </div>
-        <Link href="/orders" className="text-sm underline">
+        <Link href={base} className="text-sm underline">
           {t("common.cancel")}
         </Link>
       </header>

@@ -134,17 +134,6 @@ export const NAV_SECTIONS: NavSection[] = [
         ],
       },
       {
-        // Blog — its own dashboard (same shell, its own sidebar: BLOG_NAV_SECTIONS),
-        // opened in a new tab. One grant gates the entry; each blog page then
-        // checks its own `blog.*` key.
-        key: "blog",
-        labelKey: "nav.blog",
-        icon: "penPaper",
-        href: "/blog-admin",
-        permission: "blog.access",
-        external: true,
-      },
-      {
         // Per-department entries are ONE page filtered by `?group=`, from
         // USER_GROUPS. Listed manually rather than generated from the roles
         // table because which departments deserve a sidebar row is a
@@ -243,6 +232,28 @@ export const NAV_SECTIONS: NavSection[] = [
           // Last row on purpose: a lookup tool, not a queue. Open to anyone who
           // can see orders; the server scopes which AWBs they may read.
           { key: "orders-tracking", labelKey: "nav.shipmentTracking", href: "/shipment-tracking" },
+        ],
+      },
+      {
+        // COLD ORDERS — the company's own ("YallahSell Merchants") accounts'
+        // orders, the SAME queue mounted at /orders/cold. Admin dashboard only:
+        // gated on `orders.viewAll`, and the merchant sidebar below is a
+        // separate hand-written list that never includes it. The set of accounts
+        // is configured on Settings; the route alone decides in/out (see
+        // `lib/orders-scope.ts`).
+        key: "cold-orders",
+        labelKey: "nav.coldOrders",
+        icon: "coldSales",
+        permission: "orders.viewAll",
+        children: [
+          { key: "cold-all", labelKey: "nav.ordersAll", href: "/orders/cold" },
+          { key: "cold-mine", labelKey: "nav.ordersMine", href: "/orders/cold?view=mine", permission: "orders.status.advance" },
+          { key: "cold-unassigned", labelKey: "nav.ordersUnassigned", href: "/orders/cold?view=unassigned" },
+          { key: "cold-pending", labelKey: "nav.ordersPending", href: "/orders/cold?view=pending", permission: "orders.status.advance" },
+          { key: "cold-delayed", labelKey: "nav.ordersDelayed", href: "/orders/cold?view=delayed", permission: "orders.status.advance" },
+          { key: "cold-shipping", labelKey: "nav.ordersShipping", href: "/orders/cold?view=shipping", permission: "orders.status.advance" },
+          { key: "cold-delivered", labelKey: "nav.ordersDelivered", href: "/orders/cold?view=delivered", permission: "orders.status.advance" },
+          { key: "cold-returned", labelKey: "nav.ordersReturned", href: "/orders/cold?view=returned", permission: "orders.status.advance" },
         ],
       },
       {
@@ -441,6 +452,17 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "archive-permissions", labelKey: "nav.archivePermissions", href: "/archive?entity=permission" },
           { key: "archive-service-requests", labelKey: "nav.archiveServiceRequests", href: "/archive?entity=serviceRequest" },
         ],
+      },
+      {
+        // Blog — its own dashboard (same shell, its own sidebar: BLOG_NAV_SECTIONS),
+        // opened in a new tab. One grant gates the entry; each blog page then
+        // checks its own `blog.*` key.
+        key: "blog",
+        labelKey: "nav.blog",
+        icon: "penPaper",
+        href: "/blog-admin",
+        permission: "blog.access",
+        external: true,
       },
       {
         // Last entry of the sidebar: collapsible "Settings" toggler holding the
@@ -658,6 +680,8 @@ const LEAF_CRUMBS: Array<[RegExp, MessageKey]> = [
   [/^\/products\/[^/]+\/skus$/, "col.skus"],
   [/^\/orders\/create$/, "act.createOrder"],
   [/^\/orders\/import$/, "act.importOrders"],
+  [/^\/orders\/cold\/create$/, "act.createOrder"],
+  [/^\/orders\/cold\/import$/, "act.importOrders"],
   [/^\/categories\/[^/]+\/edit$/, "act.edit"],
   [/^\/collections\/[^/]+\/edit$/, "act.edit"],
   [/^\/banners\/[^/]+\/edit$/, "act.edit"],
