@@ -1725,6 +1725,10 @@ input ImportOrdersInput {
   seenPhones: [String!]
 }
 
+type InHouseMerchantsModel {
+  ids: [ID!]!
+}
+
 type InsightsAgentModel {
   agentId: ID!
   answerRate: Float!
@@ -2761,6 +2765,7 @@ type Mutation {
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
+    cold: Boolean
 
     """
     Column keys to include. Omitted/empty => every column. Unknown keys are ignored; order is always the canonical sheet order.
@@ -2892,6 +2897,11 @@ type Mutation {
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
   setBlogPostStatus(input: BlogPostStatusInput!): BlogAdminPostModel!
+
+  """
+  Replace the in-house merchant list from text like "5212,5921,5485". Validated; the cache is invalidated in the same call.
+  """
+  setInHouseMerchants(input: SetInHouseMerchantsInput!): InHouseMerchantsModel!
 
   """
   Correct the AWB of an order in DIP. Staff only (orders.awbEdit). Returns the saved AWB.
@@ -4489,6 +4499,11 @@ type Query {
   googleAuthorizeUrl(returnTo: String): String!
 
   """
+  The company’s own merchant accounts. Their orders live under Cold Orders.
+  """
+  inHouseMerchants: InHouseMerchantsModel!
+
+  """
   Operational health for a window and set of filters: the settlement rates, the status breakdown, the call-centre leaderboard and the call-load grid. Same filter input and same grants as `report`.
   """
   insights(filter: ReportFilterInput!): InsightsPayloadModel!
@@ -4658,6 +4673,7 @@ type Query {
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
+    cold: Boolean
     countryId: Int
     dateField: OrderDateField
     dateFrom: String
@@ -4683,7 +4699,7 @@ type Query {
   """
   Prev/Next targets for the order-view pager: the caller's pending/processing queue, ordered by id, no wrap. null at the ends.
   """
-  orderNeighbors(id: ID!): OrderNeighbors!
+  orderNeighbors(cold: Boolean, id: ID!): OrderNeighbors!
 
   """
   The product picker behind Add Primary / Free-Gift / Up-sell / Cross-sell. Scoped to THIS order’s country and stock pool; every row it returns is one addOrderItem will accept.
@@ -4716,6 +4732,7 @@ type Query {
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
+    cold: Boolean
     countryId: Int
     dateField: OrderDateField
     dateFrom: String
@@ -4752,6 +4769,7 @@ type Query {
     """Cancellation reason id."""
     cancelReasonId: Int
     cityId: ID
+    cold: Boolean
     countryId: Int
     dateField: OrderDateField
     dateFrom: String
@@ -5274,6 +5292,10 @@ input SetFinalTotalInput {
   Decimal string, or NULL to clear the override so the customer pays the order total. Must be >= primaryTotal.
   """
   total: String
+}
+
+input SetInHouseMerchantsInput {
+  ids: String!
 }
 
 input SetPrimaryTotalInput {
