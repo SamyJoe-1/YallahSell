@@ -65,8 +65,10 @@ check('COD Amount, Fees, Commission, Commission (USD) in that order, adjacent',
 check('old "Amount (USD)" / "Order amount" labels are gone', at('Amount (USD)') < 0 && at('Order amount') < 0);
 const row2 = [...(sheet.match(/<row r="2".*?<\/row>/s)?.[0] ?? '').matchAll(/<c [^>]*?(?:\/>|>.*?<\/c>)/gs)].map((m) => m[0]);
 const cell = (h) => (row2[at(h)]?.match(/<v>([^<]*)<\/v>/) ?? [])[1];
-const first = orderRows[0];
-check('first data row: COD + Fees + Commission match the grid', first && Number(cell('COD Amount')) === Number(first.codAmount) && Number(cell('Fees')) === Number(first.feesTotal) && Number(cell('Commission')) === Number(first.grossSrc), `${cell('COD Amount')}/${cell('Fees')}/${cell('Commission')} vs ${first?.codAmount}/${first?.feesTotal}/${first?.grossSrc}`);
+const first = rows.find((r) => r.kind === 'order' && r.id === rows[0].id) ?? null;
+check('first data row: COD + Fees + Commission match the grid (order rows) / blank (other rows)', first
+  ? Number(cell('COD Amount')) === Number(first.codAmount) && Number(cell('Fees')) === Number(first.feesTotal) && Number(cell('Commission')) === Number(first.grossSrc)
+  : cell('COD Amount') === undefined && cell('Fees') === undefined, `${cell('COD Amount')}/${cell('Fees')}/${cell('Commission')} vs ${rows[0]?.codAmount}/${rows[0]?.feesTotal}/${rows[0]?.grossSrc}`);
 
 console.log('\nfooter totals (whole filtered set, not just the visible page)');
 {

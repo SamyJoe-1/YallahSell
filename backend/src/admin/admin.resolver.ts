@@ -1476,12 +1476,19 @@ export class AdminResolver {
    * that could not be read on screen. Export is not a second, weaker door.
    */
   @Mutation(() => ExportJobModel)
-  @Permissions('exports.create')
   async adminStartExport(
     @Args() full: AdminExportArgs,
     @CurrentUser() me: AuthContextUser,
   ): Promise<ExportJobModel> {
     const { kind, ...args } = full;
+    // `exports.create` guards every admin list. The wallet sheet is also open to
+    // `wallet.export` (a merchant exporting his OWN wallet — the fetcher below
+    // pins the scope exactly like the grid). Either grant is enough there.
+    const allowed =
+      (await this.authz.hasAll(me.id, ['exports.create'])) ||
+      (kind === 'wallet-txn' &&
+        (await this.authz.hasAll(me.id, ['wallet.export'])));
+    if (!allowed) throw AppException.forbidden();
     const columns = AdminResolver.COLUMNS[kind];
     const fetcher = this.fetcherFor(kind, args, me);
     if (!columns || !fetcher) {

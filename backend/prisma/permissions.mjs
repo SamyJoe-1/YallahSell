@@ -106,6 +106,11 @@ export const PERMISSIONS = [
   ['products.view', 'products'], ['products.manage', 'products'],
   ['leads.view', 'leads'], ['leads.manage', 'leads'],
   ['wallet.view', 'wallet'], ['wallet.manage', 'wallet'],
+  // Export the wallet transaction sheet. Self-service like `orders.export`:
+  // the sheet rides the same scope as the grid (a merchant gets only his own
+  // wallet), so it is NOT `exports.create` (which guards the admin lists and
+  // which no merchant holds). Run `node scripts/sync-roles.mjs` after deploy.
+  ['wallet.export', 'wallet'],
   // Wallet (031). `wallet.view` is the self-service grant — my three cards, my
   // transactions. The two below split what `.manage` was too coarse for:
   //   viewAll  see ANYONE'S wallet. Staff / accounting. The only grant that
@@ -435,7 +440,7 @@ export const SELLER_PERMS = [
   // Reports — HIS OWN only. `reports.viewOwn` makes the resolver force
   // merchant_id = me on every figure; the sidebar row sits after Products.
   'reports.viewOwn',
-  'wallet.view', 'profile.manage',
+  'wallet.view', 'wallet.export', 'profile.manage',
   // Add + edit his own store connections directly, like staff. NOT
   // `integrations.delete` (new, staff-only) and NOT `integrations.viewAll`
   // (the see-everyone staff grant).
