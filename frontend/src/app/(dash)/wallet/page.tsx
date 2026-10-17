@@ -19,6 +19,7 @@ import {
   type WalletTotal,
   type WalletTxnRow,
 } from "@/lib/api/wallet";
+import { proofHref } from "@/lib/api/invoices";
 import { useI18n } from "@/lib/i18n";
 import { WalletCards } from "./WalletCards";
 import { WalletTxnDrawer } from "./WalletTxnDrawer";
@@ -81,16 +82,34 @@ export default function WalletPage() {
           // Built server-side (WalletService.labelFor) so the grid, the drawer
           // and the exported sheet cannot word the same row differently.
           const text = r.label;
-          return r.orderId ? (
-            <button
-              type="button"
-              className="text-start text-[13px] text-[var(--color-primary)] hover:underline"
-              onClick={() => router.push(`/orders?search=${encodeURIComponent(String(r.orderId))}&open=1`)}
-            >
-              {text}
-            </button>
-          ) : (
-            <span className="text-[13px]">{text}</span>
+          const proof = proofHref(r.proofUrl ?? null);
+          return (
+            <span className="flex flex-col items-start leading-tight">
+              {r.orderId ? (
+                <button
+                  type="button"
+                  className="text-start text-[13px] text-[var(--color-primary)] hover:underline"
+                  onClick={() => router.push(`/orders?search=${encodeURIComponent(String(r.orderId))}&open=1`)}
+                >
+                  {text}
+                </button>
+              ) : (
+                <span className="text-[13px]">{text}</span>
+              )}
+              {/* A withdrawal / invoice payment with a proof file: a small,
+                  directly clickable link under the label. */}
+              {proof && (
+                <a
+                  href={proof}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-[11px] text-[var(--color-primary)] hover:underline"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  Proof
+                </a>
+              )}
+            </span>
           );
         },
       },

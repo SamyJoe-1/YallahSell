@@ -80,6 +80,8 @@ export interface WalletTxnRow {
   /** Differs from `codAmount` when up-sell / cross-sell lines were added. */
   primaryTotal?: string | null;
   feesTotal?: string | null;
+  /** Proof file (relative path) of a withdrawal / invoice payment row. */
+  proofUrl?: string | null;
   note: string | null;
   createdAt: string;
   decidedAt: string | null;
@@ -128,11 +130,32 @@ export interface WalletTxnDetail {
   costLines: WalletTxnCostLine[];
   ledger: WalletTxnLedgerLine[];
   breakdown: WalletTxnBreakdown | null;
+  /** Only on a row a withdrawal / invoice payment produced. */
+  payment: WalletTxnPayment | null;
+}
+
+export interface WalletTxnPayment {
+  direction: "withdrawal" | "invoice";
+  source: string;
+  note: string | null;
+  proofUrl: string | null;
+  currencyCode: string;
+  /** Positive magnitudes — what moved. */
+  amountSrc: string;
+  amountBase: string;
+  /** Null for payments approved before the balance snapshot existed. */
+  balanceBeforeBase: string | null;
+  balanceAfterBase: string | null;
+  balanceBeforeSrc: string | null;
+  balanceAfterSrc: string | null;
+  requestedAt: string;
+  decidedAt: string | null;
+  decidedByLabel: string | null;
 }
 
 const ROW_FIELDS = `
   id kind docType label status userId userLabel orderId epoch
-  grossBase grossSrc currencyCode codAmount primaryTotal feesTotal
+  grossBase grossSrc currencyCode codAmount primaryTotal feesTotal proofUrl
   note createdAt decidedAt
 `;
 
@@ -294,6 +317,11 @@ export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
            primaryTotal primaryCostTotal deliveryFee rtoFee primaryNet
            liftTotal liftCostTotal liftProfit marketerLiftNet companyLiftNet
            freeGiftCost feesTotal payout exchangeRate
+         }
+         payment {
+           direction source note proofUrl currencyCode amountSrc amountBase
+           balanceBeforeBase balanceAfterBase balanceBeforeSrc balanceAfterSrc
+           requestedAt decidedAt decidedByLabel
          }
        }
      }`,

@@ -2421,6 +2421,11 @@ model WalletInvoicePayment {
   amountBase        Decimal              @map("amount_base") @db.Decimal(14, 2)
   /// src per 1 USD, frozen. 1.0 when the invoice currency already is USD.
   blendedRate       Decimal              @default(1.00000000) @map("blended_rate") @db.Decimal(18, 8)
+  /// 077 — the merchant's Withdrawn Balance (USD, signed) just before / just after
+  /// this payment moved, stamped under the row lock. NULL for payments approved
+  /// before 077 — unknown, never guessed.
+  balanceBeforeBase Decimal?             @map("balance_before_base") @db.Decimal(14, 2)
+  balanceAfterBase  Decimal?             @map("balance_after_base") @db.Decimal(14, 2)
 
   proofPath         String?              @map("proof_path") @db.VarChar(255)
 

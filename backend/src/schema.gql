@@ -5883,6 +5883,7 @@ type WalletTxnDetail {
   ledger: [WalletTxnLedgerLine!]!
   orderStatus: String
   orderType: String
+  payment: WalletTxnPayment
   row: WalletTxnRow!
 }
 
@@ -5913,6 +5914,23 @@ type WalletTxnPage {
   rows: [WalletTxnRow!]!
 }
 
+type WalletTxnPayment {
+  amountBase: String!
+  amountSrc: String!
+  balanceAfterBase: String
+  balanceAfterSrc: String
+  balanceBeforeBase: String
+  balanceBeforeSrc: String
+  currencyCode: String!
+  decidedAt: DateTime
+  decidedByLabel: String
+  direction: String!
+  note: String
+  proofUrl: String
+  requestedAt: DateTime!
+  source: String!
+}
+
 type WalletTxnRow {
   codAmount: String
   createdAt: DateTime!
@@ -5929,6 +5947,7 @@ type WalletTxnRow {
   note: String
   orderId: ID
   primaryTotal: String
+  proofUrl: String
   status: WalletTxnStatus!
   userId: ID!
   userLabel: String

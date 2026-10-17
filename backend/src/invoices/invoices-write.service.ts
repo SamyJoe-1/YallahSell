@@ -839,12 +839,22 @@ export class InvoicesWriteService {
             note: `Withdrawal (${source})`,
           });
 
+      // The balance this payment moved, stamped under the row lock above so the
+      // "before / after" a merchant sees is exact (077). A withdrawal draws the
+      // balance down; an invoice payment lifts it toward zero.
+      const balanceBeforeBase = balance;
+      const balanceAfterBase = isInvoice
+        ? balance.add(amountBase)
+        : balance.sub(amountBase);
+
       if (existingId) {
         await tx.walletInvoicePayment.update({
           where: { id: existingId },
           data: {
             status: 'approved',
             amountBase, // may have snapped to the exact balance
+            balanceBeforeBase,
+            balanceAfterBase,
             walletTxnId: txnId,
             decidedBy: actorId,
             decidedAt: new Date(),
@@ -866,6 +876,8 @@ export class InvoicesWriteService {
           currencyCode: prepared.currencyCode,
           amountBase,
           blendedRate: prepared.blendedRate,
+          balanceBeforeBase,
+          balanceAfterBase,
           proofPath: prepared.proofPath,
           status: 'approved',
           source,

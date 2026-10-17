@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Pill, TONE_CLASS } from "@/components/table/cells";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { PaymentDetails } from "./PaymentDetails";
 import {
   fetchWalletTransaction,
   formatMoney,
@@ -189,7 +190,7 @@ export function WalletTxnDrawer({
       size="lg"
       title={
         <span className="flex items-center gap-2">
-          Transaction
+          {detail?.payment ? detail.row.label : "Transaction"}
           {txn?.orderId && (
             <span className="font-mono text-[13px] text-[var(--text-faint)]">
               #{txn.orderId}
@@ -287,8 +288,21 @@ export function WalletTxnDrawer({
               <Fact label="Status" tone={orderTone(detail.orderStatus)} value={detail.orderStatus} />
             )}
             {isOrder && <Fact label="Epoch" value={detail.row.epoch} />}
-            {detail.row.note && <Fact label="Note" tone="warning" value={detail.row.note} />}
+            {detail.row.note && !detail.payment && (
+              <Fact label="Note" tone="warning" value={detail.row.note} />
+            )}
           </div>
+
+          {detail.payment && (
+            <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+              <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+                {detail.payment.direction === "withdrawal"
+                  ? "Withdrawal details"
+                  : "Invoice payment details"}
+              </h4>
+              <PaymentDetails payment={detail.payment} />
+            </section>
+          )}
 
           {b && (
             <div className="grid gap-2 md:grid-cols-2">

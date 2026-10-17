@@ -21,7 +21,15 @@ import {
   WalletTxnStatusGql,
   type WalletTxnBreakdownModel,
   type WalletTxnListArgs,
+  type WalletTxnPaymentModel,
 } from './wallet.models';
+
+/** The slice of a withdrawal / invoice payment the GRID needs per row. */
+interface RowPayment {
+  direction: string;
+  note: string | null;
+  proofPath: string | null;
+}
 
 const D = Prisma.Decimal;
 const ZERO = new D(0);
@@ -187,9 +195,12 @@ export class WalletService {
           take,
         });
 
-        const money = await this.orderMoneyFor(rows);
+        const [money, pays] = await Promise.all([
+          this.orderMoneyFor(rows),
+          this.paymentsFor(rows),
+        ]);
         return {
-          rows: rows.map((r) => this.toRow(r, null, money)),
+          rows: rows.map((r) => this.toRow(r, null, money, pays)),
           pageInfo: info,
         };
       },
@@ -373,10 +384,13 @@ export class WalletService {
           ]),
         );
 
-        const money = await this.orderMoneyFor(rows);
+        const [money, pays] = await Promise.all([
+          this.orderMoneyFor(rows),
+          this.paymentsFor(rows),
+        ]);
         return {
           rows: rows.map((r) =>
-            this.toRow(r, label.get(r.userId.toString()) ?? null, money),
+            this.toRow(r, label.get(r.userId.toString()) ?? null, money, pays),
           ),
           pageInfo: info,
         };
@@ -405,7 +419,7 @@ export class WalletService {
     }
 
     const base = {
-      row: this.toRow(row),
+      row: this.toRow(row, null, new Map(), await this.paymentsFor([row])),
       orderStatus: null as string | null,
       orderType: null as string | null,
       countryId: null as number | null,
@@ -428,7 +442,12 @@ export class WalletService {
         baseAmount: string;
       }[],
       breakdown: null as WalletTxnBreakdownModel | null,
+      payment: null as WalletTxnPaymentModel | null,
     };
+
+    if (row.kind === 'payout') {
+      base.payment = await this.paymentDetail(viewer, row.id);
+    }
 
     if (row.kind !== 'order' || row.orderId == null || row.epoch == null) {
       return base;
@@ -520,6 +539,55 @@ export class WalletService {
     }
 
     return base;
+  }
+
+  /**
+   * Everything the drawer shows for a withdrawal / invoice payment row: amounts
+   * in both currencies, the balance around it (snapshotted at the moment it
+   * moved — 077), when it was requested and decided, by whom, the note and the
+   * proof. One lookup on the unique `wallet_txn_id`; cold path (a drawer open).
+   */
+  private async paymentDetail(
+    viewer: WalletViewer,
+    txnId: bigint,
+  ): Promise<WalletTxnPaymentModel | null> {
+    const p = await this.db.walletInvoicePayment.findUnique({
+      where: { walletTxnId: txnId },
+    });
+    if (!p) return null;
+
+    let decidedByLabel: string | null = null;
+    if (p.decidedBy != null) {
+      const canViewPii =
+        viewer.canViewAll &&
+        (await this.authz.hasAll(viewer.id, ['users.viewPii']));
+      const u = await this.db.users.findUnique({
+        where: { id: p.decidedBy },
+        select: { id: true, username: true },
+      });
+      decidedByLabel = u ? merchantRef(u.id, u.username, canViewPii) : null;
+    }
+
+    // Local = USD × the rate frozen on the payment; USD is the authority.
+    const local = (usd: Prisma.Decimal | null): string | null =>
+      usd == null ? null : usd.mul(p.blendedRate).toFixed(2);
+
+    return {
+      direction: p.direction,
+      source: p.source,
+      note: p.note ?? null,
+      proofUrl: p.proofPath ?? null,
+      currencyCode: p.currencyCode,
+      amountSrc: p.amountSrc.toFixed(2),
+      amountBase: p.amountBase.toFixed(2),
+      balanceBeforeBase: p.balanceBeforeBase?.toFixed(2) ?? null,
+      balanceAfterBase: p.balanceAfterBase?.toFixed(2) ?? null,
+      balanceBeforeSrc: local(p.balanceBeforeBase),
+      balanceAfterSrc: local(p.balanceAfterBase),
+      requestedAt: p.createdAt,
+      decidedAt: p.decidedAt ?? null,
+      decidedByLabel,
+    };
   }
 
   /**
@@ -677,6 +745,33 @@ export class WalletService {
   // ── internals ──────────────────────────────────────────────────────────────
 
   /**
+   * The withdrawal / invoice payment behind each payout row on this page — one
+   * `wallet_txn_id IN (…)` lookup on the unique link column, bounded by
+   * `perPage`, run inside the cached loader. Keyed by txn id.
+   */
+  private async paymentsFor(
+    rows: readonly { id: bigint; kind: string }[],
+  ): Promise<Map<string, RowPayment>> {
+    const ids = rows.filter((r) => r.kind === 'payout').map((r) => r.id);
+    if (ids.length === 0) return new Map();
+    const pays = await this.db.walletInvoicePayment.findMany({
+      where: { walletTxnId: { in: ids } },
+      select: {
+        walletTxnId: true,
+        direction: true,
+        note: true,
+        proofPath: true,
+      },
+    });
+    return new Map(
+      pays.map((p) => [
+        String(p.walletTxnId),
+        { direction: p.direction, note: p.note, proofPath: p.proofPath },
+      ]),
+    );
+  }
+
+  /**
    * COD / primary total / fees for the orders on ONE page of rows — a single
    * `id IN (…)` primary-key lookup bounded by `perPage`, run inside the cached
    * loader so a cache hit costs nothing extra. Order currency, 2dp strings.
@@ -730,8 +825,10 @@ export class WalletService {
       string,
       { cod: string; primary: string; fees: string; reference: string | null }
     > = new Map(),
+    pays: ReadonlyMap<string, RowPayment> = new Map(),
   ) {
     const m = r.orderId != null ? money.get(r.orderId.toString()) : undefined;
+    const pay = pays.get(r.id.toString());
     // The sign IS the document type — see WalletDocTypeGql. A settlement that
     // netted to zero cannot exist (`ck_wtxn_gross`), so there is no third case.
     const docType = r.grossBase.isNegative()
@@ -746,6 +843,7 @@ export class WalletService {
         r.kind,
         docType,
         r.orderId?.toString() ?? null,
+        pay?.direction ?? null,
       ),
       status: r.status as unknown as WalletTxnStatusGql,
       userId: r.userId.toString(),
@@ -761,7 +859,10 @@ export class WalletService {
       // Export-only: the integration's own order number (NULL for in-house
       // orders). Not a GraphQL field — the sheet reads it straight off the row.
       orderReference: m?.reference ?? null,
-      note: r.note ?? null,
+      proofUrl: pay?.proofPath ?? null,
+      // A row a payment produced carries what the PERSON typed on the request,
+      // never the system string ("Withdrawal (admin)") the ledger stamps itself.
+      note: pay ? (pay.note ?? null) : (r.note ?? null),
       createdAt: r.createdAt,
       decidedAt: r.decidedAt ?? null,
     };
@@ -796,7 +897,10 @@ export class WalletService {
     kind: string,
     docType: WalletDocTypeGql,
     orderId: string | null,
+    paymentDirection: string | null = null,
   ): string {
+    if (paymentDirection === 'withdrawal') return 'Withdrawn Request';
+    if (paymentDirection === 'invoice') return 'Invoice Payment';
     if (kind !== 'order') {
       return kind.charAt(0).toUpperCase() + kind.slice(1);
     }

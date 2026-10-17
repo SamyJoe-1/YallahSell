@@ -166,6 +166,11 @@ export class WalletTxnRowModel {
   @Field(() => String, { nullable: true }) codAmount?: string | null;
   @Field(() => String, { nullable: true }) primaryTotal?: string | null;
   @Field(() => String, { nullable: true }) feesTotal?: string | null;
+  /**
+   * The proof file (relative path) of a withdrawal / invoice payment row — what
+   * the grid shows as a small link under the label. Null for every other row.
+   */
+  @Field(() => String, { nullable: true }) proofUrl?: string | null;
   @Field(() => String, { nullable: true }) note!: string | null;
   @Field() createdAt!: Date;
   @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
@@ -243,6 +248,36 @@ export class WalletTxnBreakdownModel {
   @Field() exchangeRate!: string;
 }
 
+/**
+ * A withdrawal / invoice payment, the way the merchant and staff read it: what
+ * moved, in both currencies, the balance around it, who decided and when, the
+ * note and the proof. Only on rows that a payment produced.
+ */
+@ObjectType('WalletTxnPayment')
+export class WalletTxnPaymentModel {
+  /** `withdrawal` (we paid him) or `invoice` (he paid us). */
+  @Field() direction!: string;
+  @Field() source!: string;
+  /** The request's own note — what the person typed, never a system string. */
+  @Field(() => String, { nullable: true }) note!: string | null;
+  @Field(() => String, { nullable: true }) proofUrl!: string | null;
+  @Field() currencyCode!: string;
+  /** Positive magnitudes: what was moved. */
+  @Field() amountSrc!: string;
+  @Field() amountBase!: string;
+  /**
+   * Balance before / after, USD and local (local = USD × the payment's frozen
+   * rate). Null on payments approved before 077 — unknown, not guessed.
+   */
+  @Field(() => String, { nullable: true }) balanceBeforeBase!: string | null;
+  @Field(() => String, { nullable: true }) balanceAfterBase!: string | null;
+  @Field(() => String, { nullable: true }) balanceBeforeSrc!: string | null;
+  @Field(() => String, { nullable: true }) balanceAfterSrc!: string | null;
+  @Field(() => Date) requestedAt!: Date;
+  @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
+  @Field(() => String, { nullable: true }) decidedByLabel!: string | null;
+}
+
 @ObjectType('WalletTxnDetail')
 export class WalletTxnDetailModel {
   @Field(() => WalletTxnRowModel) row!: WalletTxnRowModel;
@@ -255,6 +290,9 @@ export class WalletTxnDetailModel {
   @Field(() => [WalletTxnLedgerLineModel]) ledger!: WalletTxnLedgerLineModel[];
   @Field(() => WalletTxnBreakdownModel, { nullable: true })
   breakdown!: WalletTxnBreakdownModel | null;
+  /** Present only for a row a withdrawal / invoice payment produced. */
+  @Field(() => WalletTxnPaymentModel, { nullable: true })
+  payment!: WalletTxnPaymentModel | null;
 }
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
