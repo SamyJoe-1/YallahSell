@@ -683,7 +683,12 @@ export class WalletService {
    */
   private async orderMoneyFor(
     rows: readonly { orderId: bigint | null }[],
-  ): Promise<Map<string, { cod: string; primary: string; fees: string }>> {
+  ): Promise<
+    Map<
+      string,
+      { cod: string; primary: string; fees: string; reference: string | null }
+    >
+  > {
     const ids = [
       ...new Set(
         rows.map((r) => r.orderId).filter((x): x is bigint => x != null),
@@ -697,6 +702,7 @@ export class WalletService {
         grandTotal: true,
         primaryTotal: true,
         feesTotal: true,
+        reference: true,
       },
     });
     return new Map(
@@ -706,6 +712,7 @@ export class WalletService {
           cod: o.grandTotal.toFixed(2),
           primary: o.primaryTotal.toFixed(2),
           fees: (o.feesTotal ?? ZERO).toFixed(2),
+          reference: o.reference ?? null,
         },
       ]),
     );
@@ -721,7 +728,7 @@ export class WalletService {
     userLabel: string | null = null,
     money: ReadonlyMap<
       string,
-      { cod: string; primary: string; fees: string }
+      { cod: string; primary: string; fees: string; reference: string | null }
     > = new Map(),
   ) {
     const m = r.orderId != null ? money.get(r.orderId.toString()) : undefined;
@@ -751,6 +758,9 @@ export class WalletService {
       codAmount: m?.cod ?? null,
       primaryTotal: m?.primary ?? null,
       feesTotal: m?.fees ?? null,
+      // Export-only: the integration's own order number (NULL for in-house
+      // orders). Not a GraphQL field — the sheet reads it straight off the row.
+      orderReference: m?.reference ?? null,
       note: r.note ?? null,
       createdAt: r.createdAt,
       decidedAt: r.decidedAt ?? null,

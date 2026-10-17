@@ -1377,6 +1377,7 @@ export class AdminResolver {
       { key: 'kind', label: 'Kind', width: 14 },
       { key: 'label', label: 'Label', width: 26 },
       { key: 'orderId', label: 'Order ID', type: 'int', width: 14 },
+      { key: 'orderReference', label: 'Reference', width: 20 },
       { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14 },
