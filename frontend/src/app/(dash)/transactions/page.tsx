@@ -19,11 +19,11 @@ import {
   formatMoney,
   formatUsd,
   WALLET_STATUS_TONE,
-  type WalletTxnPayment,
+  type WalletTxnDetail,
   type WalletTxnRow,
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
-import { PaymentDetails } from "../wallet/PaymentDetails";
+import { BalanceDetails, PaymentDetails } from "../wallet/PaymentDetails";
 
 /**
  * Transactions — the admin-only feed of EVERY user's wallet transactions
@@ -98,18 +98,19 @@ export default function TransactionsPage() {
   const refresh = React.useCallback(() => setRefreshKey((k) => k + 1), []);
 
   const [details, setDetails] = React.useState<WalletTxnRow | null>(null);
-  // A withdrawal / invoice payment row needs more than the grid row carries
-  // (balance before/after, who decided, proof) — fetched once when it opens.
-  const [payment, setPayment] = React.useState<WalletTxnPayment | null>(null);
+  // The grid row does not carry the balance before/after (every row) or a
+  // payment's who/when/proof — fetched once when the popup opens.
+  const [detail, setDetail] = React.useState<WalletTxnDetail | null>(null);
+  const payment = detail?.payment ?? null;
   React.useEffect(() => {
-    if (!details || details.kind !== "payout") return;
+    if (!details) return;
     let cancelled = false;
     fetchWalletTransaction(details.id)
-      .then((d) => !cancelled && setPayment(d.payment))
-      .catch(() => !cancelled && setPayment(null));
+      .then((d) => !cancelled && setDetail(d))
+      .catch(() => !cancelled && setDetail(null));
     return () => {
       cancelled = true;
-      setPayment(null);
+      setDetail(null);
     };
   }, [details]);
   const [confirm, setConfirm] = React.useState<{
@@ -375,7 +376,7 @@ export default function TransactionsPage() {
       <Modal
         open={details !== null}
         onClose={() => setDetails(null)}
-        size={payment ? "xl" : "sm"}
+        size="xl"
         title={
           <span className="flex items-center gap-2">
             Transaction #{details?.id}
@@ -391,10 +392,10 @@ export default function TransactionsPage() {
         }
       >
         {details && (
-          // Two sides when there is a payment to show: the transaction's own
-          // facts on the left, the withdrawal / invoice-payment detail on the
-          // right. A plain order row keeps the single compact column.
-          <div className={payment ? "grid gap-5 md:grid-cols-2" : undefined}>
+          // Two sides, always: the transaction's own facts on the left; the
+          // wallet balance before/after (and a withdrawal / invoice payment's
+          // details, when it is one) on the right.
+          <div className="grid gap-5 md:grid-cols-2">
           <div className="grid grid-cols-2 content-start gap-x-4 gap-y-3">
             <Field label="User" value={details.userLabel ?? `#${details.userId}`} />
             <Field
@@ -447,16 +448,26 @@ export default function TransactionsPage() {
               </div>
             )}
           </div>
-          {payment && (
-            <section className="self-start overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
-              <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
-                {payment.direction === "withdrawal"
-                  ? "Withdrawal details"
-                  : "Invoice payment details"}
-              </h4>
-              <PaymentDetails payment={payment} />
-            </section>
-          )}
+          <div className="flex flex-col gap-3 self-start">
+            {detail && (
+              <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+                  Wallet balance
+                </h4>
+                <BalanceDetails balance={detail.balance} row={detail.row} />
+              </section>
+            )}
+            {payment && (
+              <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+                <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+                  {payment.direction === "withdrawal"
+                    ? "Withdrawal details"
+                    : "Invoice payment details"}
+                </h4>
+                <PaymentDetails payment={payment} />
+              </section>
+            )}
+          </div>
           </div>
         )}
       </Modal>

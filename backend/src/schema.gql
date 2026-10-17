@@ -5850,6 +5850,14 @@ type WalletTotal {
   fees: String!
 }
 
+type WalletTxnBalance {
+  afterBase: String!
+  afterSrc: String
+  beforeBase: String!
+  beforeSrc: String
+  currencyCode: String
+}
+
 type WalletTxnBreakdown {
   companyLiftNet: String!
   deliveryFee: String!
@@ -5876,6 +5884,7 @@ type WalletTxnCostLine {
 }
 
 type WalletTxnDetail {
+  balance: WalletTxnBalance!
   breakdown: WalletTxnBreakdown
   costLines: [WalletTxnCostLine!]!
   countryId: Int
@@ -5917,10 +5926,6 @@ type WalletTxnPage {
 type WalletTxnPayment {
   amountBase: String!
   amountSrc: String!
-  balanceAfterBase: String
-  balanceAfterSrc: String
-  balanceBeforeBase: String
-  balanceBeforeSrc: String
   currencyCode: String!
   decidedAt: DateTime
   decidedByLabel: String

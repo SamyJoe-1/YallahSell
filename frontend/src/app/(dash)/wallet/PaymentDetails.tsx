@@ -1,34 +1,75 @@
 "use client";
 
 import * as React from "react";
-import { formatMoney, formatUsd, type WalletTxnPayment } from "@/lib/api/wallet";
+import {
+  formatMoney,
+  formatUsd,
+  type WalletTxnBalance,
+  type WalletTxnPayment,
+  type WalletTxnRow,
+} from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
 
 const when = (iso: string | null): string =>
   iso ? new Date(iso).toLocaleString() : "—";
 
-/** A balance in local + USD, or "unknown" for payments older than the snapshot. */
-function Balance({
-  src,
-  base,
-  cur,
-}: {
-  src: string | null;
-  base: string | null;
-  cur: string;
-}) {
-  if (base == null) {
-    return <span className="text-[var(--text-faint)]">not recorded</span>;
-  }
+/** One balance figure in local + USD. */
+function Money({ src, base, cur }: { src: string | null; base: string; cur: string | null }) {
+  const neg = base.trimStart().startsWith("-");
   return (
-    <span className="tabular-nums">
-      {formatMoney(src ?? base, src ? cur : "USD")}
-      {src && cur !== "USD" && (
-        <span className="ms-1.5 text-[11px] text-[var(--text-faint)]">
+    <span
+      className="font-semibold tabular-nums"
+      style={{ color: neg ? "var(--color-danger)" : "var(--text-heading)" }}
+    >
+      {formatMoney(src ?? base, src && cur ? cur : "USD")}
+      {src && cur && cur !== "USD" && (
+        <span className="ms-1.5 text-[11px] font-normal text-[var(--text-faint)]">
           ({formatUsd(base)})
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * The wallet's balance around ONE transaction — on every row (order payout,
+ * withdrawal, invoice payment…): before, after, and what this row did. Shared by
+ * the wallet drawer and the admin Transactions popup.
+ */
+export function BalanceDetails({
+  balance: b,
+  row,
+}: {
+  balance: WalletTxnBalance;
+  row: WalletTxnRow;
+}) {
+  const change = row.status === "approved" ? row.grossBase : null;
+  const cur = b.currencyCode;
+  const rows: Array<[string, React.ReactNode]> = [
+    ["Balance before", <Money key="b" src={b.beforeSrc} base={b.beforeBase} cur={cur} />],
+    [
+      "This transaction",
+      change == null ? (
+        <span className="text-[var(--text-faint)]">
+          not counted ({row.status})
+        </span>
+      ) : (
+        <Money key="c" src={row.grossSrc} base={change} cur={row.currencyCode} />
+      ),
+    ],
+    ["Balance after", <Money key="a" src={b.afterSrc} base={b.afterBase} cur={cur} />],
+  ];
+  return (
+    <table className="w-full text-[13px]">
+      <tbody>
+        {rows.map(([label, value]) => (
+          <tr key={label} className="border-b border-[var(--border-subtle)] last:border-0">
+            <td className="w-40 px-2.5 py-1.5 text-[var(--text-muted)]">{label}</td>
+            <td className="px-2.5 py-1.5">{value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -57,24 +98,6 @@ export function PaymentDetails({ payment: p }: { payment: WalletTxnPayment }) {
           </span>
         )}
       </span>,
-    ],
-    [
-      "Balance before",
-      <Balance
-        key="b"
-        src={p.balanceBeforeSrc}
-        base={p.balanceBeforeBase}
-        cur={p.currencyCode}
-      />,
-    ],
-    [
-      "Balance after",
-      <Balance
-        key="a"
-        src={p.balanceAfterSrc}
-        base={p.balanceAfterBase}
-        cur={p.currencyCode}
-      />,
     ],
     ["Requested", when(p.requestedAt)],
     ["Decided", when(p.decidedAt)],

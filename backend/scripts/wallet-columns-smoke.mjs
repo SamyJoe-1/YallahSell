@@ -100,5 +100,25 @@ console.log('\nfooter totals (whole filtered set, not just the visible page)');
   check('a filter matching nothing gives no totals', none.length === 0);
 }
 
+console.log('\nbalance before / after on every transaction');
+{
+  const list = await gql(token, `{walletTransactions(page:1,perPage:200,userId:"${USER}",dir:asc,sort:"date"){rows{id kind status grossBase createdAt}}}`);
+  const txns = list.data.walletTransactions.rows;
+  const ov = await gql(token, `{walletOverview(userId:"${USER}"){withdrawnBase}}`);
+  const details = [];
+  for (const t of txns) {
+    const d = await gql(token, `{walletTransaction(id:"${t.id}"){balance{beforeBase afterBase beforeSrc afterSrc currencyCode}}}`);
+    details.push({ t, b: d.data?.walletTransaction.balance });
+  }
+  check('every transaction has a balance before and after', details.length > 0 && details.every((x) => x.b && x.b.beforeBase != null && x.b.afterBase != null), JSON.stringify(details.find((x) => !x.b)));
+  const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.015;
+  check('an approved row moves the balance by exactly its amount', details.every(({ t, b }) => t.status !== 'approved' || near(Number(b.afterBase) - Number(b.beforeBase), t.grossBase)));
+  check('a non-approved row leaves the balance unchanged', details.every(({ t, b }) => t.status === 'approved' || near(b.afterBase, b.beforeBase)));
+  const asc = [...details].sort((x, y) => (x.t.createdAt === y.t.createdAt ? Number(x.t.id) - Number(y.t.id) : x.t.createdAt < y.t.createdAt ? -1 : 1));
+  check('chain: each row starts where the previous one ended', asc.every((x, i) => i === 0 || near(x.b.beforeBase, asc[i - 1].b.afterBase)), JSON.stringify(asc.map((x) => [x.t.id, x.b.beforeBase, x.b.afterBase])));
+  const wb = ov.data?.walletOverview?.withdrawnBase;
+  if (wb != null) check('the newest row ends at the wallet current balance', near(asc.at(-1).b.afterBase, wb), `${asc.at(-1).b.afterBase} vs ${wb}`);
+}
+
 console.log(failures ? `\n${failures} FAILED` : '\nall passed');
 process.exit(failures ? 1 : 0);

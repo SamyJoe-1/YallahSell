@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Pill, TONE_CLASS } from "@/components/table/cells";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { PaymentDetails } from "./PaymentDetails";
+import { BalanceDetails, PaymentDetails } from "./PaymentDetails";
 import {
   fetchWalletTransaction,
   formatMoney,
@@ -292,6 +292,13 @@ export function WalletTxnDrawer({
               <Fact label="Note" tone="warning" value={detail.row.note} />
             )}
           </div>
+
+          <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">
+            <h4 className="border-b border-[var(--border-subtle)] bg-[var(--surface-muted)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+              Wallet balance
+            </h4>
+            <BalanceDetails balance={detail.balance} row={detail.row} />
+          </section>
 
           {detail.payment && (
             <section className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-subtle)]">

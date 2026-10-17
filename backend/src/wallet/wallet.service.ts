@@ -22,6 +22,7 @@ import {
   type WalletTxnBreakdownModel,
   type WalletTxnListArgs,
   type WalletTxnPaymentModel,
+  type WalletTxnBalanceModel,
 } from './wallet.models';
 
 /** The slice of a withdrawal / invoice payment the GRID needs per row. */
@@ -443,7 +444,9 @@ export class WalletService {
       }[],
       breakdown: null as WalletTxnBreakdownModel | null,
       payment: null as WalletTxnPaymentModel | null,
+      balance: null as unknown as WalletTxnBalanceModel,
     };
+    base.balance = await this.balanceAround(row);
 
     if (row.kind === 'payout') {
       base.payment = await this.paymentDetail(viewer, row.id);
@@ -542,6 +545,73 @@ export class WalletService {
   }
 
   /**
+   * The Withdrawn Balance before / after ONE transaction, derived from the
+   * durable balance (`wallet_rollup`, the lifetime figure) by walking BACK over
+   * the approved rows that came after it:
+   *
+   *   after  = current balance − Σ approved rows later than this one
+   *   before = after − this row (only if it is approved)
+   *
+   * Exact for every row that still exists, however old: the 30-day purge only
+   * deletes OLD order rows and never touches the rollup, so nothing newer than a
+   * row can be missing. (Summing the rows from zero would be wrong — purged rows
+   * are still in the balance.) One aggregate on `idx_wtxn_status`; cold path.
+   *
+   * A payment stamped its exact before/after when it moved (077) — that wins.
+   * Local figures use the row's own rate (src ÷ base); a USD row has none.
+   */
+  private async balanceAround(
+    row: Prisma.WalletTxnGetPayload<Record<string, never>>,
+  ): Promise<WalletTxnBalanceModel> {
+    const approved = row.status === 'approved';
+    const stamped = await this.db.walletInvoicePayment.findUnique({
+      where: { walletTxnId: row.id },
+      select: { balanceBeforeBase: true, balanceAfterBase: true },
+    });
+
+    let after: Prisma.Decimal;
+    let before: Prisma.Decimal;
+    if (stamped?.balanceBeforeBase != null && stamped.balanceAfterBase != null) {
+      before = stamped.balanceBeforeBase;
+      after = stamped.balanceAfterBase;
+    } else {
+      const [rollup, later] = await Promise.all([
+        this.db.walletRollup.findUnique({ where: { userId: row.userId } }),
+        this.db.walletTxn.aggregate({
+          where: {
+            userId: row.userId,
+            status: 'approved',
+            OR: [
+              { createdAt: { gt: row.createdAt } },
+              { createdAt: row.createdAt, id: { gt: row.id } },
+            ],
+          },
+          _sum: { grossBase: true },
+        }),
+      ]);
+      after = (rollup?.withdrawnBase ?? ZERO).sub(later._sum.grossBase ?? ZERO);
+      before = approved ? after.sub(row.grossBase) : after;
+    }
+
+    // src per 1 USD for THIS row, from its own two amounts.
+    const usd = row.currencyCode && row.currencyCode !== 'USD';
+    const rate =
+      usd && row.grossSrc && !row.grossBase.isZero()
+        ? row.grossSrc.div(row.grossBase)
+        : null;
+    const local = (v: Prisma.Decimal): string | null =>
+      rate ? v.mul(rate).toFixed(2) : null;
+
+    return {
+      beforeBase: before.toFixed(2),
+      afterBase: after.toFixed(2),
+      beforeSrc: local(before),
+      afterSrc: local(after),
+      currencyCode: rate ? (row.currencyCode ?? null) : null,
+    };
+  }
+
+  /**
    * Everything the drawer shows for a withdrawal / invoice payment row: amounts
    * in both currencies, the balance around it (snapshotted at the moment it
    * moved — 077), when it was requested and decided, by whom, the note and the
@@ -568,10 +638,6 @@ export class WalletService {
       decidedByLabel = u ? merchantRef(u.id, u.username, canViewPii) : null;
     }
 
-    // Local = USD × the rate frozen on the payment; USD is the authority.
-    const local = (usd: Prisma.Decimal | null): string | null =>
-      usd == null ? null : usd.mul(p.blendedRate).toFixed(2);
-
     return {
       direction: p.direction,
       source: p.source,
@@ -580,10 +646,6 @@ export class WalletService {
       currencyCode: p.currencyCode,
       amountSrc: p.amountSrc.toFixed(2),
       amountBase: p.amountBase.toFixed(2),
-      balanceBeforeBase: p.balanceBeforeBase?.toFixed(2) ?? null,
-      balanceAfterBase: p.balanceAfterBase?.toFixed(2) ?? null,
-      balanceBeforeSrc: local(p.balanceBeforeBase),
-      balanceAfterSrc: local(p.balanceAfterBase),
       requestedAt: p.createdAt,
       decidedAt: p.decidedAt ?? null,
       decidedByLabel,

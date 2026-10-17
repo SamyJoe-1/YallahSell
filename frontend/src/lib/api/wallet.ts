@@ -132,6 +132,17 @@ export interface WalletTxnDetail {
   breakdown: WalletTxnBreakdown | null;
   /** Only on a row a withdrawal / invoice payment produced. */
   payment: WalletTxnPayment | null;
+  /** Balance before / after this transaction — on EVERY row. */
+  balance: WalletTxnBalance;
+}
+
+export interface WalletTxnBalance {
+  beforeBase: string;
+  afterBase: string;
+  /** Null for a USD-only row. */
+  beforeSrc: string | null;
+  afterSrc: string | null;
+  currencyCode: string | null;
 }
 
 export interface WalletTxnPayment {
@@ -143,11 +154,6 @@ export interface WalletTxnPayment {
   /** Positive magnitudes — what moved. */
   amountSrc: string;
   amountBase: string;
-  /** Null for payments approved before the balance snapshot existed. */
-  balanceBeforeBase: string | null;
-  balanceAfterBase: string | null;
-  balanceBeforeSrc: string | null;
-  balanceAfterSrc: string | null;
   requestedAt: string;
   decidedAt: string | null;
   decidedByLabel: string | null;
@@ -320,9 +326,9 @@ export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
          }
          payment {
            direction source note proofUrl currencyCode amountSrc amountBase
-           balanceBeforeBase balanceAfterBase balanceBeforeSrc balanceAfterSrc
            requestedAt decidedAt decidedByLabel
          }
+         balance { beforeBase afterBase beforeSrc afterSrc currencyCode }
        }
      }`,
     { id },

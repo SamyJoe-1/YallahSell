@@ -265,17 +265,25 @@ export class WalletTxnPaymentModel {
   /** Positive magnitudes: what was moved. */
   @Field() amountSrc!: string;
   @Field() amountBase!: string;
-  /**
-   * Balance before / after, USD and local (local = USD × the payment's frozen
-   * rate). Null on payments approved before 077 — unknown, not guessed.
-   */
-  @Field(() => String, { nullable: true }) balanceBeforeBase!: string | null;
-  @Field(() => String, { nullable: true }) balanceAfterBase!: string | null;
-  @Field(() => String, { nullable: true }) balanceBeforeSrc!: string | null;
-  @Field(() => String, { nullable: true }) balanceAfterSrc!: string | null;
   @Field(() => Date) requestedAt!: Date;
   @Field(() => Date, { nullable: true }) decidedAt!: Date | null;
   @Field(() => String, { nullable: true }) decidedByLabel!: string | null;
+}
+
+/**
+ * The wallet's Withdrawn Balance around ONE transaction — on every row, order
+ * settlement or payout, old or new. USD is the authority; local is USD × the
+ * row's own rate. Only an approved row moves the balance; a pending / rejected
+ * one shows the same figure before and after.
+ */
+@ObjectType('WalletTxnBalance')
+export class WalletTxnBalanceModel {
+  @Field() beforeBase!: string;
+  @Field() afterBase!: string;
+  @Field(() => String, { nullable: true }) beforeSrc!: string | null;
+  @Field(() => String, { nullable: true }) afterSrc!: string | null;
+  /** The currency `*Src` is in; null when the row is USD only. */
+  @Field(() => String, { nullable: true }) currencyCode!: string | null;
 }
 
 @ObjectType('WalletTxnDetail')
@@ -293,6 +301,9 @@ export class WalletTxnDetailModel {
   /** Present only for a row a withdrawal / invoice payment produced. */
   @Field(() => WalletTxnPaymentModel, { nullable: true })
   payment!: WalletTxnPaymentModel | null;
+  /** Balance before / after this transaction. Every row. */
+  @Field(() => WalletTxnBalanceModel)
+  balance!: WalletTxnBalanceModel;
 }
 
 // ── Inputs ──────────────────────────────────────────────────────────────────
