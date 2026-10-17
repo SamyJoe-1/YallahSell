@@ -1507,8 +1507,12 @@ export class AdminResolver {
     );
   }
 
+  // No grant here on purpose: whoever STARTED a job (staff via `exports.create`,
+  // a merchant via `wallet.export`) must be able to poll it. A permission on
+  // this query made a merchant's export start fine and then be refused on every
+  // poll. Authorisation is the owner check inside `exports.get` — only the user
+  // who started the job can read it.
   @Query(() => ExportJobModel)
-  @Permissions('exports.create')
   adminExportJob(
     @Args('id', { type: () => ID }) id: string,
     @CurrentUser() me: AuthContextUser,

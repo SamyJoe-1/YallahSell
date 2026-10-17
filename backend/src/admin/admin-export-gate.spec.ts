@@ -1,19 +1,43 @@
+import 'reflect-metadata';
 import { AdminResolver } from './admin.resolver';
+import { PERMISSIONS_KEY } from '../authz/permissions.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 
 /**
  * The export gate: `exports.create` opens every admin list; `wallet.export`
  * (what a merchant holds) opens ONLY the wallet sheet.
  */
+describe('adminExportJob (poll)', () => {
+  it('is open to whoever started the job — no grant, the owner check decides', () => {
+    const required = Reflect.getMetadata(
+      PERMISSIONS_KEY,
+      AdminResolver.prototype.adminExportJob,
+    ) as string[] | undefined;
+    expect(required ?? []).toEqual([]);
+  });
+
+  it('hands the caller id to the owner-checked read', async () => {
+    const get = jest.fn().mockResolvedValue({ id: 'job-1' });
+    const resolver = Object.create(AdminResolver.prototype) as unknown as {
+      exports: unknown;
+      adminExportJob: AdminResolver['adminExportJob'];
+    };
+    resolver.exports = { get };
+    await resolver.adminExportJob('job-1', { id: BigInt(7) } as never);
+    expect(get).toHaveBeenCalledWith('job-1', BigInt(7));
+  });
+});
+
 describe('adminStartExport permission gate', () => {
   const me = { id: BigInt(7) } as unknown as AuthContextUser;
 
   function build(grants: string[]) {
     const start = jest.fn().mockResolvedValue({ id: 'job-1' });
-    const resolver = Object.create(AdminResolver.prototype) as AdminResolver & {
+    const resolver = Object.create(AdminResolver.prototype) as unknown as {
       authz: unknown;
       exports: unknown;
       wallet: unknown;
+      adminStartExport: AdminResolver['adminStartExport'];
     };
     resolver.authz = {
       hasAll: (_id: bigint, keys: string[]) =>

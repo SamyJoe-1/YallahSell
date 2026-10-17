@@ -223,6 +223,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
       setJob(started);
 
       let polls = 0;
+      let failedPolls = 0;
       const tick = async (): Promise<void> => {
         polls += 1;
         if (polls > MAX_POLLS) {
@@ -233,6 +234,7 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
           const next = await (buildArgs ? pollOrdersExportJob : pollExportJob)(
             started.id,
           );
+          failedPolls = 0;
           setJob(next);
           if (next.status === "ready") {
             setBusy(false);
@@ -243,9 +245,16 @@ export function ExportDialog({ open, onClose, kind, state, showDate, total, sele
             return;
           }
           timer.current = setTimeout(() => void tick(), POLL_MS);
-        } catch {
-          // A single dropped poll is a network blip, not a failed export. Keep
-          // polling — the job is still running on the server either way.
+        } catch (e) {
+          // A single dropped poll is a network blip, not a failed export — keep
+          // polling. But a poll that keeps failing (job lost, backend or Redis
+          // down) must END the dialog with the reason; retrying forever is what
+          // showed "0 of … rows" with no way out.
+          failedPolls += 1;
+          if (failedPolls >= 3) {
+            fail(friendlyMessage(e).message);
+            return;
+          }
           timer.current = setTimeout(() => void tick(), POLL_MS * 2);
         }
       };
