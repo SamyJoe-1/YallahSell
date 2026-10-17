@@ -43,6 +43,14 @@ import { cn } from "@/lib/cn";
 import { SmartImg } from "@/components/ui/SmartImg";
 import { snapTrack, isTrackTransition } from "@/lib/carousel";
 
+/** A full URL is used as typed (a missing colon — `https//x` — is repaired);
+ *  only a root-relative path flagged external is resolved against the main site. */
+function resolveBannerHref(href: string, isExternal: boolean): string {
+  const h = href.trim().replace(/^(https?)\/\//i, "$1://");
+  if (/^https?:\/\//i.test(h)) return h;
+  return isExternal ? `${SITE.mainUrl}${h.startsWith("/") ? h : `/${h}`}` : h;
+}
+
 const AUTO_MS = 6000;
 /** Pointer travel beyond which the gesture is a swipe, not a click. */
 const DRAG_SLOP_PX = 6;
@@ -306,7 +314,7 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
                     /services/dropshipping, did exactly that). */}
                 {b.href ? (
                   <a
-                    href={b.isExternal ? `${SITE.mainUrl}${b.href}` : b.href}
+                    href={resolveBannerHref(b.href, b.isExternal)}
                     className="block h-full w-full"
                     draggable={false}
                   >
