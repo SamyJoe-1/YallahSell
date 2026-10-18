@@ -37,6 +37,7 @@ export function Logo({
           alt="YallahSell"
           fill
           sizes="175px"
+          quality={60}
           priority={priority}
           className="object-contain object-left"
         />
@@ -47,6 +48,7 @@ export function Logo({
             alt="YallahSell"
             fill
             sizes="175px"
+          quality={60}
             priority={priority}
             className="object-contain object-left dark:hidden"
           />
@@ -55,6 +57,7 @@ export function Logo({
             alt="YallahSell"
             fill
             sizes="175px"
+          quality={60}
             priority={priority}
             className="hidden object-contain object-left dark:block"
           />

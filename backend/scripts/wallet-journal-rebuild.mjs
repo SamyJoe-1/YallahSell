@@ -2,6 +2,11 @@
  * Rebuild ONE wallet's journal history (078) from its wallet transactions, so its
  * statement shows every movement instead of a single "Balance brought forward".
  *
+ *   npm run calc:wallet -- --user=47            dry run (prints the plan)
+ *   npm run calc:wallet -- --user=47 --yes      writes it
+ *   npm run calc:wallet -- --user=47 --undo     puts the original back
+ *   (in Docker: docker compose exec backend npm run calc:wallet -- --user=47 --yes)
+ *
  *   node scripts/wallet-journal-rebuild.mjs --user 47            dry run (prints the plan)
  *   node scripts/wallet-journal-rebuild.mjs --user 47 --yes      writes it
  *   node scripts/wallet-journal-rebuild.mjs --user 47 --undo     puts the original back
@@ -33,7 +38,10 @@ import mariadb from 'mariadb';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: path.join(ROOT, '.env'), quiet: true });
 
+// Accepts both `--user 47` and `--user=47`.
 const arg = (k) => {
+  const eq = process.argv.find((a) => a.startsWith(`${k}=`));
+  if (eq) return eq.slice(k.length + 1);
   const i = process.argv.indexOf(k);
   return i === -1 ? null : process.argv[i + 1];
 };
@@ -42,7 +50,7 @@ const WRITE = process.argv.includes('--yes');
 const UNDO = process.argv.includes('--undo');
 const NOTE = 'Rebuilt from wallet history';
 if (!USER || !/^\d+$/.test(USER)) {
-  console.error('Usage: node scripts/wallet-journal-rebuild.mjs --user <id> [--yes | --undo]');
+  console.error('Usage: npm run calc:wallet -- --user=<id> [--yes | --undo]');
   process.exit(1);
 }
 if (!process.env.DATABASE_URL) {
@@ -113,7 +121,9 @@ try {
   );
   if (!opening) {
     throw new Error(
-      `User ${USER} has no 'opening' journal row — already rebuilt (use --undo first) or born after 078.`,
+      `Wallet #${USER} has no "brought forward" line to rebuild — it was already rebuilt ` +
+        `(to redo it: npm run calc:wallet -- --user=${USER} --undo, then again with --yes) ` +
+        'or the wallet was created after the journal went live (nothing to rebuild).',
     );
   }
 
@@ -143,6 +153,23 @@ try {
   // Plan the rows.
   const rows = [];
   let running = 0;
+  // The wallet's currency: one non-USD currency across its transactions →
+  // the brought-forward line is stated in it at TODAY's rate, so the local
+  // (SAR…) running balance stays unbroken — same rule as migration 079.
+  const curs = [...new Set(txns.map((t) => t.currency_code).filter(Boolean))];
+  let bfCur = 'USD';
+  let bfRate = 1;
+  if (curs.length === 1 && curs[0] !== 'USD') {
+    const [r] = await conn.query(
+      'SELECT MAX(exchange_rate) rate FROM countries WHERE currency_code = ?',
+      [curs[0]],
+    );
+    if (r && r.rate) {
+      bfCur = curs[0];
+      bfRate = Number(r.rate);
+    }
+  }
+
   if (carried !== 0 || txns.length === 0) {
     running = carried;
     const first = txns[0]?.created_at ?? opening.created_at;
@@ -151,9 +178,13 @@ try {
       delta: carried,
       after: running,
       txn: null,
+      bfSrc: Math.round((carried / 100) * bfRate * 100), // cents, in bfCur
       // One second before the first transaction, so it sorts first.
-      at: new Date(new Date(first.replace(' ', 'T')).getTime() - 1000),
-      note: 'Balance brought forward',
+      at: new Date(new Date(String(first).replace(' ', 'T')).getTime() - 1000),
+      note:
+        bfCur === 'USD'
+          ? 'Balance brought forward'
+          : `Balance brought forward (converted at ${bfRate} ${bfCur} per USD on ${new Date().toISOString().slice(0, 10)})`,
     });
   }
   for (const t of txns) {
@@ -173,7 +204,13 @@ try {
 
   console.log('\n  first lines of the rebuilt history:');
   for (const r of rows.slice(0, 5)) {
-    console.log(`    ${String(r.at).slice(0, 19)}  ${r.event.padEnd(16)} ${fmt(r.delta).padStart(10)}  → ${fmt(r.after)}`);
+    // Local time, like the database's own timestamps printed beside it.
+    const p2 = (n) => String(n).padStart(2, '0');
+    const at =
+      r.at instanceof Date
+        ? `${r.at.getFullYear()}-${p2(r.at.getMonth() + 1)}-${p2(r.at.getDate())} ${p2(r.at.getHours())}:${p2(r.at.getMinutes())}:${p2(r.at.getSeconds())}`
+        : String(r.at);
+    console.log(`    ${at.slice(0, 19)}  ${r.event.padEnd(16)} ${fmt(r.delta).padStart(10)}  → ${fmt(r.after)}`);
   }
   if (rows.length > 5) console.log(`    … ${rows.length - 5} more, ending at ${fmt(running)} USD`);
 
@@ -197,8 +234,8 @@ try {
         r.event,
         fmt(r.delta),
         fmt(r.after),
-        t ? t.gross_src : null,
-        t ? t.currency_code : 'USD',
+        t ? t.gross_src : fmt(r.bfSrc ?? r.delta),
+        t ? t.currency_code : bfCur,
         t ? t.id : null,
         t ? t.order_id : null,
         t ? t.epoch : null,

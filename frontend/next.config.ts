@@ -89,6 +89,9 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 2592000,
+    // 60 for the hero poster + logo (Lighthouse "improve image delivery");
+    // 75 stays the default everywhere else. Next 16 rejects unlisted values.
+    qualities: [60, 75],
   },
 
   async rewrites() {

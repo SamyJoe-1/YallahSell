@@ -133,7 +133,8 @@ export function Hero() {
                     fill
                     priority
                     fetchPriority="high"
-                    sizes="(min-width: 1024px) 560px, 100vw"
+                    sizes="(min-width: 1024px) 560px, calc(100vw - 40px)"
+                    quality={60}
                     className="mk-hero-poster object-cover"
                   />
                   <span aria-hidden className="mk-hero-scrim" />
