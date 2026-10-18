@@ -108,7 +108,7 @@ try {
   if (!rollup) throw new Error(`User ${USER} has no wallet.`);
 
   const [opening] = await conn.query(
-    `SELECT * FROM wallet_journal WHERE user_id = ? AND event = 'opening' ORDER BY id LIMIT 1`,
+    `SELECT * FROM wallet_journal WHERE user_id = ? AND event = 'opening' ORDER BY created_at, id LIMIT 1`,
     [USER],
   );
   if (!opening) {

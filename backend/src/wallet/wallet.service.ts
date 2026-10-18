@@ -580,7 +580,10 @@ export class WalletService {
     } else {
       const anchor = await this.db.walletJournal.findFirst({
         where: { userId: row.userId, event: 'opening' },
-        orderBy: { id: 'asc' },
+        // Time order, not id: walks THIS wallet's rows on idx_wj_user_time (the
+        // brought-forward line is its first). Ordering by id would scan the
+        // primary key across every wallet's rows.
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
       const later = await this.db.walletTxn.aggregate({
         where: {
