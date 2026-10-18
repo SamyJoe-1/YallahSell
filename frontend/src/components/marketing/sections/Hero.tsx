@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
-import { useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n-core";
 import { SITE, GULF_COUNTRIES } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { GulfFlag } from "@/components/marketing/GulfFlag";

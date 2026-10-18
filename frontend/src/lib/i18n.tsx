@@ -13,12 +13,19 @@
  *
  * See `lib/marketing/routes.ts` for the URL scheme and the hreflang contract.
  */
+
 import * as React from "react";
-import { readClientPref, writeClientPref } from "./client-prefs";
+import {
+  LocaleProviderBase,
+  useI18n,
+  isRtl,
+  LOCALE_KEY,
+  type Locale,
+  type Translate,
+} from "./i18n-core";
 
-export type Locale = "en" | "ar";
-
-export const LOCALE_KEY = "cs-locale";
+export { useI18n, isRtl, LOCALE_KEY };
+export type { Locale, Translate };
 
 const en = {
   // shell
@@ -2184,121 +2191,51 @@ const ar: Record<MessageKey, string> = {
 
 const DICTS: Record<Locale, Record<MessageKey, string>> = { en, ar };
 
-export function isRtl(locale: Locale): boolean {
-  return locale === "ar";
-}
-
-function readStoredLocale(): Locale {
-  if (typeof window === "undefined") return "en";
-  // Cross-property cookie first (shared with the catalog), localStorage mirror
-  // as fallback — see lib/client-prefs.ts.
-  return readClientPref(LOCALE_KEY) === "ar" ? "ar" : "en";
-}
-
-interface I18nContextValue {
-  locale: Locale;
-  dir: "ltr" | "rtl";
-  t: Translate;
-  setLocale: (locale: Locale) => void;
-}
-
 /**
- * The translate function.
- *
- * `vars` interpolates `{name}` placeholders. Without it every caller formats
- * its own strings, which in an RTL-capable app means the Arabic word order is
- * decided by JavaScript concatenation instead of by the translator — the exact
- * thing a message catalogue exists to prevent.
+ * The dictionary-backed translate function. Lives HERE, not in i18n-core, so
+ * the ~2,000 lines of dashboard strings above are only bundled by routes that
+ * actually render `LocaleProvider` (the dashboard). The public marketing site
+ * uses the lightweight provider in i18n-core and never pulls them in.
  */
-export type Translate = (
-  key: MessageKey,
-  vars?: Record<string, string | number>,
-) => string;
-
-const I18nContext = React.createContext<I18nContextValue | null>(null);
+function makeT(locale: Locale): Translate {
+  return (key, vars) => {
+    // `status.{type}.{code}` falls back to `status.{code}` — the backend's
+    // STATUS_LABEL_KEY always emits the typed form for logistic orders
+    // (e.g. `status.logistic.pending`) but the dictionary only carries an
+    // override for the statuses that actually read differently. Without
+    // this the un-overridden ones (pending) surfaced the raw key on screen.
+    const dictLookup = (k: string): string | undefined => {
+      const loc = DICTS[locale] as Record<string, string | undefined>;
+      const base = en as Record<string, string | undefined>;
+      return loc[k] ?? base[k];
+    };
+    let raw = dictLookup(key);
+    if (raw === undefined && key.startsWith("status.")) {
+      const parts = key.split(".");
+      if (parts.length === 3) raw = dictLookup(`status.${parts[2]}`);
+    }
+    raw ??= key;
+    if (!vars) return raw;
+    // A placeholder with no matching var is left verbatim rather than
+    // replaced with "undefined": a visible {count} is a bug report, an
+    // "undefined" in the UI is a mystery.
+    return raw.replace(/\{(\w+)\}/g, (m, name: string) =>
+      name in vars ? String(vars[name]) : m,
+    );
+  };
+}
 
 export function LocaleProvider({
   children,
   forcedLocale,
 }: {
   children: React.ReactNode;
-  /**
-   * Pins the locale to the URL instead of localStorage.
-   *
-   * The public site serves Arabic from `/ar/*`, and on those routes the URL is
-   * the truth: a visitor who arrives from a search result at `/ar/about` must
-   * see Arabic no matter what a previous session stored, or the page they
-   * landed on is not the page that was indexed. `setLocale` still writes the
-   * preference through, so the choice survives into the dashboard (which has
-   * no locale URLs and reads localStorage as before).
-   */
+  /** See LocaleProviderBase — pins the locale to the URL on public routes. */
   forcedLocale?: Locale;
 }) {
-  const [stored, setLocaleState] = React.useState<Locale>(readStoredLocale);
-  const locale = forcedLocale ?? stored;
-
-  /*
-    Re-assert lang/dir after hydration. The pre-paint script in the root layout
-    sets them before first paint, but React reconciles <html lang="en"> during
-    hydration and clobbers both — leaving Arabic text laid out LTR on every
-    refresh. This syncs the DOM to the provider's locale, which is the only
-    place that knows the truth.
-  */
-  React.useEffect(() => {
-    document.documentElement.lang = locale;
-    document.documentElement.dir = isRtl(locale) ? "rtl" : "ltr";
-  }, [locale]);
-
-  const setLocale = React.useCallback((next: Locale) => {
-    setLocaleState(next);
-    // Under `forcedLocale` this only records the preference — the rendered
-    // locale changes when the caller navigates to the other URL.
-
-    const dir = isRtl(next) ? "rtl" : "ltr";
-    document.documentElement.lang = next;
-    document.documentElement.dir = dir;
-    writeClientPref(LOCALE_KEY, next);
-  }, []);
-
-  const value = React.useMemo<I18nContextValue>(
-    () => ({
-      locale,
-      dir: isRtl(locale) ? "rtl" : "ltr",
-      t: (key, vars) => {
-        // `status.{type}.{code}` falls back to `status.{code}` — the backend's
-        // STATUS_LABEL_KEY always emits the typed form for logistic orders
-        // (e.g. `status.logistic.pending`) but the dictionary only carries an
-        // override for the statuses that actually read differently. Without
-        // this the un-overridden ones (pending) surfaced the raw key on screen.
-        const dictLookup = (k: string): string | undefined => {
-          const loc = DICTS[locale] as Record<string, string | undefined>;
-          const base = en as Record<string, string | undefined>;
-          return loc[k] ?? base[k];
-        };
-        let raw = dictLookup(key);
-        if (raw === undefined && key.startsWith("status.")) {
-          const parts = key.split(".");
-          if (parts.length === 3) raw = dictLookup(`status.${parts[2]}`);
-        }
-        raw ??= key;
-        if (!vars) return raw;
-        // A placeholder with no matching var is left verbatim rather than
-        // replaced with "undefined": a visible {count} is a bug report, an
-        // "undefined" in the UI is a mystery.
-        return raw.replace(/\{(\w+)\}/g, (m, name: string) =>
-          name in vars ? String(vars[name]) : m,
-        );
-      },
-      setLocale,
-    }),
-    [locale, setLocale],
+  return (
+    <LocaleProviderBase forcedLocale={forcedLocale} makeT={makeT}>
+      {children}
+    </LocaleProviderBase>
   );
-
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
-}
-
-export function useI18n(): I18nContextValue {
-  const ctx = React.useContext(I18nContext);
-  if (!ctx) throw new Error("useI18n must be used inside <LocaleProvider>");
-  return ctx;
 }

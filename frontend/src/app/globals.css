@@ -1362,8 +1362,10 @@ html[lang="ar"] .mk-title {
   --wa-green-hover: #096b41;
 }
 .dark {
-  --wa-green: #0f9d63;
-  --wa-green-hover: #12b070;
+  /* #0f9d63 only reached 3.5:1 against the button's white 12px text (AA needs
+     4.5:1); the light-theme emerald passes on both backgrounds. */
+  --wa-green: #0b7a4b;
+  --wa-green-hover: #0e8f58;
 }
 .mk-wa-btn {
   display: inline-flex;

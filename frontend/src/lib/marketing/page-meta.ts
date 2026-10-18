@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { Locale } from "@/lib/i18n";
-import { MARKETING, SITE, type SeoKey } from "@/lib/marketing/content";
+import { SITE, type SeoKey } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import { absoluteUrl, alternatesFor } from "@/lib/marketing/routes";
 import { OG_IMAGE, TWITTER_IMAGE } from "@/lib/marketing/og-meta";
 

@@ -1,4 +1,4 @@
-import { MARKETING } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import { heroOgCard, OG_SIZE, OG_CONTENT_TYPE } from "@/lib/og/card";
 
 /**

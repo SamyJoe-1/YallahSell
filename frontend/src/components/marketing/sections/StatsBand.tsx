@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n-core";
 import { useMarketing } from "@/lib/marketing/content-context";
 import {
   UsersIcon,
@@ -90,18 +90,18 @@ export function StatsBand() {
     <section aria-label={s.title} className="mk-section pt-0">
       <div className="mk-container" ref={rootRef}>
         <h2 className="sr-only">{s.title}</h2>
-        <dl className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
           {s.items.map((item, i) => {
             const Icon = ICONS[i] ?? UsersIcon;
             const parts = splitValue(item.value);
             return (
-              <div key={item.label} className="mk-stat-tile">
+              <li key={item.label} className="mk-stat-tile">
                 <span className="grid h-9 w-9 place-items-center rounded-full bg-[var(--brand-soft)] text-[var(--brand)]">
                   <Icon className="h-4.5 w-4.5" />
                 </span>
                 {/* The animating node is hidden from assistive tech; the final
                     value is announced once from the visually-hidden sibling. */}
-                <dd
+                <p
                   className="mk-stat-value"
                   aria-hidden
                   {...(parts && {
@@ -112,15 +112,15 @@ export function StatsBand() {
                   })}
                 >
                   {item.value}
-                </dd>
-                <dd className="sr-only">{item.value}</dd>
-                <dt className="text-center text-xs font-semibold text-[var(--text-body)] sm:text-sm">
+                </p>
+                <span className="sr-only">{item.value}</span>
+                <p className="text-center text-xs font-semibold text-[var(--text-body)] sm:text-sm">
                   {item.label}
-                </dt>
-              </div>
+                </p>
+              </li>
             );
           })}
-        </dl>
+        </ul>
       </div>
     </section>
   );

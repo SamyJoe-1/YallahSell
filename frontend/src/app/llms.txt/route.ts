@@ -1,4 +1,5 @@
-import { MARKETING, SITE, SERVICE_SLUGS } from "@/lib/marketing/content";
+import { SITE, SERVICE_SLUGS } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 
 const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
 

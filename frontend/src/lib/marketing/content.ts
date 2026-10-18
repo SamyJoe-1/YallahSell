@@ -1,6 +1,4 @@
 import type { Locale } from "@/lib/i18n";
-import enContent from "@/content/marketing/en.json";
-import arContent from "@/content/marketing/ar.json";
 
 /**
  * Marketing site content — the single source of truth for every string on the
@@ -384,8 +382,4 @@ export interface MarketingContent {
   servicePages: Record<ServiceSlug, ServicePageContent>;
 }
 
-const en: MarketingContent = enContent as MarketingContent;
-
-const ar: MarketingContent = arContent as MarketingContent;
-
-export const MARKETING: Record<Locale, MarketingContent> = { en, ar };
+// The bundled copy (`MARKETING`) lives in ./content-data — see the note there.

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { useI18n, type Locale } from "@/lib/i18n";
+import { useI18n, type Locale } from "@/lib/i18n-core";
 import { localizedHref, stripLocale } from "@/lib/marketing/routes";
 import { SITE } from "@/lib/marketing/content";
 import { useMarketing } from "@/lib/marketing/content-context";

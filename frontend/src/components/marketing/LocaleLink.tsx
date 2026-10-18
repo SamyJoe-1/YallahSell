@@ -2,7 +2,7 @@
 
 import NextLink from "next/link";
 import * as React from "react";
-import { useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n-core";
 import { localizedHref } from "@/lib/marketing/routes";
 
 /**

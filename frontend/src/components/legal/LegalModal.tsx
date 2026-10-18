@@ -3,7 +3,8 @@
 import * as React from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
-import { MARKETING, type LegalDocKey } from "@/lib/marketing/content";
+import { type LegalDocKey } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import { LegalDocContent } from "@/components/marketing/LegalDocView";
 
 /**

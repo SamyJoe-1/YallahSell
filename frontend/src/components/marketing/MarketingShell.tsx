@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { LocaleProvider } from "@/lib/i18n";
+import { LiteLocaleProvider as LocaleProvider } from "@/lib/i18n-core";
 import { localeOf } from "@/lib/marketing/routes";
 import { useMarketing } from "@/lib/marketing/content-context";
 import { TopBar } from "@/components/marketing/TopBar";

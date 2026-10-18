@@ -1,4 +1,5 @@
-import { MARKETING, SERVICE_SLUGS, type ServiceSlug } from "@/lib/marketing/content";
+import { SERVICE_SLUGS, type ServiceSlug } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import { ogCard, ogClamp, OG_SIZE, OG_CONTENT_TYPE } from "@/lib/og/card";
 
 /**

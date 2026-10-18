@@ -3,7 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
-import { MARKETING, SITE, type ServiceSlug } from "@/lib/marketing/content";
+import { SITE, type ServiceSlug } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import { services, serviceHref } from "@/lib/dashboard/get-started";
 import { Icon } from "@/components/shell/icons";
 

@@ -1,10 +1,10 @@
 import type { Locale } from "@/lib/i18n";
 import {
   GULF_COUNTRIES,
-  MARKETING,
   SERVICE_SLUGS,
   type ServiceSlug,
 } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 
 /**
  * Content layer for the Get Started page.

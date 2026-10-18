@@ -1,7 +1,7 @@
 import { MetaPixel } from "@/components/analytics/MetaPixel";
 import { MarketingShell } from "@/components/marketing/MarketingShell";
 import { MarketingContentProvider } from "@/lib/marketing/content-context";
-import { getRenderedContent } from "@/lib/marketing/content-store";
+import { getSlimContent } from "@/lib/marketing/content-store";
 
 /**
  * Resolves the public copy on the server (bundled defaults + runtime overrides)
@@ -11,7 +11,7 @@ import { getRenderedContent } from "@/lib/marketing/content-store";
 export default async function MarketingLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  const content = await getRenderedContent();
+  const content = await getSlimContent();
 
   return (
     <>

@@ -1,5 +1,6 @@
 import type { Locale } from "@/lib/i18n";
-import { MARKETING, SITE, SOCIAL_LINKS, SERVICE_SLUGS } from "@/lib/marketing/content";
+import { SITE, SOCIAL_LINKS, SERVICE_SLUGS } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import { absoluteUrl } from "@/lib/marketing/routes";
 
 /**

@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
 import "./globals.css";
-import { DiagnosticsBoot } from "@/components/dev/DiagnosticsBoot";
 import { ThemeGuard } from "@/components/theme/ThemeGuard";
 import { NavigationLoaderProvider } from "@/components/navigation/NavigationLoader";
-import { NotifyHost } from "@/components/feedback/NotifyHost";
-import { ConnectionWatch } from "@/components/feedback/ConnectionWatch";
+import { DeferredHosts } from "@/components/feedback/DeferredHosts";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -118,14 +116,12 @@ export default function RootLayout({
         {/* Restores `.dark` if React's root reconciliation drops it — the
             theme-class counterpart to LocaleProvider's lang/dir re-assert. */}
         <ThemeGuard />
-        <DiagnosticsBoot />
         <NavigationLoaderProvider>{children}</NavigationLoaderProvider>
         {/* Feedback surfaces live OUTSIDE the page tree on purpose: a toast
             fired while a segment is erroring/unmounting still needs a host,
             and the "backend unreachable" banner must survive the page that
             discovered it. */}
-        <ConnectionWatch />
-        <NotifyHost />
+        <DeferredHosts />
       </body>
     </html>
   );

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { FullContentBoundary } from "@/components/marketing/FullContentBoundary";
 import { LegalDocView } from "@/components/marketing/LegalDocView";
 import { pageMetadata } from "@/lib/marketing/page-meta";
 
@@ -9,5 +10,9 @@ export const metadata: Metadata = pageMetadata({
 });
 
 export default function RefundPage() {
-  return <LegalDocView slug="refund" />;
+  return (
+    <FullContentBoundary>
+      <LegalDocView slug="refund" />
+    </FullContentBoundary>
+  );
 }

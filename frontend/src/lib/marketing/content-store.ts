@@ -1,7 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { cache } from "react";
-import { MARKETING, type MarketingContent } from "@/lib/marketing/content";
+import { type MarketingContent } from "@/lib/marketing/content";
+import { MARKETING } from "@/lib/marketing/content-data";
 import type { Locale } from "@/lib/i18n";
 
 /**
@@ -108,6 +109,22 @@ export const getRenderedContent = cache(
   async (): Promise<Record<Locale, MarketingContent>> => {
     const [en, ar] = await Promise.all([getContent("en"), getContent("ar")]);
     return { en, ar };
+  },
+);
+
+/**
+ * The slice the SHARED marketing layout serializes into every public page's
+ * HTML. `legal` (~55 KB across both locales — privacy, terms, refund) and
+ * `seo` (server-only metadata) are two thirds of the full object and are read
+ * by nothing on the other pages, yet they were parsed and hydrated on all of
+ * them. Legal pages re-supply the full content through `FullContentBoundary`.
+ */
+export const getSlimContent = cache(
+  async (): Promise<Record<Locale, MarketingContent>> => {
+    const full = await getRenderedContent();
+    const slim = (c: MarketingContent): MarketingContent =>
+      ({ ...c, legal: undefined, seo: undefined }) as unknown as MarketingContent;
+    return { en: slim(full.en), ar: slim(full.ar) };
   },
 );
 
