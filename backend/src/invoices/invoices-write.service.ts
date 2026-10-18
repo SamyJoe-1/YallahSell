@@ -1,3 +1,4 @@
+import { writeJournal } from '../wallet/wallet-journal';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -423,8 +424,10 @@ export class InvoicesWriteService {
       },
     });
 
+    let resetTxnId: bigint | null = null;
     if (!wb.isZero()) {
-      await tx.walletTxn.create({
+      const adj = await tx.walletTxn.create({
+        select: { id: true },
         data: {
           userId,
           kind: 'adjustment',
@@ -437,6 +440,7 @@ export class InvoicesWriteService {
           decidedAt: new Date(),
         },
       });
+      resetTxnId = adj.id;
     }
 
     await tx.walletRollup.update({
@@ -447,6 +451,18 @@ export class InvoicesWriteService {
         ver: { increment: 1n },
       },
     });
+
+    // Journal the zeroing, AFTER the update (row still locked) — 078.
+    if (!wb.isZero()) {
+      await writeJournal(tx, userId, wb.negated(), {
+        event: 'reset',
+        walletTxnId: resetTxnId,
+        deltaSrc: wb.negated(),
+        currencyCode: 'USD',
+        note: 'Wallet reset',
+        actorId,
+      });
+    }
 
     await tx.walletInvoicePayment.updateMany({
       where: { userId, status: 'pending' },

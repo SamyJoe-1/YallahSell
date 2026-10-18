@@ -260,47 +260,53 @@ export class WalletService {
       args.dateTo ?? '',
     ].join('|');
 
-    return this.cache.getOrLoad(walletListKey(v, sig), WALLET_LIST_TTL, async () => {
-      const [txn, orders] = await Promise.all([
-        this.db.walletTxn.groupBy({
-          by: ['currencyCode'],
-          where,
-          _sum: { grossBase: true, grossSrc: true },
-          _count: { _all: true },
-        }),
-        this.db.order.groupBy({
-          by: ['currencyCode'],
-          where: {
-            ...(userId === null ? {} : { merchantId: userId }),
-            walletTxns: { some: { ...where, kind: 'order' } },
-          },
-          _sum: { grandTotal: true, feesTotal: true },
-        }),
-      ]);
-      const byCur = new Map(
-        orders.map((o) => [
-          o.currencyCode,
-          {
-            cod: o._sum.grandTotal ?? ZERO,
-            fees: o._sum.feesTotal ?? ZERO,
-          },
-        ]),
-      );
-      return txn
-        .map((t) => {
-          const cur = t.currencyCode ?? 'USD';
-          const o = byCur.get(cur);
-          return {
-            currencyCode: cur,
-            count: t._count._all,
-            cod: (o?.cod ?? ZERO).toFixed(2),
-            fees: (o?.fees ?? ZERO).toFixed(2),
-            commission: (t._sum.grossSrc ?? t._sum.grossBase ?? ZERO).toFixed(2),
-            commissionBase: (t._sum.grossBase ?? ZERO).toFixed(2),
-          };
-        })
-        .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
-    });
+    return this.cache.getOrLoad(
+      walletListKey(v, sig),
+      WALLET_LIST_TTL,
+      async () => {
+        const [txn, orders] = await Promise.all([
+          this.db.walletTxn.groupBy({
+            by: ['currencyCode'],
+            where,
+            _sum: { grossBase: true, grossSrc: true },
+            _count: { _all: true },
+          }),
+          this.db.order.groupBy({
+            by: ['currencyCode'],
+            where: {
+              ...(userId === null ? {} : { merchantId: userId }),
+              walletTxns: { some: { ...where, kind: 'order' } },
+            },
+            _sum: { grandTotal: true, feesTotal: true },
+          }),
+        ]);
+        const byCur = new Map(
+          orders.map((o) => [
+            o.currencyCode,
+            {
+              cod: o._sum.grandTotal ?? ZERO,
+              fees: o._sum.feesTotal ?? ZERO,
+            },
+          ]),
+        );
+        return txn
+          .map((t) => {
+            const cur = t.currencyCode ?? 'USD';
+            const o = byCur.get(cur);
+            return {
+              currencyCode: cur,
+              count: t._count._all,
+              cod: (o?.cod ?? ZERO).toFixed(2),
+              fees: (o?.fees ?? ZERO).toFixed(2),
+              commission: (t._sum.grossSrc ?? t._sum.grossBase ?? ZERO).toFixed(
+                2,
+              ),
+              commissionBase: (t._sum.grossBase ?? ZERO).toFixed(2),
+            };
+          })
+          .sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
+      },
+    );
   }
 
   // ── Admin feed: every user's transactions ──────────────────────────────────
@@ -545,55 +551,63 @@ export class WalletService {
   }
 
   /**
-   * The Withdrawn Balance before / after ONE transaction, derived from the
-   * durable balance (`wallet_rollup`, the lifetime figure) by walking BACK over
-   * the approved rows that came after it:
+   * The available balance before / after ONE transaction, and what it changed.
    *
-   *   after  = current balance − Σ approved rows later than this one
-   *   before = after − this row (only if it is approved)
-   *
-   * Exact for every row that still exists, however old: the 30-day purge only
-   * deletes OLD order rows and never touches the rollup, so nothing newer than a
-   * row can be missing. (Summing the rows from zero would be wrong — purged rows
-   * are still in the balance.) One aggregate on `idx_wtxn_status`; cold path.
-   *
-   * A payment stamped its exact before/after when it moved (077) — that wins.
-   * Local figures use the row's own rate (src ÷ base); a USD row has none.
+   * 1. The journal (078) — exact: the transaction's most recent journal row
+   *    carries the balance after it and its own change. Every movement since
+   *    078 is there (settle, reset, approve / hold / reject, withdrawal,
+   *    invoice payment).
+   * 2. A transaction older than the journal: anchored on the journal's
+   *    "balance brought forward" row (the true balance at 078) and walked back
+   *    over the approved rows between this one and it. Exact for every row
+   *    that still exists — the 30-day purge removes only OLD order rows, never
+   *    anything newer than a row being viewed.
+   * Local figures use the row's own rate (src / base); a USD row has none.
    */
   private async balanceAround(
     row: Prisma.WalletTxnGetPayload<Record<string, never>>,
   ): Promise<WalletTxnBalanceModel> {
-    const approved = row.status === 'approved';
-    const stamped = await this.db.walletInvoicePayment.findUnique({
-      where: { walletTxnId: row.id },
-      select: { balanceBeforeBase: true, balanceAfterBase: true },
-    });
-
     let after: Prisma.Decimal;
-    let before: Prisma.Decimal;
-    if (stamped?.balanceBeforeBase != null && stamped.balanceAfterBase != null) {
-      before = stamped.balanceBeforeBase;
-      after = stamped.balanceAfterBase;
-    } else {
-      const [rollup, later] = await Promise.all([
-        this.db.walletRollup.findUnique({ where: { userId: row.userId } }),
-        this.db.walletTxn.aggregate({
-          where: {
-            userId: row.userId,
-            status: 'approved',
-            OR: [
-              { createdAt: { gt: row.createdAt } },
-              { createdAt: row.createdAt, id: { gt: row.id } },
-            ],
-          },
-          _sum: { grossBase: true },
-        }),
-      ]);
-      after = (rollup?.withdrawnBase ?? ZERO).sub(later._sum.grossBase ?? ZERO);
-      before = approved ? after.sub(row.grossBase) : after;
-    }
+    let change: Prisma.Decimal;
 
-    // src per 1 USD for THIS row, from its own two amounts.
+    const journaled = await this.db.walletJournal.findFirst({
+      where: { walletTxnId: row.id },
+      orderBy: { id: 'desc' },
+    });
+    if (journaled) {
+      after = journaled.balanceAfterBase;
+      change = journaled.deltaBase;
+    } else {
+      const anchor = await this.db.walletJournal.findFirst({
+        where: { userId: row.userId, event: 'opening' },
+        orderBy: { id: 'asc' },
+      });
+      const later = await this.db.walletTxn.aggregate({
+        where: {
+          userId: row.userId,
+          status: 'approved',
+          OR: [
+            { createdAt: { gt: row.createdAt } },
+            { createdAt: row.createdAt, id: { gt: row.id } },
+          ],
+          // Only the rows between this one and the anchor: everything after
+          // the anchor is already inside the anchor's successors.
+          ...(anchor ? { AND: [{ createdAt: { lt: anchor.createdAt } }] } : {}),
+        },
+        _sum: { grossBase: true },
+      });
+      const base = anchor
+        ? anchor.balanceAfterBase
+        : ((
+            await this.db.walletRollup.findUnique({
+              where: { userId: row.userId },
+            })
+          )?.withdrawnBase ?? ZERO);
+      after = base.sub(later._sum.grossBase ?? ZERO);
+      change = row.status === 'approved' ? row.grossBase : ZERO;
+    }
+    const before = after.sub(change);
+
     const usd = row.currencyCode && row.currencyCode !== 'USD';
     const rate =
       usd && row.grossSrc && !row.grossBase.isZero()
@@ -605,8 +619,10 @@ export class WalletService {
     return {
       beforeBase: before.toFixed(2),
       afterBase: after.toFixed(2),
+      changeBase: change.toFixed(2),
       beforeSrc: local(before),
       afterSrc: local(after),
+      changeSrc: local(change),
       currencyCode: rate ? (row.currencyCode ?? null) : null,
     };
   }
@@ -733,7 +749,9 @@ export class WalletService {
     if (codes.size !== 1) return usd;
     let local = ZERO;
     for (const g of groups) {
-      local = local.add((g._sum.projectedPayoutBase ?? ZERO).mul(g.exchangeRate));
+      local = local.add(
+        (g._sum.projectedPayoutBase ?? ZERO).mul(g.exchangeRate),
+      );
     }
     return { amount: local.toFixed(2), currency: [...codes][0] };
   }

@@ -7,6 +7,7 @@ import { AppException } from '../common/errors/app.exception';
 import { walletOverviewKey } from './wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { WalletService } from './wallet.service';
+import { writeJournal, type JournalEntry } from './wallet-journal';
 
 /** Prisma transaction client. The settlement hooks demand one. */
 type Tx = Prisma.TransactionClient;
@@ -89,8 +90,9 @@ export class WalletWriteService {
     const grossSrc = g[0]?._sum.amount ?? new D(0);
     if (grossBase.isZero()) return;
 
+    let txnId: bigint;
     try {
-      await tx.walletTxn.create({
+      const created = await tx.walletTxn.create({
         data: {
           userId: order.merchantId,
           kind: 'order',
@@ -101,7 +103,9 @@ export class WalletWriteService {
           currencyCode: order.currencyCode,
           status: 'approved',
         },
+        select: { id: true },
       });
+      txnId = created.id;
     } catch (e) {
       if (
         e instanceof Prisma.PrismaClientKnownRequestError &&
@@ -112,7 +116,19 @@ export class WalletWriteService {
       throw e;
     }
 
-    await this.applyRollupDelta(tx, order.merchantId, { withdrawn: grossBase });
+    await this.applyRollupDelta(
+      tx,
+      order.merchantId,
+      { withdrawn: grossBase },
+      {
+        event: 'order_settled',
+        walletTxnId: txnId,
+        orderId: order.id,
+        epoch: order.epoch,
+        deltaSrc: grossSrc,
+        currencyCode: order.currencyCode,
+      },
+    );
   }
 
   /**
@@ -142,7 +158,15 @@ export class WalletWriteService {
         r.status === 'approved'
           ? { withdrawn: r.grossBase.negated() }
           : { pending: r.grossBase.negated() };
-      await this.applyRollupDelta(tx, r.userId, delta);
+      await this.applyRollupDelta(tx, r.userId, delta, {
+        event: 'order_reversed',
+        walletTxnId: r.id,
+        orderId: r.orderId,
+        epoch: r.epoch,
+        deltaSrc: r.grossSrc?.negated() ?? null,
+        currencyCode: r.currencyCode,
+        note: 'Order reset',
+      });
     }
   }
 
@@ -186,7 +210,17 @@ export class WalletWriteService {
         decidedAt: new Date(),
       },
     });
-    await this.applyRollupDelta(tx, p.userId, { withdrawn: p.amountBase });
+    await this.applyRollupDelta(
+      tx,
+      p.userId,
+      { withdrawn: p.amountBase },
+      {
+        event: 'invoice_payment',
+        walletTxnId: row.id,
+        deltaSrc: p.amountSrc,
+        currencyCode: p.currencyCode,
+      },
+    );
     return row.id;
   }
 
@@ -228,7 +262,17 @@ export class WalletWriteService {
         decidedAt: new Date(),
       },
     });
-    await this.applyRollupDelta(tx, p.userId, { withdrawn: signed });
+    await this.applyRollupDelta(
+      tx,
+      p.userId,
+      { withdrawn: signed },
+      {
+        event: 'withdrawal',
+        walletTxnId: row.id,
+        deltaSrc: p.amountSrc.negated(),
+        currencyCode: p.currencyCode,
+      },
+    );
     return row.id;
   }
 
@@ -265,10 +309,32 @@ export class WalletWriteService {
 
       const from = this.bucketDelta(row.status, row.grossBase.negated());
       const to = this.bucketDelta(next, row.grossBase);
-      await this.applyRollupDelta(tx, row.userId, {
-        pending: (from.pending ?? new D(0)).add(to.pending ?? new D(0)),
-        withdrawn: (from.withdrawn ?? new D(0)).add(to.withdrawn ?? new D(0)),
-      });
+      const withdrawn = (from.withdrawn ?? new D(0)).add(
+        to.withdrawn ?? new D(0),
+      );
+      // Same direction and proportion in the row's own currency.
+      const deltaSrc =
+        row.grossSrc && !row.grossBase.isZero()
+          ? withdrawn.mul(row.grossSrc).div(row.grossBase)
+          : null;
+      await this.applyRollupDelta(
+        tx,
+        row.userId,
+        {
+          pending: (from.pending ?? new D(0)).add(to.pending ?? new D(0)),
+          withdrawn,
+        },
+        {
+          event: 'status_change',
+          walletTxnId: row.id,
+          orderId: row.orderId,
+          epoch: row.epoch,
+          deltaSrc,
+          currencyCode: row.currencyCode,
+          note: `${row.status} -> ${next}`,
+          actorId,
+        },
+      );
 
       await tx.walletTxn.update({
         where: { id: row.id },
@@ -393,6 +459,9 @@ export class WalletWriteService {
     tx: Tx,
     userId: bigint,
     d: { pending?: Prisma.Decimal; withdrawn?: Prisma.Decimal },
+    // REQUIRED, not optional: every path that can move the balance must say
+    // what moved it, so a new write path cannot silently skip the journal (078).
+    journal: JournalEntry,
   ): Promise<void> {
     const pending = d.pending ?? new D(0);
     const withdrawn = d.withdrawn ?? new D(0);
@@ -412,5 +481,10 @@ export class WalletWriteService {
         ver: { increment: 1n },
       },
     });
+
+    // Available-balance moves only (the statement tracks the available balance).
+    if (!withdrawn.isZero()) {
+      await writeJournal(tx, userId, withdrawn, journal);
+    }
   }
 }

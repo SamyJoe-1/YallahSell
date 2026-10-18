@@ -8,6 +8,8 @@ import type { AuthContextUser } from '../auth/auth.types';
 import { AuthzService } from '../authz/authz.service';
 import { WalletService, type WalletViewer } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
+import { WalletStatementService } from './wallet-statement.service';
+import { ExportJobModel } from '../admin/admin.models';
 import {
   SetWalletTxnStatusInput,
   WalletCountryModel,
@@ -44,7 +46,27 @@ export class WalletResolver {
     private readonly wallet: WalletService,
     private readonly write: WalletWriteService,
     private readonly authz: AuthzService,
+    private readonly statements: WalletStatementService,
   ) {}
+
+  /**
+   * Start a wallet statement PDF (078): opening balance, every movement and
+   * closing balance for the wallet table's CURRENT filters (date window, order
+   * ids, type, kind, status, currency, amount, countries). A background job — poll it
+   * with `adminExportJob(id)`, download from `downloadUrl` (owner-checked).
+   * Scoped like the grid: a merchant gets his own wallet; `userId` is honoured
+   * only for `wallet.viewAll`.
+   */
+  @Mutation(() => ExportJobModel)
+  @Permissions('wallet.view')
+  async walletStartStatement(
+    @Args() args: WalletTxnListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<ExportJobModel> {
+    // The wallet table's own args — the statement prints exactly the filters
+    // on screen (validated by the same DTO as the grid).
+    return this.statements.start(await this.viewer(me), args);
+  }
 
   private async viewer(me: AuthContextUser): Promise<WalletViewer> {
     return {

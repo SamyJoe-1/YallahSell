@@ -6,6 +6,8 @@ import { WalletResolver } from './wallet.resolver';
 import { WalletService } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
 import { WalletPurgeService } from './wallet-purge.service';
+import { WalletStatementService } from './wallet-statement.service';
+import { ExportModule } from '../export/export.module';
 
 /**
  * Wallet (031).
@@ -29,12 +31,14 @@ import { WalletPurgeService } from './wallet-purge.service';
  * ActivityModule is @Global (ActivityService likewise).
  */
 @Module({
-  imports: [CacheModule, AuthModule, AuthzModule],
+  // ExportModule: the statement PDF rides the export job runner + PDF builder.
+  imports: [CacheModule, AuthModule, AuthzModule, ExportModule],
   providers: [
     WalletResolver,
     WalletService,
     WalletWriteService,
     WalletPurgeService,
+    WalletStatementService,
   ],
   // WalletWriteService → OrderApplyService (settlement hooks).
   // WalletService     → AdminResolver (the wallet-txn export fetcher).

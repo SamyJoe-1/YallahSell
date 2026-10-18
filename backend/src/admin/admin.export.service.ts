@@ -67,7 +67,19 @@ interface JobState {
   filename: string;
   windowLabel: string;
   error?: string;
+  /** File type on disk. Absent on xlsx jobs (the original kind). */
+  ext?: 'xlsx' | 'pdf';
 }
+
+/**
+ * A job that builds its own file (e.g. the wallet statement PDF) instead of a
+ * sheet from paged rows. It reports progress through `progress`, returns the
+ * finished bytes, and gets the same Redis state, polling, owner check and
+ * one-shot download as every export.
+ */
+export type CustomJobWork = (
+  progress: (done: number, total: number) => Promise<void>,
+) => Promise<Buffer>;
 
 /**
  * Export jobs.
@@ -292,23 +304,90 @@ export class AdminExportService {
     return this.toModel(state);
   }
 
+  /**
+   * Register a job that produces its own file (see {@link CustomJobWork}).
+   * Returns before any work is done — the caller polls `adminExportJob`.
+   */
+  async startCustom(
+    opts: {
+      ownerId: bigint;
+      filename: string;
+      windowLabel: string;
+      ext: 'xlsx' | 'pdf';
+    },
+    work: CustomJobWork,
+  ): Promise<ExportJobModel> {
+    const state: JobState = {
+      id: randomUUID(),
+      ownerId: String(opts.ownerId),
+      status: 'queued',
+      percent: 0,
+      rowsDone: 0,
+      rowsTotal: 0,
+      filename: opts.filename,
+      windowLabel: opts.windowLabel,
+      ext: opts.ext,
+    };
+    await this.put(state);
+
+    const run = async (): Promise<void> => {
+      try {
+        state.status = 'running';
+        await this.put(state);
+        const buf = await work(async (done, total) => {
+          state.rowsDone = done;
+          state.rowsTotal = total;
+          state.percent =
+            total === 0 ? 50 : Math.min(95, Math.floor((done / total) * 95));
+          await this.put(state);
+        });
+        await mkdir(this.dir, { recursive: true });
+        await writeFile(join(this.dir, `${state.id}.${opts.ext}`), buf);
+        state.status = 'ready';
+        state.percent = 100;
+        await this.put(state);
+      } catch (e: unknown) {
+        state.status = 'failed';
+        state.error =
+          e instanceof AppException
+            ? e.message
+            : 'The file could not be generated. Please try again.';
+        await this.put(state);
+        this.logger.error(
+          `job ${state.id} failed: ${e instanceof Error ? e.stack : String(e)}`,
+        );
+      }
+    };
+    // Fire and forget; `run` never rejects (it fails the JOB, not the API).
+    void run();
+    return this.toModel(state);
+  }
+
   /** Read the finished file once, then delete it. */
   async take(
     id: string,
     viewerId: bigint,
-  ): Promise<{ buf: Buffer; filename: string }> {
+  ): Promise<{ buf: Buffer; filename: string; contentType: string }> {
     const state = await this.cache.get<JobState>(this.key(id));
     if (!state) throw AppException.notFound('Export job not found or expired.');
     if (state.ownerId !== String(viewerId)) throw AppException.forbidden();
     if (state.status !== 'ready') {
       throw AppException.validation('Export is not ready yet.');
     }
-    const path = join(this.dir, `${id}.xlsx`);
+    const ext = state.ext ?? 'xlsx';
+    const path = join(this.dir, `${id}.${ext}`);
     const buf = await readFile(path);
     // Best-effort cleanup — a failed unlink must not fail the download the
     // user is already receiving. The TTL sweeps the rest.
     void unlink(path).catch(() => undefined);
-    return { buf, filename: state.filename };
+    return {
+      buf,
+      filename: state.filename,
+      contentType:
+        ext === 'pdf'
+          ? 'application/pdf'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
   }
 
   private toModel(s: JobState): ExportJobModel {

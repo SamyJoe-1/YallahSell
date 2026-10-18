@@ -28,11 +28,11 @@ export class AdminExportController {
     @Req() req: AuthedRequest,
     @Res() res: Response,
   ): Promise<void> {
-    const { buf, filename } = await this.exports.take(id, req.user.id);
-    res.setHeader(
-      'Content-Type',
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    const { buf, filename, contentType } = await this.exports.take(
+      id,
+      req.user.id,
     );
+    res.setHeader('Content-Type', contentType);
     // Server-generated (`<kind>-<date>.xlsx`), never user input, so there is no
     // header-injection surface in this filename.
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

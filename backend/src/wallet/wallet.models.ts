@@ -280,8 +280,11 @@ export class WalletTxnPaymentModel {
 export class WalletTxnBalanceModel {
   @Field() beforeBase!: string;
   @Field() afterBase!: string;
+  /** What this transaction did to the balance (0 if it never counted). */
+  @Field() changeBase!: string;
   @Field(() => String, { nullable: true }) beforeSrc!: string | null;
   @Field(() => String, { nullable: true }) afterSrc!: string | null;
+  @Field(() => String, { nullable: true }) changeSrc!: string | null;
   /** The currency `*Src` is in; null when the row is USD only. */
   @Field(() => String, { nullable: true }) currencyCode!: string | null;
 }

@@ -2965,6 +2965,7 @@ type Mutation {
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
+  walletStartStatement(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): ExportJob!
 }
 
 type MyInvoiceModel {
@@ -5855,6 +5856,8 @@ type WalletTxnBalance {
   afterSrc: String
   beforeBase: String!
   beforeSrc: String
+  changeBase: String!
+  changeSrc: String
   currencyCode: String
 }
 

@@ -2,7 +2,14 @@
 
 import * as React from "react";
 import { DataTable } from "@/components/table/DataTable";
-import { Pill, DateCell, EyeIcon, TrashIcon } from "@/components/table/cells";
+import {
+  Pill,
+  DateCell,
+  EyeIcon,
+  TrashIcon,
+  PrinterIcon,
+  openWalletTxnPrint,
+} from "@/components/table/cells";
 import { Icon } from "@/components/shell/icons";
 import type { BulkAction, Column, FilterDef } from "@/components/table/types";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -359,6 +366,13 @@ export default function TransactionsPage() {
             icon: <EyeIcon />,
             tone: "primary",
             onSelect: setDetails,
+          },
+          {
+            key: "print",
+            label: "Print",
+            icon: <PrinterIcon />,
+            tone: "default",
+            onSelect: (r) => openWalletTxnPrint(r.id),
           },
           {
             key: "delete",

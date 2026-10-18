@@ -1,5 +1,6 @@
 import { gql } from "../graphql";
-import type { PageInfo, TablePage } from "@/components/table/types";
+import type { DatePreset, PageInfo, TablePage } from "@/components/table/types";
+import type { ExportJob } from "./exports";
 
 /**
  * Wallet (031).
@@ -139,10 +140,33 @@ export interface WalletTxnDetail {
 export interface WalletTxnBalance {
   beforeBase: string;
   afterBase: string;
+  /** What this transaction did to the balance ("0.00" if it never counted). */
+  changeBase: string;
   /** Null for a USD-only row. */
   beforeSrc: string | null;
   afterSrc: string | null;
+  changeSrc: string | null;
   currencyCode: string | null;
+}
+
+/**
+ * Start a wallet statement PDF for EXACTLY the wallet table's current filters:
+ * `q` is the same query the table's own list request is built from (date
+ * window, order ids, type, kind, status, currency, amount, countries, userId).
+ * A background job — poll it with `pollExportJob`, fetch `downloadUrl` when
+ * ready.
+ */
+export async function startWalletStatement(q: URLSearchParams): Promise<ExportJob> {
+  const r = await gql<{ walletStartStatement: ExportJob }>(
+    `mutation WalletStartStatement(${LIST_VARS}) {
+       walletStartStatement(${LIST_ARGS}) {
+         id status percent rowsDone rowsTotal filename downloadUrl error windowLabel
+       }
+     }`,
+    listVars(q),
+    { auth: true },
+  );
+  return r.walletStartStatement;
 }
 
 export interface WalletTxnPayment {
@@ -328,7 +352,9 @@ export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
            direction source note proofUrl currencyCode amountSrc amountBase
            requestedAt decidedAt decidedByLabel
          }
-         balance { beforeBase afterBase beforeSrc afterSrc currencyCode }
+         balance {
+           beforeBase afterBase changeBase beforeSrc afterSrc changeSrc currencyCode
+         }
        }
      }`,
     { id },

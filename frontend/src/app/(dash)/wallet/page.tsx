@@ -3,7 +3,14 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { DataTable } from "@/components/table/DataTable";
-import { Pill, DateCell, EyeIcon } from "@/components/table/cells";
+import {
+  Pill,
+  DateCell,
+  EyeIcon,
+  PrinterIcon,
+  openWalletTxnPrint,
+} from "@/components/table/cells";
+import { StatementDialog } from "./StatementDialog";
 import type { Column, FilterDef } from "@/components/table/types";
 import { useDashboardUser } from "@/components/shell/DashboardShell";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -311,9 +318,19 @@ export default function WalletPage() {
     };
   }, [totals]);
 
+  // The table's current query (every filter + userId), so "Print statement"
+  // prints exactly what is on screen — no separate period picker.
+  const lastQuery = React.useRef<URLSearchParams>(new URLSearchParams());
+  const [statement, setStatement] = React.useState<{
+    query: URLSearchParams;
+    tab: Window | null;
+  } | null>(null);
+  const closeStatement = React.useCallback(() => setStatement(null), []);
+
   const load = React.useCallback(
     (q: URLSearchParams) => {
       if (userId) q.set("userId", userId);
+      lastQuery.current = new URLSearchParams(q);
       // Totals ignore the page, so they ride beside the page request and are
       // cached server-side apart from it. A failed totals call must not break
       // the table — the footer just falls back to the visible page.
@@ -343,7 +360,33 @@ export default function WalletPage() {
         hideHeader
         footer={footer}
         visibleRows={8}
+        toolbarActions={[
+          {
+            key: "print-statement",
+            label: "Print statement",
+            icon: <PrinterIcon />,
+            onSelect: () => {
+              // Open the tab inside the click (popup blockers allow only that);
+              // the dialog points it at the PDF when it is ready.
+              const tab = window.open("", "_blank");
+              if (tab) {
+                tab.document.title = "Preparing statement…";
+                tab.document.body.style.font = "14px system-ui, sans-serif";
+                tab.document.body.textContent = "Preparing your wallet statement…";
+              }
+              setStatement({ query: new URLSearchParams(lastQuery.current), tab });
+            },
+          },
+        ]}
         rowActions={[
+          {
+            key: "print",
+            label: "Print",
+            icon: <PrinterIcon />,
+            tone: "default",
+            onSelect: (r) => openWalletTxnPrint(r.id),
+            permission: "wallet.view",
+          },
           {
             key: "details",
             label: "Details",
@@ -353,6 +396,12 @@ export default function WalletPage() {
             permission: "wallet.view",
           },
         ]}
+      />
+
+      <StatementDialog
+        query={statement?.query ?? null}
+        tab={statement?.tab ?? null}
+        onClose={closeStatement}
       />
 
       <WalletTxnDrawer

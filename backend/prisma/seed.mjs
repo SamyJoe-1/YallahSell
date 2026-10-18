@@ -121,7 +121,7 @@ async function main() {
   // Demo accounts (2FA off for easy testing; toggle in account settings later)
   const mkUser = async (email, first, last, roleId, password) => {
     const hash = await argon2.hash(password);
-    return prisma.user.upsert({
+    const user = await prisma.user.upsert({
       where: { email },
       update: { roleId, status: 'active', emailVerifiedAt: new Date() },
       create: {
@@ -133,6 +133,15 @@ async function main() {
         countryCode: 'MA', roleId,
       },
     });
+    // Permissions resolve from user_roles, not the users.role_id pointer (see
+    // AuthzService.loadEffectivePermissions). Without this membership row the
+    // account shows its role label but holds zero permissions.
+    await prisma.userRole.upsert({
+      where: { userId_roleId: { userId: user.id, roleId } },
+      update: {},
+      create: { userId: user.id, roleId },
+    });
+    return user;
   };
   await mkUser('admin@clickshare.store', 'Admin', 'User', roleByKey['developer'].id, 'Admin@12345');
   await mkUser('seller@clickshare.store', 'Demo', 'Seller', roleByKey['merchant'].id, 'Seller@12345');

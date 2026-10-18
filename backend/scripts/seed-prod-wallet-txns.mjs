@@ -102,6 +102,22 @@ function toJson(value) {
   return JSON.stringify(value, (_k, v) => (typeof v === 'bigint' ? Number(v) : v), 2);
 }
 
+
+/**
+ * 078 — every change to wallet_rollup.withdrawn_base must leave a wallet_journal
+ * row with the balance AFTER it, written in the same transaction, after the
+ * rollup update. This script moves balances directly, so it journals directly.
+ */
+async function journal(conn, userId, delta, note) {
+  if (!delta) return;
+  const [r] = await conn.query('SELECT withdrawn_base FROM wallet_rollup WHERE user_id = ? FOR UPDATE', [userId]);
+  await conn.query(
+    `INSERT INTO wallet_journal (user_id, event, delta_base, balance_after_base, currency_code, note)
+     VALUES (?, 'adjustment', ?, ?, 'USD', ?)`,
+    [userId, delta, r ? r.withdrawn_base : 0, note],
+  );
+}
+
 async function main() {
   const opts = connOpts();
   const conn = await mariadb.createConnection(opts);
@@ -187,6 +203,7 @@ async function main() {
        ON DUPLICATE KEY UPDATE withdrawn_base = withdrawn_base + VALUES(withdrawn_base), ver = ver + 1`,
       [MERCHANT, chunkTotal],
     );
+    await journal(conn, MERCHANT, chunkTotal, 'Seeded order settlements');
     await conn.commit();
     console.log(`Committed ${Math.min(i + chunk, pending.length)}/${pending.length} wallet_txn rows.`);
     await writeFile(MANIFEST_PATH, toJson(manifest));
@@ -239,6 +256,7 @@ async function undo(conn) {
     await conn.query(`DELETE FROM wallet_txn WHERE id IN (${ph})`, ids);
     if (totalGrossBase !== 0) {
       await conn.query('UPDATE wallet_rollup SET withdrawn_base = withdrawn_base - ?, ver = ver + 1 WHERE user_id = ?', [totalGrossBase, manifest.merchantId]);
+      await journal(conn, manifest.merchantId, -totalGrossBase, 'Seed undo');
     }
     await conn.commit();
   }
@@ -281,7 +299,10 @@ async function reconcile(conn, merchant) {
       await conn.query(`DELETE FROM wallet_txn WHERE id IN (${ph})`, batch);
       await conn.commit();
     }
+    await conn.beginTransaction();
     await conn.query('UPDATE wallet_rollup SET withdrawn_base = withdrawn_base - ?, ver = ver + 1 WHERE user_id = ?', [total, merchant]);
+    await journal(conn, merchant, -total, 'Seed reconcile');
+    await conn.commit();
     console.log('wallet_txn rows removed, withdrawn_base decremented.');
   }
 

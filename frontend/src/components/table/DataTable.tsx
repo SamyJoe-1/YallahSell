@@ -77,6 +77,12 @@ export interface DataTableProps<Row> {
    * the merchant on screen. Merged over `state.values` for the export only.
    */
   exportExtra?: Record<string, string>;
+  /**
+   * Extra buttons on the filter/export toolbar (e.g. the wallet's "Print"),
+   * shown beside Export. Unlike `headerActions` they stay visible when
+   * `hideHeader` is set.
+   */
+  toolbarActions?: HeaderAction[];
   columns: Array<Column<Row>>;
   filters: FilterDef[];
   headerActions?: HeaderAction[];
@@ -148,6 +154,7 @@ export function DataTable<Row>({
   exportArgs,
   exportColumns,
   exportExtra,
+  toolbarActions = [],
   columns,
   filters,
   headerActions = [],
@@ -203,6 +210,7 @@ export function DataTable<Row>({
   const visibleRowActions = rowActions.filter((a) => has(a.permission));
   const visibleBulkActions = bulkActions.filter((a) => has(a.permission));
   const visibleHeaderActions = headerActions.filter((a) => has(a.permission));
+  const visibleToolbarActions = toolbarActions.filter((a) => has(a.permission));
 
   // Serialise state once; both the loader and the effect key read this exact
   // string, so a load can never be triggered by a change the query did not see.
@@ -467,6 +475,13 @@ export function DataTable<Row>({
               t={t}
             />
           )}
+
+          {visibleToolbarActions.map((a) => (
+            <Button key={a.key} size="sm" variant={a.variant ?? "outline"} onClick={a.onSelect}>
+              {a.icon}
+              {a.label}
+            </Button>
+          ))}
 
           {exportKind && (
             <Button size="sm" variant="outline" onClick={() => setExportOpen(true)}>
@@ -853,7 +868,7 @@ export function DataTable<Row>({
           onFilters={() => setFilterOpen(true)}
           onSearch={() => setSearchOpen(true)}
           onExport={exportKind ? () => setExportOpen(true) : undefined}
-          actions={visibleHeaderActions}
+          actions={[...visibleHeaderActions, ...visibleToolbarActions]}
           activeFilters={table.activeCount}
           searchActive={Boolean(state.values.search)}
           t={t}

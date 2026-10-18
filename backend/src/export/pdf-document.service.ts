@@ -9,11 +9,11 @@ const PdfPrinter = require('pdfmake') as new (
 };
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const vfsRaw = require('pdfmake/build/vfs_fonts.js') as Record<string, unknown>;
-const VFS: Record<string, string> = (
-  (vfsRaw.pdfMake as { vfs?: Record<string, string> } | undefined)?.vfs ??
+const VFS: Record<string, string> = ((
+  vfsRaw.pdfMake as { vfs?: Record<string, string> } | undefined
+)?.vfs ??
   (vfsRaw.vfs as Record<string, string> | undefined) ??
-  vfsRaw
-) as Record<string, string>;
+  vfsRaw) as Record<string, string>;
 
 /**
  * A generic, section-agnostic PDF builder — provenance header, then N plain
@@ -54,6 +54,18 @@ export interface PdfSection {
    * length, table 2 always opens clean rather than mid-page.
    */
   pageBreakBefore?: boolean;
+  /** A bold closing row (e.g. period totals), drawn after the data rows. */
+  footerRow?: Array<string | number | null | undefined>;
+  /** Shade every other row — easier to follow a long ledger across a page. */
+  zebra?: boolean;
+}
+
+/** One line of the boxed key/value summary under the title. */
+export interface PdfSummaryLine {
+  label: string;
+  value: string;
+  /** Emphasise (opening / closing balance). */
+  strong?: boolean;
 }
 
 export interface PdfDocOptions {
@@ -63,6 +75,12 @@ export interface PdfDocOptions {
   sections: PdfSection[];
   /** Landscape when a section is very wide. Default portrait. */
   landscape?: boolean;
+  /** Boxed key/value block between the meta lines and the first section. */
+  summary?: PdfSummaryLine[];
+  /** Small print under the summary (e.g. where records begin). */
+  summaryNote?: string;
+  /** Repeated at the top of every page after the first (e.g. merchant + period). */
+  runningHeader?: string;
 }
 
 @Injectable()
@@ -96,6 +114,42 @@ export class PdfDocumentService {
       },
     ];
 
+    if (opts.summary && opts.summary.length > 0) {
+      content.push({
+        table: {
+          widths: ['*', 'auto'],
+          body: opts.summary.map((l) => [
+            { text: l.label, bold: l.strong, color: '#333333' },
+            {
+              text: l.value,
+              bold: l.strong,
+              alignment: 'right',
+              fontSize: l.strong ? 9 : 7.5,
+            },
+          ]),
+        },
+        layout: {
+          hLineWidth: (i: number, node: { table: { body: unknown[] } }) =>
+            i === 0 || i === node.table.body.length ? 0.75 : 0.25,
+          vLineWidth: (i: number) => (i === 0 || i === 2 ? 0.75 : 0),
+          hLineColor: () => '#999999',
+          vLineColor: () => '#999999',
+          paddingLeft: () => 6,
+          paddingRight: () => 6,
+          paddingTop: () => 3,
+          paddingBottom: () => 3,
+        },
+        margin: [0, 0, 0, opts.summaryNote ? 3 : 10],
+      });
+      if (opts.summaryNote) {
+        content.push({
+          text: opts.summaryNote,
+          style: 'note',
+          margin: [0, 0, 0, 10],
+        });
+      }
+    }
+
     for (const section of opts.sections) {
       content.push({
         text: section.heading,
@@ -123,6 +177,15 @@ export class PdfDocumentService {
         note: { fontSize: 6.5, color: '#666666', margin: [0, 0, 0, 3] },
         th: { bold: true, fontSize: 7, color: '#222222' },
       },
+      header: (currentPage: number) =>
+        opts.runningHeader && currentPage > 1
+          ? {
+              text: opts.runningHeader,
+              fontSize: 6.5,
+              color: '#777777',
+              margin: [28, 14, 28, 0],
+            }
+          : null,
       footer: (currentPage: number, pageCount: number) => ({
         text: `${currentPage} / ${pageCount}`,
         alignment: 'center',
@@ -172,10 +235,33 @@ export class PdfDocumentService {
           ]),
     ];
 
+    if (section.footerRow && section.rows.length > 0) {
+      body.push(
+        section.footerRow.map((cell, i) => ({
+          text: cell === null || cell === undefined ? '' : String(cell),
+          alignment: section.columns[i]?.align ?? 'left',
+          bold: true,
+          noWrap: false,
+        })),
+      );
+    }
+    const last = body.length;
+
     return {
       table: { headerRows: 1, dontBreakRows: true, widths, body },
       layout: {
-        hLineWidth: (i: number) => (i === 1 ? 0.75 : 0.25),
+        fillColor: (i: number) =>
+          // Shading is opt-in (zebra / footerRow), so existing report PDFs
+          // keep their exact look.
+          i === 0 && (section.zebra || section.footerRow)
+            ? '#f1f1f1'
+            : section.footerRow && i === last - 1
+              ? '#f1f1f1'
+              : section.zebra && i % 2 === 0
+                ? '#fafafa'
+                : null,
+        hLineWidth: (i: number) =>
+          i === 1 || (section.footerRow && i === last - 1) ? 0.75 : 0.25,
         vLineWidth: () => 0.25,
         hLineColor: () => '#bbbbbb',
         vLineColor: () => '#dddddd',

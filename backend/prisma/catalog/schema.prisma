@@ -2321,6 +2321,34 @@ model WalletTxn {
   @@map("wallet_txn")
 }
 
+/// 078 — one row per change to a wallet's available balance
+/// (`wallet_rollup.withdrawn_base`), written in the same transaction that changes
+/// it, carrying the balance AFTER the change. Append-only, never purged — the
+/// basis of every statement and of "balance on day D". No FKs: it outlives the
+/// purged `wallet_txn` rows it points at.
+model WalletJournal {
+  id               BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  userId           BigInt    @map("user_id")
+  event            String    @db.VarChar(24)
+  deltaBase        Decimal   @map("delta_base") @db.Decimal(14, 2)
+  balanceAfterBase Decimal   @map("balance_after_base") @db.Decimal(14, 2)
+  deltaSrc         Decimal?  @map("delta_src") @db.Decimal(14, 2)
+  /// 079 — running balance in `currencyCode` (previous + deltaSrc). NULL once a
+  /// wallet mixes currencies; restarts at 0 when the balance is zero again.
+  balanceAfterSrc  Decimal?  @map("balance_after_src") @db.Decimal(14, 2)
+  currencyCode     String?   @map("currency_code") @db.Char(3)
+  walletTxnId      BigInt?   @map("wallet_txn_id") @db.UnsignedBigInt
+  orderId          BigInt?   @map("order_id") @db.UnsignedBigInt
+  epoch            Int?      @db.UnsignedInt
+  note             String?   @db.VarChar(255)
+  actorId          BigInt?   @map("actor_id")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamp(3)
+
+  @@index([userId, createdAt, id], map: "idx_wj_user_time")
+  @@index([walletTxnId], map: "idx_wj_txn")
+  @@map("wallet_journal")
+}
+
 /// Cards 1 & 2, one row per user, delta-maintained inside the transaction of
 /// every event that can move a settled figure (settle, reverse/Reset,
 /// accountant approve/hold/reject). Never touched by an order-total edit.

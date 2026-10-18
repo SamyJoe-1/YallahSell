@@ -825,7 +825,7 @@ function FilterGroup({
       <legend className="mb-2 pe-2 text-xs font-bold uppercase tracking-widest text-[var(--text-faint)]">
         {title}
       </legend>
-      <div className="cs-scroll-thin max-h-52 overflow-y-auto">{children}</div>
+      <div className="cs-scroll-thin overflow-y-auto">{children}</div>
     </fieldset>
   );
 }
