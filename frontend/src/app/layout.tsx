@@ -17,6 +17,8 @@ const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
   subsets: ["latin"],
   display: "swap",
+  // Dashboard-only (code/ids); never needed to paint a public page.
+  preload: false,
 });
 // Arabic UI font — Poppins carries no Arabic glyphs.
 const tajawal = Tajawal({
@@ -24,6 +26,8 @@ const tajawal = Tajawal({
   subsets: ["arabic"],
   weight: ["400", "500", "700", "800"],
   display: "swap",
+  // English pages never use it; /ar pages fetch it on first Arabic glyph.
+  preload: false,
 });
 
 export const metadata: Metadata = {

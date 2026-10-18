@@ -41,16 +41,54 @@ const nextConfig: NextConfig = {
    * of a 404.
    */
   async redirects() {
+    // One canonical host: www → apex (the canonical tag already says apex, so
+    // leaving both live splits link equity and fails the www-canonicalization
+    // SEO check). Needs the proxy to forward the original Host header.
+    const wwwToApex = {
+      source: "/:path*",
+      has: [{ type: "host" as const, value: "www.yallahsell.com" }],
+      destination: "https://yallahsell.com/:path*",
+      permanent: true,
+    };
     const toYallaship = ["sourcing", "warehousing", "logistics"];
     const toYallacare = ["call-center", "b2b-sales"];
     const entries = [
       ...toYallaship.map((slug) => [slug, "yallaship"] as const),
       ...toYallacare.map((slug) => [slug, "yallacare"] as const),
     ];
-    return entries.flatMap(([from, to]) => [
-      { source: `/services/${from}`, destination: `/services/${to}`, permanent: true },
-      { source: `/ar/services/${from}`, destination: `/ar/services/${to}`, permanent: true },
-    ]);
+    return [
+      wwwToApex,
+      ...entries.flatMap(([from, to]) => [
+        { source: `/services/${from}`, destination: `/services/${to}`, permanent: true },
+        { source: `/ar/services/${from}`, destination: `/ar/services/${to}`, permanent: true },
+      ]),
+    ];
+  },
+
+  /**
+   * Un-hashed files in /public (flags, brand art, hero poster) ship with no
+   * Cache-Control, so every repeat view revalidates them — Lighthouse's
+   * "efficient cache lifetimes". `_next/static` is already immutable.
+   */
+  async headers() {
+    const cache = [
+      {
+        key: "Cache-Control",
+        value: "public, max-age=2592000, stale-while-revalidate=86400",
+      },
+    ];
+    return [
+      "/flags/:path*",
+      "/brand/:path*",
+      "/banners/:path*",
+      "/other/:path*",
+      "/hero_thumb.jpg",
+    ].map((source) => ({ source, headers: cache }));
+  },
+
+  images: {
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 2592000,
   },
 
   async rewrites() {

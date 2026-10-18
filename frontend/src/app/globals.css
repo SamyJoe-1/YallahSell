@@ -1827,11 +1827,7 @@ html[lang="ar"] .mk-title {
   broken-image box.
 */
 .mk-hero-poster {
-  position: absolute;
-  inset: 0;
-  background-image: url("/hero_thumb.jpg");
-  background-size: cover;
-  background-position: center;
+  /* A real <img> now (next/image, priority) — see Hero.tsx. */
   /* No blend mode: `luminosity` discarded the photo's own colour and re-tinted
      it with the brand gradient underneath, which is what made the thumbnail
      read as a flat blue wash. The photo now shows in full colour. */

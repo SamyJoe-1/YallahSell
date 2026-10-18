@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import { LocaleLink as Link } from "@/components/marketing/LocaleLink";
 import { useI18n } from "@/lib/i18n";
 import { SITE, GULF_COUNTRIES } from "@/lib/marketing/content";
@@ -35,13 +36,13 @@ export function Hero() {
       <div className="mk-container grid items-center gap-10 py-10 lg:grid-cols-[1.1fr_1fr] lg:py-14">
         {/* Copy — min-w-0 so a wide child can never stretch the grid track */}
         <div className="flex min-w-0 flex-col items-start gap-5">
-          <Reveal>
+          <Reveal eager>
             <p className="mk-kicker">
               <VerifiedIcon className="h-3.5 w-3.5" />
               {h.badge}
             </p>
           </Reveal>
-          <Reveal delay={80}>
+          <Reveal eager delay={80}>
             <h1
               id="hero-title"
               className="font-display text-[clamp(2.1rem,1.4rem+3.4vw,3.6rem)] font-extrabold leading-[1.1] tracking-tight text-[var(--text-heading)] [html[lang=ar]_&]:leading-[1.3] [html[lang=ar]_&]:tracking-normal"
@@ -52,12 +53,12 @@ export function Hero() {
               </span>
             </h1>
           </Reveal>
-          <Reveal delay={160}>
+          <Reveal eager delay={160}>
             <p className="mk-sub">{h.subtitle}</p>
           </Reveal>
           {/* nowrap + smaller type below `sm` keeps both CTAs on one line on
               a phone; from `sm` up they return to full lg sizing. */}
-          <Reveal delay={240} className="flex flex-nowrap items-center gap-2 sm:flex-wrap sm:gap-3">
+          <Reveal eager delay={240} className="flex flex-nowrap items-center gap-2 sm:flex-wrap sm:gap-3">
             <Link href="/register" className="shrink-0">
               <Button
                 variant="accent"
@@ -85,7 +86,7 @@ export function Hero() {
             only (the country name still reaches assistive tech through the
             flag's alt text).
           */}
-          <Reveal delay={320}>
+          <Reveal eager delay={320}>
             <ul className="flex items-center gap-2">
               {GULF_COUNTRIES.map((country) => (
                 <li key={country.code} className="mk-flag-chip" tabIndex={0}>
@@ -104,7 +105,7 @@ export function Hero() {
         </div>
 
         {/* Video card */}
-        <Reveal delay={200}>
+        <Reveal eager delay={200}>
           <figure className="relative">
             <div className="relative aspect-video overflow-hidden rounded-[var(--radius-xl)] border border-[var(--border-subtle)] shadow-xl">
               {playing ? (
@@ -122,7 +123,19 @@ export function Hero() {
                   className="group absolute inset-0 grid place-items-center bg-[image:var(--brand-grad)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--color-accent-400)]"
                   aria-label={h.watchVideo}
                 >
-                  <span aria-hidden className="mk-hero-poster" />
+                  {/* next/image + priority: a real <img> in the SSR HTML with a
+                      preload hint, so the LCP request starts at parse time
+                      (a CSS background is only found after the stylesheet),
+                      served as a right-sized WebP instead of the 300 KB JPEG. */}
+                  <Image
+                    src="/hero_thumb.jpg"
+                    alt=""
+                    fill
+                    priority
+                    fetchPriority="high"
+                    sizes="(min-width: 1024px) 560px, 100vw"
+                    className="mk-hero-poster object-cover"
+                  />
                   <span aria-hidden className="mk-hero-scrim" />
                   {/* Decorative rings */}
                   <span

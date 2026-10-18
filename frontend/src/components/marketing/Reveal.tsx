@@ -14,18 +14,24 @@ export function Reveal({
   className,
   delay = 0,
   as: Tag = "div",
+  eager = false,
 }: {
   children: React.ReactNode;
   className?: string;
   /** Stagger delay in ms. */
   delay?: number;
   as?: "div" | "li" | "article" | "section";
+  /**
+   * Above-the-fold content: skip the hidden-until-hydrated state. Hiding the
+   * hero behind an IntersectionObserver delays LCP until React hydrates.
+   */
+  eager?: boolean;
 }) {
   const ref = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || eager) return;
     if (typeof IntersectionObserver === "undefined") {
       el.classList.add("mk-in");
       return;
@@ -41,12 +47,12 @@ export function Reveal({
     );
     io.observe(el);
     return () => io.disconnect();
-  }, []);
+  }, [eager]);
 
   return (
     <Tag
       ref={ref as React.Ref<never>}
-      className={cn("mk-reveal", className)}
+      className={eager ? className : cn("mk-reveal", className)}
       style={delay ? ({ "--mk-delay": `${delay}ms` } as React.CSSProperties) : undefined}
     >
       {children}
