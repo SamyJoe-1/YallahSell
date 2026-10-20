@@ -471,6 +471,7 @@ export default function ReportsPage() {
                           label: "Confirmed orders",
                           values: (payload?.trend ?? []).map((b) => b.confirmed),
                           color: STATUS_COLOR.confirmed,
+                          area: true,
                           format: compact,
                         },
                         {
@@ -478,7 +479,6 @@ export default function ReportsPage() {
                           label: "Delivered orders",
                           values: (payload?.trend ?? []).map((b) => b.delivered),
                           color: STATUS_COLOR.delivered,
-                          area: true,
                           format: compact,
                         },
                       ]

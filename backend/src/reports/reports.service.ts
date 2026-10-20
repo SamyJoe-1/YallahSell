@@ -19,7 +19,7 @@ import {
   type ReportWindow,
 } from './reports.range';
 import {
-  DENOM_IN,
+  CONFIRMED_TREND_IN,
   SHIPPED_IN,
   MARGIN_BASE_EXPR,
   MARGIN_LOCAL_EXPR,
@@ -380,7 +380,7 @@ export class ReportsService {
       SELECT
         DATE_FORMAT(${dcol}, ${mask})                       AS bucket,
         COUNT(*)                                            AS orders,
-        SUM(${DENOM_IN})                                    AS confirmed,
+        SUM(${CONFIRMED_TREND_IN})                          AS confirmed,
         SUM(o.status = 'delivered')                         AS delivered,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_LOCAL_EXPR} ELSE 0 END) AS revenue_local,
         SUM(CASE WHEN o.status = 'delivered' THEN ${REVENUE_BASE_EXPR}  ELSE 0 END) AS revenue_base,

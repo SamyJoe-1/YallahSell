@@ -159,6 +159,19 @@ export const DENOM_IN = Prisma.raw(
 );
 
 /**
+ * The Reports TREND "Confirmed" count (chart line only — never a rate numerator,
+ * so it does not have to match `CONFIRMATION_ELIGIBLE`). Every type that reached
+ * confirmation counts, including `logistic`: those arrive already confirmed, so
+ * excluding them let Delivered rise above Confirmed. Only a logistic RETURN is
+ * left out — it is a shipping outcome, not a confirmation we made; for the other
+ * three types (call_center / drop_shipping / full_operation) returned still
+ * counts as confirmed.
+ */
+export const CONFIRMED_TREND_IN = Prisma.raw(
+  `(o.status IN ('confirmed','wfd','dip','delivered') OR (o.status = 'returned' AND o.type <> 'logistic'))`,
+);
+
+/**
  * `handled` — every order that is not `pending`. This is its OWN metric (a
  * "work started" count shown on Insights/Agent performance), NOT a rate
  * denominator: delivery/return rate uses `SHIPPED_IN` and confirmation rate
