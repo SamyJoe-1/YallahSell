@@ -144,6 +144,37 @@ function UserIdRow({ id }: { id?: string }) {
 }
 
 /* ── Navbar ─────────────────────────────────────────────────────────── */
+function MobileSearch({ label, className }: { label: string; className: string }) {
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+  return (
+    <div className="max-[350px]:hidden sm:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={label}
+        aria-haspopup="dialog"
+        className={cn(className, "rounded-full")}
+      >
+        <Icon name="search" size={16} strokeWidth={2} />
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-[90]" role="dialog" aria-modal="true" aria-label={label}>
+          <div className="absolute inset-0 bg-[var(--scrim)]" onClick={() => setOpen(false)} />
+          <div className="cs-glass cs-pop absolute inset-x-3 top-3 rounded-2xl p-3">
+            <SearchBox autoFocus onDone={() => setOpen(false)} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Navbar({
   user,
   unreadCount,
@@ -180,7 +211,7 @@ export function Navbar({
 
   return (
     <header
-      className="cs-navbar sticky top-0 z-[60] flex items-center gap-2.5 border-b border-[var(--border-subtle)] px-3 sm:gap-3 sm:px-5"
+      className="cs-navbar sticky top-0 z-[60] flex items-center gap-1.5 border-b border-[var(--border-subtle)] px-3 sm:gap-3 sm:px-5"
       style={{
         height: "var(--navbar-h)",
         background: "var(--glass-bg-strong)",
@@ -198,10 +229,19 @@ export function Navbar({
         <Icon name="menu" size={17} strokeWidth={2} />
       </button>
 
-      {/* Mobile: brand logo beside the menu icon (sidebar hidden below lg) —
-          icon-only mark, the full lockup has no room here. */}
-      <Link href="/dashboard" aria-label="YallahSell" className="shrink-0 lg:hidden">
-        <BrandLogo collapsed />
+      {/* Mobile: brand logo beside the menu icon (sidebar hidden below lg).
+          Horizontal lockup under 644px; icon-only mark from 644px up to lg. */}
+      <Link
+        href="/dashboard"
+        aria-label="YallahSell"
+        className="min-w-0 shrink lg:hidden"
+      >
+        <span className="min-[644px]:hidden">
+          <BrandLogo collapsed={false} className="h-9 w-[112px]" />
+        </span>
+        <span className="hidden min-[644px]:block">
+          <BrandLogo collapsed />
+        </span>
       </Link>
 
       {/* Breadcrumb — start side, desktop only. Every crumb but the last is a
@@ -246,6 +286,10 @@ export function Navbar({
       <div className="cs-search-slot hidden sm:block">
         <SearchBox />
       </div>
+
+      {/* Mobile (<sm): the search box has no room, so it becomes a circle icon
+          that opens the same SearchBox (same quickSearch backend) in a popup. */}
+      <MobileSearch label={t("shell.search")} className={squareBtn} />
 
       {/* Language switcher */}
       <GlassDropdown

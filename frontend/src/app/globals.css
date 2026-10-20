@@ -3101,3 +3101,60 @@ html[lang="ar"] .mk-title {
 @media (prefers-reduced-motion: reduce) {
   .cs-bar-sweep { display: none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MOBILE PERFORMANCE
+   ═════════════════════════════════════════════════════════════════════════ */
+
+/* `backdrop-filter: blur(18px) saturate()` re-samples and re-blurs everything
+   behind a sticky bar on EVERY scroll frame. Desktop GPUs absorb that; phone
+   GPUs don't — it was the cause of the laggy menu/scroll on mobile. Below lg
+   (and on touch devices) the blur is dropped and the glass backgrounds are
+   made near-opaque instead, which keeps the same look at a fraction of the
+   cost. Declared last so it wins over the :root / .dark token blocks. */
+@media (max-width: 1023px), (pointer: coarse) {
+  :root,
+  .dark {
+    --glass-blur: none;
+  }
+  :root {
+    --glass-bg: rgba(255, 255, 255, 0.9);
+    --glass-bg-strong: rgba(255, 255, 255, 0.96);
+  }
+  .dark {
+    --glass-bg: rgba(13, 27, 42, 0.9);
+    --glass-bg-strong: rgba(13, 27, 42, 0.96);
+  }
+}
+
+/* Marketing mobile menu. Absolutely positioned under the header so opening it
+   never changes the header's height — the old grid-rows collapse resized the
+   header in-flow, which re-laid-out the whole page below on every frame.
+   Only opacity/transform animate here (compositor-only). */
+.mk-mobile-menu {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  max-height: calc(100dvh - 68px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-8px);
+  transition:
+    opacity var(--duration-base) var(--ease-out),
+    transform var(--duration-base) var(--ease-out),
+    visibility 0s linear var(--duration-base);
+  will-change: opacity, transform;
+}
+.mk-mobile-menu[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-mobile-menu {
+    transition: none;
+  }
+}

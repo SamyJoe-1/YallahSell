@@ -58,7 +58,16 @@ function toHits(r: QuickSearchResult, locale: "ar" | "en", isMerchant: boolean):
   return [...orders, ...products];
 }
 
-export function SearchBox({ className }: { className?: string }) {
+export function SearchBox({
+  className,
+  autoFocus,
+  onDone,
+}: {
+  className?: string;
+  autoFocus?: boolean;
+  /** Called after a result is picked (lets a popup host close itself). */
+  onDone?: () => void;
+}) {
   const { t, locale } = useI18n();
   const router = useAppRouter();
   const me = useDashboardUser();
@@ -115,6 +124,7 @@ export function SearchBox({ className }: { className?: string }) {
     setOpen(false);
     setQ("");
     setHits(null);
+    onDone?.();
     if (h.external) {
       window.open(h.href, "_blank", "noopener");
       return;
@@ -148,6 +158,7 @@ export function SearchBox({ className }: { className?: string }) {
       </span>
       <input
         type="search"
+        autoFocus={autoFocus}
         value={q}
         onChange={(e) => onInput(e.target.value)}
         onFocus={() => hits && setOpen(true)}

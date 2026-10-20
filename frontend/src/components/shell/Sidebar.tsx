@@ -19,7 +19,14 @@ import { fetchDialCodes, type DialCode } from "@/lib/api/geo";
  * both variants render and CSS `dark:` picks the visible one, so there is no
  * client-side theme read and no hydration mismatch.
  */
-export function BrandLogo({ collapsed }: { collapsed: boolean }) {
+export function BrandLogo({
+  collapsed,
+  className,
+}: {
+  collapsed: boolean;
+  /** Overrides the horizontal lockup's default box (h-12 w-[190px]). */
+  className?: string;
+}) {
   if (collapsed) {
     return (
       <span className="relative block h-12 w-12 shrink-0">
@@ -43,7 +50,7 @@ export function BrandLogo({ collapsed }: { collapsed: boolean }) {
     );
   }
   return (
-    <span className="relative block h-12 w-[190px] min-w-0">
+    <span className={cn("relative block min-w-0", className ?? "h-12 w-[190px]")}>
       <Image
         src="/brand/logo-horizontal.png"
         alt="YallahSell"

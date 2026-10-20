@@ -172,16 +172,13 @@ export function MarketingNavbar() {
       </nav>
 
       {/*
-        Mobile menu. Always mounted inside a grid-rows 0fr→1fr collapse (the
-        `.mk-acc-panel` pattern) rather than conditionally rendered — a
-        conditional mount pops open with no transition.
+        Mobile menu. Always mounted and overlaid under the header (see
+        `.mk-mobile-menu`) so toggling it animates opacity/transform only and
+        never reflows the page below.
       */}
       <div
         id="mk-mobile-menu"
-        className={cn(
-          "mk-acc-panel lg:hidden",
-          mobileOpen && "cs-glass border-t border-[var(--border-subtle)]",
-        )}
+        className="mk-mobile-menu cs-glass border-t border-[var(--border-subtle)] lg:hidden"
         data-open={mobileOpen}
         // Always in the DOM now, so the collapsed menu must be removed from
         // the tab order and hit-testing — otherwise its links stay focusable
