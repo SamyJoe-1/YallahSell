@@ -106,11 +106,38 @@ export function FilterPanel({
   // The date-type selector ("filter the window on Creation / Modified / …")
   // renders beside the date control, not as another row in the grid.
   const dateFieldFilter = filters.find((f) => f.key === "dateField");
-  const gridFilters = filters.filter((f) => f.key !== "dateField");
-
   // A multi-pick spans the full grid row unless it opts into `halfWidth`.
   const isHalfWidth = (f: FilterDef): boolean =>
     (f.kind === "multiselect" || f.kind === "asyncmultiselect") && !!f.halfWidth;
+  const isFullRow = (f: FilterDef): boolean =>
+    (f.kind === "multiselect" || f.kind === "asyncmultiselect") && !f.halfWidth;
+
+  // A halfWidth pair is pinned to column 1, so when an odd number of single
+  // fields precede it the cell beside the last one would be left empty. Pull
+  // the next plain single-column field up to fill that hole.
+  const gridFilters = ((): FilterDef[] => {
+    const rest = filters.filter((f) => f.key !== "dateField");
+    const out: FilterDef[] = [];
+    let col = 0; // 0 = next cell is column 1, 1 = column 2
+    while (rest.length) {
+      let f = rest.shift() as FilterDef;
+      if (isFullRow(f)) {
+        out.push(f);
+        col = 0;
+        continue;
+      }
+      if (isHalfWidth(f) && col === 1 && !(out.length && isHalfWidth(out[out.length - 1]))) {
+        const j = rest.findIndex((x) => !isHalfWidth(x) && !isFullRow(x));
+        if (j >= 0) {
+          rest.unshift(f);
+          f = rest.splice(j + 1, 1)[0];
+        }
+      }
+      out.push(f);
+      col = col === 0 ? 1 : 0;
+    }
+    return out;
+  })();
 
   const toggleMulti = (k: string, v: string): void => {
     const cur = (draft[k] as string[] | undefined) ?? [];
