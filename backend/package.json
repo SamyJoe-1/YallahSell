@@ -40,6 +40,8 @@
     "blog:migrate:status": "node scripts/blog-migrate.mjs --status",
     "catalog:migrate": "node scripts/catalog-migrate.mjs",
     "catalog:migrate:status": "node scripts/catalog-migrate.mjs --status",
+    "demo:build": "node scripts/demo-data/build.mjs",
+    "demo:verify": "node scripts/demo-data/verify.mjs",
     "seed:orders-sa": "node scripts/seed-prod-orders-sa.mjs",
     "delete:orders": "node scripts/delete-orders-by-user.mjs",
     "restore:orders": "node scripts/restore-merchant-orders.mjs",
