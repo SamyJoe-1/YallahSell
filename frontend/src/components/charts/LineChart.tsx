@@ -28,7 +28,7 @@ export interface LineSeries {
   /** Plot against the right-hand axis instead of the left. */
   axis?: "left" | "right";
   /** Per-series value formatter for the tooltip. */
-  format?: (n: number) => string;
+  format?: (n: number, index: number) => string;
 }
 
 interface Props {
@@ -253,7 +253,7 @@ function Plot({
           rows={series.map((s, i) => ({
             label: s.label,
             color: s.color ?? SERIES[i % SERIES.length],
-            value: (s.format ?? formatY)(s.values[index] ?? 0),
+            value: (s.format ?? formatY)(s.values[index] ?? 0, index),
           }))}
         />
       )}

@@ -427,7 +427,6 @@ export default function ReportsPage() {
               height={300}
               labels={trendLabels}
               formatY={metric === "revenue" ? (n) => m(n, { compact: true }) : compact}
-              formatY2={metric === "orders" ? (n) => `${(n * 100).toFixed(0)}%` : undefined}
               legendTrailing={legendTrailing}
               ariaLabel={`${metric} over the window`}
               series={
@@ -445,22 +444,24 @@ export default function ReportsPage() {
                       {
                         key: "upsell",
                         label: "Up-sell",
-                        values: (payload?.trend ?? []).map((b) =>
-                          b.orders > 0 ? b.upsellOrders / b.orders : 0,
-                        ),
+                        // Counts on the SAME axis as total orders, so the line can
+                        // never rise above it. The rate lives in the tooltip.
+                        values: (payload?.trend ?? []).map((b) => b.upsellOrders),
                         color: SERIES[1],
-                        axis: "right",
-                        format: (n) => pct(n),
+                        format: (n, i) => {
+                          const day = payload?.trend[i]?.orders ?? 0;
+                          return `${compact(n)} (${pct(day > 0 ? n / day : 0)})`;
+                        },
                       },
                       {
                         key: "crossSell",
                         label: "Cross-sell",
-                        values: (payload?.trend ?? []).map((b) =>
-                          b.orders > 0 ? b.crossSellOrders / b.orders : 0,
-                        ),
+                        values: (payload?.trend ?? []).map((b) => b.crossSellOrders),
                         color: SERIES[2],
-                        axis: "right",
-                        format: (n) => pct(n),
+                        format: (n, i) => {
+                          const day = payload?.trend[i]?.orders ?? 0;
+                          return `${compact(n)} (${pct(day > 0 ? n / day : 0)})`;
+                        },
                       },
                     ]
                   : metric === "delivered"
