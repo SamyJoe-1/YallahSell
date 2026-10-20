@@ -25,6 +25,20 @@ export const walletOverviewKey = (userId: bigint | string): string =>
 export const WALLET_OVERVIEW_TTL = 60;
 
 /**
+ * The two LIFETIME figures on the overview (Total Withdrawn, Total Fees). They
+ * grow with the owner's whole history, so they are cached on their own and NOT
+ * thrown away by the global wallet-list bump (which fires on every order status
+ * move for anybody). The key carries the owner's OWN `wallet_rollup.ver`, which
+ * `applyRollupDelta` increments inside the same transaction as every settle,
+ * reverse/Reset, withdrawal and approve/hold/reject: so the figures are
+ * recomputed exactly when THIS owner's wallet moved, and never otherwise. The
+ * TTL only reclaims keys of owners who stopped coming back.
+ */
+export const walletLifetimeKey = (userId: bigint | string, ver: bigint | number): string =>
+  `wallet:life:u${userId}:v${ver}`;
+export const WALLET_LIFETIME_TTL = 24 * 60 * 60;
+
+/**
  * A page of the transaction grid. The filter+scope signature is IN THE KEY,
  * never the raw viewer id (which would shred the hit rate for staff paging
  * many users). 30s TTL is the cold-path safety net (catches drift from a

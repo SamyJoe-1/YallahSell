@@ -265,7 +265,7 @@ const MOBILE_COLUMNS: string[][] = [
 ];
 
 /** Dark navy gradient shell shared by every mobile card (the owner's reference). */
-const DARK_CARD =
+export const DARK_CARD =
   "rounded-[var(--radius-md)] bg-gradient-to-br from-primary-500/[0.16] to-primary-500/[0.05] p-3 max-[399px]:p-1.5 ring-1 ring-inset ring-primary-500/25 dark:from-primary-900 dark:via-primary-950 dark:to-[#0a1229] dark:shadow-sm dark:ring-white/10";
 
 /** Value colours that stay legible on the navy surface. */
@@ -281,7 +281,7 @@ const DARK_VALUE: Record<OrderTone, string> = {
  * One line of a dark card: icon + label at the start, coloured value at the
  * end. The whole line is the filter button.
  */
-function DarkLine({
+export function DarkLine({
   label,
   value,
   approx,
@@ -299,19 +299,21 @@ function DarkLine({
   count?: React.ReactNode;
   valueClass: string;
   icon: React.ReactNode;
-  active: boolean;
-  onClick: () => void;
+  /** Omit both `active` and `onClick` for a read-only line (the wallet cards). */
+  active?: boolean;
+  onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={active}
+      disabled={!onClick}
+      aria-pressed={onClick ? Boolean(active) : undefined}
       className={cn(
-        "flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-1.5 py-1.5 max-[399px]:gap-1 max-[399px]:px-1 text-start transition",
+        "flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-1.5 py-1.5 max-[399px]:gap-1 max-[399px]:px-1 text-start transition disabled:cursor-default",
         active
           ? "bg-primary-500/15 ring-1 ring-inset ring-primary-500/50 dark:bg-white/15 dark:ring-white/40"
-          : "hover:bg-primary-500/10 dark:hover:bg-white/5",
+          : onClick && "hover:bg-primary-500/10 dark:hover:bg-white/5",
       )}
     >
       <span className="flex min-w-0 items-center gap-1.5 text-[var(--text-strong)] dark:text-white">

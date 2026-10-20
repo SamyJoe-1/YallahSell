@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { cn } from "@/lib/cn";
+import { DARK_CARD, DarkLine } from "@/app/(dash)/orders/OrderStatusStrip";
 import {
   fetchWalletOverview,
   formatMoney,
@@ -10,15 +11,21 @@ import {
 } from "@/lib/api/wallet";
 
 /**
- * The three wallet cards above the transaction table (031).
+ * The six wallet cards above the transaction table (031, 080).
  *
  * Same tile treatment as the order-totals grid (`components/orders/TotalsCard`):
  * a tinted tile per concept, watermark icon, big tabular number + unit suffix —
  * colour is how you find the figure you want before reading a word.
  *
- *   1  Pending Balance     amber   — settled money an accountant has parked
- *   2  Withdrawn Balance    emerald — approved, available
- *   3  Estimated Revenue    violet  — projected payout of orders still in flight
+ *   1  Available Balance   emerald — approved, withdrawable (was "Withdrawn Balance")
+ *   2  Pending Balance     amber   — settled money an accountant has parked
+ *   3  Total Withdrawn     sky     — everything ever cashed out
+ *   4  Unpaid Balance      orange  — delivered, cash not confirmed yet (080)
+ *   5  Estimated Revenue   violet  — projected payout of orders still in flight
+ *   6  Total Fees          rose    — every fee ever charged, net of resets
+ *
+ * A delivered Payment-ON order leaves Estimated Revenue the moment it delivers
+ * and sits in Unpaid Balance until "Set as paid" moves it to Available Balance.
  */
 
 interface Props {
@@ -31,7 +38,12 @@ interface Props {
 type Tile = {
   key: keyof Pick<
     WalletOverview,
-    "pendingBase" | "withdrawnBase" | "estimatedBase"
+    | "pendingBase"
+    | "withdrawnBase"
+    | "estimatedBase"
+    | "unpaidBase"
+    | "totalWithdrawnBase"
+    | "feesBase"
   >;
   label: string;
   sub: string;
@@ -42,6 +54,14 @@ type Tile = {
 
 const TILES: Tile[] = [
   {
+    key: "withdrawnBase",
+    label: "Available Balance",
+    sub: "withdrawable",
+    skin: "bg-emerald-50 dark:bg-emerald-500/10",
+    text: "text-emerald-700 dark:text-emerald-300",
+    icon: <WalletIcon />,
+  },
+  {
     key: "pendingBase",
     label: "Pending Balance",
     sub: "on hold",
@@ -50,12 +70,20 @@ const TILES: Tile[] = [
     icon: <ClockIcon />,
   },
   {
-    key: "withdrawnBase",
-    label: "Withdrawn Balance",
-    sub: "available",
-    skin: "bg-emerald-50 dark:bg-emerald-500/10",
-    text: "text-emerald-700 dark:text-emerald-300",
-    icon: <WalletIcon />,
+    key: "totalWithdrawnBase",
+    label: "Total Withdrawn",
+    sub: "all time",
+    skin: "bg-sky-50 dark:bg-sky-500/10",
+    text: "text-sky-700 dark:text-sky-300",
+    icon: <OutIcon />,
+  },
+  {
+    key: "unpaidBase",
+    label: "Unpaid Balance",
+    sub: "awaiting cash",
+    skin: "bg-orange-50 dark:bg-orange-500/10",
+    text: "text-orange-700 dark:text-orange-300",
+    icon: <HourglassIcon />,
   },
   {
     key: "estimatedBase",
@@ -64,6 +92,14 @@ const TILES: Tile[] = [
     skin: "bg-violet-50 dark:bg-violet-500/10",
     text: "text-violet-700 dark:text-violet-300",
     icon: <PulseIcon />,
+  },
+  {
+    key: "feesBase",
+    label: "Total Fees",
+    sub: "all orders",
+    skin: "bg-rose-50 dark:bg-rose-500/10",
+    text: "text-rose-700 dark:text-rose-300",
+    icon: <ReceiptIcon />,
   },
 ];
 
@@ -94,14 +130,17 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
       pendingBase: [data.pendingLocal, data.pendingCurrency],
       withdrawnBase: [data.withdrawnLocal, data.withdrawnCurrency],
       estimatedBase: [data.estimatedLocal, data.estimatedCurrency],
+      unpaidBase: [data.unpaidLocal, data.unpaidCurrency],
+      totalWithdrawnBase: [data.totalWithdrawnLocal, data.totalWithdrawnCurrency],
+      feesBase: [data.feesLocal, data.feesCurrency],
     }[key];
     const [amount, currency] = m;
     return amount && currency && currency !== "USD" ? { amount, currency } : null;
   };
 
-  return (
-    <div className="grid auto-rows-fr grid-cols-1 gap-2.5 sm:grid-cols-3">
-      {TILES.map((tile) => {
+  // One pass computes every tile's label / skin / figure; the desktop grid and
+  // the mobile card below both render from it, so they can never disagree.
+  const views = TILES.map((tile) => {
         // 046 — a negative Withdrawn Balance is an INVOICE the merchant owes.
         // The tile turns red, is renamed, and shows the debt as a positive
         // figure in the invoice currency.
@@ -138,23 +177,36 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
             : unit;
         const usdNote =
           local && data ? formatUsd(data[tile.key]) : invoiceLocal;
+        return { tile, label, sub, skin, text, value, valUnit, usdNote, asInvoice };
+  });
+
+  return (
+    <>
+    <div className="hidden auto-rows-fr gap-2.5 sm:grid sm:grid-cols-2 md:grid-cols-3">
+      {views.map(({ tile, label, sub, skin, text, value, valUnit, usdNote }) => {
         return (
           <div
             key={tile.key}
             className={cn(
-              "relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-lg)] p-3.5",
+              "relative flex flex-col justify-between overflow-hidden rounded-[var(--radius-lg)] px-3.5 py-2.5",
               skin,
             )}
           >
             <div className="flex items-start justify-between gap-2">
-              <p className={cn("min-w-0 text-xs font-semibold", text)}>
+              <p className={cn("min-w-0 pe-14 text-xs font-semibold", text)}>
                 {label}
                 <span className="font-normal text-[var(--text-muted)]">
                   {" "}
                   • {sub}
                 </span>
               </p>
-              <span className={cn("shrink-0 opacity-20", text)}>
+              {/* Watermark: big, but taken out of the flow so it cannot add height. */}
+              <span
+                className={cn(
+                  "pointer-events-none absolute end-2 top-1/2 h-14 w-14 -translate-y-1/2 opacity-20",
+                  text,
+                )}
+              >
                 {tile.icon}
               </span>
             </div>
@@ -178,10 +230,27 @@ export function WalletCards({ userId = null, refreshKey = 0 }: Props) {
         );
       })}
     </div>
+
+    {/* <640: the same treatment /orders uses for its status cards — ONE dark
+        card, a line per figure (icon + name at the start, coloured value at
+        the end) instead of six tall tiles stacked down the screen. */}
+    <div className={cn(DARK_CARD, "flex flex-col gap-0.5 sm:hidden")}>
+      {views.map(({ tile, label, text, value, valUnit, usdNote }) => (
+        <DarkLine
+          key={tile.key}
+          label={label}
+          value={`${value} ${valUnit}`}
+          approx={usdNote ? `≈ ${usdNote}` : null}
+          valueClass={text}
+          icon={tile.icon}
+        />
+      ))}
+    </div>
+    </>
   );
 }
 
-const ICON = { className: "h-9 w-9", fill: "none", viewBox: "0 0 24 24" } as const;
+const ICON = { className: "h-full w-full", fill: "none", viewBox: "0 0 24 24" } as const;
 
 function ClockIcon() {
   return (
@@ -210,6 +279,45 @@ function WalletIcon() {
         d="M16 12.5h4.5V17H16a2.25 2.25 0 0 1 0-4.5z"
         stroke="currentColor"
         strokeWidth="1.6"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function OutIcon() {
+  return (
+    <svg {...ICON} aria-hidden="true">
+      <path
+        d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function HourglassIcon() {
+  return (
+    <svg {...ICON} aria-hidden="true">
+      <path
+        d="M7 4h10M7 20h10M8 4c0 4 3 5 4 8-1 3-4 4-4 8M16 4c0 4-3 5-4 8 1 3 4 4 4 8"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+function ReceiptIcon() {
+  return (
+    <svg {...ICON} aria-hidden="true">
+      <path
+        d="M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
         strokeLinejoin="round"
       />
     </svg>

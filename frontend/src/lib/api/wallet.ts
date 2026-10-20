@@ -38,6 +38,12 @@ export interface WalletOverview {
   withdrawnBase: string;
   /** Card 3 — Σ projected payout of the owner's OPEN finance orders. USD. */
   estimatedBase: string;
+  /** 080 - delivered Payment-ON orders awaiting "Set as paid" (profit - fees). USD. */
+  unpaidBase: string;
+  /** Everything ever withdrawn (cash-outs only). USD. */
+  totalWithdrawnBase: string;
+  /** Every fee ever charged across all orders, net of resets. USD. */
+  feesBase: string;
   baseCurrency: string;
   displayCurrencyCode: string | null;
   /** 046 — `withdrawnBase < 0`: the merchant owes the platform. */
@@ -57,6 +63,12 @@ export interface WalletOverview {
   withdrawnCurrency?: string | null;
   estimatedLocal?: string | null;
   estimatedCurrency?: string | null;
+  unpaidLocal?: string | null;
+  unpaidCurrency?: string | null;
+  totalWithdrawnLocal?: string | null;
+  totalWithdrawnCurrency?: string | null;
+  feesLocal?: string | null;
+  feesCurrency?: string | null;
 }
 
 export interface WalletTxnRow {
@@ -197,10 +209,13 @@ export function fetchWalletOverview(
   return gql<{ walletOverview: WalletOverview }>(
     `query WalletOverview($userId: ID) {
        walletOverview(userId: $userId) {
-         pendingBase withdrawnBase estimatedBase baseCurrency displayCurrencyCode
+         pendingBase withdrawnBase estimatedBase unpaidBase totalWithdrawnBase feesBase
+         baseCurrency displayCurrencyCode
          isInvoice invoiceAmount invoiceCurrency
          pendingLocal pendingCurrency withdrawnLocal withdrawnCurrency
          estimatedLocal estimatedCurrency
+         unpaidLocal unpaidCurrency totalWithdrawnLocal totalWithdrawnCurrency
+         feesLocal feesCurrency
        }
      }`,
     { userId: userId ?? null },

@@ -13,6 +13,8 @@ import {
   WALLET_LIST_NS,
   WALLET_LIST_TTL,
   WALLET_OVERVIEW_TTL,
+  WALLET_LIFETIME_TTL,
+  walletLifetimeKey,
 } from './wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import {
@@ -108,8 +110,8 @@ export class WalletService {
       `${walletOverviewKey(userId)}:v${overviewVer}`,
       WALLET_OVERVIEW_TTL,
       async () => {
-        const [rollup, est, unpaid, withdrawals, fees] = await Promise.all([
-          this.db.walletRollup.findUnique({ where: { userId } }),
+        const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
+        const [est, unpaid, lifetime] = await Promise.all([
           // Estimated Revenue: Σ of the STORED per-order projection over the
           // owner's open finance book — a bounded set behind idx_orders_merchant,
           // not a re-run of the settlement formula per row.
@@ -133,9 +135,9 @@ export class WalletService {
               ...UNPAID_ORDERS,
             },
           }),
-          this.totalWithdrawn(userId),
-          this.totalFees(userId),
+          this.lifetime(userId, rollup?.ver ?? 0n),
         ]);
+        const { withdrawals, fees } = lifetime;
 
         const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
         const isInvoice = withdrawnBase.isNegative();
@@ -800,6 +802,38 @@ export class WalletService {
       );
     }
     return { amount: local.toFixed(2), currency: [...codes][0] };
+  }
+
+  /**
+   * Total Withdrawn + Total Fees, cached per owner against his own rollup
+   * version (see `walletLifetimeKey`). Plain strings in the cached document so
+   * it survives the JSON round-trip through Redis.
+   */
+  private async lifetime(
+    userId: bigint,
+    ver: bigint,
+  ): Promise<{
+    withdrawals: { base: Prisma.Decimal; local: { amount: string; currency: string } };
+    fees: { base: Prisma.Decimal; local: { amount: string; currency: string } };
+  }> {
+    const doc = await this.cache.getOrLoad(
+      walletLifetimeKey(userId, ver),
+      WALLET_LIFETIME_TTL,
+      async () => {
+        const [w, f] = await Promise.all([
+          this.totalWithdrawn(userId),
+          this.totalFees(userId),
+        ]);
+        return {
+          w: { base: w.base.toFixed(2), local: w.local },
+          f: { base: f.base.toFixed(2), local: f.local },
+        };
+      },
+    );
+    return {
+      withdrawals: { base: new D(doc.w.base), local: doc.w.local },
+      fees: { base: new D(doc.f.base), local: doc.f.local },
+    };
   }
 
   /**

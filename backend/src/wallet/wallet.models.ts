@@ -127,6 +127,23 @@ export class WalletOverviewModel {
   @Field(() => String, { nullable: true }) withdrawnCurrency?: string | null;
   @Field(() => String, { nullable: true }) estimatedLocal?: string | null;
   @Field(() => String, { nullable: true }) estimatedCurrency?: string | null;
+
+  /**
+   * 080 - Unpaid Balance: sum of projected payout (profit - fees) of delivered
+   * Payment-ON orders still awaiting "Set as paid". Out of Estimated Revenue,
+   * not yet in Available Balance. USD.
+   */
+  @Field() unpaidBase!: string;
+  @Field(() => String, { nullable: true }) unpaidLocal?: string | null;
+  @Field(() => String, { nullable: true }) unpaidCurrency?: string | null;
+  /** Everything ever withdrawn (cash-outs only, not invoice payments). USD. */
+  @Field() totalWithdrawnBase!: string;
+  @Field(() => String, { nullable: true }) totalWithdrawnLocal?: string | null;
+  @Field(() => String, { nullable: true }) totalWithdrawnCurrency?: string | null;
+  /** Every fee ever charged across all of his orders, net of resets. USD. */
+  @Field() feesBase!: string;
+  @Field(() => String, { nullable: true }) feesLocal?: string | null;
+  @Field(() => String, { nullable: true }) feesCurrency?: string | null;
 }
 
 // ── Transaction grid ────────────────────────────────────────────────────────
