@@ -35,6 +35,19 @@ interface RowPayment {
 const D = Prisma.Decimal;
 const ZERO = new D(0);
 
+/**
+ * Estimated Revenue scope: the OPEN finance book only. A delivered order whose
+ * COD cash is not confirmed yet has left it — it is the Unpaid Balance card.
+ */
+const OPEN_ORDERS: Prisma.OrderWhereInput = {
+  status: { in: ['confirmed', 'wfd', 'dip'] },
+};
+/** Unpaid Balance scope (080): delivered, Payment ON, cash not confirmed yet. */
+const UNPAID_ORDERS: Prisma.OrderWhereInput = {
+  status: 'delivered',
+  paid: false,
+};
+
 /** Whitelisted sort keys → Prisma orderBy. A raw column never reaches orderBy. */
 const SORT_MAP: Record<
   string,
@@ -95,20 +108,33 @@ export class WalletService {
       `${walletOverviewKey(userId)}:v${overviewVer}`,
       WALLET_OVERVIEW_TTL,
       async () => {
-        const [rollup, est] = await Promise.all([
+        const [rollup, est, unpaid, withdrawals, fees] = await Promise.all([
           this.db.walletRollup.findUnique({ where: { userId } }),
-          // Card 3: Σ of the STORED per-order projection over the owner's open
-          // finance book — a bounded set behind idx_orders_merchant, not a
-          // re-run of the settlement formula per row.
+          // Estimated Revenue: Σ of the STORED per-order projection over the
+          // owner's open finance book — a bounded set behind idx_orders_merchant,
+          // not a re-run of the settlement formula per row.
           this.db.order.aggregate({
             _sum: { projectedPayoutBase: true },
             where: {
               merchantId: userId,
               deletedAt: null,
               financeManaged: true,
-              status: { in: ['confirmed', 'wfd', 'dip'] },
+              ...OPEN_ORDERS,
             },
           }),
+          // Unpaid Balance: the same stored projection over delivered orders
+          // still awaiting "Set as paid" — profit - fees we will release.
+          this.db.order.aggregate({
+            _sum: { projectedPayoutBase: true },
+            where: {
+              merchantId: userId,
+              deletedAt: null,
+              financeManaged: true,
+              ...UNPAID_ORDERS,
+            },
+          }),
+          this.totalWithdrawn(userId),
+          this.totalFees(userId),
         ]);
 
         const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
@@ -123,11 +149,18 @@ export class WalletService {
           : { amount: '0.00', currency: 'USD' };
 
         const pendingBase = rollup?.pendingBase ?? ZERO;
-        const [pendingView, withdrawnView, estimatedView] = await Promise.all([
-          this.localViewOfTxns(userId, 'pending', pendingBase),
-          this.localViewOfTxns(userId, 'approved', withdrawnBase),
-          this.localViewOfOrders(userId, est._sum.projectedPayoutBase ?? ZERO),
-        ]);
+        const unpaidBase = unpaid._sum.projectedPayoutBase ?? ZERO;
+        const [pendingView, withdrawnView, estimatedView, unpaidView] =
+          await Promise.all([
+            this.localViewOfTxns(userId, 'pending', pendingBase),
+            this.localViewOfTxns(userId, 'approved', withdrawnBase),
+            this.localViewOfOrders(
+              userId,
+              est._sum.projectedPayoutBase ?? ZERO,
+              OPEN_ORDERS,
+            ),
+            this.localViewOfOrders(userId, unpaidBase, UNPAID_ORDERS),
+          ]);
 
         return {
           pendingLocal: pendingView.amount,
@@ -136,6 +169,15 @@ export class WalletService {
           withdrawnCurrency: withdrawnView.currency,
           estimatedLocal: estimatedView.amount,
           estimatedCurrency: estimatedView.currency,
+          unpaidBase: unpaidBase.toFixed(2),
+          unpaidLocal: unpaidView.amount,
+          unpaidCurrency: unpaidView.currency,
+          totalWithdrawnBase: withdrawals.base.toFixed(2),
+          totalWithdrawnLocal: withdrawals.local.amount,
+          totalWithdrawnCurrency: withdrawals.local.currency,
+          feesBase: fees.base.toFixed(2),
+          feesLocal: fees.local.amount,
+          feesCurrency: fees.local.currency,
           pendingBase: (rollup?.pendingBase ?? ZERO).toFixed(2),
           withdrawnBase: withdrawnBase.toFixed(2),
           estimatedBase: (est._sum.projectedPayoutBase ?? ZERO).toFixed(2),
@@ -735,6 +777,7 @@ export class WalletService {
   private async localViewOfOrders(
     userId: bigint,
     base: Prisma.Decimal,
+    scope: Prisma.OrderWhereInput,
   ): Promise<{ amount: string; currency: string }> {
     const usd = { amount: base.toFixed(2), currency: 'USD' };
     if (base.isZero()) return usd;
@@ -744,7 +787,7 @@ export class WalletService {
         merchantId: userId,
         deletedAt: null,
         financeManaged: true,
-        status: { in: ['confirmed', 'wfd', 'dip'] },
+        ...scope,
       },
       _sum: { projectedPayoutBase: true },
     });
@@ -757,6 +800,79 @@ export class WalletService {
       );
     }
     return { amount: local.toFixed(2), currency: [...codes][0] };
+  }
+
+  /**
+   * Total Withdrawn: everything this owner has ever drawn out, USD + local.
+   *
+   * Source is `wallet_txn kind='payout'` with a NEGATIVE gross (the cash-out
+   * mirror written by `applyWithdrawal`, 052) — payouts are exempt from the
+   * 30-day sweep, so unlike order rows this is the permanent record, and the
+   * set is tiny (one row per withdrawal). Invoice payments (positive payouts)
+   * are money the merchant paid IN and are deliberately not counted.
+   * Local money only when every withdrawal shares one currency.
+   */
+  private async totalWithdrawn(userId: bigint): Promise<{
+    base: Prisma.Decimal;
+    local: { amount: string; currency: string };
+  }> {
+    const groups = await this.db.walletTxn.groupBy({
+      by: ['currencyCode'],
+      where: { userId, kind: 'payout', grossBase: { lt: 0 } },
+      _sum: { grossBase: true, grossSrc: true },
+    });
+    const base = groups
+      .reduce((s, g) => s.add(g._sum.grossBase ?? ZERO), ZERO)
+      .negated();
+    const only = groups[0];
+    const local =
+      groups.length === 1 && only?.currencyCode && !base.isZero()
+        ? {
+            amount: (only._sum.grossSrc ?? ZERO).negated().toFixed(2),
+            currency: only.currencyCode,
+          }
+        : { amount: base.toFixed(2), currency: 'USD' };
+    return { base, local };
+  }
+
+  /**
+   * Total Fees: every fee ever charged to this owner, across all of his orders,
+   * NET of resets (a reset posts a compensating row, so a reversed fee nets out).
+   *
+   * `order_ledger` is the permanent record — never purged — and
+   * `idx_ledger_user_account` (081) turns the SUM into an index-only range over
+   * just his fee rows. The join to `orders` is only for the currency, so local
+   * money can headline when the owner works in one currency. Stored negative on
+   * the ledger (he owes them); shown positive.
+   */
+  private async totalFees(userId: bigint): Promise<{
+    base: Prisma.Decimal;
+    local: { amount: string; currency: string };
+  }> {
+    const rows = await this.db.$queryRaw<
+      Array<{
+        currency_code: string;
+        amount: Prisma.Decimal | null;
+        base_amount: Prisma.Decimal | null;
+      }>
+    >`SELECT o.currency_code AS currency_code,
+             SUM(l.amount) AS amount,
+             SUM(l.base_amount) AS base_amount
+        FROM order_ledger l
+        JOIN orders o ON o.id = l.order_id
+       WHERE l.user_id = ${userId} AND l.account = 'fees'
+       GROUP BY o.currency_code`;
+    const base = rows
+      .reduce((s, r) => s.add(new D(r.base_amount ?? 0)), ZERO)
+      .negated();
+    const local =
+      rows.length === 1 && !base.isZero()
+        ? {
+            amount: new D(rows[0].amount ?? 0).negated().toFixed(2),
+            currency: rows[0].currency_code,
+          }
+        : { amount: base.toFixed(2), currency: 'USD' };
+    return { base, local };
   }
 
   /**

@@ -41,12 +41,20 @@ export class WalletPurgeService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly write: WalletWriteService) {}
 
   onModuleInit(): void {
-    void this.sweep('startup');
-    this.timer = setInterval(
-      () => void this.sweep('interval'),
-      WalletPurgeService.SWEEP_MS,
+    // ▲ DISABLED on the owner's instruction (2026-10-19): wallet_txn order rows
+    // are kept for now — merchants must keep seeing their wallet records. The
+    // 30-day sweep is commented out, NOT removed. Re-enable ONLY when the owner
+    // asks: uncomment the block below.
+    //
+    // void this.sweep('startup');
+    // this.timer = setInterval(
+    //   () => void this.sweep('interval'),
+    //   WalletPurgeService.SWEEP_MS,
+    // );
+    // this.timer.unref();
+    this.logger.log(
+      'wallet_txn 30-day sweep is DISABLED (owner instruction) — rows are kept.',
     );
-    this.timer.unref();
   }
 
   onModuleDestroy(): void {

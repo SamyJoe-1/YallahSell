@@ -207,6 +207,8 @@ export class OrdersMapper {
     itemsEditable: boolean;
     canBackToPending: boolean;
     settled: boolean;
+    paid: boolean;
+    awaitingPayment: boolean;
     can: OrderCapabilitiesModel;
     /**
      * The merchant's display name, or null when the caller may not see it
@@ -242,6 +244,8 @@ export class OrdersMapper {
 
       stockManaged: o.stockManaged,
       financeManaged: o.financeManaged,
+      paid: d.paid,
+      awaitingPayment: d.awaitingPayment,
 
       clientName: o.clientName,
       clientPhone: o.clientPhone,
@@ -314,7 +318,11 @@ export class OrdersMapper {
         // RTO leg only.
         operationFee:
           o.status === 'delivered'
-            ? o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
+            ? d.awaitingPayment && o.estimatedDeliveryFee != null
+              ? new Prisma.Decimal(o.estimatedDeliveryFee)
+                  .add(new Prisma.Decimal(o.estimatedCallcenterFee ?? 0))
+                  .toFixed(2)
+              : o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
             : o.status === 'returned'
               ? (o.rtoFee ? o.rtoFee.toFixed(2) : '0.00')
               : '0.00',

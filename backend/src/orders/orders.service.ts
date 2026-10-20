@@ -137,6 +137,15 @@ const OPERATOR_ROLE_KEYS = ['agent', 'supervisor'] as const;
  * identical runtime shape — cheap, and it makes the cache transparent to
  * everything downstream instead of every caller having to know about it.
  */
+/** 080: delivered, Payment ON, cash not confirmed yet — nothing has settled. */
+function isUnpaid(o: {
+  status: string;
+  financeManaged: boolean;
+  paid: boolean;
+}): boolean {
+  return o.status === 'delivered' && o.financeManaged && !o.paid;
+}
+
 function hydrateOrderDoc<
   T extends {
     id: unknown;
@@ -239,6 +248,8 @@ export interface OrderListFilter {
   skuIds?: string[] | null;
   /** `"0"`..`"8"` exact call_attempts, `"9plus"` = ≥ 9. */
   callCount?: string | null;
+  /** 080: `unpaid` / `paid` — delivered Payment-ON orders by cash-confirmed state. */
+  payment?: 'paid' | 'unpaid' | string | null;
   /** Free-text: order id / client name / (digits ⇒ national-phone prefix). */
   search?: string | null;
   /**
@@ -329,6 +340,17 @@ export class OrdersService {
       ...(cold ? [cold] : []),
       ...((items.AND as Prisma.OrderWhereInput[] | undefined) ?? []),
       ...(Object.keys(search).length ? [search] : []),
+      // 080 payment state. In the AND list (not spread) so it NARROWS whatever
+      // status view is open instead of overwriting its `status` clause.
+      ...(f.payment === 'unpaid' || f.payment === 'paid'
+        ? [
+            {
+              status: 'delivered' as const,
+              financeManaged: true,
+              paid: f.payment === 'paid',
+            },
+          ]
+        : []),
     ];
     return {
       deletedAt: null,
@@ -609,6 +631,7 @@ export class OrdersService {
         : '-',
       f.skuIds?.length ? [...f.skuIds].sort().join(',') : '-',
       f.callCount ?? '-',
+      f.payment ?? '-',
       f.search?.trim() || '-',
       `p${f.page ?? 1}`,
       `n${f.perPage ?? 25}`,
@@ -672,6 +695,7 @@ export class OrdersService {
           noAnswerStreak: true,
           stockManaged: true,
           financeManaged: true,
+          paid: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -754,6 +778,8 @@ export class OrdersService {
             ...o,
             profitKind: badge?.kind ?? null,
             profitAmount: badge?.amount ?? null,
+            // A list page cached before 080 has no `paid`; the field is non-null.
+            paid: o.paid ?? false,
             id: o.id.toString(),
             currencySymbol: symbolByCode.get(o.currencyCode) ?? o.currencyCode,
             merchantId: o.merchantId.toString(),
@@ -1162,6 +1188,7 @@ export class OrdersService {
       f.skuIds?.length ||
       f.cityId ||
       f.callCount ||
+      f.payment ||
       f.cancelReasonId ||
       f.ids?.length ||
       (f.dateField && f.dateField !== 'created')
@@ -2103,6 +2130,7 @@ export class OrdersService {
         countryId: true,
         feeProfileId: true,
         financeManaged: true,
+        paid: true,
         epoch: true,
         primaryTotal: true,
         deliveryFee: true,
@@ -2186,12 +2214,15 @@ export class OrdersService {
     };
 
     // Live rates, only for drop-shipping orders that are not billed yet.
+    // A delivered COD order that is not paid yet has not snapshotted its fees
+    // either (080), so it is priced live like an open one.
     const needsRate = orders.filter(
       (o) =>
         o.type === 'drop_shipping' &&
-        o.status !== 'delivered' &&
-        o.status !== 'returned' &&
-        o.status !== 'cancelled',
+        (isUnpaid(o) ||
+          (o.status !== 'delivered' &&
+            o.status !== 'returned' &&
+            o.status !== 'cancelled')),
     );
     const countryIds = [...new Set(needsRate.map((o) => o.countryId))];
     const cfs = countryIds.length
@@ -2253,7 +2284,7 @@ export class OrdersService {
         if (paymentOn) {
           const payable = o.finalTotal ?? o.grandTotal;
           badge = {
-            kind: open ? 'estimated' : 'actual',
+            kind: open || isUnpaid(o) ? 'estimated' : 'actual',
             amount: payable.minus(fees).toFixed(2),
           };
         } else {
@@ -2290,7 +2321,8 @@ export class OrdersService {
             ? projectDeliveredFees(o)
             : feesNow;
         badge = {
-          kind: o.status === 'delivered' ? 'actual' : 'estimated',
+          kind:
+            o.status === 'delivered' && !isUnpaid(o) ? 'actual' : 'estimated',
           amount: s.payout.minus(fees).toFixed(2),
         };
       }
@@ -2580,6 +2612,21 @@ export class OrdersService {
     // billing point nothing has moved, and a stored projection would read as
     // money the marketer is owed. The settled figures are the columns.
     const totals = rollUp(doc.items as LineInput[], doc.primaryTotal);
+    // 080. A document cached before the column existed carries no `paid`; those
+    // orders were settled under the old rule, so "settled" is the right answer.
+    const paid: boolean =
+      (doc as { paid?: boolean }).paid ?? doc.financeSettledAt !== null;
+    const awaitingPayment =
+      status === 'delivered' && doc.financeManaged && !paid;
+    // Delivered but unpaid drop-shipping has snapshotted no fee yet: project it
+    // with the live rate, exactly as an open order is.
+    const liveFees =
+      awaitingPayment && type === 'drop_shipping'
+        ? {
+            delivery: new Prisma.Decimal(doc.estimatedDeliveryFee ?? 0),
+            callcenter: new Prisma.Decimal(doc.estimatedCallcenterFee ?? 0),
+          }
+        : null;
     const projected = settle({
       primaryTotal: doc.primaryTotal,
       primaryCostTotal: totals.primaryCostTotal,
@@ -2588,9 +2635,10 @@ export class OrdersService {
       // `deliveryFee` + `callcenterFee` and leaves `rtoFee` at 0; a returned
       // drop-shipping order does the reverse and leaves `callcenterFee` at 0),
       // and all are still 0 before the billing point.
-      deliveryFee: doc.deliveryFee,
+      deliveryFee: liveFees?.delivery ?? doc.deliveryFee,
       rtoFee: doc.rtoFee ?? new Prisma.Decimal(0),
-      callcenterFee: doc.callcenterFee ?? new Prisma.Decimal(0),
+      callcenterFee:
+        liveFees?.callcenter ?? doc.callcenterFee ?? new Prisma.Decimal(0),
       liftTotal: totals.liftTotal,
       liftCostTotal: totals.liftCostTotal,
       freeGiftCost: totals.freeGiftCost,
@@ -2620,6 +2668,8 @@ export class OrdersService {
         doc.dispatchStage ?? null,
       ),
       settled: doc.financeSettledAt !== null,
+      paid,
+      awaitingPayment,
     };
   }
 

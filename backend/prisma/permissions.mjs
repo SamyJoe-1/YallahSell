@@ -48,6 +48,10 @@ export const PERMISSIONS = [
   //                      anything else: everyone who may edit an order should
   //                      NOT thereby be able to unwind a settled one.
   ['orders.reset', 'orders'],
+  //   markPaid           "Set as paid" (bulk only): confirms the COD cash arrived and
+  //                      releases a delivered order's profit − fees into the wallet.
+  //                      Moves money FORWARD, so its own key, not folded into reset.
+  ['orders.markPaid', 'orders'],
   //   items.edit         change the product lines (only while pending/processing).
   ['orders.items.edit', 'orders'],
   //   primaryTotal.edit  change the marketer's declared order total. Split from

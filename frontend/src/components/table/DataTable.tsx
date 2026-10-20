@@ -117,6 +117,14 @@ export interface DataTableProps<Row> {
    */
   footer?: (rows: Row[]) => Partial<Record<string, React.ReactNode>>;
   /**
+   * Let a footer cell borrow the empty cells to its right: `{ product: 4 }`
+   * makes the Product footer cell span itself + the next 3 columns, so a wide
+   * run of totals widgets sits on one row instead of wrapping inside a narrow
+   * column. A column that has its OWN footer content is never swallowed — the
+   * span stops in front of it.
+   */
+  footerSpan?: Record<string, number>;
+  /**
    * Show only this many rows at once and scroll the rest INSIDE the table
    * (header pinned to the top, `footer` pinned to the bottom). Pagination is
    * untouched — this caps the height, not the page size. Omit for the normal
@@ -166,6 +174,7 @@ export function DataTable<Row>({
   defaultDatePreset,
   hideHeader = false,
   footer,
+  footerSpan,
   visibleRows,
   signalSection,
   emptyHint,
@@ -758,22 +767,40 @@ export function DataTable<Row>({
                 <tfoot>
                   <tr className="border-t border-[var(--border)] bg-[var(--surface-muted)]/60 align-top font-semibold">
                     {showCheckbox && <td className="px-3 py-2" />}
-                    {columns.map((c) => (
-                      <td
-                        key={c.key}
-                        className={cn(
-                          "px-3 py-2",
-                          c.align === "end"
-                            ? "text-end"
-                            : c.align === "center"
-                              ? "text-center"
-                              : "text-start",
-                          c.secondary && "hidden md:table-cell",
-                        )}
-                      >
-                        {cells[c.key] ?? null}
-                      </td>
-                    ))}
+                    {(() => {
+                      const out: React.ReactNode[] = [];
+                      for (let i = 0; i < columns.length; i++) {
+                        const c = columns[i];
+                        let span = 1;
+                        const want = footerSpan?.[c.key] ?? 1;
+                        while (
+                          span < want &&
+                          i + span < columns.length &&
+                          cells[columns[i + span].key] == null
+                        ) {
+                          span += 1;
+                        }
+                        out.push(
+                          <td
+                            key={c.key}
+                            colSpan={span > 1 ? span : undefined}
+                            className={cn(
+                              "px-3 py-2",
+                              c.align === "end"
+                                ? "text-end"
+                                : c.align === "center"
+                                  ? "text-center"
+                                  : "text-start",
+                              c.secondary && "hidden md:table-cell",
+                            )}
+                          >
+                            {cells[c.key] ?? null}
+                          </td>,
+                        );
+                        i += span - 1;
+                      }
+                      return out;
+                    })()}
                     {showActionColumn && <td className="px-3 py-2" />}
                   </tr>
                 </tfoot>

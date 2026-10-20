@@ -45,6 +45,10 @@ import { OrderStatusStrip, cardGroupStatuses } from "./OrderStatusStrip";
 import { OrderStatusBadge } from "./OrderStatusBadge";
 import { AssignOrderDialog } from "./AssignOrderDialog";
 import { BulkStatusDialog } from "./BulkStatusDialog";
+import {
+  BulkOrdersActionDialog,
+  type BulkOrdersAction,
+} from "./BulkOrdersActionDialog";
 import { OrderQuickView } from "./OrderQuickView";
 import { OrderStatusFlowDialog } from "./OrderStatusFlowDialog";
 import { OrderCallsHistoryById } from "./OrderCallsHistoryDialog";
@@ -377,6 +381,10 @@ export default function OrdersPage() {
 
   const [assignFor, setAssignFor] = React.useState<string[] | null>(null);
   const [bulkStatusFor, setBulkStatusFor] = React.useState<string[] | null>(null);
+  const [bulkActionFor, setBulkActionFor] = React.useState<{
+    action: BulkOrdersAction;
+    ids: string[];
+  } | null>(null);
   const [viewFor, setViewFor] = React.useState<string | null>(null);
   // `?search=<id>&open=1` (navbar quick-search for a merchant) opens that
   // order's quick-look popup once on arrival. Only a numeric id qualifies.
@@ -506,6 +514,7 @@ export default function OrdersPage() {
         productIds: arr(v.productIds).length ? arr(v.productIds).map(Number) : undefined,
         skuIds: arr(v.skuIds).length ? arr(v.skuIds) : undefined,
         callCount: (v.callCount as string) || undefined,
+        payment: (v.payment as string) || undefined,
         dateField:
           v.dateField && v.dateField !== "created"
             ? (v.dateField as string)
@@ -750,11 +759,24 @@ export default function OrdersPage() {
                 .join(" · ")}
             />
             </button>
-            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-              <span
-                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_DOT[o.type])}
-              />
-              {TYPE_LABEL[o.type]}
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+              <span className="inline-flex items-center gap-1">
+                <span
+                  className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_DOT[o.type])}
+                />
+                {TYPE_LABEL[o.type]}
+              </span>
+              {/* COD (080): on the SAME line, directly AFTER the order type —
+                  Paid / Unpaid for a delivered Payment-ON order. Nothing for
+                  any other order. */}
+              {o.status === "delivered" && o.financeManaged && (
+                <Pill
+                  tone={o.paid ? "success" : "warning"}
+                  title={o.paid ? undefined : t("orders.unpaidTip")}
+                >
+                  {o.paid ? t("orders.paid") : t("orders.unpaid")}
+                </Pill>
+              )}
             </span>
           </div>
         ),
@@ -1072,6 +1094,16 @@ export default function OrdersPage() {
         placeholder: t("field.city"),
       },
       {
+        // 080: delivered Payment-ON orders by cash-confirmed state.
+        key: "payment",
+        label: t("orders.filter.payment"),
+        kind: "select",
+        options: [
+          { value: "unpaid", label: t("orders.unpaid") },
+          { value: "paid", label: t("orders.paid") },
+        ],
+      },
+      {
         key: "callCount",
         label: t("orders.filter.calls"),
         kind: "select",
@@ -1198,7 +1230,7 @@ export default function OrdersPage() {
       key: "tracking",
       label: t("orders.tracking"),
       icon: <TruckIcon />,
-      tone: "warning",
+      tone: "danger",
       menu: !isMerchantUser,
       // Only when a parcel exists: an order without an AWB has nothing to track.
       hidden: (o) => !o.hasAwb,
@@ -1240,6 +1272,24 @@ export default function OrdersPage() {
       icon: <AssignIcon />,
       onSelect: unassignSelected,
       permission: "orders.viewAll",
+    },
+    // Set as paid is BULK ONLY by the owner's rule: COD cash is confirmed in
+    // batches from the queue, never order-by-order. Reset has a per-order twin on
+    // the view page; this is the same unwind over a selection.
+    {
+      key: "set-paid",
+      label: t("orders.setPaid"),
+      icon: <StatusSwapIcon />,
+      onSelect: (rows) => setBulkActionFor({ action: "paid", ids: rows.map((r) => r.id) }),
+      permission: "orders.markPaid",
+    },
+    {
+      key: "reset",
+      label: t("orders.reset"),
+      icon: <StatusSwapIcon />,
+      tone: "danger",
+      onSelect: (rows) => setBulkActionFor({ action: "reset", ids: rows.map((r) => r.id) }),
+      permission: "orders.reset",
     },
     {
       key: "delete",
@@ -1338,6 +1388,10 @@ export default function OrdersPage() {
             : t(VIEW_TITLE[view])
         }
         footer={ordersFooter}
+        // The totals widgets (price, estimate, actual, fees) were wrapping two to a
+        // row inside the narrow Product cell while Status/Agent/Merchant sat empty
+        // beside it. Borrow those three empty cells.
+        footerSpan={{ product: 4 }}
         columns={columns}
         filters={filters}
         rowKey={(o) => o.id}
@@ -1398,6 +1452,15 @@ export default function OrdersPage() {
         open={bulkStatusFor !== null}
         orderIds={bulkStatusFor ?? []}
         onClose={() => setBulkStatusFor(null)}
+        onDone={refresh}
+      />
+
+      <BulkOrdersActionDialog
+        key={`bulkact:${bulkActionFor?.action ?? "none"}:${bulkActionFor?.ids.join(",") ?? ""}`}
+        open={bulkActionFor !== null}
+        action={bulkActionFor?.action ?? "paid"}
+        orderIds={bulkActionFor?.ids ?? []}
+        onClose={() => setBulkActionFor(null)}
         onDone={refresh}
       />
 

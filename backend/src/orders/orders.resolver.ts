@@ -25,6 +25,7 @@ import {
   AddOrderItemInput,
   AdvanceOrderDispatchInput,
   AssignOrdersInput,
+  BulkOrderIdsInput,
   BulkTransitionOrdersInput,
   BulkTransitionResultKindGql,
   BulkTransitionResultModel,
@@ -735,6 +736,50 @@ export class OrdersResolver {
   ): Promise<boolean> {
     await this.mutations.reset(BigInt(orderId), me.id);
     return true;
+  }
+
+  @Mutation(() => BulkTransitionResultModel, {
+    description:
+      '"Set as paid" — BULK ONLY. Confirms the COD cash for delivered, Payment-on orders arrived and releases profit − fees to the wallet. Per-order: `moved` (settled), `skipped` (not delivered / Payment off / already paid), `failed`.',
+  })
+  @Permissions('orders.markPaid')
+  async bulkSetOrdersPaid(
+    @Args('input') input: BulkOrderIdsInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BulkTransitionResultModel> {
+    const res = await this.mutations.bulkMarkPaid(
+      input.orderIds.map((id) => BigInt(id)),
+      me.id,
+    );
+    return {
+      ...res,
+      outcomes: res.outcomes.map((o) => ({
+        ...o,
+        kind: o.kind as BulkTransitionResultKindGql,
+      })),
+    };
+  }
+
+  @Mutation(() => BulkTransitionResultModel, {
+    description:
+      'Reset up to 200 orders: each one has stock returned, money reversed (including `paid` back to false), epoch bumped and status sent back to its start. Per-order result; no order rolls back another.',
+  })
+  @Permissions('orders.reset')
+  async bulkResetOrders(
+    @Args('input') input: BulkOrderIdsInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BulkTransitionResultModel> {
+    const res = await this.mutations.bulkReset(
+      input.orderIds.map((id) => BigInt(id)),
+      me.id,
+    );
+    return {
+      ...res,
+      outcomes: res.outcomes.map((o) => ({
+        ...o,
+        kind: o.kind as BulkTransitionResultKindGql,
+      })),
+    };
   }
 
   // ── Calls ──────────────────────────────────────────────────────────────────

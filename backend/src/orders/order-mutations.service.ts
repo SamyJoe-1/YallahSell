@@ -87,6 +87,7 @@ const CONTEXT_SELECT = {
   agentId: true,
   stockManaged: true,
   financeManaged: true,
+  paid: true,
   feeProfileId: true,
   primaryTotal: true,
   /// Destination country — keys the delivery / RTO fee lookup at settlement.
@@ -828,6 +829,161 @@ export class OrderMutationsService {
     });
 
     await this.invalidate(id, true); // status moved
+  }
+
+  /**
+   * Run `fn` over `ids` on a small fixed pool and collect one outcome per id,
+   * in submit order. Same shape and same reasoning as `bulkTransition`: each
+   * order opens its OWN transaction (a bad order must not roll back 199 good
+   * ones, and wrapping them in one would hold that many row locks), and
+   * concurrency is bounded so a 200-order call neither serialises into a
+   * visible wait nor stampedes MySQL.
+   *
+   * `fn` returns `null` for success or a user-safe reason for a SKIP; it
+   * throws for a FAILURE. An `AppException`'s message is user-safe by
+   * construction; anything else is reported generically (never leak internals).
+   */
+  private async runPerOrder(
+    orderIds: bigint[],
+    fn: (id: bigint) => Promise<string | null>,
+  ): Promise<{
+    moved: number;
+    skipped: number;
+    failed: number;
+    outcomes: Array<{
+      orderId: string;
+      kind: 'moved' | 'skipped' | 'failed';
+      message: string | null;
+    }>;
+    stockWarnings: StockWarning[];
+  }> {
+    const ids = [...new Set(orderIds.map((id) => id.toString()))].map((s) =>
+      BigInt(s),
+    );
+    const rows = await this.db.order.findMany({
+      where: { id: { in: ids }, deletedAt: null },
+      select: { id: true },
+    });
+    const existing = new Set(rows.map((r) => r.id.toString()));
+
+    type Outcome = {
+      orderId: string;
+      kind: 'moved' | 'skipped' | 'failed';
+      message: string | null;
+    };
+    const outcomes: Outcome[] = new Array(ids.length);
+    let cursor = 0;
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const i = cursor++;
+        if (i >= ids.length) return;
+        const key = ids[i].toString();
+        if (!existing.has(key)) {
+          outcomes[i] = { orderId: key, kind: 'failed', message: 'Order not found.' };
+          continue;
+        }
+        try {
+          const skip = await fn(ids[i]);
+          outcomes[i] = skip
+            ? { orderId: key, kind: 'skipped', message: skip }
+            : { orderId: key, kind: 'moved', message: null };
+        } catch (e) {
+          outcomes[i] = {
+            orderId: key,
+            kind: 'failed',
+            message:
+              e instanceof AppException
+                ? e.message
+                : 'Something went wrong. Please try again.',
+          };
+        }
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(6, ids.length) }, worker),
+    );
+
+    return {
+      moved: outcomes.filter((o) => o.kind === 'moved').length,
+      skipped: outcomes.filter((o) => o.kind === 'skipped').length,
+      failed: outcomes.filter((o) => o.kind === 'failed').length,
+      outcomes,
+      stockWarnings: [],
+    };
+  }
+
+  /**
+   * "Set as paid", BULK ONLY (owner: "no single order to do it"). For each
+   * delivered, finance-managed, not-yet-paid order: flip `paid` and settle —
+   * fees out, profit in — in ONE transaction, via the same `settleFinance`
+   * delivery used to run.
+   *
+   * Anything else in the selection (not delivered, Payment off, already paid)
+   * is SKIPPED with a reason, not failed: a ticked selection is always mixed.
+   * Row-locked per order so a concurrent Reset / second accountant can only
+   * make this order a skip, never a double settlement.
+   */
+  async bulkMarkPaid(orderIds: bigint[], actorId: bigint) {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
+    const res = await this.runPerOrder(orderIds, async (id) => {
+      let skip: string | null = null;
+      await withDeadlockRetry(() =>
+        this.db.$transaction(async (tx) => {
+          skip = null;
+          await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id} FOR UPDATE`;
+          const order = await this.load(tx, id);
+          const ctx: ApplyContext = {
+            ...order,
+            type: order.type as OrderType,
+            status: order.status as OrderStatus,
+          };
+          if (ctx.status !== 'delivered') {
+            skip = 'Only delivered orders can be set as paid.';
+            return;
+          }
+          if (!ctx.financeManaged) {
+            skip = 'Payment is off for this order — nothing to release.';
+            return;
+          }
+          if (ctx.paid) {
+            skip = 'Already paid.';
+            return;
+          }
+          if (!(await this.apply.markPaid(tx, ctx, actorId))) {
+            skip = 'This order changed while you were working on it.';
+            return;
+          }
+          this.activity.record({
+            action: 'order.paid',
+            entityType: 'order',
+            entityId: order.id,
+            entityLabel: String(order.id),
+            summary: `Order ${order.id} set as paid — profit and fees released to the wallet`,
+            diff: { paid: [false, true] },
+            actorId,
+            actorLabel,
+          });
+        }),
+        `bulkMarkPaid #${id}`,
+      );
+      if (skip === null) await this.invalidate(id, true);
+      return skip;
+    });
+    return res;
+  }
+
+  /**
+   * Reset a selection. It is `reset()` in a loop for the same reason
+   * `bulkTransition` is `transition()` in a loop: the stock + money unwind
+   * takes row locks per order and must resolve per order. Reset is legal from
+   * every status, so nothing here is ever "skipped" — an order either unwinds
+   * or fails with its reason.
+   */
+  async bulkReset(orderIds: bigint[], actorId: bigint) {
+    return this.runPerOrder(orderIds, async (id) => {
+      await withDeadlockRetry(() => this.reset(id, actorId), `bulkReset #${id}`);
+      return null;
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────────

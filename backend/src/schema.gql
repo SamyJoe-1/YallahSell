@@ -1250,6 +1250,10 @@ type BulkArchiveOpSummaryModel {
   totalRows: Int!
 }
 
+input BulkOrderIdsInput {
+  orderIds: [ID!]!
+}
+
 input BulkTransitionOrdersInput {
   """
   Required when `to` is `cancelled` or `returned`. Applied to every order in the batch.
@@ -2667,6 +2671,16 @@ type Mutation {
   backToPending(orderId: ID!): Boolean!
 
   """
+  Reset up to 200 orders: each one has stock returned, money reversed (including `paid` back to false), epoch bumped and status sent back to its start. Per-order result; no order rolls back another.
+  """
+  bulkResetOrders(input: BulkOrderIdsInput!): BulkTransitionResult!
+
+  """
+  "Set as paid" — BULK ONLY. Confirms the COD cash for delivered, Payment-on orders arrived and releases profit − fees to the wallet. Per-order: `moved` (settled), `skipped` (not delivered / Payment off / already paid), `failed`.
+  """
+  bulkSetOrdersPaid(input: BulkOrderIdsInput!): BulkTransitionResult!
+
+  """
   Move up to 200 orders to one status. Per-order: `moved`, `skipped` (not a legal edge from where it is), or `failed` (legal but refused). No order rolls back another.
   """
   bulkTransitionOrders(input: BulkTransitionOrdersInput!): BulkTransitionResult!
@@ -2780,6 +2794,7 @@ type Mutation {
     ids: [ID!]
     merchantId: ID
     page: Int! = 1
+    payment: String
     perPage: Int! = 25
     productIds: [Int!]
     search: String
@@ -3157,6 +3172,11 @@ type OrderDeletePreview {
 
 type OrderDetail {
   agentId: ID
+
+  """
+  Delivered, Payment ON, not yet set as paid: the money figures shown are an estimate and the wallet has not moved.
+  """
+  awaitingPayment: Boolean!
   callAttempts: Int!
 
   """
@@ -3227,6 +3247,9 @@ type OrderDetail {
   nextDispatchStages: [OrderDispatchStage!]!
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
+
+  """080: COD cash confirmed received (see OrderRow.paid)."""
+  paid: Boolean!
 
   """
   The fee profile's CURRENT Payment flag (the order's own snapshot can be stale). true for drop-shipping.
@@ -3450,6 +3473,11 @@ type OrderListItem {
   merchantId: ID!
   merchantLabel: String
   noAnswerStreak: Int!
+
+  """
+  080: COD cash confirmed received. Only meaningful for a delivered Payment-on order — delivered + financeManaged + !paid is "awaiting payment", nothing has settled.
+  """
+  paid: Boolean!
 
   """
   What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
@@ -4684,6 +4712,7 @@ type Query {
     ids: [ID!]
     merchantId: ID
     page: Int! = 1
+    payment: String
     perPage: Int! = 25
     productIds: [Int!]
     search: String
@@ -4743,6 +4772,7 @@ type Query {
     ids: [ID!]
     merchantId: ID
     page: Int! = 1
+    payment: String
     perPage: Int! = 25
     productIds: [Int!]
     search: String
@@ -4780,6 +4810,7 @@ type Query {
     ids: [ID!]
     merchantId: ID
     page: Int! = 1
+    payment: String
     perPage: Int! = 25
     productIds: [Int!]
     search: String
@@ -5831,12 +5862,21 @@ type WalletOverview {
   estimatedBase: String!
   estimatedCurrency: String
   estimatedLocal: String
+  feesBase: String!
+  feesCurrency: String
+  feesLocal: String
   invoiceAmount: String!
   invoiceCurrency: String!
   isInvoice: Boolean!
   pendingBase: String!
   pendingCurrency: String
   pendingLocal: String
+  totalWithdrawnBase: String!
+  totalWithdrawnCurrency: String
+  totalWithdrawnLocal: String
+  unpaidBase: String!
+  unpaidCurrency: String
+  unpaidLocal: String
   withdrawnBase: String!
   withdrawnCurrency: String
   withdrawnLocal: String

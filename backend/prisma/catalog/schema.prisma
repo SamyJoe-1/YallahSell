@@ -2013,6 +2013,9 @@ model Order {
   /// by INSERTing into OrderPhaseApplied and letting the primary key answer.
   stockAppliedAt        DateTime?           @map("stock_applied_at") @db.Timestamp(0)
   financeSettledAt      DateTime?           @map("finance_settled_at") @db.Timestamp(0)
+  /// 080: COD money confirmed received. Meaningful only for finance_managed + delivered
+  /// orders: delivery alone settles nothing, "Set as paid" (bulk) does. Reset clears it.
+  paid                  Boolean             @default(false)
   confirmedAt           DateTime?           @map("confirmed_at") @db.Timestamp(0)
   /// Stamped on entry to `delivered`, cleared by Reset. Its own column (not
   /// `closed_at`, which also covers returned/cancelled) so the queue's date
@@ -2243,6 +2246,7 @@ model OrderLedger {
   order     Order              @relation(fields: [orderId], references: [id], onUpdate: Restrict, map: "fk_ledger_order")
 
   @@index([userId, createdAt], map: "idx_ledger_user")
+  @@index([userId, account, baseAmount], map: "idx_ledger_user_account")
   @@index([orderId, epoch], map: "idx_ledger_order")
   @@map("order_ledger")
 }

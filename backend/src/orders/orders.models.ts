@@ -222,6 +222,11 @@ export class OrderListItemModel {
   @Field(() => Int) noAnswerStreak!: number;
   @Field() stockManaged!: boolean;
   @Field() financeManaged!: boolean;
+  @Field({
+    description:
+      '080: COD cash confirmed received. Only meaningful for a delivered Payment-on order — delivered + financeManaged + !paid is "awaiting payment", nothing has settled.',
+  })
+  paid!: boolean;
   @Field() createdAt!: Date;
   @Field() updatedAt!: Date;
 }
@@ -685,6 +690,13 @@ export class OrderDetailModel {
 
   @Field() stockManaged!: boolean;
   @Field() financeManaged!: boolean;
+  @Field({ description: '080: COD cash confirmed received (see OrderRow.paid).' })
+  paid!: boolean;
+  @Field({
+    description:
+      'Delivered, Payment ON, not yet set as paid: the money figures shown are an estimate and the wallet has not moved.',
+  })
+  awaitingPayment!: boolean;
 
   @Field() clientName!: string;
   @Field({
@@ -1047,6 +1059,16 @@ export class OrderListArgs extends AdminListArgs {
   callCount?: string;
 
   /**
+   * COD payment state (080): `unpaid` = delivered, Payment ON, cash not yet
+   * confirmed; `paid` = delivered, Payment ON, set as paid. A string so the
+   * filter stays extensible; anything else is rejected.
+   */
+  @Field(() => String, { nullable: true })
+  @IsOptional()
+  @Matches(/^(paid|unpaid)$/)
+  payment?: string;
+
+  /**
    * Cold Orders: `true` = only the company's own ("YallahSell Merchants")
    * accounts' orders; absent/false = the normal queue, which ALWAYS leaves
    * them out. Honoured for `orders.viewAll` callers only — for anyone else it
@@ -1222,6 +1244,17 @@ export class AssignOrdersInput {
  * fan-out (one transaction per order) bounded. A day's 2,000-order throughput
  * is many bulk actions, not one giant selection.
  */
+/** A ticked selection for a bulk action that needs nothing else (Set as paid, Reset). */
+@InputType()
+export class BulkOrderIdsInput {
+  @Field(() => [ID])
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(200)
+  @IsNumberString({}, { each: true })
+  orderIds!: string[];
+}
+
 @InputType()
 export class BulkTransitionOrdersInput {
   @Field(() => [ID])

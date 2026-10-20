@@ -229,9 +229,15 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
     <Card
       title={t("orders.finance")}
       actions={
-        <Pill tone={m.isSettled ? "success" : "neutral"}>
-          {m.isSettled ? t("orders.settled") : t("orders.projected")}
-        </Pill>
+        order.awaitingPayment ? (
+          <Pill tone="warning" title={t("orders.unpaidTip")}>
+            {t("orders.unpaid")}
+          </Pill>
+        ) : (
+          <Pill tone={m.isSettled ? "success" : "neutral"}>
+            {m.isSettled ? t("orders.settled") : t("orders.projected")}
+          </Pill>
+        )
       }
       bodyClassName="p-0"
     >

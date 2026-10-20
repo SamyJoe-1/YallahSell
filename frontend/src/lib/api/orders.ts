@@ -112,6 +112,8 @@ export interface OrderRow {
   noAnswerStreak: number;
   stockManaged: boolean;
   financeManaged: boolean;
+  /** 080: COD cash confirmed. Delivered + financeManaged + !paid = awaiting payment. */
+  paid: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -325,6 +327,10 @@ export interface OrderDetail {
   feeProfileId: number | null;
   stockManaged: boolean;
   financeManaged: boolean;
+  /** 080: COD cash confirmed received. */
+  paid: boolean;
+  /** Delivered + Payment ON + not paid: figures are an estimate, wallet untouched. */
+  awaitingPayment: boolean;
   clientName: string;
   /** The NATIONAL part only — the prefix is `clientPhoneCode`. */
   clientPhone: string;
@@ -469,7 +475,7 @@ const ORDER_ROW_FIELDS = `
   countryId currencyCode currencySymbol
   merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal profitKind profitAmount integrationId firstProductEn firstProductAr
-  callAttempts noAnswerStreak stockManaged financeManaged createdAt updatedAt
+  callAttempts noAnswerStreak stockManaged financeManaged paid createdAt updatedAt
 `;
 
 /**
@@ -483,12 +489,12 @@ const ORDER_FILTER_VARS =
   "$status: OrderStatus, $statuses: [OrderStatus!], $type: OrderType, " +
   "$countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, $merchantId: ID, " +
   "$cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $dateField: OrderDateField, $cold: Boolean";
+  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const ORDER_FILTER_ARGS =
   "status: $status, statuses: $statuses, type: $type, countryId: $countryId, " +
   "cityId: $cityId, agentId: $agentId, unassigned: $unassigned, merchantId: $merchantId, " +
   "cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, dateField: $dateField, cold: $cold";
+  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
 
 const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
@@ -525,6 +531,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
       : undefined,
     skuIds: q.getAll("skuIds").length ? q.getAll("skuIds") : undefined,
     callCount: q.get("callCount") || undefined,
+    payment: q.get("payment") || undefined,
     // Cold Orders (`/orders/cold`): the page injects this; it is never typed in.
     cold: q.get("cold") === "1" ? true : undefined,
     // `created` is the server default — omit it so it never bloats the URL.
@@ -563,12 +570,12 @@ const COUNT_VARS =
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
-  "$callCount: String, $dateField: OrderDateField, $cold: Boolean";
+  "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
-  "callCount: $callCount, dateField: $dateField, cold: $cold";
+  "callCount: $callCount, payment: $payment, dateField: $dateField, cold: $cold";
 
 /**
  * Per-status counts for the strip above the queue.
@@ -635,6 +642,7 @@ function countVars(
     productIds: v.productIds,
     skuIds: v.skuIds,
     callCount: v.callCount,
+    payment: v.payment,
     dateField: v.dateField,
     cold: v.cold,
   };
@@ -661,7 +669,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
          epoch countryId countryName qsAwb qsSubstatus currencyCode currencySymbol
-         merchantId merchantLabel agentId feeProfileId stockManaged financeManaged
+         merchantId merchantLabel agentId feeProfileId stockManaged financeManaged paid awaitingPayment
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng
          clientNote clientId
@@ -1017,6 +1025,36 @@ export interface BulkTransitionResult {
  * target is not legal from come back `skipped`; the rest `moved` or `failed`.
  * Nothing is all-or-nothing.
  */
+/** "Set as paid" - bulk only. Delivered Payment-on orders settle into the wallet. */
+export function bulkSetOrdersPaid(orderIds: string[]): Promise<BulkTransitionResult> {
+  return gql<{ bulkSetOrdersPaid: BulkTransitionResult }>(
+    `mutation BulkSetOrdersPaid($input: BulkOrderIdsInput!) {
+       bulkSetOrdersPaid(input: $input) {
+         moved skipped failed
+         outcomes { orderId kind message }
+         stockWarnings { skuId skuCode remaining band }
+       }
+     }`,
+    { input: { orderIds } },
+    { auth: true },
+  ).then((r) => r.bulkSetOrdersPaid);
+}
+
+/** Reset up to 200 orders: stock back, money (and `paid`) reversed, status to start. */
+export function bulkResetOrders(orderIds: string[]): Promise<BulkTransitionResult> {
+  return gql<{ bulkResetOrders: BulkTransitionResult }>(
+    `mutation BulkResetOrders($input: BulkOrderIdsInput!) {
+       bulkResetOrders(input: $input) {
+         moved skipped failed
+         outcomes { orderId kind message }
+         stockWarnings { skuId skuCode remaining band }
+       }
+     }`,
+    { input: { orderIds } },
+    { auth: true },
+  ).then((r) => r.bulkResetOrders);
+}
+
 export function bulkTransitionOrders(
   orderIds: string[],
   to: OrderStatus,

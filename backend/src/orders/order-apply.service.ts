@@ -94,6 +94,11 @@ export interface ApplyContext {
   countryId: number;
   stockManaged: boolean;
   financeManaged: boolean;
+  /**
+   * 080: the COD cash has been confirmed received. Only read for a delivered,
+   * finance-managed order — see `awaitsPayment`.
+   */
+  paid: boolean;
   feeProfileId: number | null;
   primaryTotal: Prisma.Decimal;
   deliveryFee: Prisma.Decimal;
@@ -105,6 +110,18 @@ export interface ApplyContext {
   currencyCode: string;
   /** Units of local per 1 USD (snapshot). base = amount / exchangeRate. */
   exchangeRate: Prisma.Decimal;
+}
+
+/**
+ * A delivered order whose cash we collect (Payment ON) but have not yet been
+ * told arrived. It owes nothing and is owed nothing until "Set as paid" —
+ * delivery alone moves no money (080). Returned orders are NOT covered: a
+ * return settles its fees on the spot, exactly as before.
+ */
+export function awaitsPayment(
+  o: Pick<ApplyContext, 'status' | 'financeManaged' | 'paid'>,
+): boolean {
+  return o.status === 'delivered' && o.financeManaged && !o.paid;
 }
 
 /** MySQL duplicate-key. The guard table's whole vocabulary. */
@@ -839,6 +856,10 @@ export class OrderApplyService {
     actorId: bigint | null,
   ): Promise<void> {
     if (!isBillingPoint(order.type, order.status)) return;
+    // 080 — COD: delivery alone settles nothing. No phase claim, no ledger, no
+    // fees; `markPaid` calls back in here with `paid: true` once the cash is
+    // confirmed, and the claim below then goes through exactly as it used to.
+    if (awaitsPayment(order)) return;
     if (!(await this.claimPhase(tx, order, 'finance', actorId))) return;
 
     const fees = await tx.orderFee.aggregate({
@@ -1167,6 +1188,9 @@ export class OrderApplyService {
         cancelledAt: null,
         returnedAt: null,
         closedAt: null,
+        // 080: the cash is no longer confirmed — the wallet reversal above
+        // already took the money back, this makes the flag agree with it.
+        paid: false,
         // A logistic order resets back to `wfd`, so it also resets to the first
         // dispatch stage; every other type resets to a call-centre status where
         // no stage applies, so this is null. ck_orders_dispatch_stage would
@@ -1187,6 +1211,45 @@ export class OrderApplyService {
       status: resetTo,
       epoch: order.epoch + 1,
     });
+  }
+
+  /**
+   * "Set as paid": the COD cash for a delivered order has arrived, so settle it
+   * NOW — fees out, profit in, one wallet transaction — the same `settleFinance`
+   * delivery used to run, just later.
+   *
+   * The caller has already locked the row and verified it is delivered,
+   * finance-managed and unpaid; the flag flip is a conditional UPDATE on exactly
+   * that, so two accountants ticking the same order cannot both settle it
+   * (the loser sees `false`). The phase claim inside `settleFinance` is the
+   * second, independent guard.
+   *
+   * Rates (country delivery / call-centre fee) are resolved at THIS moment, the
+   * same way delivery used to resolve them at its moment.
+   */
+  async markPaid(
+    tx: Tx,
+    order: ApplyContext,
+    actorId: bigint | null,
+  ): Promise<boolean> {
+    if (!awaitsPayment(order)) return false;
+    const flipped = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        epoch: order.epoch,
+        status: 'delivered',
+        financeManaged: true,
+        paid: false,
+      },
+      data: { paid: true },
+    });
+    if (flipped.count === 0) return false;
+
+    const paidCtx: ApplyContext = { ...order, paid: true };
+    await this.settleFinance(tx, paidCtx, actorId);
+    // The estimate is spent: the money is real now.
+    await this.refreshProjection(tx, paidCtx);
+    return true;
   }
 
   /**
@@ -1248,11 +1311,14 @@ export class OrderApplyService {
    * settlement will actually post.
    */
   async refreshProjection(tx: Tx, order: ApplyContext): Promise<void> {
+    // A delivered-but-unpaid order is still money we owe the merchant, so it
+    // stays on the Estimated card until "Set as paid" moves it to Withdrawn.
     const open =
       order.financeManaged &&
       (order.status === 'confirmed' ||
         order.status === 'wfd' ||
-        order.status === 'dip');
+        order.status === 'dip' ||
+        awaitsPayment(order));
 
     if (!open) {
       // Cheap no-op when it was already NULL — avoids a pointless row write on
