@@ -360,6 +360,9 @@ export const PERMISSIONS = [
   // render disabled.
   ['qs-integration.connection', 'website-integration'],
   ['qs-integration.cron', 'website-integration'],
+  // (082) Custom Platform — outside APIs we push all drop-shipping products to
+  // daily. Holds their credentials, so top-tier only (roles.mjs).
+  ['custom-platform.access', 'website-integration'],
   // ── Landing Pages (041) ────────────────────────────────────────────────────
   // Same three-grant scope model as integrations above, because a landing page
   // is likewise a MERCHANT'S OWN property and not platform configuration:

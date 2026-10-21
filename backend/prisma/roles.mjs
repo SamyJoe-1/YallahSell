@@ -127,6 +127,8 @@ const TOP_TIER_ONLY_KEYS = [
   'qs-integration.access',
   'qs-integration.connection',
   'qs-integration.cron',
+  // (082) holds third-party API credentials and pushes the whole catalogue.
+  'custom-platform.access',
   // Applying a bulk QS scan to real stock — rewrites many SKUs at once.
   'stock.sync-apply',
 ];

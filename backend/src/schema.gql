@@ -1551,6 +1551,80 @@ input CrossSellTargetInput {
   skuId: ID!
 }
 
+type CustomPlatform {
+  baseUrl: String!
+  createdAt: DateTime!
+  headers: [CustomPlatformHeader!]!
+  id: Int!
+  locale: Locale!
+  name: String!
+}
+
+type CustomPlatformFeed {
+  enabled: Boolean!
+  id: Int!
+  kind: String!
+  lastRunAt: DateTime
+  lastRunOk: Boolean
+  mappingJson: String!
+  method: String!
+  path: String!
+  platformId: Int!
+  tested: Boolean!
+  testedAt: DateTime
+  url: String!
+}
+
+input CustomPlatformFeedInput {
+  mappingJson: String!
+  method: String!
+  path: String!
+  platformId: Int!
+}
+
+type CustomPlatformHeader {
+  key: String!
+  masked: String!
+}
+
+input CustomPlatformHeaderInput {
+  key: String!
+  value: String!
+}
+
+input CustomPlatformInput {
+  baseUrl: String!
+  headers: [CustomPlatformHeaderInput!]!
+  id: Int
+  locale: Locale!
+  name: String!
+}
+
+type CustomPlatformPreview {
+  bodyJson: String
+  productJson: String
+}
+
+type CustomPlatformRun {
+  attempts: Int!
+  createdAt: DateTime!
+  durationMs: Int!
+  error: String
+  httpStatus: Int
+  id: Int!
+  ok: Boolean!
+  payloadBytes: Int!
+  productCount: Int!
+  responseExcerpt: String
+  skuCount: Int!
+  trigger: String!
+}
+
+type CustomPlatformTestResult {
+  feed: CustomPlatformFeed!
+  run: CustomPlatformRun!
+}
+
 enum DatePreset {
   all
   custom
@@ -2771,6 +2845,11 @@ type Mutation {
   """
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
   """
+  customPlatformDelete(platformId: Int!): Boolean!
+  customPlatformSave(input: CustomPlatformInput!): CustomPlatform!
+  customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
+  customPlatformSetProductsEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformFeed!
+  customPlatformTestProducts(platformId: Int!): CustomPlatformTestResult!
   ordersStartExport(
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
@@ -4597,6 +4676,11 @@ type Query {
   notificationUnreadCounts: NotificationUnreadCounts!
 
   """
+  customPlatform(platformId: Int!): CustomPlatform!
+  customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
+  customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
+  customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
+  customPlatforms: [CustomPlatform!]!
   Your notification feed, newest first. Cursor-paginated; never returns an unbounded list.
   """
   notifications(cursor: String, limit: Int = 20, sections: [String!]): NotificationPage!

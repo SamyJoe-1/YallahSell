@@ -298,6 +298,7 @@ const en = {
   "nav.stores": "Stores",
   "nav.websiteIntegration": "Website Integration",
   "nav.qsIntegration": "QS Integration",
+  "nav.customPlatform": "Custom Platform",
   // ── Stores → Integrations (015) ──────────────────────────────────────────
   "page.integrations": "Integrations",
   "act.addIntegration": "Add integration",
@@ -1525,6 +1526,7 @@ const ar: Record<MessageKey, string> = {
   "col.category": "الفئة",
   "col.markets": "الأسواق",
   "col.skus": "الأصناف",
+  "nav.customPlatform": "منصة مخصصة",
   "col.stock": "المخزون",
   "col.price": "السعر",
   "col.listed": "منشور",

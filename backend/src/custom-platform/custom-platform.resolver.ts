@@ -1,0 +1,120 @@
+import { UseGuards } from '@nestjs/common';
+import { Args, Mutation, Query, Resolver } from '@nestjs/graphql';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthContextUser } from '../auth/auth.types';
+import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
+import { AppException } from '../common/errors/app.exception';
+import { Permissions } from '../authz/permissions.decorator';
+import { PermissionsGuard } from '../authz/permissions.guard';
+import { CustomPlatformService, type Feed, type Run } from './custom-platform.service';
+import {
+  CustomPlatformEnabledArgs,
+  CustomPlatformFeedInput,
+  CustomPlatformFeedModel,
+  CustomPlatformIdArgs,
+  CustomPlatformInput,
+  CustomPlatformModel,
+  CustomPlatformPreviewModel,
+  CustomPlatformRunModel,
+  CustomPlatformRunsArgs,
+  CustomPlatformTestResultModel,
+} from './custom-platform.models';
+
+/** Website Integration → Custom Platform. Top-tier only (Developer + Super Admin). */
+const ACCESS = 'custom-platform.access';
+
+const feedModel = (f: Feed): CustomPlatformFeedModel => ({
+  id: f.id,
+  platformId: f.platformId,
+  kind: f.kind,
+  method: f.method,
+  path: f.path,
+  url: f.url,
+  mappingJson: JSON.stringify(f.mapping),
+  enabled: f.enabled,
+  tested: f.tested,
+  testedAt: f.testedAt,
+  lastRunAt: f.lastRunAt,
+  lastRunOk: f.lastRunOk,
+});
+
+const runModel = (r: Run): CustomPlatformRunModel => ({ ...r });
+
+@Resolver()
+@UseGuards(GqlAuthGuard, PermissionsGuard)
+@Permissions(ACCESS)
+export class CustomPlatformResolver {
+  constructor(private readonly svc: CustomPlatformService) {}
+
+  @Query(() => [CustomPlatformModel])
+  customPlatforms(): Promise<CustomPlatformModel[]> {
+    return this.svc.list();
+  }
+
+  @Query(() => CustomPlatformModel)
+  customPlatform(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformModel> {
+    return this.svc.get(a.platformId);
+  }
+
+  @Mutation(() => CustomPlatformModel)
+  customPlatformSave(
+    @Args('input') i: CustomPlatformInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<CustomPlatformModel> {
+    return this.svc.save(i, BigInt(me.id));
+  }
+
+  @Mutation(() => Boolean)
+  async customPlatformDelete(@Args() a: CustomPlatformIdArgs): Promise<boolean> {
+    await this.svc.remove(a.platformId);
+    return true;
+  }
+
+  @Query(() => CustomPlatformFeedModel)
+  async customPlatformProductsFeed(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformFeedModel> {
+    return feedModel(await this.svc.feed(a.platformId, 'products'));
+  }
+
+  @Mutation(() => CustomPlatformFeedModel)
+  async customPlatformSaveProductsFeed(
+    @Args('input') i: CustomPlatformFeedInput,
+  ): Promise<CustomPlatformFeedModel> {
+    let mapping: unknown;
+    try {
+      mapping = JSON.parse(i.mappingJson);
+    } catch {
+      throw AppException.validation('Mapping is not valid JSON.');
+    }
+    return feedModel(
+      await this.svc.saveFeed(i.platformId, 'products', { method: i.method, path: i.path, mapping }),
+    );
+  }
+
+  @Mutation(() => CustomPlatformFeedModel)
+  async customPlatformSetProductsEnabled(
+    @Args() a: CustomPlatformEnabledArgs,
+  ): Promise<CustomPlatformFeedModel> {
+    return feedModel(await this.svc.setEnabled(a.platformId, 'products', a.enabled));
+  }
+
+  @Query(() => CustomPlatformPreviewModel)
+  async customPlatformProductsPreview(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformPreviewModel> {
+    const p = await this.svc.preview(a.platformId);
+    return {
+      productJson: p.product ? JSON.stringify(p.product) : null,
+      bodyJson: p.body ? JSON.stringify(p.body) : null,
+    };
+  }
+
+  @Mutation(() => CustomPlatformTestResultModel)
+  async customPlatformTestProducts(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformTestResultModel> {
+    const r = await this.svc.test(a.platformId);
+    return { run: runModel(r.run), feed: feedModel(r.feed) };
+  }
+
+  @Query(() => [CustomPlatformRunModel])
+  async customPlatformProductsRuns(@Args() a: CustomPlatformRunsArgs): Promise<CustomPlatformRunModel[]> {
+    const f = await this.svc.feed(a.platformId, 'products');
+    return (await this.svc.runs(f.id, a.limit ?? 50)).map(runModel);
+  }
+}

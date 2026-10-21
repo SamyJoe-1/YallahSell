@@ -387,13 +387,21 @@ export const NAV_SECTIONS: NavSection[] = [
         key: "website-integration",
         labelKey: "nav.websiteIntegration",
         icon: "globe",
-        permission: "qs-integration.access",
+        // No group-level key: the group shows when ANY child is visible
+        // (visibleSections drops a group whose children are all denied).
         children: [
           {
             key: "website-integration-qs",
             labelKey: "nav.qsIntegration",
             href: "/website-integration/qs",
             permission: "qs-integration.access",
+          },
+          {
+            // 082 — push all drop-shipping products to an outside API daily.
+            key: "website-integration-custom-platform",
+            labelKey: "nav.customPlatform",
+            href: "/website-integration/custom-platform",
+            permission: "custom-platform.access",
           },
         ],
       },

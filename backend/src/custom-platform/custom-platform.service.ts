@@ -1,0 +1,492 @@
+import { createHash } from 'node:crypto';
+import { Injectable, Logger } from '@nestjs/common';
+import { AppException } from '../common/errors/app.exception';
+import { open, seal, secretBoxReady } from '../common/crypto/secret-box';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
+import { Locale } from '../catalog/catalog.models';
+import { CustomPlatformSource } from './custom-platform.source';
+import {
+  buildBody,
+  DEFAULT_MAPPING,
+  feedUrl,
+  normaliseMapping,
+  type CanonicalProduct,
+  type FieldMapping,
+} from './custom-platform.mapping';
+
+export type FeedKind = 'products' | 'orders';
+export type HttpMethod = 'POST' | 'PUT' | 'PATCH';
+
+export interface HeaderPair {
+  key: string;
+  value: string;
+}
+
+export interface Platform {
+  id: number;
+  name: string;
+  baseUrl: string;
+  locale: Locale;
+  /** Key names + masked tails only — values never leave the server. */
+  headers: { key: string; masked: string }[];
+  createdAt: Date;
+}
+
+export interface Feed {
+  id: number;
+  platformId: number;
+  kind: FeedKind;
+  method: HttpMethod;
+  path: string;
+  url: string;
+  mapping: FieldMapping;
+  enabled: boolean;
+  /** The current config is the one that passed the test. */
+  tested: boolean;
+  testedAt: Date | null;
+  lastRunAt: Date | null;
+  lastRunOk: boolean | null;
+}
+
+export interface Run {
+  id: number;
+  trigger: 'cron' | 'test';
+  productCount: number;
+  skuCount: number;
+  payloadBytes: number;
+  attempts: number;
+  httpStatus: number | null;
+  ok: boolean;
+  durationMs: number;
+  responseExcerpt: string | null;
+  error: string | null;
+  createdAt: Date;
+}
+
+export interface SendResult {
+  ok: boolean;
+  status: number | null;
+  attempts: number;
+  durationMs: number;
+  excerpt: string | null;
+  error: string | null;
+}
+
+interface PlatformRow {
+  id: number;
+  name: string;
+  base_url: string;
+  headers_enc: Buffer | null;
+  locale: Locale;
+  created_at: Date;
+}
+
+interface FeedRow {
+  id: number;
+  platform_id: number;
+  kind: FeedKind;
+  method: HttpMethod;
+  path: string;
+  mapping_json: unknown;
+  tested_hash: string | null;
+  tested_at: Date | null;
+  enabled: number | boolean;
+  last_run_at: Date | null;
+  last_run_ok: number | boolean | null;
+}
+
+const truthy = (v: unknown): boolean => v === true || Number(v) === 1;
+const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
+/** Hop-by-hop / transport headers the admin may not override. */
+const RESERVED = new Set(['host', 'content-length', 'content-type', 'connection', 'transfer-encoding']);
+
+/**
+ * Website Integration → Custom Platform (082).
+ *
+ * CACHE POLICY: none, on purpose. A handful of admin-only rows that carry
+ * decryptable credentials (same call as QsAccountService: secrets do not go to
+ * Redis), read on an admin page and once a day by the cron.
+ */
+@Injectable()
+export class CustomPlatformService {
+  private readonly logger = new Logger(CustomPlatformService.name);
+  static readonly TEST_TIMEOUT_MS = 30_000;
+  static readonly PUSH_TIMEOUT_MS = 180_000;
+  static readonly MAX_ATTEMPTS = 3;
+
+  constructor(
+    private readonly db: CatalogPrismaService,
+    private readonly source: CustomPlatformSource,
+  ) {}
+
+  // ── platforms ─────────────────────────────────────────────────────────────
+
+  private headersOf(r: PlatformRow): HeaderPair[] {
+    if (!r.headers_enc || r.headers_enc.length === 0) return [];
+    try {
+      return JSON.parse(open(r.headers_enc)) as HeaderPair[];
+    } catch (e) {
+      this.logger.error(`custom platform ${r.id}: cannot open headers — ${(e as Error).message}`);
+      return [];
+    }
+  }
+
+  private toPlatform(r: PlatformRow): Platform {
+    return {
+      id: Number(r.id),
+      name: r.name,
+      baseUrl: r.base_url,
+      locale: r.locale,
+      headers: this.headersOf(r).map((h) => ({
+        key: h.key,
+        masked: h.value.length <= 4 ? '••••' : `••••${h.value.slice(-4)}`,
+      })),
+      createdAt: r.created_at,
+    };
+  }
+
+  private async platformRow(id: number): Promise<PlatformRow> {
+    const rows = await this.db.$queryRaw<PlatformRow[]>`
+      SELECT id, name, base_url, headers_enc, locale, created_at
+        FROM custom_platforms WHERE id = ${id} AND deleted_at IS NULL`;
+    if (!rows[0]) throw AppException.notFound('Platform not found');
+    return rows[0];
+  }
+
+  async list(): Promise<Platform[]> {
+    const rows = await this.db.$queryRaw<PlatformRow[]>`
+      SELECT id, name, base_url, headers_enc, locale, created_at
+        FROM custom_platforms WHERE deleted_at IS NULL ORDER BY name, id LIMIT 500`;
+    return rows.map((r) => this.toPlatform(r));
+  }
+
+  async get(id: number): Promise<Platform> {
+    return this.toPlatform(await this.platformRow(id));
+  }
+
+  /**
+   * Create or edit. `headers` = the full intended list; a pair with an empty
+   * value on an EXISTING key keeps the stored value (values are write-only).
+   */
+  async save(
+    input: { id?: number; name: string; baseUrl: string; locale: Locale; headers: HeaderPair[] },
+    actorId: bigint,
+  ): Promise<Platform> {
+    const name = input.name.trim();
+    if (!name || name.length > 120) throw AppException.validation('Name is required (max 120).');
+    let baseUrl: string;
+    try {
+      baseUrl = feedUrl(input.baseUrl, '').replace(/\/+$/, '');
+    } catch (e) {
+      throw AppException.validation(`Base URL: ${(e as Error).message}`);
+    }
+    if (baseUrl.length > 500) throw AppException.validation('Base URL is too long.');
+
+    const old = input.id ? this.headersOf(await this.platformRow(input.id)) : [];
+    const seen = new Set<string>();
+    const headers: HeaderPair[] = [];
+    for (const h of input.headers) {
+      const key = h.key.trim();
+      if (!key) continue;
+      const lk = key.toLowerCase();
+      if (!HEADER_NAME.test(key)) throw AppException.validation(`Header "${key}" is not a valid name.`);
+      if (RESERVED.has(lk)) throw AppException.validation(`Header "${key}" is set by us and cannot be overridden.`);
+      if (seen.has(lk)) throw AppException.validation(`Header "${key}" appears twice.`);
+      seen.add(lk);
+      const value = h.value === '' ? (old.find((o) => o.key.toLowerCase() === lk)?.value ?? '') : h.value;
+      if (!value) throw AppException.validation(`Header "${key}" needs a value.`);
+      if (value.length > 1000 || /[\r\n]/.test(value))
+        throw AppException.validation(`Header "${key}" value is invalid.`);
+      headers.push({ key, value });
+    }
+    if (headers.length > 10) throw AppException.validation('At most 10 credential headers.');
+    if (headers.length && !secretBoxReady())
+      throw AppException.validation('Server secret key is not configured; credentials cannot be stored.');
+    const enc = headers.length ? seal(JSON.stringify(headers)) : null;
+
+    let id = input.id;
+    if (id) {
+      await this.db.$executeRaw`
+        UPDATE custom_platforms SET name = ${name}, base_url = ${baseUrl},
+               headers_enc = ${enc}, locale = ${input.locale}
+         WHERE id = ${id} AND deleted_at IS NULL`;
+    } else {
+      await this.db.$transaction(async (tx) => {
+        await tx.$executeRaw`
+          INSERT INTO custom_platforms (name, base_url, headers_enc, locale, created_by)
+          VALUES (${name}, ${baseUrl}, ${enc}, ${input.locale}, ${actorId})`;
+        const r = await tx.$queryRaw<{ id: bigint }[]>`SELECT LAST_INSERT_ID() AS id`;
+        id = Number(r[0].id);
+        await tx.$executeRaw`
+          INSERT INTO custom_platform_feeds (platform_id, kind, method, path, mapping_json)
+          VALUES (${id}, 'products', 'POST', '', ${JSON.stringify(DEFAULT_MAPPING)})`;
+      });
+    }
+    // Credentials / URL / language are part of every feed's tested config.
+    await this.reconcileEnabled(id!);
+    return this.get(id!);
+  }
+
+  async remove(id: number): Promise<void> {
+    await this.db.$transaction([
+      this.db.$executeRaw`UPDATE custom_platforms SET deleted_at = NOW() WHERE id = ${id} AND deleted_at IS NULL`,
+      this.db.$executeRaw`UPDATE custom_platform_feeds SET enabled = 0 WHERE platform_id = ${id}`,
+    ]);
+  }
+
+  // ── feeds ─────────────────────────────────────────────────────────────────
+
+  private hashOf(p: PlatformRow, f: { method: string; path: string; mapping: FieldMapping }): string {
+    return createHash('sha256')
+      .update(
+        JSON.stringify([
+          f.method,
+          feedUrl(p.base_url, f.path),
+          this.headersOf(p),
+          p.locale,
+          f.mapping,
+        ]),
+      )
+      .digest('hex');
+  }
+
+  private async feedRow(platformId: number, kind: FeedKind): Promise<FeedRow> {
+    const rows = await this.db.$queryRaw<FeedRow[]>`
+      SELECT id, platform_id, kind, method, path, mapping_json, tested_hash, tested_at,
+             enabled, last_run_at, last_run_ok
+        FROM custom_platform_feeds WHERE platform_id = ${platformId} AND kind = ${kind}`;
+    if (!rows[0]) throw AppException.notFound('Feed not found');
+    return rows[0];
+  }
+
+  private mappingOf(r: FeedRow): FieldMapping {
+    const raw = typeof r.mapping_json === 'string' ? JSON.parse(r.mapping_json) : r.mapping_json;
+    try {
+      return normaliseMapping(raw);
+    } catch {
+      return DEFAULT_MAPPING;
+    }
+  }
+
+  private toFeed(p: PlatformRow, r: FeedRow): Feed {
+    const mapping = this.mappingOf(r);
+    const cur = this.hashOf(p, { method: r.method, path: r.path, mapping });
+    return {
+      id: Number(r.id),
+      platformId: Number(r.platform_id),
+      kind: r.kind,
+      method: r.method,
+      path: r.path,
+      url: feedUrl(p.base_url, r.path),
+      mapping,
+      enabled: truthy(r.enabled),
+      tested: r.tested_hash === cur,
+      testedAt: r.tested_at,
+      lastRunAt: r.last_run_at,
+      lastRunOk: r.last_run_ok === null ? null : truthy(r.last_run_ok),
+    };
+  }
+
+  async feed(platformId: number, kind: FeedKind): Promise<Feed> {
+    if (kind !== 'products') throw AppException.validation('Coming soon.');
+    const p = await this.platformRow(platformId);
+    return this.toFeed(p, await this.feedRow(platformId, kind));
+  }
+
+  /** Save method/path/mapping. A changed config is no longer tested → off. */
+  async saveFeed(
+    platformId: number,
+    kind: FeedKind,
+    input: { method: HttpMethod; path: string; mapping: unknown },
+  ): Promise<Feed> {
+    if (kind !== 'products') throw AppException.validation('Coming soon.');
+    let mapping: FieldMapping;
+    try {
+      mapping = normaliseMapping(input.mapping);
+      feedUrl((await this.platformRow(platformId)).base_url, input.path);
+    } catch (e) {
+      throw AppException.validation((e as Error).message);
+    }
+    const path = input.path.trim();
+    if (path.length > 500) throw AppException.validation('Path is too long.');
+    await this.db.$executeRaw`
+      UPDATE custom_platform_feeds
+         SET method = ${input.method}, path = ${path}, mapping_json = ${JSON.stringify(mapping)}
+       WHERE platform_id = ${platformId} AND kind = ${kind}`;
+    await this.reconcileEnabled(platformId);
+    return this.feed(platformId, kind);
+  }
+
+  /** Turns off every feed of a platform whose config no longer matches its test. */
+  private async reconcileEnabled(platformId: number): Promise<void> {
+    const p = await this.platformRow(platformId);
+    const feeds = await this.db.$queryRaw<FeedRow[]>`
+      SELECT id, platform_id, kind, method, path, mapping_json, tested_hash, tested_at,
+             enabled, last_run_at, last_run_ok
+        FROM custom_platform_feeds WHERE platform_id = ${platformId} AND enabled = 1`;
+    for (const f of feeds) {
+      if (!this.toFeed(p, f).tested) {
+        await this.db.$executeRaw`UPDATE custom_platform_feeds SET enabled = 0 WHERE id = ${f.id}`;
+      }
+    }
+  }
+
+  async setEnabled(platformId: number, kind: FeedKind, enabled: boolean): Promise<Feed> {
+    const f = await this.feed(platformId, kind);
+    if (enabled && !f.tested)
+      throw AppException.validation('Run a successful test request with the current settings first.', {
+        rule: 'custom_platform_untested',
+      });
+    const p = await this.platformRow(platformId);
+    const hash = this.hashOf(p, f);
+    // Conditional: refuses if the config changed between the read and here.
+    const n = await this.db.$executeRaw`
+      UPDATE custom_platform_feeds SET enabled = ${enabled ? 1 : 0}
+       WHERE id = ${f.id} AND (${enabled ? 0 : 1} = 1 OR tested_hash = ${hash})`;
+    if (n === 0) throw AppException.conflict('Settings changed — test again.');
+    return this.feed(platformId, kind);
+  }
+
+  // ── preview / test / push ─────────────────────────────────────────────────
+
+  async preview(platformId: number): Promise<{ product: CanonicalProduct | null; body: unknown }> {
+    const p = await this.platformRow(platformId);
+    const f = this.toFeed(p, await this.feedRow(platformId, 'products'));
+    const product = await this.source.first(p.locale);
+    return { product, body: product ? buildBody([product], f.mapping) : null };
+  }
+
+  /** Sends ONE product. Success stamps the config hash → may be enabled. */
+  async test(platformId: number): Promise<{ run: Run; feed: Feed }> {
+    const p = await this.platformRow(platformId);
+    const row = await this.feedRow(platformId, 'products');
+    const f = this.toFeed(p, row);
+    const product = await this.source.first(p.locale);
+    if (!product) throw AppException.validation('There is no drop-shipping product to test with.');
+    const body = JSON.stringify(buildBody([product], f.mapping));
+    const res = await this.send(p, f, body, CustomPlatformService.TEST_TIMEOUT_MS, 1);
+    const run = await this.logRun(f.id, 'test', [product], body, res);
+    if (res.ok) {
+      const hash = this.hashOf(p, f);
+      await this.db.$executeRaw`
+        UPDATE custom_platform_feeds SET tested_hash = ${hash}, tested_at = NOW() WHERE id = ${f.id}`;
+    }
+    return { run, feed: await this.feed(platformId, 'products') };
+  }
+
+  /** The daily push: ALL products, ONE request, retried with backoff. */
+  async pushAll(feedId: number): Promise<Run | null> {
+    const rows = await this.db.$queryRaw<(FeedRow & { deleted_at: Date | null })[]>`
+      SELECT f.id, f.platform_id, f.kind, f.method, f.path, f.mapping_json, f.tested_hash,
+             f.tested_at, f.enabled, f.last_run_at, f.last_run_ok, p.deleted_at
+        FROM custom_platform_feeds f JOIN custom_platforms p ON p.id = f.platform_id
+       WHERE f.id = ${feedId}`;
+    const row = rows[0];
+    if (!row || row.deleted_at || !truthy(row.enabled)) return null;
+    const p = await this.platformRow(Number(row.platform_id));
+    const f = this.toFeed(p, row);
+    if (!f.tested) {
+      await this.db.$executeRaw`UPDATE custom_platform_feeds SET enabled = 0 WHERE id = ${f.id}`;
+      return null;
+    }
+    const products = await this.source.all(p.locale);
+    const body = JSON.stringify(buildBody(products, f.mapping));
+    const res = await this.send(p, f, body, CustomPlatformService.PUSH_TIMEOUT_MS, CustomPlatformService.MAX_ATTEMPTS);
+    return this.logRun(f.id, 'cron', products, body, res);
+  }
+
+  private async send(
+    p: PlatformRow,
+    f: Feed,
+    body: string,
+    timeoutMs: number,
+    maxAttempts: number,
+  ): Promise<SendResult> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    };
+    for (const h of this.headersOf(p)) headers[h.key] = h.value;
+    const started = Date.now();
+    let last: SendResult = { ok: false, status: null, attempts: 0, durationMs: 0, excerpt: null, error: null };
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), timeoutMs);
+      try {
+        const res = await fetch(f.url, { method: f.method, headers, body, signal: ctl.signal, redirect: 'manual' });
+        const text = (await res.text()).slice(0, 2000);
+        last = {
+          ok: res.status >= 200 && res.status < 300,
+          status: res.status,
+          attempts: attempt,
+          durationMs: Date.now() - started,
+          excerpt: text || null,
+          error: res.ok ? null : `HTTP ${res.status}`,
+        };
+        // 4xx (except 408/429) is their verdict on our body — retrying won't change it.
+        const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
+        if (last.ok || !retryable) return last;
+      } catch (e) {
+        const err = e as Error;
+        last = {
+          ok: false,
+          status: null,
+          attempts: attempt,
+          durationMs: Date.now() - started,
+          excerpt: null,
+          error: err.name === 'AbortError' ? `Timed out after ${timeoutMs / 1000}s` : err.message.slice(0, 1000),
+        };
+      } finally {
+        clearTimeout(t);
+      }
+      if (attempt < maxAttempts) await new Promise((r) => setTimeout(r, [5_000, 30_000][attempt - 1] ?? 60_000));
+    }
+    return last;
+  }
+
+  private async logRun(
+    feedId: number,
+    trigger: 'cron' | 'test',
+    products: CanonicalProduct[],
+    body: string,
+    r: SendResult,
+  ): Promise<Run> {
+    const skuCount = products.reduce((n, p) => n + p.skus.length, 0);
+    const bytes = Buffer.byteLength(body);
+    await this.db.$executeRaw`
+      INSERT INTO custom_platform_runs
+        (feed_id, \`trigger\`, product_count, sku_count, payload_bytes, attempts, http_status,
+         ok, duration_ms, response_excerpt, error)
+      VALUES (${feedId}, ${trigger}, ${products.length}, ${skuCount}, ${bytes}, ${r.attempts},
+              ${r.status}, ${r.ok ? 1 : 0}, ${r.durationMs}, ${r.excerpt}, ${r.error})`;
+    await this.db.$executeRaw`
+      UPDATE custom_platform_feeds SET last_run_at = NOW(), last_run_ok = ${r.ok ? 1 : 0} WHERE id = ${feedId}`;
+    const level = r.ok ? 'log' : 'warn';
+    this.logger[level](
+      `custom platform feed ${feedId} ${trigger}: ${r.ok ? 'OK' : 'FAILED'} status=${r.status ?? '-'} ` +
+        `products=${products.length} bytes=${bytes} attempts=${r.attempts}${r.error ? ` error=${r.error}` : ''}`,
+    );
+    return (await this.runs(feedId, 1))[0];
+  }
+
+  async runs(feedId: number, limit = 50): Promise<Run[]> {
+    const rows = await this.db.$queryRaw<Record<string, unknown>[]>`
+      SELECT id, \`trigger\`, product_count, sku_count, payload_bytes, attempts, http_status, ok,
+             duration_ms, response_excerpt, error, created_at
+        FROM custom_platform_runs WHERE feed_id = ${feedId} ORDER BY id DESC LIMIT ${Math.min(limit, 200)}`;
+    return rows.map((r) => ({
+      id: Number(r.id),
+      trigger: r.trigger as 'cron' | 'test',
+      productCount: Number(r.product_count),
+      skuCount: Number(r.sku_count),
+      payloadBytes: Number(r.payload_bytes),
+      attempts: Number(r.attempts),
+      httpStatus: r.http_status === null ? null : Number(r.http_status),
+      ok: truthy(r.ok),
+      durationMs: Number(r.duration_ms),
+      responseExcerpt: (r.response_excerpt as string | null) ?? null,
+      error: (r.error as string | null) ?? null,
+      createdAt: r.created_at as Date,
+    }));
+  }
+}
