@@ -24,6 +24,12 @@
  */
 
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const { PassThrough } = require('stream');
+// jszip ships inside exceljs (same pinned copy); resolved through it so the
+// lockfile and package.json stay untouched.
+const JSZip = require(require.resolve('jszip', { paths: [require.resolve('exceljs')] }));
 const ExcelJS = require('exceljs');
 
 const app = express();
@@ -70,8 +76,23 @@ function imageFormula(url) {
  */
 app.use(express.json({ limit: '200mb' }));
 
-const HEADER_BG = 'FF1F4E79';
-const ZEBRA_BG = 'FFF2F6FB';
+/* ─── House style ─────────────────────────────────────────────────────────────
+ * Mirrors the reference workbook the owner supplied: Calibri 11, thin black
+ * borders on EVERY cell, everything centred, a yellow bold header row, plain
+ * (unfilled) body and totals rows. A logo band of LOGO_ROWS merged rows sits
+ * above the header and spans every column.
+ */
+const HEADER_BG = 'FF7030A0'; // purple header, yellow bold text
+const HEADER_FG = 'FFFFFF00';
+const TOTAL_BG = 'FFF4B084'; // the sheet's orange summary row
+const LOGO_ROWS = 5;
+const LOGO_ROW_HEIGHT = 14.4; // Excel's default row → the band is 5 normal rows (96px)
+const HEADER_ROW = LOGO_ROWS + 1;
+const LOGO_PATH = path.join(__dirname, 'assets', 'logo.png');
+const THIN = { style: 'thin', color: { argb: 'FF000000' } };
+const BORDER = { left: THIN, right: THIN, top: THIN, bottom: THIN };
+const FONT = { name: 'Calibri', size: 11 };
+const CENTER = { vertical: 'middle', horizontal: 'center' };
 
 /** Coerce a raw JSON value to what the cell should actually hold. */
 function coerce(value, type) {
@@ -97,34 +118,84 @@ function coerce(value, type) {
 }
 
 function numFmt(type) {
-  if (type === 'number') return '#,##0.00';
+  if (type === 'number') return '0.00';
   // `int` — an identifier / raw count, shown plain: no thousands separator, no
   // decimals. `1246`, never `1,246` (which reads as money).
   if (type === 'int') return '0';
   // `plain` — Excel's General: 218 stays 218, 218.5 stays 218.5. Decimals only
   // when the value actually has them; no forced `.00`, no thousands separator.
   if (type === 'plain') return 'General';
-  if (type === 'date') return 'yyyy-mm-dd hh:mm';
+  if (type === 'date') return 'm/d/yyyy h:mm';
   return undefined;
 }
 
 /** Column spec for the streaming writer. */
 function columnSpec(columns) {
   return columns.map((c) => ({
-    header: String(c.label ?? c.key),
     key: String(c.key),
     width: c.type === 'image' ? IMG_COL_WIDTH : Number(c.width) || 20,
     style: { numFmt: c.type === 'image' ? undefined : numFmt(c.type) },
   }));
 }
 
-/** Style row 1 as the frozen header. */
-function styleHeader(headerRow) {
-  headerRow.height = 26;
-  headerRow.eachCell((cell) => {
-    cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+/** Column index (1-based) → A, B … AA. */
+function colLetter(n) {
+  let out = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) {
+    out = String.fromCharCode(65 + ((x - 1) % 26)) + out;
+  }
+  return out;
+}
+
+/** Rows 1..LOGO_ROWS: one merged, bordered band across every column + the logo. */
+function writeLogoBand(sheet, columns) {
+  const n = columns.length;
+  sheet.mergeCells(1, 1, LOGO_ROWS, n);
+  for (let r = 1; r <= LOGO_ROWS; r += 1) {
+    const row = sheet.getRow(r);
+    row.height = LOGO_ROW_HEIGHT;
+    for (let c = 1; c <= n; c += 1) {
+      const cell = row.getCell(c);
+      cell.border = BORDER;
+      cell.alignment = CENTER;
+    }
+    row.commit();
+  }
+
+  if (!fs.existsSync(LOGO_PATH)) return null;
+  // Centre the picture inside the band. Excel column width w ≈ 7w+5 px.
+  const widths = columns.map((c) =>
+    (c.type === 'image' ? IMG_COL_WIDTH : Number(c.width) || 20) * 7 + 5,
+  );
+  const totalPx = widths.reduce((a, b) => a + b, 0);
+  const bandPx = LOGO_ROWS * LOGO_ROW_HEIGHT * (96 / 72);
+  const h = Math.round(bandPx - 12); // logo fills the band, 6px breathing room top and bottom
+  const w = Math.round(h * (1424 / 394));
+  const left = Math.max(0, (totalPx - w) / 2);
+  let acc = 0;
+  let col = 0;
+  while (col < n - 1 && acc + widths[col] <= left) {
+    acc += widths[col];
+    col += 1;
+  }
+  return {
+    col: col + (left - acc) / widths[col],
+    rowOffPx: Math.round((bandPx - h) / 2),
+    cx: w,
+    cy: h,
+    colIndex: col,
+    colOffPx: Math.round(left - acc),
+  };
+}
+
+function styleHeader(headerRow, columns) {
+  columns.forEach((c, i) => {
+    const cell = headerRow.getCell(i + 1);
+    cell.value = String(c.label ?? c.key);
+    cell.font = { ...FONT, bold: true, color: { argb: HEADER_FG } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_BG } };
-    cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    cell.border = BORDER;
+    cell.alignment = { horizontal: 'center' };
   });
 }
 
@@ -133,43 +204,90 @@ function styleHeader(headerRow) {
  * so peak memory is one row regardless of row count — an `image` column is just
  * a formula cell, it costs nothing extra.
  */
-async function writeSheet(wb, sheetName, columns, rows) {
+async function writeSheet(wb, sheetName, columns, rows, anchors) {
+  // A column with no value on ANY row is dropped. With zero rows the sheet
+  // keeps its headers (otherwise it would be a blank page).
+  if (rows.length > 0) {
+    const used = columns.filter((c) =>
+      rows.some((r) => {
+        const v = r?.[c.key];
+        return v !== null && v !== undefined && v !== '';
+      }),
+    );
+    if (used.length > 0) columns = used;
+  }
   const sheet = wb.addWorksheet(String(sheetName || 'Export').slice(0, 31), {
-    views: [{ state: 'frozen', ySplit: 1 }],
+    views: [{ state: 'frozen', ySplit: HEADER_ROW }],
   });
   sheet.columns = columnSpec(columns);
   const hasImages = columns.some((c) => c.type === 'image');
 
-  const header = sheet.getRow(1);
-  styleHeader(header);
+  const logo = writeLogoBand(sheet, columns);
+  // Columns flagged `filter` keep their dropdown; every other button is hidden
+  // in injectLogo. No flagged column → no filter at all (as before).
+  const keep = columns.map((c) => c.filter === true);
+  const hasFilter = rows.length > 0 && keep.some(Boolean);
+  anchors.push({
+    logo,
+    hide: hasFilter ? keep.map((k, i) => (k ? -1 : i)).filter((i) => i >= 0) : null,
+  });
+  if (hasFilter) {
+    sheet.autoFilter = {
+      from: { row: HEADER_ROW, column: 1 },
+      to: { row: HEADER_ROW + rows.length, column: columns.length },
+    };
+  }
+
+  const header = sheet.getRow(HEADER_ROW);
+  styleHeader(header, columns);
   header.commit();
-  sheet.autoFilter = {
-    from: { row: 1, column: 1 },
-    to: { row: 1, column: columns.length },
-  };
+
+  // Only `number` columns are summed — `int` is an identifier/count (an ID total
+  // is meaningless) and `plain`/text/date are not money.
+  const sums = columns.map(() => 0);
+  const summable = columns.map((c) => c.type === 'number');
 
   for (let i = 0; i < rows.length; i += 1) {
     const src = rows[i] || {};
     const out = {};
-    for (const c of columns) {
-      out[c.key] =
-        c.type === 'image'
-          ? imageFormula(src[c.key])
-          : coerce(src[c.key], c.type);
-    }
-    const row = sheet.addRow(out);
-    // A tall row so the fetched image has somewhere to render; without images
-    // a still-roomy row, so text never sits flush against the cell borders.
-    row.height = hasImages ? IMG_ROW_HEIGHT : TEXT_ROW_HEIGHT;
-    row.eachCell({ includeEmpty: true }, (cell) => {
-      cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    columns.forEach((c, ci) => {
+      const v =
+        c.type === 'image' ? imageFormula(src[c.key]) : coerce(src[c.key], c.type);
+      out[c.key] = v;
+      if (summable[ci] && typeof v === 'number') sums[ci] += v;
     });
-    if (i % 2 === 1) {
-      row.eachCell((cell) => {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA_BG } };
-      });
-    }
+    const row = sheet.addRow(out);
+    if (hasImages) row.height = IMG_ROW_HEIGHT;
+    row.eachCell({ includeEmpty: true }, (cell) => {
+      cell.font = FONT;
+      cell.border = BORDER;
+      cell.alignment = hasImages ? CENTER : { horizontal: 'center' };
+    });
     row.commit();
+  }
+
+  // TFOOT — one totals row under the data, real SUM formulas (cached result
+  // included so viewers that do not recalculate still show the number).
+  if (rows.length > 0 && summable.some(Boolean)) {
+    const first = HEADER_ROW + 1;
+    const last = HEADER_ROW + rows.length;
+    const foot = sheet.addRow([]);
+    const labelAt = 0;
+    columns.forEach((c, ci) => {
+      const cell = foot.getCell(ci + 1);
+      cell.font = FONT;
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL_BG } };
+      cell.border = BORDER;
+      cell.alignment = { horizontal: 'center' };
+      if (summable[ci]) {
+        const L = colLetter(ci + 1);
+        cell.value = { formula: `SUM(${L}${first}:${L}${last})`, result: sums[ci] };
+        cell.numFmt = numFmt('number');
+      } else if (ci === labelAt) {
+        cell.value = 'Total';
+      }
+    });
+    foot.commit();
   }
   await sheet.commit();
 }
@@ -181,16 +299,105 @@ async function writeSheet(wb, sheetName, columns, rows) {
  * another (the streaming writer needs each sheet committed before the next).
  */
 async function writeStreaming(res, sheetName, columns, rows, extraSheets = []) {
+  const chunks = [];
+  const sink = new PassThrough();
+  sink.on('data', (c) => chunks.push(c));
   const wb = new ExcelJS.stream.xlsx.WorkbookWriter({
-    stream: res,
+    stream: sink,
     useSharedStrings: false,
     useStyles: true,
   });
-  await writeSheet(wb, sheetName, columns, rows);
+  const anchors = [];
+  await writeSheet(wb, sheetName, columns, rows, anchors);
   for (const s of extraSheets) {
-    await writeSheet(wb, s.name, s.columns, s.rows);
+    await writeSheet(wb, s.name, s.columns, s.rows, anchors);
   }
   await wb.commit();
+  await new Promise((r) => (sink.writableFinished ? r() : sink.end(r)));
+  // ExcelJS's streaming writer has no drawing support, so the logo is injected
+  // into the finished package. Buffering here also means a failure never leaves
+  // a half-sent response: headers go out only once the file is whole.
+  const out = await injectLogo(Buffer.concat(chunks), anchors);
+  res.end(out);
+}
+
+const EMU = 9525; // EMU per pixel
+
+/** Add the logo as a drawing on every sheet (`anchors[i]` is sheet i's spot). */
+async function injectLogo(buf, anchors) {
+  if (!anchors.some((m) => m && (m.logo || m.hide))) return buf;
+  const zip = await JSZip.loadAsync(buf);
+  const hasLogo = fs.existsSync(LOGO_PATH);
+  if (hasLogo) zip.file('xl/media/image1.png', fs.readFileSync(LOGO_PATH));
+
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  let types = await zip.file('[Content_Types].xml').async('string');
+  if (!/Extension="png"/i.test(types)) {
+    types = types.replace('<Override', '<Default Extension="png" ContentType="image/png"/><Override');
+  }
+
+  for (let i = 0; i < anchors.length; i += 1) {
+    const meta = anchors[i];
+    const a = meta && hasLogo ? meta.logo : null;
+    const n = i + 1;
+    const sheetPath = `xl/worksheets/sheet${n}.xml`;
+    if (!meta || !zip.file(sheetPath)) continue;
+    if (meta.hide && meta.hide.length) {
+      let fx = await zip.file(sheetPath).async('string');
+      const kids = meta.hide.map((c) => `<filterColumn colId="${c}" hiddenButton="1"/>`).join('');
+      fx = fx.replace(/<autoFilter ([^>]*?)\/>/, `<autoFilter $1>${kids}</autoFilter>`);
+      zip.file(sheetPath, fx);
+    }
+    if (!a) continue;
+
+    const drawing =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ' +
+      `xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${R}">` +
+      `<xdr:oneCellAnchor><xdr:from><xdr:col>${a.colIndex}</xdr:col><xdr:colOff>${a.colOffPx * EMU}</xdr:colOff>` +
+      `<xdr:row>0</xdr:row><xdr:rowOff>${a.rowOffPx * EMU}</xdr:rowOff></xdr:from>` +
+      `<xdr:ext cx="${a.cx * EMU}" cy="${a.cy * EMU}"/>` +
+      '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>' +
+      '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>' +
+      `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${a.cx * EMU}" cy="${a.cy * EMU}"/></a:xfrm>` +
+      '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>';
+    zip.file(`xl/drawings/drawing${n}.xml`, drawing);
+    zip.file(
+      `xl/drawings/_rels/drawing${n}.xml.rels`,
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        `<Relationship Id="rId1" Type="${R}/image" Target="../media/image1.png"/></Relationships>`,
+    );
+
+    const relsPath = `xl/worksheets/_rels/sheet${n}.xml.rels`;
+    const relXml = `<Relationship Id="rIdLogo" Type="${R}/drawing" Target="../drawings/drawing${n}.xml"/>`;
+    const existing = zip.file(relsPath);
+    if (existing) {
+      const x = await existing.async('string');
+      zip.file(relsPath, x.replace('</Relationships>', `${relXml}</Relationships>`));
+    } else {
+      zip.file(
+        relsPath,
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+          `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relXml}</Relationships>`,
+      );
+    }
+
+    let xml = await zip.file(sheetPath).async('string');
+    if (!/xmlns:r=/.test(xml)) {
+      xml = xml.replace('<worksheet ', `<worksheet xmlns:r="${R}" `);
+    }
+    // <drawing> must follow the page setup elements and precede tableParts.
+    xml = xml.replace(/(<tableParts|<legacyDrawing|<\/worksheet>)/, '<drawing r:id="rIdLogo"/>$1');
+    zip.file(sheetPath, xml);
+
+    types = types.replace(
+      '</Types>',
+      `<Override PartName="/xl/drawings/drawing${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/></Types>`,
+    );
+  }
+  zip.file('[Content_Types].xml', types);
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
 }
 
 /**

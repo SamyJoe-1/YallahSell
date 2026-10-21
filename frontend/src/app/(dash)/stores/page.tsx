@@ -1,0 +1,194 @@
+"use client";
+
+import * as React from "react";
+import { Check, ExternalLink, Power, Store as StoreIcon } from "lucide-react";
+import { DataTable } from "@/components/table/DataTable";
+import { DateCell, Num, Pill } from "@/components/table/cells";
+import type { Column, FilterDef } from "@/components/table/types";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { useRowDialog } from "@/components/table/useRowDialog";
+import { useAppRouter } from "@/components/navigation/NavigationLoader";
+import { useI18n } from "@/lib/i18n";
+import { notify } from "@/lib/notify";
+import { friendlyMessage } from "@/lib/useResource";
+import { fetchStores, setStoreActive, type StoreRow } from "@/lib/api/landing";
+
+/**
+ * Stores (staff) — every merchant's store, the same table as every other
+ * list in the dashboard. A row opens that store's hub (`/stores/<merchant>`),
+ * the exact screen the merchant sees as "My store"; "Create store" runs the
+ * same onboarding for a merchant who has none yet.
+ */
+export default function StoresPage() {
+  const { t } = useI18n();
+  const router = useAppRouter();
+  const toggle = useRowDialog<StoreRow>();
+  const [refreshKey, setRefreshKey] = React.useState(0);
+
+  const columns: Array<Column<StoreRow>> = React.useMemo(
+    () => [
+      {
+        key: "store",
+        label: t("hub.list.store"),
+        primary: true,
+        render: (r) => (
+          <span className="flex items-center gap-2.5">
+            {r.logoUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={r.logoUrl} alt="" className="h-9 w-9 shrink-0 rounded-[var(--radius-sm)] border border-[var(--border)] bg-white object-contain p-0.5" />
+            ) : (
+              <span
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-[var(--radius-sm)] text-sm font-bold text-white"
+                style={{ background: r.brandColor }}
+              >
+                {r.name.slice(0, 1)}
+              </span>
+            )}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium">{r.name}</span>
+              <span className="truncate text-xs text-[var(--text-body)]">/s/{r.slug}</span>
+            </span>
+          </span>
+        ),
+      },
+      {
+        key: "merchant",
+        label: t("col.merchant"),
+        secondary: true,
+        render: (r) => <span className="text-xs text-[var(--text-body)]">{r.merchantName ?? "—"}</span>,
+      },
+      {
+        key: "products",
+        label: t("hub.tab.products"),
+        secondary: true,
+        render: (r) => (
+          <span className="flex items-center gap-1.5 text-xs">
+            <Num>{r.livePages}</Num> {t("lp.status.approved")}
+            {r.pendingPages ? (
+              <Pill tone="warning">
+                {r.pendingPages} {t("lp.status.pending")}
+              </Pill>
+            ) : null}
+          </span>
+        ),
+      },
+      {
+        key: "status",
+        label: t("col.status"),
+        // Same vocabulary as products: In review = not public, Approved = live.
+        render: (r) =>
+          r.active ? (
+            <Pill tone="success">{t("lp.status.approved")}</Pill>
+          ) : (
+            <Pill tone="warning">{t("lp.status.pending")}</Pill>
+          ),
+      },
+      {
+        key: "created",
+        label: t("col.created"),
+        secondary: true,
+        render: (r) => <DateCell iso={r.createdAt} />,
+      },
+    ],
+    [t],
+  );
+
+  const filters: FilterDef[] = React.useMemo(
+    () => [
+      { key: "search", label: t("table.filters"), kind: "search", placeholder: t("hub.list.search") },
+      {
+        key: "active",
+        label: t("col.status"),
+        kind: "select",
+        options: [
+          { value: "1", label: t("lp.status.approved") },
+          { value: "0", label: t("lp.status.pending") },
+        ],
+      },
+    ],
+    [t],
+  );
+
+  return (
+    <>
+      <DataTable<StoreRow>
+        title={t("nav.allStores")}
+        columns={columns}
+        filters={filters}
+        rowKey={(r) => r.merchantId}
+        load={fetchStores}
+        showDate={false}
+        refreshKey={refreshKey}
+        headerActions={[
+          {
+            key: "create",
+            label: t("hub.list.create"),
+            href: "/stores/create",
+            variant: "primary",
+            permission: "landing-pages.manage",
+          },
+        ]}
+        rowActions={[
+          {
+            key: "open",
+            label: t("act.edit"),
+            icon: <StoreIcon className="h-4 w-4" />,
+            tone: "primary",
+            onSelect: (r) => router.push(`/stores/${r.merchantId}`),
+          },
+          {
+            key: "view",
+            label: t("act.view"),
+            icon: <ExternalLink className="h-4 w-4" />,
+            tone: "success",
+            hidden: (r) => !r.publicUrl,
+            onSelect: (r) => window.open(r.publicUrl!, "_blank", "noopener,noreferrer"),
+          },
+          {
+            // In review → one click to approve (puts it on the web).
+            key: "approve",
+            label: t("act.approve"),
+            icon: <Check className="h-4 w-4" />,
+            tone: "warning",
+            hidden: (r) => r.active,
+            onSelect: async (r) => {
+              try {
+                await setStoreActive(r.merchantId, true);
+                notify.success(t("store.approved"));
+                setRefreshKey((k) => k + 1);
+              } catch (e) {
+                notify.error(friendlyMessage(e).message);
+              }
+            },
+            permission: "landing-pages.review",
+          },
+          {
+            // Approved → disable, confirmed: it takes a live store off the web.
+            key: "disable",
+            label: t("act.disable"),
+            icon: <Power className="h-4 w-4" />,
+            tone: "danger",
+            hidden: (r) => !r.active,
+            onSelect: toggle.show,
+            permission: "landing-pages.review",
+          },
+        ]}
+      />
+      <ConfirmDialog
+        open={toggle.open}
+        onClose={toggle.close}
+        tone="danger"
+        title={t("store.disable")}
+        body={toggle.row ? `/s/${toggle.row.slug} — ${t("store.disableBody")}` : ""}
+        confirmLabel={t("act.disable")}
+        t={t}
+        onConfirm={async () => {
+          if (!toggle.row) return;
+          await setStoreActive(toggle.row.merchantId, false);
+          notify.success(t("store.saved"));
+          setRefreshKey((k) => k + 1);
+        }}
+      />
+    </>
+  );
+}

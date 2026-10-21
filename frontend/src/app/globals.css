@@ -120,6 +120,10 @@
   --border-subtle: #eef1f5;
 
   --brand: var(--color-primary-600);
+  /* `--color-primary` is referenced as `bg-[var(--color-primary)]` across the
+     dashboard but was never defined, so those fills rendered transparent.
+     Alias it to the theme-aware brand so light and dark both resolve. */
+  --color-primary: var(--brand);
   --brand-hover: var(--color-primary-700);
   --brand-soft: var(--color-primary-50);
   --brand-grad: linear-gradient(135deg, #3b70f6 0%, #2563ff 55%, #1d4fd6 100%);
@@ -208,6 +212,7 @@
   --border-subtle: #16222f;
 
   --brand: #5f94fb;
+  --color-primary: var(--brand);
   --brand-hover: #93bbfd;
   --brand-soft: rgba(37, 99, 255, 0.16);
   --brand-grad: linear-gradient(135deg, #5f94fb 0%, #2563ff 60%, #1d4fd6 100%);

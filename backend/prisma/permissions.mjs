@@ -24,7 +24,10 @@ export const PERMISSIONS = [
   //                      "everyone's" for staff is how a support agent ends up
   //                      reading somebody's customer list.
   ['orders.viewAll', 'orders'],
-  //   status.advance     move an order forward. The ordinary call-centre grant.
+  //   (nav) merchantsOrders  SIDEBAR VISIBILITY ONLY — shows the "Merchants
+  //                      Orders" row. Authorises nothing: never checked by the API.
+  ['nav.merchantsOrders', 'orders'],
+  //   status.advance    move an order forward. The ordinary call-centre grant.
   ['orders.status.advance', 'orders'],
   // Correct an order's carrier AWB (QS) while it is in DIP. Staff only — it is in
   // no seller set; admin tiers receive it through their "everything minus" sets.

@@ -147,6 +147,11 @@ export type ActivityAction =
   | 'landing_page.draft_submitted'
   | 'landing_page.draft_approved'
   | 'landing_page.draft_rejected'
+  // 083 — abandoned checkout turned into an order, and the merchant store.
+  | 'landing_lead.converted'
+  | 'store.updated'
+  | 'store.enabled'
+  | 'store.disabled'
   | 'user.roles_changed'
   // The account kill-switch (`users.active`). Its own verb, not `user.updated`:
   // "who locked this person out, and when?" is the question the audit trail is

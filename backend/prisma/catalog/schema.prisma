@@ -1399,6 +1399,14 @@ model LandingPage {
   /// NULL = no countdown, whatever `flags.urgency` says.
   offerEndsAt     DateTime?           @map("offer_ends_at") @db.Timestamp(0)
   freeShipping    Boolean             @default(true) @map("free_shipping")
+  /// 083 — quantity-offer ladder `[{qty,total,label}]`. See the migration.
+  offers          Json?
+  /// 083 — international digits, no '+'. Floating chat button + thank-you page.
+  whatsapp        String?             @db.VarChar(20)
+  thankYouMessage String?             @map("thank_you_message") @db.VarChar(500)
+  /// 083 — listed on the seller's store, and where.
+  storeVisible    Boolean             @default(true) @map("store_visible")
+  storeSort       Int                 @default(0) @map("store_sort") @db.SmallInt
   /// The seller's ad-platform ids: `[{ platform, id, label? }]`. A JSON column
   /// and not a table by the owner's call, and it holds: the array is read WHOLE
   /// with the page on every public render and is never queried BY its contents.
@@ -1447,6 +1455,8 @@ model LandingPage {
   feeProfile      ProfileFee?         @relation(fields: [feeProfileId], references: [id], onDelete: SetNull, onUpdate: Cascade, map: "fk_lp_profile")
   skus            LandingPageSku[]
   orderKeys       LandingOrderKey[]
+  leads           LandingLead[]
+  stats           LandingPageStat[]
   orders          Order[]
 
   @@unique([slug, deletedKey], map: "uq_lp_slug")
@@ -1457,7 +1467,80 @@ model LandingPage {
   @@index([feeProfileId], map: "idx_lp_profile")
   @@index([deletedAt], map: "idx_lp_deleted")
   @@index([deletedBatch], map: "idx_lp_batch")
+  @@index([merchantId, status, deletedAt, storeVisible, storeSort], map: "idx_lp_store")
   @@map("landing_pages")
+}
+
+/// 083 — an abandoned checkout: a valid phone typed into a landing form that
+/// never became an order. Keyed by the form's idempotency key, so the same
+/// form placing the order flips it to `converted`. See the migration.
+model LandingLead {
+  id            BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  sessionKey    String            @unique(map: "uq_lead_session") @map("session_key") @db.Char(36)
+  landingPageId String            @map("landing_page_id") @db.Char(7)
+  merchantId    BigInt            @map("merchant_id") @db.UnsignedBigInt
+  fullName      String?           @map("full_name") @db.VarChar(120)
+  phoneCode     String            @map("phone_code") @db.VarChar(6)
+  phone         String            @db.VarChar(32)
+  city          String?           @db.VarChar(120)
+  address       String?           @db.VarChar(500)
+  skuId         BigInt?           @map("sku_id") @db.UnsignedBigInt
+  quantity      Int               @default(1) @db.UnsignedSmallInt
+  utm           Json?
+  status        LandingLeadStatus @default(open)
+  orderId       BigInt?           @map("order_id") @db.UnsignedBigInt
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt     DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  page          LandingPage       @relation(fields: [landingPageId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lead_page")
+
+  @@index([merchantId, status, createdAt], map: "idx_lead_owner")
+  @@index([status, createdAt], map: "idx_lead_status")
+  @@index([landingPageId, createdAt], map: "idx_lead_page")
+  @@map("landing_leads")
+}
+
+/// 083 — per-page per-UTC-day funnel. Written ONLY by additive upserts.
+model LandingPageStat {
+  landingPageId String      @map("landing_page_id") @db.Char(7)
+  day           DateTime    @db.Date
+  views         Int         @default(0) @db.UnsignedInt
+  leads         Int         @default(0) @db.UnsignedInt
+  orders        Int         @default(0) @db.UnsignedInt
+  revenue       Decimal     @default(0) @db.Decimal(14, 2)
+  page          LandingPage @relation(fields: [landingPageId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_lps_page")
+
+  @@id([landingPageId, day])
+  @@index([day], map: "idx_lps_day")
+  @@map("landing_page_stats")
+}
+
+/// 083 — one storefront per seller at `/s/<slug>`, listing his live landing
+/// pages as products. See the migration.
+model MerchantStore {
+  id          BigInt        @id @default(autoincrement()) @db.UnsignedBigInt
+  merchantId  BigInt        @unique(map: "uq_store_merchant") @map("merchant_id") @db.UnsignedBigInt
+  slug        String        @unique(map: "uq_store_slug") @db.VarChar(60)
+  name        String        @db.VarChar(120)
+  mark        String        @db.VarChar(4)
+  tagline     String?       @db.VarChar(200)
+  about       String?       @db.VarChar(2000)
+  logoUrl     String?       @map("logo_url") @db.VarChar(500)
+  bannerUrl   String?       @map("banner_url") @db.VarChar(500)
+  brandColor  String        @default("#0f766e") @map("brand_color") @db.Char(7)
+  locale      LandingLocale @default(ar)
+  whatsapp    String?       @db.VarChar(20)
+  /// 084 — home-page layout (hero, sections, testimonials, socials). NULL =
+  /// generated default. See `LandingStoreService.assertLayout`.
+  layout      Json?
+  /// 085 — store-wide ad pixels, same shape as `LandingPage.pixels`.
+  pixels      Json?
+  /// 085 — ordered `[{id, visible}]` over the catalogue categories. NULL = all.
+  categoryPrefs Json?       @map("category_prefs")
+  active      Boolean       @default(true)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("merchant_stores")
 }
 
 /// What a landing page sells, and for how much (041).
@@ -1555,6 +1638,14 @@ enum LandingStatus {
   rejected
 
   @@map("landing_status")
+}
+
+enum LandingLeadStatus {
+  open
+  converted
+  dismissed
+
+  @@map("landing_lead_status")
 }
 
 /// Why an order died. Ported from the old app WITH ITS IDS INTACT; `type`

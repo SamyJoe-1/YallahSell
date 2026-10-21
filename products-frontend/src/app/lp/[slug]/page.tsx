@@ -8,6 +8,7 @@ import { FlyerLanding } from "@/components/landing/FlyerLanding";
 import { EditorialLanding } from "@/components/landing/EditorialLanding";
 import { ThemeStyle } from "@/components/landing/ThemeStyle";
 import { Pixels } from "@/components/landing/Pixels";
+import { LandingExtras } from "@/components/landing/LandingExtras";
 import {
   Details,
   LandingFooter,
@@ -123,6 +124,12 @@ export default async function LandingRoute({
         actually accepted.
       */}
       <Pixels pixels={page.pixels} />
+      <LandingExtras
+        pageId={page.id}
+        whatsapp={page.whatsapp}
+        label={copy.chatWhatsapp}
+        message={page.title}
+      />
       {/*
         `dir` and `lang` are set HERE, on the page's own root, not on <html>.
         The root layout is shared with the storefront and its pre-paint script
@@ -148,12 +155,24 @@ export default async function LandingRoute({
         ) : (
           <div className="lp-wrap">
             <header className="lp-top">
-              <span className="lp-brand">
-                <span className="lp-mark" aria-hidden="true">
-                  {page.merchantMark}
+              {/* 083 — the brand links home to the seller's store when he has
+                  one: a visitor who is not sold on THIS product is one tap from
+                  his others, instead of one tap from the back button. */}
+              {page.store ? (
+                <a className="lp-brand" href={`/s/${page.store.slug}`}>
+                  <span className="lp-mark" aria-hidden="true">
+                    {page.merchantMark}
+                  </span>
+                  <span className="lp-brand-name">{page.merchantName}</span>
+                </a>
+              ) : (
+                <span className="lp-brand">
+                  <span className="lp-mark" aria-hidden="true">
+                    {page.merchantMark}
+                  </span>
+                  <span className="lp-brand-name">{page.merchantName}</span>
                 </span>
-                <span className="lp-brand-name">{page.merchantName}</span>
-              </span>
+              )}
             </header>
 
             <LandingRuntime

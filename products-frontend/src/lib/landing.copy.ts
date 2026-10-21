@@ -58,6 +58,21 @@ export interface LandingCopy {
   orderFailed: string;
   reviewsTitle: string;
   colorGroup: string;
+  // 083 — quantity offers, thank-you page, WhatsApp, store.
+  offerTitle: string;
+  /** Plain strings, never functions: this object crosses the server→client
+      boundary as a prop, and a function cannot be serialised. */
+  onePiece: string;
+  /** `{n}` is replaced with the locale's digits. */
+  pieces: string;
+  bestValue: string;
+  thanksTitle: string;
+  thanksBody: string;
+  orderNumber: string;
+  thanksCall: string;
+  chatWhatsapp: string;
+  backToStore: string;
+  keepShopping: string;
 }
 
 const ar: LandingCopy = {
@@ -95,6 +110,17 @@ const ar: LandingCopy = {
   orderFailed: "تعذّر إرسال الطلب. حاول مرة أخرى أو اتصل بنا.",
   reviewsTitle: "آراء المشترين",
   colorGroup: "اختر النوع",
+  offerTitle: "اختر العرض",
+  onePiece: "قطعة واحدة",
+  pieces: "{n} قطع",
+  bestValue: "الأوفر",
+  thanksTitle: "شكراً لك! تم استلام طلبك",
+  thanksBody: "سيتصل بك فريقنا قريباً لتأكيد الطلب وموعد التوصيل. الدفع عند الاستلام.",
+  orderNumber: "رقم الطلب",
+  thanksCall: "يرجى إبقاء جوالك متاحاً لاستقبال مكالمة التأكيد.",
+  chatWhatsapp: "تواصل معنا عبر واتساب",
+  backToStore: "العودة إلى المتجر",
+  keepShopping: "تصفح منتجات أخرى",
 };
 
 const en: LandingCopy = {
@@ -132,6 +158,17 @@ const en: LandingCopy = {
   orderFailed: "We couldn't send your order. Please try again or call us.",
   reviewsTitle: "Buyer reviews",
   colorGroup: "Choose a variety",
+  offerTitle: "Choose your offer",
+  onePiece: "1 piece",
+  pieces: "{n} pieces",
+  bestValue: "Best value",
+  thanksTitle: "Thank you! Your order is in",
+  thanksBody: "Our team will call you shortly to confirm the order and delivery time. You pay on delivery.",
+  orderNumber: "Order number",
+  thanksCall: "Please keep your phone close for the confirmation call.",
+  chatWhatsapp: "Chat with us on WhatsApp",
+  backToStore: "Back to the store",
+  keepShopping: "See more products",
 };
 
 const DICTS: Record<LandingLocale, LandingCopy> = { ar, en };
@@ -147,7 +184,9 @@ export function landingCopy(
   // back rather than an empty label.
   const out = { ...base };
   for (const [k, v] of Object.entries(overrides)) {
-    if (v && k in out) (out as Record<string, string>)[k] = v;
+    if (v && k in out && typeof (out as Record<string, unknown>)[k] === "string") {
+      (out as Record<string, unknown>)[k] = v;
+    }
   }
   return out;
 }

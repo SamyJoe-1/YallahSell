@@ -14,6 +14,8 @@ import {
   parseVarietyKey,
 } from '../catalog/catalog.product.service';
 import { readPixels } from './landing.pixels';
+import { readOffers, totalFor } from './landing.offers';
+import { LandingFunnelService } from './landing.funnel.service';
 import {
   LandingOrderInput,
   LandingOrderResultModel,
@@ -90,6 +92,7 @@ export class LandingPublicService {
     private readonly orders: OrderCreateService,
     private readonly items: OrderItemsService,
     private readonly storefront: StorefrontPublisherService,
+    private readonly funnel: LandingFunnelService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -153,9 +156,15 @@ export class LandingPublicService {
       : [];
     const bySku = new Map(catalogSkus.map((s) => [s.id.toString(), s]));
 
-    const [cities, dialCodes] = await Promise.all([
+    const [cities, dialCodes, store] = await Promise.all([
       this.geo.cities(row.countryId),
       this.geo.dialCodes(),
+      // 083 — the seller's live store, so the page can link back to it. Part
+      // of this cached document: a store write bumps `lp` like a page write.
+      this.db.merchantStore.findFirst({
+        where: { merchantId: row.merchantId, active: true },
+        select: { slug: true, name: true },
+      }),
     ]);
 
     const money = (d: Prisma.Decimal) => ({
@@ -231,6 +240,10 @@ export class LandingPublicService {
       flags: row.flags as never,
       copy: (row.copyOverrides as never) ?? null,
       pixels: readPixels(row.pixels) as never,
+      offers: readOffers(row.offers),
+      whatsapp: row.whatsapp,
+      thankYouMessage: row.thankYouMessage,
+      store: store ?? null,
     };
   }
 
@@ -265,7 +278,16 @@ export class LandingPublicService {
     ip: string | null,
   ): Promise<LandingOrderResultModel> {
     await this.rateLimit(input.landingPageId, ip);
+    return this.placeOrder(input);
+  }
 
+  /**
+   * The order write itself, without the public rate limit — also the path a
+   * seller's "convert abandoned checkout" takes (083), with the lead's own
+   * session key as the idempotency key, so the customer finishing the same form
+   * afterwards gets the SAME order back instead of a second one.
+   */
+  async placeOrder(input: LandingOrderInput): Promise<LandingOrderResultModel> {
     const page = await this.db.landingPage.findFirst({
       where: {
         id: input.landingPageId,
@@ -280,6 +302,7 @@ export class LandingPublicService {
         countryId: true,
         feeProfileId: true,
         locale: true,
+        offers: true,
       },
     });
     // Same message for "no such page" and "not published": the endpoint must
@@ -297,6 +320,9 @@ export class LandingPublicService {
     }
 
     const line = await this.resolveLine(page.id, input.skuCode);
+    // 083 — the quantity ladder, priced by the SAME function the editor
+    // validated it with. Never from the client.
+    const total = totalFor(line.price, input.quantity, readOffers(page.offers));
     const type = await this.orderTypeFor(page.market, page.feeProfileId);
     const cityId = await this.resolveCity(page.countryId, input.city, page.locale);
 
@@ -336,7 +362,7 @@ export class LandingPublicService {
       );
       await this.items.setPrimaryTotal(
         orderId,
-        line.price.times(input.quantity).toFixed(2),
+        total.toFixed(2),
         page.merchantId,
       );
 
@@ -380,11 +406,20 @@ export class LandingPublicService {
       throw e;
     }
 
-    // The seller's list shows `ordersCount`, so his cached document is stale.
-    // The PUBLIC page is not: nothing a customer sees changed, so this
-    // deliberately does not publish the storefront tag and does not force a
-    // regeneration of a page under live ad traffic.
-    await this.cache.bumpVersion(LandingPublicService.NS);
+    // The seller's list shows `ordersCount`, so HIS cached document is stale —
+    // and only his. This used to `bumpVersion('lp')`, which also threw away
+    // every PUBLIC page and store document in the namespace on every single
+    // order: at 10k orders a day, a full cold rebuild of every live landing
+    // page under ad traffic, ten thousand times, for a counter on one seller's
+    // dashboard. Now it deletes exactly the one key that changed.
+    const v = await this.cache.version(LandingPublicService.NS);
+    await this.cache.del(`cat:lp:v${v}:user:${page.merchantId}`);
+    await this.funnel.orderPlaced(
+      { id: page.id, merchantId: page.merchantId },
+      input.idempotencyKey,
+      BigInt(created.id),
+      total,
+    );
 
     return { ...created, duplicate: false };
   }
@@ -397,7 +432,7 @@ export class LandingPublicService {
    * intersected with this page's rows — so a valid code for some other page
    * resolves to nothing here rather than to a price.
    */
-  private async resolveLine(
+  async resolveLine(
     pageId: string,
     code: string,
   ): Promise<{ skuId: bigint; price: Prisma.Decimal }> {
@@ -435,7 +470,7 @@ export class LandingPublicService {
    * is 1:1 with the three non-drop-shipping order types by construction, which
    * is the same equality `OrderCreateService.resolveContext` asserts.
    */
-  private async orderTypeFor(
+  async orderTypeFor(
     market: string,
     feeProfileId: number | null,
   ): Promise<OrderType> {
@@ -464,7 +499,7 @@ export class LandingPublicService {
    * An unmatched name is REFUSED rather than stored as free text: the city is
    * what routes the parcel, and a delivery company cannot ship to a spelling.
    */
-  private async resolveCity(
+  async resolveCity(
     countryId: number,
     name: string,
     locale: string,
@@ -491,7 +526,7 @@ export class LandingPublicService {
    * Returns the previous result when this key has already been used, and
    * `null` when the claim is fresh and the caller should go on to write.
    */
-  private async claim(
+  async claim(
     key: string,
     pageId: string,
   ): Promise<LandingOrderResultModel | null> {
@@ -540,7 +575,7 @@ export class LandingPublicService {
    * That is a deliberate trade and it is stated here so nobody reads the
    * absence of an error as the limiter working.
    */
-  private async rateLimit(pageId: string, ip: string | null): Promise<void> {
+  async rateLimit(pageId: string, ip: string | null): Promise<void> {
     const window = LandingPublicService.WINDOW_SEC;
     const bucket = Math.floor(Date.now() / 1000 / window);
 

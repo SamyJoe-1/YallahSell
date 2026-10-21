@@ -3,6 +3,7 @@ import { SITE } from "@/lib/site";
 import { fetchFacetsSafe, fetchSitemapSlugs } from "@/lib/catalog";
 import { categoryPath, countryPath, collectionPath } from "@/lib/facets";
 import { URL_LOCALES, absoluteUrl, languagesFor } from "@/lib/routes";
+import { fetchStoreSitemap } from "@/lib/landing";
 
 /**
  * Public URL map.
@@ -92,9 +93,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Independent: a facets outage must not cost us the product URLs, and vice
   // versa. Both already degrade to empty rather than throwing.
-  const [facets, products] = await Promise.all([
+  const [facets, products, stores] = await Promise.all([
     fetchFacetsSafe("en", "/sitemap.xml"),
     fetchSitemapSlugs(),
+    fetchStoreSitemap(),
   ]);
 
   const facetRoutes: MetadataRoute.Sitemap = facets.error
@@ -118,7 +120,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     localized(`/product/${p.slug}`, now, "weekly", 0.7, new Date(p.updatedAt)),
   );
 
-  const all = [...staticRoutes, ...facetRoutes, ...productRoutes];
+  // 083/084 — merchant stores: home, categories, product pages. ONE entry each, no
+  // locale alternates: a store and its pages are in the merchant's one
+  // language, with no `/ar` mirror (see `app/lp/[slug]/page.tsx`).
+  const storeRoutes: MetadataRoute.Sitemap = stores.map((s) => ({
+    url: `${SITE.url}${s.path}`,
+    lastModified: new Date(s.updatedAt),
+    changeFrequency: "weekly",
+    priority: s.path.startsWith("/s/") ? 0.6 : 0.5,
+  }));
+
+  const all = [...staticRoutes, ...facetRoutes, ...productRoutes, ...storeRoutes];
 
   // Truncating is the least-bad option: a 50,001-URL file is rejected whole,
   // so the alternative to dropping the tail is submitting nothing at all.

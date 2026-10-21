@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { formatMoney } from "@/lib/catalog";
 import type { LandingPage, LandingSku } from "@/lib/landing";
 import { submitLandingOrder } from "@/lib/landing";
@@ -8,7 +9,15 @@ import type { LandingCopy } from "@/lib/landing.copy";
 import { localeDigits } from "@/lib/text";
 import { CheckIcon, LockIcon } from "./icons";
 import { Countdown } from "./Countdown";
-import { readUtm, reportPurchase, useIdempotencyKey } from "./order-client";
+import {
+  goToThanks,
+  lineTotalFor,
+  readUtm,
+  reportPurchase,
+  useIdempotencyKey,
+  useLeadCapture,
+} from "./order-client";
+import { OfferPicker } from "./OfferPicker";
 
 /**
  * The flyer template's order form — deliberately smaller than `OrderForm`.
@@ -38,9 +47,12 @@ export function FlyerForm({
   const [state, setState] = React.useState<"idle" | "sending" | "done">("idle");
   const [failure, setFailure] = React.useState<string | null>(null);
   const keyFor = useIdempotencyKey();
+  const capture = useLeadCapture(page, keyFor, sku, qty);
+  const router = useRouter();
+  const hasOffers = page.offers.length > 0 && Boolean(sku);
 
   const unit = sku?.price;
-  const total = unit ? { ...unit, amount: mulMinor(unit.amount, qty) } : undefined;
+  const total = lineTotalFor(unit, qty, page.offers);
   const money = (m: NonNullable<typeof total>) => formatMoney(m, page.locale);
   const payment = page.payments[0];
 
@@ -85,8 +97,15 @@ export function FlyerForm({
         idempotencyKey: keyFor(),
         utm: readUtm(),
       });
-      reportPurchase(result, sku, qty);
+      reportPurchase(result, sku, qty, total);
       setState("done");
+      goToThanks(router.push, page, {
+        orderId: result.id,
+        title: page.title,
+        qty,
+        total: total ?? null,
+        name: get("fullName"),
+      });
     } catch (err) {
       setState("idle");
       setFailure(err instanceof Error && err.message ? err.message : copy.orderFailed);
@@ -104,7 +123,7 @@ export function FlyerForm({
         <Countdown endsAt={page.offerEndsAt} label={copy.urgencyLabel} locale={page.locale} />
       ) : null}
 
-      <form className="lp-fields" onSubmit={onSubmit} noValidate>
+      <form className="lp-fields" onSubmit={onSubmit} onBlur={capture} noValidate>
         <div className="lp-f">
           <label htmlFor="lp-fullName">
             {copy.fullName}
@@ -153,7 +172,7 @@ export function FlyerForm({
           {errors.phone ? <span className="lp-err" role="alert">{errors.phone}</span> : null}
         </div>
 
-        <div className="lp-row2">
+        <div className={hasOffers ? undefined : "lp-row2"}>
           <div className="lp-f">
             <label htmlFor="lp-city">
               {copy.city}
@@ -174,20 +193,33 @@ export function FlyerForm({
             {errors.city ? <span className="lp-err" role="alert">{errors.city}</span> : null}
           </div>
 
-          <div className="lp-f">
-            <label htmlFor="lp-qty">{copy.quantity}</label>
-            <select
-              className="lp-ctrl lp-num"
-              id="lp-qty"
-              value={qty}
-              onChange={(e) => setQty(Number(e.target.value))}
-            >
-              {[1, 2, 3, 4].map((n) => (
-                <option key={n} value={n}>{localeDigits(n, page.locale)}</option>
-              ))}
-            </select>
-          </div>
+          {hasOffers ? null : (
+            <div className="lp-f">
+              <label htmlFor="lp-qty">{copy.quantity}</label>
+              <select
+                className="lp-ctrl lp-num"
+                id="lp-qty"
+                value={qty}
+                onChange={(e) => setQty(Number(e.target.value))}
+              >
+                {[1, 2, 3, 4].map((n) => (
+                  <option key={n} value={n}>{localeDigits(n, page.locale)}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
+
+        {hasOffers && sku ? (
+          <OfferPicker
+            unit={sku.price}
+            offers={page.offers}
+            qty={qty}
+            onQty={setQty}
+            copy={copy}
+            locale={page.locale}
+          />
+        ) : null}
 
         <div className="lp-f">
           <label htmlFor="lp-address">
@@ -254,18 +286,3 @@ export function FlyerForm({
   );
 }
 
-/** Same integer-minor-unit arithmetic as the card template — see its note on
-    why `Money.amount` is never float-multiplied. */
-function toMinor(amount: string): number {
-  const neg = amount.trim().startsWith("-");
-  const [i, f = ""] = amount.replace("-", "").split(".");
-  const minor = Number(i) * 100 + Number((f + "00").slice(0, 2));
-  return neg ? -minor : minor;
-}
-function fromMinor(n: number): string {
-  const s = (Math.abs(n) / 100).toFixed(2);
-  return n < 0 ? `-${s}` : s;
-}
-function mulMinor(amount: string, by: number): string {
-  return fromMinor(toMinor(amount) * by);
-}

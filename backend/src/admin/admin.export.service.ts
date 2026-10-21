@@ -55,6 +55,8 @@ export interface ExportColumn {
    */
   type?: 'text' | 'int' | 'number' | 'plain' | 'date' | 'bool' | 'image';
   width?: number;
+  /** Keeps this column's filter dropdown; when no column sets it, none does. */
+  filter?: boolean;
 }
 
 interface JobState {

@@ -1,3 +1,5 @@
+import { FEE_OPTIONS } from '../finance/fee-options';
+import { Prisma } from '../prisma/catalog/generated';
 import { Args, ID, Int, Query, Resolver, Mutation } from '@nestjs/graphql';
 import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
@@ -1372,7 +1374,8 @@ export class AdminResolver {
     ],
     'wallet-txn': [
       { key: 'id', label: 'ID', type: 'int', width: 10 },
-      { key: 'createdAt', label: 'Date', type: 'date', width: 20 },
+      { key: 'createdAt', label: 'Date', type: 'date', width: 20, filter: true },
+      { key: 'month', label: 'Month', width: 16, filter: true },
       { key: 'docType', label: 'Document', width: 14 },
       { key: 'kind', label: 'Kind', width: 14 },
       { key: 'label', label: 'Label', width: 26 },
@@ -1381,9 +1384,22 @@ export class AdminResolver {
       { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14 },
-      { key: 'feesTotal', label: 'Fees', type: 'number', width: 12 },
-      { key: 'grossSrc', label: 'Commission', type: 'number', width: 14 },
-      { key: 'grossBase', label: 'Commission (USD)', type: 'number', width: 17 },
+      { key: 'primaryCost', label: 'Primary Cost', type: 'number', width: 14 },
+      // Delivery includes the call-centre leg (same figure as the drawer).
+      { key: 'deliveryFee', label: 'Delivery Fee', type: 'number', width: 14 },
+      { key: 'rtoFee', label: 'RTO Fee', type: 'number', width: 12 },
+      // One column per fee the platform can charge, then the total — see the
+      // `wallet-txn` fetcher, which fills `fee:<key>` from order_fees.
+      ...FEE_OPTIONS.map((o) => ({
+        key: `fee:${o.key}`,
+        label: o.label,
+        type: 'number' as const,
+        width: 16,
+      })),
+      { key: 'feeOther', label: 'Other fees', type: 'number', width: 14 },
+      { key: 'feesTotal', label: 'Total Fees', type: 'number', width: 14 },
+      { key: 'grossSrc', label: 'Due COD', type: 'number', width: 14 },
+      { key: 'grossBase', label: 'Due COD (USD)', type: 'number', width: 17 },
       { key: 'currencyCode', label: 'Currency', width: 10 },
       { key: 'note', label: 'Note', width: 30 },
       { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
@@ -1710,7 +1726,57 @@ export class AdminResolver {
             { id: me.id, canViewAll },
             withPage(wArgs, page, perPage),
           );
-          return { total: r.pageInfo.total, rows: r.rows };
+          // Month = "October 2026", derived per row so a sheet can be filtered
+          // by month directly. UTC, the same clock the Date cell is written in.
+          const monthOf = (d: unknown): string | null => {
+            const t = d instanceof Date ? d : new Date(String(d));
+            return Number.isNaN(t.getTime())
+              ? null
+              : t.toLocaleString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+          };
+          const { fees: byRow, orders: byOrder } = await this.wallet.feesByRow(
+            r.rows,
+          );
+          const known = new Set(FEE_OPTIONS.map((o) => o.key));
+          return {
+            total: r.pageInfo.total,
+            rows: r.rows.map((row) => {
+              const fees =
+                row.orderId != null && row.epoch != null
+                  ? byRow.get(`${row.orderId}:${row.epoch}`)
+                  : undefined;
+              const extra: Record<string, string | null> = {};
+              // Order-level money (not in order_fees): only on the order's own
+              // rows, and a zero is left blank so an unused column can vanish.
+              const ord =
+                row.kind === 'order' && row.orderId != null
+                  ? byOrder.get(row.orderId)
+                  : undefined;
+              const nz = (d?: Prisma.Decimal): string | null =>
+                d && !d.isZero() ? d.toFixed(2) : null;
+              let total = (ord?.delivery ?? new Prisma.Decimal(0)).add(
+                ord?.rto ?? 0,
+              );
+              extra.primaryCost = nz(ord?.cost);
+              extra.deliveryFee = nz(ord?.delivery);
+              extra.rtoFee = nz(ord?.rto);
+              let other = new Prisma.Decimal(0);
+              for (const [key, amt] of fees ?? []) {
+                total = total.add(amt);
+                if (known.has(key)) extra[`fee:${key}`] = amt.toFixed(2);
+                else other = other.add(amt);
+              }
+              return {
+                ...row,
+                ...extra,
+                feeOther: other.isZero() ? null : other.toFixed(2),
+                // Σ of the lines above, so the total always reconciles with
+                // the columns beside it (no fee rows → blank, not 0).
+                feesTotal: fees || ord ? nz(total) : null,
+                month: monthOf(row.createdAt),
+              };
+            }),
+          };
         };
       case 'invoices':
         return async (page, perPage) => {

@@ -24,6 +24,7 @@ import {
   saveLandingPage,
   type LandingEditorSku,
   type LandingImage,
+  type LandingLocale,
   type LandingMarket,
   type LandingPixel,
   type LandingProductCard as CardData,
@@ -33,6 +34,16 @@ import {
 import { LandingProductCard } from "./LandingProductCard";
 import { TemplateGallery } from "./TemplateGallery";
 import { PixelEditor, pixelError } from "./PixelEditor";
+import {
+  ContentEditor,
+  contentValid,
+  htmlToText,
+  isoToLocalInput,
+  localInputToIso,
+  offersFrom,
+  textToHtml,
+  type LandingContentState,
+} from "./ContentEditor";
 
 /**
  * Build a landing page, in five steps.
@@ -54,7 +65,7 @@ import { PixelEditor, pixelError } from "./PixelEditor";
  * has since typed.
  */
 
-type Step = 0 | 1 | 2 | 3 | 4;
+type Step = 0 | 1 | 2 | 3 | 4 | 5;
 
 const TEMPLATE_KEY: Record<LandingTemplate, MessageKey> = {
   card: "lp.tpl.card",
@@ -67,6 +78,7 @@ const STEP_KEYS = [
   "lp.step.product",
   "lp.step.template",
   "lp.step.details",
+  "lp.step.content",
   "lp.step.launch",
 ] as const satisfies readonly MessageKey[];
 
@@ -89,7 +101,10 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
   const [loadError, setLoadError] = React.useState(false);
 
   // ── Step 1 ────────────────────────────────────────────────────────────────
-  const [merchantId, setMerchantId] = React.useState("");
+  // 086 — staff arriving from a merchant's store get that merchant pre-picked.
+  const [merchantId, setMerchantId] = React.useState(() =>
+    typeof window === "undefined" ? "" : (new URLSearchParams(window.location.search).get("merchant") ?? ""),
+  );
   const [market, setMarket] = React.useState<LandingMarket | "">("");
   const [merchants, setMerchants] = React.useState<AdminUserRow[]>([]);
 
@@ -103,9 +118,14 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
 
   // ── Step 3 ────────────────────────────────────────────────────────────────
   const [template, setTemplate] = React.useState<LandingTemplate | null>(null);
-  // Not asked for, not shown: the offer's language follows the product's own
-  // catalogue locale. Arabic is the default everywhere else in this dashboard.
-  const locale = "ar" as const;
+  // The language of the OFFER (041): the ad and the confirmation call are in
+  // it. Picked before the seed is fetched so the seeded copy arrives in it; an
+  // edit keeps the page's own — this used to be hard-coded "ar", which turned
+  // every edited English page Arabic on save.
+  const [locale, setLocale] = React.useState<LandingLocale>("ar");
+
+  // ── Step 5 (083) — content & offers ─────────────────────────────────────
+  const [content, setContent] = React.useState<LandingContentState | null>(null);
 
   // ── Step 4 ────────────────────────────────────────────────────────────────
   const [seed, setSeed] = React.useState<LandingSeed | null>(null);
@@ -118,7 +138,6 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
   const [brandMark, setBrandMark] = React.useState("");
   const [images, setImages] = React.useState<LandingImage[]>([]);
   const [skus, setSkus] = React.useState<LandingEditorSku[]>([]);
-  const [freeShipping, setFreeShipping] = React.useState(true);
   const [feeProfileId, setFeeProfileId] = React.useState("");
   const [feeProfiles, setFeeProfiles] = React.useState<ProfileFeePick[]>([]);
 
@@ -158,6 +177,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
         setMerchantId(r.merchantId ?? "");
         setMarket(r.market);
         setTemplate(r.template);
+        setLocale(r.locale);
         setCountryId(r.countryId);
         // A pending edit's own slug, when there is one — `r.slug` always names
         // what is actually LIVE, and resuming an in-review edit from the live
@@ -169,9 +189,24 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
         setBrandMark(d.merchantMark);
         setImages(d.images);
         setSkus(d.skus);
-        setFreeShipping(d.freeShipping);
         setFeeProfileId(d.feeProfileId ? String(d.feeProfileId) : "");
         setPixels(d.pixels);
+        setContent({
+          theme: d.theme,
+          flags: d.flags,
+          trust: d.trust,
+          payments: d.payments,
+          details: d.details,
+          reviews: d.reviews ?? { score: "", count: "", items: [] },
+          editorial: d.editorial ?? null,
+          copy: d.copy ?? {},
+          footerText: htmlToText(d.footerHtml),
+          offerEndsAt: isoToLocalInput(d.offerEndsAt),
+          freeShipping: d.freeShipping,
+          offers: offersFrom(d.offers),
+          whatsapp: d.whatsapp ?? "",
+          thankYouMessage: d.thankYouMessage ?? "",
+        });
         setSeed({
           slug: r.slug,
           title: r.title,
@@ -289,7 +324,22 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
       setBrandMark(s.merchantMark);
       setImages(s.images);
       setSkus(s.skus);
-      setFreeShipping(s.freeShipping);
+      setContent({
+        theme: s.theme,
+        flags: s.flags,
+        trust: s.trust,
+        payments: s.payments,
+        details: s.details,
+        reviews: { score: "", count: "", items: [] },
+        editorial: s.editorial ?? null,
+        copy: {},
+        footerText: htmlToText(s.footerHtml),
+        offerEndsAt: "",
+        freeShipping: s.freeShipping,
+        offers: [],
+        whatsapp: "",
+        thankYouMessage: "",
+      });
       setStep(3);
     } catch (e) {
       showError(e);
@@ -348,13 +398,27 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
     priceErrors.size === 0 &&
     (market !== "wholesale" || Boolean(feeProfileId));
 
+  const stepContentDone = Boolean(content) && contentValid(content!, skus, t);
   const pixelErrors = pixels.map(pixelError).filter(Boolean);
-  const step5Done = pixelErrors.length === 0;
+  const step5Done = pixelErrors.length === 0 && stepContentDone;
 
   /* ── Save ───────────────────────────────────────────────────────────────── */
 
   const submit = async (publish: boolean): Promise<void> => {
-    if (!seed || !template || !market || !picked || !countryId) return;
+    if (!seed || !template || !market || !picked || !countryId || !content) return;
+    // Reviews ride only when the seller actually wrote some — an empty block
+    // is "no reviews", never a 0-star rating.
+    const reviews =
+      content.reviews.items.length && content.reviews.score.trim()
+        ? {
+            score: content.reviews.score.trim(),
+            count: content.reviews.count.trim() || String(content.reviews.items.length),
+            items: content.reviews.items.map((r) => ({ name: r.name.trim(), text: r.text.trim() })),
+          }
+        : undefined;
+    const copy = Object.fromEntries(
+      Object.entries(content.copy).filter(([, v]) => typeof v === "string" && v.trim()),
+    );
     setBusy(true);
     try {
       const row = await saveLandingPage({
@@ -371,15 +435,25 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
         badge: badge.trim() || undefined,
         merchantName: brandName.trim(),
         merchantMark: brandMark.trim() || brandName.trim().slice(0, 1),
-        theme: seed.theme,
+        theme: content.theme,
         images: images.map((i) => ({ url: i.url, alt: i.alt })),
-        trust: seed.trust,
-        payments: seed.payments,
-        details: seed.details,
-        editorial: template === "editorial" ? (seed.editorial ?? undefined) : undefined,
-        flags: seed.flags,
-        footerHtml: seed.footerHtml,
-        freeShipping,
+        trust: content.trust.map((x) => ({ icon: x.icon, title: x.title.trim(), sub: x.sub.trim() })),
+        payments: content.payments.map((p) => ({ value: p.value, title: p.title, sub: p.sub, tag: p.tag ?? undefined })),
+        details: content.details.map((d) => ({ icon: d.icon, title: d.title.trim(), html: d.html })),
+        reviews,
+        editorial: template === "editorial" ? (content.editorial ?? undefined) : undefined,
+        flags: { ...content.flags, reviews: content.flags.reviews && Boolean(reviews) },
+        copy: Object.keys(copy).length ? copy : undefined,
+        footerHtml: textToHtml(content.footerText),
+        offerEndsAt: localInputToIso(content.offerEndsAt),
+        freeShipping: content.freeShipping,
+        offers: content.offers.map((o) => ({
+          qty: Number(o.qty),
+          total: o.total.trim(),
+          label: o.label.trim() || undefined,
+        })),
+        whatsapp: content.whatsapp.trim() || undefined,
+        thankYouMessage: content.thankYouMessage.trim() || undefined,
         pixels,
         skus: skus.map((s) => ({
           skuId: s.skuId,
@@ -399,7 +473,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
             : t("lp.published")
           : t("lp.sentToReview"),
       );
-      router.push("/landing-pages");
+      router.push(returnHref());
     } catch (e) {
       showError(e);
     } finally {
@@ -426,7 +500,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
         <h1 className="text-xl font-semibold">
           {editing ? title || t("act.edit") : t("act.addLandingPage")}
         </h1>
-        <Link href="/landing-pages" className="text-sm underline">
+        <Link href={returnHref()} className="text-sm underline">
           {t("act.cancel")}
         </Link>
       </header>
@@ -470,12 +544,35 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
         )}
 
         {step === 2 && (
-          <TemplateGallery
-            value={template}
-            onChange={setTemplate}
-            thumbnail={picked?.thumbnail}
-            title={picked?.title ?? ""}
-          />
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-[var(--text-body)]">
+                {t("lp.locale.title")}
+              </span>
+              {(["ar", "en"] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  aria-pressed={locale === l}
+                  onClick={() => setLocale(l)}
+                  className={`h-8 rounded-full border px-3 text-sm font-medium ${
+                    locale === l
+                      ? "border-[var(--brand)] bg-[var(--brand)] text-white"
+                      : "border-[var(--border)]"
+                  }`}
+                >
+                  {l === "ar" ? "العربية" : "English"}
+                </button>
+              ))}
+              <span className="text-xs text-[var(--text-muted)]">{t("lp.locale.offerHint")}</span>
+            </div>
+            <TemplateGallery
+              value={template}
+              onChange={setTemplate}
+              thumbnail={picked?.thumbnail}
+              title={picked?.title ?? ""}
+            />
+          </div>
         )}
 
         {step === 3 && seed && (
@@ -504,7 +601,19 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
           />
         )}
 
-        {step === 4 && seed && (
+        {step === 4 && seed && content && (
+          <ContentEditor
+            t={t}
+            value={content}
+            onChange={setContent}
+            skus={skus}
+            currency={currency}
+            template={template}
+            locale={locale}
+          />
+        )}
+
+        {step === 5 && seed && (
           <Step5Launch
             t={t}
             pixels={pixels}
@@ -535,7 +644,7 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
         </Button>
 
         <div className="flex gap-2">
-          {step < 4 ? (
+          {step < 5 ? (
             <Button
               size="sm"
               loading={seeding}
@@ -543,7 +652,8 @@ export function LandingWizard({ pageId }: { pageId?: string }) {
                 (step === 0 && !step1Done) ||
                 (step === 1 && !step2Done) ||
                 (step === 2 && !step3Done) ||
-                (step === 3 && !step4Done)
+                (step === 3 && !step4Done) ||
+                (step === 4 && !stepContentDone)
               }
               onClick={() => {
                 if (step === 2) {
@@ -1001,4 +1111,16 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
       <dd className="truncate text-end font-medium">{value}</dd>
     </>
   );
+}
+
+/**
+ * 086 — where save/cancel go back to: `?back=` when it is a path on this
+ * dashboard (staff came from a merchant's store), else the seller's own store.
+ * Only a same-origin path is honoured — never an absolute or protocol-relative
+ * URL, which would make this an open redirect.
+ */
+function returnHref(): string {
+  if (typeof window === "undefined") return "/my-store?tab=products";
+  const back = new URLSearchParams(window.location.search).get("back");
+  return back && back.startsWith("/") && !back.startsWith("//") ? back : "/my-store?tab=products";
 }

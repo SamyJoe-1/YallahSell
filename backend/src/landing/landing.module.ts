@@ -10,6 +10,10 @@ import { LandingResolver } from './landing.resolver';
 import { LandingPublicResolver } from './landing.public.resolver';
 import { LandingService } from './landing.service';
 import { LandingPublicService } from './landing.public.service';
+import { LandingFunnelService } from './landing.funnel.service';
+import { LandingLeadsService } from './landing.leads.service';
+import { LandingStoreService } from './landing.store.service';
+import { LandingStoreCheckoutService } from './landing.store-checkout.service';
 
 /**
  * Stores → Landing Pages (041).
@@ -58,6 +62,10 @@ import { LandingPublicService } from './landing.public.service';
     LandingPublicResolver,
     LandingService,
     LandingPublicService,
+    LandingFunnelService,
+    LandingLeadsService,
+    LandingStoreService,
+    LandingStoreCheckoutService,
   ],
   exports: [LandingService],
 })

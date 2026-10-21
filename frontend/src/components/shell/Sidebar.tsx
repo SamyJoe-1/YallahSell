@@ -145,7 +145,7 @@ function pathMatches(pathname: string, path: string): boolean {
 }
 
 /** Routes nested under another nav entry's path that have a row of their own. */
-const CARVED_OUT_ROUTES = ["/orders/cold"];
+const CARVED_OUT_ROUTES = ["/orders/cold", "/orders/merchants"];
 
 function hrefMatches(
   pathname: string,

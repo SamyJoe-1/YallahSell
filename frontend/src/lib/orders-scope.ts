@@ -14,6 +14,14 @@ import { usePathname } from "next/navigation";
 export const ORDERS_BASE = "/orders";
 export const COLD_ORDERS_BASE = "/orders/cold";
 
+/**
+ * Merchants Orders = the same normal queue (in-house accounts left out, every
+ * country, every order type) mounted at its own route, so the sidebar can give
+ * it a row of its own and highlight it. It is NOT a different partition: the
+ * API gets no `cold` flag, exactly as on `/orders`.
+ */
+export const MERCHANTS_ORDERS_BASE = "/orders/merchants";
+
 export function isColdPath(pathname: string | null | undefined): boolean {
   return (
     pathname === COLD_ORDERS_BASE ||
@@ -21,8 +29,21 @@ export function isColdPath(pathname: string | null | undefined): boolean {
   );
 }
 
+export function isMerchantsPath(pathname: string | null | undefined): boolean {
+  return (
+    pathname === MERCHANTS_ORDERS_BASE ||
+    (pathname ?? "").startsWith(`${MERCHANTS_ORDERS_BASE}/`)
+  );
+}
+
 /** Where the current page is mounted, and the prefix its links must keep. */
-export function useOrdersScope(): { cold: boolean; base: string } {
-  const cold = isColdPath(usePathname());
-  return { cold, base: cold ? COLD_ORDERS_BASE : ORDERS_BASE };
+export function useOrdersScope(): { cold: boolean; merchants: boolean; base: string } {
+  const pathname = usePathname();
+  const cold = isColdPath(pathname);
+  const merchants = isMerchantsPath(pathname);
+  return {
+    cold,
+    merchants,
+    base: cold ? COLD_ORDERS_BASE : merchants ? MERCHANTS_ORDERS_BASE : ORDERS_BASE,
+  };
 }

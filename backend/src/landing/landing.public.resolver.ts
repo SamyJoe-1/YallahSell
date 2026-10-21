@@ -1,7 +1,17 @@
 import { Args, Context, Mutation, Query, Resolver } from '@nestjs/graphql';
 import { requestMeta } from '../auth/decorators/current-user.decorator';
 import { LandingPublicService } from './landing.public.service';
+import { LandingFunnelService } from './landing.funnel.service';
+import { LandingStoreService } from './landing.store.service';
 import {
+  StoreOrderInput,
+  StoreOrderResultModel,
+  StorePublicModel,
+  StoreSitemapEntryModel,
+} from './landing.store.models';
+import { LandingStoreCheckoutService } from './landing.store-checkout.service';
+import {
+  LandingLeadInput,
   LandingOrderInput,
   LandingOrderResultModel,
   LandingPublicModel,
@@ -41,7 +51,71 @@ import {
  */
 @Resolver()
 export class LandingPublicResolver {
-  constructor(private readonly service: LandingPublicService) {}
+  constructor(
+    private readonly service: LandingPublicService,
+    private readonly funnel: LandingFunnelService,
+    private readonly stores: LandingStoreService,
+    private readonly checkout: LandingStoreCheckoutService,
+  ) {}
+
+  /**
+   * 084 — the store's cart checkout. CAUSES up to one order per order type in
+   * the cart, priced server-side, idempotent per checkout key, rate limited
+   * like the single-page form. Reads nothing back but the new order ids.
+   */
+  @Mutation(() => StoreOrderResultModel)
+  submitStoreOrder(
+    @Args('input') input: StoreOrderInput,
+    @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
+  ): Promise<StoreOrderResultModel> {
+    const { ip } = requestMeta(ctx.req);
+    return this.checkout.submit(input, ip ?? null);
+  }
+
+  /* ── 083 ───────────────────────────────────────────────────────────────────
+   * Three more doors onto the open internet. The three answers for each:
+   *
+   *   store              READS a seller's live store: name, tagline and the
+   *                      same public card fields his landing pages already
+   *                      publish. Null for unknown and switched-off alike.
+   *                      Cached whole (6h, `lp` namespace).
+   *   trackLandingView   CAUSES one counter increment in process memory. Bots
+   *                      dropped, 60/min/IP, unknown page ids insert nothing.
+   *                      Never touches MySQL on the request.
+   *   captureLandingLead CAUSES one upserted row per form instance (UUID key),
+   *                      only on an approved page, 30/min/IP. Reads nothing
+   *                      back — it answers true/false and nothing else, so it
+   *                      cannot be used to look up somebody's lead.
+   * ───────────────────────────────────────────────────────────────────────── */
+
+  @Query(() => StorePublicModel, { nullable: true })
+  store(@Args('slug') slug: string): Promise<StorePublicModel | null> {
+    return this.stores.publicStore(slug);
+  }
+
+  /** Paths only — the same URLs anyone can already reach. Cached whole. */
+  @Query(() => [StoreSitemapEntryModel])
+  storeSitemap(): Promise<StoreSitemapEntryModel[]> {
+    return this.stores.sitemap();
+  }
+
+  @Mutation(() => Boolean)
+  trackLandingView(
+    @Args('landingPageId') landingPageId: string,
+    @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
+  ): Promise<boolean> {
+    const { ip, userAgent } = requestMeta(ctx.req);
+    return this.funnel.view(landingPageId, ip, userAgent);
+  }
+
+  @Mutation(() => Boolean)
+  captureLandingLead(
+    @Args('input') input: LandingLeadInput,
+    @Context() ctx: { req: Parameters<typeof requestMeta>[0] },
+  ): Promise<boolean> {
+    const { ip } = requestMeta(ctx.req);
+    return this.funnel.captureLead(input, ip);
+  }
 
   /**
    * One published landing page, or null.

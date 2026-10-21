@@ -16,6 +16,7 @@ import {
 import { SmartImg } from "@/components/ui/SmartImg";
 import { CartIcon, ChevronIcon, TapIcon } from "./icons";
 import { OrderForm } from "./OrderForm";
+import { lineTotalFor } from "./order-client";
 
 /**
  * The interactive half of the landing page.
@@ -166,8 +167,8 @@ export function LandingRuntime({
   const money = (m: Parameters<typeof formatMoney>[0]) => formatMoney(m, page.locale);
   const unit = sku?.price;
   const compare = sku?.compareAtPrice;
-  const lineTotal =
-    unit && { ...unit, amount: mulMinor(unit.amount, qty) };
+  // 083 — the quantity ladder, priced by the same rule the server uses.
+  const lineTotal = lineTotalFor(unit, qty, page.offers);
   const saving =
     unit && compare ? { ...unit, amount: subMinor(compare.amount, unit.amount) } : null;
 
@@ -422,9 +423,6 @@ function toMinor(amount: string): number {
 function fromMinor(n: number): string {
   const s = (Math.abs(n) / 100).toFixed(2);
   return n < 0 ? `-${s}` : s;
-}
-function mulMinor(amount: string, by: number): string {
-  return fromMinor(toMinor(amount) * by);
 }
 function subMinor(a: string, b: string): string {
   return fromMinor(toMinor(a) - toMinor(b));

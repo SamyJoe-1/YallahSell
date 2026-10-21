@@ -2,7 +2,13 @@
 
 import * as React from "react";
 import { fireLandingPurchase } from "./Pixels";
-import type { LandingSku } from "@/lib/landing";
+import type { Money } from "@/lib/catalog";
+import {
+  captureLandingLead,
+  type LandingOffer,
+  type LandingPage,
+  type LandingSku,
+} from "@/lib/landing";
 
 /**
  * Shared, correctness-critical bits of order submission.
@@ -88,12 +94,15 @@ export function reportPurchase(
   result: { id: string; duplicate: boolean },
   sku: LandingSku | undefined,
   quantity: number,
+  /** 083 — the line total as shown (a quantity offer is not unit × qty). */
+  total?: Money,
 ): void {
   if (result.duplicate || !sku) return;
   const unit = Number(sku.price.amount);
   if (!Number.isFinite(unit)) return;
+  const value = total ? Number(total.amount) : unit * quantity;
   fireLandingPurchase({
-    value: unit * quantity,
+    value,
     currency: sku.price.currencyCode,
     // The order id: it is what the seller reads in his Orders list when he
     // reconciles a platform's report against a real sale.
@@ -101,4 +110,122 @@ export function reportPurchase(
     contentId: sku.code,
     quantity,
   });
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * 083 — quantity offers, abandoned-checkout capture, thank-you hand-off
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+/*
+  Minor-unit arithmetic — `Money.amount` is a decimal string precisely so it is
+  never float-multiplied (433.50 × 3 is 1300.4999… in binary floating point).
+*/
+function toMinor(amount: string): number {
+  const neg = amount.trim().startsWith("-");
+  const [i, f = ""] = amount.replace("-", "").split(".");
+  const minor = Number(i) * 100 + Number((f + "00").slice(0, 2));
+  return neg ? -minor : minor;
+}
+function fromMinor(n: number): string {
+  const s = (Math.abs(n) / 100).toFixed(2);
+  return n < 0 ? `-${s}` : s;
+}
+
+/**
+ * What `qty` pieces cost on this page — the SAME rule the server prices the
+ * order with (`landing.offers.ts → totalFor`): an exact rung wins, any other
+ * quantity is unit × qty. Display only; the server never reads it.
+ */
+export function lineTotalFor(
+  unit: Money | undefined,
+  qty: number,
+  offers: LandingOffer[],
+): Money | undefined {
+  if (!unit) return undefined;
+  const rung = offers.find((o) => o.qty === qty);
+  return { ...unit, amount: rung ? rung.total : fromMinor(toMinor(unit.amount) * qty) };
+}
+
+/** What a rung saves against buying singly, or null when it saves nothing. */
+export function offerSaving(unit: Money, offer: LandingOffer): Money | null {
+  const diff = toMinor(unit.amount) * offer.qty - toMinor(offer.total);
+  return diff > 0 ? { ...unit, amount: fromMinor(diff) } : null;
+}
+
+/**
+ * Abandoned-checkout capture, wired to the form's `onBlur` (React's bubbles).
+ *
+ * Fires once the phone has enough digits to call, and again only when what
+ * would be sent CHANGED — so tabbing through fields costs a handful of tiny
+ * beacons, not one per blur. Keyed by the form's idempotency key, which is what
+ * lets the order this same form places close the lead server-side.
+ */
+export function useLeadCapture(
+  page: LandingPage,
+  keyFor: () => string,
+  sku: LandingSku | undefined,
+  qty: number,
+): (e: React.FocusEvent<HTMLFormElement>) => void {
+  const last = React.useRef("");
+  return React.useCallback(
+    (e: React.FocusEvent<HTMLFormElement>) => {
+      const data = new FormData(e.currentTarget);
+      const get = (k: string) => String(data.get(k) ?? "").trim();
+      const phone = get("phone").replace(/\D/g, "");
+      if (phone.length < 7 || phone.length > 15) return;
+      const payload = {
+        landingPageId: page.id,
+        sessionKey: keyFor(),
+        fullName: get("fullName") || undefined,
+        phoneCode: get("phoneCode"),
+        phone,
+        city: get("city") || undefined,
+        address: get("address") || undefined,
+        skuCode: sku?.code,
+        quantity: qty,
+        utm: readUtm(),
+      };
+      const sig = JSON.stringify(payload);
+      if (sig === last.current) return;
+      last.current = sig;
+      captureLandingLead(payload);
+    },
+    [page.id, keyFor, sku?.code, qty],
+  );
+}
+
+export interface ThanksSummary {
+  orderId: string;
+  title: string;
+  qty: number;
+  total: Money | null;
+  name: string;
+}
+
+/** sessionStorage key the thank-you page reads its summary from. */
+export function thanksKey(slug: string): string {
+  return `lp-thanks:${slug}`;
+}
+
+/**
+ * Hand an accepted order to `/lp/<slug>/thanks`.
+ *
+ * The summary travels in sessionStorage, NOT the URL and NOT an API lookup by
+ * order id: an order id is a guessable number, and a public endpoint that
+ * returns a name and an address for it would publish every customer's
+ * delivery details. The thank-you page shows what this tab already knew.
+ * A CLIENT-side navigation, so the purchase pixel the form just fired keeps
+ * running instead of being cut off by a page unload.
+ */
+export function goToThanks(
+  push: (href: string) => void,
+  page: LandingPage,
+  summary: ThanksSummary,
+): void {
+  try {
+    sessionStorage.setItem(thanksKey(page.slug), JSON.stringify(summary));
+  } catch {
+    /* private mode — the page still renders its generic thanks */
+  }
+  push(`/lp/${page.slug}/thanks`);
 }

@@ -6,6 +6,7 @@ import { EditIcon, FlagCell, Num, Pill, TrashIcon } from "@/components/table/cel
 import { ImageZoom } from "@/components/ui/ImageZoom";
 import type { Column, FilterDef } from "@/components/table/types";
 import {
+  duplicateLandingPage,
   fetchLandingPages,
   marketLabel,
   reopenLandingPage,
@@ -199,6 +200,45 @@ export default function LandingPagesPage() {
           ),
       },
       {
+        // 083 — the funnel a seller moving off Shopify asks for first: how
+        // many saw it, how many bought, and the rate between them. Last 30
+        // days, from `landing_page_stats`.
+        key: "funnel",
+        label: t("lp.col.funnel"),
+        secondary: true,
+        render: (r) => {
+          const cvr = r.views30d ? (r.orders30d / r.views30d) * 100 : null;
+          return (
+            <span className="flex flex-col items-start gap-0.5 whitespace-nowrap text-xs">
+              <span>
+                <Num>{r.views30d.toLocaleString()}</Num> {t("lp.funnel.views")} ·{" "}
+                <Num>{r.orders30d.toLocaleString()}</Num> {t("lp.funnel.orders")}
+              </span>
+              <span className="flex items-center gap-1.5 text-[var(--text-body)]">
+                {cvr !== null ? (
+                  <span title={t("lp.funnel.cvrHint")}>
+                    {t("lp.funnel.cvr")} <Num>{cvr.toFixed(1)}%</Num>
+                  </span>
+                ) : (
+                  <span className="text-[var(--text-faint)]">—</span>
+                )}
+                {r.openLeads ? (
+                  <a
+                    href={`/landing-pages/leads?landingPageId=${r.id}&status=open`}
+                    className="underline"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Pill tone="warning">
+                      {r.openLeads} {t("lp.funnel.abandoned")}
+                    </Pill>
+                  </a>
+                ) : null}
+              </span>
+            </span>
+          );
+        },
+      },
+      {
         key: "status",
         label: t("col.status"),
         render: (r) => (
@@ -293,9 +333,23 @@ export default function LandingPagesPage() {
         bulkActions={[bulkArchive.action]}
         headerActions={[
           {
+            key: "leads",
+            label: t("nav.landingLeads"),
+            href: "/my-store?tab=abandoned",
+            variant: "outline",
+            permission: "landing-pages.view",
+          },
+          {
+            key: "store",
+            label: t("nav.myStore"),
+            href: "/my-store",
+            variant: "outline",
+            permission: "landing-pages.view",
+          },
+          {
             key: "add",
             label: t("act.addLandingPage"),
-            href: "/landing-pages/create",
+            href: "/my-store/products/new",
             variant: "primary",
             permission: "landing-pages.manage",
           },
@@ -362,8 +416,36 @@ export default function LandingPagesPage() {
             icon: <EditIcon />,
             tone: "primary",
             menu: true,
-            onSelect: (r) => router.push(`/landing-pages/${r.id}/edit`),
+            onSelect: (r) => router.push(`/my-store/products/${r.id}/edit`),
             permission: "landing-pages.manage",
+          },
+          {
+            // 083 — A/B testing: a second angle on the same offer. The copy is
+            // new content on a new URL, so it starts in review.
+            key: "duplicate",
+            label: t("act.duplicate"),
+            icon: <CopyIcon />,
+            tone: "primary",
+            menu: true,
+            onSelect: async (r) => {
+              try {
+                const copy = await duplicateLandingPage(r.id);
+                done(t("lp.duplicated").replace("{slug}", `/lp/${copy.slug}`));
+              } catch (e) {
+                const { message, reference } = friendlyMessage(e);
+                notify.error(message, { reference: reference ?? undefined });
+              }
+            },
+            permission: "landing-pages.manage",
+          },
+          {
+            key: "leads",
+            label: t("nav.landingLeads"),
+            icon: <ExternalIcon />,
+            tone: "primary",
+            menu: true,
+            onSelect: (r) => router.push(`/landing-pages/leads?landingPageId=${r.id}`),
+            permission: "landing-pages.view",
           },
           {
             key: "archive",
@@ -536,6 +618,15 @@ function UndoIcon() {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" aria-hidden>
+      <rect x="7" y="7" width="10" height="10" rx="2" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3h-7A1.5 1.5 0 0 0 3 4.5v7A1.5 1.5 0 0 0 4.5 13H7" stroke="currentColor" strokeWidth="1.6" />
     </svg>
   );
 }

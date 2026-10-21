@@ -370,7 +370,7 @@ export default function OrdersPage() {
   const user = useDashboardUser();
   const params = useSearchParams();
   // Mounted at /orders or /orders/cold — same page, the route picks the set.
-  const { cold, base } = useOrdersScope();
+  const { cold, merchants, base } = useOrdersScope();
 
   const canAssign = (user?.permissions ?? []).includes("orders.viewAll");
   const view = (params.get("view") as ViewKey) || "all";
@@ -1381,10 +1381,10 @@ export default function OrdersPage() {
 
       <DataTable<OrderRow>
         title={
-          cold
+          cold || merchants
             ? view === "all"
-              ? t("nav.coldOrders")
-              : `${t("nav.coldOrders")} · ${t(VIEW_TITLE[view])}`
+              ? t(cold ? "nav.coldOrders" : "nav.merchantsOrders")
+              : `${t(cold ? "nav.coldOrders" : "nav.merchantsOrders")} · ${t(VIEW_TITLE[view])}`
             : t(VIEW_TITLE[view])
         }
         footer={ordersFooter}

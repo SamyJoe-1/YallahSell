@@ -118,6 +118,20 @@ export interface LandingRow {
   draftRejectionReason?: string | null;
   createdAt: string;
   updatedAt: string;
+  /** 083 — last 30 UTC days. */
+  views30d: number;
+  leads30d: number;
+  orders30d: number;
+  revenue30d: string;
+  openLeads: number;
+  storeVisible: boolean;
+}
+
+/** 083 — one rung of the quantity ladder: `total` is the whole bundle price. */
+export interface LandingOffer {
+  qty: number;
+  total: string;
+  label?: string | null;
 }
 
 export interface LandingTheme {
@@ -288,6 +302,9 @@ export interface LandingDetail {
   currencySymbol?: string | null;
   skus: LandingEditorSku[];
   varieties: VarietyGroup[];
+  offers: LandingOffer[];
+  whatsapp?: string | null;
+  thankYouMessage?: string | null;
 }
 
 export interface LandingProductCard {
@@ -317,7 +334,8 @@ const ROW_FIELDS = `
   priceFrom { amount currencyCode currencySymbol }
   ordersCount lastOrderAt publishedAt rejectionReason publicUrl
   hasDraftPending draftRejectionReason
-  createdAt updatedAt`;
+  createdAt updatedAt
+  views30d leads30d orders30d revenue30d openLeads storeVisible`;
 
 const CONTENT_FIELDS = `
   theme {
@@ -397,6 +415,8 @@ export async function fetchLandingPage(id: string): Promise<LandingDetail> {
          feeProfileId currencyCode currencySymbol
          skus { ${SKU_FIELDS} }
          varieties { key label kind values { value label hex hex2 image } }
+         offers { qty total label }
+         whatsapp thankYouMessage
        }
      }`,
     { id },
@@ -502,6 +522,9 @@ export interface SaveLandingInput {
   offerEndsAt?: string;
   freeShipping: boolean;
   pixels: LandingPixel[];
+  offers?: { qty: number; total: string; label?: string }[];
+  whatsapp?: string;
+  thankYouMessage?: string;
   skus: {
     skuId: string;
     price: string;
@@ -550,4 +573,318 @@ export async function reopenLandingPage(id: string): Promise<LandingRow> {
     { auth: true },
   );
   return res.reopenLandingPage;
+}
+
+/** 083 — clone a page (A/B test). The copy starts `pending`. */
+export async function duplicateLandingPage(id: string): Promise<LandingRow> {
+  const res = await gql<{ duplicateLandingPage: LandingRow }>(
+    `mutation DuplicateLandingPage($id: ID!) {
+       duplicateLandingPage(id: $id) { ${ROW_FIELDS} }
+     }`,
+    { id },
+    { auth: true },
+  );
+  return res.duplicateLandingPage;
+}
+
+/* ── 083 — abandoned checkouts ─────────────────────────────────────────────── */
+
+export type LandingLeadStatus = "open" | "converted" | "dismissed";
+
+export interface LandingLead {
+  id: string;
+  landingPageId: string;
+  pageTitle: string;
+  pageSlug: string;
+  fullName?: string | null;
+  phone: string;
+  city?: string | null;
+  address?: string | null;
+  quantity: number;
+  varietyCode?: string | null;
+  status: LandingLeadStatus;
+  orderId?: string | null;
+  merchantName?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function fetchLandingLeads(
+  q: URLSearchParams,
+): Promise<TablePage<LandingLead>> {
+  const res = await gql<{
+    landingLeads: { rows: LandingLead[]; pageInfo: TablePage<LandingLead>["pageInfo"] };
+  }>(
+    `query LandingLeads($page: Int, $perPage: Int, $status: LandingLeadStatus, $landingPageId: String, $merchantId: String) {
+       landingLeads(page: $page, perPage: $perPage, status: $status, landingPageId: $landingPageId, merchantId: $merchantId) {
+         rows {
+           id landingPageId pageTitle pageSlug fullName phone city address
+           quantity varietyCode status orderId merchantName createdAt updatedAt
+         }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    {
+      page: Number(q.get("page") ?? 1) || 1,
+      perPage: Number(q.get("perPage") ?? 25) || 25,
+      status: (q.get("status") as LandingLeadStatus | null) || undefined,
+      landingPageId: q.get("landingPageId") || undefined,
+      merchantId: q.get("merchantId") || undefined,
+    },
+    { auth: true },
+  );
+  return res.landingLeads;
+}
+
+export async function convertLandingLead(id: string): Promise<string> {
+  const res = await gql<{ convertLandingLead: { orderId: string } }>(
+    `mutation ConvertLandingLead($id: ID!) { convertLandingLead(id: $id) { orderId } }`,
+    { id },
+    { auth: true },
+  );
+  return res.convertLandingLead.orderId;
+}
+
+export async function dismissLandingLead(id: string): Promise<void> {
+  await gql<{ dismissLandingLead: boolean }>(
+    `mutation DismissLandingLead($id: ID!) { dismissLandingLead(id: $id) }`,
+    { id },
+    { auth: true },
+  );
+}
+
+/* ── 083 — the merchant store ──────────────────────────────────────────────── */
+
+export interface StorePageRow {
+  id: string;
+  slug: string;
+  title: string;
+  status: LandingStatus;
+  thumbnail?: string | null;
+  priceFrom?: Money | null;
+  countryCode: string;
+  storeVisible: boolean;
+  storeSort: number;
+}
+
+export interface StoreSettings {
+  slug?: string | null;
+  name?: string | null;
+  mark?: string | null;
+  tagline?: string | null;
+  about?: string | null;
+  logoUrl?: string | null;
+  bannerUrl?: string | null;
+  brandColor: string;
+  locale: LandingLocale;
+  whatsapp?: string | null;
+  active: boolean;
+  exists: boolean;
+  publicUrl?: string | null;
+  pages: StorePageRow[];
+  /** 084 — the effective home-page layout (saved, or generated). */
+  layout: StoreLayout;
+  /** 084 — categories this seller's live products are in. */
+  categories: StoreCategory[];
+  /** 085 — store-wide ad pixels. */
+  pixels: LandingPixel[];
+  /** 085 — the hub's overview numbers (last 30 days). */
+  stats: StoreStats;
+}
+
+export interface StoreStats {
+  views30d: number;
+  leads30d: number;
+  orders30d: number;
+  openLeads: number;
+  revenue30d: Money[];
+  livePages: number;
+  pendingPages: number;
+}
+
+export interface StoreCategory {
+  id: number;
+  slug: string;
+  name: string;
+  image?: string | null;
+  count: number;
+  /** 085 — shown on the store. */
+  visible: boolean;
+}
+
+export type StoreSectionType =
+  | "best_sellers"
+  | "new_arrivals"
+  | "categories"
+  | "category_row"
+  | "banner"
+  | "double_banner"
+  | "features"
+  | "testimonials";
+
+export interface StoreSlide {
+  image: string;
+  eyebrow?: string | null;
+  title?: string | null;
+  subtitle?: string | null;
+  cta?: string | null;
+  href?: string | null;
+}
+
+export interface StoreSection {
+  type: StoreSectionType;
+  title?: string | null;
+  subtitle?: string | null;
+  categoryId?: number | null;
+  limit?: number | null;
+  banners?: StoreSlide[] | null;
+}
+
+export interface StoreLayout {
+  announcement?: string | null;
+  heroSlides: StoreSlide[];
+  features: { icon: string; title: string; sub: string }[];
+  sections: StoreSection[];
+  testimonials: { name: string; text: string; rating: number }[];
+  socials: {
+    instagram?: string | null;
+    tiktok?: string | null;
+    snapchat?: string | null;
+    x?: string | null;
+    facebook?: string | null;
+    youtube?: string | null;
+  };
+  buttonColor: string;
+  accentColor: string;
+  generated: boolean;
+}
+
+const STORE_FIELDS = `
+  slug name mark tagline about logoUrl bannerUrl brandColor locale whatsapp
+  active exists publicUrl
+  categories { id slug name image count visible }
+  pixels { platform id label }
+  stats {
+    views30d leads30d orders30d openLeads livePages pendingPages
+    revenue30d { amount currencyCode currencySymbol }
+  }
+  layout {
+    announcement generated buttonColor accentColor
+    heroSlides { image eyebrow title subtitle cta href }
+    features { icon title sub }
+    sections { type title subtitle categoryId limit banners { image eyebrow title subtitle cta href } }
+    testimonials { name text rating }
+    socials { instagram tiktok snapchat x facebook youtube }
+  }
+  pages {
+    id slug title status thumbnail countryCode storeVisible storeSort
+    priceFrom { amount currencyCode currencySymbol }
+  }`;
+
+export async function fetchStoreSettings(merchantId?: string): Promise<StoreSettings> {
+  const res = await gql<{ storeSettings: StoreSettings }>(
+    `query StoreSettings($merchantId: String) { storeSettings(merchantId: $merchantId) { ${STORE_FIELDS} } }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+  return res.storeSettings;
+}
+
+export interface SaveStoreInput {
+  merchantId?: string;
+  slug: string;
+  name: string;
+  mark?: string;
+  tagline?: string;
+  about?: string;
+  logoUrl?: string;
+  bannerUrl?: string;
+  brandColor: string;
+  locale: LandingLocale;
+  whatsapp?: string;
+  pages: { id: string; visible: boolean }[];
+  /** 084 — omit to keep the saved layout. */
+  layout?: Omit<StoreLayout, "generated">;
+  resetLayout?: boolean;
+  /** 085 — omit to keep the saved pixels. */
+  pixels?: LandingPixel[];
+}
+
+/** 085 — one-click show/hide + order of products on the store. */
+export async function setStorePages(
+  pages: { id: string; visible: boolean }[],
+  merchantId?: string,
+): Promise<void> {
+  await gql<{ setStorePages: boolean }>(
+    `mutation SetStorePages($input: StorePagesInput!) { setStorePages(input: $input) }`,
+    { input: { merchantId: merchantId || undefined, pages } },
+    { auth: true },
+  );
+}
+
+/** 085 — one-click show/hide + order of categories on the store. */
+export async function setStoreCategories(
+  categories: { id: number; visible: boolean }[],
+  merchantId?: string,
+): Promise<void> {
+  await gql<{ setStoreCategories: boolean }>(
+    `mutation SetStoreCategories($input: StoreCategoriesInput!) { setStoreCategories(input: $input) }`,
+    { input: { merchantId: merchantId || undefined, categories } },
+    { auth: true },
+  );
+}
+
+export async function saveStore(input: SaveStoreInput): Promise<StoreSettings> {
+  const res = await gql<{ saveStore: StoreSettings }>(
+    `mutation SaveStore($input: SaveStoreInput!) { saveStore(input: $input) { ${STORE_FIELDS} } }`,
+    { input },
+    { auth: true },
+  );
+  return res.saveStore;
+}
+
+export async function setStoreActive(merchantId: string, active: boolean): Promise<void> {
+  await gql<{ setStoreActive: boolean }>(
+    `mutation SetStoreActive($merchantId: String!, $active: Boolean!) {
+       setStoreActive(merchantId: $merchantId, active: $active)
+     }`,
+    { merchantId, active },
+    { auth: true },
+  );
+}
+
+/* ── 086 — staff: every merchant's store ──────────────────────────────────── */
+
+export interface StoreRow {
+  merchantId: string;
+  merchantName?: string | null;
+  slug: string;
+  name: string;
+  logoUrl?: string | null;
+  brandColor: string;
+  active: boolean;
+  publicUrl?: string | null;
+  livePages: number;
+  pendingPages: number;
+  createdAt: string;
+}
+
+export async function fetchStores(q: URLSearchParams): Promise<TablePage<StoreRow>> {
+  const active = q.get("active");
+  const res = await gql<{ stores: { rows: StoreRow[]; pageInfo: TablePage<StoreRow>["pageInfo"] } }>(
+    `query Stores($page: Int, $perPage: Int, $search: String, $active: Boolean) {
+       stores(page: $page, perPage: $perPage, search: $search, active: $active) {
+         rows { merchantId merchantName slug name logoUrl brandColor active publicUrl livePages pendingPages createdAt }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    {
+      page: Number(q.get("page") ?? 1) || 1,
+      perPage: Number(q.get("perPage") ?? 25) || 25,
+      search: q.get("search") || undefined,
+      active: active === "1" ? true : active === "0" ? false : undefined,
+    },
+    { auth: true },
+  );
+  return res.stores;
 }

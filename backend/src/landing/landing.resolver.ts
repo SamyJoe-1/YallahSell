@@ -6,7 +6,21 @@ import { Permissions } from '../authz/permissions.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { AuthContextUser } from '../auth/auth.types';
 import { LandingService } from './landing.service';
+import { LandingLeadsService } from './landing.leads.service';
+import { LandingStoreService } from './landing.store.service';
 import {
+  SaveStoreInput,
+  StoreCategoriesInput,
+  StoreListArgs,
+  StoreListModel,
+  StorePagesInput,
+  StoreSettingsArgs,
+  StoreSettingsModel,
+} from './landing.store.models';
+import {
+  LandingLeadArgs,
+  LandingLeadConvertModel,
+  LandingLeadListModel,
   LandingDetailModel,
   LandingListArgs,
   LandingPageListModel,
@@ -50,7 +64,106 @@ import {
 @Resolver()
 @UseGuards(GqlAuthGuard, PermissionsGuard)
 export class LandingResolver {
-  constructor(private readonly service: LandingService) {}
+  constructor(
+    private readonly service: LandingService,
+    private readonly leads: LandingLeadsService,
+    private readonly stores: LandingStoreService,
+  ) {}
+
+  /* ── 083 — duplicate, abandoned checkouts, store ───────────────────────── */
+
+  /** Clone a page (A/B test). The copy is new content: it starts `pending`. */
+  @Mutation(() => LandingRowModel)
+  @Permissions('landing-pages.manage')
+  duplicateLandingPage(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<LandingRowModel> {
+    return this.service.duplicate(id, me.id);
+  }
+
+  @Query(() => LandingLeadListModel)
+  @Permissions('landing-pages.view')
+  landingLeads(
+    @Args() args: LandingLeadArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<LandingLeadListModel> {
+    return this.leads.list(args, me.id);
+  }
+
+  @Mutation(() => LandingLeadConvertModel)
+  @Permissions('landing-pages.manage')
+  convertLandingLead(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<LandingLeadConvertModel> {
+    return this.leads.convert(id, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  dismissLandingLead(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.leads.dismiss(id, me.id);
+  }
+
+  @Query(() => StoreSettingsModel)
+  @Permissions('landing-pages.view')
+  storeSettings(
+    @Args() args: StoreSettingsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreSettingsModel> {
+    return this.stores.settings(me.id, args.merchantId);
+  }
+
+  @Mutation(() => StoreSettingsModel)
+  @Permissions('landing-pages.manage')
+  saveStore(
+    @Args('input') input: SaveStoreInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreSettingsModel> {
+    return this.stores.save(input, me.id);
+  }
+
+  /** 085 — show/hide + order products on the store, one click at a time. */
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  setStorePages(
+    @Args('input') input: StorePagesInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.stores.setPages(input, me.id);
+  }
+
+  /** 085 — show/hide + order categories on the store. */
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  setStoreCategories(
+    @Args('input') input: StoreCategoriesInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.stores.setCategories(input, me.id);
+  }
+
+  /** 086 — staff: every merchant's store. */
+  @Query(() => StoreListModel, { name: 'stores' })
+  @Permissions('landing-pages.viewAll')
+  storesList(@Args() args: StoreListArgs, @CurrentUser() me: AuthContextUser): Promise<StoreListModel> {
+    return this.stores.list(args, me.id);
+  }
+
+  /** Staff kill switch — the same trust as taking a landing page off the web. */
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.review')
+  setStoreActive(
+    @Args('merchantId') merchantId: string,
+    @Args('active') active: boolean,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.stores.setActive(merchantId, active, me.id);
+  }
 
   @Query(() => LandingPageListModel)
   @Permissions('landing-pages.view')

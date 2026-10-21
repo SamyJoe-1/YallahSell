@@ -2243,6 +2243,52 @@ input LandingImageInput {
   url: String!
 }
 
+type LandingLead {
+  address: String
+  city: String
+  createdAt: String!
+  fullName: String
+  id: ID!
+  landingPageId: String!
+  merchantName: String
+  orderId: String
+  pageSlug: String!
+  pageTitle: String!
+  phone: String!
+  quantity: Int!
+  status: LandingLeadStatus!
+  updatedAt: String!
+  varietyCode: String
+}
+
+type LandingLeadConvert {
+  orderId: String!
+}
+
+input LandingLeadInput {
+  address: String
+  city: String
+  fullName: String
+  landingPageId: String!
+  phone: String!
+  phoneCode: String!
+  quantity: Int! = 1
+  sessionKey: String!
+  skuCode: String
+  utm: [LandingUtmInput!]
+}
+
+type LandingLeadList {
+  pageInfo: AdminPageInfo!
+  rows: [LandingLead!]!
+}
+
+enum LandingLeadStatus {
+  converted
+  dismissed
+  open
+}
+
 """
 The language of the OFFER — the ad was written in it and the confirmation call happens in it.
 """
@@ -2257,6 +2303,18 @@ dropshipping = platform stock (shown to sellers as “Marketplace”). wholesale
 enum LandingMarket {
   dropshipping
   wholesale
+}
+
+type LandingOffer {
+  label: String
+  qty: Int!
+  total: String!
+}
+
+input LandingOfferInput {
+  label: String
+  qty: Int!
+  total: String!
 }
 
 input LandingOrderInput {
@@ -2294,17 +2352,21 @@ type LandingPage {
   merchantMark: String!
   merchantName: String!
   offerEndsAt: String
+  offers: [LandingOffer!]!
   payments: [LandingPayment!]!
   phoneCodes: [String!]!
   pixels: [LandingPixel!]!
   reviews: LandingReviews
   skus: [LandingSku!]!
   slug: String!
+  store: LandingStoreLink
   template: LandingTemplate!
+  thankYouMessage: String
   theme: LandingTheme!
   title: String!
   trust: [LandingTrustItem!]!
   varieties: [VarietyGroup!]!
+  whatsapp: String
 }
 
 type LandingPageDetail {
@@ -2323,14 +2385,17 @@ type LandingPageDetail {
   merchantMark: String!
   merchantName: String!
   offerEndsAt: String
+  offers: [LandingOffer!]!
   payments: [LandingPayment!]!
   pixels: [LandingPixel!]!
   reviews: LandingReviews
   row: LandingRow!
   skus: [LandingPageSku!]!
+  thankYouMessage: String
   theme: LandingTheme!
   trust: [LandingTrustItem!]!
   varieties: [VarietyGroup!]!
+  whatsapp: String
 }
 
 type LandingPageList {
@@ -2429,10 +2494,13 @@ type LandingRow {
   hasDraftPending: Boolean!
   id: ID!
   lastOrderAt: String
+  leads30d: Int!
   locale: LandingLocale!
   market: LandingMarket!
   merchantId: String
   merchantName: String
+  openLeads: Int!
+  orders30d: Int!
   ordersCount: Int!
   priceFrom: Money
   productId: Int!
@@ -2441,11 +2509,14 @@ type LandingRow {
   publicUrl: String
   publishedAt: String
   rejectionReason: String
+  revenue30d: String!
   slug: String!
   status: LandingStatus!
+  storeVisible: Boolean!
   template: LandingTemplate!
   title: String!
   updatedAt: String!
+  views30d: Int!
 }
 
 type LandingSeed {
@@ -2494,6 +2565,11 @@ enum LandingStatus {
   approved
   pending
   rejected
+}
+
+type LandingStoreLink {
+  name: String!
+  slug: String!
 }
 
 """
@@ -2716,7 +2792,7 @@ type Mutation {
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(active: Boolean, availability: Boolean, categoryId: Int, countryCode: String, currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderId: Int, txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
+  adminStartExport(active: Boolean, availability: Boolean, categoryId: Int, countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderId: Int, txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
@@ -2758,15 +2834,22 @@ type Mutation {
   Move up to 200 orders to one status. Per-order: `moved`, `skipped` (not a legal edge from where it is), or `failed` (legal but refused). No order rolls back another.
   """
   bulkTransitionOrders(input: BulkTransitionOrdersInput!): BulkTransitionResult!
+  captureLandingLead(input: LandingLeadInput!): Boolean!
   changeMyPassword(input: ChangeMyPasswordInput!): OkResult!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
+  convertLandingLead(id: ID!): LandingLeadConvert!
 
   """
   Create one order from the form. It is born with NO product lines and moves NO stock — the agent adds lines on the view page, where the pricing and scope rules already live.
   """
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
+  customPlatformDelete(platformId: Int!): Boolean!
+  customPlatformSave(input: CustomPlatformInput!): CustomPlatform!
+  customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
+  customPlatformSetProductsEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformFeed!
+  customPlatformTestProducts(platformId: Int!): CustomPlatformTestResult!
 
   """
   Admin approves (moves the balance) or rejects (moves nothing) a merchant request.
@@ -2790,6 +2873,7 @@ type Mutation {
   Clear the ENTIRE feed for the caller. Writes ONE watermark row; events created afterwards are unaffected. Never deletes an event — other people still see it.
   """
   dismissAllNotifications: Boolean!
+  dismissLandingLead(id: ID!): Boolean!
 
   """
   Clear one row from YOUR feed. Never deletes the event — other people can still see it.
@@ -2805,6 +2889,7 @@ type Mutation {
   Acknowledge one section ("I saw it"). Writes ONE watermark row, not one per item. Returns false when the viewer may not see that counter.
   """
   dismissSectionBadge(section: SignalSection!): Boolean!
+  duplicateLandingPage(id: ID!): LandingRow!
   fetchIntegrationSheet(id: ID!): SheetFetchResult!
 
   """
@@ -2845,11 +2930,6 @@ type Mutation {
   """
   Start an xlsx export of the order queue under the current filters/view. Returns a job id to poll with `ordersExportJob`.
   """
-  customPlatformDelete(platformId: Int!): Boolean!
-  customPlatformSave(input: CustomPlatformInput!): CustomPlatform!
-  customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
-  customPlatformSetProductsEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformFeed!
-  customPlatformTestProducts(platformId: Int!): CustomPlatformTestResult!
   ordersStartExport(
     """Assigned operator. The "My Orders" view pins this to the caller."""
     agentId: ID
@@ -2990,6 +3070,7 @@ type Mutation {
   saveNotificationPrefs(input: NotificationPrefsInput!): NotificationSettings!
   saveProductPricing(input: SaveProductPricingInput!): Int!
   saveProfileFee(input: SaveProfileFeeInput!): ID!
+  saveStore(input: SaveStoreInput!): StoreSettings!
   setBlogPostStatus(input: BlogPostStatusInput!): BlogAdminPostModel!
 
   """
@@ -3012,6 +3093,9 @@ type Mutation {
   """
   setOrderPrimaryTotal(input: SetPrimaryTotalInput!): Boolean!
   setPrimaryBankAccount(id: ID!): Boolean!
+  setStoreActive(active: Boolean!, merchantId: String!): Boolean!
+  setStoreCategories(input: StoreCategoriesInput!): Boolean!
+  setStorePages(input: StorePagesInput!): Boolean!
 
   """
   Accountant action: approve / hold (pending) / reject one settled transaction. Moves the card totals; never the ledger.
@@ -3036,8 +3120,10 @@ type Mutation {
   stockReportStartExport(filter: StockReportFilterInput!, format: StockExportFormat!, table: StockExportTable!): ExportJob!
   submitLandingOrder(input: LandingOrderInput!): LandingOrderResult!
   submitServiceRequest(input: ServiceRequestInput!): ServiceRequestResult!
+  submitStoreOrder(input: StoreOrderInput!): StoreOrderResult!
   testIntegration(id: ID!): IntegrationTestResult!
   toggleIntegration(id: ID!, status: Boolean!): Integration!
+  trackLandingView(landingPageId: String!): Boolean!
 
   """
   Advance one legal edge. Refusals are errors; `stockWarnings` carries the low-stock SKUs a successful dispatch left behind.
@@ -3614,6 +3700,16 @@ type OrderMoney {
   isSettled: Boolean!
   liftCostTotal: String!
 
+  """
+  Drop-shipping only. The per-unit up-sell / cross-sell fee from the dropshipping fee profile: accrued rows once billed, the projected rate × units before. "0.00" when none.
+  """
+  liftFee: String!
+
+  """
+  The lines behind `liftFee`, each labelled with its per-item rate. Drop-shipping only.
+  """
+  liftFeeLines: [OrderFee!]!
+
   """liftTotal as a percentage of primaryTotal, one decimal."""
   liftPercent: String!
   liftSplitBp: Int!
@@ -3700,16 +3796,6 @@ type OrderPage {
 }
 
 type OrderPickerCategory {
-  """
-  Drop-shipping only. The per-unit up-sell / cross-sell fee from the dropshipping fee profile: accrued rows once billed, the projected rate × units before. "0.00" when none.
-  """
-  liftFee: String!
-
-  """
-  The lines behind `liftFee`, each labelled with its per-item rate. Drop-shipping only.
-  """
-  liftFeeLines: [OrderFee!]!
-
   id: Int!
   nameAr: String!
   nameEn: String!
@@ -4603,6 +4689,11 @@ type Query {
   """
   countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
+  customPlatform(platformId: Int!): CustomPlatform!
+  customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
+  customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
+  customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
+  customPlatforms: [CustomPlatform!]!
   detectCountry: DetectedCountry!
 
   """
@@ -4641,6 +4732,7 @@ type Query {
   Invoice payment history. Staff see everyone; a merchant sees only his own.
   """
   invoicePayments(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, direction: InvoiceDirection, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: InvoicePaymentStatus, userId: ID): InvoicePaymentPageModel!
+  landingLeads(landingPageId: String, merchantId: String, page: Int! = 1, perPage: Int! = 25, status: LandingLeadStatus): LandingLeadList!
   landingPage(slug: String!): LandingPage
   landingPageDetail(id: ID!): LandingPageDetail!
   landingPageSeed(countryId: Int!, locale: LandingLocale!, market: LandingMarket!, merchantId: String, productId: Int!, template: LandingTemplate!): LandingSeed!
@@ -4686,11 +4778,6 @@ type Query {
   notificationUnreadCounts: NotificationUnreadCounts!
 
   """
-  customPlatform(platformId: Int!): CustomPlatform!
-  customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
-  customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
-  customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
-  customPlatforms: [CustomPlatform!]!
   Your notification feed, newest first. Cursor-paginated; never returns an unbounded list.
   """
   notifications(cursor: String, limit: Int = 20, sections: [String!]): NotificationPage!
@@ -4995,6 +5082,10 @@ type Query {
   SKU roster with live stock and alert band, for the same shared filter. Server-paginated and server-sorted.
   """
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
+  store(slug: String!): Store
+  storeSettings(merchantId: String): StoreSettings!
+  storeSitemap: [StoreSitemapEntry!]!
+  stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
   userProfile(userId: ID!): UserProfile!
 
   """
@@ -5299,6 +5390,7 @@ input SaveLandingPageInput {
   merchantMark: String!
   merchantName: String!
   offerEndsAt: String
+  offers: [LandingOfferInput!]
   payments: [LandingPaymentInput!]!
   pixels: [LandingPixelInput!]!
   productId: Int!
@@ -5307,9 +5399,11 @@ input SaveLandingPageInput {
   skus: [LandingSkuPriceInput!]!
   slug: String!
   template: LandingTemplate!
+  thankYouMessage: String
   theme: LandingThemeInput!
   title: String!
   trust: [LandingTrustItemInput!]!
+  whatsapp: String
 }
 
 input SaveMarginProfileInput {
@@ -5351,6 +5445,24 @@ input SaveProfileInput {
   twoFactorEmail: Boolean
   userId: ID
   username: String
+}
+
+input SaveStoreInput {
+  about: String
+  bannerUrl: String
+  brandColor: String!
+  layout: StoreLayoutInput
+  locale: LandingLocale!
+  logoUrl: String
+  mark: String
+  merchantId: String
+  name: String!
+  pages: [StorePageOrderInput!]!
+  pixels: [LandingPixelInput!]
+  resetLayout: Boolean! = false
+  slug: String!
+  tagline: String
+  whatsapp: String
 }
 
 type SearchSuggestion {
@@ -5750,6 +5862,289 @@ enum StockSortDir {
   DESC
 }
 
+type Store {
+  about: String
+  bannerUrl: String
+  brandColor: String!
+  categories: [StoreCategory!]!
+  layout: StoreLayout!
+  locale: LandingLocale!
+  logoUrl: String
+  mark: String!
+  name: String!
+  pixels: [LandingPixel!]!
+  products: [StoreProduct!]!
+  slug: String!
+  tagline: String
+  whatsapp: String
+}
+
+input StoreCategoriesInput {
+  categories: [StoreCategoryPrefInput!]!
+  merchantId: String
+}
+
+type StoreCategory {
+  count: Int!
+  id: Int!
+  image: String
+  name: String!
+  slug: String!
+  visible: Boolean!
+}
+
+input StoreCategoryPrefInput {
+  id: Int!
+  visible: Boolean!
+}
+
+type StoreFeature {
+  icon: String!
+  sub: String!
+  title: String!
+}
+
+input StoreFeatureInput {
+  icon: String!
+  sub: String!
+  title: String!
+}
+
+type StoreLayout {
+  accentColor: String!
+  announcement: String
+  buttonColor: String!
+  features: [StoreFeature!]!
+  generated: Boolean!
+  heroSlides: [StoreSlide!]!
+  sections: [StoreSection!]!
+  socials: StoreSocials!
+  testimonials: [StoreTestimonial!]!
+}
+
+input StoreLayoutInput {
+  accentColor: String!
+  announcement: String
+  buttonColor: String!
+  features: [StoreFeatureInput!]!
+  heroSlides: [StoreSlideInput!]!
+  sections: [StoreSectionInput!]!
+  socials: StoreSocialsInput!
+  testimonials: [StoreTestimonialInput!]!
+}
+
+type StoreList {
+  pageInfo: AdminPageInfo!
+  rows: [StoreRow!]!
+}
+
+type StoreOffer {
+  label: String
+  qty: Int!
+  total: String!
+}
+
+input StoreOrderInput {
+  address: String!
+  city: String!
+  fullName: String!
+  idempotencyKey: String!
+  items: [StoreOrderItemInput!]!
+  phone: String!
+  phoneCode: String!
+  storeSlug: String!
+  utm: [StoreUtmInput!]
+}
+
+input StoreOrderItemInput {
+  landingPageId: String!
+  quantity: Int!
+  skuCode: String!
+}
+
+type StoreOrderResult {
+  currencyCode: String!
+  duplicate: Boolean!
+  orderIds: [String!]!
+  total: String!
+}
+
+input StorePageOrderInput {
+  id: ID!
+  visible: Boolean!
+}
+
+type StorePageRow {
+  countryCode: String!
+  id: ID!
+  priceFrom: Money
+  slug: String!
+  status: LandingStatus!
+  storeSort: Int!
+  storeVisible: Boolean!
+  thumbnail: String
+  title: String!
+}
+
+input StorePagesInput {
+  merchantId: String
+  pages: [StorePageOrderInput!]!
+}
+
+type StoreProduct {
+  badge: String
+  categoryId: Int
+  compareAtPrice: Money
+  countryCode: String!
+  createdAt: String!
+  defaultSkuCode: String
+  freeShipping: Boolean!
+  hoverImage: LandingImage
+  image: LandingImage
+  inStock: Boolean!
+  offerQty: Int
+  offerTotal: Money
+  offers: [StoreOffer!]!
+  ordersCount: Int!
+  pageId: String!
+  price: Money!
+  skuCount: Int!
+  slug: String!
+  title: String!
+}
+
+type StoreRow {
+  active: Boolean!
+  brandColor: String!
+  createdAt: String!
+  livePages: Int!
+  logoUrl: String
+  merchantId: String!
+  merchantName: String
+  name: String!
+  pendingPages: Int!
+  publicUrl: String
+  slug: String!
+}
+
+type StoreSection {
+  banners: [StoreSlide!]
+  categoryId: Int
+  limit: Int
+  subtitle: String
+  title: String
+  type: StoreSectionType!
+}
+
+input StoreSectionInput {
+  banners: [StoreSlideInput!]
+  categoryId: Int
+  limit: Int
+  subtitle: String
+  title: String
+  type: StoreSectionType!
+}
+
+enum StoreSectionType {
+  banner
+  best_sellers
+  categories
+  category_row
+  double_banner
+  features
+  new_arrivals
+  testimonials
+}
+
+type StoreSettings {
+  about: String
+  active: Boolean!
+  bannerUrl: String
+  brandColor: String!
+  categories: [StoreCategory!]!
+  exists: Boolean!
+  layout: StoreLayout!
+  locale: LandingLocale!
+  logoUrl: String
+  mark: String
+  name: String
+  pages: [StorePageRow!]!
+  pixels: [LandingPixel!]!
+  publicUrl: String
+  slug: String
+  stats: StoreStats!
+  tagline: String
+  whatsapp: String
+}
+
+type StoreSitemapEntry {
+  path: String!
+  updatedAt: String!
+}
+
+type StoreSlide {
+  cta: String
+  eyebrow: String
+  href: String
+  image: String!
+  subtitle: String
+  title: String
+}
+
+input StoreSlideInput {
+  cta: String
+  eyebrow: String
+  href: String
+  image: String!
+  subtitle: String
+  title: String
+}
+
+type StoreSocials {
+  facebook: String
+  instagram: String
+  snapchat: String
+  tiktok: String
+  x: String
+  youtube: String
+}
+
+input StoreSocialsInput {
+  facebook: String
+  instagram: String
+  snapchat: String
+  tiktok: String
+  x: String
+  youtube: String
+}
+
+type StoreStats {
+  leads30d: Int!
+  livePages: Int!
+  openLeads: Int!
+  orders30d: Int!
+  pendingPages: Int!
+  revenue30d: [Money!]!
+  views30d: Int!
+}
+
+type StoreTestimonial {
+  name: String!
+  rating: Int!
+  text: String!
+}
+
+input StoreTestimonialInput {
+  name: String!
+  rating: Int!
+  text: String!
+}
+
+input StoreUtmInput {
+  key: String!
+  value: String!
+}
+
 input TraderInput {
   active: Boolean! = true
   code: String!
@@ -5996,12 +6391,16 @@ type WalletTxnBalance {
 }
 
 type WalletTxnBreakdown {
+  callcenterFee: String!
   companyLiftNet: String!
   deliveryFee: String!
+  deliveryLegFee: String!
   exchangeRate: String!
   feesTotal: String!
   freeGiftCost: String!
   liftCostTotal: String!
+  liftFeesTotal: String!
+  liftNetAfterFees: String!
   liftProfit: String!
   liftTotal: String!
   marketerLiftNet: String!
@@ -6102,7 +6501,4 @@ enum WalletTxnStatus {
   approved
   pending
   rejected
-}  callcenterFee: String!
-  deliveryLegFee: String!
-  liftFeesTotal: String!
-  liftNetAfterFees: String!
+}

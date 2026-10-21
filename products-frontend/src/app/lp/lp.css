@@ -1427,3 +1427,160 @@ html:has(.lp-ed) {
     box-shadow: var(--lp-shadow-card);
   }
 }
+
+/* ── 083 · Quantity offers ─────────────────────────────────────────────────
+   Same visual grammar as the payment radios (`.lp-pay-opt`) — one radio-card
+   language per form, so the ladder reads as part of the form, not an ad. */
+.lp-offers {
+  display: grid;
+  gap: 8px;
+}
+.lp-offer {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 13px;
+  border: 1.5px solid var(--lp-line);
+  border-radius: var(--lp-r-m);
+  background: var(--lp-card);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.lp-offer:hover {
+  border-color: var(--lp-brand);
+}
+.lp-offer input {
+  appearance: none;
+  width: 19px;
+  height: 19px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--lp-line);
+  background: var(--lp-card);
+  transition: 0.15s;
+}
+.lp-offer input:checked {
+  border-color: var(--lp-brand);
+  border-width: 6px;
+}
+.lp-offer:has(input:checked) {
+  border-color: var(--lp-brand);
+  background: var(--lp-brand-tint);
+}
+.lp-offer:has(input:focus-visible) {
+  outline: 2.5px solid var(--lp-brand);
+  outline-offset: 2px;
+}
+.lp-offer-q {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lp-offer-p {
+  margin-inline-start: auto;
+  display: grid;
+  justify-items: end;
+  font-weight: 700;
+  font-size: 15px;
+}
+.lp-offer-p small {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--lp-good);
+}
+.lp-offer-tag {
+  position: absolute;
+  top: -9px;
+  inset-inline-end: 12px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--lp-cta);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+}
+
+/* ── 083 · WhatsApp ──────────────────────────────────────────────────────── */
+.lp-wa {
+  position: fixed;
+  z-index: 40;
+  inset-inline-end: 16px;
+  bottom: calc(var(--lp-bar-h, 74px) + 16px + env(safe-area-inset-bottom, 0px));
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: #25d366;
+  color: #fff;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.45);
+}
+.lp-wa:focus-visible {
+  outline: 3px solid #128c7e;
+  outline-offset: 3px;
+}
+
+/* ── 083 · Thank-you page ────────────────────────────────────────────────── */
+.lp-thanks {
+  max-width: 560px;
+  margin: 24px auto;
+  display: grid;
+  gap: 12px;
+  text-align: center;
+  justify-items: center;
+}
+.lp-thanks h1 {
+  font-size: 22px;
+  font-weight: 800;
+  margin: 0;
+}
+.lp-thanks p {
+  margin: 0;
+  color: var(--lp-ink-2);
+  line-height: 1.6;
+}
+.lp-thanks-ok {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: var(--lp-good-tint);
+  color: var(--lp-good);
+}
+.lp-thanks-ok svg {
+  width: 30px;
+  height: 30px;
+}
+.lp-thanks-sum {
+  width: 100%;
+  margin: 4px 0 0;
+  text-align: start;
+}
+.lp-thanks-sum dt,
+.lp-thanks-sum dd {
+  margin: 0;
+}
+.lp-thanks-note {
+  font-size: 13.5px;
+}
+.lp-thanks-actions {
+  width: 100%;
+  display: grid;
+  gap: 10px;
+}
+.lp-thanks-wa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #25d366;
+  text-decoration: none;
+}
+.lp-thanks-link {
+  color: var(--lp-brand);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

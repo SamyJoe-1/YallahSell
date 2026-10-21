@@ -16,7 +16,9 @@ import { usePathname } from "next/navigation";
  * merely out of its DOM. That requires relocating every existing route into a
  * group, so it is a restructure to decide on, not a change to slip in.
  */
-const BARE_PREFIXES = ["/lp/"];
+// 083 — `/s/*` too: a merchant STORE is his shop, under his brand. Our
+// navbar there would advertise the seller catalogue he sources from.
+const BARE_PREFIXES = ["/lp/", "/s/"];
 
 export function ShellGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() ?? "";

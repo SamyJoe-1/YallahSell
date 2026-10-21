@@ -219,6 +219,23 @@ export interface LandingPage {
   copy?: Partial<Record<LandingCopyKey, string>> | null;
   /** The seller's ad pixels. Empty is the common case and renders nothing. */
   pixels: LandingPixel[];
+
+  /**
+   * 083 — the quantity ladder, "2 for 349". `total` is the WHOLE bundle price;
+   * the server prices the order from the same rungs, never from the client.
+   */
+  offers: LandingOffer[];
+  /** International digits, no '+'. Null = no chat button. */
+  whatsapp?: string | null;
+  thankYouMessage?: string | null;
+  /** The seller's live store, when he has one. */
+  store?: { slug: string; name: string } | null;
+}
+
+export interface LandingOffer {
+  qty: number;
+  total: string;
+  label?: string | null;
 }
 
 export type LandingCopyKey =
@@ -309,6 +326,9 @@ const LANDING_QUERY = `
       }
       copy { orderTitle orderPill urgencyLabel submit tapHint barCta }
       pixels { platform id label }
+      offers { qty total label }
+      whatsapp thankYouMessage
+      store { slug name }
     }
   }
 `;
@@ -440,4 +460,96 @@ export async function submitLandingOrder(
   if (json.errors?.length) throw new Error(json.errors[0].message);
   if (!json.data) throw new Error("No response from the order API");
   return json.data.submitLandingOrder;
+}
+
+// ── 083: funnel beacons ──────────────────────────────────────────────────────
+
+/**
+ * Fire-and-forget GraphQL POST for the two funnel beacons below. Never throws
+ * and never blocks the page: a broken counter must be invisible to a customer
+ * on a paid landing page. `keepalive` lets a beacon sent as the tab closes
+ * still reach the server.
+ */
+function beacon(query: string, variables: Record<string, unknown>): void {
+  try {
+    void fetch(graphqlUrl(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      cache: "no-store",
+      keepalive: true,
+      body: JSON.stringify({ query, variables }),
+    }).catch(() => undefined);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** One page view, counted server-side (bots and floods dropped there). */
+export function trackLandingView(landingPageId: string): void {
+  beacon(
+    `mutation($id: String!) { trackLandingView(landingPageId: $id) }`,
+    { id: landingPageId },
+  );
+}
+
+export interface LandingLeadPayload {
+  landingPageId: string;
+  /** The form's idempotency key — the same form's order converts this lead. */
+  sessionKey: string;
+  fullName?: string;
+  phoneCode: string;
+  phone: string;
+  city?: string;
+  address?: string;
+  skuCode?: string;
+  quantity: number;
+  utm?: Record<string, string> | null;
+}
+
+/**
+ * An abandoned-checkout capture: the customer typed a usable phone number.
+ * Upserted server-side by `sessionKey`, so re-sending as fields fill is one row.
+ */
+export function captureLandingLead(p: LandingLeadPayload): void {
+  beacon(
+    `mutation($input: LandingLeadInput!) { captureLandingLead(input: $input) }`,
+    {
+      input: {
+        ...p,
+        utm: p.utm ? Object.entries(p.utm).map(([key, value]) => ({ key, value })) : null,
+      },
+    },
+  );
+}
+
+// The merchant store (083/084) lives in `lib/store.ts`.
+
+/**
+ * 083 — the merchant stores and their listed landing pages, for the sitemap.
+ * Degrades to empty: a sitemap that 500s teaches Google to fetch it less often.
+ */
+export async function fetchStoreSitemap(): Promise<Array<{ path: string; updatedAt: string }>> {
+  try {
+    const res = await fetch(graphqlUrl(), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "{ storeSitemap { path updatedAt } }" }),
+      next: { revalidate: 3600, tags: [LANDING_TAG] },
+    });
+    if (!res.ok) throw new Error(`Store sitemap API ${res.status}`);
+    const json = (await res.json()) as {
+      data?: { storeSitemap: Array<{ path: string; updatedAt: string }> };
+      errors?: Array<{ message: string }>;
+    };
+    if (json.errors?.length) throw new Error(json.errors[0].message);
+    return json.data?.storeSitemap ?? [];
+  } catch (e) {
+    reportFault({
+      code: "STORE_SITEMAP_UNAVAILABLE",
+      message: e instanceof Error ? e.message : "Unknown error",
+      route: "/sitemap.xml",
+      source: "products-frontend:store",
+    });
+    return [];
+  }
 }

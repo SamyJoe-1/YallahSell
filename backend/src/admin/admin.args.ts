@@ -240,6 +240,10 @@ export class AdminExportArgs extends AdminListArgs {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(3) currencyCode?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() minAmount?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() maxAmount?: string;
+  // The Wallet filter panel's two multi-value chips (Order ID, Source) —
+  // same bounds as WalletTxnListArgs so the sheet can't be a wider door.
+  @Field(() => [String], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(200) @IsString({ each: true }) @MaxLength(40, { each: true }) orderIds?: string[];
+  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) countryIds?: number[];
   // Bank Accounts (BankAccountListArgs)
   @Field(() => ID, { nullable: true }) @IsOptional() @IsString() @MaxLength(20) userId?: string;
 }

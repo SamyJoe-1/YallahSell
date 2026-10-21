@@ -1019,6 +1019,64 @@ export class WalletService {
   }
 
   /**
+   * Export only: the fees behind each row, by fee key — one `order_id IN (…)`
+   * lookup on the uq_fees_event index, bounded by the export chunk (500). Only
+   * the row's own epoch counts, matching what `getTxn` shows in its drawer.
+   * Key = `${orderId}:${epoch}`. Cold path (an export), so no cache.
+   */
+  async feesByRow(
+    rows: readonly { orderId: string | null; epoch: number | null }[],
+  ): Promise<{
+    fees: Map<string, Map<string, Prisma.Decimal>>;
+    orders: Map<
+      string,
+      { cost: Prisma.Decimal; delivery: Prisma.Decimal; rto: Prisma.Decimal }
+    >;
+  }> {
+    const ids = [
+      ...new Set(
+        rows.map((r) => r.orderId).filter((x): x is string => x != null),
+      ),
+    ].map((x) => BigInt(x));
+    const out = new Map<string, Map<string, Prisma.Decimal>>();
+    const orders = new Map<
+      string,
+      { cost: Prisma.Decimal; delivery: Prisma.Decimal; rto: Prisma.Decimal }
+    >();
+    if (ids.length === 0) return { fees: out, orders };
+    const [fees, ords] = await Promise.all([
+      this.db.orderFee.findMany({
+        where: { orderId: { in: ids } },
+        select: { orderId: true, epoch: true, feeKey: true, amount: true },
+      }),
+      this.db.order.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true,
+          primaryCostTotal: true,
+          deliveryFee: true,
+          callcenterFee: true,
+          rtoFee: true,
+        },
+      }),
+    ]);
+    for (const o of ords) {
+      orders.set(o.id.toString(), {
+        cost: o.primaryCostTotal,
+        delivery: o.deliveryFee.add(o.callcenterFee),
+        rto: o.rtoFee,
+      });
+    }
+    for (const f of fees) {
+      const k = `${f.orderId}:${f.epoch}`;
+      const m = out.get(k) ?? new Map<string, Prisma.Decimal>();
+      m.set(f.feeKey, (m.get(f.feeKey) ?? ZERO).add(f.amount));
+      out.set(k, m);
+    }
+    return { fees: out, orders };
+  }
+
+  /**
    * COD / primary total / fees for the orders on ONE page of rows — a single
    * `id IN (…)` primary-key lookup bounded by `perPage`, run inside the cached
    * loader so a cache hit costs nothing extra. Order currency, 2dp strings.

@@ -24,6 +24,7 @@ ENV EXPORT_HOST=0.0.0.0
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY index.js ./
+COPY assets ./assets
 
 # Already runs as non-root: the base image's built-in `node` user (uid 1000).
 USER node

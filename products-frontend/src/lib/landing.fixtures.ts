@@ -205,6 +205,7 @@ const makeupBag = (): LandingPage => ({
   // Empty on purpose: a demo page must not carry a real ad-platform id, and
   // an invented one would fire events at an account nobody owns.
   pixels: [],
+  offers: [],
 });
 
 // ── 2 · English LTR · two axes, one dead combination ─────────────────────────
@@ -333,6 +334,7 @@ const voltPods = (): LandingPage => ({
   // Empty on purpose: a demo page must not carry a real ad-platform id, and
   // an invented one would fire events at an account nobody owns.
   pixels: [],
+  offers: [],
 });
 
 // ── 3 · Arabic RTL · no varieties at all ─────────────────────────────────────
@@ -418,6 +420,7 @@ const arganOil = (): LandingPage => ({
   // Empty on purpose: a demo page must not carry a real ad-platform id, and
   // an invented one would fire events at an account nobody owns.
   pixels: [],
+  offers: [],
 });
 
 // ── 4 · Arabic RTL · FLYER template — poster stack, no varieties ────────────
@@ -501,6 +504,7 @@ const flyerDeal = (): LandingPage => ({
   // Empty on purpose: a demo page must not carry a real ad-platform id, and
   // an invented one would fire events at an account nobody owns.
   pixels: [],
+  offers: [],
 });
 
 // ── 5 · Arabic RTL · EDITORIAL template — high-ticket, type-led ─────────────
@@ -637,6 +641,7 @@ const oudRoyal = (): LandingPage => ({
   // Empty on purpose: a demo page must not carry a real ad-platform id, and
   // an invented one would fire events at an account nobody owns.
   pixels: [],
+  offers: [],
 });
 
 /** Lazily built so `offerEndsAt` is relative to the request, not the build. */

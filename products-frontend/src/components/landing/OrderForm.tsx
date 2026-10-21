@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import { formatMoney } from "@/lib/catalog";
 import type { Money } from "@/lib/catalog";
 import type { LandingPage, LandingSku } from "@/lib/landing";
@@ -9,7 +10,14 @@ import type { LandingCopy } from "@/lib/landing.copy";
 import { localeDigits } from "@/lib/text";
 import { CheckIcon, LockIcon } from "./icons";
 import { Countdown } from "./Countdown";
-import { readUtm, reportPurchase, useIdempotencyKey } from "./order-client";
+import {
+  goToThanks,
+  readUtm,
+  reportPurchase,
+  useIdempotencyKey,
+  useLeadCapture,
+} from "./order-client";
+import { OfferPicker } from "./OfferPicker";
 
 /**
  * The order form — the page's only destination.
@@ -43,6 +51,9 @@ export function OrderForm({
   const [failure, setFailure] = React.useState<string | null>(null);
 
   const keyFor = useIdempotencyKey();
+  const capture = useLeadCapture(page, keyFor, sku, qty);
+  const router = useRouter();
+  const hasOffers = page.offers.length > 0 && Boolean(sku);
   const money = (m: Money) => formatMoney(m, page.locale);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -94,8 +105,15 @@ export function OrderForm({
         utm: readUtm(),
       });
       // Only now, and only if it was not a retry of an order we already have.
-      reportPurchase(result, sku, qty);
+      reportPurchase(result, sku, qty, lineTotal);
       setState("done");
+      goToThanks(router.push, page, {
+        orderId: result.id,
+        title: page.title,
+        qty,
+        total: lineTotal ?? null,
+        name: get("fullName"),
+      });
     } catch (err) {
       setState("idle");
       // The server's own customer-safe message when it gave one; never a stack.
@@ -118,7 +136,7 @@ export function OrderForm({
         <Countdown endsAt={page.offerEndsAt} label={copy.urgencyLabel} locale={page.locale} />
       ) : null}
 
-      <form className="lp-fields" onSubmit={onSubmit} noValidate>
+      <form className="lp-fields" onSubmit={onSubmit} onBlur={capture} noValidate>
         <Field id="lp-fullName" name="fullName" label={copy.fullName} error={errors.fullName}>
           <input
             className="lp-ctrl"
@@ -159,7 +177,7 @@ export function OrderForm({
           </div>
         </Field>
 
-        <div className="lp-row2">
+        <div className={hasOffers ? undefined : "lp-row2"}>
           <Field id="lp-city" name="city" label={copy.city} error={errors.city}>
             <select
               className="lp-ctrl"
@@ -175,23 +193,36 @@ export function OrderForm({
             </select>
           </Field>
 
-          <div className="lp-f">
-            <label htmlFor="lp-qty">{copy.quantity}</label>
-            <select
-              className="lp-ctrl lp-num"
-              id="lp-qty"
-              name="quantity"
-              value={qty}
-              onChange={(e) => onQty(Number(e.target.value))}
-            >
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <option key={n} value={n}>
-                  {localeDigits(n, page.locale)}
-                </option>
-              ))}
-            </select>
-          </div>
+          {hasOffers ? null : (
+            <div className="lp-f">
+              <label htmlFor="lp-qty">{copy.quantity}</label>
+              <select
+                className="lp-ctrl lp-num"
+                id="lp-qty"
+                name="quantity"
+                value={qty}
+                onChange={(e) => onQty(Number(e.target.value))}
+              >
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <option key={n} value={n}>
+                    {localeDigits(n, page.locale)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
+
+        {hasOffers && sku ? (
+          <OfferPicker
+            unit={sku.price}
+            offers={page.offers}
+            qty={qty}
+            onQty={onQty}
+            copy={copy}
+            locale={page.locale}
+          />
+        ) : null}
 
         <Field id="lp-address" name="address" label={copy.address} error={errors.address}>
           <input

@@ -57,6 +57,8 @@ const EXTRA_EXPORT_FIELDS = [
   "currencyCode",
   "minAmount",
   "maxAmount",
+  "orderIds",
+  "countryIds",
   "userId",
 ] as const;
 
@@ -70,7 +72,10 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
       // String variable in an ID position.
       return `$${f}: ID`;
     case "roleKeys":
+    case "orderIds":
       return `$${f}: [String!]`;
+    case "countryIds":
+      return `$${f}: [Int!]`;
     case "availability":
     case "inStock":
     case "verified":
@@ -110,7 +115,13 @@ function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
     const key = alias?.[stateKey] ?? stateKey;
     if (!(EXTRA_EXPORT_FIELDS as readonly string[]).includes(key)) continue;
     if (BOOL_FIELDS.has(key)) out[key] = v === "true";
-    else if (INT_FIELDS.has(key)) out[key] = Array.isArray(v) ? undefined : Number(v);
+    else if (key === "countryIds") {
+      const ids = (Array.isArray(v) ? v : [v]).map(Number).filter(Number.isInteger);
+      if (ids.length) out[key] = ids;
+    } else if (key === "orderIds") {
+      const ids = (Array.isArray(v) ? v : [v]).map(String).filter(Boolean);
+      if (ids.length) out[key] = ids;
+    } else if (INT_FIELDS.has(key)) out[key] = Array.isArray(v) ? undefined : Number(v);
     else out[key] = v;
   }
   return out;

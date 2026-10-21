@@ -34,6 +34,13 @@ import {
 } from './landing.content';
 import { imageSize } from './image-size';
 import {
+  assertOffers,
+  normaliseWhatsapp,
+  OfferError,
+  readOffers,
+  type LandingOffer,
+} from './landing.offers';
+import {
   LandingCountryOptionModel,
   LandingDetailModel,
   LandingEditorSkuModel,
@@ -103,6 +110,11 @@ import {
  * here, rather than as a ternary at each of the four call sites — where the day
  * a third landing locale is added, three of them would be updated.
  */
+/** 083 — the seller's 60s funnel overlay. Deleted by the order and lead paths. */
+export function landingStatsKey(owner: bigint): string {
+  return `cat:lpstats:u${owner}`;
+}
+
 function catalogLocale(l: string): Locale {
   return l === 'ar' ? Locale.ar : Locale.en;
 }
@@ -133,6 +145,10 @@ interface LandingDraftContent {
   freeShipping: boolean;
   pixels: unknown;
   feeProfileId: number | null;
+  /** 083 — absent on drafts written before the marketer kit. */
+  offers?: LandingOffer[];
+  whatsapp?: string | null;
+  thankYouMessage?: string | null;
 }
 
 /** The priced SKU rows a draft would replace `landing_page_skus` with. */
@@ -212,7 +228,7 @@ export class LandingService {
    * exists. Staff must name one: a page with no owner has no wallet to pay and
    * no seller to call when it is rejected.
    */
-  private async ownerFor(
+  async ownerFor(
     actorId: bigint,
     requested?: string | null,
   ): Promise<bigint> {
@@ -251,13 +267,91 @@ export class LandingService {
     // blurred.
     if (owner !== null && !args.userId) {
       const all = await this.byOwner(owner);
-      return this.paginate(this.filterInMemory(all, args), args);
+      const paged = this.paginate(this.filterInMemory(all, args), args);
+      paged.rows = await this.withStats(
+        paged.rows,
+        all.map((r) => r.id),
+        landingStatsKey(owner),
+      );
+      return paged;
     }
-    return this.listFromDb(
+    const list = await this.listFromDb(
       args,
       owner,
       await this.authz.hasAll(actorId, ['users.viewPii']),
     );
+    list.rows = await this.withStats(
+      list.rows,
+      list.rows.map((r) => r.id),
+      null,
+    );
+    return list;
+  }
+
+  /**
+   * 083 — overlay the 30-day funnel onto list rows.
+   *
+   * NOT part of the cached owner document: that document lives 24h and is
+   * invalidated by edits, while these numbers move with every visit. Two
+   * indexed reads (`landing_page_stats` PK range, `idx_lead_page`) for the
+   * rows actually on screen.
+   *
+   * CACHE: the seller's own list caches the overlay for ALL his pages for 60s
+   * under `landingStatsKey(owner)` — the data genuinely changes every second,
+   * so the TTL IS the freshness bound here, and 60s keeps a seller refreshing
+   * his list during an ad burst at one Redis GET. The order and lead paths
+   * delete the key, so a sale shows at once. Staff lists (unbounded, paged in
+   * SQL) read direct, for the rows on screen only.
+   */
+  private async withStats(
+    rows: LandingRowModel[],
+    ids: string[],
+    cacheKey: string | null,
+  ): Promise<LandingRowModel[]> {
+    if (!rows.length || !ids.length) return rows;
+    const load = async () => {
+      const since = new Date(Date.now() - 30 * 86_400_000);
+      since.setUTCHours(0, 0, 0, 0);
+      const [stats, leads] = await Promise.all([
+        this.db.landingPageStat.groupBy({
+          by: ['landingPageId'],
+          where: { landingPageId: { in: ids }, day: { gte: since } },
+          _sum: { views: true, leads: true, orders: true, revenue: true },
+        }),
+        this.db.landingLead.groupBy({
+          by: ['landingPageId'],
+          where: { landingPageId: { in: ids }, status: 'open' },
+          _count: { _all: true },
+        }),
+      ]);
+      const out: Record<string, [number, number, number, string, number]> = {};
+      for (const id of ids) out[id] = [0, 0, 0, '0.00', 0];
+      for (const s of stats) {
+        out[s.landingPageId] = [
+          s._sum.views ?? 0,
+          s._sum.leads ?? 0,
+          s._sum.orders ?? 0,
+          (s._sum.revenue ?? new Prisma.Decimal(0)).toFixed(2),
+          0,
+        ];
+      }
+      for (const l of leads) out[l.landingPageId][4] = l._count._all;
+      return out;
+    };
+    const map = cacheKey
+      ? await this.cache.getOrLoad(cacheKey, 60, load)
+      : await load();
+    return rows.map((r) => {
+      const s = map[r.id] ?? [0, 0, 0, '0.00', 0];
+      return {
+        ...r,
+        views30d: s[0],
+        leads30d: s[1],
+        orders30d: s[2],
+        revenue30d: s[3],
+        openLeads: s[4],
+      };
+    });
   }
 
   private async byOwner(merchantId: bigint): Promise<LandingRowModel[]> {
@@ -485,6 +579,14 @@ export class LandingService {
       draftRejectionReason: (r.draftRejectionReason as string | null) ?? null,
       createdAt: (r.createdAt as Date).toISOString(),
       updatedAt: (r.updatedAt as Date).toISOString(),
+      // Filled by `withStats` on the list path; a single re-read row (after a
+      // save) carries zeros, and the list refetch that follows corrects them.
+      views30d: 0,
+      leads30d: 0,
+      orders30d: 0,
+      revenue30d: '0.00',
+      openLeads: 0,
+      storeVisible: (r.storeVisible as boolean | undefined) ?? true,
     };
   }
 
@@ -604,6 +706,9 @@ export class LandingService {
           .currencySymbol ?? null,
       skus,
       varieties,
+      offers: draft ? (draft.offers ?? []) : readOffers(row.offers),
+      whatsapp: draft ? (draft.whatsapp ?? null) : row.whatsapp,
+      thankYouMessage: draft ? (draft.thankYouMessage ?? null) : row.thankYouMessage,
     };
   }
 
@@ -1276,13 +1381,30 @@ export class LandingService {
       throw AppException.validation('A landing page needs at least one photo.');
     }
 
-    const priced = await this.buildSkuRows(
+    const { rows: priced, maxFloor } = await this.buildSkuRows(
       input,
       allowed,
       images.length,
       merchantKey,
       input.countryId,
     );
+
+    // 083 — the quantity ladder and the contact line, validated against the
+    // prices just accepted (same floors, same rounding as the order path).
+    let offers: LandingOffer[];
+    let whatsapp: string | null;
+    try {
+      offers = assertOffers(
+        input.offers,
+        priced.map((p) => p.price),
+        maxFloor,
+      );
+      whatsapp = normaliseWhatsapp(input.whatsapp);
+    } catch (e) {
+      if (e instanceof OfferError) throw AppException.validation(e.message);
+      throw e;
+    }
+    const thankYouMessage = input.thankYouMessage?.trim() || null;
 
     let pixels;
     try {
@@ -1355,6 +1477,9 @@ export class LandingService {
         freeShipping: input.freeShipping,
         pixels,
         feeProfileId,
+        offers,
+        whatsapp,
+        thankYouMessage,
       };
       if (draft.offerEndsAt && new Date(draft.offerEndsAt).getTime() <= now.getTime()) {
         throw AppException.validation(
@@ -1436,6 +1561,9 @@ export class LandingService {
       offerEndsAt: input.offerEndsAt ? new Date(input.offerEndsAt) : null,
       freeShipping: input.freeShipping,
       pixels: pixels as never,
+      offers: (offers.length ? offers : null) as never,
+      whatsapp,
+      thankYouMessage,
       submittedAt: now,
       // Cleared on every save. A rejection reason left standing beside a page
       // the seller has since fixed reads as a fresh rejection.
@@ -1500,6 +1628,95 @@ export class LandingService {
     });
 
     return this.freshRow(id);
+  }
+
+  /**
+   * 083 — clone a page, to A/B test a second angle on the same offer.
+   *
+   * The copy is a NEW page in every sense that matters: its own id, a fresh
+   * slug, zero orders, never published — and `pending`, because a copy is new
+   * content on a new URL and goes through the same review as any other page.
+   * It copies the LIVE content (what was approved), never a pending draft,
+   * which has not been reviewed by anyone.
+   */
+  async duplicate(id: string, actorId: bigint): Promise<LandingRowModel> {
+    const src = await this.db.landingPage.findFirst({
+      where: { id, deletedAt: null },
+      include: { skus: true },
+    });
+    if (!src) throw AppException.notFound('That landing page no longer exists.');
+    await this.assertOwner(src.merchantId, actorId);
+
+    const base = `${src.slug.slice(0, 140)}-copy`;
+    let slug = base;
+    for (let n = 2; ; n++) {
+      const clash = await this.db.landingPage.findFirst({
+        where: { slug, deletedAt: null },
+        select: { id: true },
+      });
+      if (!clash) break;
+      if (n > 50) throw AppException.conflict('Could not find a free address for the copy.');
+      slug = `${base}-${n}`;
+    }
+
+    const newId = await this.newId();
+    const now = new Date();
+    const {
+      id: _id,
+      skus,
+      slug: _slug,
+      status: _status,
+      createdAt: _c,
+      updatedAt: _u,
+      deletedKey: _dk,
+      ...rest
+    } = src;
+    await this.db.$transaction(async (tx) => {
+      await tx.landingPage.create({
+        data: {
+          ...(rest as never as Prisma.LandingPageUncheckedCreateInput),
+          id: newId,
+          slug,
+          title: `${src.title.slice(0, 190)} (2)`,
+          status: 'pending',
+          createdBy: actorId,
+          submittedAt: now,
+          reviewedBy: null,
+          reviewedAt: null,
+          rejectionReason: null,
+          publishedAt: null,
+          ordersCount: 0,
+          lastOrderAt: null,
+          draftJson: Prisma.DbNull,
+          draftSkusJson: Prisma.DbNull,
+          draftSubmittedAt: null,
+          draftRejectionReason: null,
+          deletedAt: null,
+          deletedBy: null,
+          deletedBatch: null,
+          // Prisma hands JSON columns back as values; NULL ones must go back in
+          // as the DbNull sentinel, not as `null`.
+          reviews: src.reviews ?? Prisma.DbNull,
+          editorial: src.editorial ?? Prisma.DbNull,
+          copyOverrides: src.copyOverrides ?? Prisma.DbNull,
+          offers: src.offers ?? Prisma.DbNull,
+        } as Prisma.LandingPageUncheckedCreateInput,
+      });
+      await tx.landingPageSku.createMany({
+        data: skus.map(({ createdAt: _sc, ...s }) => ({ ...s, landingPageId: newId })),
+      });
+    });
+
+    await this.afterWrite();
+    this.activity.record({
+      action: 'landing_page.created',
+      entityType: 'landingPage',
+      entityId: newId,
+      entityLabel: src.title,
+      summary: `Duplicated /lp/${src.slug} as /lp/${slug}`,
+      actorId,
+    });
+    return this.freshRow(newId);
   }
 
   /** Re-reads one row for the response shape every write here returns. */
@@ -1665,6 +1882,9 @@ export class LandingService {
           freeShipping: draft.freeShipping,
           pixels: draft.pixels as never,
           feeProfileId: draft.feeProfileId,
+          offers: (draft.offers?.length ? draft.offers : null) as never,
+          whatsapp: draft.whatsapp ?? null,
+          thankYouMessage: draft.thankYouMessage ?? null,
           reviewedBy: actorId,
           reviewedAt: now,
           draftJson: null as never,
@@ -1990,8 +2210,9 @@ export class LandingService {
       this.countryFees(),
     ]);
     const seen = new Set<string>();
+    let maxFloor: Prisma.Decimal | null = null;
 
-    return input.skus.map((s, i) => {
+    const rows = input.skus.map((s, i) => {
       const sku = allowedById.get(s.skuId);
       if (!sku) {
         // Not "you may not sell this" — the id simply is not in the set this
@@ -2020,6 +2241,7 @@ export class LandingService {
             `The selling price cannot be below ${floor.toFixed(2)}.`,
           );
         }
+        if (floor && (!maxFloor || floor.greaterThan(maxFloor))) maxFloor = floor;
       }
 
       let compareAt: Prisma.Decimal | null = null;
@@ -2053,6 +2275,7 @@ export class LandingService {
         sortOrder: i,
       };
     });
+    return { rows, maxFloor: maxFloor as Prisma.Decimal | null };
   }
 
   private decimal(raw: string, what: string): Prisma.Decimal {

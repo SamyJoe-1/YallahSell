@@ -234,6 +234,26 @@ export class LandingPixelModel {
   @Field(() => String, { nullable: true }) label?: string | null;
 }
 
+/**
+ * One rung of the quantity-offer ladder (083): "2 for 349".
+ *
+ * `total` is the WHOLE bundle price, as a decimal string — the number the
+ * seller writes in his ad. Rung 1 is never stored: it is the SKU's own price.
+ */
+@ObjectType('LandingOffer')
+export class LandingOfferModel {
+  @Field(() => Int) qty!: number;
+  @Field() total!: string;
+  @Field(() => String, { nullable: true }) label?: string | null;
+}
+
+/** The seller's store, when he has a live one — the landing page links back. */
+@ObjectType('LandingStoreLink')
+export class LandingStoreLinkModel {
+  @Field() slug!: string;
+  @Field() name!: string;
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
  * THE PUBLIC PAYLOAD
  * ══════════════════════════════════════════════════════════════════════════ */
@@ -301,6 +321,13 @@ export class LandingPublicModel {
    * credential, and treating it as one would mean the page cannot track at all.
    */
   @Field(() => [LandingPixelModel]) pixels!: LandingPixelModel[];
+
+  /** 083 — empty = no ladder, the quantity picker stays a plain select. */
+  @Field(() => [LandingOfferModel]) offers!: LandingOfferModel[];
+  @Field(() => String, { nullable: true }) whatsapp?: string | null;
+  @Field(() => String, { nullable: true }) thankYouMessage?: string | null;
+  @Field(() => LandingStoreLinkModel, { nullable: true })
+  store?: LandingStoreLinkModel | null;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -394,6 +421,35 @@ export class LandingUtmInput {
   value!: string;
 }
 
+/**
+ * 083 — an abandoned-checkout capture. Sent by the form once a valid phone is
+ * typed, and again (upserting the same row) as more fields fill in.
+ *
+ * `sessionKey` IS the form's idempotency key: the same form placing its order
+ * later finds this row by it and marks it converted. A UUID, never free text,
+ * for the same reason as `LandingOrderInput.idempotencyKey`.
+ */
+@InputType('LandingLeadInput')
+export class LandingLeadInput {
+  @Field() @IsString() @MaxLength(7) landingPageId!: string;
+  @Field() @IsUUID('4') sessionKey!: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) fullName?: string;
+  @Field() @IsString() @MaxLength(6) phoneCode!: string;
+  @Field() @IsString() @MaxLength(32) phone!: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) city?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) address?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(64) skuCode?: string;
+  @Field(() => Int, { defaultValue: 1 }) @IsInt() @Min(1) @Max(20) quantity: number = 1;
+
+  @Field(() => [LandingUtmInput], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(12)
+  @ValidateNested({ each: true })
+  @Type(() => LandingUtmInput)
+  utm?: LandingUtmInput[];
+}
+
 @ObjectType('LandingOrderResult')
 export class LandingOrderResultModel {
   @Field() id!: string;
@@ -451,6 +507,19 @@ export class LandingRowModel {
   @Field(() => String, { nullable: true }) draftRejectionReason?: string | null;
   @Field() createdAt!: string;
   @Field() updatedAt!: string;
+
+  /**
+   * 083 — the last 30 UTC days of the funnel, from `landing_page_stats`. Views
+   * arrive through a 10-second in-process buffer, so a brand-new view can lag
+   * by that much; orders and leads are written with the request.
+   */
+  @Field(() => Int) views30d!: number;
+  @Field(() => Int) leads30d!: number;
+  @Field(() => Int) orders30d!: number;
+  @Field() revenue30d!: string;
+  /** Abandoned checkouts still waiting for a call. */
+  @Field(() => Int) openLeads!: number;
+  @Field() storeVisible!: boolean;
 }
 
 @ObjectType('LandingPageList')
@@ -572,6 +641,9 @@ export class LandingDetailModel {
   @Field(() => String, { nullable: true }) currencySymbol?: string | null;
   @Field(() => [LandingEditorSkuModel]) skus!: LandingEditorSkuModel[];
   @Field(() => [VarietyGroupModel]) varieties!: VarietyGroupModel[];
+  @Field(() => [LandingOfferModel]) offers!: LandingOfferModel[];
+  @Field(() => String, { nullable: true }) whatsapp?: string | null;
+  @Field(() => String, { nullable: true }) thankYouMessage?: string | null;
 }
 
 /* ── Inputs ──────────────────────────────────────────────────────────────── */
@@ -743,6 +815,14 @@ export class LandingSkuPriceInput {
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(0) @Max(60) imageIndex?: number;
 }
 
+@InputType()
+export class LandingOfferInput {
+  @Field(() => Int) @IsInt() @Min(2) @Max(20) qty!: number;
+  /** The whole bundle's price, decimal string. */
+  @Field() @IsNumberString() total!: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(30) label?: string;
+}
+
 @InputType('SaveLandingPageInput')
 export class SaveLandingPageInput {
   /** Null = create. Present = update, which sends an approved page back to review. */
@@ -863,6 +943,28 @@ export class SaveLandingPageInput {
   offerEndsAt?: string;
 
   @Field() @IsBoolean() freeShipping!: boolean;
+
+  /** 083 — the quantity-offer ladder. Empty/absent = none. */
+  @Field(() => [LandingOfferInput], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => LandingOfferInput)
+  offers?: LandingOfferInput[];
+
+  /** 083 — international digits; '+', spaces and dashes are stripped server-side. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(24)
+  whatsapp?: string;
+
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  thankYouMessage?: string;
 
   @Field(() => [LandingPixelInput])
   @IsArray()
@@ -1026,4 +1128,62 @@ export class ReviewLandingPageInput {
   @IsString()
   @MaxLength(500)
   reason?: string;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+ * 083 — ABANDONED CHECKOUTS (the dashboard side)
+ * ══════════════════════════════════════════════════════════════════════════ */
+
+export enum LandingLeadStatusGql {
+  open = 'open',
+  converted = 'converted',
+  dismissed = 'dismissed',
+}
+registerEnumType(LandingLeadStatusGql, { name: 'LandingLeadStatus' });
+
+@ObjectType('LandingLead')
+export class LandingLeadModel {
+  @Field(() => ID) id!: string;
+  @Field() landingPageId!: string;
+  @Field() pageTitle!: string;
+  @Field() pageSlug!: string;
+  @Field(() => String, { nullable: true }) fullName?: string | null;
+  /** Display form: "+966 501234567". */
+  @Field() phone!: string;
+  @Field(() => String, { nullable: true }) city?: string | null;
+  @Field(() => String, { nullable: true }) address?: string | null;
+  @Field(() => Int) quantity!: number;
+  @Field(() => String, { nullable: true }) varietyCode?: string | null;
+  @Field(() => LandingLeadStatusGql) status!: LandingLeadStatusGql;
+  @Field(() => String, { nullable: true }) orderId?: string | null;
+  @Field(() => String, { nullable: true }) merchantName?: string | null;
+  @Field() createdAt!: string;
+  @Field() updatedAt!: string;
+}
+
+@ObjectType('LandingLeadList')
+export class LandingLeadListModel {
+  @Field(() => [LandingLeadModel]) rows!: LandingLeadModel[];
+  @Field(() => PageInfoModel) pageInfo!: PageInfoModel;
+}
+
+@ArgsType()
+export class LandingLeadArgs {
+  @Field(() => Int, { defaultValue: 1 }) @IsInt() @Min(1) @Max(10_000) page: number = 1;
+  @Field(() => Int, { defaultValue: 25 }) @IsInt() @Min(1) @Max(100) perPage: number = 25;
+
+  @Field(() => LandingLeadStatusGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(LandingLeadStatusGql)
+  status?: LandingLeadStatusGql;
+
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(7) landingPageId?: string;
+
+  /** 085 — staff only (ignored for a merchant, who always sees his own). */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
+}
+
+@ObjectType('LandingLeadConvert')
+export class LandingLeadConvertModel {
+  @Field() orderId!: string;
 }

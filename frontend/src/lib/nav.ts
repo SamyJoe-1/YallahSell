@@ -243,7 +243,7 @@ export const NAV_SECTIONS: NavSection[] = [
         // `lib/orders-scope.ts`).
         key: "cold-orders",
         labelKey: "nav.coldOrders",
-        icon: "coldSales",
+        icon: "leads",
         permission: "orders.viewAll",
         children: [
           { key: "cold-all", labelKey: "nav.ordersAll", href: "/orders/cold" },
@@ -254,6 +254,24 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "cold-shipping", labelKey: "nav.ordersShipping", href: "/orders/cold?view=shipping", permission: "orders.status.advance" },
           { key: "cold-delivered", labelKey: "nav.ordersDelivered", href: "/orders/cold?view=delivered", permission: "orders.status.advance" },
           { key: "cold-returned", labelKey: "nav.ordersReturned", href: "/orders/cold?view=returned", permission: "orders.status.advance" },
+        ],
+      },
+      {
+        // MERCHANTS ORDERS — exactly four pages, one per order type (Dropshipping /
+        // Call Center / Logistic / Full Operation), each the normal queue (every
+        // country, in-house accounts left out) at /orders/merchants?type=<type>. SIDEBAR VISIBILITY
+        // ONLY: `nav.merchantsOrders` is a show/hide switch on the Roles screen,
+        // so the call-center team can have the row and an admin can untick it.
+        // It authorises nothing — the API scopes the rows exactly as on /orders.
+        key: "merchants-orders",
+        labelKey: "nav.merchantsOrders",
+        icon: "storefront",
+        permission: "nav.merchantsOrders",
+        children: [
+          { key: "merchants-drop-shipping", labelKey: "nav.merchantsDropshipping", href: "/orders/merchants?type=drop_shipping" },
+          { key: "merchants-call-center", labelKey: "nav.merchantsCallCenter", href: "/orders/merchants?type=call_center" },
+          { key: "merchants-logistic", labelKey: "nav.merchantsLogistic", href: "/orders/merchants?type=logistic" },
+          { key: "merchants-full-operation", labelKey: "nav.merchantsFullOperation", href: "/orders/merchants?type=full_operation" },
         ],
       },
       {
@@ -370,13 +388,13 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "integrations.viewAll",
           },
           {
-            // 041. The seller's own public selling pages — the second thing
-            // that lives under Stores, and the reason the header above was
-            // built as a toggler with one child rather than a top-level leaf.
-            key: "stores-landing",
-            labelKey: "nav.landingPages",
-            href: "/landing-pages",
-            permission: "landing-pages.view",
+            // 086 — staff see EVERY merchant's store as a table; a row opens
+            // that store's hub. Merchants get "My store" instead (their nav
+            // below). `/landing-pages` stays routable for the review queue.
+            key: "stores-all",
+            labelKey: "nav.allStores",
+            href: "/stores",
+            permission: "landing-pages.viewAll",
           },
         ],
       },
@@ -584,7 +602,7 @@ const MERCHANT_SECTIONS: NavSection[] = [
         icon: "marketers",
         children: [
           { key: "stores-integrations", labelKey: "nav.integrations", href: "/integrations" },
-          { key: "stores-landing", labelKey: "nav.landingPages", href: "/landing-pages" },
+          { key: "stores-my-store", labelKey: "nav.myStore", href: "/my-store" },
         ],
       },
       {
@@ -690,6 +708,8 @@ const LEAF_CRUMBS: Array<[RegExp, MessageKey]> = [
   [/^\/orders\/import$/, "act.importOrders"],
   [/^\/orders\/cold\/create$/, "act.createOrder"],
   [/^\/orders\/cold\/import$/, "act.importOrders"],
+  [/^\/orders\/merchants\/create$/, "act.createOrder"],
+  [/^\/orders\/merchants\/import$/, "act.importOrders"],
   [/^\/categories\/[^/]+\/edit$/, "act.edit"],
   [/^\/collections\/[^/]+\/edit$/, "act.edit"],
   [/^\/banners\/[^/]+\/edit$/, "act.edit"],
