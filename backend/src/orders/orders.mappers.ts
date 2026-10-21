@@ -7,6 +7,12 @@ import {
   type OrderType,
 } from './order-status';
 import type { Settlement, Totals } from './order-money';
+import {
+  LIFT_FEE_KEYS,
+  accruedLiftFeeLines,
+  projectLiftFeeLines,
+  sumLiftFeeLines,
+} from './lift-fees';
 import { Prisma } from '../prisma/catalog/generated';
 import type {
   OrderActivityChangeModel,
@@ -221,6 +227,32 @@ export class OrdersMapper {
   }): OrderDetailModel {
     const o = d.order;
     const finalTotal: string | null = o.finalTotal ? o.finalTotal.toFixed(2) : null;
+
+    // Drop-shipping per-unit up-sell / cross-sell fee (lift-fees.ts): the
+    // accrued `order_fees` rows once they exist, the projected rate × units
+    // before billing. Never on a cancelled / returned / duplicated order — no
+    // unit was taken. Non-drop orders carry theirs in `fees[]` already.
+    const liftQty = {
+      upsell: (o.items ?? [])
+        .filter((i: any) => i.kind === 'up_sell')
+        .reduce((n: number, i: any) => n + i.qty, 0),
+      crosssell: (o.items ?? [])
+        .filter((i: any) => i.kind === 'cross_sell')
+        .reduce((n: number, i: any) => n + i.qty, 0),
+    };
+    const accruedLift = (o.fees ?? []).filter(
+      (f: any) => f.epoch === o.epoch && LIFT_FEE_KEYS.includes(f.feeKey),
+    );
+    const liftFeeLines =
+      d.type !== 'drop_shipping' ||
+      ['cancelled', 'returned', 'duplicated'].includes(d.status)
+        ? []
+        : accruedLift.length > 0
+          ? accruedLiftFeeLines(accruedLift, liftQty)
+          : !d.settled && o.liftFeeRates
+            ? projectLiftFeeLines(o.liftFeeRates, liftQty)
+            : [];
+    const liftFee = sumLiftFeeLines(liftFeeLines);
     return {
       id: o.id.toString(),
       type: d.type as OrderDetailModel['type'],
@@ -302,6 +334,8 @@ export class OrdersMapper {
         })),
 
       money: {
+        liftFee: liftFee.toFixed(2),
+        liftFeeLines,
         primaryTotal: o.primaryTotal.toFixed(2),
         liftTotal: d.totals.liftTotal.toFixed(2),
         grandTotal: d.totals.grandTotal.toFixed(2),
@@ -359,7 +393,9 @@ export class OrdersMapper {
           .plus(d.totals.freeGiftCost)
           .toFixed(2),
         primaryProfit: d.projected.marketerPrimaryNet.toFixed(2),
-        totalProfit: d.projected.payout.toFixed(2),
+        // Drop-shipping: what lands in the wallet = primary + lift profit minus
+        // the per-unit up/cross-sell fee, the same figure the wallet shows.
+        totalProfit: d.projected.payout.minus(liftFee).toFixed(2),
         platformShare: d.projected.companyLiftNet.toFixed(2),
         // Non-drop Merchant block: payout minus fees.
         // Settled orders → use feesTotal (epoch-correct, stored at billing).

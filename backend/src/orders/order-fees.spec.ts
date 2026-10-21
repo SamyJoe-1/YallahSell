@@ -49,7 +49,6 @@ function ctx(feeProfileId: number | null = 1): ApplyContext {
     deliveryFee: D(25),
     rtoFee: D(0),
     callcenterFee: D(0),
-    liftSplitBp: 5000,
     currencyCode: 'USD',
     exchangeRate: D(1),
   };

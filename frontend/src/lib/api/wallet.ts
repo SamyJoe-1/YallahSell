@@ -122,12 +122,16 @@ export interface WalletTxnBreakdown {
   primaryTotal: string;
   primaryCostTotal: string;
   deliveryFee: string;
+  callcenterFee: string;
+  deliveryLegFee: string;
   rtoFee: string;
   primaryNet: string;
   liftTotal: string;
   liftCostTotal: string;
   liftProfit: string;
   marketerLiftNet: string;
+  liftFeesTotal: string;
+  liftNetAfterFees: string;
   companyLiftNet: string;
   freeGiftCost: string;
   feesTotal: string;
@@ -359,8 +363,8 @@ export function fetchWalletTransaction(id: string): Promise<WalletTxnDetail> {
          costLines { productId kind qty unitCost lineCost }
          ledger { account reason amount baseAmount }
          breakdown {
-           primaryTotal primaryCostTotal deliveryFee rtoFee primaryNet
-           liftTotal liftCostTotal liftProfit marketerLiftNet companyLiftNet
+           primaryTotal primaryCostTotal deliveryFee callcenterFee deliveryLegFee rtoFee primaryNet
+           liftTotal liftCostTotal liftProfit marketerLiftNet liftFeesTotal liftNetAfterFees companyLiftNet
            freeGiftCost feesTotal payout exchangeRate
          }
          payment {

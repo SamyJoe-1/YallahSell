@@ -105,7 +105,6 @@ export interface ApplyContext {
   rtoFee: Prisma.Decimal;
   /** Snapshot column. Resolved live at settlement for drop-shipping. */
   callcenterFee: Prisma.Decimal;
-  liftSplitBp: number;
   /** Order currency (snapshot). Stamped onto the wallet transaction. */
   currencyCode: string;
   /** Units of local per 1 USD (snapshot). base = amount / exchangeRate. */
@@ -734,6 +733,40 @@ export class OrderApplyService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
+   * Which fee profile prices the PER-UNIT up-sell / cross-sell fee.
+   *
+   * A profiled order (services) uses its own. A drop-shipping order may not
+   * store a profile (`ck_orders_dropship`), but the platform still charges the
+   * per-item fee — it lives on the `dropshipping` profile: the one pinned to
+   * the order's integration, else the country's own (public first, lowest id).
+   * Every other event fee keeps its old rule: no profile, no charge.
+   */
+  private async unitFeeProfileId(
+    tx: Tx,
+    order: ApplyContext,
+  ): Promise<number | null> {
+    if (order.feeProfileId !== null) return order.feeProfileId;
+    if (order.type !== 'drop_shipping') return null;
+    const o = await tx.order.findUnique({
+      where: { id: order.id },
+      select: { integrationId: true },
+    });
+    if (o?.integrationId) {
+      const i = await tx.integration.findUnique({
+        where: { id: o.integrationId },
+        select: { feeProfileId: true },
+      });
+      if (i) return i.feeProfileId;
+    }
+    const p = await tx.profileFee.findFirst({
+      where: { operation: 'dropshipping', countryId: order.countryId },
+      orderBy: [{ public: 'desc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    return p?.id ?? null;
+  }
+
+  /**
    * Accrue a per-unit fee: charges `rate × qty` once per (order, epoch, key).
    *
    * Used for up-sell and cross-sell where the charge is the per-unit rate
@@ -747,7 +780,8 @@ export class OrderApplyService {
     feeKey: string,
     qty: number,
   ): Promise<void> {
-    if (order.feeProfileId === null || qty <= 0) return;
+    const profileId = await this.unitFeeProfileId(tx, order);
+    if (profileId === null || qty <= 0) return;
 
     const option = findFeeOption(feeKey);
     if (!option) {
@@ -758,7 +792,7 @@ export class OrderApplyService {
     }
 
     const profile = await tx.profileFee.findUnique({
-      where: { id: order.feeProfileId },
+      where: { id: profileId },
       select: { details: true },
     });
     if (!profile) return;
@@ -966,7 +1000,6 @@ export class OrderApplyService {
         liftTotal: totals.liftTotal,
         liftCostTotal: totals.liftCostTotal,
         freeGiftCost: totals.freeGiftCost,
-        liftSplitBp: order.liftSplitBp,
       });
 
       marketerPrimaryNet = s.marketerPrimaryNet;
@@ -1297,6 +1330,36 @@ export class OrderApplyService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
+   * What the per-unit up-sell / cross-sell fee WILL be when a drop-shipping
+   * order delivers — the dropshipping profile's rate × the units on the order.
+   * Nothing is accrued before delivery, so the projection has to estimate it.
+   */
+  private async projectedUnitFees(
+    tx: Tx,
+    order: ApplyContext,
+    lines: readonly { kind: string; qty: number }[],
+  ): Promise<Prisma.Decimal> {
+    const profileId = await this.unitFeeProfileId(tx, order);
+    if (profileId === null) return new D(0);
+    const profile = await tx.profileFee.findUnique({
+      where: { id: profileId },
+      select: { details: true },
+    });
+    const details = profile?.details as Record<string, Record<string, string>> | null;
+    const qtyOf = (kind: string): number =>
+      lines.filter((l) => l.kind === kind).reduce((s, l) => s + l.qty, 0);
+    let sum = new D(0);
+    for (const [key, kind] of [
+      ['order.upsell', 'up_sell'],
+      ['order.crosssell', 'cross_sell'],
+    ] as const) {
+      const raw = details?.call_center?.[key];
+      if (raw !== undefined) sum = sum.add(new D(raw).mul(qtyOf(kind)));
+    }
+    return sum;
+  }
+
+  /**
    * Write (or clear) `orders.projected_payout_base` — the `settle()` payout this
    * order WOULD produce if it delivered right now, converted to USD. Card 3 is
    * SUM(this) over a merchant's open book (031), so it is a STORED column and
@@ -1357,14 +1420,13 @@ export class OrderApplyService {
       liftTotal: totals.liftTotal,
       liftCostTotal: totals.liftCostTotal,
       freeGiftCost: totals.freeGiftCost,
-      liftSplitBp: order.liftSplitBp,
     });
 
     // Profile fees are charged to the merchant at settlement and reduce what
     // lands in his wallet; fold the accrual in so the estimate matches.
     const feesAccrued =
       order.feeProfileId === null
-        ? new D(0)
+        ? await this.projectedUnitFees(tx, order, lines)
         : ((
             await tx.orderFee.aggregate({
               where: { orderId: order.id, epoch: order.epoch },

@@ -13,24 +13,6 @@ import { proofHref } from "@/lib/api/invoices";
 const when = (iso: string | null): string =>
   iso ? new Date(iso).toLocaleString() : "—";
 
-/** One balance figure in local + USD. */
-function Money({ src, base, cur }: { src: string | null; base: string; cur: string | null }) {
-  const neg = base.trimStart().startsWith("-");
-  return (
-    <span
-      className="font-semibold tabular-nums"
-      style={{ color: neg ? "var(--color-danger)" : "var(--text-heading)" }}
-    >
-      {formatMoney(src ?? base, src && cur ? cur : "USD")}
-      {src && cur && cur !== "USD" && (
-        <span className="ms-1.5 text-[11px] font-normal text-[var(--text-faint)]">
-          ({formatUsd(base)})
-        </span>
-      )}
-    </span>
-  );
-}
-
 /**
  * The wallet's balance around ONE transaction — on every row (order payout,
  * withdrawal, invoice payment…): before, after, and what this row did. Shared by
@@ -45,31 +27,161 @@ export function BalanceDetails({
 }) {
   const change = row.status === "approved" ? row.grossBase : null;
   const cur = b.currencyCode;
-  const rows: Array<[string, React.ReactNode]> = [
-    ["Balance before", <Money key="b" src={b.beforeSrc} base={b.beforeBase} cur={cur} />],
-    [
-      "This transaction",
-      change == null ? (
-        <span className="text-[var(--text-faint)]">
-          not counted ({row.status})
-        </span>
-      ) : (
-        <Money key="c" src={row.grossSrc} base={change} cur={row.currencyCode} />
-      ),
-    ],
-    ["Balance after", <Money key="a" src={b.afterSrc} base={b.afterBase} cur={cur} />],
+  const cells: Array<{ label: string; short: string; strong?: boolean; node: React.ReactNode; inline: React.ReactNode }> = [
+    {
+      label: "Balance before",
+      short: "Before",
+      strong: true,
+      node: <BalanceFigure src={b.beforeSrc} base={b.beforeBase} cur={cur} />,
+      inline: <InlineMoney src={b.beforeSrc} base={b.beforeBase} cur={cur} />,
+    },
+    {
+      label: "This transaction",
+      short: "Amount",
+      inline:
+        change == null ? (
+          <span className="text-[var(--text-faint)]">not counted ({row.status})</span>
+        ) : (
+          <InlineMoney src={row.grossSrc} base={change} cur={row.currencyCode} signed />
+        ),
+      node:
+        change == null ? (
+          <span className="text-[12px] text-[var(--text-faint)]">
+            not counted ({row.status})
+          </span>
+        ) : (
+          <BalanceFigure src={row.grossSrc} base={change} cur={row.currencyCode} signed />
+        ),
+    },
+    {
+      label: "Balance after",
+      short: "After",
+      strong: true,
+      node: <BalanceFigure src={b.afterSrc} base={b.afterBase} cur={cur} />,
+      inline: <InlineMoney src={b.afterSrc} base={b.afterBase} cur={cur} />,
+    },
   ];
+  // Three cards side by side — one row of figures instead of three stacked
+  // rows, so the block is shorter than the old table. Stays three-across on a
+  // phone: each figure is label / amount / USD stacked, so a card only needs
+  // the width of its amount.
   return (
-    <table className="w-full text-[13px]">
-      <tbody>
-        {rows.map(([label, value]) => (
-          <tr key={label} className="border-b border-[var(--border-subtle)] last:border-0">
-            <td className="w-40 px-2.5 py-1.5 text-[var(--text-muted)]">{label}</td>
-            <td className="px-2.5 py-1.5">{value}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <>
+      {/* Phone: the original stacked rows — three cards do not fit a 375px modal. */}
+      <table className="w-full text-[13px] sm:hidden">
+        <tbody>
+          {cells.map((c) => (
+            <tr key={c.label} className="border-b border-[var(--border-subtle)] last:border-0">
+              <td className="w-36 px-2.5 py-1.5 text-[var(--text-muted)]">{c.label}</td>
+              <td className="px-2.5 py-1.5">{c.inline}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {/* sm and up: three cards side by side. */}
+    <div className="hidden grid-cols-3 gap-2 p-2 sm:grid">
+      {cells.map((c) => (
+        <div
+          key={c.label}
+          className={
+            "min-w-0 rounded-[var(--radius-md)] border px-2 py-1.5 sm:px-3 sm:py-2 " +
+            (c.strong
+              ? "border-[var(--border-strong,var(--border-subtle))] bg-[var(--surface-muted)]"
+              : "border-[var(--border-subtle)]")
+          }
+        >
+          <div className="text-[10px] font-bold uppercase tracking-wide text-[var(--text-faint)]">
+            <span className="sm:hidden">{c.short}</span>
+            <span className="hidden truncate sm:inline">{c.label}</span>
+          </div>
+          <div className="mt-0.5">{c.node}</div>
+        </div>
+      ))}
+    </div>
+    </>
+  );
+}
+
+/** The original one-line figure: "113.00 SAR ($30.13)" — used in the phone rows. */
+function InlineMoney({
+  src,
+  base,
+  cur,
+  signed,
+}: {
+  src: string | null;
+  base: string;
+  cur: string | null;
+  signed?: boolean;
+}) {
+  const neg = base.trimStart().startsWith("-");
+  return (
+    <span
+      className="font-semibold tabular-nums"
+      style={{
+        color: neg
+          ? "var(--color-danger)"
+          : signed
+            ? "var(--color-success)"
+            : "var(--text-heading)",
+      }}
+    >
+      {formatMoney(src ?? base, src && cur ? cur : "USD")}
+      {src && cur && cur !== "USD" && (
+        <span className="ms-1.5 text-[11px] font-normal text-[var(--text-faint)]">
+          ({formatUsd(base)})
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** One balance figure: local amount on top, USD underneath (never wider than the amount). */
+function BalanceFigure({
+  src,
+  base,
+  cur,
+  signed,
+}: {
+  src: string | null;
+  base: string;
+  cur: string | null;
+  /** Colour by direction: green = money earned, red = money to pay. */
+  signed?: boolean;
+}) {
+  const neg = base.trimStart().startsWith("-");
+  const local = src && cur && cur !== "USD";
+  const text = formatMoney(src ?? base, src && cur ? cur : "USD");
+  // Split "10,164.09 SAR" into the figure and its currency so a phone can stack
+  // them (a narrow card must never break a number in the middle).
+  const m = /^(-?[\d.,]+)\s*(.*)$/.exec(text.trim());
+  const num = m ? m[1] : text;
+  const unit = m ? m[2] : "";
+  return (
+    <div className="tabular-nums leading-tight">
+      <div
+        className="text-[14px] font-semibold sm:text-[15px]"
+        style={{
+          color: neg
+            ? "var(--color-danger)"
+            : signed
+              ? "var(--color-success)"
+              : "var(--text-heading)",
+        }}
+      >
+        <span className="whitespace-nowrap">{num}</span>
+        {unit && (
+          <span className="block text-[11px] font-semibold sm:ms-1 sm:inline sm:text-[15px]">
+            {unit}
+          </span>
+        )}
+      </div>
+      {local && (
+        <div className="whitespace-nowrap text-[10px] text-[var(--text-faint)] sm:text-[11px]">
+          {formatUsd(base)}
+        </div>
+      )}
+    </div>
   );
 }
 

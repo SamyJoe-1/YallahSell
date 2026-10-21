@@ -65,14 +65,14 @@ describe('settle — the owner’s worked example', () => {
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('175.00');
     expect(s.payout.toFixed(2)).toBe('175.00');
   });
 
-  it('splits lift profit 50/50 and leaves no cent unallocated', () => {
-    // Lift profit of 60 → 30 to each side.
+  it('gives the merchant ALL the lift profit — no split, no company share', () => {
+    // Lift profit of 60 → 60 to the merchant, 0 to the company. Our cut is the
+    // fee profile's per-unit fee, settled as a normal fee.
     const s = settle({
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
@@ -82,36 +82,16 @@ describe('settle — the owner’s worked example', () => {
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
-    expect(s.marketerLiftNet.toFixed(2)).toBe('30.00');
-    expect(s.companyLiftNet.toFixed(2)).toBe('30.00');
-    expect(s.payout.toFixed(2)).toBe('205.00'); // 175 + 30
-  });
-
-  it('company share is a REMAINDER, so an odd cent cannot vanish', () => {
-    // Lift profit 0.01 at 50/50. Two independent roundings would give
-    // 0.01 + 0.01 = 0.02 out of 0.01, inventing a cent.
-    const s = settle({
-      primaryTotal: D(0),
-      primaryCostTotal: D(0),
-      deliveryFee: D(0),
-      rtoFee: D(0),
-      callcenterFee: D(0),
-      liftTotal: D('0.01'),
-      liftCostTotal: D(0),
-      freeGiftCost: D(0),
-      liftSplitBp: 5000,
-    });
-    const total = s.marketerLiftNet.add(s.companyLiftNet);
-    expect(total.toFixed(2)).toBe('0.01');
+    expect(s.marketerLiftNet.toFixed(2)).toBe('60.00');
+    expect(s.companyLiftNet.toFixed(2)).toBe('0.00');
+    expect(s.payout.toFixed(2)).toBe('235.00'); // 175 + 60
   });
 });
 
 describe('settle — the free gift rules', () => {
-  it('deducts the gift from the marketer’s HALF of the lift, after the split', () => {
-    // Owner's example: he was going to get 30, the gift cost 10, he gets 20 —
-    // and the company keeps its own 30 untouched.
+  it('deducts the gift from the merchant’s lift profit', () => {
+    // He was going to get 60, the gift cost 10, he gets 50.
     const s = settle({
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
@@ -121,14 +101,13 @@ describe('settle — the free gift rules', () => {
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(10),
-      liftSplitBp: 5000,
     });
-    expect(s.marketerLiftNet.toFixed(2)).toBe('20.00');
-    expect(s.companyLiftNet.toFixed(2)).toBe('30.00');
+    expect(s.marketerLiftNet.toFixed(2)).toBe('50.00');
+    expect(s.companyLiftNet.toFixed(2)).toBe('0.00');
   });
 
   it('NEVER lets a gift eat into the original profit — it floors at zero', () => {
-    // Gift of 500 against a marketer lift of 30. The original 175 is untouchable.
+    // Gift of 500 against a lift profit of 60. The original 175 is untouchable.
     const s = settle({
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
@@ -138,13 +117,12 @@ describe('settle — the free gift rules', () => {
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(500),
-      liftSplitBp: 5000,
     });
     expect(s.marketerLiftNet.toFixed(2)).toBe('0.00');
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('175.00');
     expect(s.payout.toFixed(2)).toBe('175.00');
     // The overflow is the company's to absorb, and it is reported, not hidden.
-    expect(s.giftOverflow.toFixed(2)).toBe('470.00');
+    expect(s.giftOverflow.toFixed(2)).toBe('440.00');
   });
 });
 
@@ -159,7 +137,6 @@ describe('settle — losses are reported, not clamped', () => {
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('-325.00');
     expect(s.payout.toFixed(2)).toBe('-325.00');
@@ -178,7 +155,6 @@ describe('settle — the RTO fee (returned drop-shipping)', () => {
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('175.00');
     expect(s.payout.toFixed(2)).toBe('175.00');
@@ -194,7 +170,6 @@ describe('settle — the RTO fee (returned drop-shipping)', () => {
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('160.00'); // 200 − 25 − 15
   });
@@ -213,13 +188,12 @@ describe('settle — the call-centre fee (delivered drop-shipping)', () => {
       liftTotal: D(0),
       liftCostTotal: D(0),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('167.00');
     expect(s.payout.toFixed(2)).toBe('167.00');
   });
 
-  it('is independent of the lift split — it bites primaryNet, not the lift', () => {
+  it('is independent of the lift — it bites primaryNet, not the lift', () => {
     const s = settle({
       primaryTotal: D(1000),
       primaryCostTotal: D(800),
@@ -229,11 +203,10 @@ describe('settle — the call-centre fee (delivered drop-shipping)', () => {
       liftTotal: D(200),
       liftCostTotal: D(140),
       freeGiftCost: D(0),
-      liftSplitBp: 5000,
     });
     expect(s.marketerPrimaryNet.toFixed(2)).toBe('167.00');
-    expect(s.marketerLiftNet.toFixed(2)).toBe('30.00');
-    expect(s.payout.toFixed(2)).toBe('197.00'); // 167 + 30
+    expect(s.marketerLiftNet.toFixed(2)).toBe('60.00');
+    expect(s.payout.toFixed(2)).toBe('227.00'); // 167 + 60
   });
 });
 

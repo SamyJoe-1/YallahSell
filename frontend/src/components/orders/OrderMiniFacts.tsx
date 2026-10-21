@@ -264,6 +264,12 @@ export function MiniFinance({
               value: neg(isDelivered ? m.operationFee : (m.estimatedOperationFee ?? "0.00")),
               tone: "danger",
             },
+            // Per-item up-sell / cross-sell fee, straight from the fee profile.
+            ...m.liftFeeLines.map((f) => ({
+              label: f.label,
+              value: neg(f.amount),
+              tone: "danger" as const,
+            })),
           ]
       : order.fees.length === 0
         ? [{ label: t("orders.financeNoFees"), value: "—", tone: "muted" }]
@@ -276,7 +282,10 @@ export function MiniFinance({
   // Primary Profit == Total Profit (no up/cross-sell uplift) ⇒ one "Profit" line.
   const profitCollapsed = Number(m.primaryProfit) === Number(m.totalProfit);
   const estimatedProfit = (
-    Number(m.payableTotal) - Number(m.productCost) - Number(m.estimatedOperationFee ?? "0")
+    Number(m.payableTotal) -
+    Number(m.productCost) -
+    Number(m.estimatedOperationFee ?? "0") -
+    Number(m.liftFee)
   ).toFixed(2);
   const baseMerchantLines: Line[] = isVoid
     ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]

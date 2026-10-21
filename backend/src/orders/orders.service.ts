@@ -87,6 +87,14 @@ import {
   type RollupScope,
 } from './order-money-rollup.service';
 import { projectDeliveredFeeLines, sumFeeLines } from './fee-projection';
+import {
+  LIFT_FEE_KEYS,
+  liftRatesOf,
+  pickDropProfileId,
+  projectLiftFeeLines,
+  sumLiftFeeLines,
+  type LiftFeeRates,
+} from './lift-fees';
 import { SellPriceService } from '../pricing/sell-price.service';
 
 /**
@@ -2043,6 +2051,26 @@ export class OrdersService {
    * estimate and the eventual settled number are the SAME figure — never a
    * separate calculation that could drift from it.
    */
+  private async dropLiftRates(
+    countryId: number,
+    pinnedProfileId: number | null,
+  ): Promise<LiftFeeRates | null> {
+    const profiles = await this.db.profileFee.findMany({
+      where: {
+        OR: [
+          ...(pinnedProfileId !== null ? [{ id: pinnedProfileId }] : []),
+          { operation: 'dropshipping' as const, countryId },
+        ],
+      },
+      select: { id: true, countryId: true, public: true, details: true },
+    });
+    const id = pickDropProfileId(profiles, countryId, pinnedProfileId);
+    const row = profiles.find((p) => p.id === id);
+    return row
+      ? liftRatesOf(row.details as Record<string, Record<string, string>> | null)
+      : null;
+  }
+
   private async estimateShipmentFees(
     countryId: number,
     primaryProductIds: number[],
@@ -2140,6 +2168,7 @@ export class OrdersService {
         feesTotal: true,
         grandTotal: true,
         finalTotal: true,
+        integration: { select: { feeProfileId: true } },
         items: {
           select: {
             kind: true,
@@ -2260,6 +2289,51 @@ export class OrdersService {
       offers.map((p) => [`${p.productId}:${p.countryId}`, p.deliveryFeeOverride]),
     );
 
+    // Per-unit up-sell / cross-sell rates of drop-shipping orders (lift-fees.ts):
+    // ONE read for the page — the dropshipping profiles of its countries plus
+    // any integration-pinned one.
+    const dropOrders = orders.filter(
+      (o) => o.type === 'drop_shipping' && o.feeProfileId === null,
+    );
+    const pinnedIds = [
+      ...new Set(
+        dropOrders
+          .map((o) => o.integration?.feeProfileId)
+          .filter((p): p is number => typeof p === 'number'),
+      ),
+    ];
+    const dropProfiles = dropOrders.length
+      ? await this.db.profileFee.findMany({
+          where: {
+            OR: [
+              {
+                operation: 'dropshipping',
+                countryId: { in: [...new Set(dropOrders.map((o) => o.countryId))] },
+              },
+              ...(pinnedIds.length ? [{ id: { in: pinnedIds } }] : []),
+            ],
+          },
+          select: { id: true, countryId: true, public: true, details: true },
+        })
+      : [];
+    const projectedLiftFee = (o: (typeof orders)[number]): Prisma.Decimal => {
+      const pid = pickDropProfileId(
+        dropProfiles,
+        o.countryId,
+        o.integration?.feeProfileId ?? null,
+      );
+      const row = dropProfiles.find((p) => p.id === pid);
+      if (!row) return ZERO;
+      const qty = (kind: string) =>
+        o.items.filter((i) => i.kind === kind).reduce((n, i) => n + i.qty, 0);
+      return sumLiftFeeLines(
+        projectLiftFeeLines(
+          liftRatesOf(row.details as Record<string, Record<string, string>> | null),
+          { upsell: qty('up_sell'), crosssell: qty('cross_sell') },
+        ),
+      );
+    };
+
     const entries: Array<[string, string]> = [];
     for (const o of orders) {
       const accrued = accruedBy.get(o.id.toString()) ?? ZERO;
@@ -2311,15 +2385,25 @@ export class OrdersService {
           liftTotal: totals.liftTotal,
           liftCostTotal: totals.liftCostTotal,
           freeGiftCost: totals.freeGiftCost,
-          liftSplitBp: o.liftSplitBp,
         });
         // Not delivered yet → the fees the delivered outcome WILL charge, not
         // just what has accrued so far (before delivery most of the profile's
         // events have not fired, so "accrued" alone overstates the profit).
+        // Drop-shipping: the per-unit up/cross-sell fee. Already inside
+        // `feesNow` once accrued; before delivery it is projected here.
+        const hasAccruedLift = [...(keysBy.get(o.id.toString())?.keys() ?? [])].some(
+          (k) => LIFT_FEE_KEYS.includes(k),
+        );
+        const dropLift =
+          o.feeProfileId === null &&
+          !hasAccruedLift &&
+          (o.status !== 'delivered' || isUnpaid(o))
+            ? projectedLiftFee(o)
+            : ZERO;
         const fees =
           o.feeProfileId !== null && !OPEN_END.includes(o.status)
             ? projectDeliveredFees(o)
-            : feesNow;
+            : feesNow.add(dropLift);
         badge = {
           kind:
             o.status === 'delivered' && !isUnpaid(o) ? 'actual' : 'estimated',
@@ -2456,6 +2540,7 @@ export class OrdersService {
                 // note blank AND no platform row is joined.
                 label: true,
                 type: true,
+                feeProfileId: true,
                 // The clickable destination AND the display name, wherever this
                 // platform keeps them. Tiny nullable joins beat denormalized
                 // columns that would go stale the day a merchant moves domain
@@ -2550,10 +2635,22 @@ export class OrdersService {
               )
             : null;
 
+        // Per-unit up-sell / cross-sell rates of a drop-shipping order — the
+        // `dropshipping` fee profile (integration's own, else the country's).
+        // Read here, inside the cached document, like the shipment estimate.
+        const liftFeeRates =
+          order.type === 'drop_shipping'
+            ? await this.dropLiftRates(
+                order.countryId,
+                order.integration?.feeProfileId ?? null,
+              )
+            : null;
+
         return {
           ...order,
           currencySymbol,
           countryName: countryRow?.nameEn ?? null,
+          liftFeeRates,
           estimatedDeliveryFee: estimatedFees?.deliveryFee ?? null,
           estimatedCallcenterFee: estimatedFees?.callcenterFee ?? null,
           items: order.items.map((i) => ({
@@ -2642,7 +2739,6 @@ export class OrdersService {
       liftTotal: totals.liftTotal,
       liftCostTotal: totals.liftCostTotal,
       freeGiftCost: totals.freeGiftCost,
-      liftSplitBp: doc.liftSplitBp,
     });
 
     return {

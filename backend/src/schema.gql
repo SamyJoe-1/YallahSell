@@ -3700,6 +3700,16 @@ type OrderPage {
 }
 
 type OrderPickerCategory {
+  """
+  Drop-shipping only. The per-unit up-sell / cross-sell fee from the dropshipping fee profile: accrued rows once billed, the projected rate × units before. "0.00" when none.
+  """
+  liftFee: String!
+
+  """
+  The lines behind `liftFee`, each labelled with its per-item rate. Drop-shipping only.
+  """
+  liftFeeLines: [OrderFee!]!
+
   id: Int!
   nameAr: String!
   nameEn: String!
@@ -6092,4 +6102,7 @@ enum WalletTxnStatus {
   approved
   pending
   rejected
-}
+}  callcenterFee: String!
+  deliveryLegFee: String!
+  liftFeesTotal: String!
+  liftNetAfterFees: String!

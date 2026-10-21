@@ -520,6 +520,7 @@ export class WalletService {
           liftCostTotal: true,
           freeGiftCost: true,
           deliveryFee: true,
+          callcenterFee: true,
           rtoFee: true,
           marketerPrimaryNet: true,
           marketerLiftNet: true,
@@ -571,16 +572,29 @@ export class WalletService {
       const primaryNet = order.marketerPrimaryNet ?? ZERO;
       const liftNet = order.marketerLiftNet ?? ZERO;
       const feesTotal = order.feesTotal ?? ZERO;
+      // The fee profile's per-unit up-sell / cross-sell lines, read straight
+      // from the accrued fee rows — never a number invented here.
+      const liftFees = fees
+        .filter((f) => f.feeKey === 'order.upsell' || f.feeKey === 'order.crosssell')
+        .reduce((s, f) => s.add(f.amount), ZERO);
       base.breakdown = {
         primaryTotal: order.primaryTotal.toFixed(2),
         primaryCostTotal: order.primaryCostTotal.toFixed(2),
-        deliveryFee: order.deliveryFee.toFixed(2),
+        // Delivery + the call-centre leg that rides with it on a delivered
+        // drop-shipping order — the two are deducted together in primaryNet
+        // (order-money.ts), so the drawer/print must show them together or the
+        // lines stop adding up to the net.
+        deliveryFee: order.deliveryFee.add(order.callcenterFee).toFixed(2),
+        callcenterFee: order.callcenterFee.toFixed(2),
+        deliveryLegFee: order.deliveryFee.toFixed(2),
         rtoFee: order.rtoFee.toFixed(2),
         primaryNet: primaryNet.toFixed(2),
         liftTotal: order.liftTotal.toFixed(2),
         liftCostTotal: order.liftCostTotal.toFixed(2),
         liftProfit: order.liftTotal.sub(order.liftCostTotal).toFixed(2),
         marketerLiftNet: liftNet.toFixed(2),
+        liftFeesTotal: liftFees.toFixed(2),
+        liftNetAfterFees: liftNet.sub(liftFees).toFixed(2),
         companyLiftNet: (order.companyLiftNet ?? ZERO).toFixed(2),
         freeGiftCost: order.freeGiftCost.toFixed(2),
         feesTotal: feesTotal.toFixed(2),

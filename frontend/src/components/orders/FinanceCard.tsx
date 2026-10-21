@@ -128,6 +128,12 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
           value: neg(isDelivered ? m.operationFee : (m.estimatedOperationFee ?? "0.00")),
           tone: "danger",
         },
+        // Per-item up-sell / cross-sell fee, straight from the fee profile.
+        ...m.liftFeeLines.map((f) => ({
+          label: f.label,
+          value: neg(f.amount),
+          tone: "danger" as const,
+        })),
       ];
     }
     if (order.fees.length === 0) {
@@ -139,7 +145,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
       tone: "danger" as const,
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isVoid, isDrop, isReturned, isDelivered, order.fees, m.operationFee, m.estimatedOperationFee]);
+  }, [isVoid, isDrop, isReturned, isDelivered, order.fees, m.operationFee, m.estimatedOperationFee, m.liftFeeLines]);
 
   // ── Merchant ──────────────────────────────────────────────────────────────
   // When up/cross-sells added nothing, Primary Profit and Total Profit are the
@@ -148,7 +154,10 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
   const profitCollapsed =
     Number(m.primaryProfit) === Number(m.totalProfit);
   const estimatedProfit = (
-    Number(m.payableTotal) - Number(m.productCost) - Number(m.estimatedOperationFee ?? "0")
+    Number(m.payableTotal) -
+    Number(m.productCost) -
+    Number(m.estimatedOperationFee ?? "0") -
+    Number(m.liftFee)
   ).toFixed(2);
   const merchantLines: Line[] = isVoid
     ? [{ label: t("orders.financeVoid"), value: "—", tone: "muted" }]

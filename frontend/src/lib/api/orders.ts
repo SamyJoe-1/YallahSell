@@ -231,6 +231,13 @@ export interface OrderMoney {
    * Same figure `operationFee` will snapshot once delivered. Null otherwise.
    */
   estimatedOperationFee: string | null;
+  /**
+   * Drop-shipping: the per-unit up-sell / cross-sell fee from the dropshipping
+   * fee profile — accrued once billed, projected before. "0.00" when none.
+   */
+  liftFee: string;
+  /** The lines behind `liftFee`, each labelled with its per-item rate. */
+  liftFeeLines: { feeKey: string; label: string; amount: string }[];
   liftSplitBp: number;
   marketerPrimaryNet: string;
   marketerLiftNet: string;
@@ -689,7 +696,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
          paymentOn
          money {
            primaryTotal liftTotal grandTotal primaryCostTotal liftCostTotal
-           freeGiftCost deliveryFee rtoFee callcenterFee operationFee estimatedOperationFee liftSplitBp marketerPrimaryNet
+           freeGiftCost deliveryFee rtoFee callcenterFee operationFee estimatedOperationFee liftFee liftFeeLines { feeKey label amount } liftSplitBp marketerPrimaryNet
            marketerLiftNet companyLiftNet payout giftOverflow feesTotal isSettled
            finalTotal payableTotal liftPercent
            productCost primaryProfit totalProfit platformShare merchantNet

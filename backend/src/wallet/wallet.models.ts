@@ -250,13 +250,22 @@ export class WalletTxnBreakdownModel {
   /** All figures in the order's currency; this is the settle() math, echoed. */
   @Field() primaryTotal!: string;
   @Field() primaryCostTotal!: string;
+  /** Delivery leg + call-centre leg together (what primaryNet deducts). */
   @Field() deliveryFee!: string;
+  /** The call-centre leg on its own (already inside `deliveryFee`). */
+  @Field() callcenterFee!: string;
+  /** The delivery leg on its own (`deliveryFee` − `callcenterFee`). */
+  @Field() deliveryLegFee!: string;
   @Field() rtoFee!: string;
   @Field() primaryNet!: string;
   @Field() liftTotal!: string;
   @Field() liftCostTotal!: string;
   @Field() liftProfit!: string;
   @Field() marketerLiftNet!: string;
+  /** Per up-sell / cross-sell fee lines from the fee profile (order_fees). */
+  @Field() liftFeesTotal!: string;
+  /** marketerLiftNet − liftFeesTotal: the lift profit the merchant really keeps. */
+  @Field() liftNetAfterFees!: string;
   @Field() companyLiftNet!: string;
   @Field() freeGiftCost!: string;
   @Field() feesTotal!: string;

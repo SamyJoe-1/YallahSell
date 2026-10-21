@@ -9,6 +9,7 @@ import {
   type WalletTxnDetail,
 } from "@/lib/api/wallet";
 import { proofHref } from "@/lib/api/invoices";
+import { feeDetailLines } from "@/lib/wallet-fee-details";
 
 /**
  * One wallet transaction as an official A4 document, opened in its own tab
@@ -19,7 +20,7 @@ import { proofHref } from "@/lib/api/invoices";
  * amounts right-aligned — what an accountant files. Everything the details
  * pop-up shows is here: the transaction, the wallet balance before / after it,
  * a withdrawal's or invoice payment's request trail, and for an order its full
- * settlement breakdown, fee lines and ledger split.
+ * settlement breakdown and fee details.
  */
 export default function WalletTxnPrintPage() {
   const { id } = useParams<{ id: string }>();
@@ -138,61 +139,65 @@ export default function WalletTxnPrintPage() {
 
       {b && (
         <div className="cols">
-          <Section title={`Primary (${cur})`}>
+          <Section title={`Primary Profit (${cur})`}>
             <Line k="Primary total" v={formatMoney(b.primaryTotal, cur)} />
             <Line k="Primary cost" v={formatMoney(`-${b.primaryCostTotal}`, cur)} />
-            <Line k="Delivery fee" v={formatMoney(`-${b.deliveryFee}`, cur)} />
+            <Line
+              k={Number(b.callcenterFee) > 0 ? "Operation fees" : "Delivery fee"}
+              v={formatMoney(`-${b.deliveryFee}`, cur)}
+            />
             {Number(b.rtoFee) > 0 && <Line k="RTO fee" v={formatMoney(`-${b.rtoFee}`, cur)} />}
             <Line k="Primary net" v={formatMoney(b.primaryNet, cur)} strong />
           </Section>
-          <Section title={`Lift (${cur})`}>
+          <Section title={`Profit Lift (${cur})`}>
             <Line k="Lift total" v={formatMoney(b.liftTotal, cur)} />
             <Line k="Lift cost" v={formatMoney(`-${b.liftCostTotal}`, cur)} />
-            <Line k="Lift profit" v={formatMoney(b.liftProfit, cur)} />
+            {Number(b.liftFeesTotal) > 0 && (
+              <Line k="Up/cross-sell fees" v={formatMoney(`-${b.liftFeesTotal}`, cur)} />
+            )}
             {Number(b.freeGiftCost) > 0 && (
               <Line k="Free-gift cost" v={formatMoney(`-${b.freeGiftCost}`, cur)} />
             )}
-            <Line k="Merchant lift net" v={formatMoney(b.marketerLiftNet, cur)} strong />
+            <Line k="Merchant lift net" v={formatMoney(b.liftNetAfterFees, cur)} strong />
           </Section>
         </div>
       )}
 
       {b && (
-        <Section title="Result">
-          {Number(b.feesTotal) > 0 && <Line k="Fees charged" v={formatMoney(`-${b.feesTotal}`, cur)} />}
-          <Line k="Payout" v={formatMoney(b.payout, cur)} strong />
-          <Line k="FX rate (local per USD)" v={b.exchangeRate} />
-        </Section>
-      )}
-
-      {(detail.fees.length > 0 || detail.costLines.length > 0) && (
         <div className="cols">
-          {detail.fees.length > 0 && (
-            <Section title="Fee lines">
-              {detail.fees.map((f) => (
-                <Line key={f.feeKey} k={f.label} v={formatMoney(f.amount, cur)} />
-              ))}
-            </Section>
-          )}
-          {detail.costLines.length > 0 && (
+          <Section title="Result">
+            <Line k="Primary profit" v={formatMoney(b.primaryNet, cur)} />
+            <Line k="Lift profit" v={formatMoney(b.liftNetAfterFees, cur)} />
+            {Number(b.feesTotal) - Number(b.liftFeesTotal) > 0 && (
+              <Line
+                k="Other fees charged"
+                v={formatMoney(`-${(Number(b.feesTotal) - Number(b.liftFeesTotal)).toFixed(2)}`, cur)}
+              />
+            )}
+            <Line k="Payout" v={`${formatMoney(b.payout, cur)} (${formatUsd(r.grossBase)})`} strong />
+            <Line k="FX rate (local per USD)" v={b.exchangeRate} />
+          </Section>
+          {detail.costLines.length > 0 ? (
             <Section title="Product cost">
               {detail.costLines.map((l, i) => (
                 <Line key={i} k={`#${l.productId} · ${l.kind} × ${l.qty}`} v={formatMoney(l.lineCost, cur)} />
               ))}
             </Section>
+          ) : (
+            <div />
           )}
         </div>
       )}
 
-      {detail.ledger.length > 0 && (
-        <Section title="Ledger split">
-          {detail.ledger.map((l, i) => (
-            <Line
-              key={i}
-              k={`${l.account} (${l.reason})`}
-              v={`${formatMoney(l.amount, cur)} · ${formatUsd(l.baseAmount)}`}
-            />
-          ))}
+      {b && (
+        <Section title="Fees Details">
+          {feeDetailLines(detail).length === 0 ? (
+            <Line k="No fees on this order" v="—" />
+          ) : (
+            feeDetailLines(detail).map((f, i) => (
+              <Line key={i} k={f.label} v={formatMoney(`-${f.amount}`, cur)} />
+            ))
+          )}
         </Section>
       )}
 

@@ -24,8 +24,10 @@
  * one is always zero. `callcenterFee` is the call-centre leg that rides
  * ALONGSIDE `deliveryFee` on a DELIVERED drop-shipping order (0 on a returned
  * one, 0 for every non-drop type), so it is subtracted next to it, not instead.
- *   marketerLift    = liftProfit × liftSplitBp / 10000
- *   companyLift     = liftProfit − marketerLift
+ *   marketerLift    = liftProfit            (the merchant keeps ALL of it)
+ *   companyLift     = 0                     (our cut is the fee profile's per-unit
+ *                                            up-sell / cross-sell fee, charged as a
+ *                                            normal fee — never a share of profit)
  *   marketerLiftNet = max(0, marketerLift − freeGiftCost)
  *   payout          = primaryNet + marketerLiftNet
  *
@@ -56,7 +58,6 @@ type Dec = Prisma.Decimal;
 const D = Prisma.Decimal;
 
 const ZERO = new D(0);
-const BP_SCALE = new D(10000);
 
 /** Round half-up to 2dp. Applied once, at the boundary — never mid-chain. */
 function money(v: Dec): Dec {
@@ -165,8 +166,6 @@ export interface SettlementInput {
   liftTotal: Dec;
   liftCostTotal: Dec;
   freeGiftCost: Dec;
-  /** Basis points of the lift going to the marketer. 5000 = 50/50. */
-  liftSplitBp: number;
 }
 
 export interface Settlement {
@@ -193,21 +192,12 @@ export function settle(i: SettlementInput): Settlement {
     .sub(i.callcenterFee)
     .sub(i.rtoFee);
 
-  // ROUNDING ORDER IS LOAD-BEARING, and getting it wrong invents money.
-  //
-  // The marketer's share is rounded FIRST, and the company takes what is
-  // literally left. Rounding the two halves independently is the bug: a lift
-  // profit of 0.01 splits into 0.005 and 0.005, each of which rounds half-up to
-  // 0.01, and 0.01 has become 0.02. Across a day of orders that is a real,
-  // unexplainable discrepancy between the ledger and the sum of its parts.
-  //
-  // Taking the remainder from an ALREADY-ROUNDED total means the two shares add
-  // back to it exactly, by construction, whatever the split is.
+  // No split: the merchant takes the whole lift profit. The platform's cut on
+  // an up-sell / cross-sell is the fee profile's per-unit fee, which settles as
+  // a normal `fees` ledger row — taking a share of profit on top double-charged.
   const liftProfit = money(i.liftTotal.sub(i.liftCostTotal));
-  const marketerLift = money(
-    liftProfit.mul(new D(i.liftSplitBp)).div(BP_SCALE),
-  );
-  const companyLift = liftProfit.sub(marketerLift);
+  const marketerLift = liftProfit;
+  const companyLift = ZERO;
 
   const marketerLiftRaw = marketerLift.sub(i.freeGiftCost);
   const marketerLiftNet = marketerLiftRaw.isNegative()

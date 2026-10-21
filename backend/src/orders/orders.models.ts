@@ -571,6 +571,16 @@ export class OrderMoneyModel {
   platformShare!: string;
   @Field({
     description:
+      'Drop-shipping only. The per-unit up-sell / cross-sell fee from the dropshipping fee profile: accrued rows once billed, the projected rate × units before. "0.00" when none.',
+  })
+  liftFee!: string;
+  @Field(() => [OrderFeeModel], {
+    description:
+      'The lines behind `liftFee`, each labelled with its per-item rate. Drop-shipping only.',
+  })
+  liftFeeLines!: OrderFeeModel[];
+  @Field({
+    description:
       'Non-drop-shipping "Profit" line: payableTotal − feesTotal, i.e. the order value net of every profile fee owed. "0.00" of interest only to non-drop orders.',
   })
   merchantNet!: string;

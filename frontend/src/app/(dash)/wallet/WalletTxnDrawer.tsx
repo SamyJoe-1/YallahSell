@@ -8,6 +8,7 @@ import { Pill, TONE_CLASS } from "@/components/table/cells";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
 import { BalanceDetails, PaymentDetails } from "./PaymentDetails";
+import { feeDetailLines } from "@/lib/wallet-fee-details";
 import {
   fetchWalletTransaction,
   formatMoney,
@@ -23,8 +24,8 @@ import {
  * One wallet transaction, expanded — opened by the grid's "Details" action.
  *
  * For a kind-'order' row it shows exactly what the owner asked for: the order
- * it came from, the fee lines, the product cost lines, the `order_ledger` split
- * that produced the amount, and the settlement math echoed line by line.
+ * it came from, the product cost lines, the Fees Details (operation legs, profile fees,
+ * per-item up/cross-sell fees) and the settlement math echoed line by line.
  *
  * If the caller holds `wallet.review`, the footer carries the three accountant
  * actions. Approving / holding / rejecting moves the wallet cards; it never
@@ -180,6 +181,8 @@ export function WalletTxnDrawer({
   const cur = detail?.row.currencyCode ?? txn?.currencyCode ?? "";
   const b = detail?.breakdown;
   const isOrder = (detail?.row.kind ?? txn?.kind) === "order";
+  // Total pieces on the order (every line kind) — clearer than the internal epoch.
+  const pcs = (detail?.costLines ?? []).reduce((s, l) => s + l.qty, 0);
   const status = detail?.row.status ?? txn?.status;
 
   return (
@@ -203,9 +206,22 @@ export function WalletTxnDrawer({
       }
       footer={
         <div className="flex w-full items-center justify-between gap-2">
-          <Button size="sm" variant="outline" onClick={onClose}>
-            Close
-          </Button>
+          <span className="flex gap-2">
+            <Button size="sm" variant="outline" onClick={onClose}>
+              Close
+            </Button>
+            {txn && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  window.open(`/print/wallet-txn/${txn.id}`, "_blank", "noopener")
+                }
+              >
+                Print
+              </Button>
+            )}
+          </span>
           {canReview && isOrder && (
             <span className="flex gap-2">
               {status !== "pending" && (
@@ -245,7 +261,48 @@ export function WalletTxnDrawer({
       {detail && (
         <div className="space-y-2">
           {/* One header strip replaces the two Transaction / Order cards. */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          {/* Phone: only what matters as pills (order, status, note); the rest is
+              one quiet line. The amounts are already in the balance block. */}
+          <div className="space-y-1 sm:hidden">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isOrder && detail.row.orderId && (
+                <Fact
+                  label="Order"
+                  tone="info"
+                  value={
+                    <button
+                      type="button"
+                      className="font-mono hover:underline"
+                      onClick={() => {
+                        onClose();
+                        router.push(`/orders/${detail.row.orderId}`);
+                      }}
+                    >
+                      #{detail.row.orderId}
+                    </button>
+                  }
+                />
+              )}
+              {isOrder && detail.orderStatus && (
+                <Fact label="Status" tone={orderTone(detail.orderStatus)} value={detail.orderStatus} />
+              )}
+              {!isOrder && <Fact label="Kind" tone="info" value={detail.row.kind} />}
+              {detail.row.note && !detail.payment && (
+                <Fact label="Note" tone="warning" value={detail.row.note} />
+              )}
+            </div>
+            <p className="text-[11px] text-[var(--text-faint)]">
+              {[
+                isOrder ? detail.orderType : null,
+                isOrder && pcs > 0 ? `${pcs} pcs` : null,
+                new Date(detail.row.createdAt).toLocaleString(),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
+
+          <div className="hidden flex-wrap items-center gap-1.5 sm:flex">
             <Fact
               label="USD"
               tone={detail.row.grossBase.trimStart().startsWith("-") ? "danger" : "success"}
@@ -287,7 +344,7 @@ export function WalletTxnDrawer({
             {isOrder && detail.orderStatus && (
               <Fact label="Status" tone={orderTone(detail.orderStatus)} value={detail.orderStatus} />
             )}
-            {isOrder && <Fact label="Epoch" value={detail.row.epoch} />}
+            {isOrder && pcs > 0 && <Fact label="Items" value={`${pcs} pcs`} />}
             {detail.row.note && !detail.payment && (
               <Fact label="Note" tone="warning" value={detail.row.note} />
             )}
@@ -313,87 +370,60 @@ export function WalletTxnDrawer({
 
           {b && (
             <div className="grid gap-2 md:grid-cols-2">
-              <Tbl title={`Primary (${cur})`}>
+              <Tbl title={`Primary Profit (${cur})`}>
+                <Row label="Primary total" value={formatMoney(b.primaryTotal, cur)} />
+                <Row label="Primary cost" value={formatMoney(`-${b.primaryCostTotal}`, cur)} />
                 <Row
-                  label="Primary total"
-                  value={formatMoney(b.primaryTotal, cur)}
-                />
-                <Row
-                  label="Primary cost"
-                  value={formatMoney(`-${b.primaryCostTotal}`, cur)}
-                />
-                <Row
-                  label="Delivery fee"
+                  label={Number(b.callcenterFee) > 0 ? "Operation fees" : "Delivery fee"}
                   value={formatMoney(`-${b.deliveryFee}`, cur)}
                 />
                 {Number(b.rtoFee) > 0 && (
-                  <Row
-                    label="RTO fee"
-                    value={formatMoney(`-${b.rtoFee}`, cur)}
-                  />
+                  <Row label="RTO fee" value={formatMoney(`-${b.rtoFee}`, cur)} />
                 )}
-                <Row
-                  strong
-                  label="= Primary net"
-                  value={formatMoney(b.primaryNet, cur)}
-                />
+                <Row strong label="= Primary net" value={formatMoney(b.primaryNet, cur)} />
               </Tbl>
 
-              <Tbl title={`Lift (${cur})`}>
+              <Tbl title={`Profit Lift (${cur})`}>
                 <Row label="Lift total" value={formatMoney(b.liftTotal, cur)} />
-                <Row
-                  label="Lift cost"
-                  value={formatMoney(`-${b.liftCostTotal}`, cur)}
-                />
-                <Row
-                  label="Lift profit"
-                  value={formatMoney(b.liftProfit, cur)}
-                />
-                {Number(b.freeGiftCost) > 0 && (
-                  <Row
-                    label="Free-gift cost"
-                    value={formatMoney(`-${b.freeGiftCost}`, cur)}
-                  />
+                <Row label="Lift cost" value={formatMoney(`-${b.liftCostTotal}`, cur)} />
+                {Number(b.liftFeesTotal) > 0 && (
+                  <Row label="Up/cross-sell fees" value={formatMoney(`-${b.liftFeesTotal}`, cur)} />
                 )}
-                <Row
-                  strong
-                  label="= Merchant lift net"
-                  value={formatMoney(b.marketerLiftNet, cur)}
-                />
+                {Number(b.freeGiftCost) > 0 && (
+                  <Row label="Free-gift cost" value={formatMoney(`-${b.freeGiftCost}`, cur)} />
+                )}
+                <Row strong label="= Merchant lift net" value={formatMoney(b.liftNetAfterFees, cur)} />
               </Tbl>
 
-              <Tbl title="Result" className="md:col-span-2">
-                {Number(b.feesTotal) > 0 && (
+              <Tbl title="Result">
+                <Row label="Primary profit" value={formatMoney(b.primaryNet, cur)} />
+                <Row label="Lift profit" value={formatMoney(b.liftNetAfterFees, cur)} />
+                {Number(b.feesTotal) - Number(b.liftFeesTotal) > 0 && (
                   <Row
-                    label="Fees charged"
-                    value={formatMoney(`-${b.feesTotal}`, cur)}
+                    label="Other fees charged"
+                    value={formatMoney(
+                      `-${(Number(b.feesTotal) - Number(b.liftFeesTotal)).toFixed(2)}`,
+                      cur,
+                    )}
                   />
                 )}
                 <Row
                   strong
                   accent="success"
                   label="Payout"
-                  value={formatMoney(b.payout, cur)}
+                  value={
+                    <span>
+                      {formatMoney(b.payout, cur)}{" "}
+                      <span className="font-normal text-[var(--text-faint)]">
+                        ({formatUsd(detail.row.grossBase)})
+                      </span>
+                    </span>
+                  }
                 />
                 <Row label="FX rate (local per USD)" value={b.exchangeRate} />
               </Tbl>
-            </div>
-          )}
 
-          {(detail.fees.length > 0 || detail.costLines.length > 0) && (
-            <div className="grid gap-2 md:grid-cols-2">
-              {detail.fees.length > 0 && (
-                <Tbl title="Fee lines">
-                  {detail.fees.map((f) => (
-                    <Row
-                      key={f.feeKey}
-                      label={f.label}
-                      value={formatMoney(f.amount, cur)}
-                    />
-                  ))}
-                </Tbl>
-              )}
-              {detail.costLines.length > 0 && (
+              {detail.costLines.length > 0 ? (
                 <Tbl title="Product cost">
                   {detail.costLines.map((l, i) => (
                     <Row
@@ -403,26 +433,21 @@ export function WalletTxnDrawer({
                     />
                   ))}
                 </Tbl>
+              ) : (
+                <div />
               )}
             </div>
           )}
 
-          {detail.ledger.length > 0 && (
-            <Tbl title="Ledger split">
-              {detail.ledger.map((l, i) => (
-                <Row
-                  key={i}
-                  label={`${l.account} (${l.reason})`}
-                  value={
-                    <span>
-                      {formatMoney(l.amount, cur)}{" "}
-                      <span className="text-[var(--text-faint)]">
-                        · {formatUsd(l.baseAmount)}
-                      </span>
-                    </span>
-                  }
-                />
-              ))}
+          {b && (
+            <Tbl title="Fees Details">
+              {feeDetailLines(detail).length === 0 ? (
+                <Row label="No fees on this order" value="—" />
+              ) : (
+                feeDetailLines(detail).map((f, i) => (
+                  <Row key={i} label={f.label} value={formatMoney(`-${f.amount}`, cur)} />
+                ))
+              )}
             </Tbl>
           )}
         </div>
