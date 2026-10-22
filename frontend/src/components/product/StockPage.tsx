@@ -56,6 +56,7 @@ import {
 export function StockPage({ productId }: { productId: number }) {
   // The SKU editor is not a merchant surface — no link into it from here.
   const user = useDashboardUser();
+  const isMerchant = user?.roleKey === "merchant";
   const canEditSkus =
     user?.roleKey !== "merchant" && !!user?.permissions.includes("products.skus");
   const perms = user?.permissions ?? [];
@@ -246,6 +247,7 @@ export function StockPage({ productId }: { productId: number }) {
             canEditStock={canEditStock}
             canEditCode={canEditCode}
             canDelete={canDelete}
+            showPublic={!isMerchant}
             onEdit={startEdit}
             onPatch={patchEdit}
             onDelete={setDeleteId}
@@ -341,6 +343,7 @@ function StockTables({
   canEditStock,
   canEditCode,
   canDelete,
+  showPublic,
   onEdit,
   onPatch,
   onDelete,
@@ -352,6 +355,7 @@ function StockTables({
   canEditStock: boolean;
   canEditCode: boolean;
   canDelete: boolean;
+  showPublic: boolean;
   onEdit: (sku: StockSku) => void;
   onPatch: (id: string, next: Partial<RowEdit>) => void;
   onDelete: (id: string) => void;
@@ -372,6 +376,7 @@ function StockTables({
           canEditStock={canEditStock}
           canEditCode={canEditCode}
           canDelete={canDelete}
+          showPublic={showPublic}
           onEdit={onEdit}
           onPatch={onPatch}
           onDelete={onDelete}
@@ -399,6 +404,7 @@ function SkuSection({
   canEditStock,
   canEditCode,
   canDelete,
+  showPublic,
   onEdit,
   onPatch,
   onDelete,
@@ -411,6 +417,7 @@ function SkuSection({
   canEditStock: boolean;
   canEditCode: boolean;
   canDelete: boolean;
+  showPublic: boolean;
   onEdit: (sku: StockSku) => void;
   onPatch: (id: string, next: Partial<RowEdit>) => void;
   onDelete: (id: string) => void;
@@ -460,7 +467,9 @@ function SkuSection({
                   <th className="px-4 py-2.5 text-start font-semibold">Merchant</th>
                 )}
                 <th className="px-4 py-2.5 text-end font-semibold">Stock</th>
-                <th className="px-4 py-2.5 text-end font-semibold">Public</th>
+                {showPublic && (
+                  <th className="px-4 py-2.5 text-end font-semibold">Public</th>
+                )}
                 <th className="px-4 py-2.5 text-end font-semibold" />
               </tr>
             </thead>
@@ -535,6 +544,7 @@ function SkuSection({
                       <span className="font-semibold">{sku.stock}</span>
                     )}
                   </td>
+                  {showPublic && (
                   <td className="px-4 py-2.5 text-end">
                     {edits[sku.id] && canEditStock ? (
                       <input
@@ -564,6 +574,7 @@ function SkuSection({
                     </span>
                     )}
                   </td>
+                  )}
                   <td className="px-4 py-2.5 text-end">
                     <div className="flex items-center justify-end gap-1.5">
                       <Link href={`/products/${productId}/stock/${sku.id}`}>

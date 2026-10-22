@@ -960,11 +960,15 @@ export class AdminResolver {
   /** Page 3's list — every SKU of a product with its real and displayed units. */
   @Query(() => [AdminStockSkuModel])
   @Permissions('products.view')
-  adminProductStock(
+  async adminProductStock(
     @Args('productId', { type: () => Int }) productId: number,
     @CurrentUser() me: AuthContextUser,
   ): Promise<AdminStockSkuModel[]> {
-    return this.products.stockList(productId, me.id);
+    return this.products.stockList(
+      productId,
+      me.id,
+      (await this.isMerchantCaller(me.id)) ? me.id : null,
+    );
   }
 
   /**
@@ -976,13 +980,19 @@ export class AdminResolver {
    */
   @Query(() => AdminSkuStockDetailModel)
   @Permissions('products.view')
-  adminSkuStock(
+  async adminSkuStock(
     @CurrentUser() me: AuthContextUser,
     @Args('productId', { type: () => Int }) productId: number,
     @Args('skuId', { type: () => ID }) skuId: string,
     @Args('limit', { type: () => Int, nullable: true }) limit?: number,
   ): Promise<AdminSkuStockDetailModel> {
-    return this.products.skuStock(productId, skuId, limit, me.id);
+    return this.products.skuStock(
+      productId,
+      skuId,
+      limit,
+      me.id,
+      (await this.isMerchantCaller(me.id)) ? me.id : null,
+    );
   }
 
   /**
@@ -991,12 +1001,17 @@ export class AdminResolver {
    */
   @Query(() => AdminProductStockMovementsModel)
   @Permissions('products.view')
-  adminProductStockMovements(
+  async adminProductStockMovements(
     @CurrentUser() me: AuthContextUser,
     @Args('productId', { type: () => Int }) productId: number,
     @Args('limit', { type: () => Int, nullable: true }) limit?: number,
   ): Promise<AdminProductStockMovementsModel> {
-    return this.products.productMovements(productId, limit, me.id);
+    return this.products.productMovements(
+      productId,
+      limit,
+      me.id,
+      (await this.isMerchantCaller(me.id)) ? me.id : null,
+    );
   }
 
   /**

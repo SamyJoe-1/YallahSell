@@ -69,6 +69,7 @@ export function SkuStockPage({
   skuId: string;
 }) {
   const user = useDashboardUser();
+  const isMerchant = user?.roleKey === "merchant";
   const canEdit = (user?.permissions ?? []).includes("products.stock");
 
   const [detail, setDetail] = React.useState<SkuStockDetail | null>(null);
@@ -224,6 +225,7 @@ export function SkuStockPage({
             />
           </Cell>
 
+          {!isMerchant && (
           <Cell
             label="Public stock"
             hint="What the storefront shows. Equal by default; may be held lower."
@@ -241,6 +243,7 @@ export function SkuStockPage({
               onChange={(e) => changeVirtual(e.target.value)}
             />
           </Cell>
+          )}
 
           <Cell label="Change" hint="Against the figure this page loaded.">
             <div className="flex h-10 items-center">

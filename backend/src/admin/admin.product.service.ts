@@ -185,6 +185,25 @@ export class AdminProductService {
       : this.authz.hasAll(viewerId, ['users.viewPii']);
   }
 
+ss  /**
+   * A merchant's view of a product's stock is his OWN SKUs only — never the
+   * platform's drop-shipping pool and never another merchant's units. Staff
+   * pass `null` and see every SKU. Same definition as the stock report's
+   * `skuScopeWhere`: he is the SKU's merchant or its owner-seller.
+   */
+  private static ownSkuScope(
+    scopeMerchantId: bigint | null | undefined,
+  ): { OR: Array<{ merchantId: bigint } | { ownerSellerId: bigint }> } | Record<string, never> {
+    return scopeMerchantId == null
+      ? {}
+      : {
+          OR: [
+            { merchantId: scopeMerchantId },
+            { ownerSellerId: scopeMerchantId },
+          ],
+        };
+  }
+
   /**
    * Everything the form needs, in one response: the product (when editing) and
    * the three lookup lists.
@@ -1239,10 +1258,11 @@ export class AdminProductService {
   async stockList(
     productId: number,
     viewerId?: bigint | null,
+    scopeMerchantId?: bigint | null,
   ): Promise<AdminStockSkuModel[]> {
     const canViewPii = await this.canSeeMerchantName(viewerId);
     const rows = await this.db.productSku.findMany({
-      where: { productId, deletedAt: null },
+      where: { productId, deletedAt: null, ...AdminProductService.ownSkuScope(scopeMerchantId) },
       orderBy: [{ countryId: 'asc' }, { ownerKey: 'asc' }, { varietyKey: 'asc' }],
       include: {
         country: { select: { code: true } },
@@ -1369,13 +1389,19 @@ export class AdminProductService {
     skuId: string,
     limit?: number | null,
     viewerId?: bigint | null,
+    scopeMerchantId?: bigint | null,
   ): Promise<AdminSkuStockDetailModel> {
     const canViewPii = await this.canSeeMerchantName(viewerId);
     const row = await this.db.productSku.findFirst({
       // `productId` is in the WHERE, not just the path: without it, any SKU id
       // in the system resolves through any product's URL, and the permission
       // check on the product above it stops meaning anything.
-      where: { id: BigInt(skuId), productId, deletedAt: null },
+      where: {
+        id: BigInt(skuId),
+        productId,
+        deletedAt: null,
+        ...AdminProductService.ownSkuScope(scopeMerchantId),
+      },
       include: {
         country: { select: { code: true } },
         skuList: { select: { code: true } },
@@ -1410,10 +1436,11 @@ export class AdminProductService {
     productId: number,
     limit?: number | null,
     viewerId?: bigint | null,
+    scopeMerchantId?: bigint | null,
   ): Promise<AdminProductStockMovementsModel> {
     const canViewPii = await this.canSeeMerchantName(viewerId);
     const skus = await this.db.productSku.findMany({
-      where: { productId, deletedAt: null },
+      where: { productId, deletedAt: null, ...AdminProductService.ownSkuScope(scopeMerchantId) },
       select: { id: true, skuList: { select: { code: true } }, saleType: true, stock: true },
     }).then((rows) => rows.map(({ skuList, ...r }) => ({ ...r, code: skuList.code })));
     if (skus.length === 0) {

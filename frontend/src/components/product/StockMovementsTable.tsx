@@ -1,5 +1,6 @@
 "use client";
 
+import { useDashboardUser } from "@/components/shell/DashboardShell";
 import type { StockMovement } from "@/lib/api/product-pages";
 import { useRowsViewport } from "@/lib/useRowsViewport";
 import { SALE_TYPE_LABEL, type SaleType } from "./SaleTypeSections";
@@ -48,6 +49,8 @@ export function StockMovementsTable({
   /** Who OWNS the stock of a SKU (the merchant of a Services SKU); the page already holds its SKUs. */
   ownerOf?: (skuId: string) => string | undefined;
 }) {
+  // A merchant only ever sees his own SKUs here, so who owns them is noise.
+  const hideOwnership = useDashboardUser()?.roleKey === "merchant";
   // Hook first — it must run on every render, before the early return.
   const { boxRef, style } = useRowsViewport(visibleRows ?? Number.MAX_SAFE_INTEGER);
   if (movements.length === 0) {
@@ -66,7 +69,9 @@ export function StockMovementsTable({
             <th className="px-4 py-2.5 text-start font-semibold">SKU</th>
             <th className="px-4 py-2.5 text-start font-semibold">Label</th>
             <th className="px-4 py-2.5 text-start font-semibold">Type</th>
-            <th className="px-4 py-2.5 text-start font-semibold">Ownership</th>
+            {!hideOwnership && (
+              <th className="px-4 py-2.5 text-start font-semibold">Ownership</th>
+            )}
             <th className="px-4 py-2.5 text-start font-semibold">By</th>
             <th className="px-4 py-2.5 text-end font-semibold">In / Out</th>
             <th className="px-4 py-2.5 text-end font-semibold">Balance</th>
@@ -83,12 +88,14 @@ export function StockMovementsTable({
               <td className="px-4 py-2.5 text-xs text-[var(--text-body)]">
                 {SALE_TYPE_LABEL[m.saleType as SaleType] ?? m.saleType}
               </td>
-              <td className="px-4 py-2.5">
-                <OwnershipChip
-                  saleType={m.saleType}
-                  name={ownerOf?.(m.skuId) ?? m.merchantName}
-                />
-              </td>
+              {!hideOwnership && (
+                <td className="px-4 py-2.5">
+                  <OwnershipChip
+                    saleType={m.saleType}
+                    name={ownerOf?.(m.skuId) ?? m.merchantName}
+                  />
+                </td>
+              )}
               <td className="px-4 py-2.5 text-xs">
                 {m.actorLabel ? (
                   <span className="font-medium text-[var(--text)]">{m.actorLabel}</span>
