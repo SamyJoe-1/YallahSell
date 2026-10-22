@@ -22,6 +22,10 @@ export interface IntakeJobRow {
   id: string;
   integrationId: string;
   integrationLabel: string | null;
+  userId: string | null;
+  userName: string | null;
+  /** Store URL / spreadsheet link the lead came from, if known. */
+  sourceUrl: string | null;
   source: IntakeJobSource;
   status: IntakeJobStatus;
   eventId: string;
@@ -54,7 +58,7 @@ export interface IntakeJobPage extends TablePage<IntakeJobRow> {
 }
 
 const ROW_FIELDS = `
-  id integrationId integrationLabel source status eventId
+  id integrationId integrationLabel userId userName sourceUrl source status eventId
   attempts maxAttempts nextAttemptAt lastError orderId createdAt updatedAt
 `;
 
@@ -72,11 +76,13 @@ export async function fetchIntakeJobs(
   }>(
     `query IntakeJobs(
        $page: Int, $perPage: Int, $status: IntakeJobStatus,
-       $source: IntakeJobSource, $integrationId: ID, $search: String
+       $source: IntakeJobSource, $integrationId: ID, $userId: ID,
+       $search: String
      ) {
        intakeJobs(
          page: $page, perPage: $perPage, status: $status,
-         source: $source, integrationId: $integrationId, search: $search
+         source: $source, integrationId: $integrationId, userId: $userId,
+         search: $search
        ) {
          rows { ${ROW_FIELDS} }
          pageInfo { page perPage total totalPages from to clamped }
@@ -89,6 +95,7 @@ export async function fetchIntakeJobs(
       status: (q.get("status") as IntakeJobStatus | null) || undefined,
       source: (q.get("source") as IntakeJobSource | null) || undefined,
       integrationId: q.get("integrationId") || undefined,
+      userId: q.get("userId") || undefined,
       search: q.get("search") || undefined,
     },
     { auth: true },

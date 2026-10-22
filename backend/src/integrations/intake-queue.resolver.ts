@@ -3,6 +3,9 @@ import { UseGuards } from '@nestjs/common';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
 import { Permissions } from '../authz/permissions.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import type { AuthContextUser } from '../auth/auth.types';
+import { AuthzService } from '../authz/authz.service';
 import { IntakeQueueService } from './intake-queue.service';
 import { IntakeQueueConsumer } from './intake-queue.consumer';
 import {
@@ -27,12 +30,19 @@ export class IntakeQueueResolver {
   constructor(
     private readonly queue: IntakeQueueService,
     private readonly consumer: IntakeQueueConsumer,
+    private readonly authz: AuthzService,
   ) {}
 
   @Query(() => IntakeJobPageModel)
   @Permissions('integrations.viewAll')
-  intakeJobs(@Args() args: IntakeJobListArgs): Promise<IntakeJobPageModel> {
+  async intakeJobs(
+    @Args() args: IntakeJobListArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<IntakeJobPageModel> {
+    const canViewPii = await this.authz.hasAll(me.id, ['users.viewPii']);
     return this.queue.list({
+      userId: args.userId,
+      canViewPii,
       page: args.page,
       perPage: args.perPage,
       status: args.status,

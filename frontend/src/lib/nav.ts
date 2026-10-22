@@ -380,14 +380,6 @@ export const NAV_SECTIONS: NavSection[] = [
             permission: "integrations.view",
           },
           {
-            // 047. The queue behind every inbound-order door — staff only, so
-            // it hangs off `integrations.viewAll` (a merchant never sees it).
-            key: "stores-integration-intake",
-            labelKey: "nav.integrationIntake",
-            href: "/integrations/intake",
-            permission: "integrations.viewAll",
-          },
-          {
             // 086 — staff see EVERY merchant's store as a table; a row opens
             // that store's hub. Merchants get "My store" instead (their nav
             // below). `/landing-pages` stays routable for the review queue.

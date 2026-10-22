@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { LandingLeadsTable } from "@/components/landing/LandingLeadsTable";
+
+export const metadata: Metadata = { title: "Abandoned checkouts" };
 
 /**
  * Stores → Landing Pages → Abandoned checkouts (083).

@@ -1,4 +1,7 @@
+import type { Metadata } from "next";
 import { StoreHub } from "@/components/store-hub/StoreHub";
+
+export const metadata: Metadata = { title: "My Store" };
 
 /**
  * Stores → My Store. A server shell only to read `?tab=` / `?sub=` without a

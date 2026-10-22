@@ -1,5 +1,8 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { StoreHub } from "@/components/store-hub/StoreHub";
+
+export const metadata: Metadata = { title: "Merchant store" };
 
 /** Stores → one merchant's store: the same hub the merchant sees as "My store". */
 export default async function StaffStorePage({

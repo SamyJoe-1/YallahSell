@@ -22,6 +22,8 @@ import {
   type IntakeJobSource,
   type IntakeJobStatus,
 } from "@/lib/api/intake";
+import { fetchMerchantOptions, type MerchantOption } from "@/lib/api/admin";
+import { fetchOrderMarketers } from "@/lib/api/orders";
 
 /**
  * Stores → Integration Intake (047).
@@ -47,6 +49,14 @@ const SOURCES: IntakeJobSource[] = [
   "excel",
 ];
 const STATUSES: IntakeJobStatus[] = ["pending", "retrying", "dead", "done"];
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 
 function shortIso(iso: string): string {
   if (!iso) return "—";
@@ -136,20 +146,41 @@ export default function IntegrationIntakePage() {
       {
         key: "event",
         primary: true,
-        label: "Event",
+        label: "Connection",
+        // The raw event id is noise here — it lives in the row dialog.
         render: (r) => (
-          <span className="flex flex-col">
-            <span className="font-mono text-xs">{r.eventId || "—"}</span>
-            <span className="text-xs text-[var(--text-body)]">
-              {r.integrationLabel ?? r.integrationId}
-            </span>
-          </span>
+          <span className="text-xs">{r.integrationLabel ?? r.integrationId}</span>
         ),
       },
       {
         key: "source",
         label: "Source",
-        render: (r) => <Pill tone="info">{INTAKE_SOURCE_LABEL[r.source]}</Pill>,
+        // Same shape as the Integrations page: platform pill, then where the
+        // lead came from (opens in a new tab).
+        render: (r) => (
+          <span className="flex flex-col items-start gap-1">
+            <Pill tone="info">{INTAKE_SOURCE_LABEL[r.source]}</Pill>
+            {r.sourceUrl ? (
+              <a
+                href={r.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="text-xs text-[var(--text-body)] underline-offset-2 hover:underline"
+                title={r.sourceUrl}
+              >
+                {r.source === "google_sheet" ? "Open sheet" : hostOf(r.sourceUrl)}
+              </a>
+            ) : null}
+          </span>
+        ),
+      },
+      {
+        key: "merchant",
+        label: "Merchant",
+        render: (r) => (
+          <span className="text-xs">{r.userName ?? "—"}</span>
+        ),
       },
       {
         key: "status",
@@ -221,6 +252,35 @@ export default function IntegrationIntakePage() {
     [router],
   );
 
+  // Merchant filter — server-searched, preloaded list as fallback (same as
+  // the Integrations page).
+  const [merchants, setMerchants] = React.useState<MerchantOption[]>([]);
+  React.useEffect(() => {
+    fetchMerchantOptions()
+      .then(setMerchants)
+      .catch(() => setMerchants([]));
+  }, []);
+  const merchantLabels = React.useRef(new Map<string, string>());
+  const loadMerchants = React.useCallback(
+    async (q: string) => {
+      const remember = (id: string, label: string) => {
+        merchantLabels.current.set(id, label);
+        return { value: id, label };
+      };
+      try {
+        const rows = await fetchOrderMarketers(q);
+        return rows.map((m) => remember(m.id, m.label));
+      } catch {
+        const ql = q.trim().toLowerCase();
+        return merchants
+          .filter((m) => !ql || m.label.toLowerCase().includes(ql))
+          .slice(0, 50)
+          .map((m) => remember(m.id, m.label));
+      }
+    },
+    [merchants],
+  );
+
   const filters: FilterDef[] = React.useMemo(
     () => [
       {
@@ -250,8 +310,18 @@ export default function IntegrationIntakePage() {
         kind: "search",
         placeholder: "integration id (7 digits)",
       },
+      {
+        key: "userId",
+        label: "Merchant",
+        kind: "asyncselect",
+        loadOptions: loadMerchants,
+        resolveLabel: (v: string) =>
+          merchantLabels.current.get(v) ??
+          merchants.find((m) => m.id === v)?.label,
+        placeholder: "Merchant",
+      },
     ],
-    [],
+    [loadMerchants, merchants],
   );
 
   return (
@@ -353,6 +423,13 @@ export default function IntegrationIntakePage() {
       >
         {detailData ? (
           <div className="flex flex-col gap-4 text-sm">
+            <section>
+              <h3 className="mb-1 font-medium">Event ID</h3>
+              <p className="break-all font-mono text-xs">
+                {detail.row?.eventId || "—"}
+              </p>
+            </section>
+
             <section>
               <h3 className="mb-1 font-medium">Attempt log</h3>
               {detailData.attemptLog.length === 0 ? (

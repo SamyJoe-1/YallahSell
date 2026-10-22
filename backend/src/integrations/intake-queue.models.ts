@@ -60,6 +60,12 @@ export class IntakeJobModel {
   @Field(() => ID) integrationId!: string;
   /** The connection's label, for the list — resolved once in the service. */
   @Field(() => String, { nullable: true }) integrationLabel!: string | null;
+  /** The connection's owner, rendered via `merchantRef` (PII-aware). */
+  @Field(() => ID, { nullable: true }) userId!: string | null;
+  @Field(() => String, { nullable: true }) userName!: string | null;
+  /** Where the lead came from — the store URL / domain, or the spreadsheet
+   *  link for a Google Sheet. NULL when the connection carries none. */
+  @Field(() => String, { nullable: true }) sourceUrl!: string | null;
   @Field(() => IntakeJobSourceGql) source!: IntakeJobSourceGql;
   @Field(() => IntakeJobStatusGql) status!: IntakeJobStatusGql;
   @Field() eventId!: string;
@@ -134,6 +140,13 @@ export class IntakeJobListArgs {
   @IsString()
   @MaxLength(7)
   integrationId?: string;
+
+  /** Owner of the connection (merchant filter). */
+  @Field(() => ID, { nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  userId?: string;
 
   /** Matches an event id or an order id exactly — the two handles an operator
    *  pastes in from a store's admin or our own. */

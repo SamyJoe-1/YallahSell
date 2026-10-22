@@ -1228,6 +1228,13 @@ body {
   transition: background-color 0.4s ease, color 0.4s ease;
 }
 
+/* No horizontal page scroll anywhere. `clip` (not `hidden`) so sticky
+   headers keep working; wide tables scroll inside their own wrappers. */
+html,
+body {
+  overflow-x: clip;
+}
+
 /* Interactive affordance: native <button> defaults to `cursor: default`. */
 button:not(:disabled),
 summary,

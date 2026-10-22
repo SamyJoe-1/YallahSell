@@ -235,12 +235,13 @@ const LIST_VARS =
   "$page: Int, $perPage: Int, $search: String, $sort: String, $dir: SortDir, " +
   "$datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$userId: ID, $status: WalletTxnStatus, $kind: WalletTxnKind, $docType: WalletDocType, " +
+  "$category: WalletCategory, " +
   "$orderRef: String, $currencyCode: String, $minAmount: String, $maxAmount: String, " +
   "$orderIds: [String!], $countryIds: [Int!]";
 const LIST_ARGS =
   "page: $page, perPage: $perPage, search: $search, sort: $sort, dir: $dir, " +
   "datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
-  "userId: $userId, status: $status, kind: $kind, docType: $docType, " +
+  "userId: $userId, status: $status, kind: $kind, docType: $docType, category: $category, " +
   "orderRef: $orderRef, currencyCode: $currencyCode, minAmount: $minAmount, maxAmount: $maxAmount, " +
   "orderIds: $orderIds, countryIds: $countryIds";
 
@@ -258,6 +259,7 @@ function listVars(q: URLSearchParams): Record<string, unknown> {
     status: q.get("status") || undefined,
     kind: q.get("kind") || undefined,
     docType: q.get("docType") || undefined,
+    category: q.get("category") || undefined,
     orderRef: q.get("orderRef") || undefined,
     currencyCode: q.get("currencyCode") || undefined,
     minAmount: q.get("minAmount") || undefined,

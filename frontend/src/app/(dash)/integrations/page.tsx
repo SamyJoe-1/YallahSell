@@ -505,6 +505,14 @@ export default function IntegrationsPage() {
         bulkActions={isMerchant ? [] : [bulkArchive.action]}
         headerActions={[
           {
+            // 047 intake queue — staff only (was a sidebar row).
+            key: "intake",
+            label: t("nav.integrationIntake"),
+            href: "/integrations/intake",
+            variant: "outline",
+            permission: "integrations.viewAll",
+          },
+          {
             key: "add",
             label: t("act.addIntegration"),
             href: "/integrations/create",

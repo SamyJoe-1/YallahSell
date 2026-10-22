@@ -1909,8 +1909,11 @@ type IntakeJob {
   nextAttemptAt: String!
   orderId: ID
   source: IntakeJobSource!
+  sourceUrl: String
   status: IntakeJobStatus!
   updatedAt: String!
+  userId: ID
+  userName: String
 }
 
 type IntakeJobActionResult {
@@ -3145,7 +3148,7 @@ type Mutation {
   verifyEmail(input: VerifyEmailInput!): AuthPayload!
   verifyLoginOtp(input: VerifyLoginOtpInput!): LoginResult!
   verifyPasswordResetCode(input: VerifyPasswordResetCodeInput!): PasswordResetToken!
-  walletStartStatement(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): ExportJob!
+  walletStartStatement(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): ExportJob!
 }
 
 type MyInvoiceModel {
@@ -4614,7 +4617,7 @@ type Query {
   """
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
   """
-  adminWalletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  adminWalletTransactions(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 
   """
   Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
@@ -4720,7 +4723,7 @@ type Query {
   """Poll an insights export job started with insightsStartExport."""
   insightsExportJob(id: ID!): ExportJob!
   intakeJob(id: ID!): IntakeJobDetail
-  intakeJobs(integrationId: ID, page: Int! = 1, perPage: Int! = 25, search: String, source: IntakeJobSource, status: IntakeJobStatus): IntakeJobPage!
+  intakeJobs(integrationId: ID, page: Int! = 1, perPage: Int! = 25, search: String, source: IntakeJobSource, status: IntakeJobStatus, userId: ID): IntakeJobPage!
   integration(id: ID!): IntegrationDetail!
   integrationFeeProfiles(countryId: Int!, market: IntegrationMarket!): [IntegrationFeeProfileOption!]!
   integrationIntakeLog(integrationId: ID!, limit: Int = 25): [IntakeJob!]!
@@ -5100,7 +5103,7 @@ type Query {
   """
   Footer totals (approved rows, per currency) over the WHOLE filtered set, not one page. Same filters and scope as walletTransactions.
   """
-  walletTotals(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): [WalletTotal!]!
+  walletTotals(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): [WalletTotal!]!
 
   """
   One transaction expanded — order, fee lines, product cost, the ledger split, the settlement math.
@@ -5108,7 +5111,7 @@ type Query {
   walletTransaction(id: ID!): WalletTxnDetail!
 
   """The wallet transaction grid. Page-paginated; never unbounded."""
-  walletTransactions(countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  walletTransactions(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
 }
 
 type QuickSearch {
@@ -6361,6 +6364,16 @@ input VerifyLoginOtpInput {
 input VerifyPasswordResetCodeInput {
   code: String!
   email: String!
+}
+
+enum WalletCategory {
+  adjustment
+  delivered
+  invoice_payment
+  other_order
+  payout
+  returned
+  withdrawal
 }
 
 type WalletCountry {

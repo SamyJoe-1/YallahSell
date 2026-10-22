@@ -207,6 +207,29 @@ export default function WalletPage() {
   const filters: FilterDef[] = React.useMemo(
     () => [
       {
+        // Order id (number) → that order; a Label word ("returned",
+        // "withdraw"…) → that type; any other text → the row's note.
+        key: "search",
+        label: "Search",
+        kind: "search",
+        placeholder: "order id, label or note…",
+      },
+      {
+        // What the row IS — same words as the Label column.
+        key: "category",
+        label: "Type",
+        kind: "select",
+        options: [
+          { value: "delivered", label: "Delivered orders" },
+          { value: "returned", label: "Returned orders (fees)" },
+          { value: "other_order", label: "Other orders" },
+          { value: "withdrawal", label: "Withdrawals" },
+          { value: "invoice_payment", label: "Invoice payments" },
+          { value: "adjustment", label: "Adjustments" },
+          { value: "payout", label: "Payouts" },
+        ],
+      },
+      {
         // Paste "5219 30490 582912" → one chip per id. Any text is accepted,
         // existing order or not; the server just matches what it can.
         key: "orderIds",
@@ -230,7 +253,7 @@ export default function WalletPage() {
         // accountant actually opens this page with ("what do we owe / what are
         // we owed").
         key: "docType",
-        label: "Type",
+        label: "Direction",
         kind: "select",
         options: [
           { value: "payout", label: "Payout" },

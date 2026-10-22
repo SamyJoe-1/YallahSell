@@ -22,6 +22,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
 import { CacheService } from '../cache/cache.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { merchantRef } from '../common/merchant-ref';
 import { paginate } from '../admin/admin.util';
 import type { PageInfoModel } from '../admin/admin.models';
 import type { IntakeSource } from './adapters';
@@ -73,6 +75,7 @@ export class IntakeQueueService {
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly cache: CacheService,
+    private readonly auth: PrismaService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -291,7 +294,9 @@ export class IntakeQueueService {
     status?: JobStatus;
     source?: string;
     integrationId?: string;
+    userId?: string;
     search?: string;
+    canViewPii?: boolean;
   }): Promise<{
     rows: JobRow[];
     pageInfo: PageInfoModel;
@@ -303,6 +308,9 @@ export class IntakeQueueService {
     if (args.status) where.status = args.status;
     if (args.source) where.source = args.source as never;
     if (args.integrationId) where.integrationId = args.integrationId;
+    if (args.userId && /^\d+$/.test(args.userId)) {
+      where.integration = { userId: BigInt(args.userId) };
+    }
     if (args.search) {
       const s = args.search.trim();
       where.OR = [
@@ -334,7 +342,7 @@ export class IntakeQueueService {
           orderId: true,
           createdAt: true,
           updatedAt: true,
-          integration: { select: { label: true } },
+          integration: { select: INTEGRATION_SOURCE_SELECT },
         },
       }),
       this.db.integrationIntakeJob.groupBy({
@@ -346,8 +354,28 @@ export class IntakeQueueService {
     const tally = (s: JobStatus): number =>
       grouped.find((g) => g.status === s)?._count._all ?? 0;
 
+    // Owner names in ONE query — `userId` is a soft ref into the auth DB.
+    const ownerIds = [...new Set(rows.map((r) => r.integration.userId))];
+    const owners = ownerIds.length
+      ? await this.auth.user.findMany({
+          where: { id: { in: ownerIds } },
+          select: { id: true, username: true },
+        })
+      : [];
+    const nameById = new Map(owners.map((u) => [u.id.toString(), u.username]));
+    const pii = args.canViewPii ?? false;
+
     return {
-      rows: rows.map((r) => this.toRow(r)),
+      rows: rows.map((r) =>
+        this.toRow(
+          r,
+          merchantRef(
+            r.integration.userId,
+            nameById.get(r.integration.userId.toString()),
+            pii,
+          ),
+        ),
+      ),
       pageInfo: info,
       pendingCount: tally('pending'),
       retryingCount: tally('retrying'),
@@ -363,7 +391,7 @@ export class IntakeQueueService {
   } | null> {
     const r = await this.db.integrationIntakeJob.findUnique({
       where: { id },
-      include: { integration: { select: { label: true } } },
+      include: { integration: { select: INTEGRATION_SOURCE_SELECT } },
     });
     if (!r) return null;
 
@@ -413,12 +441,15 @@ export class IntakeQueueService {
     orderId: bigint | null;
     createdAt: Date;
     updatedAt: Date;
-    integration?: { label: string | null } | null;
-  }): JobRow {
+    integration?: IntegrationSource | null;
+  }, userName: string | null = null): JobRow {
     return {
       id: r.id.toString(),
       integrationId: r.integrationId,
       integrationLabel: r.integration?.label ?? null,
+      userId: r.integration?.userId.toString() ?? null,
+      userName,
+      sourceUrl: r.integration ? sourceUrlOf(r.integration) : null,
       source: r.source as IntakeJobSourceGql,
       status: r.status as IntakeJobStatusGql,
       eventId: r.eventId,
@@ -435,10 +466,52 @@ export class IntakeQueueService {
 
 type JobStatus = 'pending' | 'retrying' | 'dead' | 'done';
 
+/** Just enough of the connection to name its owner and link its origin. */
+const INTEGRATION_SOURCE_SELECT = {
+  label: true,
+  userId: true,
+  shopify: { select: { storefrontUrl: true, shopDomain: true } },
+  easyOrder: { select: { storefrontUrl: true, shopDomain: true } },
+  salla: { select: { storefrontUrl: true } },
+  custom: { select: { platformUrl: true } },
+  googleSheet: { select: { spreadsheetId: true } },
+} satisfies Prisma.IntegrationSelect;
+
+type IntegrationSource = Prisma.IntegrationGetPayload<{
+  select: typeof INTEGRATION_SOURCE_SELECT;
+}>;
+
+function sourceUrlOf(i: IntegrationSource): string | null {
+  if (i.googleSheet?.spreadsheetId) {
+    return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(i.googleSheet.spreadsheetId)}`;
+  }
+  const raw =
+    i.shopify?.storefrontUrl ??
+    i.easyOrder?.storefrontUrl ??
+    i.salla?.storefrontUrl ??
+    i.custom?.platformUrl ??
+    i.shopify?.shopDomain ??
+    i.easyOrder?.shopDomain ??
+    null;
+  const v = raw?.trim();
+  if (!v) return null;
+  // Only ever hand the browser an http(s) link — never `javascript:` & co.
+  const url = /^https?:\/\//i.test(v) ? v : `https://${v}`;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface JobRow {
   id: string;
   integrationId: string;
   integrationLabel: string | null;
+  userId: string | null;
+  userName: string | null;
+  sourceUrl: string | null;
   source: IntakeJobSourceGql;
   status: IntakeJobStatusGql;
   eventId: string;

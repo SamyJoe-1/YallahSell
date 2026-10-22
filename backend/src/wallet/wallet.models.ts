@@ -68,6 +68,24 @@ export enum WalletDocTypeGql {
   payout = 'payout',
   invoice = 'invoice',
 }
+/**
+ * What a row IS, in the words the grid's Label column uses — the filter the
+ * merchant actually wants ("all my returned orders", "all withdrawals").
+ * READ-SIDE ONLY: each value is a WHERE over existing columns/relations
+ * (`kind`, the order's status, the linked payment's direction); nothing is
+ * stored, so it can never disagree with the ledger.
+ */
+export enum WalletCategoryGql {
+  delivered = 'delivered',
+  returned = 'returned',
+  other_order = 'other_order',
+  withdrawal = 'withdrawal',
+  invoice_payment = 'invoice_payment',
+  adjustment = 'adjustment',
+  payout = 'payout',
+}
+registerEnumType(WalletCategoryGql, { name: 'WalletCategory' });
+
 registerEnumType(WalletDocTypeGql, {
   name: 'WalletDocType',
   description:
@@ -386,6 +404,11 @@ export class WalletTxnListArgs extends AdminListArgs {
   @IsOptional()
   @IsEnum(WalletDocTypeGql)
   docType?: WalletDocTypeGql;
+
+  @Field(() => WalletCategoryGql, { nullable: true })
+  @IsOptional()
+  @IsEnum(WalletCategoryGql)
+  category?: WalletCategoryGql;
 
   /** Order id. Also what `search` matches. */
   @Field({ nullable: true })

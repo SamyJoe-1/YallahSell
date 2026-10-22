@@ -82,6 +82,15 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     }
   });
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  // Escape closes the mobile drawer, like every other overlay in the shell.
+  React.useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
   const [notifOpen, setNotifOpen] = React.useState(false);
   const notifications = useNotifications();
   const badges = useSidebarBadges();
@@ -249,7 +258,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             drawerOpen ? "opacity-100" : "pointer-events-none opacity-0",
           )}
         />
+        {/* `inert` while closed: the off-screen copy of the sidebar must not sit
+            in the Tab order (keyboard users would walk ~50 invisible links). */}
         <div
+          inert={!drawerOpen}
           className={cn(
             "fixed inset-y-0 start-0 z-[81] transition-transform duration-300 ease-[var(--ease-out)] lg:hidden",
             drawerOpen ? "translate-x-0" : "ltr:-translate-x-full rtl:translate-x-full",

@@ -18,6 +18,7 @@ import {
 } from './wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import {
+  WalletCategoryGql,
   WalletDocTypeGql,
   WalletTxnKindGql,
   WalletTxnStatusGql,
@@ -234,6 +235,7 @@ export class WalletService {
       args.status ?? '',
       args.kind ?? '',
       args.docType ?? '',
+      args.category ?? '',
       args.orderRef ?? '',
       (args.orderIds ?? []).join(','),
       (args.countryIds ?? []).join(','),
@@ -311,6 +313,7 @@ export class WalletService {
       userId,
       args.kind ?? '',
       args.docType ?? '',
+      args.category ?? '',
       args.orderRef ?? '',
       (args.orderIds ?? []).join(','),
       (args.countryIds ?? []).join(','),
@@ -415,6 +418,7 @@ export class WalletService {
       args.status ?? '',
       args.kind ?? '',
       args.docType ?? '',
+      args.category ?? '',
       args.orderRef ?? '',
       (args.orderIds ?? []).join(','),
       (args.countryIds ?? []).join(','),
@@ -1222,6 +1226,43 @@ export class WalletService {
     return `${verb} of order #${orderId ?? '—'}`;
   }
 
+  /** The WHERE behind each category — mirrors `labelFor` exactly. */
+  private static categoryWhere(
+    c: WalletCategoryGql,
+  ): Prisma.WalletTxnWhereInput {
+    const noPayment = { invoicePayment: { is: null } };
+    switch (c) {
+      case WalletCategoryGql.delivered:
+        return { kind: 'order', order: { is: { status: 'delivered' } } };
+      case WalletCategoryGql.returned:
+        return { kind: 'order', order: { is: { status: 'returned' } } };
+      case WalletCategoryGql.other_order:
+        return {
+          kind: 'order',
+          order: { is: { status: { notIn: ['delivered', 'returned'] } } },
+        };
+      case WalletCategoryGql.withdrawal:
+        return { invoicePayment: { is: { direction: 'withdrawal' } } };
+      case WalletCategoryGql.invoice_payment:
+        return { invoicePayment: { is: { direction: 'invoice' } } };
+      case WalletCategoryGql.adjustment:
+        return { kind: 'adjustment', ...noPayment };
+      case WalletCategoryGql.payout:
+        return { kind: 'payout', ...noPayment };
+    }
+  }
+
+  /** A typed Label word → its category, so search "returned" just works. */
+  private static categoryFromText(t: string): WalletCategoryGql | null {
+    const s = t.toLowerCase();
+    if (s.startsWith('withdraw')) return WalletCategoryGql.withdrawal;
+    if (s.startsWith('return')) return WalletCategoryGql.returned;
+    if (s.startsWith('deliver')) return WalletCategoryGql.delivered;
+    if (s.startsWith('invoice pay')) return WalletCategoryGql.invoice_payment;
+    if (s.startsWith('adjust')) return WalletCategoryGql.adjustment;
+    return null;
+  }
+
   /**
    * The scope gate. A caller may target another user's wallet ONLY with
    * `wallet.viewAll`; everyone else is their own id, whatever they passed.
@@ -1250,13 +1291,30 @@ export class WalletService {
     if (args.kind) w.kind = args.kind;
     if (args.currencyCode) w.currencyCode = args.currencyCode.toUpperCase();
 
-    // Every grid identifies an order by its ID, so the term is matched against
-    // `order_id` directly. A non-numeric term matches no order.
-    const ref = (args.orderRef ?? args.search)?.trim();
+    // Numeric term → order id (every grid identifies an order by its ID).
+    // Text term → a Label word ("returned", "withdraw"…) selects that
+    // category; anything else is matched against the row's note. Scoped by
+    // `idx_wtxn_list` first, so the LIKE only runs over one wallet's rows.
+    const and: Prisma.WalletTxnWhereInput[] = [];
+    let category = args.category;
+    const ref = args.orderRef?.trim();
     if (ref) {
-      if (/^\d{1,15}$/.test(ref)) w.orderId = BigInt(ref);
-      else w.orderId = BigInt(0);
+      w.orderId = /^\d{1,15}$/.test(ref) ? BigInt(ref) : BigInt(0);
     }
+    const term = args.search?.trim();
+    if (term) {
+      // One id or a pasted list ("34658 34657, #34656") → those orders.
+      const ids = term.split(/[\s,;]+/).map((x) => x.replace(/^#/, ''));
+      if (ids.every((x) => /^\d{1,15}$/.test(x))) {
+        and.push({ orderId: { in: ids.map((x) => BigInt(x)) } });
+      } else {
+        const hit = WalletService.categoryFromText(term);
+        if (hit && (!category || category === hit)) category = hit;
+        else if (hit) and.push({ id: BigInt(0) }); // contradicts the filter
+        else and.push({ note: { contains: term } });
+      }
+    }
+    if (category) and.push(WalletService.categoryWhere(category));
 
     // Pasted order ids. Tokens that are not plain numbers are dropped; if
     // nothing usable is left the filter still applies and matches nothing.
@@ -1268,8 +1326,9 @@ export class WalletService {
       w.orderId = { in: ids.length ? ids : [BigInt(0)] };
     }
     if (args.countryIds?.length) {
-      w.order = { is: { countryId: { in: args.countryIds } } };
+      and.push({ order: { is: { countryId: { in: args.countryIds } } } });
     }
+    if (and.length) w.AND = and;
 
     // One predicate on `gross_base` carries both the amount range and the
     // document type, because payout/invoice IS the sign of that column. Prisma
