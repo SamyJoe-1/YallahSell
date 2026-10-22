@@ -114,7 +114,7 @@ function Row({
   value: React.ReactNode;
   /** A running-total line — bold with a faint tint. */
   strong?: boolean;
-  accent?: "success";
+  accent?: "success" | "danger";
 }) {
   return (
     <tr
@@ -128,6 +128,7 @@ function Row({
         className={cn(
           "px-2.5 py-[3px] text-end",
           accent === "success" && "font-semibold text-[var(--color-success)]",
+          accent === "danger" && "font-semibold text-[var(--color-danger)]",
         )}
       >
         {value}
@@ -409,8 +410,12 @@ export function WalletTxnDrawer({
                 )}
                 <Row
                   strong
-                  accent="success"
-                  label="Payout"
+                  accent={
+                    Number(b.payout) < 0 || detail.orderStatus === "returned"
+                      ? "danger"
+                      : "success"
+                  }
+                  label={Number(b.payout) < 0 ? "Loss (fees to pay)" : "Payout"}
                   value={
                     <span>
                       {formatMoney(b.payout, cur)}{" "}

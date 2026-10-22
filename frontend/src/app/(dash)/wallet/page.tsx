@@ -103,6 +103,11 @@ export default function WalletPage() {
               ) : (
                 <span className="text-[13px]">{text}</span>
               )}
+              {r.orderStatus === "returned" && (
+                <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--color-danger)]">
+                  Returned
+                </span>
+              )}
               {/* A withdrawal / invoice payment with a proof file: a small,
                   directly clickable link under the label. */}
               {proof && (
@@ -129,7 +134,15 @@ export default function WalletPage() {
             <span className="text-[13px] text-[var(--text-faint)]">—</span>
           ) : (
             <span className="flex flex-col items-end leading-tight">
-              <span className="font-semibold tabular-nums">
+              {/* Returned: the COD was never collected — struck through,
+                  hard luck. Only the fees below are real money. */}
+              <span
+                className={
+                  r.orderStatus === "returned"
+                    ? "font-semibold tabular-nums text-[var(--text-faint)] line-through decoration-[var(--text-faint)] opacity-50"
+                    : "font-semibold tabular-nums"
+                }
+              >
                 {formatMoney(r.codAmount, r.currencyCode ?? "USD")}
               </span>
               {/* Only when the COD is not just the primary products — i.e.

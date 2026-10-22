@@ -411,6 +411,15 @@ export class OrdersMapper {
           if (o.status === 'cancelled') {
             return accrued.negated().toFixed(2);
           }
+          // RETURNED: the goods came back, no cash was collected, so there is
+          // no payout to net against — the merchant owes the fees and nothing
+          // else. (Subtracting fees from the projected COD payout showed a
+          // returned 218.00 order as +205.50.)
+          if (o.status === 'returned') {
+            return (d.settled && o.feesTotal != null ? o.feesTotal : accrued)
+              .negated()
+              .toFixed(2);
+          }
           if (d.settled && o.feesTotal != null) {
             return d.projected.payout.minus(o.feesTotal).toFixed(2);
           }

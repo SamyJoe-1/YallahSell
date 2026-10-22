@@ -90,6 +90,8 @@ export interface WalletTxnRow {
   currencyCode: string | null;
   /** Order currency. Null for a row that is not an order settlement. */
   codAmount?: string | null;
+  /** The order's status ("returned" → COD is struck through, row is a loss). */
+  orderStatus?: string | null;
   /** Differs from `codAmount` when up-sell / cross-sell lines were added. */
   primaryTotal?: string | null;
   feesTotal?: string | null;
@@ -201,7 +203,7 @@ export interface WalletTxnPayment {
 
 const ROW_FIELDS = `
   id kind docType label status userId userLabel orderId epoch
-  grossBase grossSrc currencyCode codAmount primaryTotal feesTotal proofUrl
+  grossBase grossSrc currencyCode codAmount orderStatus primaryTotal feesTotal proofUrl
   note createdAt decidedAt
 `;
 

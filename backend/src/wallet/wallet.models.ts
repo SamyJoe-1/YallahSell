@@ -181,6 +181,8 @@ export class WalletTxnRowModel {
    *   feesTotal    — fees charged on the order (orders.fees_total)
    */
   @Field(() => String, { nullable: true }) codAmount?: string | null;
+  /** The order's current status (e.g. "returned"). Null for non-order rows. */
+  @Field(() => String, { nullable: true }) orderStatus?: string | null;
   @Field(() => String, { nullable: true }) primaryTotal?: string | null;
   @Field(() => String, { nullable: true }) feesTotal?: string | null;
   /**

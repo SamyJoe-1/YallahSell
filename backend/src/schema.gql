@@ -6487,6 +6487,7 @@ type WalletTxnRow {
   label: String!
   note: String
   orderId: ID
+  orderStatus: String
   primaryTotal: String
   proofUrl: String
   status: WalletTxnStatus!

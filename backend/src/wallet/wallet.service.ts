@@ -1086,7 +1086,13 @@ export class WalletService {
   ): Promise<
     Map<
       string,
-      { cod: string; primary: string; fees: string; reference: string | null }
+      {
+        cod: string;
+        primary: string;
+        fees: string;
+        reference: string | null;
+        status: string;
+      }
     >
   > {
     const ids = [
@@ -1103,6 +1109,7 @@ export class WalletService {
         primaryTotal: true,
         feesTotal: true,
         reference: true,
+        status: true,
       },
     });
     return new Map(
@@ -1113,6 +1120,7 @@ export class WalletService {
           primary: o.primaryTotal.toFixed(2),
           fees: (o.feesTotal ?? ZERO).toFixed(2),
           reference: o.reference ?? null,
+          status: o.status as string,
         },
       ]),
     );
@@ -1128,7 +1136,13 @@ export class WalletService {
     userLabel: string | null = null,
     money: ReadonlyMap<
       string,
-      { cod: string; primary: string; fees: string; reference: string | null }
+      {
+        cod: string;
+        primary: string;
+        fees: string;
+        reference: string | null;
+        status: string;
+      }
     > = new Map(),
     pays: ReadonlyMap<string, RowPayment> = new Map(),
   ) {
@@ -1149,6 +1163,7 @@ export class WalletService {
         docType,
         r.orderId?.toString() ?? null,
         pay?.direction ?? null,
+        m?.status ?? null,
       ),
       status: r.status as unknown as WalletTxnStatusGql,
       userId: r.userId.toString(),
@@ -1158,6 +1173,7 @@ export class WalletService {
       grossBase: r.grossBase.toFixed(2),
       grossSrc: r.grossSrc?.toFixed(2) ?? null,
       currencyCode: r.currencyCode ?? null,
+      orderStatus: m?.status ?? null,
       codAmount: m?.cod ?? null,
       primaryTotal: m?.primary ?? null,
       feesTotal: m?.fees ?? null,
@@ -1203,11 +1219,17 @@ export class WalletService {
     docType: WalletDocTypeGql,
     orderId: string | null,
     paymentDirection: string | null = null,
+    orderStatus: string | null = null,
   ): string {
     if (paymentDirection === 'withdrawal') return 'Withdrawn Request';
     if (paymentDirection === 'invoice') return 'Invoice Payment';
     if (kind !== 'order') {
       return kind.charAt(0).toUpperCase() + kind.slice(1);
+    }
+    // A returned order is a LOSS (fees only), not an earning — say so in the
+    // label so nobody reads the row as a normal invoice/payout.
+    if (orderStatus === 'returned') {
+      return `Returned order #${orderId ?? '—'} (fees)`;
     }
     const verb = docType === WalletDocTypeGql.invoice ? 'Invoice' : 'Payout';
     return `${verb} of order #${orderId ?? '—'}`;
