@@ -244,6 +244,11 @@ export function AddCallDialog({
   const [when, setWhen] = React.useState<string | undefined>(() =>
     new Date().toISOString(),
   );
+  // The prefilled value is THIS PC's clock. A PC running even a couple of
+  // minutes ahead of the server used to be rejected as "a call cannot be logged
+  // in the future" on a call logged RIGHT NOW — intermittently, per machine.
+  // So an untouched "now" is never sent: the server stamps its own clock.
+  const openedAt = React.useRef(Date.now());
   const [busy, setBusy] = React.useState(false);
 
   // Only a PHONE call can be missed. Every other channel's negative tile is
@@ -263,7 +268,12 @@ export function AddCallDialog({
         channel,
         result,
         note: note || undefined,
-        occurredAt: when,
+        // Flatpickr re-emits the (minute-truncated) default as a naive string,
+        // so "untouched" = within a minute of the moment the dialog opened.
+        occurredAt:
+          when && Math.abs(new Date(when).getTime() - openedAt.current) < 60_000
+            ? undefined
+            : when,
       });
       notify.success(t("orders.contactLogged"));
       await onLogged();

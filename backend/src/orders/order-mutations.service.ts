@@ -1100,12 +1100,17 @@ export class OrderMutationsService {
         select: { noAnswerStreak: true, callAttempts: true },
       });
 
-      const occurredAt = input.occurredAt ?? new Date();
-      // Clock-skew tolerance, not a validation window: a browser a minute ahead
-      // of the server must not fail an agent's save.
-      if (occurredAt.getTime() > Date.now() + 60_000) {
+      const nowMs = Date.now();
+      let occurredAt = input.occurredAt ?? new Date(nowMs);
+      // Clock-skew tolerance, not a validation window: agents' PCs drift by
+      // minutes, and the picker works in whole minutes. A time slightly ahead of
+      // the server is clamped to the server's now; only a genuinely future time
+      // (agent picked a later hour/day) is refused.
+      const FUTURE_TOLERANCE_MS = 5 * 60_000;
+      if (occurredAt.getTime() > nowMs + FUTURE_TOLERANCE_MS) {
         throw AppException.validation('A call cannot be logged in the future');
       }
+      if (occurredAt.getTime() > nowMs) occurredAt = new Date(nowMs);
 
       await tx.orderContact.create({
         data: {
