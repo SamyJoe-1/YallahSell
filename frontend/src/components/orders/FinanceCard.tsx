@@ -165,7 +165,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
       ? isReturned
         ? [
             {
-              label: t("orders.returnedFeesOwed"),
+              label: t("orders.merchantInvoice"),
               value: neg(m.operationFee),
               tone: "danger",
             },
@@ -207,7 +207,7 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
       : isReturned
         ? [
             {
-              label: t("orders.returnedFeesOwed"),
+              label: t("orders.merchantInvoice"),
               value: money(m.merchantNet),
               tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
             },

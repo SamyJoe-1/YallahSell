@@ -339,7 +339,7 @@ export function MiniFinance({
       : isReturned
         ? [
             {
-              label: t("orders.returnedFeesOwed"),
+              label: t("orders.merchantInvoice"),
               value: money(m.merchantNet),
               tone: Number(m.merchantNet) < 0 ? "danger" : "strong",
               big: true,

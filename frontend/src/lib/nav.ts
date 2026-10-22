@@ -303,17 +303,6 @@ export const NAV_SECTIONS: NavSection[] = [
         icon: "wallet",
         children: [
           {
-            // The all-users transaction feed. Replaced the staff "Wallet" row,
-            // which only ever showed the admin's OWN (empty) wallet — a wallet
-            // is per user and staff don't have order flow. A merchant's wallet
-            // is still reached from the Users table's Wallet row action
-            // (`/wallet?userId=`); that route is untouched.
-            key: "finance-transactions",
-            labelKey: "nav.transactions",
-            href: "/transactions",
-            permission: "wallet.viewAll",
-          },
-          {
             // 046 / 052 — every merchant with a non-zero wallet balance, in
             // either direction. Negative → "Paid" records a payment. Positive →
             // "Pay out" records a withdrawal. A merchant's own request lands
@@ -323,6 +312,17 @@ export const NAV_SECTIONS: NavSection[] = [
             labelKey: "nav.wallets",
             href: "/wallets",
             permission: "wallet.invoices.view",
+          },
+          {
+            // The all-users transaction feed. Replaced the staff "Wallet" row,
+            // which only ever showed the admin's OWN (empty) wallet — a wallet
+            // is per user and staff don't have order flow. A merchant's wallet
+            // is still reached from the Users table's Wallet row action
+            // (`/wallet?userId=`); that route is untouched.
+            key: "finance-transactions",
+            labelKey: "nav.transactions",
+            href: "/transactions",
+            permission: "wallet.viewAll",
           },
           {
             key: "finance-bank-accounts",

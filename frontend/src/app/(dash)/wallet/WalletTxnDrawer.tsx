@@ -415,7 +415,7 @@ export function WalletTxnDrawer({
                       ? "danger"
                       : "success"
                   }
-                  label={Number(b.payout) < 0 ? "Loss (fees to pay)" : "Payout"}
+                  label="Payout"
                   value={
                     <span>
                       {formatMoney(b.payout, cur)}{" "}

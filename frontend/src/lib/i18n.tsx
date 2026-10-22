@@ -895,7 +895,6 @@ const en = {
   "orders.estimatedFees": "Estimated fees",
   "orders.feesToPay": "Fees to pay",
   "orders.merchantInvoice": "Invoice",
-  "orders.returnedFeesOwed": "Returned · fees to pay",
   "orders.platformShare": "Platform Share",
   "orders.financeVoid": "—",
 
@@ -2229,7 +2228,6 @@ const ar: Record<MessageKey, string> = {
   "orders.estimatedFees": "الرسوم التقديرية",
   "orders.feesToPay": "رسوم مستحقة الدفع",
   "orders.merchantInvoice": "فاتورة",
-  "orders.returnedFeesOwed": "مرتجع · رسوم مستحقة الدفع",
   "orders.financeVoid": "—",
   "orders.platformShare": "حصة المنصّة",
 
