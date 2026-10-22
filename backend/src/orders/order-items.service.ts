@@ -453,6 +453,58 @@ export class OrderItemsService {
         },
       });
 
+      // An order with NO declared total yet takes its COD from the configured
+      // selling price × qty the moment its first primary line lands.
+      //   • Drop-shipping (pool 0): configured primary price, else the country
+      //     auto price.
+      //   • Services (a merchant's pool): that merchant's own `sell_price` for
+      //     the SKU — the "Price" he typed in the Pricing dialog.
+      // Decided HERE, not by the page, so a price set in Pricing is never left
+      // as 0 because of which screen or permission the add came from. A total
+      // already declared is never touched.
+      if (input.kind === 'primary') {
+        const current = await tx.order.findUniqueOrThrow({
+          where: { id: order.id },
+          select: { primaryTotal: true },
+        });
+        const primaries = await tx.orderItem.findMany({
+          where: { orderId: order.id, kind: 'primary' },
+          select: { qty: true },
+        });
+        if (current.primaryTotal.isZero() && primaries.length === 1) {
+          let perPiece: Prisma.Decimal | null = null;
+          if (order.merchantKey === 0n) {
+            const priced = await this.sellPrices.resolvePrimary(
+              sku.id,
+              traderPrice,
+              sku.countryId,
+            );
+            if (priced.offered) perPiece = priced.suggested;
+          } else {
+            const own = await tx.productSellPrice.findFirst({
+              where: {
+                merchantKey: order.merchantKey,
+                skuId: sku.id,
+                active: true,
+                deletedAt: null,
+              },
+              select: { sellPrice: true },
+            });
+            perPiece = own?.sellPrice ?? null;
+          }
+          if (perPiece !== null) {
+            await tx.order.update({
+              where: { id: order.id },
+              data: {
+                primaryTotal: perPiece
+                  .mul(primaries[0].qty)
+                  .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
+              },
+            });
+          }
+        }
+      }
+
       await this.recompute(tx, order.id);
 
       this.activity.record({
@@ -496,6 +548,7 @@ export class OrderItemsService {
           id: true,
           orderId: true,
           kind: true,
+          skuId: true,
           qty: true,
           unitPrice: true,
           // The cost basis and country the floor is checked against. Read from
@@ -566,6 +619,47 @@ export class OrderItemsService {
             : new Prisma.Decimal(0),
         },
       });
+      // Changing the PRIMARY quantity re-prices the order total from the
+      // configured Pricing — any order type, drop-shipping or Services:
+      //   qty 1        → the selling price                  (up-sell not needed)
+      //   qty N > 1    → selling price + (N − 1) × up-sell price
+      // so with 60 / 55: 1 → 60, 2 → 115, 3 → 170, and back down again. With
+      // only a selling price (no up-sell price) and N > 1 the declared total is
+      // left alone — the page just shows total ÷ qty. Nothing is touched when
+      // the order has several primary lines or separate up-sell lines (that
+      // would double-count the extra units), or when no selling price is set.
+      if (item.kind === 'primary' && qty !== item.qty) {
+        const [primaryLines, upSellLines] = await Promise.all([
+          tx.orderItem.count({ where: { orderId: item.orderId, kind: 'primary' } }),
+          tx.orderItem.count({ where: { orderId: item.orderId, kind: 'up_sell' } }),
+        ]);
+        if (primaryLines === 1 && upSellLines === 0) {
+          const cfg = await tx.productSellPrice.findFirst({
+            where: {
+              merchantKey: order.merchantKey,
+              skuId: item.skuId,
+              active: true,
+              deletedAt: null,
+            },
+            select: { sellPrice: true, upSellPrice: true },
+          });
+          let total: Prisma.Decimal | null = null;
+          if (cfg?.sellPrice) {
+            if (qty === 1) total = cfg.sellPrice;
+            else if (cfg.upSellPrice) {
+              total = cfg.sellPrice.add(cfg.upSellPrice.mul(qty - 1));
+            }
+          }
+          if (total !== null) {
+            await tx.order.update({
+              where: { id: item.orderId },
+              data: {
+                primaryTotal: total.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
+              },
+            });
+          }
+        }
+      }
       await this.recompute(tx, item.orderId);
 
       this.activity.record({

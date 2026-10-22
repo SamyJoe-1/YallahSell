@@ -263,7 +263,10 @@ export class OrderPickerService {
     // id, which would shred the hit rate for a payload that is identical for
     // everyone with access to this order (§5.1).
     const key = [
-      'ord:picker',
+      // `s2` = payload shape. Bump it when `run` starts returning something new
+      // (s2: Services primary price) so entries cached by the old code are
+      // orphaned instead of being served for up to six hours.
+      'ord:picker:s2',
       `v${version}`,
       order.countryId,
       order.merchantKey.toString(),
@@ -413,16 +416,40 @@ export class OrderPickerService {
     // manual order form pre-fills the COD from. Unlike up-sell/cross-sell a
     // primary SKU is NEVER dropped for want of a price: the line is always
     // addable, the suggestion is just blank when the country is unconfigured.
-    const primaryMap =
-      kind === 'primary' && order.merchantKey === 0n
-        ? await this.sellPrices.primaryMap(
-            page.map((s) => ({
-              id: s.id,
-              traderPrice: s.traderPrice!,
-              countryId: order.countryId,
-            })),
-          )
-        : null;
+    let primaryMap: Map<
+      bigint,
+      { suggested: string; floor: string | null; source: 'configured' | 'auto' }
+    > | null = null;
+    if (kind === 'primary' && order.merchantKey === 0n) {
+      primaryMap = await this.sellPrices.primaryMap(
+        page.map((s) => ({
+          id: s.id,
+          traderPrice: s.traderPrice!,
+          countryId: order.countryId,
+        })),
+      );
+    } else if (kind === 'primary') {
+      // Services: the price shown is the merchant's own selling price, when set.
+      const own = await this.db.productSellPrice.findMany({
+        where: {
+          merchantKey: order.merchantKey,
+          skuId: { in: page.map((s) => s.id) },
+          active: true,
+          deletedAt: null,
+        },
+        select: { skuId: true, sellPrice: true },
+      });
+      primaryMap = new Map();
+      for (const r of own) {
+        if (r.sellPrice) {
+          primaryMap.set(r.skuId, {
+            suggested: r.sellPrice.toFixed(2),
+            floor: null,
+            source: 'configured',
+          });
+        }
+      }
+    }
 
     const items: PickerOption[] = [];
     for (const s of page) {

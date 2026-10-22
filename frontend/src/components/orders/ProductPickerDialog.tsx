@@ -337,7 +337,7 @@ export function ProductPickerDialog({
                         {formatMoney(o.offerPrice, currency)}
                       </span>
                     )}
-                    {seedingPrimary && o.primaryAutoPrice !== null && (
+                    {kind === "primary" && o.primaryAutoPrice !== null && (
                       <span className="shrink-0 text-sm font-semibold tabular-nums text-[var(--text-strong)]">
                         {formatMoney(o.primaryAutoPrice, currency)}
                       </span>
@@ -382,13 +382,22 @@ export function ProductPickerDialog({
             </label>
           )}
 
-          {!PRICED[kind] && !seedingPrimary && (
-            <p className="pb-2 text-[11px] text-[var(--text-muted)]">
-              {kind === "primary"
-                ? t("orders.primaryNoPrice")
-                : t("orders.giftNoPrice")}
-            </p>
-          )}
+          {/* The price this add will carry, always on screen. */}
+          <p className="pb-2 text-sm font-semibold tabular-nums text-[var(--text-strong)]">
+            {(() => {
+              if (kind === "free_gift") return t("orders.giftNoPrice");
+              const each = PRICED[kind] || seedingPrimary
+                ? price.trim()
+                : (picked.primaryAutoPrice ?? "");
+              if (each === "" || Number.isNaN(Number(each))) {
+                return "No selling price is set for this product — set it in Pricing.";
+              }
+              return `${formatMoney(each, currency)} × ${qty} = ${formatMoney(
+                (Number(each) * qty).toFixed(2),
+                currency,
+              )}`;
+            })()}
+          </p>
         </div>
       )}
     </Modal>

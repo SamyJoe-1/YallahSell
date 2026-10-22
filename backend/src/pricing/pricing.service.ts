@@ -156,8 +156,25 @@ export class PricingService {
     });
     if (!product) throw AppException.notFound('Product not found.');
 
+    // A merchant-tier caller (`products.request`, no `products.manage`) sees
+    // only HIS OWN SKUs here — never the platform's drop-shipping group and
+    // never another merchant's.
+    const perms =
+      viewerId == null ? null : await this.authz.getEffectivePermissions(viewerId);
+    const ownOnly =
+      viewerId != null &&
+      perms !== null &&
+      perms.has('products.request') &&
+      !perms.has('products.manage');
+
     const skus = await this.db.productSku.findMany({
-      where: { productId, deletedAt: null },
+      where: {
+        productId,
+        deletedAt: null,
+        ...(ownOnly
+          ? { OR: [{ merchantId: viewerId }, { ownerSellerId: viewerId }] }
+          : {}),
+      },
       orderBy: [{ merchantKey: 'asc' }, { countryId: 'asc' }, { id: 'asc' }],
       select: SKU_SELECT,
     });
