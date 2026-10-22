@@ -12,6 +12,8 @@ import { Navbar } from "./Navbar";
 import { NotificationsPanel, useNotifications } from "./NotificationsPanel";
 import { SectionBadgesProvider, useSectionBadges } from "./SectionBadges";
 import { DashboardSkeleton } from "./DashboardSkeleton";
+import { ErrorState } from "@/components/feedback/ErrorState";
+import { GraphQLError } from "@/lib/graphql";
 import { Icon } from "./icons";
 
 /* ── Session context: one me() call for the whole dashboard ─────────── */
@@ -29,6 +31,18 @@ export function useRefreshDashboardUser(): () => void {
 }
 
 const SIDEBAR_KEY = "cs-sidebar-collapsed";
+
+/** Soft redirect not committed by then ⇒ hard navigation. */
+const REDIRECT_FALLBACK_MS = 4_000;
+/** No outcome at all by then ⇒ error state with retry instead of a skeleton. */
+const GUARD_WATCHDOG_MS = 45_000;
+/** Error codes that mean the session itself is gone (not a transient failure). */
+const SESSION_DEAD_CODES = new Set([
+  "UNAUTHENTICATED",
+  "TOKEN_EXPIRED",
+  "SESSION_INVALID",
+  "ACCOUNT_DISABLED",
+]);
 
 /**
  * Sidebar counters, from the live section-signal API.
@@ -77,30 +91,77 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Auth guard — single me() for every dashboard page.
+  //
+  // The skeleton has to END, always. It used to be able to sit there forever
+  // with a clean network tab and console: the guard's only exits were
+  // `router.replace(...)`, and a soft navigation Next drops (fired during
+  // hydration, or superseded by another) left the shell waiting for a page
+  // that never came. Now every exit is either a rendered state or a redirect
+  // backed by a hard-navigation fallback, plus one overall watchdog.
+  const [failed, setFailed] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
+  const routerRef = React.useRef(router);
   React.useEffect(() => {
-    if (!authStore.isAuthenticated) {
-      router.replace("/login");
-      return;
-    }
-    me()
-      .then((u) => {
-        // Missing phone/country (Google sign-in) → forced form, no dashboard.
-        if (needsProfileCompletion(u)) {
-          router.replace("/complete-profile");
-          return;
-        }
-        setUser(u);
-        setReady(true);
-      })
-      .catch(() => {
-        // Session is stale or the backend is unreachable — clear the token
-        // before leaving. Otherwise /login's own auth check (see
-        // useRedirectIfAuthenticated) sees a token, tries to bounce straight
-        // back here, and the two guards ping-pong forever.
-        authStore.clear();
-        router.replace("/login");
-      });
+    routerRef.current = router;
   }, [router]);
+
+  React.useEffect(() => {
+    let done = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const go = (href: string): void => {
+      done = true;
+      routerRef.current.replace(href);
+      timers.push(
+        setTimeout(() => {
+          if (window.location.pathname !== href) window.location.replace(href);
+        }, REDIRECT_FALLBACK_MS),
+      );
+    };
+    // Last line of defence: me() is already capped at 20s (+ one refresh),
+    // so anything still pending after this is a stall, not a slow request.
+    timers.push(
+      setTimeout(() => {
+        if (!done) setFailed(true);
+      }, GUARD_WATCHDOG_MS),
+    );
+
+    if (!authStore.isAuthenticated) {
+      go("/login");
+    } else {
+      me()
+        .then((u) => {
+          if (done) return;
+          // Missing phone/country (Google sign-in) → forced form, no dashboard.
+          if (needsProfileCompletion(u)) {
+            go("/complete-profile");
+            return;
+          }
+          done = true;
+          setUser(u);
+          setReady(true);
+        })
+        .catch((e: unknown) => {
+          if (done) return;
+          // Only a definitive verdict on the SESSION destroys it. A backend
+          // restart or flaky connection used to clear the tokens here and log
+          // the user out with a perfectly valid session; now it shows a retry.
+          const code = e instanceof GraphQLError ? e.code : null;
+          if (code && SESSION_DEAD_CODES.has(code)) {
+            // Clear before leaving, or /login's own check (see
+            // useRedirectIfAuthenticated) bounces straight back here.
+            authStore.clear();
+            go("/login");
+            return;
+          }
+          done = true;
+          setFailed(true);
+        });
+    }
+    return () => {
+      done = true;
+      timers.forEach(clearTimeout);
+    };
+  }, [attempt]);
 
   // Keep --cs-shell-inset in sync with the real width the desktop sidebar
   // occupies right now: 0 below lg (sidebar is an off-canvas drawer), otherwise
@@ -144,6 +205,17 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   // The auth round-trip is the only thing between here and a fully-drawn
   // dashboard, and the layout is already known — so we draw the layout. See
   // DashboardSkeleton for why this is a skeleton and not a spinner.
+  if (failed && !ready) {
+    return (
+      <ErrorState
+        code={500}
+        reset={() => {
+          setFailed(false);
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
+  }
   if (!ready) return <DashboardSkeleton />;
 
   const permissions = user?.permissions ?? [];

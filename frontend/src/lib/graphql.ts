@@ -224,13 +224,30 @@ async function refreshAcrossTabs(): Promise<boolean> {
   if (!startedWith) return false;
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
   if (!locks) return doRefresh(startedWith);
-  return locks.request("cs-auth-refresh", async () => {
+  // Bounded wait: Chrome freezes background tabs, and a frozen tab holding the
+  // lock would otherwise stall every other tab forever, with no request and no
+  // error to show for it. On timeout we refresh without the lock; the server's
+  // rotation grace window makes that race harmless.
+  try {
+    return await locks.request(
+      "cs-auth-refresh",
+      { signal: AbortSignal.timeout(LOCK_WAIT_MS) },
+      async () => {
+        const current = authStore.refresh;
+        if (!current) return false;
+        if (current !== startedWith) return true; // another tab already rotated
+        return doRefresh(current);
+      },
+    );
+  } catch {
     const current = authStore.refresh;
     if (!current) return false;
-    if (current !== startedWith) return true; // another tab already rotated
+    if (current !== startedWith) return true;
     return doRefresh(current);
-  });
+  }
 }
+
+const LOCK_WAIT_MS = 5_000;
 
 async function doRefresh(refreshToken: string): Promise<boolean> {
   let json: Awaited<ReturnType<typeof raw<{ refreshToken: Tokens }>>>;
