@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { StringValue } from 'ms';
 import { PrismaService } from '../prisma/prisma.service';
 import { CacheService } from '../cache/cache.service';
@@ -187,7 +187,33 @@ export class TokenService {
     };
   }
 
-  /** Rotates a refresh token: old session revoked, new one issued atomically. */
+  /**
+   * How long a just-rotated refresh token stays redeemable. See `rotate`.
+   * Short on purpose: it only has to cover concurrent tabs and a lost response.
+   */
+  private static readonly ROTATION_GRACE_SEC = 60;
+
+  private rotationKey(hash: string): string {
+    return `auth:rot:${hash}`;
+  }
+
+  /**
+   * Rotates a refresh token: old session revoked, new one issued atomically.
+   *
+   * Rotation is NOT naturally idempotent, and that used to log people out at
+   * random on production: all tabs share one localStorage (same refresh
+   * token), their access tokens lapse together, tab A rotates, tab B presents
+   * the now-revoked token and gets SESSION_INVALID. A response lost after the
+   * server rotated does the same.
+   *
+   * Fix: on rotation we record old-hash → child-session-id in Redis for
+   * ROTATION_GRACE_SEC. A revoked token presented inside that window is
+   * honoured ONLY while its child session is still live — so logout, password
+   * reset, revoke-all and the kill-switch (which revoke the child) still shut
+   * it immediately. Redis down ⇒ no grace (the old strict behaviour). The
+   * marker is written by the claim winner inside the transaction, before
+   * commit, with a pre-generated child id.
+   */
   async rotate(rawRefresh: string, meta: RequestMeta): Promise<IssuedTokens> {
     const hash = this.hashToken(rawRefresh);
     const session = await this.prisma.userSession.findFirst({
@@ -195,15 +221,8 @@ export class TokenService {
       include: { user: true },
     });
 
-    if (
-      !session ||
-      session.revokedAt ||
-      session.expiresAt.getTime() < Date.now()
-    ) {
-      throw new AppException(
-        ErrorCode.SESSION_INVALID,
-        'Session expired. Please sign in again.',
-      );
+    if (!session || session.expiresAt.getTime() < Date.now()) {
+      throw TokenService.sessionInvalid();
     }
 
     // A disabled (or archived) account must not be able to mint a fresh access
@@ -218,24 +237,53 @@ export class TokenService {
       );
     }
 
-    const rawNew = randomBytes(48).toString('hex');
-    const refreshTtl = this.config.get<string>('jwt.refreshTtl') ?? '30d';
+    if (session.revokedAt) {
+      return this.redeemWithinGrace(
+        hash,
+        session.userId,
+        session.user.roleId,
+        meta,
+      );
+    }
 
+    const rawNew = randomBytes(48).toString('hex');
+    const childId = randomUUID();
+    // Conditional revoke: of N concurrent rotations exactly one flips
+    // revoked_at; the rest see count 0 and take the grace path instead of each
+    // minting an unrelated session.
     const rotated = await this.prisma.$transaction(async (tx) => {
-      await tx.userSession.update({
-        where: { id: session.id },
+      const claimed = await tx.userSession.updateMany({
+        where: { id: session.id, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      if (claimed.count === 0) return null;
+      // Only the winner writes the marker, and before commit: a loser's UPDATE
+      // blocks on the row lock until then, so it always finds it.
+      await this.cache.set(
+        this.rotationKey(hash),
+        childId,
+        TokenService.ROTATION_GRACE_SEC,
+      );
       return tx.userSession.create({
         data: {
+          id: childId,
           userId: session.userId,
           refreshTokenHash: this.hashToken(rawNew),
           userAgent: meta.userAgent?.slice(0, 512) ?? session.userAgent,
           ip: meta.ip ?? session.ip,
-          expiresAt: new Date(Date.now() + durationMs(refreshTtl)),
+          expiresAt: new Date(Date.now() + durationMs(this.refreshTtl())),
         },
       });
     });
+
+    if (!rotated) {
+      return this.redeemWithinGrace(
+        hash,
+        session.userId,
+        session.user.roleId,
+        meta,
+      );
+    }
 
     return {
       accessToken: await this.signAccess(session.userId, session.user.roleId),
@@ -244,6 +292,41 @@ export class TokenService {
       refreshExpiresAt: rotated.expiresAt,
       sessionId: rotated.id,
     };
+  }
+
+  private static sessionInvalid(): AppException {
+    return new AppException(
+      ErrorCode.SESSION_INVALID,
+      'Session expired. Please sign in again.',
+    );
+  }
+
+  /** Grace path of `rotate`: a sibling session, only while the child lives. */
+  private async redeemWithinGrace(
+    hash: string,
+    userId: bigint,
+    roleId: bigint | null,
+    meta: RequestMeta,
+  ): Promise<IssuedTokens> {
+    const childId = await this.cache.get<string>(this.rotationKey(hash));
+    if (!childId) throw TokenService.sessionInvalid();
+    const child = await this.prisma.userSession.findUnique({
+      where: { id: childId },
+      select: { userId: true, revokedAt: true, expiresAt: true },
+    });
+    if (
+      !child ||
+      child.userId !== userId ||
+      child.revokedAt ||
+      child.expiresAt.getTime() < Date.now()
+    ) {
+      throw TokenService.sessionInvalid();
+    }
+    return this.issueSession(userId, roleId, meta);
+  }
+
+  private refreshTtl(): string {
+    return this.config.get<string>('jwt.refreshTtl') ?? '30d';
   }
 
   async revokeByRawToken(rawRefresh: string): Promise<void> {

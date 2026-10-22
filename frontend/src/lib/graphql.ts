@@ -36,7 +36,9 @@ export class GraphQLError extends Error {
 
 /** "mutation Login($x: Y!){...}" -> "Login"; falls back to first field. */
 function operationName(query: string): string {
-  const named = /^\s*(?:query|mutation|subscription)\s+([A-Za-z0-9_]+)/.exec(query);
+  const named = /^\s*(?:query|mutation|subscription)\s+([A-Za-z0-9_]+)/.exec(
+    query,
+  );
   if (named) return named[1];
   const field = /\{\s*([A-Za-z0-9_]+)/.exec(query);
   return field?.[1] ?? "anonymous";
@@ -151,14 +153,18 @@ export async function gql<T>(
       authStore.refresh
     ) {
       const refreshed = await tryRefresh();
-      if (refreshed) return gql<T>(query, variables, { ...options, retry: true });
+      if (refreshed)
+        return gql<T>(query, variables, { ...options, retry: true });
     }
 
     diagGqlTiming(operationName(query), clientMs, serverMs, code);
     // Debug Mode: even when the UI renders a friendly alert, the full
     // developer detail from the API lands in the console.
     if (getRuntimeConfig().debugMode && err.extensions?.debug) {
-      console.error(`[CS·debug] ${operationName(query)} failed:`, err.extensions.debug);
+      console.error(
+        `[CS·debug] ${operationName(query)} failed:`,
+        err.extensions.debug,
+      );
     }
     throw new GraphQLError(
       err.message,
@@ -197,16 +203,36 @@ const REFRESH_MUTATION = `
 let refreshInFlight: Promise<boolean> | null = null;
 
 function tryRefresh(): Promise<boolean> {
-  refreshInFlight ??= doRefresh().finally(() => {
+  refreshInFlight ??= refreshAcrossTabs().finally(() => {
     refreshInFlight = null;
   });
   return refreshInFlight;
 }
 
-async function doRefresh(): Promise<boolean> {
-  const refreshToken = authStore.refresh;
-  if (!refreshToken) return false;
+/**
+ * The single-flight above is per TAB, but every tab shares one localStorage and
+ * so one refresh token. Without this, two tabs whose access tokens lapse
+ * together both rotate the same token; the loser got SESSION_INVALID and its
+ * `authStore.clear()` wiped the tokens the winner had just saved, logging out
+ * every tab ("Authentication required", a few times a week on production).
+ *
+ * A Web Lock serialises refresh across tabs; inside it, if another tab already
+ * rotated while we waited, we just use its tokens.
+ */
+async function refreshAcrossTabs(): Promise<boolean> {
+  const startedWith = authStore.refresh;
+  if (!startedWith) return false;
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks) return doRefresh(startedWith);
+  return locks.request("cs-auth-refresh", async () => {
+    const current = authStore.refresh;
+    if (!current) return false;
+    if (current !== startedWith) return true; // another tab already rotated
+    return doRefresh(current);
+  });
+}
 
+async function doRefresh(refreshToken: string): Promise<boolean> {
   let json: Awaited<ReturnType<typeof raw<{ refreshToken: Tokens }>>>;
   try {
     json = await raw<{ refreshToken: Tokens }>(
@@ -229,6 +255,11 @@ async function doRefresh(): Promise<boolean> {
   // The server answered and rejected the token. Only a definitive verdict on
   // the session itself justifies destroying it locally.
   const code = json.errors?.[0]?.extensions?.code;
-  if (code === "SESSION_INVALID" || code === "UNAUTHENTICATED") authStore.clear();
+  if (code === "SESSION_INVALID" || code === "UNAUTHENTICATED") {
+    // Another tab (no Web Locks) may have rotated meanwhile: its tokens are
+    // good, so use them instead of destroying them.
+    if (authStore.refresh && authStore.refresh !== refreshToken) return true;
+    authStore.clear();
+  }
   return false;
 }
