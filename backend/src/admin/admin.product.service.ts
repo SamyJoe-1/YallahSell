@@ -185,7 +185,7 @@ export class AdminProductService {
       : this.authz.hasAll(viewerId, ['users.viewPii']);
   }
 
-ss  /**
+  /**
    * A merchant's view of a product's stock is his OWN SKUs only — never the
    * platform's drop-shipping pool and never another merchant's units. Staff
    * pass `null` and see every SKU. Same definition as the stock report's
