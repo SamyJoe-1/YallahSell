@@ -16,6 +16,7 @@ import {
   IsHexColor,
   IsIn,
   IsInt,
+  IsISO8601,
   IsNumberString,
   IsOptional,
   IsString,
@@ -114,6 +115,16 @@ export enum StoreSectionType {
   double_banner = 'double_banner',
   features = 'features',
   testimonials = 'testimonials',
+  // 089 — the blocks the theme references carry (see `landing.store.layout.ts`).
+  slider = 'slider',
+  triple_banner = 'triple_banner',
+  brands = 'brands',
+  image_tiles = 'image_tiles',
+  story = 'story',
+  rich_text = 'rich_text',
+  faq = 'faq',
+  countdown = 'countdown',
+  product_tabs = 'product_tabs',
 }
 registerEnumType(StoreSectionType, { name: 'StoreSectionType' });
 
@@ -143,8 +154,26 @@ export class StoreSectionModel {
   @Field(() => Int, { nullable: true }) categoryId?: number | null;
   /** Product rows: how many cards. */
   @Field(() => Int, { nullable: true }) limit?: number | null;
-  /** Banners: one slide, or two for `double_banner`. */
+  /** Banners: one slide, two for `double_banner`, three for `triple_banner`;
+   *  the slides of a `slider`, the logos of `brands`, the tiles of
+   *  `image_tiles`, the picture of a `story`. */
   @Field(() => [StoreSlideModel], { nullable: true }) banners?: StoreSlideModel[] | null;
+  /** 089 — paragraph of a `story` / `rich_text`. Plain text, never HTML. */
+  @Field(() => String, { nullable: true }) text?: string | null;
+  /** 089 — `faq` entries. */
+  @Field(() => [StoreFaqModel], { nullable: true }) faq?: StoreFaqModel[] | null;
+  /** 089 — `countdown` end (ISO 8601). The time left is computed in the
+   *  browser, never cached: a value true when written is false when read. */
+  @Field(() => String, { nullable: true }) endsAt?: string | null;
+  /** 089 — the button of a `countdown` (label + in-store or https link). */
+  @Field(() => String, { nullable: true }) cta?: string | null;
+  @Field(() => String, { nullable: true }) href?: string | null;
+}
+
+@ObjectType('StoreFaq')
+export class StoreFaqModel {
+  @Field() q!: string;
+  @Field() a!: string;
 }
 
 @ObjectType('StoreTestimonial')
@@ -302,20 +331,41 @@ export class StoreFeatureInput {
 }
 
 @InputType()
+export class StoreFaqInput {
+  @Field() @IsString() @MaxLength(200) q!: string;
+  @Field() @IsString() @MaxLength(1000) a!: string;
+}
+
+@InputType()
 export class StoreSectionInput {
   @Field(() => StoreSectionType) @IsEnum(StoreSectionType) type!: StoreSectionType;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(80) title?: string;
-  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(80) subtitle?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(200) subtitle?: string;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(1) categoryId?: number;
   @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() @Min(2) @Max(24) limit?: number;
 
   @Field(() => [StoreSlideInput], { nullable: true })
   @IsOptional()
   @IsArray()
-  @ArrayMaxSize(2)
+  @ArrayMaxSize(20)
   @ValidateNested({ each: true })
   @Type(() => StoreSlideInput)
   banners?: StoreSlideInput[];
+
+  /** 089 */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2000) text?: string;
+
+  @Field(() => [StoreFaqInput], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => StoreFaqInput)
+  faq?: StoreFaqInput[];
+
+  @Field({ nullable: true }) @IsOptional() @IsISO8601() endsAt?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(40) cta?: string;
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(300) href?: string;
 }
 
 @InputType()

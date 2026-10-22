@@ -166,10 +166,20 @@ export function readLayout(raw: unknown, ctx: Ctx): StoreLayoutModel {
         .map((s) => ({
           type: s.type as StoreSectionType,
           title: str(s.title, 80),
-          subtitle: str(s.subtitle, 80),
+          subtitle: str(s.subtitle, 200),
           categoryId: typeof s.categoryId === 'number' ? s.categoryId : null,
           limit: typeof s.limit === 'number' ? Math.min(24, Math.max(2, s.limit)) : null,
           banners: slides(s.banners),
+          // 089
+          text: typeof s.text === 'string' && s.text.trim() ? s.text.trim().slice(0, 2000) : null,
+          faq: Array.isArray(s.faq)
+            ? (s.faq as Array<Record<string, unknown>>)
+                .filter((f) => f && typeof f.q === 'string' && typeof f.a === 'string')
+                .map((f) => ({ q: String(f.q).slice(0, 200), a: String(f.a).slice(0, 1000) }))
+            : null,
+          endsAt: typeof s.endsAt === 'string' && !Number.isNaN(Date.parse(s.endsAt)) ? s.endsAt : null,
+          cta: str(s.cta, 40),
+          href: str(s.href, 300),
         }))
         .filter((s) => s.type !== StoreSectionType.category_row || (s.categoryId !== null && catIds.has(s.categoryId)))
     : [];
@@ -266,6 +276,36 @@ export function assertLayout(
     if (s.type === StoreSectionType.double_banner && (s.banners?.length ?? 0) < 2) {
       throw new LayoutError('A double banner needs two images.');
     }
+    // 089 — how many images each block takes (min, max).
+    const IMAGES: Partial<Record<StoreSectionType, [number, number]>> = {
+      [StoreSectionType.banner]: [1, 1],
+      [StoreSectionType.double_banner]: [2, 2],
+      [StoreSectionType.triple_banner]: [3, 3],
+      [StoreSectionType.slider]: [1, 6],
+      [StoreSectionType.brands]: [1, 20],
+      [StoreSectionType.image_tiles]: [1, 12],
+      [StoreSectionType.story]: [1, 1],
+    };
+    const range = IMAGES[s.type];
+    const n = s.banners?.length ?? 0;
+    if (range && (n < range[0] || n > range[1])) {
+      throw new LayoutError(
+        range[0] === range[1]
+          ? `This block needs exactly ${range[0]} image${range[0] > 1 ? 's' : ''}.`
+          : `This block takes ${range[0]} to ${range[1]} images.`,
+      );
+    }
+    if (!range && n > 0) throw new LayoutError('This block does not take images.');
+    if (s.type === StoreSectionType.rich_text && !clean(s.text) && !clean(s.title)) {
+      throw new LayoutError('A text block needs a title or some text.');
+    }
+    if (s.type === StoreSectionType.faq && !(s.faq ?? []).some((f) => f.q.trim() && f.a.trim())) {
+      throw new LayoutError('An FAQ block needs at least one question with an answer.');
+    }
+    if (s.type === StoreSectionType.countdown && !s.endsAt) {
+      throw new LayoutError('A countdown needs an end date.');
+    }
+    const withText = s.type === StoreSectionType.story || s.type === StoreSectionType.rich_text;
     return {
       type: s.type,
       title: clean(s.title),
@@ -273,6 +313,14 @@ export function assertLayout(
       categoryId: s.type === StoreSectionType.category_row ? s.categoryId : null,
       limit: s.limit ?? null,
       banners: (s.banners ?? []).map((b) => slide(b, 'banner image')),
+      text: withText ? clean(s.text) : null,
+      faq:
+        s.type === StoreSectionType.faq
+          ? (s.faq ?? []).filter((f) => f.q.trim() && f.a.trim()).map((f) => ({ q: f.q.trim(), a: f.a.trim() }))
+          : null,
+      endsAt: s.type === StoreSectionType.countdown && s.endsAt ? new Date(s.endsAt).toISOString() : null,
+      cta: s.type === StoreSectionType.countdown ? clean(s.cta) : null,
+      href: s.type === StoreSectionType.countdown ? link(s.href) : null,
     };
   });
 

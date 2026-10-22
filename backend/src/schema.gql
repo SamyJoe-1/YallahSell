@@ -5083,6 +5083,7 @@ type Query {
   """
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   store(slug: String!): Store
+  storePreview(merchantId: String): Store!
   storeSettings(merchantId: String): StoreSettings!
   storeSitemap: [StoreSitemapEntry!]!
   stores(active: Boolean, page: Int! = 1, perPage: Int! = 25, search: String): StoreList!
@@ -5900,6 +5901,16 @@ input StoreCategoryPrefInput {
   visible: Boolean!
 }
 
+type StoreFaq {
+  a: String!
+  q: String!
+}
+
+input StoreFaqInput {
+  a: String!
+  q: String!
+}
+
 type StoreFeature {
   icon: String!
   sub: String!
@@ -6032,8 +6043,13 @@ type StoreRow {
 type StoreSection {
   banners: [StoreSlide!]
   categoryId: Int
+  cta: String
+  endsAt: String
+  faq: [StoreFaq!]
+  href: String
   limit: Int
   subtitle: String
+  text: String
   title: String
   type: StoreSectionType!
 }
@@ -6041,8 +6057,13 @@ type StoreSection {
 input StoreSectionInput {
   banners: [StoreSlideInput!]
   categoryId: Int
+  cta: String
+  endsAt: String
+  faq: [StoreFaqInput!]
+  href: String
   limit: Int
   subtitle: String
+  text: String
   title: String
   type: StoreSectionType!
 }
@@ -6050,12 +6071,21 @@ input StoreSectionInput {
 enum StoreSectionType {
   banner
   best_sellers
+  brands
   categories
   category_row
+  countdown
   double_banner
+  faq
   features
+  image_tiles
   new_arrivals
+  product_tabs
+  rich_text
+  slider
+  story
   testimonials
+  triple_banner
 }
 
 type StoreSettings {

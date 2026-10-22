@@ -38,6 +38,8 @@ import {
 const RESERVED = new Set([
   'admin', 'api', 'app', 'blog', 'dashboard', 'help', 'login', 'lp', 'shop',
   'store', 'stores', 'support', 'www', 'yallahsell', 'clickshare',
+  // 088 — `/s/preview` is the dashboard editor's live-preview route.
+  'preview',
 ]);
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]$/;
 
@@ -100,7 +102,63 @@ export class LandingStoreService {
       where: { slug, active: true },
     });
     if (!store) return null;
+    return this.composeFrom(store);
+  }
 
+  /**
+   * 088 — the dashboard editor's LIVE PREVIEW document: exactly what the
+   * public `store(slug)` serves (same `composeFrom`, so the preview can never
+   * drift from the real storefront), but for the caller's own store — or, for
+   * staff, the merchant's — WHETHER OR NOT it is live yet. A store still in
+   * review, or not created yet, has to be previewable: that is when its owner
+   * is designing it. A store with no row yet previews on defaults.
+   *
+   * NOT CACHED, deliberately: owner-scoped, read once when the editor opens
+   * (edits after that are merged into the document client-side and never come
+   * back here), and it must reflect the newest saved layout immediately — a
+   * cache keyed per owner would buy nothing but a staleness bug.
+   */
+  async preview(actorId: bigint, merchantId?: string): Promise<StorePublicModel> {
+    const owner = await this.scopeFor(actorId, merchantId);
+    const row = await this.db.merchantStore.findUnique({ where: { merchantId: owner } });
+    return this.composeFrom(
+      row ?? {
+        merchantId: owner,
+        slug: 'store',
+        name: '',
+        mark: '',
+        tagline: null,
+        about: null,
+        logoUrl: null,
+        bannerUrl: null,
+        brandColor: DEFAULT_BUTTON,
+        theme: 'classic',
+        locale: 'ar' as never,
+        whatsapp: null,
+        layout: null,
+        pixels: null,
+        categoryPrefs: null,
+      },
+    );
+  }
+
+  private async composeFrom(store: {
+    merchantId: bigint;
+    slug: string;
+    name: string;
+    mark: string;
+    tagline: string | null;
+    about: string | null;
+    logoUrl: string | null;
+    bannerUrl: string | null;
+    brandColor: string;
+    theme: string;
+    locale: unknown;
+    whatsapp: string | null;
+    layout: Prisma.JsonValue | null;
+    pixels: Prisma.JsonValue | null;
+    categoryPrefs: Prisma.JsonValue | null;
+  }): Promise<StorePublicModel> {
     const locale = (store.locale === 'en' ? 'en' : 'ar') as 'ar' | 'en';
     const catalog = await this.catalogFor(store.merchantId, locale, store.categoryPrefs);
     const products = catalog.products;

@@ -186,11 +186,9 @@ export function Navbar() {
             </kbd>
           </button>
 
-          {/* Cross-property links into project 1. Dropshipping precedes Home
-              here: the bar now reads outward from the logo, so the nearest slot
-              to the search field goes to the commercial destination. */}
+          {/* Catalog link first, then the cross-property Home link into project 1. */}
           <nav className="hidden shrink-0 items-center gap-1 md:flex">
-            <NavLink href={MAIN_LINKS.dropshipping}>{t("nav.dropshipping")}</NavLink>
+            <NavLink href="/all-products">{t("nav.allProducts")}</NavLink>
             <NavLink href={MAIN_LINKS.home}>{t("nav.home")}</NavLink>
           </nav>
 
@@ -304,11 +302,16 @@ export function Navbar() {
 }
 
 function NavLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <a
-      href={href}
-      className="rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text)]"
-    >
+  const className =
+    "rounded-[var(--radius-sm)] px-3 py-1.5 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-muted)] hover:text-[var(--text)]";
+  // Same-app paths go through LocaleLink so Arabic pages stay under /ar/.
+  // Cross-property links stay plain anchors (see SheetLink).
+  return href.startsWith("/") ? (
+    <Link href={href} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <a href={href} className={className}>
       {children}
     </a>
   );

@@ -27,7 +27,7 @@ import { StoreOnboarding } from "./StoreOnboarding";
 import { OverviewTab } from "./OverviewTab";
 import { ProductsTab } from "./ProductsTab";
 import { CategoriesTab } from "./CategoriesTab";
-import { DesignTab } from "./DesignTab";
+import { StoreEditor } from "./StoreEditor";
 import { SettingsTab } from "./SettingsTab";
 
 export type HubTab = "overview" | "products" | "categories" | "abandoned" | "design" | "settings";
@@ -148,7 +148,7 @@ export function StoreHub({
 
       {s && s.exists ? (
         <>
-          <StoreHeader s={s} />
+          <StoreHeader s={s} onCustomize={() => go("design")} />
           <HubTabs<HubTab>
             value={tab}
             onChange={(k) => go(k)}
@@ -167,7 +167,10 @@ export function StoreHub({
           ) : null}
           {tab === "categories" ? <CategoriesTab key={version} s={s} merchantId={mid} /> : null}
           {tab === "abandoned" ? <LandingLeadsTable embedded merchantId={mid} /> : null}
-          {tab === "design" ? <DesignTab key={`d${version}`} s={s} merchantId={mid} initial={sub} onSaved={saved} /> : null}
+          {/* 088 — "Design" opens the full-screen editor with the live preview. */}
+          {tab === "design" ? (
+            <StoreEditor key={`d${version}`} s={s} merchantId={mid} onSaved={saved} onClose={() => go("overview")} />
+          ) : null}
           {tab === "settings" ? (
             <SettingsTab
               key={`s${version}`}
@@ -185,7 +188,7 @@ export function StoreHub({
   );
 }
 
-function StoreHeader({ s }: { s: StoreSettings }) {
+function StoreHeader({ s, onCustomize }: { s: StoreSettings; onCustomize: () => void }) {
   const { t } = useI18n();
   return (
     <header className="flex flex-wrap items-center gap-3">
@@ -214,8 +217,15 @@ function StoreHeader({ s }: { s: StoreSettings }) {
         </div>
         <p className="truncate text-xs text-[var(--text-muted)]">{s.publicUrl ?? `/s/${s.slug}`}</p>
       </div>
-      {s.publicUrl ? (
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={onCustomize}
+          className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--brand)] px-3 text-sm font-semibold text-white hover:brightness-110"
+        >
+          <Palette className="h-4 w-4" /> {t("hub.ed.title")}
+        </button>
+        {s.publicUrl ? (
           <button
             type="button"
             className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] px-3 text-sm hover:bg-[var(--surface-muted)]"
@@ -226,16 +236,18 @@ function StoreHeader({ s }: { s: StoreSettings }) {
           >
             <Copy className="h-4 w-4" /> {t("act.copyUrl")}
           </button>
+        ) : null}
+        {s.publicUrl ? (
           <a
             href={s.publicUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--brand)] px-3 text-sm font-semibold text-white hover:brightness-110"
+            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] border border-[var(--border)] px-3 text-sm hover:bg-[var(--surface-muted)]"
           >
             <ExternalLink className="h-4 w-4" /> {t("hub.viewStore")}
           </a>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </header>
   );
 }

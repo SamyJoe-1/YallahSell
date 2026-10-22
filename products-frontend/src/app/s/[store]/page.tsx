@@ -1,19 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SITE } from "@/lib/site";
-import { fetchStore, type Store, type StoreProduct, type StoreSection } from "@/lib/store";
-import { storeCopy, type StoreCopy } from "@/lib/store.copy";
-import { themeOf } from "@/lib/store.themes";
-import { AnnouncementTicker } from "@/components/store/ThemeBlocks";
-import { HeroSlider } from "@/components/store/HeroSlider";
-import {
-  CategoryCircles,
-  FeatureStrip,
-  ProductRow,
-  PromoBanner,
-  ShowcaseHero,
-  Testimonials,
-} from "@/components/store/StoreBlocks";
+import { fetchStore, type Store } from "@/lib/store";
+import { storeCopy } from "@/lib/store.copy";
+import { StoreHomeBody } from "@/components/store/StoreHomeBody";
 
 /**
  * `/s/[store]` — the store HOME.
@@ -63,126 +53,16 @@ export default async function StoreHome({ params }: { params: Promise<{ store: s
   const store = await fetchStore(slug);
   if (!store) notFound();
   const copy = storeCopy(store.locale);
-  const L = store.layout;
-  const featuresInSections = L.sections.some((s) => s.type === "features");
-  const theme = themeOf(store.theme);
 
   return (
     <>
-      {L.heroSlides.length ? (
-        <HeroSlider slides={L.heroSlides} dir={store.locale === "ar" ? "rtl" : "ltr"} full={theme.hero === "full"} />
-      ) : (
-        <ShowcaseHero store={store} copy={copy} />
-      )}
-      {theme.announce === "after-hero" && L.announcement ? <AnnouncementTicker text={L.announcement} /> : null}
-      {/* 087 — the themes show the trust strip only where the seller placed it. */}
-      {!featuresInSections && L.features.length && theme.id === "classic" ? (
-        <div className="st-wrap st-section-tight">
-          <FeatureStrip features={L.features} />
-        </div>
-      ) : null}
-
-      {L.sections.map((s, i) => (
-        <Section key={i} s={s} store={store} copy={copy} first={i === 0} />
-      ))}
-
+      <StoreHomeBody store={store} copy={copy} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(storeJsonLd(store)) }}
       />
     </>
   );
-}
-
-function Section({
-  s,
-  store,
-  copy,
-  first,
-}: {
-  s: StoreSection;
-  store: Store;
-  copy: StoreCopy;
-  first: boolean;
-}) {
-  const base = `/s/${store.slug}`;
-  const limit = s.limit ?? 6;
-  const by = (list: StoreProduct[]) => list.slice(0, limit);
-
-  switch (s.type) {
-    case "best_sellers":
-      return (
-        <ProductRow
-          title={s.title || copy.sortBest}
-          linkLabel={s.subtitle}
-          href={`${base}/c/all?sort=best`}
-          products={by([...store.products].sort((a, b) => b.ordersCount - a.ordersCount))}
-          store={store}
-          copy={copy}
-          eager={first}
-        />
-      );
-    case "new_arrivals":
-      return (
-        <ProductRow
-          title={s.title || copy.sortNew}
-          linkLabel={s.subtitle}
-          href={`${base}/c/all?sort=new`}
-          products={by([...store.products].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))}
-          store={store}
-          copy={copy}
-          eager={first}
-        />
-      );
-    case "category_row": {
-      const cat = store.categories.find((c) => c.id === s.categoryId);
-      if (!cat) return null;
-      return (
-        <ProductRow
-          title={s.title || cat.name}
-          linkLabel={s.subtitle}
-          href={`${base}/c/${cat.slug}`}
-          products={by(store.products.filter((p) => p.categoryId === cat.id))}
-          store={store}
-          copy={copy}
-          eager={first}
-        />
-      );
-    }
-    case "categories":
-      return <CategoryCircles store={store} title={s.title || copy.categories} copy={copy} />;
-    case "banner":
-      return s.banners?.[0] ? (
-        <section className="st-wrap st-section">
-          <PromoBanner slide={s.banners[0]} />
-        </section>
-      ) : null;
-    case "double_banner":
-      return (s.banners?.length ?? 0) >= 2 ? (
-        <section className="st-wrap st-section st-promo-pair">
-          <PromoBanner slide={s.banners![0]} />
-          <PromoBanner slide={s.banners![1]} />
-        </section>
-      ) : null;
-    case "features":
-      return (
-        <div className="st-wrap st-section-tight">
-          <FeatureStrip features={store.layout.features} />
-        </div>
-      );
-    case "testimonials":
-      return (
-        <Testimonials
-          items={store.layout.testimonials}
-          title={s.title || copy.customerReviews}
-          locale={store.locale}
-          store={store}
-          copy={copy}
-        />
-      );
-    default:
-      return null;
-  }
 }
 
 /**

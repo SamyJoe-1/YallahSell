@@ -373,3 +373,53 @@
     display: none;
   }
 }
+
+/* ── 089 content blocks ── */
+.st[data-theme="heritage"] .st-tile {
+  aspect-ratio: 280 / 280;
+  border-radius: 24px;
+}
+.st[data-theme="heritage"] .st-tile-name {
+  font-size: 20px;
+}
+.st[data-theme="heritage"] .st-story-title,
+.st[data-theme="heritage"] .st-rich-title {
+  font-size: 30px;
+  font-weight: 500;
+  color: var(--hr-head);
+}
+.st[data-theme="heritage"] .st-story-text,
+.st[data-theme="heritage"] .st-rich-text {
+  font-size: 18px;
+  line-height: 28px;
+  color: var(--hr-soft);
+}
+.st[data-theme="heritage"] .st-story-media {
+  border-radius: 16px;
+}
+.st[data-theme="heritage"] .st-brand {
+  background: #fff;
+  border-color: #efe9e2;
+  border-radius: 16px;
+}
+.st[data-theme="heritage"] .st-ptab {
+  border-radius: 9999px;
+  border-color: var(--st-brand);
+  color: var(--st-brand);
+  background: transparent;
+}
+.st[data-theme="heritage"] .st-ptab[aria-selected="true"] {
+  color: #fff;
+  background: var(--st-brand);
+}
+.st[data-theme="heritage"] .st-cd {
+  border-radius: 16px;
+  background: #191d1f;
+}
+.st[data-theme="heritage"] .st-cd-btn,
+.st[data-theme="heritage"] .st-cd-boxes li {
+  color: #191d1f;
+}
+.st[data-theme="heritage"] .st-faq-item {
+  border-color: #e6dccd;
+}

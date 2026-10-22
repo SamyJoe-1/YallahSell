@@ -86,6 +86,8 @@ const FOLDERS = [
   'countries',
   'misc',
   'blog',
+  // 087 — landing pages and merchant stores (logos, banners, page images).
+  'landing',
 ];
 
 /**
@@ -254,18 +256,39 @@ export class MediaResolver {
     @Args('input') input: UploadMediaInput,
     @CurrentUser() me: AuthContextUser,
   ): Promise<UploadedMediaModel> {
+    // 087 — the landing/store door. Anyone who may build landing pages (a
+    // merchant his own, staff anyone's) uploads store and page media here, and
+    // ONLY here: the folder is pinned, so this grant cannot reach products/,
+    // banners/ or any other section. This is what the store logo, banners and
+    // landing images had been missing — they asked for `landing` and the
+    // folder allow-list refused it for everyone.
+    if (input.folder === 'landing') {
+      const ok = await this.authz.hasAny(me.id, ['landing-pages.manage']);
+      if (!ok) throw AppException.forbidden();
+      return this.store(input, 'landing', MAX_BYTES, me);
+    }
     const canManage = await this.authz.hasAny(me.id, ['products.manage']);
     // Blog editors (covers, inline images, ad creatives) are PINNED to `blog/`,
     // the same way a merchant is pinned to `products/`.
     const isBlogEditor =
       !canManage &&
-      (await this.authz.hasAny(me.id, ['blog.posts.manage', 'blog.ads.manage']));
+      (await this.authz.hasAny(me.id, [
+        'blog.posts.manage',
+        'blog.ads.manage',
+      ]));
     const isMerchant =
-      !canManage && !isBlogEditor && (await this.authz.hasAny(me.id, ['products.request']));
-    if (!canManage && !isMerchant && !isBlogEditor) throw AppException.forbidden();
+      !canManage &&
+      !isBlogEditor &&
+      (await this.authz.hasAny(me.id, ['products.request']));
+    if (!canManage && !isMerchant && !isBlogEditor)
+      throw AppException.forbidden();
 
     // A merchant may only attach product media; the folder is not his to pick.
-    const folder = isBlogEditor ? 'blog' : isMerchant ? 'products' : input.folder;
+    const folder = isBlogEditor
+      ? 'blog'
+      : isMerchant
+        ? 'products'
+        : input.folder;
     return this.store(input, folder, MAX_BYTES, me);
   }
 

@@ -148,6 +148,40 @@ try {
   const badHex = await gql(SAVE, { i: { ...base, layout: layout({ buttonColor: 'red;}' }) } });
   check('a non-hex colour is refused', Boolean(errOf(badHex)));
 
+  // 089 — the content blocks.
+  await refuse('a 3-banner row with 2 images is refused', { sections: [{ type: 'triple_banner', banners: [{ image: img }, { image: img }] }] }, /exactly 3/i);
+  await refuse('a slideshow with 7 images is refused', { sections: [{ type: 'slider', banners: Array.from({ length: 7 }, () => ({ image: img })) }] }, /1 to 6/i);
+  await refuse('a countdown without an end date is refused', { sections: [{ type: 'countdown', title: 'Sale' }] }, /end date/i);
+  await refuse('an FAQ without answers is refused', { sections: [{ type: 'faq', faq: [{ q: 'Q?', a: ' ' }] }] }, /question/i);
+  await refuse('a text block with nothing in it is refused', { sections: [{ type: 'rich_text' }] }, /title or some text/i);
+  await refuse('a countdown button link outside the store is refused', { sections: [{ type: 'countdown', endsAt: new Date(Date.now() + 864e5).toISOString(), cta: 'Go', href: 'javascript:alert(1)' }] }, /inside your store/i);
+  await refuse('images on a text block are refused', { sections: [{ type: 'rich_text', title: 'Hi', banners: [{ image: img }] }] }, /does not take images/i);
+  const blocks = await gql(SAVE.replace('sections { type }', 'sections { type text faq { q a } endsAt cta href banners { image } }'), {
+    i: {
+      ...base,
+      layout: layout({
+        sections: [
+          { type: 'slider', banners: [{ image: img }, { image: img }] },
+          { type: 'triple_banner', banners: [{ image: img }, { image: img }, { image: img }] },
+          { type: 'brands', title: 'Brands', banners: [{ image: img, href: `/s/${STORE}/c/all` }] },
+          { type: 'image_tiles', banners: [{ image: img, title: 'Tile' }] },
+          { type: 'story', title: 'Story', text: 'Para one.\n\nPara two.', banners: [{ image: img, cta: 'Shop', href: `/s/${STORE}/c/all` }] },
+          { type: 'rich_text', title: 'About', text: 'Hello' },
+          { type: 'faq', faq: [{ q: 'How do I pay?', a: 'Cash on delivery.' }] },
+          { type: 'countdown', title: 'Sale', endsAt: new Date(Date.now() + 864e5).toISOString(), cta: 'Shop', href: `/s/${STORE}/c/all` },
+          { type: 'product_tabs', limit: 8 },
+        ],
+      }),
+    },
+  });
+  const secs = blocks.data?.saveStore?.layout?.sections ?? [];
+  check('all nine new blocks save', secs.length === 9, errOf(blocks) ?? JSON.stringify(secs.map((x) => x.type)));
+  check('story keeps its text', secs[4]?.text === 'Para one.\n\nPara two.');
+  check('FAQ entries are kept', secs[6]?.faq?.[0]?.a === 'Cash on delivery.');
+  check('countdown keeps its date and button', Boolean(secs[7]?.endsAt) && secs[7]?.cta === 'Shop');
+  const pubBlocks = (await gql(`query($s:String!){ store(slug:$s){ layout { sections { type faq { q } endsAt } } } }`, { s: STORE }, false)).data.store.layout.sections;
+  check('the public store serves the new blocks', pubBlocks.some((x) => x.type === 'faq' && x.faq?.length === 1) && pubBlocks.some((x) => x.type === 'countdown' && x.endsAt));
+
   const ok = await gql(SAVE, { i: { ...base, layout: layout() } });
   check('a valid layout saves', ok.data?.saveStore?.layout?.generated === false, errOf(ok) ?? '');
   // The public document is cached; the save bumped the namespace.
@@ -161,6 +195,19 @@ try {
   check('saving WITHOUT a layout keeps the saved one', keep.data?.saveStore?.layout?.generated === false, errOf(keep) ?? '');
   const reset = await gql(SAVE, { i: { ...base, resetLayout: true } });
   check('reset goes back to the generated layout', reset.data?.saveStore?.layout?.generated === true, errOf(reset) ?? '');
+
+  console.log('\n── 2a0. editor live preview (088) ─────────────────────────────');
+  const PREVIEW_Q = `query($u:String){ storePreview(merchantId:$u){ slug theme products { slug } layout { generated } } }`;
+  const pv = await gql(PREVIEW_Q, { u: merchantId });
+  check('storePreview returns the store document', pv.data?.storePreview?.slug === STORE, errOf(pv) ?? '');
+  check('storePreview carries the products', (pv.data?.storePreview?.products?.length ?? 0) === store.products.length);
+  // Still in review = hidden from the public query, but the editor must preview it.
+  await conn.query('UPDATE merchant_stores SET active = 0 WHERE slug = ?', [STORE]);
+  const pvHidden = await gql(PREVIEW_Q, { u: merchantId });
+  check('storePreview works while the store is in review', pvHidden.data?.storePreview?.slug === STORE, errOf(pvHidden) ?? '');
+  await conn.query('UPDATE merchant_stores SET active = 1 WHERE slug = ?', [STORE]);
+  const pvAnon = await gql(PREVIEW_Q, { u: merchantId }, false);
+  check('storePreview refuses anonymous callers', Boolean(errOf(pvAnon)));
 
   console.log('\n── 2a. themes (087) ───────────────────────────────────────────');
   const THEME_SAVE = `mutation($i:SaveStoreInput!){ saveStore(input:$i){ theme } }`;

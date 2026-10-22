@@ -115,6 +115,12 @@ const nextConfig: NextConfig = {
        * instead of a separate API subdomain or port.
        */
       { source: "/partner/:path*", destination: `${API_ORIGIN}/partner/:path*` },
+      /**
+       * Uploaded media (`/uploads/<folder>/<uuid>.<ext>`). Production serves it
+       * at Caddy before Next is reached; this keeps `next dev` showing the same
+       * files (store logos, banners, product images) instead of 404s.
+       */
+      { source: "/uploads/:path*", destination: `${API_ORIGIN}/uploads/:path*` },
     ];
   },
 };

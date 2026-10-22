@@ -73,7 +73,7 @@ export function ThemePicker({
 }
 
 /** A 2:1 sketch of the theme's home page. Pure CSS boxes — no images. */
-function ThemeThumb({ theme }: { theme: ThemePreset }) {
+export function ThemeThumb({ theme }: { theme: ThemePreset }) {
   const p = theme.preview;
   const overlay = p.layout === "overlay";
   const bar = (

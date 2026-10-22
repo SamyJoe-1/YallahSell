@@ -95,6 +95,13 @@ export interface StoreCopy {
   prev: string;
   next: string;
   offPct: string;
+  /* 089 — content blocks */
+  cdDays: string;
+  cdHours: string;
+  cdMins: string;
+  cdSecs: string;
+  faqTitle: string;
+  brandsTitle: string;
 }
 
 const ar: StoreCopy = {
@@ -186,6 +193,12 @@ const ar: StoreCopy = {
   prev: "السابق",
   next: "التالي",
   offPct: "خصم {n}%",
+  cdDays: "يوم",
+  cdHours: "ساعة",
+  cdMins: "دقيقة",
+  cdSecs: "ثانية",
+  faqTitle: "الأسئلة الشائعة",
+  brandsTitle: "تسوق حسب الماركة",
 };
 
 const en: StoreCopy = {
@@ -277,6 +290,12 @@ const en: StoreCopy = {
   prev: "Previous",
   next: "Next",
   offPct: "{n}% OFF",
+  cdDays: "Days",
+  cdHours: "Hours",
+  cdMins: "Mins",
+  cdSecs: "Secs",
+  faqTitle: "Frequently asked questions",
+  brandsTitle: "Shop by brand",
 };
 
 export function storeCopy(locale: LandingLocale): StoreCopy {

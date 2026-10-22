@@ -491,3 +491,40 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── 089 content blocks ── */
+.st[data-theme="emerald"] .st-tri {
+  gap: 20px;
+}
+.st[data-theme="emerald"] .st-tri .st-promo {
+  border-radius: 6px;
+}
+.st[data-theme="emerald"] .st-ptab {
+  border-radius: 6px;
+  border-color: var(--st-brand);
+  color: var(--st-brand);
+  font-weight: 700;
+}
+.st[data-theme="emerald"] .st-ptab[aria-selected="true"] {
+  color: #fff;
+}
+.st[data-theme="emerald"] .st-tile,
+.st[data-theme="emerald"] .st-story-media {
+  border-radius: 6px;
+}
+.st[data-theme="emerald"] .st-brand {
+  border: 0;
+  border-radius: 10px;
+}
+.st[data-theme="emerald"] .st-faq {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  padding: 4px 20px;
+}
+.st[data-theme="emerald"] .st-faq-item:last-child {
+  border-bottom: 0;
+}
+.st[data-theme="emerald"] .st-cd {
+  border-radius: 10px;
+}

@@ -127,7 +127,7 @@
 .st[data-theme="moonlight"] .st-th-reviews {
   --th-sec-bg: transparent;
 }
-.st[data-theme="moonlight"] .st-th-section + .st-th-section {
+.st[data-theme="moonlight"] .st-th-section ~ .st-th-section {
   padding-top: 8px;
 }
 
@@ -391,4 +391,32 @@
     transform: none;
     background: #fff;
   }
+}
+
+/* ── 089 content blocks ── */
+.st[data-theme="moonlight"] .st-brands-sec .st-th-head {
+  align-items: flex-start;
+}
+.st[data-theme="moonlight"] .st-brand {
+  width: 131px;
+  height: 80px;
+  border: 0;
+  border-radius: 6px;
+}
+.st[data-theme="moonlight"] .st-ptab {
+  border-radius: 9999px;
+  font-weight: 700;
+}
+.st[data-theme="moonlight"] .st-tile,
+.st[data-theme="moonlight"] .st-story-media {
+  border-radius: 6px;
+}
+.st[data-theme="moonlight"] .st-cd {
+  border-radius: 6px;
+}
+.st[data-theme="moonlight"] .st-faq,
+.st[data-theme="moonlight"] .st-rich {
+  background: #fff;
+  border-radius: 8px;
+  padding: 8px 20px;
 }

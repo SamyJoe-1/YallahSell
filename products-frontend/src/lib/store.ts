@@ -60,7 +60,17 @@ export type StoreSectionType =
   | "banner"
   | "double_banner"
   | "features"
-  | "testimonials";
+  | "testimonials"
+  // 089
+  | "slider"
+  | "triple_banner"
+  | "brands"
+  | "image_tiles"
+  | "story"
+  | "rich_text"
+  | "faq"
+  | "countdown"
+  | "product_tabs";
 
 export interface StoreSlide {
   image: string;
@@ -78,6 +88,12 @@ export interface StoreSection {
   categoryId?: number | null;
   limit?: number | null;
   banners?: StoreSlide[] | null;
+  /** 089 */
+  text?: string | null;
+  faq?: { q: string; a: string }[] | null;
+  endsAt?: string | null;
+  cta?: string | null;
+  href?: string | null;
 }
 
 export interface StoreLayout {
@@ -133,7 +149,7 @@ const STORE_QUERY = `
         announcement generated buttonColor accentColor
         heroSlides ${SLIDE}
         features { icon title sub }
-        sections { type title subtitle categoryId limit banners ${SLIDE} }
+        sections { type title subtitle categoryId limit banners ${SLIDE} text faq { q a } endsAt cta href }
         testimonials { name text rating }
         socials { instagram tiktok snapchat x facebook youtube }
       }

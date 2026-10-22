@@ -322,3 +322,41 @@
     height: 40px;
   }
 }
+
+/* ── 089 content blocks ── */
+.st[data-theme="coral"] .st-tile {
+  aspect-ratio: 1;
+  border-radius: 0;
+}
+.st[data-theme="coral"] .st-cd-wrap {
+  max-width: none;
+  padding-inline: 64px;
+}
+.st[data-theme="coral"] .st-cd {
+  min-height: 106px;
+  padding: 18px 32px;
+}
+.st[data-theme="coral"] .st-cd-title {
+  font-size: 24px;
+}
+.st[data-theme="coral"] .st-cd-boxes li {
+  width: 58px;
+  height: 58px;
+  border-radius: 8px;
+}
+.st[data-theme="coral"] .st-faq-wrap .st-th-head h2 {
+  font-size: 24px;
+  font-weight: 400;
+}
+.st[data-theme="coral"] .st-ptab {
+  border-radius: 5px;
+}
+.st[data-theme="coral"] .st-brand {
+  border-radius: 8px;
+  background: rgba(var(--cr-cream), 0.3);
+}
+@media (max-width: 767px) {
+  .st[data-theme="coral"] .st-cd-wrap {
+    padding-inline: 10px;
+  }
+}

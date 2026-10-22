@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { storePreviewOrigins } from "./src/lib/store.preview";
 
 /**
  * The API origin as seen from THIS Next server (not from the browser).
@@ -23,7 +24,13 @@ const nextConfig: NextConfig = {
    * host still resolves the relative URL the client sends.
    */
   async rewrites() {
-    return [{ source: "/graphql", destination: INTERNAL_GRAPHQL_URL }];
+    const API_ORIGIN = INTERNAL_GRAPHQL_URL.replace(/\/graphql\/?$/, "");
+    return [
+      { source: "/graphql", destination: INTERNAL_GRAPHQL_URL },
+      // Uploaded media — Caddy serves it in production; this is dev parity
+      // (a store logo uploaded from the dashboard is a `/uploads/...` path).
+      { source: "/uploads/:path*", destination: `${API_ORIGIN}/uploads/:path*` },
+    ];
   },
 
   /**
@@ -33,6 +40,19 @@ const nextConfig: NextConfig = {
    */
   async headers() {
     return [
+      /**
+       * 088 — only the dashboard may frame the store editor's live preview
+       * (the page itself also ignores messages from anyone else).
+       */
+      {
+        source: "/s/preview",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: `frame-ancestors 'self' ${storePreviewOrigins().join(" ")}`,
+          },
+        ],
+      },
       {
         source: "/store-themes/:file*",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],

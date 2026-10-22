@@ -43,7 +43,7 @@ export interface StoreThemeSpec {
 }
 
 /** Bump when any `public/store-themes/*.css` changes — the files are cached immutable. */
-const CSS_VERSION = "9";
+const CSS_VERSION = "11";
 const css = (id: string) => `/store-themes/${id}.css?v=${CSS_VERSION}`;
 
 export const STORE_THEMES: Record<StoreThemeId, StoreThemeSpec> = {

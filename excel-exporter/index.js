@@ -254,7 +254,10 @@ async function writeSheet(wb, sheetName, columns, rows, anchors) {
       const v =
         c.type === 'image' ? imageFormula(src[c.key]) : coerce(src[c.key], c.type);
       out[c.key] = v;
-      if (summable[ci] && typeof v === 'number') sums[ci] += v;
+      // `sumIf` — the cell is still written, but only rows whose `key` column
+      // equals `value` (e.g. status = approved) feed the total.
+      const counted = !c.sumIf || src[c.sumIf.key] === c.sumIf.value;
+      if (summable[ci] && counted && typeof v === 'number') sums[ci] += v;
     });
     const row = sheet.addRow(out);
     if (hasImages) row.height = IMG_ROW_HEIGHT;
@@ -281,7 +284,12 @@ async function writeSheet(wb, sheetName, columns, rows, anchors) {
       cell.alignment = { horizontal: 'center' };
       if (summable[ci]) {
         const L = colLetter(ci + 1);
-        cell.value = { formula: `SUM(${L}${first}:${L}${last})`, result: sums[ci] };
+        const gate = c.sumIf ? columns.findIndex((k) => k.key === c.sumIf.key) : -1;
+        const G = gate >= 0 ? colLetter(gate + 1) : null;
+        const formula = G
+          ? `SUMIF(${G}${first}:${G}${last},"${String(c.sumIf.value).replace(/"/g, '""')}",${L}${first}:${L}${last})`
+          : `SUM(${L}${first}:${L}${last})`;
+        cell.value = { formula, result: sums[ci] };
         cell.numFmt = numFmt('number');
       } else if (ci === labelAt) {
         cell.value = 'Total';

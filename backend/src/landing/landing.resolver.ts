@@ -13,6 +13,7 @@ import {
   StoreCategoriesInput,
   StoreListArgs,
   StoreListModel,
+  StorePublicModel,
   StorePagesInput,
   StoreSettingsArgs,
   StoreSettingsModel,
@@ -116,6 +117,19 @@ export class LandingResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreSettingsModel> {
     return this.stores.settings(me.id, args.merchantId);
+  }
+
+  /**
+   * 088 — the editor's live-preview document (the public `Store` shape, for
+   * the caller's store or — staff — `merchantId`'s, live or still in review).
+   */
+  @Query(() => StorePublicModel)
+  @Permissions('landing-pages.view')
+  storePreview(
+    @Args() args: StoreSettingsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StorePublicModel> {
+    return this.stores.preview(me.id, args.merchantId);
   }
 
   @Mutation(() => StoreSettingsModel)

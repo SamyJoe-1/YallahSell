@@ -142,6 +142,9 @@ import { absoluteMediaUrl, productPublicUrl } from '../common/public-urls';
  * collapse them into one. The frontend hides what the user cannot reach, but
  * hiding is a courtesy — this is the enforcement.
  */
+/** Export totals row: only approved wallet rows are summed (rejected stay listed). */
+const APPROVED_ONLY = { key: 'status', value: 'approved' } as const;
+
 @Resolver()
 @UseGuards(GqlAuthGuard, PermissionsGuard)
 export class AdminResolver {
@@ -1398,11 +1401,11 @@ export class AdminResolver {
       { key: 'orderReference', label: 'Reference', width: 20 },
       { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
-      { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14 },
-      { key: 'primaryCost', label: 'Primary Cost', type: 'number', width: 14 },
+      { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      { key: 'primaryCost', label: 'Primary Cost', type: 'number', width: 14, sumIf: APPROVED_ONLY },
       // Delivery includes the call-centre leg (same figure as the drawer).
-      { key: 'deliveryFee', label: 'Delivery Fee', type: 'number', width: 14 },
-      { key: 'rtoFee', label: 'RTO Fee', type: 'number', width: 12 },
+      { key: 'deliveryFee', label: 'Delivery Fee', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      { key: 'rtoFee', label: 'RTO Fee', type: 'number', width: 12, sumIf: APPROVED_ONLY },
       // One column per fee the platform can charge, then the total — see the
       // `wallet-txn` fetcher, which fills `fee:<key>` from order_fees.
       ...FEE_OPTIONS.map((o) => ({
@@ -1410,11 +1413,12 @@ export class AdminResolver {
         label: o.label,
         type: 'number' as const,
         width: 16,
+        sumIf: APPROVED_ONLY,
       })),
-      { key: 'feeOther', label: 'Other fees', type: 'number', width: 14 },
-      { key: 'feesTotal', label: 'Total Fees', type: 'number', width: 14 },
-      { key: 'grossSrc', label: 'Due COD', type: 'number', width: 14 },
-      { key: 'grossBase', label: 'Due COD (USD)', type: 'number', width: 17 },
+      { key: 'feeOther', label: 'Other fees', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      { key: 'feesTotal', label: 'Total Fees', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      { key: 'grossSrc', label: 'Due COD', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      { key: 'grossBase', label: 'Due COD (USD)', type: 'number', width: 17, sumIf: APPROVED_ONLY },
       { key: 'currencyCode', label: 'Currency', width: 10 },
       { key: 'note', label: 'Note', width: 30 },
       { key: 'decidedAt', label: 'Decided', type: 'date', width: 20 },
@@ -1721,7 +1725,12 @@ export class AdminResolver {
           );
           return { total: r.pageInfo.total, rows: r.rows };
         };
-      case 'wallet-txn':
+      case 'wallet-txn': {
+        // Totals-row parity with the page footer: COD and Fees count ONCE per
+        // order (on its first approved `order` row), exactly like
+        // WalletService.totals. Later rows of the same order keep their other
+        // columns but carry no COD / fees figure.
+        const countedOrders = new Set<string>();
         return async (page, perPage) => {
           // Export is "the current view" — and for the wallet that view is the
           // caller's OWN transactions. Staff exporting a specific merchant's
@@ -1781,18 +1790,32 @@ export class AdminResolver {
                 if (known.has(key)) extra[`fee:${key}`] = amt.toFixed(2);
                 else other = other.add(amt);
               }
+              let codAmount = row.codAmount;
+              // Same figure the page footer sums: orders.fees_total.
+              let feesTotal = row.feesTotal;
+              if (row.status === 'approved') {
+                const first =
+                  row.kind === 'order' &&
+                  row.orderId != null &&
+                  !countedOrders.has(row.orderId);
+                if (first) countedOrders.add(row.orderId as string);
+                else {
+                  codAmount = null;
+                  feesTotal = null;
+                }
+              }
               return {
                 ...row,
                 ...extra,
                 feeOther: other.isZero() ? null : other.toFixed(2),
-                // Σ of the lines above, so the total always reconciles with
-                // the columns beside it (no fee rows → blank, not 0).
-                feesTotal: fees || ord ? nz(total) : null,
+                codAmount,
+                feesTotal,
                 month: monthOf(row.createdAt),
               };
             }),
           };
         };
+      }
       case 'invoices':
         return async (page, perPage) => {
           // `exports.create` guards the mutation; this is the per-kind gate the

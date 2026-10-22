@@ -293,3 +293,42 @@
     background-size: 68px 1.5px, 68px 1.5px;
   }
 }
+
+/* ── 089 content blocks ── */
+.st[data-theme="blossom"] .st-brand {
+  width: 223px;
+  height: 134px;
+  border: 0;
+  border-radius: 16px;
+  background: #111;
+}
+.st[data-theme="blossom"] .st-brand img {
+  filter: brightness(0) invert(1);
+}
+.st[data-theme="blossom"] .st-ptab {
+  height: 38px;
+  border-radius: 12px;
+  border-color: var(--st-brand);
+  color: var(--st-brand);
+  font-size: 16px;
+  font-weight: 500;
+}
+.st[data-theme="blossom"] .st-ptab[aria-selected="true"] {
+  color: #fff;
+}
+.st[data-theme="blossom"] .st-tile,
+.st[data-theme="blossom"] .st-story-media {
+  border-radius: 16px;
+}
+.st[data-theme="blossom"] .st-cd {
+  border-radius: 16px;
+}
+.st[data-theme="blossom"] .st-faq-item summary {
+  font-weight: 700;
+}
+@media (max-width: 767px) {
+  .st[data-theme="blossom"] .st-brand {
+    width: 140px;
+    height: 84px;
+  }
+}

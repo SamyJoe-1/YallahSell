@@ -722,7 +722,17 @@ export type StoreSectionType =
   | "banner"
   | "double_banner"
   | "features"
-  | "testimonials";
+  | "testimonials"
+  // 089 — the blocks the theme references carry
+  | "slider"
+  | "triple_banner"
+  | "brands"
+  | "image_tiles"
+  | "story"
+  | "rich_text"
+  | "faq"
+  | "countdown"
+  | "product_tabs";
 
 export interface StoreSlide {
   image: string;
@@ -740,6 +750,15 @@ export interface StoreSection {
   categoryId?: number | null;
   limit?: number | null;
   banners?: StoreSlide[] | null;
+  /** 089 — story / text block paragraph (plain text). */
+  text?: string | null;
+  /** 089 — FAQ entries. */
+  faq?: { q: string; a: string }[] | null;
+  /** 089 — countdown end, ISO 8601. */
+  endsAt?: string | null;
+  /** 089 — countdown button. */
+  cta?: string | null;
+  href?: string | null;
 }
 
 export interface StoreLayout {
@@ -774,7 +793,7 @@ const STORE_FIELDS = `
     announcement generated buttonColor accentColor
     heroSlides { image eyebrow title subtitle cta href }
     features { icon title sub }
-    sections { type title subtitle categoryId limit banners { image eyebrow title subtitle cta href } }
+    sections { type title subtitle categoryId limit banners { image eyebrow title subtitle cta href } text faq { q a } endsAt cta href }
     testimonials { name text rating }
     socials { instagram tiktok snapchat x facebook youtube }
   }
@@ -790,6 +809,58 @@ export async function fetchStoreSettings(merchantId?: string): Promise<StoreSett
     { auth: true },
   );
   return res.storeSettings;
+}
+
+/**
+ * 088 — the store document the storefront renders (the API's public `Store`
+ * shape), for the editor's LIVE PREVIEW: the saved store, live or still in
+ * review. The editor merges unsaved edits into it and posts it to the real
+ * storefront running in a frame. Typed loosely on purpose — the dashboard only
+ * edits the fields below and passes everything else through untouched.
+ */
+export interface StorePreviewDoc {
+  slug: string;
+  name: string;
+  mark: string;
+  tagline?: string | null;
+  logoUrl?: string | null;
+  brandColor: string;
+  theme: string;
+  locale: LandingLocale;
+  layout: StoreLayout;
+  [k: string]: unknown;
+}
+
+const PREVIEW_MONEY = "{ amount currencyCode currencySymbol }";
+const PREVIEW_IMG = "{ url alt width height blurDataURL }";
+const PREVIEW_SLIDE = "{ image eyebrow title subtitle cta href }";
+
+export async function fetchStorePreview(merchantId?: string): Promise<StorePreviewDoc> {
+  const res = await gql<{ storePreview: StorePreviewDoc }>(
+    `query StorePreview($merchantId: String) { storePreview(merchantId: $merchantId) {
+      slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
+      products {
+        pageId slug title badge countryCode inStock freeShipping offerQty
+        categoryId skuCount defaultSkuCode ordersCount createdAt
+        image ${PREVIEW_IMG} hoverImage ${PREVIEW_IMG}
+        price ${PREVIEW_MONEY} compareAtPrice ${PREVIEW_MONEY} offerTotal ${PREVIEW_MONEY}
+        offers { qty total label }
+      }
+      categories { id slug name image count }
+      pixels { platform id label }
+      layout {
+        announcement generated buttonColor accentColor
+        heroSlides ${PREVIEW_SLIDE}
+        features { icon title sub }
+        sections { type title subtitle categoryId limit banners ${PREVIEW_SLIDE} text faq { q a } endsAt cta href }
+        testimonials { name text rating }
+        socials { instagram tiktok snapchat x facebook youtube }
+      }
+    } }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+  return res.storePreview;
 }
 
 export interface SaveStoreInput {

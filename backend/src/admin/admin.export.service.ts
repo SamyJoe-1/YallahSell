@@ -55,6 +55,8 @@ export interface ExportColumn {
    */
   type?: 'text' | 'int' | 'number' | 'plain' | 'date' | 'bool' | 'image';
   width?: number;
+  /** Totals row counts only rows whose `key` column equals `value` (cells still shown). */
+  sumIf?: { key: string; value: string };
   /** Keeps this column's filter dropdown; when no column sets it, none does. */
   filter?: boolean;
 }
