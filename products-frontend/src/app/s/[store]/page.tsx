@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { SITE } from "@/lib/site";
 import { fetchStore, type Store, type StoreProduct, type StoreSection } from "@/lib/store";
 import { storeCopy, type StoreCopy } from "@/lib/store.copy";
+import { themeOf } from "@/lib/store.themes";
+import { AnnouncementTicker } from "@/components/store/ThemeBlocks";
 import { HeroSlider } from "@/components/store/HeroSlider";
 import {
   CategoryCircles,
@@ -63,15 +65,18 @@ export default async function StoreHome({ params }: { params: Promise<{ store: s
   const copy = storeCopy(store.locale);
   const L = store.layout;
   const featuresInSections = L.sections.some((s) => s.type === "features");
+  const theme = themeOf(store.theme);
 
   return (
     <>
       {L.heroSlides.length ? (
-        <HeroSlider slides={L.heroSlides} dir={store.locale === "ar" ? "rtl" : "ltr"} />
+        <HeroSlider slides={L.heroSlides} dir={store.locale === "ar" ? "rtl" : "ltr"} full={theme.hero === "full"} />
       ) : (
         <ShowcaseHero store={store} copy={copy} />
       )}
-      {!featuresInSections && L.features.length ? (
+      {theme.announce === "after-hero" && L.announcement ? <AnnouncementTicker text={L.announcement} /> : null}
+      {/* 087 — the themes show the trust strip only where the seller placed it. */}
+      {!featuresInSections && L.features.length && theme.id === "classic" ? (
         <div className="st-wrap st-section-tight">
           <FeatureStrip features={L.features} />
         </div>
@@ -145,7 +150,7 @@ function Section({
       );
     }
     case "categories":
-      return <CategoryCircles store={store} title={s.title || copy.categories} />;
+      return <CategoryCircles store={store} title={s.title || copy.categories} copy={copy} />;
     case "banner":
       return s.banners?.[0] ? (
         <section className="st-wrap st-section">
@@ -171,6 +176,8 @@ function Section({
           items={store.layout.testimonials}
           title={s.title || copy.customerReviews}
           locale={store.locale}
+          store={store}
+          copy={copy}
         />
       );
     default:

@@ -5462,6 +5462,7 @@ input SaveStoreInput {
   resetLayout: Boolean! = false
   slug: String!
   tagline: String
+  theme: String
   whatsapp: String
 }
 
@@ -5876,6 +5877,7 @@ type Store {
   products: [StoreProduct!]!
   slug: String!
   tagline: String
+  theme: String!
   whatsapp: String
 }
 
@@ -6074,6 +6076,7 @@ type StoreSettings {
   slug: String
   stats: StoreStats!
   tagline: String
+  theme: String!
   whatsapp: String
 }
 

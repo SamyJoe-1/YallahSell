@@ -261,11 +261,14 @@ export function AddToCartButton({
   line,
   href,
   disabled,
+  icon,
 }: {
   /** Null when the product has several varieties — the button links to it. */
   line: CartLine | null;
   href: string;
   disabled?: boolean;
+  /** 087 — the theme's glyph before the label (bag, cart), if any. */
+  icon?: React.ReactNode;
 }) {
   const { copy } = useStore();
   const addToCart = useAddToCart();
@@ -279,12 +282,14 @@ export function AddToCartButton({
   if (!line) {
     return (
       <Link href={href} className="st-btn st-btn-main st-btn-block">
+        {icon}
         {copy.chooseOptions}
       </Link>
     );
   }
   return (
     <button type="button" className="st-btn st-btn-main st-btn-block" onClick={() => addToCart(line)}>
+      {icon}
       {copy.addToCart}
     </button>
   );
@@ -298,6 +303,8 @@ const setMenu = (v: boolean) => {
   menuOpen = v;
   menuListeners.forEach((l) => l());
 };
+/** 087 — themed headers open the same drawer from their own buttons. */
+export const openMenu = () => setMenu(true);
 function useMenu() {
   return React.useSyncExternalStore(
     (cb) => {

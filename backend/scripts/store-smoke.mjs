@@ -162,6 +162,20 @@ try {
   const reset = await gql(SAVE, { i: { ...base, resetLayout: true } });
   check('reset goes back to the generated layout', reset.data?.saveStore?.layout?.generated === true, errOf(reset) ?? '');
 
+  console.log('\n── 2a. themes (087) ───────────────────────────────────────────');
+  const THEME_SAVE = `mutation($i:SaveStoreInput!){ saveStore(input:$i){ theme } }`;
+  const themeBefore = (await gql(`query($u:String){ storeSettings(merchantId:$u){ theme } }`, { u: merchantId })).data
+    .storeSettings.theme;
+  const badTheme = await gql(THEME_SAVE, { i: { ...base, theme: 'hacker' } });
+  check('an unknown theme is refused', Boolean(errOf(badTheme)), errOf(badTheme) ?? 'accepted!');
+  const setTheme = await gql(THEME_SAVE, { i: { ...base, theme: 'coral' } });
+  check('a listed theme saves', setTheme.data?.saveStore?.theme === 'coral', errOf(setTheme) ?? '');
+  const pubTheme = (await gql(`query($s:String!){ store(slug:$s){ theme } }`, { s: STORE }, false)).data.store.theme;
+  check('the public store serves the new theme', pubTheme === 'coral', pubTheme);
+  const keepTheme = await gql(THEME_SAVE, { i: { ...base } });
+  check('saving WITHOUT a theme keeps the saved one', keepTheme.data?.saveStore?.theme === 'coral', errOf(keepTheme) ?? '');
+  await gql(THEME_SAVE, { i: { ...base, theme: themeBefore } });
+
   console.log('\n── 2b. the My Store hub (085) ─────────────────────────────────');
   const HUB = `query($u:String){ storeSettings(merchantId:$u){
     pixels { platform id }

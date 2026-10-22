@@ -1,0 +1,394 @@
+/*
+  087 — MOONLIGHT. Linked only for stores with theme "moonlight".
+  Full-width grey bar (labelled drawer menu · centred logo · icons), inset
+  rounded banner, grey section bands with centred titles + a line of text,
+  category rings on white, five white cards to a slider (16px radius, a light
+  sweep across the image on hover, the second photo fading in, a quick-view
+  eye that pops up, a thin pill "add to cart" with a bag), black footer with
+  "back to top". Naskh type, 15/26 body.
+*/
+.st[data-theme="moonlight"] {
+  --st-ink: #231f1e;
+  --st-ink-2: #4b5563;
+  --st-ink-3: #9ca3af;
+  --st-line: #f0efef;
+  --st-soft: #f6f6f6;
+  --st-r: 16px;
+
+  --th-header-bg: #f0f0f0;
+  --th-header-solid: #f0f0f0;
+  --th-header-ink: #231f1e;
+  --th-header-line: 5px 10px 30px rgba(43, 45, 52, 0.05);
+  --th-header-shadow: 5px 10px 30px rgba(43, 45, 52, 0.08);
+  --th-row-h: 56px;
+  --th-logo-h: 32px;
+  --th-count-bg: var(--st-brand);
+
+  --th-sec-bg: #f6f6f6;
+  --th-sec-pad: 32px;
+  --th-head-mb: 32px;
+  --th-h2: 28px;
+  --th-h2-ink: #111;
+  --th-sub-ink: #555;
+
+  --th-per: 5;
+  --th-per-t: 3;
+  --th-per-m: 2;
+  --th-gap: 6px;
+  --th-gap-m: 8px;
+  --th-arrow-top: 42%;
+  --th-arrow-x: 8px;
+  --th-arrow-line: transparent;
+  --th-arrow-bg: #e5e7eb;
+  --th-arrow-ink: #231f1e;
+  --th-arrow-hover-bg: var(--st-brand);
+
+  --th-card-r: 16px;
+  --th-card-border: 1.67px solid #f0efef;
+  --th-card-pad: 8px;
+  --th-card-gap: 4px;
+  --th-card-hover-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -4px rgba(0, 0, 0, 0.07);
+
+  --th-circ: 159px;
+  --th-circ-gap: 26px;
+  --th-circ-m: 88px;
+
+  --tf-bg: #000;
+  --tf-ink: #fff;
+  --tf-mt: 64px;
+
+  font-size: 15px;
+  line-height: 26px;
+}
+
+/* Full-width page, 10px gutter, like the reference. */
+.st[data-theme="moonlight"] .st-wrap {
+  max-width: 1480px;
+  padding-inline: 10px;
+}
+
+/* Header: one 56px bar, menu label at the start. */
+.st[data-theme="moonlight"] .st-th-menu {
+  font-size: 15px;
+  gap: 6px;
+}
+.st[data-theme="moonlight"] .st-th-icon {
+  width: 32px;
+  height: 32px;
+}
+.st[data-theme="moonlight"] .st-th-count {
+  top: -2px;
+  font-size: 10px;
+}
+
+/* Drawer: 440px grey panel, big quiet links. */
+.st[data-theme="moonlight"] .st-drawer-start {
+  width: min(440px, 92vw);
+  background: #dfdddd;
+}
+.st[data-theme="moonlight"] .st-drawer-start .st-drawer-head {
+  border-color: rgba(0, 0, 0, 0.06);
+}
+.st[data-theme="moonlight"] .st-menu-links {
+  padding: 8px 0;
+}
+.st[data-theme="moonlight"] .st-menu-links a {
+  padding: 12px 16px;
+  font-size: 18px;
+  font-weight: 400;
+  line-height: 28px;
+  border-color: rgba(0, 0, 0, 0.06);
+  transition: color 0.2s;
+}
+.st[data-theme="moonlight"] .st-menu-links a:hover {
+  color: var(--st-brand);
+}
+
+/* Banner: inside a 24px band, 6px corners, 2:1 on desktop. */
+.st[data-theme="moonlight"] .st-hero {
+  margin-top: 0;
+  padding-block: 24px;
+}
+.st[data-theme="moonlight"] .st-hero-track {
+  border-radius: 6px;
+  background: #f6f6f6;
+}
+.st[data-theme="moonlight"] .st-hero-slide {
+  aspect-ratio: 2 / 1;
+}
+.st[data-theme="moonlight"] .st-hero-dots button[aria-current] {
+  background: var(--st-brand);
+}
+.st[data-theme="moonlight"] .st-promo {
+  border-radius: 6px;
+}
+
+/* Sections: the grey band, reviews sit on white. */
+.st[data-theme="moonlight"] .st-th-reviews {
+  --th-sec-bg: transparent;
+}
+.st[data-theme="moonlight"] .st-th-section + .st-th-section {
+  padding-top: 8px;
+}
+
+/* Category rings: white discs on the grey band. */
+.st[data-theme="moonlight"] .st-th-ring {
+  background: #fff;
+}
+.st[data-theme="moonlight"] .st-th-ring img {
+  object-fit: cover;
+}
+.st[data-theme="moonlight"] .st-th-circlename {
+  font-size: 15px;
+  line-height: 26px;
+}
+
+/* Card. */
+.st[data-theme="moonlight"] .st-card-shine {
+  container-type: inline-size;
+  justify-content: space-between;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-media {
+  border-radius: 0;
+  background: #fff;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-img {
+  object-fit: cover;
+  transition: opacity 0.5s;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-img2 {
+  transition: opacity 0.3s;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-body {
+  align-items: stretch;
+  text-align: center;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-title {
+  min-height: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  transition: color 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.st[data-theme="moonlight"] .st-card-shine:hover .st-card-title {
+  color: var(--st-brand);
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-price {
+  justify-content: center;
+  gap: 8px;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-price b {
+  order: -1;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-price:has(s) b {
+  color: #e11d48;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-price s {
+  font-size: 13px;
+  color: #9ca3af;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-card-offer,
+.st[data-theme="moonlight"] .st-card-shine .st-card-free {
+  align-self: center;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-btn {
+  height: 30px;
+  margin-top: 6px;
+  padding: 4px;
+  border-radius: 9999px;
+  font-size: 14px;
+  font-weight: 400;
+  background: var(--st-btn);
+  border: 0.83px solid var(--st-btn);
+}
+.st[data-theme="moonlight"] .st-card-shine .st-btn:hover {
+  filter: none;
+  background: color-mix(in srgb, var(--st-btn) 85%, #fff);
+}
+.st[data-theme="moonlight"] .st-card-shine .st-btn[data-disabled] {
+  background: #e5e7eb;
+  border-color: #e5e7eb;
+  color: #6b7280;
+  opacity: 1;
+}
+.st[data-theme="moonlight"] .st-card-shine .st-pct {
+  inset-inline-end: auto;
+  inset-inline-start: 8px;
+  border-radius: 9999px;
+  background: #f3f4f6;
+  color: #e11d48;
+}
+/* Quick view: a grey disc that pops up over the photo's lower middle. */
+.st[data-theme="moonlight"] .st-card-shine .st-th-quick {
+  top: calc(100cqw - 56px);
+  left: calc(50% - 20px);
+  width: 40px;
+  height: 40px;
+  background: #e5e7eb;
+  color: #000;
+  transform: translateY(48px) scale(0);
+}
+.st[data-theme="moonlight"] .st-card-shine:hover .st-th-quick {
+  opacity: 0.9;
+  transform: none;
+}
+
+/* Testimonials: three white cards, big avatar, quote mark. */
+.st[data-theme="moonlight"] .st-th-review {
+  background: #fff;
+  border-radius: 8px;
+  border: 1px solid #f0efef;
+}
+.st[data-theme="moonlight"] .st-th-review-av {
+  width: 96px;
+  height: 96px;
+  font-size: 34px;
+}
+.st[data-theme="moonlight"] .st-th-review-name {
+  font-size: 18px;
+}
+.st[data-theme="moonlight"] .st-th-quote {
+  color: #231f1e;
+  opacity: 0.18;
+}
+
+/* Feature strip on the grey band. */
+.st[data-theme="moonlight"] .st-features {
+  border: 0;
+  border-radius: 6px;
+  background: #f6f6f6;
+}
+.st[data-theme="moonlight"] .st-feature-ic {
+  color: var(--st-brand);
+}
+
+/* Footer. */
+.st[data-theme="moonlight"] .st-tf-totop {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding-bottom: 8px;
+}
+
+/* Buttons elsewhere (product page, cart, checkout): square-ish 4px. */
+.st[data-theme="moonlight"] .st-btn {
+  border-radius: 4px;
+  font-weight: 400;
+}
+.st[data-theme="moonlight"] .st-btn-dark {
+  background: var(--st-brand);
+}
+.st[data-theme="moonlight"] .st-cartpill,
+.st[data-theme="moonlight"] .st-search button {
+  background: var(--st-brand);
+}
+
+/* Product page: gallery at the start, sticky under the 56px bar. */
+.st[data-theme="moonlight"] .st-pdp {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 32px;
+}
+.st[data-theme="moonlight"] .st-gallery {
+  top: 64px;
+}
+.st[data-theme="moonlight"] .st-gallery-main {
+  box-shadow: none;
+  border-radius: 0;
+}
+.st[data-theme="moonlight"] .st-gallery-thumbs button[aria-current] {
+  border-color: var(--st-brand);
+}
+.st[data-theme="moonlight"] .st-buy-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.st[data-theme="moonlight"] .st-buy-price b {
+  font-size: 18px;
+  font-weight: 700;
+}
+.st[data-theme="moonlight"] .st-buy-actions .st-btn {
+  height: 40px;
+  border-radius: 4px;
+}
+.st[data-theme="moonlight"] .st-qty {
+  height: 40px;
+  border-radius: 6px;
+  border-color: #e5e7eb;
+}
+.st[data-theme="moonlight"] .st-tabs-head a:first-child {
+  background: var(--st-brand);
+  color: #fff;
+  border-radius: 4px;
+  padding: 6px 14px;
+}
+.st[data-theme="moonlight"] .st-crumbs {
+  padding-block: 12px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .st[data-theme="moonlight"] {
+    --th-h2: 22px;
+    --th-sec-pad: 22px;
+    --th-head-mb: 20px;
+  }
+  .st[data-theme="moonlight"] .st-hero {
+    padding-block: 12px;
+  }
+  .st[data-theme="moonlight"] .st-hero-slide {
+    aspect-ratio: 4 / 3;
+  }
+  .st[data-theme="moonlight"] .st-pdp {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Round 2: measured against the reference at 1920 / 1440 / 768 / 390 ── */
+.st[data-theme="moonlight"] {
+  --th-circ: 164px;
+  --th-circ-gap: 20px;
+}
+.st[data-theme="moonlight"] .st-th-circles {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.st[data-theme="moonlight"] .st-th-circle {
+  flex: none;
+}
+@media (max-width: 1023px) {
+  .st[data-theme="moonlight"] {
+    --th-per-t: 5;
+  }
+}
+@media (max-width: 767px) {
+  .st[data-theme="moonlight"] {
+    --th-per-m: 2.3;
+    --th-circ-m: 75px;
+    --th-h2-m: 20px;
+    --th-sec-pad-m: 18px;
+  }
+  .st[data-theme="moonlight"] .st-th-head-center {
+    align-items: flex-start;
+    text-align: start;
+    gap: 4px;
+  }
+  .st[data-theme="moonlight"] .st-th-head-center p {
+    font-size: 14px;
+  }
+  .st[data-theme="moonlight"] .st-card-shine .st-th-quick {
+    display: grid;
+    top: 8px;
+    left: auto;
+    inset-inline-start: 8px;
+    width: 32px;
+    height: 32px;
+    opacity: 1;
+    transform: none;
+    background: #fff;
+  }
+}

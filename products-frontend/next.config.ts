@@ -25,6 +25,20 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return [{ source: "/graphql", destination: INTERNAL_GRAPHQL_URL }];
   },
+
+  /**
+   * 087 — store theme stylesheets are linked with a `?v=` version
+   * (`lib/store.themes.ts` CSS_VERSION), so the file at a given URL never
+   * changes: cache it for a year, at the browser and at the CDN.
+   */
+  async headers() {
+    return [
+      {
+        source: "/store-themes/:file*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ];
+  },
 };
 
 export default nextConfig;

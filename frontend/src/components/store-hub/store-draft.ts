@@ -15,6 +15,8 @@ export interface StoreDraft {
   logoUrl: string;
   bannerUrl: string;
   brandColor: string;
+  /** 087 */
+  theme: string;
   locale: LandingLocale;
   whatsapp: string;
   pixels: LandingPixel[];
@@ -33,6 +35,7 @@ export function draftFrom(s: StoreSettings | null): StoreDraft {
     logoUrl: s?.logoUrl ?? "",
     bannerUrl: s?.bannerUrl ?? "",
     brandColor: s?.brandColor ?? DEFAULT_BRAND,
+    theme: s?.theme ?? "classic",
     locale: s?.locale ?? "ar",
     whatsapp: s?.whatsapp ?? "",
     pixels: s?.pixels ?? [],
@@ -76,6 +79,7 @@ export function saveInput(
     logoUrl: d.logoUrl || undefined,
     bannerUrl: d.bannerUrl || undefined,
     brandColor: d.brandColor,
+    theme: d.theme,
     locale: d.locale,
     whatsapp: d.whatsapp.trim() || undefined,
     pixels: d.pixels,

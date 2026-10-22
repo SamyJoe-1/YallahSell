@@ -1,0 +1,295 @@
+/*
+  087 — BLOSSOM. Linked only for stores with theme "blossom".
+  Clean white: a 56px bar (search · centred logo · cart) over a centred grey
+  menu row, a soft pink announcement band, an edge-to-edge banner, big pink
+  category discs, centred 36px titles, a four-column grid of bordered 10px
+  cards with rose "add to cart" buttons, and a rounded rose footer.
+*/
+.st[data-theme="blossom"] {
+  --st-ink: #0d0d0d;
+  --st-ink-2: #535353;
+  --st-ink-3: #8a8a8a;
+  --st-line: #ebebeb;
+  --st-soft: #fdf1f4;
+  --st-r: 10px;
+
+  --th-header-bg: #fff;
+  --th-header-ink: #212121;
+  --th-header-line: 0 1px 0 #f1f1f1;
+  --th-row-h: 56px;
+  --th-logo-h: 34px;
+  --th-nav-pad: 12px 12px 14px;
+  --th-nav-ink: #6b7280;
+  --th-nav-hover: var(--st-brand);
+  --th-count-bg: var(--st-brand);
+  --th-announce-bg: #fdecef;
+  --th-announce-ink: #8f2f47;
+  --th-hero-ratio: 1420 / 613;
+
+  --th-sec-pad: 36px;
+  --th-head-mb: 28px;
+  --th-h2: 36px;
+  --th-h2-ink: #0d0d0d;
+  --th-sub-ink: #535353;
+
+  --th-cols: 4;
+  --th-gap: 24px;
+  --th-per: 4;
+  --th-arrow-line: #eee;
+  --th-arrow-hover-bg: var(--st-brand);
+
+  --th-card-r: 10px;
+  --th-card-border: 0.83px solid #ebebeb;
+  --th-card-pad: 12px 14px 14px;
+  --th-card-gap: 6px;
+  --th-card-hover-shadow: 0 10px 25px -12px rgba(208, 81, 112, 0.35);
+  --th-off-bg: var(--st-brand);
+  --th-best-bg: var(--st-brand);
+
+  --th-circ: 265px;
+  --th-circ-gap: 30px;
+  --th-circ-m: 119px;
+  --th-ring-bg: #fde8ee;
+  --th-circ-font: 18px;
+
+  --tf-bg: var(--st-brand);
+  --tf-ink: #fff;
+  --tf-mt: 72px;
+  --tf-chip-bg: rgba(255, 255, 255, 0.18);
+}
+.st[data-theme="blossom"] .st-wrap {
+  max-width: 1440px;
+  padding-inline: 10px;
+}
+
+/* Header. */
+.st[data-theme="blossom"] .st-th-nav a {
+  font-weight: 700;
+}
+.st[data-theme="blossom"] .st-th-nav a:nth-child(2) {
+  color: var(--st-brand);
+}
+.st[data-theme="blossom"] .st-th-announce {
+  font-size: 14px;
+  font-weight: 700;
+  padding: 10px 12px;
+}
+
+/* Hero + banners. */
+.st[data-theme="blossom"] .st-hero-dots button[aria-current] {
+  background: var(--st-brand);
+}
+.st[data-theme="blossom"] .st-promo {
+  border-radius: 16px;
+}
+
+/* Big pink discs. */
+.st[data-theme="blossom"] .st-th-ring {
+  border-radius: 50%;
+}
+.st[data-theme="blossom"] .st-th-ring img {
+  object-fit: cover;
+}
+.st[data-theme="blossom"] .st-th-circlename {
+  font-weight: 700;
+}
+
+/* Card. */
+.st[data-theme="blossom"] .st-card-salla .st-card-media {
+  aspect-ratio: 326 / 200;
+  border-radius: 10px 10px 0 0;
+  background: #fff;
+}
+.st[data-theme="blossom"] .st-card-salla .st-card-img {
+  object-fit: contain;
+  padding: 10px;
+}
+.st[data-theme="blossom"] .st-card-salla .st-card-title {
+  min-height: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+  -webkit-line-clamp: 1;
+}
+.st[data-theme="blossom"] .st-card-salla .st-card-price {
+  gap: 8px;
+}
+.st[data-theme="blossom"] .st-card-salla .st-card-price b {
+  order: -1;
+  color: #dc2626;
+  font-size: 18px;
+  font-weight: 700;
+}
+.st[data-theme="blossom"] .st-card-salla .st-card-price s {
+  font-size: 14px;
+}
+.st[data-theme="blossom"] .st-card-salla .st-btn {
+  height: 40px;
+  margin-top: 6px;
+  border-radius: 12px;
+  background: var(--st-btn);
+  font-size: 14px;
+  font-weight: 700;
+}
+.st[data-theme="blossom"] .st-card-salla .st-btn:hover {
+  filter: brightness(0.94);
+}
+.st[data-theme="blossom"] .st-card-salla .st-th-quick {
+  top: 10px;
+  inset-inline-end: 10px;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #eee;
+  color: var(--st-brand);
+}
+
+/* Features: a pink band of big statements. */
+.st[data-theme="blossom"] .st-features {
+  border: 0;
+  border-radius: 16px;
+  background: #fdecef;
+  padding: 22px 26px;
+}
+.st[data-theme="blossom"] .st-feature-ic {
+  color: var(--st-brand);
+}
+.st[data-theme="blossom"] .st-feature-txt b {
+  font-size: 18px;
+  font-weight: 800;
+  color: #8f2f47;
+}
+
+/* Reviews. */
+.st[data-theme="blossom"] .st-th-review {
+  border: 1px solid #f3d3dc;
+  border-radius: 16px;
+}
+.st[data-theme="blossom"] .st-th-review-av {
+  background: #fde8ee;
+  color: var(--st-brand);
+}
+
+/* Footer: rounded rose block. */
+.st[data-theme="blossom"] .st-tf {
+  border-radius: 46px 46px 0 0;
+}
+.st[data-theme="blossom"] .st-tf-bottom {
+  border-top-color: rgba(255, 255, 255, 0.22);
+}
+
+/* Elsewhere. */
+.st[data-theme="blossom"] .st-btn {
+  border-radius: 12px;
+}
+.st[data-theme="blossom"] .st-btn-dark {
+  background: #0d0d0d;
+}
+.st[data-theme="blossom"] .st-search button {
+  background: var(--st-brand);
+}
+.st[data-theme="blossom"] .st-gallery-main {
+  border-radius: 10px;
+  box-shadow: none;
+  border: 1px solid #ebebeb;
+}
+.st[data-theme="blossom"] .st-buy-price b {
+  color: #dc2626;
+}
+.st[data-theme="blossom"] .st-tabs-head a:first-child {
+  color: var(--st-brand);
+  border-color: var(--st-brand);
+}
+
+@media (max-width: 767px) {
+  .st[data-theme="blossom"] {
+    --th-h2: 24px;
+    --th-hero-ratio: 4 / 3;
+  }
+  .st[data-theme="blossom"] .st-tf {
+    border-radius: 28px 28px 0 0;
+  }
+}
+
+/* Product page: grey page, the photo and the buy column in white boxes. */
+.st[data-theme="blossom"] .st-main:has(.st-pdp) {
+  background: #f6f6f6;
+  padding-bottom: 1px;
+}
+.st[data-theme="blossom"] .st-pdp .st-gallery-main {
+  background: #fff;
+}
+.st[data-theme="blossom"] .st-pdp .st-buy {
+  padding: 20px;
+  border-radius: 10px;
+  background: #fff;
+}
+.st[data-theme="blossom"] .st-main:has(.st-pdp) .st-tabs {
+  padding: 20px;
+  border-radius: 10px;
+  background: #fff;
+}
+@media (max-width: 767px) {
+  .st[data-theme="blossom"] .st-pdp .st-buy {
+    padding: 14px;
+  }
+}
+
+/* ── Round 2 ── */
+.st[data-theme="blossom"] .st-hero {
+  margin-top: 16px;
+}
+.st[data-theme="blossom"] .st-hero-track {
+  border-radius: 10px;
+}
+.st[data-theme="blossom"] .st-hero-slide {
+  aspect-ratio: var(--th-hero-ratio);
+}
+/* Title ornament: rule · ring · rule, in rose. */
+.st[data-theme="blossom"] .st-th-divider {
+  display: block;
+  position: relative;
+  width: 210px;
+  height: 12px;
+  background: linear-gradient(var(--st-brand), var(--st-brand)) left center / 92px 1.5px no-repeat,
+    linear-gradient(var(--st-brand), var(--st-brand)) right center / 92px 1.5px no-repeat;
+}
+.st[data-theme="blossom"] .st-th-divider::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  translate: -50% -50%;
+  border: 1.5px solid var(--st-brand);
+  border-radius: 50%;
+}
+.st[data-theme="blossom"] .st-th-head-center p {
+  display: none;
+}
+.st[data-theme="blossom"] .st-th-circles {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.st[data-theme="blossom"] .st-th-circle {
+  flex: none;
+}
+.st[data-theme="blossom"] .st-card-salla .st-th-quick {
+  opacity: 1;
+  border: 0;
+  background: transparent;
+  width: 28px;
+  height: 28px;
+}
+@media (max-width: 767px) {
+  .st[data-theme="blossom"] {
+    --th-h2-m: 20.8px;
+    --th-hero-ratio: 371 / 160;
+  }
+  .st[data-theme="blossom"] .st-th-divider {
+    width: 160px;
+    background-size: 68px 1.5px, 68px 1.5px;
+  }
+}

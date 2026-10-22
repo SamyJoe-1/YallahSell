@@ -11,7 +11,16 @@ import { ArrowIcon, ChevronIcon } from "./icons";
  * dots. Autoplay pauses on hover/focus and when the visitor prefers reduced
  * motion. Slide 0 is the LCP image and is the only one fetched eagerly.
  */
-export function HeroSlider({ slides, dir }: { slides: StoreSlide[]; dir: "rtl" | "ltr" }) {
+export function HeroSlider({
+  slides,
+  dir,
+  full = false,
+}: {
+  slides: StoreSlide[];
+  dir: "rtl" | "ltr";
+  /** 087 — edge to edge (the full-bleed themes) instead of inside the gutter. */
+  full?: boolean;
+}) {
   const track = React.useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = React.useState(0);
   const paused = React.useRef(false);
@@ -48,7 +57,7 @@ export function HeroSlider({ slides, dir }: { slides: StoreSlide[]; dir: "rtl" |
 
   return (
     <section
-      className="st-wrap st-hero"
+      className={full ? "st-hero st-hero-full" : "st-wrap st-hero"}
       onMouseEnter={() => (paused.current = true)}
       onMouseLeave={() => (paused.current = false)}
       onFocus={() => (paused.current = true)}

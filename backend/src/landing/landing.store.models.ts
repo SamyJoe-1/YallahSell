@@ -14,6 +14,7 @@ import {
   IsBoolean,
   IsEnum,
   IsHexColor,
+  IsIn,
   IsInt,
   IsNumberString,
   IsOptional,
@@ -36,6 +37,7 @@ import {
   LandingStatusGql,
 } from './landing.models';
 import { PIXEL_PLATFORMS } from './landing.pixels';
+import { STORE_THEMES } from './landing.store.themes';
 
 /**
  * 083 — the merchant STORE: one storefront per seller at `/s/<slug>`, whose
@@ -188,6 +190,8 @@ export class StorePublicModel {
   @Field(() => String, { nullable: true }) logoUrl?: string | null;
   @Field(() => String, { nullable: true }) bannerUrl?: string | null;
   @Field() brandColor!: string;
+  /** 087 — storefront theme key. */
+  @Field() theme!: string;
   @Field(() => LandingLocaleGql) locale!: LandingLocaleGql;
   @Field(() => String, { nullable: true }) whatsapp?: string | null;
   @Field(() => [StoreProductModel]) products!: StoreProductModel[];
@@ -245,6 +249,8 @@ export class StoreSettingsModel {
   @Field(() => String, { nullable: true }) logoUrl?: string | null;
   @Field(() => String, { nullable: true }) bannerUrl?: string | null;
   @Field() brandColor!: string;
+  /** 087 */
+  @Field() theme!: string;
   @Field(() => LandingLocaleGql) locale!: LandingLocaleGql;
   @Field(() => String, { nullable: true }) whatsapp?: string | null;
   @Field() active!: boolean;
@@ -382,6 +388,8 @@ export class SaveStoreInput {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) bannerUrl?: string;
   /** Written into a `<style>` on a public page — hex only, never free text. */
   @Field() @IsString() @IsHexColor() brandColor!: string;
+  /** 087 — absent = keep the saved theme. */
+  @Field({ nullable: true }) @IsOptional() @IsIn(STORE_THEMES) theme?: string;
   @Field(() => LandingLocaleGql) @IsEnum(LandingLocaleGql) locale!: LandingLocaleGql;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(24) whatsapp?: string;
 

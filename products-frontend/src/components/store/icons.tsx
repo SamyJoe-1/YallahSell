@@ -145,6 +145,47 @@ export const CheckIcon = (p: P) => (
 );
 
 /** Feature-strip / trust icons by name, as stored in the layout. */
+/* 087 — theme chrome glyphs. */
+export const BagIcon = (p: P) => (
+  <S {...p}>
+    <path d="M5 8h14l-1 12H6L5 8Z" />
+    <path d="M9 8V6a3 3 0 0 1 6 0v2" />
+  </S>
+);
+export const UserIcon = (p: P) => (
+  <S {...p}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </S>
+);
+export const EyeIcon = (p: P) => (
+  <S {...p}>
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </S>
+);
+export const GlobeIcon = (p: P) => (
+  <S {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+  </S>
+);
+export const ArrowUpIcon = (p: P) => (
+  <S {...p}>
+    <path d="M12 19V5M5 12l7-7 7 7" />
+  </S>
+);
+export const PhoneIcon = (p: P) => (
+  <S {...p}>
+    <path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z" />
+  </S>
+);
+export const QuoteIcon = ({ size = 30, className }: P) => (
+  <svg viewBox="0 0 24 24" width={size} height={size} fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M9.5 6C6.5 7 4 9.6 4 13.5V18h6v-6H7c0-2.2 1.3-3.7 3-4.3L9.5 6Zm10 0c-3 1-5.5 3.6-5.5 7.5V18h6v-6h-3c0-2.2 1.3-3.7 3-4.3L19.5 6Z" />
+  </svg>
+);
+
 export function FeatureIcon({ name, size = 28 }: { name: string; size?: number }) {
   switch (name) {
     case "truck":

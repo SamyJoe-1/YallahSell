@@ -1,0 +1,375 @@
+/*
+  087 — HERITAGE. Linked only for stores with theme "heritage".
+  Cream page, tan utility bar, an 84px bar with the logo and a wide floating
+  search field, a bold brown menu row; edge-to-edge hero with a dark ticker
+  under it; headings at the start with outlined round arrows and an
+  underlined "view all" at the end; borderless cards whose photo sits on a
+  tinted 16px tile with a frosted thumbnail; image banners for categories;
+  tan footer. IBM Plex Sans Arabic.
+*/
+.st[data-theme="heritage"] {
+  --st-ink: #231f1e;
+  --st-ink-2: #514639;
+  --st-ink-3: #766552;
+  --st-line: #efe9e2;
+  --st-soft: #f4ede3;
+  --st-r: 16px;
+  --hr-cream: #fcf8f2;
+  --hr-head: #514639;
+  --hr-soft: #766552;
+
+  --th-top-bg: var(--st-brand);
+  --th-top-ink: #fff;
+  --th-top-h: 48px;
+  --th-header-bg: #fdf8f2;
+  --th-header-solid: #fdf8f2;
+  --th-header-line: 0 1px 0 0 #efe9e2;
+  --th-row-h: 84px;
+  --th-logo-h: 44px;
+  --th-nav-pad: 18px 12px;
+  --th-nav-ink: #4e4336;
+  --th-count-bg: #e04b4b;
+  --th-ticker-bg: #191d1f;
+  --th-hero-ratio: 1425 / 499;
+
+  --th-sec-pad: 32px;
+  --th-head-mb: 24px;
+  --th-h2: 30px;
+  --th-h2-ink: var(--hr-head);
+
+  --th-per: 4;
+  --th-per-t: 3;
+  --th-per-m: 1.6;
+  --th-gap: 20px;
+  --th-arrow-line: var(--st-brand);
+  --th-arrow-bg: var(--hr-cream);
+  --th-arrow-ink: var(--st-brand);
+  --th-arrow-hover-bg: var(--st-brand);
+  --th-arrow-hover-ink: var(--hr-cream);
+
+  --th-card-bg: transparent;
+  --th-card-r: 0;
+  --th-card-pad: 0;
+  --th-card-gap: 0;
+
+  --th-cat-r: 16px;
+  --th-cat-gap: 24px;
+
+  --tf-bg: var(--st-brand);
+  --tf-ink: #2b241c;
+  --tf-line: rgba(43, 36, 28, 0.16);
+  --tf-chip-bg: rgba(255, 255, 255, 0.28);
+  --tf-mt: 64px;
+
+  background: var(--hr-cream);
+  font-size: 15px;
+  line-height: 26px;
+}
+.st[data-theme="heritage"] .st-wrap {
+  max-width: 1300px;
+  padding-inline: 10px;
+}
+
+/* Utility bar + bar + menu row. */
+.st[data-theme="heritage"] .st-th-toprow {
+  font-size: 13px;
+}
+.st[data-theme="heritage"] .st-th-search .st-th-row {
+  display: flex;
+  gap: 28px;
+}
+.st[data-theme="heritage"] .st-th-search .st-th-logo {
+  flex: none;
+}
+.st[data-theme="heritage"] .st-th-search .st-th-start {
+  display: none;
+}
+.st[data-theme="heritage"] .st-th-searchwrap {
+  max-width: 970px;
+  margin-inline: auto;
+}
+.st[data-theme="heritage"] .st-th-searchwrap .st-search {
+  height: 50px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 7px 29px 0 rgba(100, 100, 111, 0.2);
+  padding-inline: 20px 7px;
+  font-size: 16px;
+}
+.st[data-theme="heritage"] .st-th-searchwrap .st-search button,
+.st[data-theme="heritage"] .st-search button {
+  width: 36px;
+  height: 36px;
+  background: var(--st-brand);
+}
+.st[data-theme="heritage"] .st-th-nav {
+  justify-content: flex-start;
+  max-width: 1300px;
+  border-top: 1px solid #efe9e2;
+}
+.st[data-theme="heritage"] .st-th-nav a {
+  padding-inline: 12px;
+}
+.st[data-theme="heritage"] .st-th-nav a:hover {
+  color: var(--st-brand);
+}
+
+/* Hero: full bleed on the dark plate, dash pagination at the start. */
+.st[data-theme="heritage"] .st-hero-track {
+  background: #1d1f1f;
+}
+.st[data-theme="heritage"] .st-hero-dots {
+  justify-content: flex-start;
+  padding-inline: 40px;
+  bottom: 22px;
+}
+.st[data-theme="heritage"] .st-hero-dots button {
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.st[data-theme="heritage"] .st-hero-dots button[aria-current] {
+  width: 44px;
+  background: #fff;
+}
+.st[data-theme="heritage"] .st-hero-nav {
+  display: none;
+}
+
+/* Sections. */
+.st[data-theme="heritage"] .st-th-section {
+  padding-block: 0;
+  margin-top: 64px;
+}
+.st[data-theme="heritage"] .st-th-viewall {
+  padding-bottom: 4px;
+  border-bottom: 1px solid #d9cdbd;
+  color: var(--hr-soft);
+  font-size: 14px;
+  line-height: 14px;
+  transition: color 0.15s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.st[data-theme="heritage"] .st-th-viewall:hover {
+  color: var(--hr-head);
+  border-color: var(--hr-head);
+}
+
+/* Card: no box — a tinted photo tile, then text at the start. */
+.st[data-theme="heritage"] .st-card-tile {
+  overflow: visible;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-media {
+  aspect-ratio: 304 / 320;
+  border-radius: 16px;
+  isolation: isolate;
+  background: color-mix(in srgb, var(--st-brand) 14%, #eef0f4);
+  transition: background-color 0.35s ease;
+}
+.st[data-theme="heritage"] .st-card-tile:hover .st-card-media {
+  background: color-mix(in srgb, var(--st-brand) 22%, #eef0f4);
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-img {
+  object-fit: contain;
+  mix-blend-mode: multiply;
+  padding: 18px;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-body {
+  padding-top: 14px;
+  gap: 8px;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-title {
+  min-height: 0;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 24.75px;
+  -webkit-line-clamp: 1;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-price {
+  gap: 8px;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-price b {
+  order: -1;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-price:has(s) b {
+  color: #e04b4b;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-price s {
+  font-size: 14px;
+  color: #a39684;
+}
+.st[data-theme="heritage"] .st-card-tile .st-btn {
+  height: 40px;
+  margin-top: 4px;
+  border-radius: 9999px;
+  background: var(--st-btn);
+  font-size: 14px;
+  font-weight: 600;
+}
+.st[data-theme="heritage"] .st-card-tile .st-btn:hover {
+  filter: brightness(0.95);
+}
+.st[data-theme="heritage"] .st-card-tile .st-pct {
+  top: 12px;
+  inset-inline-end: 12px;
+  background: #e04b4b;
+}
+.st[data-theme="heritage"] .st-card-tile .st-card-badge {
+  top: 12px;
+  inset-inline-start: 12px;
+  background: #fff;
+  color: var(--hr-head);
+}
+
+/* Category banners: centred title, no "view all". */
+.st[data-theme="heritage"] .st-th-cats .st-th-head {
+  justify-content: center;
+  margin-bottom: 40px;
+}
+.st[data-theme="heritage"] .st-th-cats .st-th-viewall {
+  display: none;
+}
+.st[data-theme="heritage"] .st-th-catname {
+  font-size: 20px;
+  font-weight: 500;
+}
+
+/* Promise strip: four centred icons, no box. */
+.st[data-theme="heritage"] .st-features {
+  grid-template-columns: repeat(4, 1fr);
+  border: 0;
+  background: none;
+  padding: 24px 0;
+}
+.st[data-theme="heritage"] .st-features li {
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+}
+.st[data-theme="heritage"] .st-feature-ic {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: #f1e9de;
+  color: var(--st-brand);
+}
+.st[data-theme="heritage"] .st-feature-txt b {
+  font-size: 16px;
+  color: var(--hr-head);
+}
+
+/* Banners + reviews. */
+.st[data-theme="heritage"] .st-promo {
+  border-radius: 16px;
+}
+.st[data-theme="heritage"] .st-th-review {
+  background: #fff;
+  border-radius: 16px;
+}
+.st[data-theme="heritage"] .st-th-review-av {
+  background: #f1e9de;
+  color: var(--hr-head);
+}
+
+/* Footer: tan block, dark-brown text. */
+.st[data-theme="heritage"] .st-tf-col h3 {
+  color: #231f1e;
+}
+
+/* Elsewhere: tan pill buttons, cream surfaces. */
+.st[data-theme="heritage"] .st-btn {
+  border-radius: 9999px;
+}
+.st[data-theme="heritage"] .st-btn-dark {
+  background: var(--hr-head);
+}
+.st[data-theme="heritage"] .st-gallery-main {
+  border-radius: 16px;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--st-brand) 14%, #eef0f4);
+}
+.st[data-theme="heritage"] .st-gallery-main img {
+  mix-blend-mode: multiply;
+}
+.st[data-theme="heritage"] .st-buy-title {
+  font-size: 30px;
+  font-weight: 500;
+  color: var(--hr-head);
+}
+.st[data-theme="heritage"] .st-buy-price b {
+  font-size: 24px;
+}
+.st[data-theme="heritage"] .st-summary,
+.st[data-theme="heritage"] .st-co-box,
+.st[data-theme="heritage"] .st-drawer {
+  background: #fffdf9;
+}
+.st[data-theme="heritage"] .st-input,
+.st[data-theme="heritage"] .st-select {
+  background: #fff;
+  border-radius: 10px;
+}
+
+@media (max-width: 1023px) {
+  .st[data-theme="heritage"] .st-th-search .st-th-row {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 8px;
+  }
+  .st[data-theme="heritage"] .st-th-search .st-th-start {
+    display: flex;
+  }
+  .st[data-theme="heritage"] {
+    --th-row-h: 60px;
+    --th-top-h: 36px;
+  }
+}
+@media (max-width: 767px) {
+  .st[data-theme="heritage"] {
+    --th-h2: 24px;
+    --th-hero-ratio: 4 / 3;
+  }
+  .st[data-theme="heritage"] .st-th-section {
+    margin-top: 40px;
+  }
+  .st[data-theme="heritage"] .st-features {
+    grid-template-columns: 1fr 1fr;
+  }
+  .st[data-theme="heritage"] .st-card-tile .st-card-title {
+    font-size: 15px;
+  }
+  .st[data-theme="heritage"] .st-card-tile .st-card-price b {
+    font-size: 16px;
+  }
+}
+
+/* ── Round 2 ── */
+@media (max-width: 767px) {
+  .st[data-theme="heritage"] {
+    --th-per-m: 1.6;
+    --th-hero-ratio: 391 / 470;
+  }
+  .st[data-theme="heritage"] .st-th-cats-banners .st-th-catgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .st[data-theme="heritage"] .st-th-cats-banners .st-th-catbanner,
+  .st[data-theme="heritage"] .st-th-cats-banners .st-th-catbanner:nth-child(3n) {
+    grid-column: auto;
+    aspect-ratio: 178 / 226;
+  }
+  .st[data-theme="heritage"] .st-th-catname {
+    font-size: 16px;
+    top: 14px;
+  }
+}
+
+@media (max-width: 767px) {
+  .st[data-theme="heritage"] .st-rs-arrows {
+    display: none;
+  }
+}

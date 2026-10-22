@@ -13,6 +13,7 @@ import { merchantRef } from '../common/merchant-ref';
 import { normaliseWhatsapp, OfferError, readOffers } from './landing.offers';
 import { markFrom } from './landing.content';
 import { assertPixels, PixelError, readPixels } from './landing.pixels';
+import { readTheme } from './landing.store.themes';
 import type { LandingLocaleGql, LandingStatusGql } from './landing.models';
 import type {
   SaveStoreInput,
@@ -116,6 +117,7 @@ export class LandingStoreService {
       logoUrl: store.logoUrl,
       bannerUrl: store.bannerUrl,
       brandColor: store.brandColor,
+      theme: readTheme(store.theme),
       locale: store.locale as unknown as LandingLocaleGql,
       whatsapp: store.whatsapp,
       products,
@@ -379,6 +381,7 @@ export class LandingStoreService {
       logoUrl: store?.logoUrl ?? null,
       bannerUrl: store?.bannerUrl ?? null,
       brandColor: store?.brandColor ?? DEFAULT_BUTTON,
+      theme: readTheme(store?.theme),
       categories: catalog.categories,
       pixels: readPixels((store?.pixels ?? []) as never) as never,
       stats,
@@ -499,6 +502,7 @@ export class LandingStoreService {
       logoUrl: media(input.logoUrl, 'logo'),
       bannerUrl: media(input.bannerUrl, 'banner'),
       brandColor: input.brandColor.toLowerCase(),
+      ...(input.theme ? { theme: readTheme(input.theme) } : {}),
       locale: input.locale as never,
       whatsapp,
       ...(pixels === undefined ? {} : { pixels: pixels as unknown as Prisma.InputJsonValue }),

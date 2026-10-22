@@ -4,6 +4,8 @@ import { storeCopy } from "@/lib/store.copy";
 import { StoreProvider } from "@/components/store/StoreClient";
 import { StoreFooter, StoreHeader } from "@/components/store/StoreBlocks";
 import { Pixels } from "@/components/landing/Pixels";
+import { themeOf } from "@/lib/store.themes";
+import { storeFontClass } from "@/lib/store.fonts";
 
 /**
  * Every page of a merchant store shares this shell: announcement bar, header,
@@ -35,8 +37,21 @@ export default async function StoreShell({
     ["--st-accent" as string]: hex(store.layout.accentColor, "#ffb642"),
   };
 
+  // 087 — the theme: a data attribute every theme rule is scoped under, its
+  // typeface's variable, and its stylesheet. React hoists the <link> into
+  // <head> and holds paint until it has loaded, so there is no flash of the
+  // base look; only the chosen theme's file is ever requested.
+  const theme = themeOf(store.theme);
   return (
-    <div className="st" dir={store.locale === "ar" ? "rtl" : "ltr"} lang={store.locale} style={style}>
+    <div
+      className={`st ${storeFontClass(theme.font)}`}
+      data-theme={theme.id}
+      data-font={theme.font}
+      dir={store.locale === "ar" ? "rtl" : "ltr"}
+      lang={store.locale}
+      style={style}
+    >
+      {theme.css ? <link rel="stylesheet" href={theme.css} precedence="store-theme" /> : null}
       {/* 085 — the seller's store-wide pixels: page view on every store page,
           purchase fired by the checkout on an order the API accepted. */}
       <Pixels pixels={store.pixels} />

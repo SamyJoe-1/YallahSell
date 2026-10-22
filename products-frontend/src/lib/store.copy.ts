@@ -83,6 +83,18 @@ export interface StoreCopy {
   breadcrumbHome: string;
   customerReviews: string;
   variety: string;
+  /* 087 — theme chrome */
+  viewAll: string;
+  backToTop: string;
+  language: string;
+  account: string;
+  bestSellerTag: string;
+  inclTax: string;
+  details: string;
+  shopNow: string;
+  prev: string;
+  next: string;
+  offPct: string;
 }
 
 const ar: StoreCopy = {
@@ -163,6 +175,17 @@ const ar: StoreCopy = {
   breadcrumbHome: "الرئيسية",
   customerReviews: "آراء العملاء",
   variety: "النوع",
+  viewAll: "عرض الكل",
+  backToTop: "العودة إلى أعلى",
+  language: "اللغة: العربية",
+  account: "حسابي",
+  bestSellerTag: "الأكثر مبيعاً",
+  inclTax: "السعر شامل الضريبة",
+  details: "التفاصيل",
+  shopNow: "تسوق الآن",
+  prev: "السابق",
+  next: "التالي",
+  offPct: "خصم {n}%",
 };
 
 const en: StoreCopy = {
@@ -243,6 +266,17 @@ const en: StoreCopy = {
   breadcrumbHome: "Home",
   customerReviews: "Customer reviews",
   variety: "Variety",
+  viewAll: "View all",
+  backToTop: "Back to top",
+  language: "Language: English",
+  account: "My account",
+  bestSellerTag: "Best seller",
+  inclTax: "Price includes VAT",
+  details: "Details",
+  shopNow: "Shop now",
+  prev: "Previous",
+  next: "Next",
+  offPct: "{n}% OFF",
 };
 
 export function storeCopy(locale: LandingLocale): StoreCopy {

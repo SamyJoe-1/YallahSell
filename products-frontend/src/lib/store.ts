@@ -101,6 +101,8 @@ export interface Store {
   logoUrl?: string | null;
   bannerUrl?: string | null;
   brandColor: string;
+  /** 087 — theme key; `themeOf()` maps an unknown one to the base theme. */
+  theme: string;
   locale: LandingLocale;
   whatsapp?: string | null;
   products: StoreProduct[];
@@ -117,7 +119,7 @@ const SLIDE = "{ image eyebrow title subtitle cta href }";
 const STORE_QUERY = `
   query Store($slug: String!) {
     store(slug: $slug) {
-      slug name mark tagline about logoUrl bannerUrl brandColor locale whatsapp
+      slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
       products {
         pageId slug title badge countryCode inStock freeShipping offerQty
         categoryId skuCount defaultSkuCode ordersCount createdAt
@@ -250,4 +252,27 @@ export function discountPct(price: Money, compare?: Money | null): number | null
 
 export function storeHref(store: string, path = ""): string {
   return `/s/${store}${path}`;
+}
+
+const bestCache = new WeakMap<StoreProduct[], Set<string>>();
+/**
+ * 087 — the store's top sellers by real order count (zero-order products
+ * never qualify): the themes' "best seller" tag. One per six products, at
+ * least one, at most three — on a four-product shop a tag on three of them
+ * would mean nothing. Memoised per products array, so a page full of cards
+ * computes it once.
+ */
+export function bestSellerIds(products: StoreProduct[]): Set<string> {
+  let hit = bestCache.get(products);
+  if (!hit) {
+    hit = new Set(
+      products
+        .filter((p) => p.ordersCount > 0)
+        .sort((a, b) => b.ordersCount - a.ordersCount)
+        .slice(0, Math.min(3, Math.max(1, Math.floor(products.length / 6))))
+        .map((p) => p.pageId),
+    );
+    bestCache.set(products, hit);
+  }
+  return hit;
 }

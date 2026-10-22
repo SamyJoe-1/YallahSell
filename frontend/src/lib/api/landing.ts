@@ -676,6 +676,8 @@ export interface StoreSettings {
   logoUrl?: string | null;
   bannerUrl?: string | null;
   brandColor: string;
+  /** 087 — storefront theme key (see `components/store-hub/themes.ts`). */
+  theme: string;
   locale: LandingLocale;
   whatsapp?: string | null;
   active: boolean;
@@ -760,7 +762,7 @@ export interface StoreLayout {
 }
 
 const STORE_FIELDS = `
-  slug name mark tagline about logoUrl bannerUrl brandColor locale whatsapp
+  slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
   active exists publicUrl
   categories { id slug name image count visible }
   pixels { platform id label }
@@ -800,6 +802,8 @@ export interface SaveStoreInput {
   logoUrl?: string;
   bannerUrl?: string;
   brandColor: string;
+  /** 087 — omit to keep the saved theme. */
+  theme?: string;
   locale: LandingLocale;
   whatsapp?: string;
   pages: { id: string; visible: boolean }[];

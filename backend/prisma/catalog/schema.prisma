@@ -1527,6 +1527,8 @@ model MerchantStore {
   logoUrl     String?       @map("logo_url") @db.VarChar(500)
   bannerUrl   String?       @map("banner_url") @db.VarChar(500)
   brandColor  String        @default("#0f766e") @map("brand_color") @db.Char(7)
+  /// 087 — storefront theme key (`landing.store.themes.ts`). Presentation only.
+  theme       String        @default("classic") @db.VarChar(16)
   locale      LandingLocale @default(ar)
   whatsapp    String?       @db.VarChar(20)
   /// 084 — home-page layout (hero, sections, testimonials, socials). NULL =

@@ -1,7 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { ExternalLink, Image as ImageIcon, LayoutList, MessageSquareQuote, Paintbrush, RotateCcw, Share2, ShieldCheck } from "lucide-react";
+import {
+  ExternalLink,
+  Image as ImageIcon,
+  LayoutList,
+  LayoutTemplate,
+  MessageSquareQuote,
+  Paintbrush,
+  RotateCcw,
+  Share2,
+  ShieldCheck,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
@@ -10,11 +20,17 @@ import { saveStore, type StoreLayout, type StoreSettings } from "@/lib/api/landi
 import { StoreLayoutEditor, layoutErrors, layoutPayload, type StoreLayoutPart } from "@/components/landing/StoreLayoutEditor";
 import { HubTabs, SaveBar } from "./hub-ui";
 import { draftFrom, saveInput } from "./store-draft";
+import { ThemePicker } from "./ThemePicker";
+
+/** 087 — "theme" is the hub's own group (it is not part of the layout JSON). */
+type DesignPart = StoreLayoutPart | "theme";
+const PARTS = ["theme", "look", "hero", "sections", "features", "testimonials", "socials"] as const;
 
 /**
- * The store's home page, one group at a time: Look · Hero · Sections · Trust ·
- * Reviews · Social. Every group edits the same layout object; one Save sends
- * it. Nothing here is more than a screen tall.
+ * The store's home page, one group at a time: Theme · Look · Hero · Sections ·
+ * Trust · Reviews · Social. Every group edits the same layout object (plus,
+ * for Theme, the store's theme key and brand colour); one Save sends it.
+ * Nothing here is more than a screen tall.
  */
 export function DesignTab({
   s,
@@ -28,12 +44,12 @@ export function DesignTab({
   onSaved: (s: StoreSettings) => void;
 }) {
   const { t } = useI18n();
-  const [part, setPart] = React.useState<StoreLayoutPart>(
-    (["look", "hero", "sections", "features", "testimonials", "socials"] as const).includes(initial as StoreLayoutPart)
-      ? (initial as StoreLayoutPart)
-      : "look",
+  const [part, setPart] = React.useState<DesignPart>(
+    (PARTS as readonly string[]).includes(initial ?? "") ? (initial as DesignPart) : "theme",
   );
   const [layout, setLayout] = React.useState<StoreLayout>(s.layout);
+  const [theme, setTheme] = React.useState<string>(s.theme);
+  const [brand, setBrand] = React.useState<string>(s.brandColor);
   const [dirty, setDirty] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
 
@@ -41,10 +57,17 @@ export function DesignTab({
     setBusy(true);
     try {
       const next = await saveStore(
-        saveInput(draftFrom(s), s, merchantId, reset ? { resetLayout: true } : { layout: layoutPayload(layout) }),
+        saveInput(
+          { ...draftFrom(s), theme, brandColor: brand },
+          s,
+          merchantId,
+          reset ? { resetLayout: true } : { layout: layoutPayload(layout) },
+        ),
       );
       notify.success(t("store.saved"));
       setLayout(next.layout);
+      setTheme(next.theme);
+      setBrand(next.brandColor);
       setDirty(false);
       onSaved(next);
     } catch (e) {
@@ -58,11 +81,12 @@ export function DesignTab({
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <HubTabs<StoreLayoutPart>
+        <HubTabs<DesignPart>
           size="sm"
           value={part}
           onChange={setPart}
           tabs={[
+            { key: "theme", label: t("hub.design.theme"), icon: LayoutTemplate },
             { key: "look", label: t("hub.design.look"), icon: Paintbrush },
             { key: "hero", label: t("hub.design.hero"), icon: ImageIcon },
             { key: "sections", label: t("hub.design.sections"), icon: LayoutList },
@@ -79,17 +103,41 @@ export function DesignTab({
       </div>
 
       <div className="rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
-        <StoreLayoutEditor
-          t={t}
-          part={part}
-          value={layout}
-          onChange={(l) => {
-            setLayout(l);
-            setDirty(true);
-          }}
-          categories={s.categories}
-          storeSlug={s.slug ?? ""}
-        />
+        {part === "theme" ? (
+          <div className="flex flex-col gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--text-strong)]">{t("hub.theme.title")}</h3>
+              <p className="mt-0.5 text-xs text-[var(--text-muted)]">{t("hub.theme.hint")}</p>
+            </div>
+            <ThemePicker
+              value={theme}
+              saved={s.theme}
+              t={t}
+              onPick={(th) => {
+                if (th.id === theme) return;
+                // A theme comes with its colours; the seller can still
+                // re-tune them under Look before saving.
+                setTheme(th.id);
+                setBrand(th.brand);
+                setLayout((l) => ({ ...l, buttonColor: th.button, accentColor: th.accent }));
+                setDirty(true);
+              }}
+            />
+            <p className="text-xs text-[var(--text-muted)]">{t("hub.theme.colors")}</p>
+          </div>
+        ) : (
+          <StoreLayoutEditor
+            t={t}
+            part={part}
+            value={layout}
+            onChange={(l) => {
+              setLayout(l);
+              setDirty(true);
+            }}
+            categories={s.categories}
+            storeSlug={s.slug ?? ""}
+          />
+        )}
       </div>
 
       <SaveBar dirty={dirty}>

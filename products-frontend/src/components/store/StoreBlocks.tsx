@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { formatMoney } from "@/lib/catalog";
-import { discountPct, type Store, type StoreProduct, type StoreSlide } from "@/lib/store";
+import { bestSellerIds, discountPct, type Store, type StoreProduct, type StoreSlide } from "@/lib/store";
 import { fill, type StoreCopy } from "@/lib/store.copy";
 import { localeDigits } from "@/lib/text";
+import { themeOf } from "@/lib/store.themes";
 import {
   AddToCartButton,
   CartButton,
@@ -12,7 +13,9 @@ import {
   MobileTabBar,
   SearchBox,
 } from "./StoreClient";
-import { ArrowIcon, CartIcon, ChevronIcon, FeatureIcon, SocialIcon, StarIcon } from "./icons";
+import { ArrowIcon, BagIcon, CartIcon, ChevronIcon, EyeIcon, FeatureIcon, QuoteIcon, SocialIcon, StarIcon } from "./icons";
+import { RowSlider } from "./ThemeClient";
+import { ThemedCategories, ThemedFooter, ThemedHead, ThemedHeader, ViewAllButton } from "./ThemeBlocks";
 import { WhatsAppIcon } from "@/components/landing/LandingExtras";
 
 /**
@@ -27,6 +30,8 @@ import { WhatsAppIcon } from "@/components/landing/LandingExtras";
 /* ── Header ──────────────────────────────────────────────────────────────── */
 
 export function StoreHeader({ store, copy }: { store: Store; copy: StoreCopy }) {
+  const theme = themeOf(store.theme);
+  if (theme.header !== "classic") return <ThemedHeader store={store} copy={copy} theme={theme} />;
   const base = `/s/${store.slug}`;
   const nav = [
     { href: base, label: copy.home },
@@ -90,6 +95,8 @@ export function StoreHeader({ store, copy }: { store: Store; copy: StoreCopy }) 
 /* ── Footer ──────────────────────────────────────────────────────────────── */
 
 export function StoreFooter({ store, copy }: { store: Store; copy: StoreCopy }) {
+  const theme = themeOf(store.theme);
+  if (theme.footer !== "classic") return <ThemedFooter store={store} copy={copy} theme={theme} />;
   const base = `/s/${store.slug}`;
   const socials = Object.entries(store.layout.socials).filter(([, v]) => Boolean(v)) as [string, string][];
   return (
@@ -195,11 +202,29 @@ export function ProductCard({
   const href = `/s/${store.slug}/p/${p.slug}`;
   const pct = discountPct(p.price, p.compareAtPrice);
   const locale = store.locale;
+  // 087 — the theme's card. Same data and islands for every variant; the
+  // differences are the badge stack, the inset thumbnail, the light sweep,
+  // the quick-view eye and the button glyph — the rest is each theme's CSS.
+  const v = themeOf(store.theme).card;
+  const best = v === "salla" && bestSellerIds(store.products).has(p.pageId);
+  const thumb = v === "tile" ? (p.hoverImage ?? null) : null;
   return (
-    <article className="st-card">
+    <article className={`st-card st-card-${v}`}>
       <Link href={href} className="st-card-media" aria-label={p.title}>
-        {pct ? <span className="st-pct">-{localeDigits(pct, locale)}%</span> : null}
-        {p.badge ? <span className="st-card-badge">{p.badge}</span> : null}
+        {v === "salla" ? (
+          pct || best || p.badge ? (
+            <span className="st-th-badges">
+              {pct ? <span className="st-th-off">{fill(copy.offPct, { n: localeDigits(pct, locale) })}</span> : null}
+              {best ? <span className="st-th-best">{copy.bestSellerTag}</span> : null}
+              {p.badge ? <span className="st-th-tag">{p.badge}</span> : null}
+            </span>
+          ) : null
+        ) : (
+          <>
+            {pct ? <span className="st-pct">-{localeDigits(pct, locale)}%</span> : null}
+            {p.badge ? <span className="st-card-badge">{p.badge}</span> : null}
+          </>
+        )}
         {p.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -212,12 +237,24 @@ export function ProductCard({
             className="st-card-img"
           />
         ) : null}
-        {p.hoverImage ? (
+        {p.hoverImage && !thumb ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={p.hoverImage.url} alt="" loading="lazy" decoding="async" className="st-card-img st-card-img2" />
         ) : null}
+        {thumb ? (
+          <span className="st-th-thumb">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={thumb.url} alt="" loading="lazy" decoding="async" />
+          </span>
+        ) : null}
+        {v === "shine" ? <span className="st-th-shine" aria-hidden="true" /> : null}
         {!p.inStock ? <span className="st-card-out">{copy.soldOut}</span> : null}
       </Link>
+      {v === "shine" || v === "salla" ? (
+        <Link href={href} className="st-th-quick" aria-label={copy.details} tabIndex={-1}>
+          <EyeIcon size={18} />
+        </Link>
+      ) : null}
       <div className="st-card-body">
         <h3 className="st-card-title">
           <Link href={href}>{p.title}</Link>
@@ -236,6 +273,7 @@ export function ProductCard({
         <AddToCartButton
           href={href}
           disabled={!p.inStock}
+          icon={v === "shine" ? <BagIcon size={16} /> : v === "salla" ? <CartIcon size={17} /> : null}
           line={
             p.defaultSkuCode
               ? {
@@ -278,6 +316,34 @@ export function ProductRow({
   eager?: boolean;
 }) {
   if (!products.length) return null;
+  const theme = themeOf(store.theme);
+  if (theme.id !== "classic") {
+    const cards = products.map((p, i) => (
+      <ProductCard key={p.pageId} p={p} store={store} copy={copy} priority={eager && i < 5} />
+    ));
+    const head = <ThemedHead theme={theme} title={title} sub={linkLabel} href={href} copy={copy} />;
+    return (
+      <section className="st-th-section st-th-products">
+        <div className="st-wrap">
+          {theme.rows === "slider" ? (
+            <RowSlider
+              head={head}
+              arrows={theme.head === "start-arrows" ? "head" : "sides"}
+              autoplay={theme.id === "moonlight"}
+            >
+              {cards}
+            </RowSlider>
+          ) : (
+            <>
+              {head}
+              <div className="st-grid st-th-grid">{cards}</div>
+            </>
+          )}
+          {theme.head === "center-lines" && href ? <ViewAllButton href={href} label={copy.viewAll} /> : null}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="st-wrap st-section">
       <SectionHead title={title} linkLabel={linkLabel} href={href} />
@@ -313,8 +379,20 @@ export function SectionHead({
 
 /* ── Category circles ────────────────────────────────────────────────────── */
 
-export function CategoryCircles({ store, title }: { store: Store; title?: string | null }) {
+export function CategoryCircles({
+  store,
+  title,
+  copy,
+}: {
+  store: Store;
+  title?: string | null;
+  copy?: StoreCopy;
+}) {
   if (!store.categories.length) return null;
+  const theme = themeOf(store.theme);
+  if (theme.id !== "classic" && copy) {
+    return <ThemedCategories store={store} title={title || copy.categories} theme={theme} copy={copy} />;
+  }
   const imgFor = (id: number) => store.products.find((p) => p.categoryId === id && p.image)?.image?.url;
   return (
     <section className="st-wrap st-section">
@@ -408,12 +486,44 @@ export function Testimonials({
   items,
   title,
   locale,
+  store,
+  copy,
 }: {
   items: { name: string; text: string; rating: number }[];
   title: string;
   locale: "ar" | "en";
+  /** 087 — when given, a non-classic theme draws its own testimonial cards. */
+  store?: Store;
+  copy?: StoreCopy;
 }) {
   if (!items.length) return null;
+  const theme = store ? themeOf(store.theme) : null;
+  if (theme && theme.id !== "classic" && copy) {
+    return (
+      <section className="st-th-section st-th-reviews">
+        <div className="st-wrap">
+          <RowSlider
+            head={<ThemedHead theme={theme} title={title} copy={copy} />}
+            arrows={theme.head === "start-arrows" ? "head" : "sides"}
+          >
+            {items.map((t, i) => (
+              <figure key={i} className="st-th-review">
+                <QuoteIcon className="st-th-quote" />
+                <span className="st-th-review-av">{t.name.slice(0, 1)}</span>
+                <b className="st-th-review-name">{t.name}</b>
+                <span className="st-stars">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <StarIcon key={n} filled={n <= t.rating} />
+                  ))}
+                </span>
+                <blockquote>{t.text}</blockquote>
+              </figure>
+            ))}
+          </RowSlider>
+        </div>
+      </section>
+    );
+  }
   const avg = items.reduce((s, t) => s + t.rating, 0) / items.length;
   return (
     <section className="st-wrap st-section st-reviews">
