@@ -88,6 +88,8 @@ interface OrderRow {
   callcenter_fee: Dec;
   rto_fee: Dec;
   fees_total: Dec | null;
+  finance_managed: number | boolean;
+  paid: number | boolean;
   deleted_at: Date | null;
 }
 
@@ -158,6 +160,10 @@ export function snapOf(o: OrderRow): Snap | null {
   if (o.deleted_at) return null;
   const n = (v: Dec | null): Dec => v ?? ZERO;
   const fees = n(o.fees_total);
+  // 080: a delivered Payment-ON order earns nothing until "Set as paid", so it
+  // contributes no margin to Total Earnings yet (its count still feeds the rate).
+  const awaitingPayment =
+    o.status === 'delivered' && !!o.finance_managed && !o.paid;
   return {
     day: localDay(o.created_at),
     merchantId: o.merchant_id,
@@ -168,14 +174,16 @@ export function snapOf(o: OrderRow): Snap | null {
     currencyCode: o.currency_code,
     exchangeRate: o.exchange_rate,
     grand: o.grand_total,
-    margin: o.grand_total
-      .minus(o.primary_cost_total)
-      .minus(o.lift_cost_total)
-      .minus(o.free_gift_cost)
-      .minus(o.delivery_fee)
-      .minus(o.callcenter_fee)
-      .minus(o.rto_fee)
-      .minus(fees),
+    margin: awaitingPayment
+      ? ZERO
+      : o.grand_total
+          .minus(o.primary_cost_total)
+          .minus(o.lift_cost_total)
+          .minus(o.free_gift_cost)
+          .minus(o.delivery_fee)
+          .minus(o.callcenter_fee)
+          .minus(o.rto_fee)
+          .minus(fees),
     retFees: o.rto_fee.plus(fees),
   };
 }
@@ -395,7 +403,7 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
           SELECT id, created_at, merchant_id, agent_id, country_id, type, status,
                  currency_code, exchange_rate, grand_total, primary_cost_total,
                  lift_cost_total, free_gift_cost, delivery_fee, callcenter_fee,
-                 rto_fee, fees_total, deleted_at
+                 rto_fee, fees_total, finance_managed, paid, deleted_at
             FROM orders
            WHERE id IN (${Prisma.join(sorted)})
            ORDER BY id

@@ -1319,7 +1319,7 @@ export class OrdersService {
       ORDER_COUNTS_TTL,
       async () => {
         const grouped = await this.db.order.groupBy({
-          by: ['status', 'currencyCode', 'exchangeRate'],
+          by: ['status', 'currencyCode', 'exchangeRate', 'financeManaged', 'paid'],
           where: this.whereFor(viewer, listOnly),
           _count: { _all: true },
           _sum: {
@@ -1342,6 +1342,8 @@ export class OrdersService {
             currencyCode: g.currencyCode,
             exchangeRate: g.exchangeRate,
             count: g._count._all,
+            awaitingPayment:
+              g.status === 'delivered' && g.financeManaged && !g.paid,
             ...g._sum,
           })),
           (code) => symbols.get(code) ?? null,

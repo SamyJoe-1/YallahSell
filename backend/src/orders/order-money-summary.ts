@@ -54,6 +54,8 @@ export interface MoneyGroup {
   callcenterFee: Dec | null;
   rtoFee: Dec | null;
   feesTotal: Dec | null;
+  /** Delivered Payment-ON group not yet "Set as paid" — earns nothing yet. */
+  awaitingPayment?: boolean;
 }
 
 /** A pre-reduced group — what the rollup table stores and the fold consumes. */
@@ -89,6 +91,7 @@ const n = (v: Dec | null): Dec => v ?? ZERO;
 
 /** Per-group margin, local currency — the `MARGIN_LOCAL_EXPR` of reports.sql. */
 export function marginOf(g: MoneyGroup): Dec {
+  if (g.awaitingPayment) return ZERO;
   return n(g.grandTotal)
     .minus(n(g.primaryCostTotal))
     .minus(n(g.liftCostTotal))
