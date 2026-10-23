@@ -1803,6 +1803,8 @@ export class AdminResolver {
                   codAmount = null;
                   feesTotal = null;
                 }
+                // Same rule as the footer: COD sums delivered + paid orders only.
+                if (!row.codCounts) codAmount = null;
               }
               return {
                 ...row,

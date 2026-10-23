@@ -331,7 +331,11 @@ export class WalletService {
       walletListKey(v, sig),
       WALLET_LIST_TTL,
       async () => {
-        const [txn, orders] = await Promise.all([
+        const orderWhere: Prisma.OrderWhereInput = {
+          ...(userId === null ? {} : { merchantId: userId }),
+          walletTxns: { some: { ...where, kind: 'order' } },
+        };
+        const [txn, orders, codOrders] = await Promise.all([
           this.db.walletTxn.groupBy({
             by: ['currencyCode'],
             where,
@@ -340,18 +344,30 @@ export class WalletService {
           }),
           this.db.order.groupBy({
             by: ['currencyCode'],
+            where: orderWhere,
+            _sum: { feesTotal: true },
+          }),
+          // COD = the "Total Orders" card's definition: delivered + paid
+          // Payment-ON orders only. Returned / open orders never count.
+          this.db.order.groupBy({
+            by: ['currencyCode'],
             where: {
-              ...(userId === null ? {} : { merchantId: userId }),
-              walletTxns: { some: { ...where, kind: 'order' } },
+              ...orderWhere,
+              status: 'delivered',
+              financeManaged: true,
+              paid: true,
             },
-            _sum: { grandTotal: true, feesTotal: true },
+            _sum: { grandTotal: true },
           }),
         ]);
+        const codBy = new Map(
+          codOrders.map((o) => [o.currencyCode, o._sum.grandTotal ?? ZERO]),
+        );
         const byCur = new Map(
           orders.map((o) => [
             o.currencyCode,
             {
-              cod: o._sum.grandTotal ?? ZERO,
+              cod: codBy.get(o.currencyCode) ?? ZERO,
               fees: o._sum.feesTotal ?? ZERO,
             },
           ]),
@@ -1083,6 +1099,7 @@ export class WalletService {
         fees: string;
         reference: string | null;
         status: string;
+        codCounts: boolean;
       }
     >
   > {
@@ -1101,6 +1118,8 @@ export class WalletService {
         feesTotal: true,
         reference: true,
         status: true,
+        financeManaged: true,
+        paid: true,
       },
     });
     return new Map(
@@ -1112,6 +1131,7 @@ export class WalletService {
           fees: (o.feesTotal ?? ZERO).toFixed(2),
           reference: o.reference ?? null,
           status: o.status as string,
+          codCounts: o.status === 'delivered' && o.financeManaged && o.paid,
         },
       ]),
     );
@@ -1133,6 +1153,7 @@ export class WalletService {
         fees: string;
         reference: string | null;
         status: string;
+        codCounts: boolean;
       }
     > = new Map(),
     pays: ReadonlyMap<string, RowPayment> = new Map(),
@@ -1171,6 +1192,8 @@ export class WalletService {
       // Export-only: the integration's own order number (NULL for in-house
       // orders). Not a GraphQL field — the sheet reads it straight off the row.
       orderReference: m?.reference ?? null,
+      // Export-only: whether this order's COD is part of the Total Orders card.
+      codCounts: m?.codCounts ?? false,
       proofUrl: pay?.proofPath ?? null,
       // A row a payment produced carries what the PERSON typed on the request,
       // never the system string ("Withdrawal (admin)") the ledger stamps itself.
