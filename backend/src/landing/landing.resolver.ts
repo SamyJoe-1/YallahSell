@@ -8,8 +8,11 @@ import type { AuthContextUser } from '../auth/auth.types';
 import { LandingService } from './landing.service';
 import { LandingLeadsService } from './landing.leads.service';
 import { LandingStoreService } from './landing.store.service';
+import { LandingStoreDomainService } from './landing.store-domain.service';
 import {
+  ConnectStoreDomainInput,
   SaveStoreInput,
+  StoreDomainInfoModel,
   StoreCategoriesInput,
   StoreListArgs,
   StoreListModel,
@@ -69,6 +72,7 @@ export class LandingResolver {
     private readonly service: LandingService,
     private readonly leads: LandingLeadsService,
     private readonly stores: LandingStoreService,
+    private readonly domains: LandingStoreDomainService,
   ) {}
 
   /* ── 083 — duplicate, abandoned checkouts, store ───────────────────────── */
@@ -139,6 +143,45 @@ export class LandingResolver {
     @CurrentUser() me: AuthContextUser,
   ): Promise<StoreSettingsModel> {
     return this.stores.save(input, me.id);
+  }
+
+  /* ── 090 — My Store → Domain ──────────────────────────────────────────── */
+
+  @Query(() => StoreDomainInfoModel)
+  @Permissions('landing-pages.view')
+  storeDomain(
+    @Args() args: StoreSettingsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreDomainInfoModel> {
+    return this.domains.info(me.id, args.merchantId);
+  }
+
+  @Mutation(() => StoreDomainInfoModel)
+  @Permissions('landing-pages.manage')
+  connectStoreDomain(
+    @Args('input') input: ConnectStoreDomainInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreDomainInfoModel> {
+    return this.domains.connect(input.hostname, me.id, input.merchantId);
+  }
+
+  /** The Check button. At most one real DNS/Cloudflare check per 10s per store. */
+  @Mutation(() => StoreDomainInfoModel)
+  @Permissions('landing-pages.manage')
+  checkStoreDomain(
+    @Args() args: StoreSettingsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreDomainInfoModel> {
+    return this.domains.check(me.id, args.merchantId);
+  }
+
+  @Mutation(() => StoreDomainInfoModel)
+  @Permissions('landing-pages.manage')
+  removeStoreDomain(
+    @Args() args: StoreSettingsArgs,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<StoreDomainInfoModel> {
+    return this.domains.remove(me.id, args.merchantId);
   }
 
   /** 085 — show/hide + order products on the store, one click at a time. */

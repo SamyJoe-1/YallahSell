@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SITE } from "@/lib/site";
 import { fetchLandingPage } from "@/lib/landing";
-import { fetchStore } from "@/lib/store";
+import { fetchStore, storeCanonical } from "@/lib/store";
 import { storeCopy } from "@/lib/store.copy";
 import { Breadcrumbs, ProductRow } from "@/components/store/StoreBlocks";
 import { ProductView } from "@/components/store/StorePageClient";
@@ -34,7 +34,7 @@ export async function generateMetadata({
   if (!store || !page || !store.products.some((p) => p.slug === slug)) {
     return { robots: { index: false, follow: false } };
   }
-  const url = `${SITE.url}/s/${store.slug}/p/${page.slug}`;
+  const url = storeCanonical(store, `/p/${page.slug}`);
   const img = page.images[0];
   return {
     title: { absolute: `${page.title} | ${store.name}` },
@@ -62,7 +62,7 @@ export default async function StoreProductPage({
   if (!listed) notFound();
 
   const copy = storeCopy(store.locale);
-  const base = `/s/${store.slug}`;
+  const base = store.base;
   const cat = store.categories.find((c) => c.id === listed.categoryId);
   const related = store.products
     .filter((p) => p.slug !== slug && (!cat || p.categoryId === cat.id))
@@ -73,7 +73,7 @@ export default async function StoreProductPage({
       <div className="st-wrap st-section-tight">
         <Breadcrumbs
           items={[
-            { href: base, label: copy.breadcrumbHome },
+            { href: base || "/", label: copy.breadcrumbHome },
             ...(cat ? [{ href: `${base}/c/${cat.slug}`, label: cat.name }] : []),
             { label: page.title },
           ]}
@@ -133,13 +133,13 @@ export default async function StoreProductPage({
           __html: JSON.stringify({
             "@context": "https://schema.org",
             "@type": "Product",
-            "@id": `${SITE.url}${base}/p/${page.slug}#product`,
+            "@id": `${storeCanonical(store)}/p/${page.slug}#product`,
             name: page.title,
             image: page.images.map((i) => (i.url.startsWith("http") ? i.url : `${SITE.url}${i.url}`)),
             brand: { "@type": "Brand", name: store.name },
             offers: {
               "@type": "AggregateOffer",
-              url: `${SITE.url}${base}/p/${page.slug}`,
+              url: `${storeCanonical(store)}/p/${page.slug}`,
               priceCurrency: page.skus[0]?.price.currencyCode,
               lowPrice: Math.min(...page.skus.map((k) => Number(k.price.amount))).toFixed(2),
               highPrice: Math.max(...page.skus.map((k) => Number(k.price.amount))).toFixed(2),
@@ -147,7 +147,7 @@ export default async function StoreProductPage({
               availability: page.skus.some((k) => k.inStock)
                 ? "https://schema.org/InStock"
                 : "https://schema.org/OutOfStock",
-              seller: { "@id": `${SITE.url}${base}#store` },
+              seller: { "@id": `${storeCanonical(store)}#store` },
             },
           }),
         }}

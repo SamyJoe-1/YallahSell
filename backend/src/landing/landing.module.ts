@@ -14,6 +14,8 @@ import { LandingFunnelService } from './landing.funnel.service';
 import { LandingLeadsService } from './landing.leads.service';
 import { LandingStoreService } from './landing.store.service';
 import { LandingStoreCheckoutService } from './landing.store-checkout.service';
+import { LandingStoreDomainService } from './landing.store-domain.service';
+import { StoreDomainCloudflare } from './store-domain.cloudflare';
 
 /**
  * Stores → Landing Pages (041).
@@ -66,6 +68,8 @@ import { LandingStoreCheckoutService } from './landing.store-checkout.service';
     LandingLeadsService,
     LandingStoreService,
     LandingStoreCheckoutService,
+    LandingStoreDomainService,
+    StoreDomainCloudflare,
   ],
   exports: [LandingService],
 })

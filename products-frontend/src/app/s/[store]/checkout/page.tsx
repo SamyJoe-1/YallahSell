@@ -33,7 +33,7 @@ export default async function StoreCheckout({ params }: { params: Promise<{ stor
   const copy = storeCopy(store.locale);
   return (
     <>
-      <CheckoutSteps copy={copy} step={1} store={store.slug} />
+      <CheckoutSteps copy={copy} step={1} store={store.base} />
       <div className="st-wrap st-section">
         {/* "Free" shows only when every product on the store ships free —
             otherwise the fee is confirmed on the call, never guessed here. */}

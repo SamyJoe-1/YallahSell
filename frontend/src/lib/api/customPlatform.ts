@@ -23,7 +23,7 @@ export interface CustomPlatformInput {
   headers: { key: string; value: string }[];
 }
 
-export const PRODUCT_FIELDS = ["title", "description", "properties", "images", "skus"] as const;
+export const PRODUCT_FIELDS = ["id", "title", "price", "stock", "description", "properties", "images", "skus"] as const;
 export const SKU_FIELDS = ["sku", "price", "stock", "country"] as const;
 export type ProductField = (typeof PRODUCT_FIELDS)[number];
 export type SkuField = (typeof SKU_FIELDS)[number];
@@ -73,7 +73,9 @@ const R =
 type RawFeed = Omit<CpFeed, "mapping"> & { mappingJson: string };
 const feed = (f: RawFeed): CpFeed => {
   const { mappingJson, ...rest } = f;
-  return { ...rest, mapping: JSON.parse(mappingJson) as FieldMapping };
+  const raw = JSON.parse(mappingJson) as Partial<FieldMapping> & Pick<FieldMapping, "product" | "sku">;
+  const product = { ...{ id: "", price: "", stock: "" }, ...raw.product } as FieldMapping["product"];
+  return { ...rest, mapping: { wrapper: raw.wrapper ?? "", product, sku: raw.sku } };
 };
 
 export async function fetchCustomPlatforms(): Promise<CustomPlatform[]> {
@@ -158,4 +160,97 @@ export async function fetchProductsRuns(platformId: number): Promise<CpRun[]> {
     A,
   );
   return r.customPlatformProductsRuns;
+}
+
+// ── order-status webhook ─────────────────────────────────────────────────────
+
+export const OUR_STATUSES = [
+  "pending",
+  "processing",
+  "no_answer",
+  "duplicated",
+  "cancelled",
+  "confirmed",
+  "wfd",
+  "dip",
+  "delivered",
+  "returned",
+  "delayed",
+] as const;
+
+export interface HookConfig {
+  wrapper: string;
+  keys: { orderNumber: string; orderId: string; status: string; statusAr: string };
+  statusMap: Record<string, { code: string; ar: string }>;
+}
+
+export interface CpHook {
+  platformId: number;
+  marketerId: string;
+  method: CpMethod;
+  path: string;
+  url: string;
+  config: HookConfig;
+  enabled: boolean;
+  pending: number;
+  dead: number;
+}
+
+export interface CpDelivery {
+  id: number;
+  orderId: string;
+  status: string;
+  state: "pending" | "done" | "dead";
+  attempts: number;
+  httpStatus: number | null;
+  error: string | null;
+  createdAt: string;
+}
+
+const H = "platformId marketerId method path url configJson enabled pending dead";
+type RawHook = Omit<CpHook, "config"> & { configJson: string };
+const hook = ({ configJson, ...rest }: RawHook): CpHook => ({ ...rest, config: JSON.parse(configJson) as HookConfig });
+
+export async function fetchHook(platformId: number): Promise<CpHook> {
+  const r = await gql<{ customPlatformHook: RawHook }>(
+    `query($platformId: Int!) { customPlatformHook(platformId: $platformId) { ${H} } }`,
+    { platformId },
+    A,
+  );
+  return hook(r.customPlatformHook);
+}
+
+export async function saveHook(
+  platformId: number,
+  marketerId: string,
+  method: CpMethod,
+  path: string,
+  config: HookConfig,
+): Promise<CpHook> {
+  const r = await gql<{ customPlatformSaveHook: RawHook }>(
+    `mutation($input: CustomPlatformHookInput!) { customPlatformSaveHook(input: $input) { ${H} } }`,
+    { input: { platformId, marketerId, method, path, configJson: JSON.stringify(config) } },
+    A,
+  );
+  return hook(r.customPlatformSaveHook);
+}
+
+export async function setHookEnabled(platformId: number, enabled: boolean): Promise<CpHook> {
+  const r = await gql<{ customPlatformSetHookEnabled: RawHook }>(
+    `mutation($platformId: Int!, $enabled: Boolean!) {
+       customPlatformSetHookEnabled(platformId: $platformId, enabled: $enabled) { ${H} } }`,
+    { platformId, enabled },
+    A,
+  );
+  return hook(r.customPlatformSetHookEnabled);
+}
+
+export async function fetchHookDeliveries(platformId: number): Promise<CpDelivery[]> {
+  const r = await gql<{ customPlatformHookDeliveries: CpDelivery[] }>(
+    `query($platformId: Int!) { customPlatformHookDeliveries(platformId: $platformId, limit: 30) {
+       id orderId status state attempts httpStatus error createdAt } }`,
+    { platformId },
+    A,
+  );
+  return r.customPlatformHookDeliveries;
 }

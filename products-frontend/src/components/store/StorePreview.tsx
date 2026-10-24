@@ -53,7 +53,7 @@ export function StorePreview({ allowedOrigins }: { allowedOrigins: string[] }) {
       } | null;
       if (d?.type === "st-preview" && d.store && typeof d.store === "object") {
         editor.current = { origin: e.origin, labels: d.labels && typeof d.labels === "object" ? d.labels : {} };
-        setStore(d.store);
+        setStore({ ...d.store, base: `/s/${d.store.slug}` });
       } else if (d?.type === "st-preview-focus" && d.target !== undefined) {
         focus(root.current, String(d.target));
       }

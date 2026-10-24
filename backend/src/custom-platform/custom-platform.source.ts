@@ -122,7 +122,12 @@ export class CustomPlatformSource {
       const id = Number(r.id);
       const props: Record<string, string> = {};
       for (const s of parseSpecs(r.details, locale, this.logger)) props[s.key] = s.value;
+      const skuList = byProduct.get(id) ?? [];
+      const prices = skuList.map((k) => k.price).filter((v): v is number => v !== null);
       const product: CanonicalProduct = {
+        id: String(id),
+        price: prices.length ? Math.min(...prices) : null,
+        stock: skuList.reduce((n, k) => n + k.stock, 0),
         title: pickLocale(locale, { ar: r.title_ar, en: r.title_en, ru: r.title_ru }),
         description: pickLocale(locale, {
           ar: r.description_ar,
@@ -131,7 +136,7 @@ export class CustomPlatformSource {
         }),
         properties: props,
         images: parseImages(r.images, r.thumbnail).map((u) => this.absolute(u)),
-        skus: byProduct.get(id) ?? [],
+        skus: skuList,
       };
       return { id, product };
     });

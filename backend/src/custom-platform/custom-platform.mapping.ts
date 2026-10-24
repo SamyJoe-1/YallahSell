@@ -14,6 +14,12 @@ export interface CanonicalSku {
 
 /** One drop-shipping product exactly as WE describe it — the left panel. */
 export interface CanonicalProduct {
+  /** Stable id of the product on our side (products.id), sent as text. */
+  id: string;
+  /** Lowest SKU trader price across countries; null when no SKU is priced. */
+  price: number | null;
+  /** Sum of SKU virtual stock across countries. */
+  stock: number;
   title: string;
   description: string;
   properties: Record<string, string>;
@@ -22,7 +28,10 @@ export interface CanonicalProduct {
 }
 
 export const PRODUCT_FIELDS = [
+  'id',
   'title',
+  'price',
+  'stock',
   'description',
   'properties',
   'images',
@@ -47,6 +56,9 @@ export interface FieldMapping {
 export const DEFAULT_MAPPING: FieldMapping = {
   wrapper: 'products',
   product: {
+    id: '',
+    price: '',
+    stock: '',
     title: 'title',
     description: 'description',
     properties: 'properties',
@@ -123,7 +135,7 @@ export function mapProduct(p: CanonicalProduct, m: FieldMapping): Record<string,
   return out;
 }
 
-/** The whole request body for a list of products. */
+/** The whole request body for a list of products . */
 export function buildBody(products: CanonicalProduct[], m: FieldMapping): unknown {
   const list = products.map((p) => mapProduct(p, m));
   if (!m.wrapper) return list;

@@ -32,6 +32,8 @@ import {
 
 interface Ctx {
   slug: string;
+  /** 090 — link base: `/s/<slug>`, or '' on the store's own host. */
+  base: string;
   locale: "ar" | "en";
   copy: StoreCopy;
 }
@@ -50,7 +52,7 @@ export function useStore(): Ctx {
 /* ── Search ──────────────────────────────────────────────────────────────── */
 
 export function SearchBox({ compact = false }: { compact?: boolean }) {
-  const { slug, copy } = useStore();
+  const { slug, copy, base } = useStore();
   const router = useRouter();
   const [q, setQ] = React.useState("");
   return (
@@ -60,7 +62,7 @@ export function SearchBox({ compact = false }: { compact?: boolean }) {
       onSubmit={(e) => {
         e.preventDefault();
         const term = q.trim();
-        router.push(`/s/${slug}/c/all${term ? `?q=${encodeURIComponent(term)}` : ""}`);
+        router.push(`${base}/c/all${term ? `?q=${encodeURIComponent(term)}` : ""}`);
       }}
     >
       <input
@@ -98,7 +100,7 @@ export function CartButton() {
 /* ── Cart drawer ─────────────────────────────────────────────────────────── */
 
 export function CartDrawer() {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, base } = useStore();
   const open = useCartDrawer();
   const { lines, subtotal, setQty, remove } = useCart(slug);
 
@@ -145,7 +147,7 @@ export function CartDrawer() {
                 <DrawerLine
                   key={`${l.pageId}:${l.skuCode}`}
                   line={l}
-                  slug={slug}
+                  base={base}
                   locale={locale}
                   copy={copy}
                   onQty={(n) => setQty(l.pageId, l.skuCode, n)}
@@ -158,10 +160,10 @@ export function CartDrawer() {
                 <span>{copy.subtotal}:</span>
                 <b>{subtotal ? formatMoney(subtotal, locale) : ""}</b>
               </div>
-              <Link href={`/s/${slug}/cart`} className="st-btn st-btn-dark" onClick={closeCartDrawer}>
+              <Link href={`${base}/cart`} className="st-btn st-btn-dark" onClick={closeCartDrawer}>
                 {copy.viewCart}
               </Link>
-              <Link href={`/s/${slug}/checkout`} className="st-btn st-btn-main" onClick={closeCartDrawer}>
+              <Link href={`${base}/checkout`} className="st-btn st-btn-main" onClick={closeCartDrawer}>
                 {copy.checkout}
               </Link>
             </footer>
@@ -174,14 +176,14 @@ export function CartDrawer() {
 
 function DrawerLine({
   line,
-  slug,
+  base,
   locale,
   copy,
   onQty,
   onRemove,
 }: {
   line: CartLine;
-  slug: string;
+  base: string;
   locale: "ar" | "en";
   copy: StoreCopy;
   onQty: (n: number) => void;
@@ -189,14 +191,14 @@ function DrawerLine({
 }) {
   return (
     <li className="st-dline">
-      <Link href={`/s/${slug}/p/${line.slug}`} onClick={closeCartDrawer} className="st-dline-img">
+      <Link href={`${base}/p/${line.slug}`} onClick={closeCartDrawer} className="st-dline-img">
         {line.image ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={line.image} alt="" width={64} height={64} />
         ) : null}
       </Link>
       <div className="st-dline-body">
-        <Link href={`/s/${slug}/p/${line.slug}`} onClick={closeCartDrawer} className="st-dline-title">
+        <Link href={`${base}/p/${line.slug}`} onClick={closeCartDrawer} className="st-dline-title">
           {line.title}
         </Link>
         {line.variety ? <span className="st-dline-var">{line.variety}</span> : null}
@@ -358,15 +360,15 @@ export function MobileMenu({
 }
 
 export function MobileTabBar() {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, base } = useStore();
   const { count } = useCart(slug);
   return (
     <nav className="st-tabbar" aria-label={copy.menu}>
-      <Link href={`/s/${slug}/c/all`}>
+      <Link href={`${base}/c/all`}>
         <StoreIcon size={22} />
         <span>{copy.allProducts}</span>
       </Link>
-      <Link href={`/s/${slug}`}>
+      <Link href={base || "/"}>
         <HomeIcon size={22} />
         <span>{copy.home}</span>
       </Link>

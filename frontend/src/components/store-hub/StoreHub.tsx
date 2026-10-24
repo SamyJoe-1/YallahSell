@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   FolderTree,
+  Globe,
   LayoutDashboard,
   Package,
   Palette,
@@ -29,9 +30,10 @@ import { ProductsTab } from "./ProductsTab";
 import { CategoriesTab } from "./CategoriesTab";
 import { StoreEditor } from "./StoreEditor";
 import { SettingsTab } from "./SettingsTab";
+import { DomainTab } from "./DomainTab";
 
-export type HubTab = "overview" | "products" | "categories" | "abandoned" | "design" | "settings";
-const TABS: HubTab[] = ["overview", "products", "categories", "abandoned", "design", "settings"];
+export type HubTab = "overview" | "products" | "categories" | "abandoned" | "design" | "domain" | "settings";
+const TABS: HubTab[] = ["overview", "products", "categories", "abandoned", "design", "domain", "settings"];
 
 /**
  * Stores → My Store: ONE screen for everything a seller does with his shop —
@@ -158,6 +160,7 @@ export function StoreHub({
               { key: "categories", label: t("hub.tab.categories"), icon: FolderTree },
               { key: "abandoned", label: t("hub.tab.abandoned"), icon: ShoppingCart, badge: s.stats.openLeads || undefined },
               { key: "design", label: t("hub.tab.design"), icon: Palette },
+              { key: "domain", label: t("hub.tab.domain"), icon: Globe },
               { key: "settings", label: t("hub.tab.settings"), icon: Settings },
             ]}
           />
@@ -171,6 +174,7 @@ export function StoreHub({
           {tab === "design" ? (
             <StoreEditor key={`d${version}`} s={s} merchantId={mid} onSaved={saved} onClose={() => go("overview")} />
           ) : null}
+          {tab === "domain" ? <DomainTab merchantId={mid} /> : null}
           {tab === "settings" ? (
             <SettingsTab
               key={`s${version}`}

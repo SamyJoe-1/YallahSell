@@ -5,8 +5,8 @@ import { ArrowIcon } from "./icons";
 /** The dark "cart → checkout → done" band above the cart and checkout pages. */
 export function CheckoutSteps({ copy, step, store }: { copy: StoreCopy; step: 0 | 1 | 2; store: string }) {
   const steps = [
-    { label: copy.stepCart, href: `/s/${store}/cart` },
-    { label: copy.stepCheckout, href: `/s/${store}/checkout` },
+    { label: copy.stepCart, href: `${store}/cart` },
+    { label: copy.stepCheckout, href: `${store}/checkout` },
     { label: copy.stepDone },
   ];
   return (

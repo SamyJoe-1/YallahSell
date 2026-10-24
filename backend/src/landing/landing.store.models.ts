@@ -229,6 +229,12 @@ export class StorePublicModel {
   @Field(() => StoreLayoutModel) layout!: StoreLayoutModel;
   /** 085 — store-wide ad pixels (public by necessity, like a landing page's). */
   @Field(() => [LandingPixelModel]) pixels!: LandingPixelModel[];
+  /**
+   * 090 — the store's canonical home URL: the seller's own domain once it is
+   * active, else `<slug>.<root>`, else `<catalog>/s/<slug>`. Absent on the
+   * editor preview.
+   */
+  @Field(() => String, { nullable: true }) homeUrl?: string | null;
 }
 
 /** 085 — the hub's overview numbers, last 30 UTC days across all his pages. */
@@ -591,4 +597,50 @@ export class StoreListArgs {
   @Field(() => Int, { defaultValue: 25 }) @IsInt() @Min(1) @Max(100) perPage: number = 25;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(120) search?: string;
   @Field({ nullable: true }) @IsOptional() @IsBoolean() active?: boolean;
+}
+
+/* ── 090 — custom domains ────────────────────────────────────────────────── */
+
+/** Public: which store a Host header serves. */
+@ObjectType('StoreHost')
+export class StoreHostModel {
+  @Field() slug!: string;
+  /** Canonical home (see `Store.homeUrl`). The proxy 308s other hosts here. */
+  @Field() homeUrl!: string;
+}
+
+@ObjectType('StoreDomain')
+export class StoreDomainModel {
+  @Field() hostname!: string;
+  /** `pending` | `active` | `failed` */
+  @Field() status!: string;
+  @Field(() => String, { nullable: true }) sslStatus?: string | null;
+  /** A sentence for the seller (what is missing), when not active. */
+  @Field(() => String, { nullable: true }) lastError?: string | null;
+  @Field(() => String, { nullable: true }) checkedAt?: string | null;
+  @Field(() => String, { nullable: true }) verifiedAt?: string | null;
+  /** The CNAME record's Name, as typed at his DNS provider (`www`, `shop`, `@`). */
+  @Field() recordName!: string;
+  /** Root domain — most registrars refuse a CNAME there; the UI says so. */
+  @Field() apex!: boolean;
+}
+
+@ObjectType('StoreDomainInfo')
+export class StoreDomainInfoModel {
+  /** False when the platform has no store root domain configured. */
+  @Field() enabled!: boolean;
+  /** `https://<slug>.yallahsell.app` — every store has one for free. */
+  @Field(() => String, { nullable: true }) subdomainUrl?: string | null;
+  /** What the seller CNAMEs to. */
+  @Field(() => String, { nullable: true }) cnameTarget?: string | null;
+  /** Where the store lives right now (custom domain once active). */
+  @Field(() => String, { nullable: true }) homeUrl?: string | null;
+  @Field(() => StoreDomainModel, { nullable: true }) domain?: StoreDomainModel | null;
+}
+
+@InputType()
+export class ConnectStoreDomainInput {
+  @Field() @IsString() @MaxLength(300) hostname!: string;
+  /** Staff only — same scoping as `SaveStoreInput.merchantId`. */
+  @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
 }

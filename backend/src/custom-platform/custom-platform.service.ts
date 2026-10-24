@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
 import { open, seal, secretBoxReady } from '../common/crypto/secret-box';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -7,6 +8,7 @@ import { Locale } from '../catalog/catalog.models';
 import { CustomPlatformSource } from './custom-platform.source';
 import {
   buildBody,
+  mapProduct,
   DEFAULT_MAPPING,
   feedUrl,
   normaliseMapping,
@@ -365,7 +367,7 @@ export class CustomPlatformService {
     if (!product) throw AppException.validation('There is no drop-shipping product to test with.');
     const body = JSON.stringify(buildBody([product], f.mapping));
     const res = await this.send(p, f, body, CustomPlatformService.TEST_TIMEOUT_MS, 1);
-    const run = await this.logRun(f.id, 'test', [product], body, res);
+    const run = await this.logRun(f.id, 'test', [product], Buffer.byteLength(body), res);
     if (res.ok) {
       const hash = this.hashOf(p, f);
       await this.db.$executeRaw`
@@ -374,7 +376,7 @@ export class CustomPlatformService {
     return { run, feed: await this.feed(platformId, 'products') };
   }
 
-  /** The daily push: ALL products, ONE request, retried with backoff. */
+  /** The daily push: ONE request with every product that changed since the last accepted push. */
   async pushAll(feedId: number): Promise<Run | null> {
     const rows = await this.db.$queryRaw<(FeedRow & { deleted_at: Date | null })[]>`
       SELECT f.id, f.platform_id, f.kind, f.method, f.path, f.mapping_json, f.tested_hash,
@@ -389,15 +391,53 @@ export class CustomPlatformService {
       await this.db.$executeRaw`UPDATE custom_platform_feeds SET enabled = 0 WHERE id = ${f.id}`;
       return null;
     }
-    const products = await this.source.all(p.locale);
-    const body = JSON.stringify(buildBody(products, f.mapping));
+    const all = await this.source.all(p.locale);
+    // Delta: only products whose mapped payload differs from what the other side
+    // last accepted. No stored rows for this feed = first push = everything.
+    const prev = await this.pushedHashes(f.id);
+    const hashes = new Map<number, string>();
+    const changed = all.filter((prod) => {
+      const h = createHash('sha256').update(JSON.stringify(mapProduct(prod, f.mapping))).digest('hex');
+      hashes.set(Number(prod.id), h);
+      return prev.get(Number(prod.id)) !== h;
+    });
+    if (changed.length === 0) {
+      return this.logRun(f.id, 'cron', [], 0, {
+        ok: true, status: null, attempts: 0, durationMs: 0, excerpt: null, error: null,
+      });
+    }
+    const body = JSON.stringify(buildBody(changed, f.mapping));
     const res = await this.send(p, f, body, CustomPlatformService.PUSH_TIMEOUT_MS, CustomPlatformService.MAX_ATTEMPTS);
-    return this.logRun(f.id, 'cron', products, body, res);
+    // Remember only what they accepted; a failed push retries the same delta next time.
+    if (res.ok) await this.rememberPushed(f.id, changed.map((c) => [Number(c.id), hashes.get(Number(c.id))!]));
+    return this.logRun(f.id, 'cron', changed, Buffer.byteLength(body), res);
+  }
+
+  private async pushedHashes(feedId: number): Promise<Map<number, string>> {
+    const rows = await this.db.$queryRaw<{ product_id: number; payload_hash: string }[]>`
+      SELECT product_id, payload_hash FROM custom_platform_pushed WHERE feed_id = ${feedId}`;
+    return new Map(rows.map((r) => [Number(r.product_id), r.payload_hash]));
+  }
+
+  private async rememberPushed(feedId: number, rows: Array<[number, string]>): Promise<void> {
+    for (let i = 0; i < rows.length; i += 500) {
+      const chunk = rows.slice(i, i + 500);
+      await this.db.$executeRaw`
+        INSERT INTO custom_platform_pushed (feed_id, product_id, payload_hash)
+        VALUES ${Prisma.join(chunk.map(([id, h]) => Prisma.sql`(${feedId}, ${id}, ${h})`))}
+        ON DUPLICATE KEY UPDATE payload_hash = VALUES(payload_hash)`;
+    }
+  }
+
+  /** One authenticated JSON call to a platform (used by the order-status webhook). */
+  async sendOnce(platformId: number, method: HttpMethod, path: string, body: string): Promise<SendResult> {
+    const p = await this.platformRow(platformId);
+    return this.send(p, { url: feedUrl(p.base_url, path), method }, body, CustomPlatformService.TEST_TIMEOUT_MS, 1);
   }
 
   private async send(
     p: PlatformRow,
-    f: Feed,
+    f: { url: string; method: HttpMethod },
     body: string,
     timeoutMs: number,
     maxAttempts: number,
@@ -448,11 +488,10 @@ export class CustomPlatformService {
     feedId: number,
     trigger: 'cron' | 'test',
     products: CanonicalProduct[],
-    body: string,
+    bytes: number,
     r: SendResult,
   ): Promise<Run> {
     const skuCount = products.reduce((n, p) => n + p.skus.length, 0);
-    const bytes = Buffer.byteLength(body);
     await this.db.$executeRaw`
       INSERT INTO custom_platform_runs
         (feed_id, \`trigger\`, product_count, sku_count, payload_bytes, attempts, http_status,

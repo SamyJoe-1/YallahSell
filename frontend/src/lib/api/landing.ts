@@ -963,3 +963,66 @@ export async function fetchStores(q: URLSearchParams): Promise<TablePage<StoreRo
   );
   return res.stores;
 }
+
+/* ── 090 — My Store → Domain ──────────────────────────────────────────────── */
+
+export type StoreDomainStatus = "pending" | "active" | "failed";
+
+export interface StoreDomain {
+  hostname: string;
+  status: StoreDomainStatus;
+  sslStatus: string | null;
+  lastError: string | null;
+  checkedAt: string | null;
+  verifiedAt: string | null;
+  /** The CNAME record's Name as typed at the DNS provider (`www`, `shop`, `@`). */
+  recordName: string;
+  apex: boolean;
+}
+
+export interface StoreDomainInfo {
+  enabled: boolean;
+  subdomainUrl: string | null;
+  cnameTarget: string | null;
+  homeUrl: string | null;
+  domain: StoreDomain | null;
+}
+
+const DOMAIN_FIELDS = `enabled subdomainUrl cnameTarget homeUrl
+  domain { hostname status sslStatus lastError checkedAt verifiedAt recordName apex }`;
+
+export async function fetchStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
+  const res = await gql<{ storeDomain: StoreDomainInfo }>(
+    `query StoreDomain($merchantId: String) { storeDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+  return res.storeDomain;
+}
+
+export async function connectStoreDomain(hostname: string, merchantId?: string): Promise<StoreDomainInfo> {
+  const res = await gql<{ connectStoreDomain: StoreDomainInfo }>(
+    `mutation ConnectStoreDomain($input: ConnectStoreDomainInput!) { connectStoreDomain(input: $input) { ${DOMAIN_FIELDS} } }`,
+    { input: { hostname, merchantId: merchantId || undefined } },
+    { auth: true },
+  );
+  return res.connectStoreDomain;
+}
+
+export async function checkStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
+  const res = await gql<{ checkStoreDomain: StoreDomainInfo }>(
+    `mutation CheckStoreDomain($merchantId: String) { checkStoreDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+  return res.checkStoreDomain;
+}
+
+export async function removeStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
+  const res = await gql<{ removeStoreDomain: StoreDomainInfo }>(
+    `mutation RemoveStoreDomain($merchantId: String) { removeStoreDomain(merchantId: $merchantId) { ${DOMAIN_FIELDS} } }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+  return res.removeStoreDomain;
+}

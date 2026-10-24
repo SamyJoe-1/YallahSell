@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { SITE } from "@/lib/site";
-import { fetchStore, type Store } from "@/lib/store";
+import { fetchStore, type Store, storeCanonical } from "@/lib/store";
 import { storeCopy } from "@/lib/store.copy";
 import { StoreHomeBody } from "@/components/store/StoreHomeBody";
 
@@ -26,7 +26,7 @@ export async function generateMetadata({
   const { store: slug } = await params;
   const store = await fetchStore(slug);
   if (!store) return { title: "Not found", robots: { index: false, follow: false } };
-  const url = `${SITE.url}/s/${store.slug}`;
+  const url = storeCanonical(store);
   const description =
     store.tagline || store.about?.slice(0, 160) || store.categories.map((c) => c.name).join(" · ");
   const image = abs(store.layout.heroSlides[0]?.image) ?? abs(store.products[0]?.image?.url);
@@ -70,7 +70,7 @@ export default async function StoreHome({ params }: { params: Promise<{ store: s
  * product page, whose own `Product` node completes the graph.
  */
 function storeJsonLd(store: Store) {
-  const url = `${SITE.url}/s/${store.slug}`;
+  const url = storeCanonical(store);
   return {
     "@context": "https://schema.org",
     "@graph": [

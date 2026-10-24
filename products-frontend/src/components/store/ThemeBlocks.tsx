@@ -16,9 +16,9 @@ import { WhatsAppIcon } from "@/components/landing/LandingExtras";
  */
 
 function navLinks(store: Store, copy: StoreCopy) {
-  const base = `/s/${store.slug}`;
+  const base = store.base;
   return [
-    { href: base, label: copy.home },
+    { href: base || "/", label: copy.home },
     { href: `${base}/c/all`, label: copy.allProducts },
     ...store.categories.slice(0, 7).map((c) => ({ href: `${base}/c/${c.slug}`, label: c.name })),
   ];
@@ -26,7 +26,7 @@ function navLinks(store: Store, copy: StoreCopy) {
 
 function Logo({ store, height }: { store: Store; height: number }) {
   return (
-    <Link href={`/s/${store.slug}`} className="st-logo st-th-logo" aria-label={store.name}>
+    <Link href={store.base || "/"} className="st-logo st-th-logo" aria-label={store.name}>
       {store.logoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={store.logoUrl} alt={store.name} height={height} />
@@ -186,7 +186,7 @@ export function AnnouncementTicker({ text }: { text: string }) {
 /* ── Footer ──────────────────────────────────────────────────────────────── */
 
 export function ThemedFooter({ store, copy, theme }: { store: Store; copy: StoreCopy; theme: StoreThemeSpec }) {
-  const base = `/s/${store.slug}`;
+  const base = store.base;
   const socials = Object.entries(store.layout.socials).filter(([, v]) => Boolean(v)) as [string, string][];
   return (
     <footer className={`st-tf st-tf-${theme.footer}`}>
@@ -217,7 +217,7 @@ export function ThemedFooter({ store, copy, theme }: { store: Store; copy: Store
           <h3>{copy.helpLinks}</h3>
           <ul>
             <li>
-              <Link href={base}>{copy.home}</Link>
+              <Link href={base || "/"}>{copy.home}</Link>
             </li>
             <li>
               <Link href={`${base}/cart`}>{copy.yourCart}</Link>
@@ -346,7 +346,7 @@ export function ThemedCategories({
   if (!store.categories.length) return null;
   const imgFor = (id: number) => store.products.find((p) => p.categoryId === id && p.image)?.image?.url;
   const cats = store.categories.map((c) => ({ ...c, img: c.image || imgFor(c.id) || null }));
-  const href = (slug: string) => `/s/${store.slug}/c/${slug}`;
+  const href = (slug: string) => `${store.base}/c/${slug}`;
 
   if (theme.cats === "banners" || theme.cats === "tiles") {
     // Image banners with the name laid over them. "banners": two to a row,
@@ -355,7 +355,7 @@ export function ThemedCategories({
     return (
       <section className={`st-th-section st-th-cats st-th-cats-${theme.cats}`}>
         <div className="st-wrap">
-          <ThemedHead theme={theme} title={title} copy={copy} href={`/s/${store.slug}/c/all`} />
+          <ThemedHead theme={theme} title={title} copy={copy} href={`${store.base}/c/all`} />
           <div className="st-th-catgrid">
             {cats.map((c) => (
               <Link key={c.id} href={href(c.slug)} className="st-th-catbanner">

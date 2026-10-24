@@ -14,6 +14,7 @@ import { normaliseWhatsapp, OfferError, readOffers } from './landing.offers';
 import { markFrom } from './landing.content';
 import { assertPixels, PixelError, readPixels } from './landing.pixels';
 import { readTheme } from './landing.store.themes';
+import { storeHomeUrl } from './store-domain.host';
 import type { LandingLocaleGql, LandingStatusGql } from './landing.models';
 import type {
   SaveStoreInput,
@@ -40,6 +41,8 @@ const RESERVED = new Set([
   'store', 'stores', 'support', 'www', 'yallahsell', 'clickshare',
   // 088 — `/s/preview` is the dashboard editor's live-preview route.
   'preview',
+  // 090 — store slugs are also `<slug>.<root>` subdomains: our own hostnames.
+  'connect', 'origin', 'mail', 'smtp', 'cdn', 'static', 'assets', 'media', 'ns1', 'ns2',
 ]);
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]$/;
 
@@ -100,9 +103,11 @@ export class LandingStoreService {
   private async compose(slug: string): Promise<StorePublicModel | null> {
     const store = await this.db.merchantStore.findFirst({
       where: { slug, active: true },
+      include: { domain: { select: { hostname: true, status: true } } },
     });
     if (!store) return null;
-    return this.composeFrom(store);
+    // 090 — canonical home rides the same `lp` namespace: domain writes bump it.
+    return { ...(await this.composeFrom(store)), homeUrl: storeHomeUrl(store.slug, store.domain) };
   }
 
   /**
@@ -408,7 +413,10 @@ export class LandingStoreService {
   async settings(actorId: bigint, merchantId?: string): Promise<StoreSettingsModel> {
     const owner = await this.scopeFor(actorId, merchantId);
     const [store, pages, catalog] = await Promise.all([
-      this.db.merchantStore.findUnique({ where: { merchantId: owner } }),
+      this.db.merchantStore.findUnique({
+        where: { merchantId: owner },
+        include: { domain: { select: { hostname: true, status: true } } },
+      }),
       this.db.landingPage.findMany({
         where: { merchantId: owner, deletedAt: null },
         orderBy: [{ storeSort: 'asc' }, { createdAt: 'desc' }],
@@ -460,7 +468,7 @@ export class LandingStoreService {
       exists: Boolean(store),
       publicUrl:
         store && store.active && PUBLIC_CATALOG_URL
-          ? `${PUBLIC_CATALOG_URL}/s/${store.slug}`
+          ? storeHomeUrl(store.slug, store.domain)
           : null,
       pages: pages.map((p) => {
         const min = p.skus.length

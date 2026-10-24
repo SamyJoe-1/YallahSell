@@ -6,8 +6,12 @@ import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { AppException } from '../common/errors/app.exception';
 import { Permissions } from '../authz/permissions.decorator';
 import { PermissionsGuard } from '../authz/permissions.guard';
+import { CustomPlatformHooks, type Hook } from './custom-platform.hooks';
 import { CustomPlatformService, type Feed, type Run } from './custom-platform.service';
 import {
+  CustomPlatformDeliveryModel,
+  CustomPlatformHookInput,
+  CustomPlatformHookModel,
   CustomPlatformEnabledArgs,
   CustomPlatformFeedInput,
   CustomPlatformFeedModel,
@@ -40,11 +44,54 @@ const feedModel = (f: Feed): CustomPlatformFeedModel => ({
 
 const runModel = (r: Run): CustomPlatformRunModel => ({ ...r });
 
+const hookModel = (h: Hook): CustomPlatformHookModel => ({
+  platformId: h.platformId,
+  marketerId: h.marketerId,
+  method: h.method,
+  path: h.path,
+  url: h.url,
+  configJson: JSON.stringify(h.config),
+  enabled: h.enabled,
+  pending: h.pending,
+  dead: h.dead,
+});
+
 @Resolver()
 @UseGuards(GqlAuthGuard, PermissionsGuard)
 @Permissions(ACCESS)
 export class CustomPlatformResolver {
-  constructor(private readonly svc: CustomPlatformService) {}
+  constructor(
+    private readonly svc: CustomPlatformService,
+    private readonly hooks: CustomPlatformHooks,
+  ) {}
+
+  @Query(() => CustomPlatformHookModel)
+  async customPlatformHook(@Args() a: CustomPlatformIdArgs): Promise<CustomPlatformHookModel> {
+    return hookModel(await this.hooks.get(a.platformId));
+  }
+
+  @Mutation(() => CustomPlatformHookModel)
+  async customPlatformSaveHook(@Args('input') i: CustomPlatformHookInput): Promise<CustomPlatformHookModel> {
+    let config: unknown;
+    try {
+      config = JSON.parse(i.configJson);
+    } catch {
+      throw AppException.validation('Settings are not valid JSON.');
+    }
+    return hookModel(
+      await this.hooks.save(i.platformId, { marketerId: i.marketerId, method: i.method, path: i.path, config }),
+    );
+  }
+
+  @Mutation(() => CustomPlatformHookModel)
+  async customPlatformSetHookEnabled(@Args() a: CustomPlatformEnabledArgs): Promise<CustomPlatformHookModel> {
+    return hookModel(await this.hooks.setEnabled(a.platformId, a.enabled));
+  }
+
+  @Query(() => [CustomPlatformDeliveryModel])
+  customPlatformHookDeliveries(@Args() a: CustomPlatformRunsArgs): Promise<CustomPlatformDeliveryModel[]> {
+    return this.hooks.deliveries(a.platformId, a.limit ?? 50);
+  }
 
   @Query(() => [CustomPlatformModel])
   customPlatforms(): Promise<CustomPlatformModel[]> {

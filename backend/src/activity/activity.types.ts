@@ -152,6 +152,8 @@ export type ActivityAction =
   | 'store.updated'
   | 'store.enabled'
   | 'store.disabled'
+  | 'store.domain.connected'
+  | 'store.domain.removed'
   | 'user.roles_changed'
   // The account kill-switch (`users.active`). Its own verb, not `user.updated`:
   // "who locked this person out, and when?" is the question the audit trail is

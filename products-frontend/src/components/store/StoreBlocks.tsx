@@ -32,9 +32,9 @@ import { WhatsAppIcon } from "@/components/landing/LandingExtras";
 export function StoreHeader({ store, copy }: { store: Store; copy: StoreCopy }) {
   const theme = themeOf(store.theme);
   if (theme.header !== "classic") return <ThemedHeader store={store} copy={copy} theme={theme} />;
-  const base = `/s/${store.slug}`;
+  const base = store.base;
   const nav = [
-    { href: base, label: copy.home },
+    { href: base || "/", label: copy.home },
     { href: `${base}/c/all`, label: copy.allProducts },
     ...store.categories.slice(0, 7).map((c) => ({ href: `${base}/c/${c.slug}`, label: c.name })),
   ];
@@ -44,7 +44,7 @@ export function StoreHeader({ store, copy }: { store: Store; copy: StoreCopy }) 
       <header className="st-header">
         <div className="st-wrap st-header-top">
           <MenuButton />
-          <Link href={base} className="st-logo" aria-label={store.name}>
+          <Link href={base || "/"} className="st-logo" aria-label={store.name}>
             {store.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={store.logoUrl} alt={store.name} height={48} />
@@ -97,7 +97,7 @@ export function StoreHeader({ store, copy }: { store: Store; copy: StoreCopy }) 
 export function StoreFooter({ store, copy }: { store: Store; copy: StoreCopy }) {
   const theme = themeOf(store.theme);
   if (theme.footer !== "classic") return <ThemedFooter store={store} copy={copy} theme={theme} />;
-  const base = `/s/${store.slug}`;
+  const base = store.base;
   const socials = Object.entries(store.layout.socials).filter(([, v]) => Boolean(v)) as [string, string][];
   return (
     <footer className="st-footer">
@@ -108,7 +108,7 @@ export function StoreFooter({ store, copy }: { store: Store; copy: StoreCopy }) 
       ) : null}
       <div className="st-wrap st-footer-cols">
         <div className="st-footer-brand">
-          <Link href={base} className="st-logo">
+          <Link href={base || "/"} className="st-logo">
             {store.logoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={store.logoUrl} alt={store.name} height={44} />
@@ -148,7 +148,7 @@ export function StoreFooter({ store, copy }: { store: Store; copy: StoreCopy }) 
           <h3>{copy.helpLinks}</h3>
           <ul>
             <li>
-              <Link href={base}>{copy.home}</Link>
+              <Link href={base || "/"}>{copy.home}</Link>
             </li>
             <li>
               <Link href={`${base}/cart`}>{copy.yourCart}</Link>
@@ -199,7 +199,7 @@ export function ProductCard({
   copy: StoreCopy;
   priority?: boolean;
 }) {
-  const href = `/s/${store.slug}/p/${p.slug}`;
+  const href = `${store.base}/p/${p.slug}`;
   const pct = discountPct(p.price, p.compareAtPrice);
   const locale = store.locale;
   // 087 — the theme's card. Same data and islands for every variant; the
@@ -405,7 +405,7 @@ export function CategoryCircles({
         {store.categories.map((c) => {
           const img = c.image || imgFor(c.id);
           return (
-            <Link key={c.id} href={`/s/${store.slug}/c/${c.slug}`} className="st-cat">
+            <Link key={c.id} href={`${store.base}/c/${c.slug}`} className="st-cat">
               <span className="st-cat-ring">
                 {img ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -605,7 +605,7 @@ export function ShowcaseHero({ store, copy }: { store: Store; copy: StoreCopy })
           {store.layout.announcement ? <span className="st-eyebrow">{copy.freeDelivery}</span> : null}
           <h1>{store.name}</h1>
           {store.tagline ? <p>{store.tagline}</p> : null}
-          <Link href={`/s/${store.slug}/c/all`} className="st-btn st-btn-dark">
+          <Link href={`${store.base}/c/all`} className="st-btn st-btn-dark">
             {copy.allProducts} <ArrowIcon size={18} />
           </Link>
           <div className="st-showcase-chips">
@@ -619,7 +619,7 @@ export function ShowcaseHero({ store, copy }: { store: Store; copy: StoreCopy })
         </div>
         <div className="st-showcase-art" aria-hidden="true">
           {tiles.map((p, i) => (
-            <Link key={p.pageId} href={`/s/${store.slug}/p/${p.slug}`} className="st-showcase-tile" tabIndex={-1}>
+            <Link key={p.pageId} href={`${store.base}/p/${p.slug}`} className="st-showcase-tile" tabIndex={-1}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={p.image!.url} alt="" loading={i === 0 ? "eager" : "lazy"} fetchPriority={i === 0 ? "high" : undefined} />
             </Link>

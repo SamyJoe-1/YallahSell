@@ -1425,6 +1425,11 @@ input CompleteProfileInput {
   phone: String!
 }
 
+input ConnectStoreDomainInput {
+  hostname: String!
+  merchantId: String
+}
+
 type Country {
   code: String!
   flagSvg: String
@@ -1560,6 +1565,17 @@ type CustomPlatform {
   name: String!
 }
 
+type CustomPlatformDelivery {
+  attempts: Int!
+  createdAt: DateTime!
+  error: String
+  httpStatus: Int
+  id: Int!
+  orderId: String!
+  state: String!
+  status: String!
+}
+
 type CustomPlatformFeed {
   enabled: Boolean!
   id: Int!
@@ -1590,6 +1606,26 @@ type CustomPlatformHeader {
 input CustomPlatformHeaderInput {
   key: String!
   value: String!
+}
+
+type CustomPlatformHook {
+  configJson: String!
+  dead: Int!
+  enabled: Boolean!
+  marketerId: String!
+  method: String!
+  path: String!
+  pending: Int!
+  platformId: Int!
+  url: String!
+}
+
+input CustomPlatformHookInput {
+  configJson: String!
+  marketerId: String!
+  method: String!
+  path: String!
+  platformId: Int!
 }
 
 input CustomPlatformInput {
@@ -2839,9 +2875,11 @@ type Mutation {
   bulkTransitionOrders(input: BulkTransitionOrdersInput!): BulkTransitionResult!
   captureLandingLead(input: LandingLeadInput!): Boolean!
   changeMyPassword(input: ChangeMyPasswordInput!): OkResult!
+  checkStoreDomain(merchantId: String): StoreDomainInfo!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
+  connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
 
   """
@@ -2850,7 +2888,9 @@ type Mutation {
   createOrder(input: CreateOrderInputGql!): CreatedOrder!
   customPlatformDelete(platformId: Int!): Boolean!
   customPlatformSave(input: CustomPlatformInput!): CustomPlatform!
+  customPlatformSaveHook(input: CustomPlatformHookInput!): CustomPlatformHook!
   customPlatformSaveProductsFeed(input: CustomPlatformFeedInput!): CustomPlatformFeed!
+  customPlatformSetHookEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformHook!
   customPlatformSetProductsEnabled(enabled: Boolean!, platformId: Int!): CustomPlatformFeed!
   customPlatformTestProducts(platformId: Int!): CustomPlatformTestResult!
 
@@ -3018,6 +3058,7 @@ type Mutation {
   registerAdditionalInfo(input: AdditionalInfoInput!): OkResult!
   registerIdentity(input: IdentityInput!): OkResult!
   removeOrderItem(itemId: ID!): Boolean!
+  removeStoreDomain(merchantId: String): StoreDomainInfo!
   reopenLandingPage(id: ID!): LandingRow!
 
   """
@@ -4693,6 +4734,8 @@ type Query {
   countries: [Country!]!
   crossSellBoard(merchantKey: ID!, onlySelected: Boolean, search: String, sourceSkuId: ID!): CrossSellBoardModel!
   customPlatform(platformId: Int!): CustomPlatform!
+  customPlatformHook(platformId: Int!): CustomPlatformHook!
+  customPlatformHookDeliveries(limit: Int, platformId: Int!): [CustomPlatformDelivery!]!
   customPlatformProductsFeed(platformId: Int!): CustomPlatformFeed!
   customPlatformProductsPreview(platformId: Int!): CustomPlatformPreview!
   customPlatformProductsRuns(limit: Int, platformId: Int!): [CustomPlatformRun!]!
@@ -5086,6 +5129,8 @@ type Query {
   """
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   store(slug: String!): Store
+  storeDomain(merchantId: String): StoreDomainInfo!
+  storeHost(host: String!): StoreHost
   storePreview(merchantId: String): Store!
   storeSettings(merchantId: String): StoreSettings!
   storeSitemap: [StoreSitemapEntry!]!
@@ -5872,6 +5917,7 @@ type Store {
   bannerUrl: String
   brandColor: String!
   categories: [StoreCategory!]!
+  homeUrl: String
   layout: StoreLayout!
   locale: LandingLocale!
   logoUrl: String
@@ -5904,6 +5950,25 @@ input StoreCategoryPrefInput {
   visible: Boolean!
 }
 
+type StoreDomain {
+  apex: Boolean!
+  checkedAt: String
+  hostname: String!
+  lastError: String
+  recordName: String!
+  sslStatus: String
+  status: String!
+  verifiedAt: String
+}
+
+type StoreDomainInfo {
+  cnameTarget: String
+  domain: StoreDomain
+  enabled: Boolean!
+  homeUrl: String
+  subdomainUrl: String
+}
+
 type StoreFaq {
   a: String!
   q: String!
@@ -5924,6 +5989,11 @@ input StoreFeatureInput {
   icon: String!
   sub: String!
   title: String!
+}
+
+type StoreHost {
+  homeUrl: String!
+  slug: String!
 }
 
 type StoreLayout {

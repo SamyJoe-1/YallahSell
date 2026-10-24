@@ -3,7 +3,9 @@ import { requestMeta } from '../auth/decorators/current-user.decorator';
 import { LandingPublicService } from './landing.public.service';
 import { LandingFunnelService } from './landing.funnel.service';
 import { LandingStoreService } from './landing.store.service';
+import { LandingStoreDomainService } from './landing.store-domain.service';
 import {
+  StoreHostModel,
   StoreOrderInput,
   StoreOrderResultModel,
   StorePublicModel,
@@ -56,7 +58,20 @@ export class LandingPublicResolver {
     private readonly funnel: LandingFunnelService,
     private readonly stores: LandingStoreService,
     private readonly checkout: LandingStoreCheckoutService,
+    private readonly domains: LandingStoreDomainService,
   ) {}
+
+  /**
+   * 090 — which store a Host header serves (the storefront proxy asks, once
+   * per host per minute). READS a slug + canonical URL that the host itself
+   * already reveals by serving the store. Null for unknown hosts. CAUSES
+   * nothing. Cached whole, negatives included (6h, `lp` namespace), so a
+   * stranger cycling random hosts costs one Redis GET each.
+   */
+  @Query(() => StoreHostModel, { nullable: true })
+  storeHost(@Args('host') host: string): Promise<StoreHostModel | null> {
+    return this.domains.resolveHost(host);
+  }
 
   /**
    * 084 — the store's cart checkout. CAUSES up to one order per order type in

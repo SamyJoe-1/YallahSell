@@ -211,7 +211,7 @@ export function ContentSection({
 
     case "product_tabs": {
       const limit = s.limit ?? 8;
-      const base = `/s/${store.slug}`;
+      const base = store.base;
       const lists: { label: string; products: StoreProduct[] }[] = [
         { label: copy.sortBest, products: [...store.products].sort((a, b) => b.ordersCount - a.ordersCount) },
         { label: copy.sortNew, products: [...store.products].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) },

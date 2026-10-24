@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { AuthzModule } from '../authz/authz.module';
 import { CustomPlatformCron } from './custom-platform.cron';
+import { CustomPlatformHooks } from './custom-platform.hooks';
 import { CustomPlatformResolver } from './custom-platform.resolver';
 import { CustomPlatformService } from './custom-platform.service';
 import { CustomPlatformSource } from './custom-platform.source';
@@ -13,6 +14,6 @@ import { CustomPlatformSource } from './custom-platform.source';
  */
 @Module({
   imports: [AuthModule, AuthzModule],
-  providers: [CustomPlatformSource, CustomPlatformService, CustomPlatformCron, CustomPlatformResolver],
+  providers: [CustomPlatformSource, CustomPlatformService, CustomPlatformCron, CustomPlatformHooks, CustomPlatformResolver],
 })
 export class CustomPlatformModule {}

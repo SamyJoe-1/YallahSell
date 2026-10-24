@@ -32,7 +32,7 @@ export default async function StoreCart({ params }: { params: Promise<{ store: s
   const copy = storeCopy(store.locale);
   return (
     <>
-      <CheckoutSteps copy={copy} step={0} store={store.slug} />
+      <CheckoutSteps copy={copy} step={0} store={store.base} />
       <div className="st-wrap st-section">
         <CartView />
       </div>

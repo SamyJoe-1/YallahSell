@@ -1541,8 +1541,38 @@ model MerchantStore {
   active      Boolean       @default(true)
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  /// 090 — the seller's own domain (one per store). See the migration.
+  domain      StoreDomain?
 
   @@map("merchant_stores")
+}
+
+/// 090 — a store on the seller's own hostname (`shop.brand.com`). See
+/// `090_store_domains.sql` and `StoreDomainService`.
+model StoreDomain {
+  id         BigInt            @id @default(autoincrement()) @db.UnsignedBigInt
+  storeId    BigInt            @unique(map: "uq_sd_store") @map("store_id") @db.UnsignedBigInt
+  hostname   String            @unique(map: "uq_sd_host") @db.VarChar(253)
+  cfId       String?           @map("cf_id") @db.VarChar(64)
+  status     StoreDomainStatus @default(pending)
+  sslStatus  String?           @map("ssl_status") @db.VarChar(32)
+  lastError  String?           @map("last_error") @db.VarChar(300)
+  checkedAt  DateTime?         @map("checked_at") @db.Timestamp(0)
+  verifiedAt DateTime?         @map("verified_at") @db.Timestamp(0)
+  createdAt  DateTime          @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+  store      MerchantStore     @relation(fields: [storeId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_sd_store")
+
+  @@index([status, checkedAt], map: "idx_sd_recheck")
+  @@map("store_domains")
+}
+
+enum StoreDomainStatus {
+  pending
+  active
+  failed
+
+  @@map("store_domains_status")
 }
 
 /// What a landing page sells, and for how much (041).

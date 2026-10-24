@@ -34,7 +34,7 @@ export default async function StoreOrderReceived({ params }: { params: Promise<{
   const copy = storeCopy(store.locale);
   return (
     <>
-      <CheckoutSteps copy={copy} step={2} store={store.slug} />
+      <CheckoutSteps copy={copy} step={2} store={store.base} />
       <div className="st-wrap st-section">
         <OrderReceived whatsapp={store.whatsapp} />
       </div>

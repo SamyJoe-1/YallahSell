@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SITE } from "@/lib/site";
-import { fetchStore, type StoreProduct } from "@/lib/store";
+import { fetchStore, type StoreProduct, storeCanonical } from "@/lib/store";
 import { fill, storeCopy } from "@/lib/store.copy";
 import { localeDigits } from "@/lib/text";
 import { Breadcrumbs, ProductCard } from "@/components/store/StoreBlocks";
@@ -37,7 +37,7 @@ export async function generateMetadata({
   const copy = storeCopy(store.locale);
   const cat = store.categories.find((c) => c.slug === category);
   const name = cat?.name ?? copy.allProducts;
-  const url = `${SITE.url}/s/${store.slug}/c/${category}`;
+  const url = storeCanonical(store, `/c/${category}`);
   const variant = Boolean(sp.q || sp.sort);
   return {
     title: { absolute: `${name} | ${store.name}` },
@@ -59,7 +59,7 @@ export default async function StoreCategory({
   const store = await fetchStore(slug);
   if (!store) notFound();
   const copy = storeCopy(store.locale);
-  const base = `/s/${store.slug}`;
+  const base = store.base;
 
   const cat = category === "all" ? null : store.categories.find((c) => c.slug === category);
   if (category !== "all" && !cat) notFound();
@@ -84,7 +84,7 @@ export default async function StoreCategory({
       <section className="st-pagehead">
         <div className="st-wrap">
           <Breadcrumbs
-            items={[{ href: base, label: copy.breadcrumbHome }, { label: cat?.name ?? copy.allProducts }]}
+            items={[{ href: base || "/", label: copy.breadcrumbHome }, { label: cat?.name ?? copy.allProducts }]}
           />
           <h1>{title}</h1>
           <nav className="st-pagehead-cats">

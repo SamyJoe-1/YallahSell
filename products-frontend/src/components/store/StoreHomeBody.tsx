@@ -75,7 +75,7 @@ function Section({
   copy: StoreCopy;
   first: boolean;
 }) {
-  const base = `/s/${store.slug}`;
+  const base = store.base;
   const limit = s.limit ?? 6;
   const by = (list: StoreProduct[]) => list.slice(0, limit);
 

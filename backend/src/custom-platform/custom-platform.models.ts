@@ -108,6 +108,42 @@ export class CustomPlatformFeedInput {
   @Field() @IsString() @MaxLength(5000) mappingJson!: string;
 }
 
+@ObjectType('CustomPlatformHook')
+export class CustomPlatformHookModel {
+  @Field(() => Int) platformId!: number;
+  /** users.id of the marketer, as text; empty = not configured yet. */
+  @Field() marketerId!: string;
+  @Field() method!: string;
+  @Field() path!: string;
+  @Field() url!: string;
+  /** JSON: {wrapper, keys:{orderNumber,orderId,status,statusAr}, statusMap:{ours:{code,ar}}}. */
+  @Field() configJson!: string;
+  @Field() enabled!: boolean;
+  @Field(() => Int) pending!: number;
+  @Field(() => Int) dead!: number;
+}
+
+@ObjectType('CustomPlatformDelivery')
+export class CustomPlatformDeliveryModel {
+  @Field(() => Int) id!: number;
+  @Field() orderId!: string;
+  @Field() status!: string;
+  @Field() state!: string;
+  @Field(() => Int) attempts!: number;
+  @Field(() => Int, { nullable: true }) httpStatus!: number | null;
+  @Field(() => String, { nullable: true }) error!: string | null;
+  @Field(() => Date) createdAt!: Date;
+}
+
+@InputType('CustomPlatformHookInput')
+export class CustomPlatformHookInput {
+  @Field(() => Int) @IsInt() @Min(1) platformId!: number;
+  @Field() @IsString() @MaxLength(18) marketerId!: string;
+  @Field() @IsIn(['POST', 'PUT', 'PATCH']) method!: 'POST' | 'PUT' | 'PATCH';
+  @Field() @IsString() @MaxLength(500) path!: string;
+  @Field() @IsString() @MaxLength(5000) configJson!: string;
+}
+
 @ArgsType()
 export class CustomPlatformIdArgs {
   @Field(() => Int) @IsInt() @Min(1) platformId!: number;

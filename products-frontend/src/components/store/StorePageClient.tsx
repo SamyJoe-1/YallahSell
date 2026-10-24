@@ -56,7 +56,7 @@ export function SortSelect({ value, options }: { value: string; options: { value
  * ══════════════════════════════════════════════════════════════════════════ */
 
 export function ProductView({ page, countryCode }: { page: LandingPage; countryCode: string }) {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, base } = useStore();
   const router = useRouter();
   const addToCart = useAddToCart();
   const index = React.useMemo(() => indexOf(page.skus), [page.skus]);
@@ -209,7 +209,7 @@ export function ProductView({ page, countryCode }: { page: LandingPage; countryC
             disabled={!sku?.inStock}
             onClick={() => {
               const l = line();
-              if (l && addToCart(l)) router.push(`/s/${slug}/checkout`);
+              if (l && addToCart(l)) router.push(`${base}/checkout`);
             }}
           >
             {copy.buyNow}
@@ -273,13 +273,13 @@ export function ProductView({ page, countryCode }: { page: LandingPage; countryC
  * ══════════════════════════════════════════════════════════════════════════ */
 
 export function CartView() {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, base } = useStore();
   const { lines, subtotal, setQty, remove } = useCart(slug);
   if (!lines.length) {
     return (
       <div className="st-empty">
         <p>{copy.emptyCart}</p>
-        <Link href={`/s/${slug}/c/all`} className="st-btn st-btn-main">
+        <Link href={`${base}/c/all`} className="st-btn st-btn-main">
           {copy.continueShopping}
         </Link>
       </div>
@@ -307,7 +307,7 @@ export function CartView() {
                 ) : null}
               </td>
               <td>
-                <Link href={`/s/${slug}/p/${l.slug}`} className="st-ct-title">
+                <Link href={`${base}/p/${l.slug}`} className="st-ct-title">
                   {l.title}
                 </Link>
                 {l.variety ? <span className="st-dline-var">{l.variety}</span> : null}
@@ -340,7 +340,7 @@ export function CartView() {
           <span>{copy.total}</span>
           <b className="st-num">{subtotal ? formatMoney(subtotal, locale) : ""}</b>
         </div>
-        <Link href={`/s/${slug}/checkout`} className="st-btn st-btn-main st-btn-block">
+        <Link href={`${base}/checkout`} className="st-btn st-btn-main st-btn-block">
           {copy.checkout}
         </Link>
       </aside>
@@ -353,7 +353,7 @@ export function CartView() {
  * ══════════════════════════════════════════════════════════════════════════ */
 
 export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, base } = useStore();
   const router = useRouter();
   const { lines, subtotal, clear } = useCart(slug);
   const keyFor = useIdempotencyKey();
@@ -380,7 +380,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
     return (
       <div className="st-empty">
         <p>{copy.emptyCart}</p>
-        <Link href={`/s/${slug}/c/all`} className="st-btn st-btn-main">
+        <Link href={`${base}/c/all`} className="st-btn st-btn-main">
           {copy.continueShopping}
         </Link>
       </div>
@@ -441,7 +441,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
         });
       }
       clear();
-      router.push(`/s/${slug}/order-received`);
+      router.push(`${base}/order-received`);
     } catch (err) {
       setState("idle");
       setFailure(err instanceof Error && err.message ? err.message : copy.required);
@@ -572,7 +572,7 @@ interface Received {
 const noop = () => () => {};
 
 export function OrderReceived({ whatsapp }: { whatsapp?: string | null }) {
-  const { slug, locale, copy } = useStore();
+  const { slug, locale, copy, base } = useStore();
   const raw = React.useSyncExternalStore(
     noop,
     () => {
@@ -639,7 +639,7 @@ export function OrderReceived({ whatsapp }: { whatsapp?: string | null }) {
             <WhatsAppIcon /> {copy.chat}
           </a>
         ) : null}
-        <Link href={`/s/${slug}`} className="st-btn st-btn-outline">
+        <Link href={base || "/"} className="st-btn st-btn-outline">
           {copy.continueShopping}
         </Link>
       </div>

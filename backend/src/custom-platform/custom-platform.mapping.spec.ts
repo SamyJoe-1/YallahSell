@@ -7,6 +7,9 @@ import {
 } from './custom-platform.mapping';
 
 const product: CanonicalProduct = {
+  id: '42',
+  price: 99.5,
+  stock: 7,
   title: 'Lamp',
   description: 'A lamp',
   properties: { Color: 'Black' },

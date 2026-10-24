@@ -1,5 +1,6 @@
 import { reportFault } from "./log";
-import { graphqlUrl } from "./site";
+import { graphqlUrl, SITE } from "./site";
+import { storeLink, storeRoute } from "./store-host";
 import type { Money } from "./catalog";
 import {
   LANDING_TAG,
@@ -126,6 +127,14 @@ export interface Store {
   layout: StoreLayout;
   /** 085 — store-wide ad pixels. */
   pixels: LandingPixel[];
+  /** 090 — canonical home (own domain › subdomain › catalog `/s/<slug>`). */
+  homeUrl?: string | null;
+  /**
+   * 090 — client-side, not from the API: the link base for THIS request —
+   * `/s/<slug>` on the catalog host, '' on the store's own host. See
+   * lib/store-host.ts.
+   */
+  base: string;
 }
 
 const MONEY = "{ amount currencyCode currencySymbol }";
@@ -135,7 +144,7 @@ const SLIDE = "{ image eyebrow title subtitle cta href }";
 const STORE_QUERY = `
   query Store($slug: String!) {
     store(slug: $slug) {
-      slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp
+      slug name mark tagline about logoUrl bannerUrl brandColor theme locale whatsapp homeUrl
       products {
         pageId slug title badge countryCode inStock freeShipping offerQty
         categoryId skuCount defaultSkuCode ordersCount createdAt
@@ -163,7 +172,9 @@ const STORE_QUERY = `
  * Rethrows on an API outage — a 404 for what is really an outage would read
  * as "this shop closed" to a customer who followed the seller's bio link.
  */
-export async function fetchStore(slug: string): Promise<Store | null> {
+export async function fetchStore(param: string): Promise<Store | null> {
+  // 090 — `param` is the route segment: `<slug>`, or `~<slug>` on a store host.
+  const { slug, base } = storeRoute(param);
   try {
     const res = await fetch(graphqlUrl(), {
       method: "POST",
@@ -173,11 +184,16 @@ export async function fetchStore(slug: string): Promise<Store | null> {
     });
     if (!res.ok) throw new Error(`Store API ${res.status}`);
     const json = (await res.json()) as {
-      data?: { store: Store | null };
+      data?: { store: Omit<Store, "base"> | null };
       errors?: Array<{ message: string }>;
     };
     if (json.errors?.length) throw new Error(json.errors[0].message);
-    return json.data?.store ?? null;
+    const store = json.data?.store;
+    if (!store) return null;
+    // Links saved in the layout are `/s/<slug>/…`; on the store's own host
+    // they map onto the clean base here, once, instead of in every renderer.
+    const layout = base ? store.layout : remapHrefs(store.layout, (h) => storeLink(h, slug, base));
+    return { ...store, layout, base };
   } catch (e) {
     reportFault({
       code: "STORE_UNAVAILABLE",
@@ -187,6 +203,19 @@ export async function fetchStore(slug: string): Promise<Store | null> {
     });
     throw e;
   }
+}
+
+/** Deep-copy `v`, passing every string `href` through `fn`. */
+function remapHrefs<T>(v: T, fn: (href: string) => string): T {
+  if (Array.isArray(v)) return v.map((x) => remapHrefs(x, fn)) as T;
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) {
+      out[k] = k === "href" && typeof x === "string" ? fn(x) : remapHrefs(x, fn);
+    }
+    return out as T;
+  }
+  return v;
 }
 
 /* ── Checkout ─────────────────────────────────────────────────────────────── */
@@ -268,6 +297,12 @@ export function discountPct(price: Money, compare?: Money | null): number | null
 
 export function storeHref(store: string, path = ""): string {
   return `/s/${store}${path}`;
+}
+
+/** 090 — absolute canonical URL of a store page (for metadata / JSON-LD). */
+export function storeCanonical(store: Pick<Store, "slug" | "homeUrl">, path = ""): string {
+  const home = (store.homeUrl ?? `${SITE.url}/s/${store.slug}`).replace(/\/+$/, "");
+  return `${home}${path}`;
 }
 
 const bestCache = new WeakMap<StoreProduct[], Set<string>>();

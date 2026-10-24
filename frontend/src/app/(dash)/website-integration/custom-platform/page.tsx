@@ -7,6 +7,14 @@ import { friendlyMessage } from "@/lib/useResource";
 import {
   deleteCustomPlatform,
   fetchCustomPlatforms,
+  fetchHook,
+  fetchHookDeliveries,
+  saveHook,
+  setHookEnabled,
+  OUR_STATUSES,
+  type CpDelivery,
+  type CpHook,
+  type HookConfig,
   fetchProductsFeed,
   fetchProductsPreview,
   fetchProductsRuns,
@@ -40,14 +48,15 @@ const LOCALES: Array<[CpLocale, string]> = [
 ];
 
 const FIELD_LABEL: Record<string, string> = {
+  id: "Product ID (required by some APIs)",
   title: "Title",
   description: "Description",
   properties: "Properties",
   images: "Images links",
   skus: "SKUs",
   sku: "SKU",
-  price: "Price (trader price)",
-  stock: "Stock (virtual)",
+  price: "Price (trader price / lowest at product level)",
+  stock: "Stock (virtual / total at product level)",
   country: "Country",
 };
 
@@ -55,6 +64,9 @@ const FIELD_LABEL: Record<string, string> = {
 
 interface Sku { sku: string; price: number | null; stock: number; country: string }
 interface Product {
+  id: string;
+  price: number | null;
+  stock: number;
   title: string;
   description: string;
   properties: Record<string, string>;
@@ -90,9 +102,10 @@ function previewBody(p: Product, m: FieldMapping): unknown {
       );
     } else setPath(out, k, p[f]);
   }
-  if (!m.wrapper.trim()) return [out];
+  const payload = [out];
+  if (!m.wrapper.trim()) return payload;
   const w: Record<string, unknown> = {};
-  setPath(w, m.wrapper.trim(), [out]);
+  setPath(w, m.wrapper.trim(), payload);
   return w;
 }
 
@@ -362,11 +375,12 @@ function PlatformWorkspace({ platform }: { platform: CustomPlatform }) {
         <Button size="sm" variant={tab === "products" ? "primary" : "outline"} onClick={() => setTab("products")}>
           Products
         </Button>
-        <Button size="sm" variant="outline" disabled title="Coming soon">
-          Orders · Coming soon
+        <Button size="sm" variant={tab === "orders" ? "primary" : "outline"} onClick={() => setTab("orders")}>
+          Order status webhook
         </Button>
       </div>
       {tab === "products" && <ProductsTab platform={platform} />}
+      {tab === "orders" && <HookTab platform={platform} />}
     </div>
   );
 }
@@ -499,7 +513,7 @@ function ProductsTab({ platform }: { platform: CustomPlatform }) {
               feed.enabled ? "bg-success/15 text-success" : "bg-[var(--surface-muted)] text-[var(--text-body)]"
             }`}
           >
-            {feed.enabled ? "Daily push ON · 06:00 Cairo" : "Daily push OFF"}
+            {feed.enabled ? "Daily push ON · 06:00 Cairo · changes only" : "Daily push OFF"}
           </span>
           <span className={feed.tested && !dirty ? "text-success" : "text-[var(--text-body)]"}>
             {dirty ? "Unsaved changes" : feed.tested ? `Tested ${when(feed.testedAt)}` : "Not tested with these settings"}
@@ -541,7 +555,7 @@ function ProductsTab({ platform }: { platform: CustomPlatform }) {
       {/* Body preview + actions */}
       <div className={card}>
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          <h2 className="font-semibold">Request body (test = this one product; daily push = all products in one request)</h2>
+          <h2 className="font-semibold">"Request body (test = this one product; daily push = ONE request with only the products that changed since the last push — everything on the first run)"</h2>
         </div>
         <pre className="max-h-80 overflow-auto rounded-[var(--radius-md)] bg-[var(--surface-muted)] p-3 text-xs" dir="ltr">
           {product ? JSON.stringify(previewBody(product, mapping), null, 2) : "—"}
@@ -584,6 +598,215 @@ function ProductsTab({ platform }: { platform: CustomPlatform }) {
   );
 }
 
+function HookTab({ platform }: { platform: CustomPlatform }) {
+  const [hook, setHook] = React.useState<CpHook | null>(null);
+  const [rows, setRows] = React.useState<CpDelivery[]>([]);
+  const [marketerId, setMarketerId] = React.useState("");
+  const [method, setMethod] = React.useState<CpMethod>("POST");
+  const [path, setPath] = React.useState("");
+  const [cfg, setCfg] = React.useState<HookConfig | null>(null);
+  const [busy, setBusy] = React.useState<"save" | "toggle" | null>(null);
+  const [loadErr, setLoadErr] = React.useState<string | null>(null);
+
+  const adopt = (h: CpHook): void => {
+    setHook(h);
+    setMarketerId(h.marketerId);
+    setMethod(h.method);
+    setPath(h.path);
+    setCfg(h.config);
+  };
+
+  React.useEffect(() => {
+    let live = true;
+    Promise.all([fetchHook(platform.id), fetchHookDeliveries(platform.id)])
+      .then(([h, d]) => {
+        if (!live) return;
+        adopt(h);
+        setRows(d);
+      })
+      .catch((e) => live && setLoadErr(friendlyMessage(e).message));
+    return () => {
+      live = false;
+    };
+  }, [platform.id]);
+
+  if (loadErr) return <p className="text-sm text-danger">{loadErr}</p>;
+  if (!hook || !cfg) return <p className="text-sm text-[var(--text-body)]">Loading…</p>;
+
+  const dirty =
+    marketerId !== hook.marketerId ||
+    method !== hook.method ||
+    path !== hook.path ||
+    JSON.stringify(cfg) !== JSON.stringify(hook.config);
+
+  const save = async (): Promise<boolean> => {
+    setBusy("save");
+    try {
+      adopt(await saveHook(platform.id, marketerId.trim(), method, path, cfg));
+      notify.success("Webhook settings saved");
+      return true;
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggle = async (): Promise<void> => {
+    if (dirty && !(await save())) return;
+    setBusy("toggle");
+    try {
+      adopt(await setHookEnabled(platform.id, !hook.enabled));
+      setRows(await fetchHookDeliveries(platform.id));
+    } catch (e) {
+      notify.error(friendlyMessage(e).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const setKey = (k: keyof HookConfig["keys"], v: string): void => setCfg({ ...cfg, keys: { ...cfg.keys, [k]: v } });
+  const setStatus = (st: string, f: "code" | "ar", v: string): void =>
+    setCfg({ ...cfg, statusMap: { ...cfg.statusMap, [st]: { ...{ code: "", ar: "" }, ...cfg.statusMap[st], [f]: v } } });
+
+  return (
+    <div className="space-y-4">
+      <div className={card}>
+        <p className="mb-3 text-xs text-[var(--text-body)]">
+          When the status of an order that belongs to the marketer below changes, one small request is queued and sent to
+          this platform (retried with backoff if it fails). Orders, stock and reports are not touched.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-[10rem_7rem_1fr]">
+          <div>
+            <label className={label} htmlFor="hk-marketer">
+              Marketer user ID <span className="text-danger">*</span>
+            </label>
+            <input
+              id="hk-marketer"
+              className={input}
+              dir="ltr"
+              inputMode="numeric"
+              value={marketerId}
+              onChange={(e) => setMarketerId(e.target.value.replace(/\D/g, ""))}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="hk-method">
+              Method
+            </label>
+            <select id="hk-method" className={input} value={method} onChange={(e) => setMethod(e.target.value as CpMethod)}>
+              {(["POST", "PUT", "PATCH"] as CpMethod[]).map((m) => (
+                <option key={m}>{m}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={label} htmlFor="hk-path">
+              Endpoint <span className="font-normal">({platform.baseUrl}/…)</span>
+            </label>
+            <input
+              id="hk-path"
+              className={input}
+              dir="ltr"
+              placeholder="orders"
+              value={path}
+              onChange={(e) => setPath(e.target.value.replace(/^\/+/, ""))}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className={card}>
+          <h2 className="mb-1 font-semibold">Their keys</h2>
+          <p className="mb-3 text-xs text-[var(--text-body)]">Leave empty to not send. Dots nest.</p>
+          <KeyRow label="Order key" hint="empty = body is the order itself" value={cfg.wrapper} onChange={(v) => setCfg({ ...cfg, wrapper: v })} />
+          <KeyRow label="Their order number" hint="the number they gave us" value={cfg.keys.orderNumber} onChange={(v) => setKey("orderNumber", v)} />
+          <KeyRow label="Our order ID" value={cfg.keys.orderId} onChange={(v) => setKey("orderId", v)} />
+          <KeyRow label="Status *" value={cfg.keys.status} onChange={(v) => setKey("status", v)} />
+          <KeyRow label="Arabic status" value={cfg.keys.statusAr} onChange={(v) => setKey("statusAr", v)} />
+        </div>
+        <div className={card}>
+          <h2 className="mb-1 font-semibold">Status mapping</h2>
+          <p className="mb-3 text-xs text-[var(--text-body)]">What to tell them for each of our statuses. Empty = never sent.</p>
+          <div className="grid grid-cols-[7rem_1fr_1fr] gap-2 text-xs font-medium">
+            <span>Our status</span>
+            <span>Their value</span>
+            <span>Arabic label</span>
+          </div>
+          {OUR_STATUSES.map((st) => (
+            <div key={st} className="mt-2 grid grid-cols-[7rem_1fr_1fr] items-center gap-2">
+              <span className="text-sm">{st}</span>
+              <input
+                className={input}
+                dir="ltr"
+                placeholder="not sent"
+                value={cfg.statusMap[st]?.code ?? ""}
+                onChange={(e) => setStatus(st, "code", e.target.value.trim())}
+              />
+              <input
+                className={input}
+                placeholder="optional"
+                value={cfg.statusMap[st]?.ar ?? ""}
+                onChange={(e) => setStatus(st, "ar", e.target.value)}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className={card}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={!dirty} loading={busy === "save"} onClick={() => void save()}>
+            Save
+          </Button>
+          <Button
+            size="sm"
+            variant={hook.enabled ? "danger" : "success"}
+            disabled={busy !== null || (!hook.enabled && !marketerId)}
+            loading={busy === "toggle"}
+            onClick={() => void toggle()}
+          >
+            {hook.enabled ? "Disable webhook" : "Enable webhook"}
+          </Button>
+          <span className="text-xs text-[var(--text-body)]">
+            {hook.enabled ? "ON — only changes from now on are sent" : "OFF"} · {hook.pending} waiting · {hook.dead} failed for good
+          </span>
+        </div>
+        <h2 className="mb-2 mt-4 font-semibold">Recent calls</h2>
+        {rows.length === 0 ? (
+          <p className="text-sm text-[var(--text-body)]">Nothing sent yet.</p>
+        ) : (
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="text-[var(--text-body)]">
+                <th className="py-1 text-start">When</th>
+                <th className="text-start">Order</th>
+                <th className="text-start">Status</th>
+                <th className="text-start">Result</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((d) => (
+                <tr key={d.id} className="border-t border-[var(--border)]">
+                  <td className="py-1">{when(d.createdAt)}</td>
+                  <td>#{d.orderId}</td>
+                  <td>{d.status}</td>
+                  <td className={d.state === "done" ? "text-success" : d.state === "dead" ? "text-danger" : ""}>
+                    {d.state} · {d.attempts}x{d.httpStatus ? ` · HTTP ${d.httpStatus}` : ""}
+                    {d.error ? ` · ${d.error}` : ""}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function KeyRow({ label: l, hint, value, onChange }: { label: string; hint?: string; value: string; onChange: (v: string) => void }) {
   return (
     <div className="mb-2 grid grid-cols-[9rem_1fr] items-center gap-2">
@@ -600,7 +823,11 @@ function ProductView({ p }: { p: Product }) {
   const props = Object.entries(p.properties);
   return (
     <div className="space-y-3 text-sm">
+      <Field name="Product ID">{p.id}</Field>
       <Field name="Title">{p.title || "—"}</Field>
+      <Field name="Price / Stock (product level)">
+        {p.price ?? "—"} / {p.stock}
+      </Field>
       <Field name="Description">
         <p className="max-h-32 overflow-auto whitespace-pre-wrap text-[var(--text-body)]">{p.description || "—"}</p>
       </Field>

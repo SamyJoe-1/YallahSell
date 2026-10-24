@@ -11,7 +11,10 @@
         "backend"
       ],
       "port": 4000,
-      "autoPort": false
+      "autoPort": false,
+      "env": {
+        "STORE_ROOT_URL": "http://localhost:3001"
+      }
     },
     {
       "name": "frontend",
