@@ -18,7 +18,9 @@ import { useI18n, type MessageKey, type Translate } from "@/lib/i18n";
 import { type ProfileFeePick } from "@/lib/api/finance";
 import { OPERATION_LABEL } from "@/components/finance/ProfileFeeForm";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
-import { fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchOrderMarketers } from "@/lib/api/orders";
+
+type MerchantOption = { id: string; label: string };
 import { fetchCountryPicks, type CountryPick } from "@/lib/api/geo";
 import { ErrorState } from "@/components/feedback/ErrorState";
 import { notify } from "@/lib/notify";
@@ -104,7 +106,9 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   } | null>(null);
 
   const [countries, setCountries] = React.useState<CountryPick[]>([]);
-  const [merchants, setMerchants] = React.useState<AdminUserRow[]>([]);
+  const [merchants, setMerchants] = React.useState<MerchantOption[]>([]);
+  const [searchingMerchants, setSearchingMerchants] = React.useState(false);
+  const [merchantLabel, setMerchantLabel] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [loading, setLoading] = React.useState(editing);
   const [loadError, setLoadError] = React.useState(false);
@@ -123,12 +127,21 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
     fetchCountryPicks().then(setCountries).catch(() => setCountries([]));
   }, []);
 
+  // 50 merchants on open; typing (debounced 200ms in the field) re-queries the
+  // server, which matches by id/name/username and serves from its 5m cache.
+  // The list is unbounded, so it is never preloaded whole.
+  const searchMerchants = React.useCallback((q: string) => {
+    setSearchingMerchants(true);
+    fetchOrderMarketers(q, 50)
+      .then((r) => setMerchants(r))
+      .catch(() => setMerchants([]))
+      .finally(() => setSearchingMerchants(false));
+  }, []);
+
   React.useEffect(() => {
     if (!isAdmin) return;
-    const q = new URLSearchParams({ page: "1", perPage: "200", date: "all" });
-    q.append("roleKeys", "merchant");
-    fetchUsers(q).then((p) => setMerchants(p.rows)).catch(() => setMerchants([]));
-  }, [isAdmin]);
+    searchMerchants("");
+  }, [isAdmin, searchMerchants]);
 
   React.useEffect(() => {
     if (!integrationId) return;
@@ -143,6 +156,10 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
         setMarket(r.market);
         setCountryId(String(r.countryId));
         setUserId(r.userId);
+        // Digits-only search is an exact id match server-side.
+        fetchOrderMarketers(String(r.userId), 1)
+          .then((m) => alive && setMerchantLabel(m[0]?.label ?? `#${r.userId}`))
+          .catch(() => alive && setMerchantLabel(`#${r.userId}`));
         setSkuIds(d.products.map((p) => p.skuId));
         // Editing: the stored choice wins, never an auto-pick. `""` = the
         // connection was deliberately saved without one.
@@ -512,13 +529,16 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
                 required
                 invalid={false}
                 value={userId}
-                onChange={setUserId}
+                onChange={(v) => {
+                  setUserId(v);
+                  setMerchantLabel(merchants.find((m) => m.id === v)?.label ?? "");
+                }}
+                onSearch={searchMerchants}
+                searching={searchingMerchants}
+                selectedLabel={merchantLabel}
                 disabled={editing}
                 hint={editing ? LOCKED_ON_EDIT : "Which merchant this connection sells for."}
-                options={merchants.map((m) => ({
-                  value: m.id,
-                  label: m.storeName || m.username,
-                }))}
+                options={merchants.map((m) => ({ value: m.id, label: m.label }))}
               />
             )}
             <SearchSelectField

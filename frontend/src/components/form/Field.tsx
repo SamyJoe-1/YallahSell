@@ -381,14 +381,45 @@ export function SearchSelectField({
   options,
   disabled,
   placeholder,
+  onSearch,
+  searching,
+  selectedLabel,
   ...shell
-}: SelectFieldProps) {
-  const selected = options.find((o) => o.value === value) ?? null;
+}: SelectFieldProps & {
+  /**
+   * Server-side typeahead. Called with the typed text once the user has
+   * paused for 200ms; the parent swaps `options` for the matches. Local
+   * filtering is switched off — the server already filtered.
+   */
+  onSearch?: (q: string) => void;
+  searching?: boolean;
+  /** Label of the current value, kept by the parent: a search can replace
+   *  `options` and drop the picked row. */
+  selectedLabel?: string;
+}) {
+  const selected =
+    options.find((o) => o.value === value) ??
+    (value && selectedLabel ? { value, label: selectedLabel } : null);
+  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
   return (
     <FieldShell {...shell}>
       <Select
         value={selected}
         options={options}
+        {...(onSearch
+          ? {
+              isLoading: searching,
+              filterOption: null,
+              onInputChange: (q: string, meta: { action: string }) => {
+                if (meta.action !== "input-change") return;
+                if (timer.current) clearTimeout(timer.current);
+                timer.current = setTimeout(() => onSearch(q), 200);
+              },
+            }
+          : {})}
         isDisabled={disabled}
         placeholder={placeholder ?? "Select…"}
         invalid={shell.invalid ?? Boolean(shell.error)}

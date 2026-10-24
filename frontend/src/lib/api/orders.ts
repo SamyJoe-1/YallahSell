@@ -846,12 +846,13 @@ export interface OrderMarketerOption {
 
 export function fetchOrderMarketers(
   search: string,
+  limit?: number,
 ): Promise<OrderMarketerOption[]> {
   return gql<{ orderMarketers: OrderMarketerOption[] }>(
-    `query OrderMarketers($search: String) {
-       orderMarketers(search: $search) { id label }
+    `query OrderMarketers($search: String, $limit: Int) {
+       orderMarketers(search: $search, limit: $limit) { id label }
      }`,
-    { search: search || null },
+    { search: search || null, limit: limit ?? null },
     { auth: true },
   ).then((r) => r.orderMarketers);
 }
