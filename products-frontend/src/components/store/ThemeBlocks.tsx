@@ -146,12 +146,13 @@ export function ThemedHeader({ store, copy, theme }: { store: Store; copy: Store
   }
 
   const announceBar =
-    announce && theme.announce !== "after-hero" ? <div className="st-announce st-th-announce">{announce}</div> : null;
+    announce && theme.announce !== "after-hero" && theme.announce !== "ticker" ? <div className="st-announce st-th-announce">{announce}</div> : null;
 
   return (
     <>
       {theme.announce === "top" ? announceBar : null}
       <ThemeHeader className={`st-th st-th-${theme.header}`} compactPin={theme.header === "overlay"}>
+        {theme.announce === "ticker" && announce ? <AnnouncementTicker text={announce} /> : null}
         {topbar}
         {body}
       </ThemeHeader>

@@ -1,0 +1,348 @@
+/*
+  DEALS. Linked only for stores with theme "deals".
+  Mirrors the reference measured at 1440 / 390: Cairo on a #fafafa page,
+  white header (logo at the start, a wide 56px pill search, a 45px row of
+  navy links), the banner inside a navy rounded panel (r24), category
+  icons in 76px white rounded squares, headings at the start with a blue
+  "view more", five white cards to a row (16px apart across, 32px down) with
+  the photo inset and the price set large, and a footer band in the brand
+  colour over a near-black bar. The reference compares prices and has no
+  basket; the add-to-cart button here is a slim navy outline in its style.
+*/
+.st[data-theme="deals"] {
+  --st-ink: #0c1630;
+  --st-ink-2: #26304a;
+  --st-ink-3: #4e5872;
+  --st-line: #e3e7ee;
+  --st-soft: #f2f4f8;
+  --st-r: 16px;
+  --dl-navy: #0c1630;
+
+  --th-header-bg: #fff;
+  --th-header-solid: #fff;
+  --th-header-ink: #0c1630;
+  --th-header-line: 0 1px 0 #eef0f4;
+  --th-header-shadow: 0 2px 12px rgba(12, 22, 48, 0.08);
+  --th-row-h: 112px;
+  --th-logo-h: 72px;
+  --th-nav-pad: 12px 14px;
+  --th-nav-ink: #0c1630;
+  --th-count-bg: var(--st-brand);
+  --th-announce-bg: var(--dl-navy);
+  --th-announce-ink: #ffe7cc;
+  --th-hero-ratio: 1345 / 664;
+
+  --th-sec-pad: 28px;
+  --th-head-mb: 24px;
+  --th-h2: 30px;
+  --th-h2-m: 21px;
+  --th-h2-w: 700;
+  --th-h2-ink: #0c1630;
+
+  --th-cols: 5;
+  --th-gap: 32px 16px;
+
+  --th-card-bg: #fff;
+  --th-card-r: 0;
+  --th-card-border: 0 solid transparent;
+  --th-card-pad: 0 8px 12px;
+  --th-card-gap: 4px;
+  --th-card-hover-shadow: 0 12px 28px -14px rgba(12, 22, 48, 0.25);
+  --th-off-bg: #e11d48;
+  --th-best-bg: var(--dl-navy);
+
+  --th-circ: 104px;
+  --th-circ-gap: 4px;
+  --th-circ-m: 88px;
+  --th-circ-font: 15px;
+  --th-ring-bg: #fff;
+
+  --tf-bg: var(--st-brand);
+  --tf-ink: #0c1630;
+  --tf-mt: 64px;
+  --tf-line: rgba(12, 22, 48, 0.12);
+  --tf-chip-bg: rgba(255, 255, 255, 0.35);
+  --tf-chip-ink: #0c1630;
+  --tf-bottom-bg: #222;
+  --tf-bottom-ink: #fff;
+
+  background: #fafafa;
+  font-size: 15px;
+}
+.st[data-theme="deals"] .st-wrap {
+  max-width: 1440px;
+  padding-inline: 40px;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.st[data-theme="deals"] .st-th {
+  background: #fff;
+}
+.st[data-theme="deals"] .st-th-searchwrap {
+  flex: 0 1 620px;
+  margin-inline: auto;
+}
+.st[data-theme="deals"] .st-th-searchwrap .st-search {
+  height: 56px;
+  border: 1px solid #e3e7ee;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 10px rgba(12, 22, 48, 0.05);
+}
+.st[data-theme="deals"] .st-th-searchwrap .st-search input {
+  font-size: 15.5px;
+}
+.st[data-theme="deals"] .st-th-searchwrap .st-search button {
+  border-radius: 999px;
+  background: var(--dl-navy);
+}
+.st[data-theme="deals"] .st-th-nav {
+  min-height: 45px;
+  justify-content: flex-start;
+  gap: 0;
+  border-top: 1px solid #f0f2f6;
+}
+.st[data-theme="deals"] .st-th-nav a {
+  font-size: 15.12px;
+  font-weight: 500;
+}
+.st[data-theme="deals"] .st-th-nav a:hover {
+  color: #086ca8;
+}
+.st[data-theme="deals"] .st-th-navchev {
+  display: none;
+}
+
+/* ── Hero: a navy rounded panel ──────────────────────────────────────────── */
+.st[data-theme="deals"] .st-hero {
+  padding-top: 0;
+}
+.st[data-theme="deals"] .st-hero-track {
+  border-radius: 24px;
+  background: var(--dl-navy);
+}
+.st[data-theme="deals"] .st-hero-nav {
+  border: 0;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.st[data-theme="deals"] .st-hero-dots button {
+  background: rgba(255, 255, 255, 0.4);
+}
+.st[data-theme="deals"] .st-hero-dots button[aria-current] {
+  background: #fff;
+}
+
+/* ── Headings ────────────────────────────────────────────────────────────── */
+.st[data-theme="deals"] .st-th-viewall {
+  color: #086ca8;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ── Category icons in rounded squares ───────────────────────────────────── */
+.st[data-theme="deals"] .st-th-circles {
+  justify-content: flex-start;
+}
+.st[data-theme="deals"] .st-th-circle {
+  padding: 12px 14px;
+  border-radius: 16px;
+  transition: background 0.2s;
+}
+.st[data-theme="deals"] .st-th-circle:hover {
+  background: #fff;
+}
+.st[data-theme="deals"] .st-th-ring {
+  width: 76px;
+  border-radius: 16px;
+  border: 0.83px solid #e3e7ee;
+  padding: 6px;
+}
+.st[data-theme="deals"] .st-th-ring img {
+  object-fit: contain;
+}
+.st[data-theme="deals"] .st-th-circlename {
+  color: #0c1630;
+}
+
+/* ── Card ────────────────────────────────────────────────────────────────── */
+.st[data-theme="deals"] .st-th-grid {
+  gap: var(--th-gap);
+}
+.st[data-theme="deals"] .st-card-salla .st-card-media {
+  aspect-ratio: 256 / 240;
+  padding: 24px 32px;
+  background: #fff;
+  border-radius: 0;
+}
+.st[data-theme="deals"] .st-card-salla .st-card-img {
+  inset: 24px 32px;
+  width: calc(100% - 64px);
+  height: calc(100% - 48px);
+  object-fit: contain;
+}
+.st[data-theme="deals"] .st-card-salla .st-th-off,
+.st[data-theme="deals"] .st-card-salla .st-th-best,
+.st[data-theme="deals"] .st-card-salla .st-th-tag {
+  border-radius: 6px;
+  font-size: 12px;
+}
+.st[data-theme="deals"] .st-card-salla .st-th-quick {
+  background: #f2f4f8;
+  color: var(--dl-navy);
+}
+.st[data-theme="deals"] .st-card-salla .st-card-title {
+  min-height: 46px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 23px;
+  color: #0c1630;
+  -webkit-line-clamp: 2;
+}
+.st[data-theme="deals"] .st-card-salla .st-card-price {
+  align-items: baseline;
+  gap: 8px;
+}
+.st[data-theme="deals"] .st-card-salla .st-card-price b {
+  order: -1;
+  color: #26304a;
+  font-size: 20px;
+  font-weight: 700;
+}
+.st[data-theme="deals"] .st-card-salla .st-card-price s {
+  color: #4e5872;
+  font-size: 13px;
+}
+.st[data-theme="deals"] .st-card-salla .st-card-offer,
+.st[data-theme="deals"] .st-card-salla .st-card-free {
+  color: #4e5872;
+  font-size: 13px;
+  font-weight: 600;
+}
+.st[data-theme="deals"] .st-card-salla .st-btn {
+  height: 38px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dl-navy);
+  box-shadow: inset 0 0 0 1px #c9cfdb;
+  font-size: 14px;
+  font-weight: 600;
+}
+.st[data-theme="deals"] .st-card-salla .st-btn:hover {
+  filter: none;
+  background: var(--dl-navy);
+  color: #fff;
+  box-shadow: none;
+}
+
+/* ── Reviews, features, banners ──────────────────────────────────────────── */
+.st[data-theme="deals"] .st-th-review {
+  border: 1px solid #e3e7ee;
+  border-radius: 16px;
+  background: #fff;
+}
+.st[data-theme="deals"] .st-th-review-av {
+  background: #f2f4f8;
+  color: var(--dl-navy);
+}
+.st[data-theme="deals"] .st-features {
+  border: 0;
+  border-radius: 24px;
+  background: var(--dl-navy);
+  color: #fff;
+}
+.st[data-theme="deals"] .st-feature-ic {
+  color: #ffe7cc;
+}
+.st[data-theme="deals"] .st-feature-txt span {
+  color: #c6cbd8;
+}
+.st[data-theme="deals"] .st-promo,
+.st[data-theme="deals"] .st-tri .st-promo,
+.st[data-theme="deals"] .st-tile,
+.st[data-theme="deals"] .st-story-media {
+  border-radius: 24px;
+}
+.st[data-theme="deals"] .st-cd {
+  border-radius: 24px;
+  background: var(--dl-navy);
+}
+.st[data-theme="deals"] .st-brand {
+  border-radius: 16px;
+  border-color: #e3e7ee;
+  background: #fff;
+}
+
+/* ── Footer ──────────────────────────────────────────────────────────────── */
+.st[data-theme="deals"] .st-tf-col h3 {
+  font-size: 22px;
+  font-weight: 800;
+}
+.st[data-theme="deals"] .st-tf-brand p,
+.st[data-theme="deals"] .st-tf-col ul {
+  font-size: 13.3px;
+  color: rgba(12, 22, 48, 0.76);
+}
+.st[data-theme="deals"] .st-tf-bottomrow {
+  min-height: 72px;
+}
+
+/* ── Elsewhere ───────────────────────────────────────────────────────────── */
+.st[data-theme="deals"] .st-btn {
+  border-radius: 999px;
+}
+.st[data-theme="deals"] .st-btn-main,
+.st[data-theme="deals"] .st-btn-dark,
+.st[data-theme="deals"] .st-search button {
+  background: var(--dl-navy);
+}
+.st[data-theme="deals"] .st-buy-price b {
+  color: #26304a;
+}
+.st[data-theme="deals"] .st-ptab[aria-selected="true"] {
+  background: var(--dl-navy);
+  border-color: var(--dl-navy);
+}
+
+@media (max-width: 1279px) {
+  .st[data-theme="deals"] {
+    --th-cols: 4;
+  }
+}
+@media (max-width: 1023px) {
+  .st[data-theme="deals"] {
+    --th-row-h: 72px;
+    --th-logo-h: 48px;
+  }
+  .st[data-theme="deals"] .st-wrap {
+    padding-inline: 20px;
+  }
+}
+@media (max-width: 767px) {
+  .st[data-theme="deals"] {
+    --th-row-h: 57px;
+    --th-logo-h: 36px;
+    --th-hero-ratio: 343 / 493;
+  }
+  .st[data-theme="deals"] .st-wrap {
+    padding-inline: 16px;
+  }
+  .st[data-theme="deals"] .st-th-grid {
+    gap: 16px 10px;
+  }
+  .st[data-theme="deals"] .st-card-salla .st-card-media {
+    padding: 16px 20px;
+  }
+  .st[data-theme="deals"] .st-card-salla .st-card-price b {
+    font-size: 17px;
+  }
+  .st[data-theme="deals"] .st-th-ring {
+    width: 64px;
+  }
+}
+
+/* The inset hero keeps the reference panel's proportion (1360 x 673). */
+.st[data-theme="deals"] .st-hero-slide {
+  aspect-ratio: var(--th-hero-ratio);
+}

@@ -1,0 +1,339 @@
+/*
+  VELVET. Linked only for stores with theme "velvet".
+  Mirrors the reference measured at 1440 / 390: soft grey page (#f7fafc),
+  El Messiri 17px, a white three-row header (50px quiet strip, 80px row with
+  a small centred logo, 48px row of links in the brand colour), a tall
+  photo hero, two big rounded category pictures with large brand-coloured
+  names under them, transparent product cards four to a slider (288px,
+  brand-coloured centred titles, grey price, rounded 42px button that does
+  not span the card), centred brand titles, and a blush review band and
+  footer (the accent colour).
+*/
+.st[data-theme="velvet"] {
+  --st-ink: #2d3748;
+  --st-ink-2: #4a5568;
+  --st-ink-3: #7a7a7a;
+  --st-line: #e2e8f0;
+  --st-soft: #f7fafc;
+  --st-r: 12px;
+
+  --th-header-bg: #fff;
+  --th-header-solid: #fff;
+  --th-header-ink: var(--st-brand);
+  --th-header-line: 0 0 0 transparent;
+  --th-header-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  --th-row-h: 80px;
+  --th-logo-h: 54px;
+  --th-nav-pad: 12px 14px;
+  --th-nav-ink: var(--st-brand);
+  --th-count-bg: var(--st-brand);
+  --th-announce-bg: var(--st-accent);
+  --th-announce-ink: #1a202c;
+  --th-hero-ratio: 1425 / 800;
+
+  --th-sec-pad: 30px;
+  --th-head-mb: 28px;
+  --th-h2: 28px;
+  --th-h2-m: 24px;
+  --th-h2-w: 600;
+  --th-h2-ink: var(--st-brand);
+  --th-sub-ink: #7a7a7a;
+
+  --th-card-w: 288px;
+  --th-gap: 0px;
+  --th-card-w-m: calc(100vw - 32px);
+  --th-gap-m: 10px;
+  --th-arrow-top: 150px;
+  --th-arrow-x: 0px;
+
+  --th-card-bg: transparent;
+  --th-card-r: 0;
+  --th-card-border: 0 solid transparent;
+  --th-card-pad: 10px 20px 14px;
+  --th-card-gap: 4px;
+  --th-card-hover-shadow: none;
+  --th-off-bg: var(--st-brand);
+  --th-best-bg: #1a202c;
+
+  --th-cat-r: 16px;
+  --th-cat-gap: 48px;
+  --th-cat-bg: #fff;
+  --th-cat-shade: none;
+
+  --tf-bg: var(--st-accent);
+  --tf-ink: #2d3748;
+  --tf-mt: 30px;
+  --tf-line: rgba(0, 0, 0, 0.08);
+  --tf-chip-bg: rgba(255, 255, 255, 0.55);
+  --tf-chip-ink: var(--st-brand);
+  --tf-bottom-bg: #f7fafc;
+  --tf-bottom-ink: #4a5568;
+
+  background: #f7fafc;
+  font-size: 17px;
+}
+.st[data-theme="velvet"] .st-wrap {
+  max-width: 1290px;
+  padding-inline: 24px;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.st[data-theme="velvet"] .st-th {
+  background: #fff;
+}
+.st[data-theme="velvet"] .st-th-bar {
+  padding-top: 50px;
+}
+.st[data-theme="velvet"] .st-th-icon {
+  width: 36px;
+  height: 36px;
+  color: var(--st-brand);
+}
+.st[data-theme="velvet"] .st-th-nav {
+  min-height: 48px;
+  align-items: center;
+  gap: 0;
+}
+.st[data-theme="velvet"] .st-th-nav a {
+  font-size: 17px;
+  font-weight: 400;
+}
+.st[data-theme="velvet"] .st-th-nav a:hover {
+  opacity: 0.75;
+}
+.st[data-theme="velvet"] .st-th-navchev {
+  display: none;
+}
+
+/* ── Hero: a fixed 800px band on desktop, whatever the width ────────────── */
+@media (min-width: 1024px) {
+  .st[data-theme="velvet"] .st-hero-slide {
+    aspect-ratio: auto;
+    height: 800px;
+  }
+}
+.st[data-theme="velvet"] .st-hero-dots button[aria-current] {
+  background: var(--st-brand);
+}
+
+/* ── Headings ────────────────────────────────────────────────────────────── */
+.st[data-theme="velvet"] .st-th-head .st-th-divider {
+  display: none;
+}
+.st[data-theme="velvet"] .st-th-head p {
+  font-size: 17px;
+}
+
+/* ── Categories: big rounded pictures, names in large brand type below ──── */
+.st[data-theme="velvet"] .st-th-cats-tiles .st-th-catgrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 900px;
+  margin-inline: auto;
+}
+.st[data-theme="velvet"] .st-th-cats-tiles .st-th-catbanner {
+  aspect-ratio: auto;
+  display: grid;
+  gap: 18px;
+  overflow: visible;
+  background: none;
+  border-radius: 0;
+}
+.st[data-theme="velvet"] .st-th-catbanner img {
+  position: static;
+  width: 100%;
+  aspect-ratio: 402 / 457;
+  height: auto;
+  border-radius: 16px;
+  background: #fff;
+}
+.st[data-theme="velvet"] .st-th-catbanner:hover img {
+  transform: translateY(-4px);
+}
+.st[data-theme="velvet"] .st-th-catname {
+  position: static;
+  color: var(--st-brand);
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  text-shadow: none;
+}
+
+/* ── Card ────────────────────────────────────────────────────────────────── */
+.st[data-theme="velvet"] .st-card-salla {
+  padding-inline: 5px;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-media {
+  aspect-ratio: 276 / 300;
+  border-radius: 0;
+  background: #fff;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-img {
+  object-fit: cover;
+}
+.st[data-theme="velvet"] .st-card-salla .st-th-off,
+.st[data-theme="velvet"] .st-card-salla .st-th-best,
+.st[data-theme="velvet"] .st-card-salla .st-th-tag {
+  border-radius: 12px;
+  font-size: 12px;
+}
+.st[data-theme="velvet"] .st-card-salla .st-th-quick {
+  background: var(--st-brand);
+  color: #fff;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-body {
+  text-align: center;
+  align-items: center;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-title {
+  min-height: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 25px;
+  color: var(--st-brand);
+  -webkit-line-clamp: 1;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-price {
+  justify-content: center;
+  gap: 8px;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-price b {
+  order: -1;
+  color: #7a7a7a;
+  font-size: 15.3px;
+  font-weight: 400;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-price s {
+  color: #a0aec0;
+  font-size: 14px;
+}
+.st[data-theme="velvet"] .st-card-salla .st-card-offer,
+.st[data-theme="velvet"] .st-card-salla .st-card-free {
+  display: none;
+}
+.st[data-theme="velvet"] .st-card-salla .st-btn {
+  width: 202px;
+  max-width: 100%;
+  height: 42px;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: var(--st-btn);
+  font-size: 14px;
+  font-weight: 500;
+}
+.st[data-theme="velvet"] .st-card-salla .st-btn:hover {
+  filter: brightness(0.92);
+}
+
+/* ── Feature columns, story, reviews band ────────────────────────────────── */
+.st[data-theme="velvet"] .st-features {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px;
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.st[data-theme="velvet"] .st-features li {
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+}
+.st[data-theme="velvet"] .st-feature-ic {
+  color: var(--st-brand);
+}
+.st[data-theme="velvet"] .st-feature-txt b {
+  color: var(--st-brand);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.st[data-theme="velvet"] .st-feature-txt span {
+  color: #7a7a7a;
+  font-size: 17px;
+}
+.st[data-theme="velvet"] .st-th-reviews {
+  background: var(--st-accent);
+  padding-block: 40px;
+}
+.st[data-theme="velvet"] .st-th-review {
+  border: 0;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.7);
+  text-align: center;
+}
+.st[data-theme="velvet"] .st-th-review-av {
+  width: 100px;
+  height: 100px;
+  font-size: 32px;
+  background: #fff;
+  color: var(--st-brand);
+}
+.st[data-theme="velvet"] .st-th-review-name {
+  color: #54595f;
+  font-size: 24px;
+}
+.st[data-theme="velvet"] .st-promo,
+.st[data-theme="velvet"] .st-tri .st-promo,
+.st[data-theme="velvet"] .st-tile,
+.st[data-theme="velvet"] .st-story-media,
+.st[data-theme="velvet"] .st-cd {
+  border-radius: 16px;
+}
+.st[data-theme="velvet"] .st-story h2 {
+  color: var(--st-brand);
+}
+
+/* ── Footer ──────────────────────────────────────────────────────────────── */
+.st[data-theme="velvet"] .st-tf-col h3 {
+  color: #1a202c;
+  font-size: 28px;
+  font-weight: 700;
+}
+.st[data-theme="velvet"] .st-tf-col ul {
+  font-size: 17px;
+  color: #4a5568;
+}
+
+/* ── Elsewhere ───────────────────────────────────────────────────────────── */
+.st[data-theme="velvet"] .st-btn {
+  border-radius: 25px;
+}
+.st[data-theme="velvet"] .st-btn-main,
+.st[data-theme="velvet"] .st-btn-dark,
+.st[data-theme="velvet"] .st-search button {
+  background: var(--st-brand);
+}
+.st[data-theme="velvet"] .st-buy h1 {
+  color: var(--st-brand);
+}
+.st[data-theme="velvet"] .st-ptab[aria-selected="true"] {
+  background: var(--st-brand);
+  border-color: var(--st-brand);
+}
+
+@media (max-width: 1023px) {
+  .st[data-theme="velvet"] .st-th-bar {
+    padding-top: 0;
+  }
+  .st[data-theme="velvet"] .st-features {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 767px) {
+  .st[data-theme="velvet"] {
+    --th-hero-ratio: 375 / 560;
+  }
+  .st[data-theme="velvet"] .st-wrap {
+    padding-inline: 16px;
+  }
+  .st[data-theme="velvet"] .st-th-cats-tiles .st-th-catgrid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .st[data-theme="velvet"] .st-th-catname {
+    font-size: 32px;
+  }
+  .st[data-theme="velvet"] .st-feature-txt b {
+    font-size: 24px;
+  }
+}

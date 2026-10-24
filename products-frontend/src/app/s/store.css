@@ -2070,6 +2070,12 @@
 .st[data-font="plex"] {
   font-family: var(--font-st-plex), var(--font-tajawal), var(--font-currency), system-ui, sans-serif;
 }
+.st[data-font="cairo"] {
+  font-family: var(--font-st-cairo), var(--font-tajawal), var(--font-currency), system-ui, sans-serif;
+}
+.st[data-font="messiri"] {
+  font-family: var(--font-st-messiri), var(--font-tajawal), var(--font-currency), system-ui, sans-serif;
+}
 .st[data-font="almarai"] {
   font-family: var(--font-st-almarai), var(--font-tajawal), var(--font-currency), system-ui, sans-serif;
 }

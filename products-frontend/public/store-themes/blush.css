@@ -1,0 +1,340 @@
+/*
+  BLUSH. Linked only for stores with theme "blush".
+  Mirrors the reference measured at 1440 / 390: a pinned bar in the brand
+  colour (42px scrolling announcement + 72px row: labelled menu and search
+  at the start, logo centred, account + cart at the end), an edge-to-edge
+  banner, 219px category circles under a big centred title between rules,
+  headings at the start with an underlined "view more", four white cards to
+  a slider (radius 16, 8px apart, centred bold titles, red price, pill
+  button), white reviews, a brand-coloured footer with "back to top".
+*/
+.st[data-theme="blush"] {
+  --st-ink: #231f1e;
+  --st-ink-2: #4b5563;
+  --st-ink-3: #9ca3af;
+  --st-line: #e5e7eb;
+  --st-soft: #f5f5f5;
+  --st-r: 16px;
+
+  --th-header-bg: var(--st-brand);
+  --th-header-solid: var(--st-brand);
+  --th-header-ink: #fff;
+  --th-header-line: 0 0 0 transparent;
+  --th-header-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+  --th-row-h: 72px;
+  --th-logo-h: 48px;
+  --th-count-bg: #fff;
+  --th-ticker-bg: var(--st-brand);
+  --th-ticker-ink: #fff;
+  --th-hero-ratio: 1434 / 568;
+
+  --th-sec-pad: 24px;
+  --th-head-mb: 24px;
+  --th-h2: 28px;
+  --th-h2-m: 20px;
+  --th-h2-w: 700;
+  --th-h2-ink: #111;
+  --th-sub-ink: #555;
+
+  --th-per: 4;
+  --th-per-t: 3;
+  --th-per-m: 2.3;
+  --th-gap: 8px;
+  --th-gap-m: 8px;
+  --th-arrow-top: 42%;
+  --th-arrow-x: 8px;
+  --th-arrow-line: transparent;
+  --th-arrow-bg: transparent;
+  --th-arrow-ink: var(--st-btn);
+  --th-arrow-hover-bg: var(--st-btn);
+
+  --th-card-bg: #fff;
+  --th-card-r: 16px;
+  --th-card-border: 1.67px solid transparent;
+  --th-card-pad: 8px 10px 10px;
+  --th-card-gap: 4px;
+  --th-card-hover-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.07), 0 4px 6px -4px rgba(0, 0, 0, 0.07);
+  --th-off-bg: #ef4444;
+  --th-best-bg: #72574e;
+  --th-tag-bg: #72574e;
+
+  --th-circ: 219px;
+  --th-circ-gap: 20px;
+  --th-circ-m: 101px;
+  --th-circ-font: 15px;
+  --th-ring-bg: color-mix(in srgb, var(--st-btn) 35%, #fff);
+
+  --tf-bg: var(--st-brand);
+  --tf-ink: #fff;
+  --tf-mt: 64px;
+  --tf-line: rgba(255, 255, 255, 0.2);
+  --tf-chip-bg: rgba(255, 255, 255, 0.15);
+  --tf-chip-ink: #fff;
+  --tf-bottom-bg: transparent;
+  --tf-bottom-ink: #fff;
+
+  background: #f5f5f5;
+  font-size: 15px;
+}
+/* Full width at every size, like the reference (cards grow to ~468 at 1920). */
+.st[data-theme="blush"] .st-wrap {
+  max-width: none;
+  padding-inline: 10px;
+}
+
+/* ── Header: pinned, brand coloured, ticker on top ───────────────────────── */
+.st[data-theme="blush"] .st-th {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--st-brand);
+  color: #fff;
+}
+.st[data-theme="blush"] .st-th-ticker span {
+  padding: 13px 20px;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.st[data-theme="blush"] .st-th-menu {
+  font-size: 15px;
+  gap: 6px;
+  color: #fff;
+}
+.st[data-theme="blush"] .st-th-icon {
+  width: 32px;
+  height: 32px;
+  color: #fff;
+}
+.st[data-theme="blush"] .st-th-count {
+  top: -2px;
+  background: #fff;
+  color: var(--st-brand);
+  font-size: 10px;
+}
+.st[data-theme="blush"] .st-drawer-start {
+  width: min(440px, 92vw);
+}
+.st[data-theme="blush"] .st-menu-links a:hover {
+  color: var(--st-brand);
+}
+
+/* ── Hero ────────────────────────────────────────────────────────────────── */
+.st[data-theme="blush"] .st-hero-dots button[aria-current] {
+  background: var(--st-brand);
+}
+
+/* ── Headings ────────────────────────────────────────────────────────────── */
+.st[data-theme="blush"] .st-th-head h2 {
+  line-height: 36px;
+}
+.st[data-theme="blush"] .st-th-viewall {
+  font-size: 14px;
+  color: var(--st-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--st-brand);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+/* The categories title: big, centred, between two rules. */
+.st[data-theme="blush"] .st-th-cats .st-th-head {
+  justify-content: center;
+  gap: 24px;
+}
+.st[data-theme="blush"] .st-th-cats .st-th-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex: 1;
+  justify-content: center;
+  font-size: 36px;
+  line-height: 40px;
+}
+.st[data-theme="blush"] .st-th-cats .st-th-head h2::before,
+.st[data-theme="blush"] .st-th-cats .st-th-head h2::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e5e7eb;
+}
+
+/* ── Card ────────────────────────────────────────────────────────────────── */
+.st[data-theme="blush"] .st-card-salla .st-card-media {
+  aspect-ratio: 347 / 270;
+  margin: 2px;
+  border-radius: 14px 14px 0 0;
+  background: #fff;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-img {
+  object-fit: contain;
+}
+.st[data-theme="blush"] .st-card-salla .st-th-badges {
+  inset: 0 0 auto;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 0;
+}
+.st[data-theme="blush"] .st-card-salla .st-th-off {
+  margin: 4px 10px;
+  padding: 0 4px;
+  border-radius: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.st[data-theme="blush"] .st-card-salla .st-th-best,
+.st[data-theme="blush"] .st-card-salla .st-th-tag {
+  padding: 4px 8px;
+  border-radius: 0 0 0 12px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.st[data-theme="blush"] .st-card-salla .st-th-quick {
+  top: auto;
+  bottom: calc(100% - 252px);
+  left: calc(50% - 20px);
+  width: 40px;
+  height: 40px;
+  background: #e5e7eb;
+  color: #000;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-body {
+  text-align: center;
+  align-items: stretch;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-title {
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  -webkit-line-clamp: 2;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-price {
+  justify-content: center;
+  gap: 8px;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-price b {
+  order: -1;
+  color: #ef4444;
+  font-size: 14px;
+  font-weight: 700;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-price s {
+  color: #4b5563;
+  font-size: 14px;
+}
+.st[data-theme="blush"] .st-card-salla .st-card-offer,
+.st[data-theme="blush"] .st-card-salla .st-card-free {
+  display: none;
+}
+.st[data-theme="blush"] .st-card-salla .st-btn {
+  height: 30px;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: var(--st-btn);
+  font-size: 14px;
+  font-weight: 400;
+}
+.st[data-theme="blush"] .st-card-salla .st-btn:hover {
+  filter: brightness(0.95);
+}
+
+/* ── Circles ─────────────────────────────────────────────────────────────── */
+.st[data-theme="blush"] .st-th-circlename {
+  font-weight: 600;
+}
+
+/* ── Reviews, features, banners ──────────────────────────────────────────── */
+.st[data-theme="blush"] .st-th-review {
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  text-align: center;
+}
+.st[data-theme="blush"] .st-th-review-av {
+  background: color-mix(in srgb, var(--st-brand) 14%, #fff);
+  color: var(--st-brand);
+}
+.st[data-theme="blush"] .st-features {
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+}
+.st[data-theme="blush"] .st-feature-ic {
+  color: var(--st-brand);
+}
+.st[data-theme="blush"] .st-promo,
+.st[data-theme="blush"] .st-tri .st-promo,
+.st[data-theme="blush"] .st-tile,
+.st[data-theme="blush"] .st-story-media,
+.st[data-theme="blush"] .st-cd {
+  border-radius: 12px;
+}
+.st[data-theme="blush"] .st-brand {
+  border: 0;
+  background: #f3f4f6;
+}
+.st[data-theme="blush"] .st-faq {
+  background: #fff;
+  border-radius: 12px;
+  padding: 4px 20px;
+}
+
+/* ── Footer ──────────────────────────────────────────────────────────────── */
+.st[data-theme="blush"] .st-tf-totop {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  padding-block: 8px;
+}
+.st[data-theme="blush"] .st-tf-col h3 {
+  font-size: 16px;
+  font-weight: 700;
+}
+.st[data-theme="blush"] .st-tf-socials a {
+  border-radius: 50%;
+}
+
+/* ── Elsewhere ───────────────────────────────────────────────────────────── */
+.st[data-theme="blush"] .st-btn {
+  border-radius: 9999px;
+}
+.st[data-theme="blush"] .st-btn-main,
+.st[data-theme="blush"] .st-search button {
+  background: var(--st-btn);
+}
+.st[data-theme="blush"] .st-btn-dark {
+  background: var(--st-brand);
+}
+.st[data-theme="blush"] .st-pdp .st-gallery-main,
+.st[data-theme="blush"] .st-pdp .st-buy {
+  background: #fff;
+  border-radius: 16px;
+}
+.st[data-theme="blush"] .st-buy-price b {
+  color: #ef4444;
+}
+.st[data-theme="blush"] .st-ptab[aria-selected="true"] {
+  background: var(--st-brand);
+  border-color: var(--st-brand);
+}
+
+/* ── Phone ───────────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .st[data-theme="blush"] {
+    --th-row-h: 64px;
+    --th-logo-h: 40px;
+    --th-hero-ratio: 3 / 4;
+  }
+  .st[data-theme="blush"] .st-th-cats .st-th-head h2 {
+    font-size: 24px;
+    gap: 12px;
+  }
+  .st[data-theme="blush"] .st-card-salla .st-th-quick {
+    display: none;
+  }
+  .st[data-theme="blush"] .st-card-salla .st-card-title {
+    font-size: 13px;
+  }
+  .st[data-theme="blush"] .st-card-salla .st-btn {
+    font-size: 12px;
+  }
+}

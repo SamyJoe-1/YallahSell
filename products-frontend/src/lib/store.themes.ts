@@ -14,19 +14,19 @@
  * Keep `STORE_THEME_IDS` in step with `backend/src/landing/landing.store.themes.ts`.
  */
 
-export const STORE_THEME_IDS = ["classic", "moonlight", "heritage", "blossom", "coral", "emerald"] as const;
+export const STORE_THEME_IDS = ["classic", "moonlight", "heritage", "blossom", "coral", "emerald", "petal", "blush", "velvet", "deals"] as const;
 export type StoreThemeId = (typeof STORE_THEME_IDS)[number];
 
 export interface StoreThemeSpec {
   id: StoreThemeId;
   /** Font variable (set on `.st` by `storeFontVars`) that leads the stack. */
-  font: "tajawal" | "naskh" | "plex" | "almarai";
+  font: "tajawal" | "naskh" | "plex" | "almarai" | "cairo" | "messiri";
   /** Header layout. */
   header: "classic" | "drawer" | "search" | "center" | "overlay";
   /** Thin utility bar above the header (language, contact). */
   topbar: boolean;
-  /** Where the store's announcement sits. */
-  announce: "top" | "under-header" | "after-hero";
+  /** Where the store's announcement sits ("ticker": scrolling, inside the header). */
+  announce: "top" | "under-header" | "after-hero" | "ticker";
   /** Product card. */
   card: "classic" | "shine" | "tile" | "salla";
   /** Section heading. */
@@ -43,7 +43,7 @@ export interface StoreThemeSpec {
 }
 
 /** Bump when any `public/store-themes/*.css` changes — the files are cached immutable. */
-const CSS_VERSION = "11";
+const CSS_VERSION = "15";
 const css = (id: string) => `/store-themes/${id}.css?v=${CSS_VERSION}`;
 
 export const STORE_THEMES: Record<StoreThemeId, StoreThemeSpec> = {
@@ -142,6 +142,75 @@ export const STORE_THEMES: Record<StoreThemeId, StoreThemeSpec> = {
     footer: "light",
     hero: "full",
     css: css("emerald"),
+  },
+  // White header (search at the start, big centred logo, bold menu row),
+  // edge-to-edge 16:9 slider, 160px circles, square bordered cards with
+  // outline buttons, brand-coloured footer over a deeper bottom bar.
+  petal: {
+    id: "petal",
+    font: "cairo",
+    header: "center",
+    topbar: false,
+    announce: "top",
+    card: "salla",
+    head: "center-sub",
+    rows: "slider",
+    cats: "circles",
+    footer: "brand",
+    hero: "full",
+    css: css("petal"),
+  },
+  // Fixed brand bar with a scrolling announcement, labelled menu at the
+  // start, logo centred; rounded white cards with pill buttons four to a
+  // slider; headings at the start with an underlined "view more"; footer in
+  // the brand colour with a back-to-top strip.
+  blush: {
+    id: "blush",
+    font: "almarai",
+    header: "drawer",
+    topbar: false,
+    announce: "ticker",
+    card: "salla",
+    head: "start-more",
+    rows: "slider",
+    cats: "circles",
+    footer: "dark",
+    hero: "full",
+    css: css("blush"),
+  },
+  // Soft grey page, white three-row header with brand links, tall photo
+  // hero, big rounded category pictures, transparent cards with brand titles
+  // and rounded buttons, blush review band and footer.
+  velvet: {
+    id: "velvet",
+    font: "messiri",
+    header: "center",
+    topbar: false,
+    announce: "under-header",
+    card: "salla",
+    head: "center-sub",
+    rows: "slider",
+    cats: "tiles",
+    footer: "brand",
+    hero: "full",
+    css: css("velvet"),
+  },
+  // Price-list look: logo + wide pill search, navy rounded hero panel, square
+  // icon tiles, five white cards to a row with the price set large, footer
+  // band in the brand colour over a near-black bar.
+  deals: {
+    id: "deals",
+    font: "cairo",
+    header: "search",
+    topbar: false,
+    announce: "top",
+    card: "salla",
+    head: "start-more",
+    rows: "grid",
+    cats: "circles",
+    footer: "brand",
+    hero: "inset",
+    css: css("deals"),
   },
 };
 

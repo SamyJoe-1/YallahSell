@@ -5,7 +5,7 @@
  * allow-list (`backend/src/landing/landing.store.themes.ts`) carry the same
  * ids — keep the three in step.
  */
-export const THEME_IDS = ["classic", "moonlight", "heritage", "blossom", "coral", "emerald"] as const;
+export const THEME_IDS = ["classic", "moonlight", "heritage", "blossom", "coral", "emerald", "petal", "blush", "velvet", "deals"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
 export interface ThemePreset {
@@ -97,6 +97,34 @@ export const THEMES: ThemePreset[] = [
     button: "#253632",
     accent: "#c9a96e",
     preview: { page: "#ffffff", header: "transparent", headerInk: "#ffffff", layout: "overlay", hero: "full", card: "outline", footer: "#f9fafb" },
+  },
+  {
+    id: "petal",
+    brand: "#f34992",
+    button: "#f34992",
+    accent: "#dc2626",
+    preview: { page: "#ffffff", header: "#ffffff", headerInk: "#000000", layout: "center", hero: "full", card: "outline", footer: "#f34992" },
+  },
+  {
+    id: "blush",
+    brand: "#794642",
+    button: "#e69488",
+    accent: "#ef4444",
+    preview: { page: "#f5f5f5", header: "#794642", headerInk: "#ffffff", layout: "drawer", hero: "full", card: "box", footer: "#794642" },
+  },
+  {
+    id: "velvet",
+    brand: "#ee2f5c",
+    button: "#ee2f5c",
+    accent: "#feb3c7",
+    preview: { page: "#f7fafc", header: "#ffffff", headerInk: "#ee2f5c", layout: "center", hero: "full", card: "tile", footer: "#feb3c7" },
+  },
+  {
+    id: "deals",
+    brand: "#f59125",
+    button: "#0c1630",
+    accent: "#086ca8",
+    preview: { page: "#fafafa", header: "#ffffff", headerInk: "#0c1630", layout: "search", hero: "inset", card: "box", footer: "#f59125" },
   },
 ];
 

@@ -1,4 +1,4 @@
-import { Almarai, IBM_Plex_Sans_Arabic, Noto_Naskh_Arabic } from "next/font/google";
+import { Almarai, Cairo, El_Messiri, IBM_Plex_Sans_Arabic, Noto_Naskh_Arabic } from "next/font/google";
 import type { StoreThemeSpec } from "./store.themes";
 
 /**
@@ -32,11 +32,28 @@ const almarai = Almarai({
   preload: false,
 });
 
+const cairo = Cairo({
+  subsets: ["arabic"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-st-cairo",
+  display: "swap",
+  preload: false,
+});
+const messiri = El_Messiri({
+  subsets: ["arabic"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-st-messiri",
+  display: "swap",
+  preload: false,
+});
+
 const VARS: Record<StoreThemeSpec["font"], string> = {
   tajawal: "",
   naskh: naskh.variable,
   plex: plex.variable,
   almarai: almarai.variable,
+  cairo: cairo.variable,
+  messiri: messiri.variable,
 };
 
 /** Class that defines the theme's font variable on `.st` (empty for the base). */

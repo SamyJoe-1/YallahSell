@@ -1,0 +1,454 @@
+/*
+  PETAL. Linked only for stores with theme "petal".
+  Mirrors the reference measured at 1440 / 390: a white 176px header (search
+  at the start, an 80px logo centred, account + cart at the end, a bold
+  centred menu row), an edge-to-edge 16:9 slider with round white arrows,
+  white feature cards, 160px category circles, big centred titles with no
+  rules, square white cards with a hairline border (300px, 20px apart), two
+  40px discs at the photo's foot, outline buttons (r12) in the brand colour,
+  6px banners, soft-shadowed reviews and a brand-coloured footer over a
+  deeper bottom bar.
+*/
+.st[data-theme="petal"] {
+  --st-ink: #000;
+  --st-ink-2: #1f2937;
+  --st-ink-3: #6b7280;
+  --st-line: #e5e7eb;
+  --st-soft: #f9fafb;
+  --st-r: 6px;
+
+  --th-header-bg: #fff;
+  --th-header-solid: #fff;
+  --th-header-ink: #000;
+  --th-header-line: 0 0 0 transparent;
+  --th-header-shadow: 0 0 5px 0 rgba(0, 0, 0, 0.1);
+  --th-row-h: 104px;
+  --th-logo-h: 80px;
+  --th-wordmark: 32px;
+  --th-nav-pad: 8px 12px;
+  --th-nav-ink: #000;
+  --th-count-bg: var(--st-brand);
+  --th-announce-bg: var(--st-brand);
+  --th-announce-ink: #fff;
+  --th-hero-ratio: 16 / 9;
+
+  --th-sec-pad: 0;
+  --th-head-mb: 32px;
+  --th-h2: 36px;
+  --th-h2-m: 22px;
+  --th-h2-w: 700;
+  --th-h2-ink: #000;
+  --th-sub-ink: #6b7280;
+
+  --th-card-w: 300px;
+  --th-gap: 20px;
+  --th-card-w-m: 165px;
+  --th-gap-m: 10px;
+  --th-arrow-top: 136px;
+  --th-arrow-x: 6px;
+  --th-btn-r: 12px;
+
+  --th-card-bg: #fff;
+  --th-card-r: 0;
+  --th-card-border: 0.83px solid #bcbbb8;
+  --th-card-pad: 12px 15px 15px;
+  --th-card-gap: 0;
+  --th-card-hover-shadow: 0 10px 20px -12px rgba(0, 0, 0, 0.18);
+  --th-off-bg: #dc2626;
+  --th-best-bg: #000;
+
+  --th-circ: 160px;
+  --th-circ-gap: 24px;
+  --th-circ-m: 96px;
+  --th-circ-font: 16px;
+  --th-ring-bg: #f9fafb;
+
+  --tf-bg: var(--st-brand);
+  --tf-ink: #fff;
+  --tf-mt: 80px;
+  --tf-line: rgba(255, 255, 255, 0.25);
+  --tf-chip-bg: rgba(255, 255, 255, 0.18);
+  --tf-chip-ink: #fff;
+  --tf-bottom-bg: color-mix(in srgb, var(--st-brand) 72%, #f0005a);
+  --tf-bottom-ink: #fff;
+
+  background: #fff;
+}
+/* 1436 container, 30px gutters. */
+.st[data-theme="petal"] .st-wrap {
+  max-width: 1500px;
+  padding-inline: 30px;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-th {
+  background: #fff;
+}
+.st[data-theme="petal"] .st-th-row {
+  align-items: center;
+}
+.st[data-theme="petal"] .st-th-icon {
+  width: 40px;
+  height: 40px;
+}
+.st[data-theme="petal"] .st-th-logo img {
+  max-height: 80px;
+}
+.st[data-theme="petal"] .st-th-nav {
+  min-height: 72px;
+  align-items: flex-start;
+  gap: 0;
+}
+.st[data-theme="petal"] .st-th-nav a {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.st[data-theme="petal"] .st-th-nav a:hover {
+  color: var(--st-brand);
+}
+.st[data-theme="petal"] .st-th-announce {
+  font-size: 14px;
+  font-weight: 700;
+  padding: 10px;
+}
+
+/* ── Hero: edge to edge, round white arrows riding the sides ─────────────── */
+.st[data-theme="petal"] .st-hero-nav {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+.st[data-theme="petal"] .st-hero-dots button {
+  background: rgba(255, 255, 255, 0.55);
+}
+.st[data-theme="petal"] .st-hero-dots button[aria-current] {
+  background: var(--st-brand);
+}
+
+/* ── Sections ────────────────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-th-section {
+  padding-block: 0;
+  margin-top: 64px;
+}
+.st[data-theme="petal"] .st-th-head h2 {
+  line-height: 44px;
+}
+.st[data-theme="petal"] .st-th-head .st-th-divider {
+  display: none;
+}
+.st[data-theme="petal"] .st-th-head p {
+  font-size: 16px;
+}
+.st[data-theme="petal"] .st-th-morewrap {
+  margin-top: 24px;
+}
+.st[data-theme="petal"] .st-th-more {
+  height: 46px;
+  padding: 8px 24px 10px;
+  border-radius: 12px;
+  border-color: var(--st-brand);
+  color: var(--st-brand);
+  font-size: 14px;
+  font-weight: 700;
+}
+.st[data-theme="petal"] .st-rs-btn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: #fff;
+  color: #000;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.15);
+}
+
+/* ── Card ────────────────────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-card-salla {
+  min-height: 453px;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-media {
+  aspect-ratio: auto;
+  height: 272px;
+  border-radius: 0;
+  background: #fff;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-img {
+  object-fit: contain;
+}
+.st[data-theme="petal"] .st-card-salla .st-th-off,
+.st[data-theme="petal"] .st-card-salla .st-th-best,
+.st[data-theme="petal"] .st-card-salla .st-th-tag {
+  padding: 4px 8px;
+  border-radius: 0;
+  font-size: 11px;
+}
+/* The eye sits in a white disc at the photo's foot, brand-coloured glyph. */
+.st[data-theme="petal"] .st-card-salla .st-th-quick {
+  top: 222px;
+  left: calc(50% - 20px);
+  width: 40px;
+  height: 40px;
+  opacity: 1;
+  background: #fff;
+  color: var(--st-brand);
+  box-shadow: 0 0 10px 2px rgba(0, 0, 0, 0.06);
+}
+.st[data-theme="petal"] .st-card-salla .st-card-body {
+  text-align: center;
+  align-items: stretch;
+  gap: 0;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-title {
+  min-height: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 22px;
+  color: #000;
+  -webkit-line-clamp: 1;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-price {
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  min-height: 28px;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-price b {
+  order: -1;
+  color: #dc2626;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 28px;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-price s {
+  font-size: 15px;
+  color: #000;
+}
+.st[data-theme="petal"] .st-card-salla .st-card-offer,
+.st[data-theme="petal"] .st-card-salla .st-card-free {
+  display: none;
+}
+.st[data-theme="petal"] .st-card-salla .st-btn {
+  height: 46px;
+  margin-top: 12px;
+  padding: 8px 24px 10px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--st-btn);
+  box-shadow: inset 0 0 0 1px var(--st-btn);
+  font-size: 14px;
+  font-weight: 700;
+}
+.st[data-theme="petal"] .st-card-salla .st-btn:hover {
+  filter: none;
+  background: var(--st-btn);
+  color: #fff;
+}
+
+/* ── Categories, banners ─────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-th-circlename {
+  font-weight: 600;
+}
+.st[data-theme="petal"] .st-th-ring {
+  box-shadow: 0 0 0 1px #f3f4f6;
+}
+.st[data-theme="petal"] .st-promo {
+  border-radius: 6px;
+}
+
+/* ── Feature cards: three white cards ────────────────────────────────────── */
+.st[data-theme="petal"] .st-features {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.st[data-theme="petal"] .st-features li {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 174px;
+  padding: 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 4px;
+  background: #fff;
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+  text-align: center;
+}
+.st[data-theme="petal"] .st-feature-ic {
+  color: var(--st-brand);
+}
+.st[data-theme="petal"] .st-feature-txt {
+  gap: 4px;
+  justify-items: center;
+}
+.st[data-theme="petal"] .st-feature-txt b {
+  font-size: 18px;
+  font-weight: 700;
+  color: #000;
+}
+.st[data-theme="petal"] .st-feature-txt span {
+  font-size: 16px;
+  line-height: 24px;
+  color: #000;
+}
+
+/* ── Reviews ─────────────────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-th-reviews .st-th-head h2 {
+  font-size: 30px;
+}
+.st[data-theme="petal"] .st-th-review {
+  padding: 22.4px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(50, 50, 105, 0.15), 0 1px 1px rgba(0, 0, 0, 0.05);
+}
+.st[data-theme="petal"] .st-th-review-av {
+  background: color-mix(in srgb, var(--st-brand) 12%, #fff);
+  color: var(--st-brand);
+}
+
+/* ── Footer: brand band, deeper bottom bar ───────────────────────────────── */
+.st[data-theme="petal"] .st-tf-cols {
+  padding-block: 56px 40px;
+}
+.st[data-theme="petal"] .st-tf-col h3 {
+  margin-bottom: 16px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.st[data-theme="petal"] .st-tf-col ul {
+  font-size: 16px;
+}
+.st[data-theme="petal"] .st-tf-bottomrow {
+  min-height: 64px;
+  font-size: 15px;
+}
+
+/* ── Elsewhere ───────────────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-btn {
+  border-radius: 12px;
+}
+.st[data-theme="petal"] .st-btn-main,
+.st[data-theme="petal"] .st-btn-dark,
+.st[data-theme="petal"] .st-search button {
+  background: var(--st-brand);
+}
+.st[data-theme="petal"] .st-gallery-main {
+  border-radius: 0;
+  box-shadow: none;
+  border: 0.83px solid #bcbbb8;
+}
+.st[data-theme="petal"] .st-buy-price b {
+  color: #dc2626;
+}
+.st[data-theme="petal"] .st-tabs-head a:first-child {
+  border-color: var(--st-brand);
+  color: var(--st-brand);
+}
+
+/* ── 089 content blocks ──────────────────────────────────────────────────── */
+.st[data-theme="petal"] .st-tri {
+  gap: 20px;
+}
+.st[data-theme="petal"] .st-tri .st-promo,
+.st[data-theme="petal"] .st-tile,
+.st[data-theme="petal"] .st-story-media,
+.st[data-theme="petal"] .st-cd {
+  border-radius: 6px;
+}
+.st[data-theme="petal"] .st-ptab {
+  border-radius: 12px;
+  border-color: var(--st-brand);
+  color: var(--st-brand);
+  font-weight: 700;
+}
+.st[data-theme="petal"] .st-ptab[aria-selected="true"] {
+  color: #fff;
+}
+.st[data-theme="petal"] .st-faq {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 4px 20px;
+}
+.st[data-theme="petal"] .st-faq-item:last-child {
+  border-bottom: 0;
+}
+
+/* ── Tablet ──────────────────────────────────────────────────────────────── */
+@media (max-width: 1023px) {
+  .st[data-theme="petal"] {
+    --th-row-h: 80px;
+    --th-logo-h: 60px;
+  }
+  .st[data-theme="petal"] .st-th-logo img {
+    max-height: 60px;
+  }
+  .st[data-theme="petal"] .st-features {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .st[data-theme="petal"] .st-tf-cols {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* ── Phone ───────────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .st[data-theme="petal"] {
+    --th-row-h: 72px;
+    --th-head-mb: 20px;
+  }
+  .st[data-theme="petal"] .st-wrap {
+    padding-inline: 10px;
+  }
+  .st[data-theme="petal"] .st-th-logo img {
+    max-height: 56px;
+  }
+  .st[data-theme="petal"] .st-th-section {
+    margin-top: 36px;
+  }
+  .st[data-theme="petal"] .st-th-head h2 {
+    line-height: 30px;
+  }
+  .st[data-theme="petal"] .st-card-salla {
+    min-height: 0;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-card-media {
+    height: 170px;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-card-body {
+    padding-inline: 6px;
+    padding-bottom: 8px;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-card-title {
+    -webkit-line-clamp: 2;
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-card-price b {
+    font-size: 15px;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-card-price s {
+    font-size: 13px;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-btn {
+    height: 40px;
+    padding: 6px;
+    font-size: 13px;
+  }
+  .st[data-theme="petal"] .st-card-salla .st-th-quick {
+    display: none;
+  }
+  .st[data-theme="petal"] .st-tf-cols {
+    grid-template-columns: 1fr;
+  }
+}

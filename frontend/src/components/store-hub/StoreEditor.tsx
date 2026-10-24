@@ -130,6 +130,10 @@ const THEME_BLOCKS: Record<string, StoreSectionType[]> = {
   blossom: ["slider", "features", "categories", "product_tabs", "brands", "double_banner", "faq", "testimonials"],
   coral: ["countdown", "best_sellers", "image_tiles", "categories", "banner", "features", "faq"],
   emerald: ["best_sellers", "banner", "triple_banner", "product_tabs", "slider", "features"],
+  petal: ["features", "categories", "banner", "best_sellers", "slider", "category_row", "testimonials"],
+  blush: ["categories", "triple_banner", "best_sellers", "category_row", "brands", "features", "faq", "testimonials"],
+  velvet: ["image_tiles", "best_sellers", "features", "story", "banner", "testimonials"],
+  deals: ["categories", "best_sellers", "new_arrivals", "category_row", "countdown", "brands"],
 };
 /** The panel a section opens when clicked in the preview. */
 const SECTION_PANEL: Partial<Record<StoreSectionType, PanelKey>> = {

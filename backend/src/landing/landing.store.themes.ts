@@ -11,6 +11,10 @@ export const STORE_THEMES = [
   'blossom',
   'coral',
   'emerald',
+  'petal',
+  'blush',
+  'velvet',
+  'deals',
 ] as const;
 export type StoreTheme = (typeof STORE_THEMES)[number];
 
