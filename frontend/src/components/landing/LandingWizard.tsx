@@ -770,7 +770,7 @@ function Step1Who({
  * pinned outside it and always in view.
  */
 
-function Step2Product({
+export function Step2Product({
   t,
   search,
   onSearch,
@@ -844,7 +844,8 @@ function Step2Product({
  * STEP 4 — Your offer
  * ══════════════════════════════════════════════════════════════════════════ */
 
-function Step4Details({
+export function Step4Details({
+  hideBrand = false,
   t,
   skus,
   setSkus,
@@ -867,6 +868,8 @@ function Step4Details({
   setFeeProfileId,
   feeProfileOptions,
 }: {
+  /** Store product form: the brand is the STORE's, not asked per product. */
+  hideBrand?: boolean;
   t: (k: MessageKey) => string;
   skus: LandingEditorSku[];
   setSkus: React.Dispatch<React.SetStateAction<LandingEditorSku[]>>;
@@ -959,18 +962,22 @@ function Step4Details({
           hint={`/lp/${slug || "…"}`}
         />
         <TextField label={t("lp.field.badge")} maxLength={60} value={badge} onChange={setBadge} />
-        <TextField
-          label={t("lp.field.brand")}
-          name="merchantName"
-          required
-          maxLength={120}
-          value={brandName}
-          onChange={(v) => {
-            setBrandName(v);
-            if (!brandMark) setBrandMark([...v.trim()][0] ?? "");
-          }}
-        />
-        <TextField label={t("lp.field.mark")} maxLength={2} value={brandMark} onChange={setBrandMark} />
+        {hideBrand ? null : (
+          <>
+            <TextField
+              label={t("lp.field.brand")}
+              name="merchantName"
+              required
+              maxLength={120}
+              value={brandName}
+              onChange={(v) => {
+                setBrandName(v);
+                if (!brandMark) setBrandMark([...v.trim()][0] ?? "");
+              }}
+            />
+            <TextField label={t("lp.field.mark")} maxLength={2} value={brandMark} onChange={setBrandMark} />
+          </>
+        )}
 
         {market === "wholesale" ? (
           <SearchSelectField

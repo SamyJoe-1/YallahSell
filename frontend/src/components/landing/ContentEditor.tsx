@@ -287,6 +287,7 @@ export function ContentEditor({
   currency,
   template,
   locale,
+  slim = false,
 }: {
   t: (k: MessageKey) => string;
   value: LandingContentState;
@@ -295,6 +296,10 @@ export function ContentEditor({
   currency: string;
   template: LandingTemplate | null;
   locale: LandingLocale;
+  /** Store product form: only the PRODUCT's own content (quantity offers,
+   *  free shipping / countdown, description blocks). Look, sections, trust,
+   *  reviews, wording and checkout belong to the store, not to a product. */
+  slim?: boolean;
 }) {
   const set = <K extends keyof LandingContentState>(
     k: K,
@@ -309,7 +314,7 @@ export function ContentEditor({
 
   return (
     <div className="flex flex-col gap-5">
-      <HubTabs<ContentPart>
+      {!slim ? <HubTabs<ContentPart>
         size="sm"
         value={part}
         onChange={setPart}
@@ -330,8 +335,8 @@ export function ContentEditor({
             badge: waErr ? 1 : undefined,
           },
         ]}
-      />
-      {part === "offers" ? (
+      /> : null}
+      {slim || part === "offers" ? (
         <>
           {/* ── Quantity offers ─────────────────────────────────────────────── */}
           <Section title={t("lp.offers.title")} hint={t("lp.offers.hint")}>
@@ -467,7 +472,7 @@ export function ContentEditor({
           </Section>
         </>
       ) : null}
-      {part === "look" ? (
+      {!slim && part === "look" ? (
         <>
           {/* ── Look ────────────────────────────────────────────────────────── */}
           <Section title={t("lp.look.title")} hint={t("lp.look.hint")}>
@@ -516,7 +521,7 @@ export function ContentEditor({
           ) : null}
         </>
       ) : null}
-      {part === "offers" ? (
+      {slim || part === "offers" ? (
         <>
           {/* ── Offer, delivery, countdown ──────────────────────────────────── */}
           <Section title={t("lp.offer.title")}>
@@ -546,10 +551,10 @@ export function ContentEditor({
           </Section>
         </>
       ) : null}
-      {part === "content" ? (
+      {slim || part === "content" ? (
         <>
           {/* ── Trust strip ─────────────────────────────────────────────────── */}
-          <Section title={t("lp.trust.title")} hint={t("lp.trust.hint")}>
+          {!slim ? <Section title={t("lp.trust.title")} hint={t("lp.trust.hint")}>
             <ListEditor
               t={t}
               items={value.trust}
@@ -579,7 +584,7 @@ export function ContentEditor({
                 </div>
               )}
             />
-          </Section>
+          </Section> : null}
 
           {/* ── FAQ / details ───────────────────────────────────────────────── */}
           <Section title={t("lp.details.title")} hint={t("lp.details.hint")}>
@@ -619,7 +624,7 @@ export function ContentEditor({
           </Section>
         </>
       ) : null}
-      {part === "reviews" ? (
+      {!slim && part === "reviews" ? (
         <>
           {/* ── Reviews ─────────────────────────────────────────────────────── */}
           <Section title={t("lp.reviews.title")} hint={t("lp.reviews.hint")}>
@@ -665,7 +670,7 @@ export function ContentEditor({
           </Section>
         </>
       ) : null}
-      {part === "content" ? (
+      {!slim && part === "content" ? (
         <>
           {/* ── Editorial (that template only) ──────────────────────────────── */}
           {template === "editorial" && value.editorial ? (
@@ -694,7 +699,7 @@ export function ContentEditor({
           ) : null}
         </>
       ) : null}
-      {part === "checkout" ? (
+      {!slim && part === "checkout" ? (
         <>
           {/* ── Wording ─────────────────────────────────────────────────────── */}
           <Section title={t("lp.copy.title")} hint={t("lp.copy.hint")}>
@@ -755,12 +760,14 @@ export function ContentEditor({
           </Section>
         </>
       ) : null}
-      <p className="text-xs text-[var(--text-muted)]">
-        {t("lp.content.locale").replace(
-          "{l}",
-          locale === "ar" ? "العربية" : "English",
-        )}
-      </p>
+      {!slim ? (
+        <p className="text-xs text-[var(--text-muted)]">
+          {t("lp.content.locale").replace(
+            "{l}",
+            locale === "ar" ? "العربية" : "English",
+          )}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -166,7 +166,7 @@ export function StoreHub({
           />
           {tab === "overview" ? <OverviewTab s={s} go={go} merchantId={mid} /> : null}
           {tab === "products" ? (
-            <ProductsTab key={version} s={s} merchantId={mid} isStaff={isStaff} onChanged={load} />
+            <ProductsTab key={version} s={s} merchantId={mid} isStaff={isStaff} onChanged={load} sub={sub} go={go} />
           ) : null}
           {tab === "categories" ? <CategoriesTab key={version} s={s} merchantId={mid} /> : null}
           {tab === "abandoned" ? <LandingLeadsTable embedded merchantId={mid} /> : null}

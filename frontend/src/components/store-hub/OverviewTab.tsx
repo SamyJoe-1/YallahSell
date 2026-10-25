@@ -17,7 +17,7 @@ import {
 import { useI18n, type MessageKey } from "@/lib/i18n";
 import { formatMoney } from "@/lib/api/wallet";
 import type { StoreSettings } from "@/lib/api/landing";
-import { Kpi, Panel, productHref } from "./hub-ui";
+import { Kpi, Panel } from "./hub-ui";
 import type { HubTab } from "./StoreHub";
 
 /**
@@ -118,12 +118,13 @@ export function OverviewTab({
 
         <Panel title={t("hub.quick")}>
           <div className="flex flex-col gap-2">
-            <Link
-              href={productHref(merchantId)}
+            <button
+              type="button"
+              onClick={() => go("products", "new")}
               className="flex items-center gap-2 rounded-[var(--radius-md)] bg-[var(--brand)] px-3 py-2.5 text-sm font-semibold text-white hover:brightness-110"
             >
               <Plus className="h-4 w-4" /> {t("hub.products.add")}
-            </Link>
+            </button>
             <QuickLink icon={Package} label={t("hub.tab.products")} sub={`${st.livePages} ${t("lp.status.approved")} · ${st.pendingPages} ${t("lp.status.pending")}`} onClick={() => go("products")} />
             <QuickLink icon={Palette} label={t("hub.tab.design")} onClick={() => go("design")} />
           </div>

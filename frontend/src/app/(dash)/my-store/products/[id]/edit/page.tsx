@@ -1,13 +1,20 @@
-"use client";
+import { notFound, redirect } from "next/navigation";
 
-import { useParams } from "next/navigation";
-import { LandingWizard } from "@/components/landing/LandingWizard";
-import { ErrorState } from "@/components/feedback/ErrorState";
-
-export default function EditLandingPage() {
-  const params = useParams<{ id: string }>();
-  const id = params?.id;
+/**
+ * The product form lives INSIDE the store hub now (My Store → Products). This
+ * route only keeps old links and bookmarks working.
+ */
+export default async function EditProductRedirect({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { id } = await params;
   // CHAR(7), string everywhere — never Number(), which eats a leading zero.
-  if (!id || !/^\d{7}$/.test(id)) return <ErrorState code={404} />;
-  return <LandingWizard pageId={id} />;
+  if (!/^\d{7}$/.test(id)) notFound();
+  const sp = await searchParams;
+  const merchant = typeof sp.merchant === "string" && /^\d+$/.test(sp.merchant) ? sp.merchant : null;
+  redirect(merchant ? `/stores/${merchant}?tab=products&sub=${id}` : `/my-store?tab=products&sub=${id}`);
 }

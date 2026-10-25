@@ -172,14 +172,3 @@ export function SaveBar({
     </div>
   );
 }
-
-/**
- * 086 — product create/edit URL. For staff working on a merchant's store it
- * carries the merchant (pre-selected in the wizard) and where to come back to.
- */
-export function productHref(merchantId?: string, pageId?: string): string {
-  const path = pageId ? `/my-store/products/${pageId}/edit` : "/my-store/products/new";
-  if (!merchantId) return path;
-  const q = new URLSearchParams({ merchant: merchantId, back: `/stores/${merchantId}?tab=products` });
-  return `${path}?${q.toString()}`;
-}

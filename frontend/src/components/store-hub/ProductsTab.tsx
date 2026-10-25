@@ -17,7 +17,9 @@ import {
   type StorePageRow,
   type StoreSettings,
 } from "@/lib/api/landing";
-import { Panel, productHref } from "./hub-ui";
+import { Panel } from "./hub-ui";
+import { StoreProductForm } from "./StoreProductForm";
+import type { HubTab } from "./StoreHub";
 
 const STORE_ORIGIN = process.env.NEXT_PUBLIC_CATALOG_URL ?? "";
 
@@ -32,15 +34,35 @@ export function ProductsTab({
   merchantId,
   isStaff,
   onChanged,
+  sub,
+  go,
 }: {
   s: StoreSettings;
   merchantId?: string;
   isStaff: boolean;
   onChanged: () => void;
+  /** `new` | a page id → the product form, inside this same tab. */
+  sub?: string;
+  go: (tab: HubTab, sub?: string) => void;
 }) {
   const { t } = useI18n();
   const [rows, setRows] = React.useState<StorePageRow[]>(s.pages);
   const [menu, setMenu] = React.useState<string | null>(null);
+
+  if (sub) {
+    return (
+      <StoreProductForm
+        s={s}
+        merchantId={merchantId}
+        pageId={sub === "new" ? undefined : sub}
+        onClose={() => go("products")}
+        onSaved={() => {
+          go("products");
+          onChanged();
+        }}
+      />
+    );
+  }
 
   const persist = async (next: StorePageRow[]) => {
     const prev = rows;
@@ -74,12 +96,13 @@ export function ProductsTab({
               <ShieldCheck className="h-3.5 w-3.5" /> {t("hub.products.review")}
             </Link>
           ) : null}
-          <Link
-            href={productHref(merchantId)}
+          <button
+            type="button"
+            onClick={() => go("products", "new")}
             className="inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--brand)] px-3 text-sm font-semibold text-white hover:brightness-110"
           >
             <Plus className="h-4 w-4" /> {t("hub.products.add")}
-          </Link>
+          </button>
         </div>
       }
     >
@@ -99,13 +122,13 @@ export function ProductsTab({
                 ) : (
                   <span className="h-11 w-11 shrink-0 rounded-[var(--radius-sm)] bg-[var(--surface-muted)]" />
                 )}
-                <Link href={productHref(merchantId, p.id)} className="min-w-0 flex-1">
+                <button type="button" onClick={() => go("products", p.id)} className="min-w-0 flex-1 text-start">
                   <span className="block truncate text-sm font-medium hover:underline">{p.title}</span>
                   <span className="block truncate text-xs text-[var(--text-muted)]">
                     {p.countryCode}
                     {p.priceFrom ? ` · ${formatMoney(p.priceFrom.amount, p.priceFrom.currencyCode)}` : ""}
                   </span>
-                </Link>
+                </button>
                 <Pill tone={STATUS_TONE[p.status]}>{t(STATUS_LABEL[p.status])}</Pill>
                 <label className="hidden items-center gap-2 text-xs text-[var(--text-body)] sm:flex">
                   <Switch
@@ -136,7 +159,14 @@ export function ProductsTab({
                     <>
                       <div className="fixed inset-0 z-20" onClick={() => setMenu(null)} />
                       <div className="absolute end-0 top-9 z-30 w-52 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] py-1 text-sm shadow-lg">
-                        <MenuItem icon={Pencil} label={t("act.edit")} href={productHref(merchantId, p.id)} />
+                        <MenuItem
+                          icon={Pencil}
+                          label={t("act.edit")}
+                          onClick={() => {
+                            setMenu(null);
+                            go("products", p.id);
+                          }}
+                        />
                         {live && s.slug ? (
                           <MenuItem icon={Eye} label={t("hub.products.viewStore")} href={`${origin}/s/${s.slug}/p/${p.slug}`} external />
                         ) : null}
