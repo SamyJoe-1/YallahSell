@@ -445,6 +445,7 @@ export class QsShipmentService {
        WHERE id = ${row.id}`;
     // The order now has an AWB — the orders list must show it at once.
     await this.orders.invalidateQs(o.id);
+    await this.purgeStaleRows(o.id, epoch);
     const moved = opts.moveOrders
       ? await this.moveToDip(row, o.status, opts.actorId, opts.source)
       : false;
@@ -848,20 +849,22 @@ export class QsShipmentService {
   async forgiveAttempts(orderIds: bigint[]): Promise<void> {
     if (orderIds.length === 0) return;
     await this.db.$executeRaw(Prisma.sql`
-      UPDATE qs_shipments
-         SET attempts = 0, state = 'failed', last_error = NULL
-       WHERE order_id IN (${Prisma.join(orderIds)})
-         AND awb IS NULL AND state IN ('failed','out_of_stock')`);
+      UPDATE qs_shipments s
+        JOIN orders o ON o.id = s.order_id AND o.epoch = s.epoch
+         SET s.attempts = 0, s.state = 'failed', s.last_error = NULL
+       WHERE s.order_id IN (${Prisma.join(orderIds)})
+         AND s.awb IS NULL AND s.state IN ('failed','out_of_stock')`);
   }
 
   /** Reset the attempt counter so the next run (or a manual push) tries again. */
   async retry(shipmentIds: bigint[]): Promise<number> {
     if (shipmentIds.length === 0) return 0;
     return this.db.$executeRaw(Prisma.sql`
-      UPDATE qs_shipments
-         SET attempts = 0, state = 'failed', last_error = NULL
-       WHERE id IN (${Prisma.join(shipmentIds)})
-         AND awb IS NULL AND state IN ('failed','out_of_stock')`);
+      UPDATE qs_shipments s
+        JOIN orders o ON o.id = s.order_id AND o.epoch = s.epoch
+         SET s.attempts = 0, s.state = 'failed', s.last_error = NULL
+       WHERE s.id IN (${Prisma.join(shipmentIds)})
+         AND s.awb IS NULL AND s.state IN ('failed','out_of_stock')`);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -917,7 +920,21 @@ export class QsShipmentService {
         final_moved_at = NULL, order_moved_at = NULL,
         pushed_at = COALESCE(pushed_at, NOW())`;
     await this.orders.invalidateQs(o.id);
+    await this.purgeStaleRows(o.id, epoch);
     return true;
+  }
+
+  /**
+   * A Reset raises the epoch and leaves the old epoch's un-shipped row behind
+   * (failed / out_of_stock, no AWB). Once the order holds a parcel those rows
+   * are dead history that nothing reads — drop them so one order = one live row.
+   * Rows with an AWB (and their tracking events) are never touched.
+   */
+  private async purgeStaleRows(orderId: bigint, epoch: number): Promise<void> {
+    await this.db.$executeRaw`
+      DELETE FROM qs_shipments
+       WHERE order_id = ${orderId} AND epoch <> ${epoch}
+         AND awb IS NULL AND state IN ('failed','out_of_stock')`;
   }
 
   /**
