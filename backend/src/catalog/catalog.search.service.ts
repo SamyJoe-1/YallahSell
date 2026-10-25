@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { absoluteMediaUrl } from '../common/public-urls';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -178,7 +179,7 @@ export class CatalogSearchService {
         id: String(row.id),
         slug: row.slug,
         title,
-        thumbnail: row.thumbnail ?? undefined,
+        thumbnail: absoluteMediaUrl(row.thumbnail),
         categoryName:
           pickLocale(locale, {
             ar: row.cat_ar,
