@@ -481,6 +481,9 @@ export class OrdersService {
     return { OR: or };
   }
 
+  /** Most distinct terms one pasted search will match; the rest are ignored. */
+  private static readonly MAX_SEARCH_TOKENS = 500;
+
   private static searchClause(term?: string | null): Prisma.OrderWhereInput {
     const q = term?.trim();
     if (!q) return {};
@@ -504,7 +507,11 @@ export class OrdersService {
     const looksLikeCode = (s: string): boolean =>
       s.includes('-') && /\d/.test(s);
 
-    const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
+    // Bounded so one paste cannot fan out into an unbounded `IN (...)`.
+    const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))].slice(
+      0,
+      OrdersService.MAX_SEARCH_TOKENS,
+    );
     if (tokens.length <= 1) {
       // Match the CLEANED token, never `q` — "X  X" and "X " both collapse to
       // one token, but `q` still carries the whitespace and would miss.

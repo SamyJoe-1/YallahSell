@@ -86,15 +86,16 @@ export class AdminListArgs {
    * NOT a client-supplied column list, which would let a caller search an
    * unindexed column and turn the search box into a scan generator.
    *
-   * NO length cap: sections that support it (orders, products) accept a pasted
-   * list of ids / references / SKU codes here, split it into tokens and match
-   * each through an indexed `IN`, so a long paste is bounded index ranges, not
-   * a scan. MySQL's `max_allowed_packet` is the only real ceiling.
+   * Sections that support it (orders, products) accept a pasted list of ids /
+   * references / SKU codes here. The length cap is generous enough for a long
+   * paste; the token count is bounded again in the service (see
+   * `OrdersService.MAX_SEARCH_TOKENS`), so each paste is still bounded index
+   * ranges, not a scan.
    */
   @Field({ nullable: true })
   @IsOptional()
   @IsString()
-  @MaxLength(1200)
+  @MaxLength(20000)
   search?: string;
 
   /**

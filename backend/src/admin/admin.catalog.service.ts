@@ -52,6 +52,11 @@ export interface ExportSkuRow {
   supplyModel: 'Drop-shipping' | 'Wholesale';
 }
 
+/** Most distinct terms one pasted product search will match. */
+const MAX_BULK_TOKENS = 500;
+/** Longest search still treated as a phrase (text arm). See loadProducts. */
+const MAX_PHRASE_WORDS = 6;
+
 @Injectable()
 export class AdminCatalogService {
   constructor(
@@ -174,7 +179,10 @@ export class AdminCatalogService {
     }
     if (args.search?.trim()) {
       const q = args.search.trim();
-      const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))];
+      const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))].slice(
+        0,
+        MAX_BULK_TOKENS,
+      );
       // Text arm: every word must match SOME column (AND across words, OR
       // across columns), so word order and which column holds a word do not
       // matter. Digits only → the product id and nothing else.
@@ -222,7 +230,15 @@ export class AdminCatalogService {
             product_skus: { some: { skuList: { code: { in: codes } } } },
           });
         }
-        if (codes.length && textWhere && 'AND' in textWhere) {
+        // The text arm costs ~3 relation joins PER WORD, and MySQL joins at
+        // most 61 tables per statement — so only a short phrase may run it. A
+        // pasted list of codes never reads as a phrase anyway.
+        if (
+          codes.length &&
+          tokens.length <= MAX_PHRASE_WORDS &&
+          textWhere &&
+          'AND' in textWhere
+        ) {
           or.push({ AND: textWhere.AND });
         }
         where.OR = or;
