@@ -17,7 +17,7 @@ import {
   normaliseHost,
   slugFromSubdomain,
   storeCnameTarget,
-  storeRoot,
+  domainsEnabled,
   storeHomeUrl,
   subdomainUrl,
 } from './store-domain.host';
@@ -98,7 +98,7 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
   }
 
   onModuleInit(): void {
-    if (!storeRoot()) return; // feature off — nothing to re-check
+    if (!domainsEnabled()) return; // feature off — nothing to re-check
     this.timer = setInterval(() => void this.tick(), LandingStoreDomainService.TICK_MS);
     this.timer.unref();
   }
@@ -113,7 +113,7 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
 
   async resolveHost(raw: string): Promise<StoreHostModel | null> {
     const host = normaliseHost(raw);
-    if (!host || !storeRoot()) return null;
+    if (!host || !domainsEnabled()) return null;
     const v = await this.cache.version(LandingStoreDomainService.NS);
     return this.cache.getOrLoad(`cat:lp:v${v}:host:${host}`, LandingStoreDomainService.TTL, () =>
       this.loadHost(host),
@@ -421,7 +421,7 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
 
   private toInfo(slug: string | null, row: DomainRow | null): StoreDomainInfoModel {
     return {
-      enabled: Boolean(storeRoot()),
+      enabled: domainsEnabled(),
       subdomainUrl: slug ? subdomainUrl(slug) : null,
       cnameTarget: storeCnameTarget(),
       homeUrl: slug ? storeHomeUrl(slug, row) : null,
@@ -441,7 +441,7 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
   }
 
   private assertEnabled(): void {
-    if (!storeRoot()) {
+    if (!domainsEnabled()) {
       throw AppException.validation('Custom domains are not available yet.');
     }
   }

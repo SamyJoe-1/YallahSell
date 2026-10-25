@@ -47,10 +47,20 @@ export function storeRoot(): StoreRoot | null {
 }
 
 export function storeCnameTarget(): string | null {
+  const explicit = (process.env.STORE_CNAME_TARGET ?? '').trim().toLowerCase();
+  if (explicit) return explicit;
   const root = storeRoot();
-  return root
-    ? (process.env.STORE_CNAME_TARGET ?? '').trim().toLowerCase() || `connect.${root.host}`
-    : null;
+  return root ? `connect.${root.host}` : null;
+}
+
+/**
+ * Custom domains are on when we know what sellers should CNAME to. That is
+ * true with a root (subdomains + custom domains) OR with only an explicit
+ * STORE_CNAME_TARGET ("path mode": stores stay on `<catalog>/s/<slug>`, sellers
+ * may still bring their own domain, no wildcard subdomains).
+ */
+export function domainsEnabled(): boolean {
+  return storeCnameTarget() !== null;
 }
 
 /** `https://<slug>.yallahsell.app`, or null when subdomains are not configured. */

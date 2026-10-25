@@ -16,6 +16,7 @@ import { LandingStoreService } from './landing.store.service';
 import { LandingStoreCheckoutService } from './landing.store-checkout.service';
 import { LandingStoreDomainService } from './landing.store-domain.service';
 import { StoreDomainCloudflare } from './store-domain.cloudflare';
+import { StoreDomainAskController } from './store-domain.ask.controller';
 
 /**
  * Stores → Landing Pages (041).
@@ -71,6 +72,7 @@ import { StoreDomainCloudflare } from './store-domain.cloudflare';
     LandingStoreDomainService,
     StoreDomainCloudflare,
   ],
+  controllers: [StoreDomainAskController],
   exports: [LandingService],
 })
 export class LandingModule {}
