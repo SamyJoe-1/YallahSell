@@ -57,6 +57,8 @@
     "status:verify": "ts-node -r tsconfig-paths/register src/cli/status-verify.ts",
     "orders:scrub-reference:prod": "node dist/src/cli/scrub-order-reference.js",
     "orders:scrub-reference": "ts-node -r tsconfig-paths/register src/cli/scrub-order-reference.ts",
+    "media:localize": "node dist/src/cli/localize-product-media.js",
+    "media:localize:dev": "ts-node -r tsconfig-paths/register src/cli/localize-product-media.ts",
     "catalog:backfill-price": "ts-node -r tsconfig-paths/register src/cli/backfill-product-price.ts",
     "mail:test": "ts-node -r tsconfig-paths/register src/cli/mail-test.ts",
     "mail:render": "ts-node -r tsconfig-paths/register src/cli/mail-render.ts",
