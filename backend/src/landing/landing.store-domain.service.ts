@@ -7,6 +7,7 @@ import { AuthzService } from '../authz/authz.service';
 import { StorefrontPublisherService } from '../cache-admin/storefront-publisher.service';
 import { AppException } from '../common/errors/app.exception';
 import { LandingService } from './landing.service';
+import { StoreDomainProvisioner } from './store-domain.provisioner';
 import { CloudflareError, StoreDomainCloudflare, type CfHostname } from './store-domain.cloudflare';
 import {
   assertCustomHost,
@@ -91,6 +92,7 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
     private readonly storefront: StorefrontPublisherService,
     private readonly landing: LandingService,
     private readonly cf: StoreDomainCloudflare,
+    private readonly provisioner: StoreDomainProvisioner,
   ) {
     // Public resolvers, not the box's: we want what the WORLD sees, not a
     // stale local cache from before the seller added his record.
@@ -249,6 +251,7 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
       }
     }
     await this.db.storeDomain.deleteMany({ where: { id: row.id } });
+    void this.provisioner.deprovision(row.hostname);
     await this.afterWrite();
     this.activity.record({
       action: 'store.domain.removed',
@@ -296,8 +299,16 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
         lastError = this.cfFriendly(e);
       }
     } else {
-      status = dns.ok ? 'active' : this.pendingOrFailed(row);
+      // No Cloudflare: DNS pointing here is not enough, nginx must also serve
+      // the host over HTTPS before we call it live.
+      let ok = dns.ok;
       lastError = dns.ok ? null : dns.error;
+      if (dns.ok && this.provisioner.enabled) {
+        const p = await this.provisioner.provision(row.hostname);
+        ok = p.ok;
+        lastError = p.error;
+      }
+      status = ok ? 'active' : this.pendingOrFailed(row);
     }
 
     const becameActive = status === 'active' && row.status !== 'active';

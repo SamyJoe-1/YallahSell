@@ -13070,9 +13070,9 @@
     "semantic_hash": "3306b1691ca44b982515bb6b573a9c90"
   },
   "C:\\Users\\pc\\clickshare_new\\backend\\src\\landing\\landing.module.ts": {
-    "mtime": 1792836904.2221706,
-    "ast_hash": "f513a54366771f8258008adaced70ea1",
-    "semantic_hash": "f513a54366771f8258008adaced70ea1"
+    "mtime": 1792907081.1801727,
+    "ast_hash": "21bdf797e32e119ad64f437cf83613ef",
+    "semantic_hash": "21bdf797e32e119ad64f437cf83613ef"
   },
   "C:\\Users\\pc\\clickshare_new\\backend\\src\\landing\\landing.offers.ts": {
     "mtime": 1792513064.4321158,
@@ -13115,9 +13115,9 @@
     "semantic_hash": "cb798c58a2d49c44e6e3b773cdcb44ef"
   },
   "C:\\Users\\pc\\clickshare_new\\backend\\src\\landing\\landing.store-domain.service.ts": {
-    "mtime": 1792842644.489392,
-    "ast_hash": "751702d8d6e330180768451d92e0e86b",
-    "semantic_hash": "751702d8d6e330180768451d92e0e86b"
+    "mtime": 1792906303.4539049,
+    "ast_hash": "7bd7c25283f5805fc887b030e0eb33f1",
+    "semantic_hash": "7bd7c25283f5805fc887b030e0eb33f1"
   },
   "C:\\Users\\pc\\clickshare_new\\backend\\src\\landing\\landing.store.layout.ts": {
     "mtime": 1792674295.864254,
@@ -13150,9 +13150,9 @@
     "semantic_hash": "e32794ddb75c9444ad71e013c37c7468"
   },
   "C:\\Users\\pc\\clickshare_new\\backend\\src\\landing\\store-domain.host.ts": {
-    "mtime": 1792838233.9283757,
-    "ast_hash": "ae10931c16b7c17c57af53a379e53b13",
-    "semantic_hash": "ae10931c16b7c17c57af53a379e53b13"
+    "mtime": 1792906298.4081316,
+    "ast_hash": "f28014bd73b6ab03cbe99247648f443f",
+    "semantic_hash": "f28014bd73b6ab03cbe99247648f443f"
   },
   "C:\\Users\\pc\\clickshare_new\\backend\\src\\legacy-link\\legacy-link.controller.ts": {
     "mtime": 1785317547.946592,
@@ -21883,5 +21883,10 @@
     "mtime": 1789217945.7578084,
     "ast_hash": "3f6df726a5e85560dfecf4bb592d2fda",
     "semantic_hash": "3f6df726a5e85560dfecf4bb592d2fda"
+  },
+  "C:\\Users\\pc\\clickshare_new\\backend\\scripts\\stores-sync-prod.sql": {
+    "mtime": 1792903636.836045,
+    "ast_hash": "5520757bcb7850cd7dec746a5068d359",
+    "semantic_hash": "5520757bcb7850cd7dec746a5068d359"
   }
 }
