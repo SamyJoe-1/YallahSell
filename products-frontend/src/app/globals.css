@@ -2124,6 +2124,28 @@ html[lang="ar"] .mk-title {
   backface-visibility: hidden;
 }
 
+/* Mobile jank guard. The track is one very wide compositor layer; any
+   main-thread animation inside it (the skeleton's background-position sweep,
+   the fade-in) invalidates and re-rasters that whole layer every frame while
+   it is also being translated. Keep the rail's images static, and fence each
+   card so its paint/layout can never leak into its neighbours. */
+.cs-rail-track .cs-skeleton,
+.cs-rail-track .cs-media-in {
+  animation: none;
+}
+.cs-rail-track [data-card] {
+  contain: layout paint style;
+}
+.cs-rail-track [data-card] a {
+  /* hover lift/shadow transitions are meaningless on touch and cost a layer */
+  transition: none;
+}
+@media (hover: hover) {
+  .cs-rail-track [data-card] a {
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+}
+
 /* Cards inside the rail must never become a native drag source: the browser's
    default image drag steals the pointer stream mid-swipe and shows a ghost of
    the thumbnail instead of moving the rail. */

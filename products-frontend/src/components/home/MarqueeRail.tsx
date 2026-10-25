@@ -141,7 +141,11 @@ export function MarqueeRail({ items }: { items: ProductCardData[] }) {
     const paint = () => {
       const p = period.current;
       if (p > 0) offset.current = ((offset.current % p) + p) % p;
-      track.style.transform = `translate3d(${-offset.current}px,0,0)`;
+      // Snap to whole DEVICE pixels: a fractional translate makes the browser
+      // re-rasterise every card's text each frame, which is what stutters on
+      // phones. 34px/s still moves smoothly at 1-3x DPR.
+      const dpr = window.devicePixelRatio || 1;
+      track.style.transform = `translate3d(${-Math.round(offset.current * dpr) / dpr}px,0,0)`;
     };
 
     const frame = (now: number) => {

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Poppins, JetBrains_Mono, Tajawal } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ThemeGuard } from "@/components/theme/ThemeGuard";
 import { NavigationLoaderProvider } from "@/components/navigation/NavigationLoader";
@@ -26,6 +27,32 @@ const tajawal = Tajawal({
   display: "swap",
   // English pages never use it; /ar pages fetch it on first Arabic glyph.
   preload: false,
+});
+
+// Currency-glyph repair faces (same files as the catalog app). Phones without a
+// U+20C1 (Saudi Riyal) glyph render a tofu box; these supply the outlines. They
+// sit LAST in the font stacks and are scoped by unicode-range, so they are only
+// fetched/used for those codepoints.
+const currencyLatin = localFont({
+  src: "./fonts/currency-latin.woff2",
+  variable: "--font-currency-latin",
+  display: "block",
+  preload: false,
+  declarations: [{ prop: "unicode-range", value: "U+20B8-20BA, U+20BD-20C0" }],
+});
+const currencyArabic = localFont({
+  src: "./fonts/currency-arabic.woff2",
+  variable: "--font-currency-arabic",
+  display: "block",
+  preload: false,
+  declarations: [{ prop: "unicode-range", value: "U+060B, U+FDFC" }],
+});
+const currencySar = localFont({
+  src: "./fonts/currency-sar.woff2",
+  variable: "--font-currency-sar",
+  display: "block",
+  preload: false,
+  declarations: [{ prop: "unicode-range", value: "U+20C1" }],
 });
 
 export const metadata: Metadata = {
@@ -89,7 +116,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} h-full`}
+      className={`${poppins.variable} ${jetbrains.variable} ${tajawal.variable} ${currencyLatin.variable} ${currencyArabic.variable} ${currencySar.variable} h-full`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInit }} />

@@ -57,9 +57,10 @@
   --color-danger: #ef4444;
 
   /* Fonts (wired to next/font CSS variables in layout.tsx) */
-  --font-sans: var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-poppins), ui-sans-serif, sans-serif;
-  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-currency: var(--font-currency-sar), var(--font-currency-latin), var(--font-currency-arabic);
+  --font-sans: var(--font-poppins), var(--font-currency), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-poppins), var(--font-currency), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-jetbrains), var(--font-currency), ui-monospace, monospace;
 
   /* Radius scale */
   --radius-xs: 6px;
@@ -235,8 +236,8 @@
    utility (buttons, headings-in-buttons, etc.) inherits Tajawal too — not
    just bare <body>/<h1..h4>, which left FAQ triggers rendering in Poppins. */
 html[lang="ar"] {
-  --font-sans: var(--font-tajawal), var(--font-poppins), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-tajawal), var(--font-poppins), ui-sans-serif, sans-serif;
+  --font-sans: var(--font-tajawal), var(--font-poppins), var(--font-currency), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-tajawal), var(--font-poppins), var(--font-currency), ui-sans-serif, sans-serif;
 }
 html[lang="ar"] body {
   font-family: var(--font-sans);
