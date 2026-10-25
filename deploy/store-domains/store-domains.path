@@ -1,0 +1,9 @@
+[Unit]
+Description=Seller custom domains — wake the worker when the API files a request
+
+[Path]
+DirectoryNotEmpty=/var/lib/store-domains/req
+Unit=store-domains.service
+
+[Install]
+WantedBy=multi-user.target

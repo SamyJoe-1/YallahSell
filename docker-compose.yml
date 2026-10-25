@@ -155,7 +155,14 @@ services:
       LEGACY_V1_ENABLED: ${LEGACY_V1_ENABLED:-false}
       LEGACY_LINK_SECRET: ${LEGACY_LINK_SECRET:-}
       LEGACY_LARAVEL_URL: ${LEGACY_LARAVEL_URL:-}
+
+      # 090 seller custom domains without Cloudflare for SaaS. CNAME_TARGET turns
+      # the Domain tab on; QUEUE_DIR is the folder shared with the host worker
+      # that gets the certificate + writes the nginx block (deploy/store-domains).
+      STORE_CNAME_TARGET: ${STORE_CNAME_TARGET:-}
+      STORE_QUEUE_DIR: ${STORE_QUEUE_DIR:-}
     volumes:
+      - ${STORE_QUEUE_HOST_DIR:-/var/lib/store-domains}:/store-domains
       # All three hold state the container itself must not own. Without the
       # mounts, `docker compose down` deletes every KYC document, the whole
       # log history the admin dashboard reads, and every product/country image

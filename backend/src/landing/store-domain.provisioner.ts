@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 
 export interface ProvisionResult {
   ok: boolean;
@@ -8,63 +9,81 @@ export interface ProvisionResult {
 }
 
 /**
- * 090 — gets a seller's domain onto nginx + a Let's Encrypt certificate.
+ * 090 — gets a seller's domain onto the HOST's nginx + a Let's Encrypt cert.
  *
- * The API runs as an unprivileged user and cannot touch nginx or certbot, so it
- * calls ONE root-owned script through a sudoers rule that allows exactly that
- * script and nothing else (docs/store-domains-090/DEPLOY.md):
+ * The API runs in a container and cannot touch the host's nginx or certbot. So
+ * it talks to the host through a bind-mounted folder (STORE_QUEUE_DIR):
  *
- *   STORE_PROVISION_CMD=/usr/local/bin/provision-store-domain.sh
+ *   write  tmp/<id>   "add <host>" | "remove <host>"
+ *   rename → req/<id> (atomic: the host never sees a half-written request)
+ *   a systemd .path unit on the host fires on req/ being non-empty, its worker
+ *   runs provision-store-domain.sh and writes res/<id>:  `OK`  or  `ERROR: <sentence>`
+ *   we poll res/<id> and hand the sentence to the seller.
  *
- * Unset ⇒ `enabled` is false and the domain flow behaves as before (DNS-only).
- * The script is idempotent (cert already there ⇒ no-op), so calling it again on
- * every Check is cheap and doubles as a repair.
+ * The container can only ASK; the host script validates the hostname, checks
+ * that DNS really points at us, and is idempotent (cert exists ⇒ no-op), so a
+ * repeated Check is cheap and doubles as a repair.
  *
- * `execFile`, never a shell: the hostname is passed as an argv entry and has
- * already been through `assertCustomHost` (labels of [a-z0-9-], so it can never
- * start with `-`); the script validates it again.
+ * STORE_QUEUE_DIR unset ⇒ `enabled` false ⇒ the domain flow is DNS-only.
  */
 @Injectable()
 export class StoreDomainProvisioner {
   private readonly logger = new Logger(StoreDomainProvisioner.name);
-  private static readonly TIMEOUT_MS = 150_000;
+  private static readonly WAIT_MS = 150_000;
+  private static readonly POLL_MS = 500;
 
-  private get cmd(): string {
-    return (process.env.STORE_PROVISION_CMD ?? '').trim();
+  private get dir(): string {
+    return (process.env.STORE_QUEUE_DIR ?? '').trim().replace(/\/+$/, '');
   }
 
   get enabled(): boolean {
-    return this.cmd !== '';
+    return this.dir !== '';
   }
 
   provision(host: string): Promise<ProvisionResult> {
-    return this.run([host]);
+    return this.ask('add', host);
   }
 
   /** Best effort: a leftover nginx block for a removed domain is harmless. */
   async deprovision(host: string): Promise<void> {
     if (!this.enabled) return;
-    const r = await this.run(['--remove', host]);
+    const r = await this.ask('remove', host);
     if (!r.ok) this.logger.warn(`deprovision ${host}: ${r.error}`);
   }
 
-  private run(args: string[]): Promise<ProvisionResult> {
-    return new Promise((resolve) => {
-      execFile(
-        'sudo',
-        ['-n', this.cmd, ...args],
-        { timeout: StoreDomainProvisioner.TIMEOUT_MS, maxBuffer: 64 * 1024 },
-        (err, stdout, stderr) => {
-          if (!err) return resolve({ ok: true, error: null });
-          // The script prints `ERROR: <sentence>` on stdout for expected failures.
-          const line = String(stdout).split('\n').reverse().find((l) => l.startsWith('ERROR: '));
-          this.logger.warn(`provision ${args.join(' ')} failed: ${String(stderr || err.message).slice(0, 300)}`);
-          resolve({
-            ok: false,
-            error: line ? line.slice(7) : 'Could not set up the secure certificate yet. Try Check again in a minute.',
-          });
-        },
-      );
-    });
+  private async ask(op: 'add' | 'remove', host: string): Promise<ProvisionResult> {
+    const id = randomBytes(12).toString('hex');
+    const tmp = `${this.dir}/tmp/${id}`;
+    const req = `${this.dir}/req/${id}`;
+    const res = `${this.dir}/res/${id}`;
+    try {
+      await writeFile(tmp, `${op} ${host}\n`, { mode: 0o644 });
+      await rename(tmp, req);
+    } catch (e) {
+      this.logger.error(`provision queue not writable (${this.dir}): ${(e as Error).message}`);
+      return { ok: false, error: 'Secure setup is not available right now. Please contact support.' };
+    }
+
+    const deadline = Date.now() + StoreDomainProvisioner.WAIT_MS;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, StoreDomainProvisioner.POLL_MS));
+      let body: string;
+      try {
+        body = await readFile(res, 'utf8');
+      } catch {
+        continue; // not written yet
+      }
+      const first = body.split('\n', 1)[0].trim();
+      if (first === 'OK') return { ok: true, error: null };
+      return {
+        ok: false,
+        error: first.startsWith('ERROR: ')
+          ? first.slice(7)
+          : 'Could not set up the secure certificate yet. Try Check again in a minute.',
+      };
+    }
+    await unlink(req).catch(() => undefined); // never ran: do not leave it for later
+    this.logger.warn(`provision ${op} ${host}: no answer from the host worker (is store-domains.path active?)`);
+    return { ok: false, error: 'Secure setup is taking longer than usual. Try Check again in a minute.' };
   }
 }

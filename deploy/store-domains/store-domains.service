@@ -1,0 +1,7 @@
+[Unit]
+Description=Seller custom domains — nginx + Let's Encrypt worker
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/store-domains-worker.sh
+TimeoutStartSec=600
