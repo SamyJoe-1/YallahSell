@@ -52,6 +52,20 @@ export function absoluteMediaUrl(ref?: string | null): string | undefined {
   return `${PUBLIC_MEDIA_URL}/${String(ref).replace(/^\/+/, '')}`;
 }
 
+/**
+ * Like `absoluteMediaUrl`, but ONLY rewrites `/uploads/...` references.
+ *
+ * The storefront also stores root-relative paths for ITS OWN static assets
+ * (`/banners/x.svg`) that must keep resolving against the storefront origin.
+ * Prefixing those with the media host sends them to a 404 — which is how every
+ * homepage banner disappeared. Anything not under `/uploads/` passes through.
+ */
+export function absoluteUploadUrl(ref?: string | null): string | undefined {
+  if (!ref) return undefined;
+  if (ref.startsWith('/uploads/')) return absoluteMediaUrl(ref);
+  return ref;
+}
+
 /** `${catalog}/product/${slug}` — a product's public storefront URL. */
 export function productPublicUrl(slug?: string | null): string | undefined {
   if (!slug || !PUBLIC_CATALOG_URL) return undefined;

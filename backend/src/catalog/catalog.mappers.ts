@@ -1,5 +1,5 @@
 import { Prisma, type $Enums } from '../prisma/catalog/generated';
-import { absoluteMediaUrl } from '../common/public-urls';
+import { absoluteUploadUrl } from '../common/public-urls';
 import {
   BadgeColor,
   BannerModel,
@@ -185,7 +185,7 @@ export function toProductCard(
       en: row.titleEn,
       ru: row.titleRu,
     }),
-    thumbnail: absoluteMediaUrl(row.thumbnail),
+    thumbnail: absoluteUploadUrl(row.thumbnail),
     badge: row.badge ?? undefined,
     badgeColor: (row.badgeColor as BadgeColor | null) ?? undefined,
     price,
@@ -233,7 +233,7 @@ export function toCategoryTile(
       en: row.nameEn,
       ru: row.nameRu,
     }),
-    image: absoluteMediaUrl(row.image),
+    image: absoluteUploadUrl(row.image),
     icon: row.icon ?? undefined,
     productsCount: row.productsCount,
     productsCountRounded: roundCount(row.productsCount),
@@ -263,7 +263,7 @@ export function toCountryTile(
       en: row.nameEn,
       ru: row.nameRu,
     }),
-    image: absoluteMediaUrl(row.image),
+    image: absoluteUploadUrl(row.image),
     flagSvg: row.flagSvg || undefined,
     productsCount: row.productsCount,
     productsCountRounded: roundCount(row.productsCount),
@@ -292,7 +292,7 @@ export function toCollectionTile(
       en: row.nameEn,
       ru: row.nameRu,
     }),
-    image: absoluteMediaUrl(row.image),
+    image: absoluteUploadUrl(row.image),
     productsCount: row.productsCount,
     productsCountRounded: roundCount(row.productsCount),
   };
@@ -321,14 +321,14 @@ export function toBanner(row: BannerRow, locale: Locale): BannerModel {
       en: row.altEn,
       ru: row.altRu,
     }),
-    image: absoluteMediaUrl(
+    image: absoluteUploadUrl(
       pickLocaleOptional(locale, {
         ar: row.imageAr,
         en: row.imageEn,
         ru: row.imageRu,
       }),
     ),
-    imageMobile: absoluteMediaUrl(
+    imageMobile: absoluteUploadUrl(
       pickLocaleOptional(locale, {
         ar: row.imageMobileAr,
         en: row.imageMobileEn,

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { absoluteMediaUrl } from '../common/public-urls';
+import { absoluteUploadUrl } from '../common/public-urls';
 import { Prisma } from '../prisma/catalog/generated';
 import { PUBLIC_STATUS } from './product-status';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
@@ -626,9 +626,9 @@ export class CatalogProductService {
           en: row.descriptionEn,
           ru: row.descriptionRu,
         }) || undefined,
-      thumbnail: absoluteMediaUrl(row.thumbnail),
+      thumbnail: absoluteUploadUrl(row.thumbnail),
       images: parseImages(row.images, row.thumbnail),
-      video: absoluteMediaUrl(row.video),
+      video: absoluteUploadUrl(row.video),
       badge: row.badge ?? undefined,
       badgeColor: (row.badgeColor as BadgeColor | null) ?? undefined,
       categorySlug: row.category?.slug,
@@ -755,7 +755,7 @@ export function parseVarieties(
         label: label(v.label, locale, value),
         hex: hex(v.hex),
         hex2: hex(v.hex2),
-        image: typeof v.image === 'string' ? absoluteMediaUrl(v.image) : undefined,
+        image: typeof v.image === 'string' ? absoluteUploadUrl(v.image) : undefined,
       });
     }
     if (values.length === 0) continue;
@@ -838,7 +838,7 @@ export function parseSpecs(
 export function parseImages(raw: string | null, thumbnail: string | null): string[] {
   const parsed = safeParse(raw);
   const list: string[] = [];
-  const abs = (u: string): string => absoluteMediaUrl(u) ?? u;
+  const abs = (u: string): string => absoluteUploadUrl(u) ?? u;
   if (thumbnail) list.push(abs(thumbnail));
   if (Array.isArray(parsed)) {
     for (const raw of parsed) {
