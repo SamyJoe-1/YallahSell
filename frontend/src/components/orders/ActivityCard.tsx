@@ -45,6 +45,7 @@ import {
 const ACTION_SKIN: Record<string, { rail: string; dot: string }> = {
   "order.status_changed": { rail: "border-s-sky-500", dot: "bg-sky-500" },
   "order.reset": { rail: "border-s-red-600", dot: "bg-red-600" },
+  "order.paid": { rail: "border-s-emerald-600", dot: "bg-emerald-600" },
   "order.contacted": { rail: "border-s-cyan-500", dot: "bg-cyan-500" },
   "order.items_changed": { rail: "border-s-violet-500", dot: "bg-violet-500" },
   "order.client_updated": { rail: "border-s-amber-500", dot: "bg-amber-500" },
