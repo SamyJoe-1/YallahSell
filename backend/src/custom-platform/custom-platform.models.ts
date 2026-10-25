@@ -62,6 +62,7 @@ export class CustomPlatformRunModel {
   @Field() ok!: boolean;
   @Field(() => Int) durationMs!: number;
   @Field(() => String, { nullable: true }) responseExcerpt!: string | null;
+  @Field(() => Boolean) hasPayload!: boolean;
   @Field(() => String, { nullable: true }) error!: string | null;
   @Field(() => Date) createdAt!: Date;
 }

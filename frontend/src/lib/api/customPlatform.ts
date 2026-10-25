@@ -60,6 +60,7 @@ export interface CpRun {
   ok: boolean;
   durationMs: number;
   responseExcerpt: string | null;
+  hasPayload: boolean;
   error: string | null;
   createdAt: string;
 }
@@ -68,7 +69,7 @@ const A = { auth: true } as const;
 const P = "id name baseUrl locale createdAt headers { key masked }";
 const F = "id platformId kind method path url mappingJson enabled tested testedAt lastRunAt lastRunOk";
 const R =
-  "id trigger productCount skuCount payloadBytes attempts httpStatus ok durationMs responseExcerpt error createdAt";
+  "id trigger productCount skuCount payloadBytes attempts httpStatus ok durationMs responseExcerpt hasPayload error createdAt";
 
 type RawFeed = Omit<CpFeed, "mapping"> & { mappingJson: string };
 const feed = (f: RawFeed): CpFeed => {

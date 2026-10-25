@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '../prisma/catalog/generated';
 import { AppException } from '../common/errors/app.exception';
@@ -61,6 +64,7 @@ export interface Run {
   ok: boolean;
   durationMs: number;
   responseExcerpt: string | null;
+  hasPayload: boolean;
   error: string | null;
   createdAt: Date;
 }
@@ -114,6 +118,8 @@ export class CustomPlatformService {
   private readonly logger = new Logger(CustomPlatformService.name);
   static readonly TEST_TIMEOUT_MS = 30_000;
   static readonly PUSH_TIMEOUT_MS = 180_000;
+  /** Readable copy of every pushed body: logs/custom-platform/feed-<id>/<day>/. */
+  static readonly PAYLOAD_DIR = process.env.CUSTOM_PLATFORM_PAYLOAD_DIR ?? join(process.cwd(), 'logs', 'custom-platform');
   static readonly MAX_ATTEMPTS = 3;
 
   constructor(
@@ -367,7 +373,7 @@ export class CustomPlatformService {
     if (!product) throw AppException.validation('There is no drop-shipping product to test with.');
     const body = JSON.stringify(buildBody([product], f.mapping));
     const res = await this.send(p, f, body, CustomPlatformService.TEST_TIMEOUT_MS, 1);
-    const run = await this.logRun(f.id, 'test', [product], Buffer.byteLength(body), res);
+    const run = await this.logRun(f.id, 'test', [product], Buffer.byteLength(body), res, body);
     if (res.ok) {
       const hash = this.hashOf(p, f);
       await this.db.$executeRaw`
@@ -410,7 +416,7 @@ export class CustomPlatformService {
     const res = await this.send(p, f, body, CustomPlatformService.PUSH_TIMEOUT_MS, CustomPlatformService.MAX_ATTEMPTS);
     // Remember only what they accepted; a failed push retries the same delta next time.
     if (res.ok) await this.rememberPushed(f.id, changed.map((c) => [Number(c.id), hashes.get(Number(c.id))!]));
-    return this.logRun(f.id, 'cron', changed, Buffer.byteLength(body), res);
+    return this.logRun(f.id, 'cron', changed, Buffer.byteLength(body), res, body);
   }
 
   private async pushedHashes(feedId: number): Promise<Map<number, string>> {
@@ -490,6 +496,7 @@ export class CustomPlatformService {
     products: CanonicalProduct[],
     bytes: number,
     r: SendResult,
+    body?: string,
   ): Promise<Run> {
     const skuCount = products.reduce((n, p) => n + p.skus.length, 0);
     await this.db.$executeRaw`
@@ -505,13 +512,63 @@ export class CustomPlatformService {
       `custom platform feed ${feedId} ${trigger}: ${r.ok ? 'OK' : 'FAILED'} status=${r.status ?? '-'} ` +
         `products=${products.length} bytes=${bytes} attempts=${r.attempts}${r.error ? ` error=${r.error}` : ''}`,
     );
-    return (await this.runs(feedId, 1))[0];
+    const run = (await this.runs(feedId, 1))[0];
+    if (body === undefined) return run;
+    await this.keepPayload(run, feedId, body);
+    return { ...run, hasPayload: true };
+  }
+
+  /**
+   * Keeps the exact body that went out, in two places: the DB (gzip, powers the
+   * dashboard "Download") and a readable file under logs/custom-platform/ for
+   * anyone reading from the server. Never throws — losing the audit copy must not
+   * turn a successful push into a failed one.
+   */
+  private async keepPayload(run: Run, feedId: number, body: string): Promise<void> {
+    try {
+      await this.db.$executeRaw`
+        INSERT INTO custom_platform_run_payloads (run_id, body_gzip)
+        VALUES (${run.id}, ${gzipSync(Buffer.from(body, 'utf8'))})
+        ON DUPLICATE KEY UPDATE body_gzip = VALUES(body_gzip)`;
+    } catch (e) {
+      this.logger.error(`custom platform run ${run.id} payload not stored in DB: ${(e as Error).message}`);
+    }
+    try {
+      const at = new Date(run.createdAt);
+      const pad = (n: number): string => String(n).padStart(2, '0');
+      const day = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+      const dir = join(CustomPlatformService.PAYLOAD_DIR, `feed-${feedId}`, day);
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, `${pad(at.getHours())}${pad(at.getMinutes())}${pad(at.getSeconds())}-run${run.id}-${run.trigger}.json`),
+        body,
+      );
+    } catch (e) {
+      this.logger.error(`custom platform run ${run.id} payload file not written: ${(e as Error).message}`);
+    }
+  }
+
+  /** The stored request body of one run, or null when none was kept (old runs, empty days). */
+  async payloadOf(runId: number): Promise<{ body: string; feedId: number; createdAt: Date; trigger: string } | null> {
+    const rows = await this.db.$queryRaw<{ body_gzip: Buffer; feed_id: number; created_at: Date; trigger: string }[]>`
+      SELECT pl.body_gzip, r.feed_id, r.created_at, r.\`trigger\`
+        FROM custom_platform_run_payloads pl JOIN custom_platform_runs r ON r.id = pl.run_id
+       WHERE pl.run_id = ${runId}`;
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      body: gunzipSync(r.body_gzip).toString('utf8'),
+      feedId: Number(r.feed_id),
+      createdAt: r.created_at,
+      trigger: r.trigger,
+    };
   }
 
   async runs(feedId: number, limit = 50): Promise<Run[]> {
     const rows = await this.db.$queryRaw<Record<string, unknown>[]>`
       SELECT id, \`trigger\`, product_count, sku_count, payload_bytes, attempts, http_status, ok,
-             duration_ms, response_excerpt, error, created_at
+             duration_ms, response_excerpt, error, created_at,
+             EXISTS (SELECT 1 FROM custom_platform_run_payloads pl WHERE pl.run_id = custom_platform_runs.id) AS has_payload
         FROM custom_platform_runs WHERE feed_id = ${feedId} ORDER BY id DESC LIMIT ${Math.min(limit, 200)}`;
     return rows.map((r) => ({
       id: Number(r.id),
@@ -524,6 +581,7 @@ export class CustomPlatformService {
       ok: truthy(r.ok),
       durationMs: Number(r.duration_ms),
       responseExcerpt: (r.response_excerpt as string | null) ?? null,
+      hasPayload: truthy(r.has_payload),
       error: (r.error as string | null) ?? null,
       createdAt: r.created_at as Date,
     }));

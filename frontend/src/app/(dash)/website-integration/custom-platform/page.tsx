@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
+import { downloadUrl } from "@/lib/api-url";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   deleteCustomPlatform,
@@ -915,6 +916,7 @@ function RunsLog({ runs }: { runs: CpRun[] }) {
                 <th className="text-end">Size</th>
                 <th className="text-end">Tries</th>
                 <th className="text-start ps-3">Error</th>
+                <th className="text-end">Payload</th>
               </tr>
             </thead>
             <tbody>
@@ -930,6 +932,19 @@ function RunsLog({ runs }: { runs: CpRun[] }) {
                   <td className="text-end whitespace-nowrap">{bytes(r.payloadBytes)}</td>
                   <td className="text-end">{r.attempts}</td>
                   <td className="ps-3 text-danger">{r.error ?? ""}</td>
+                  <td className="text-end">
+                    {r.hasPayload ? (
+                      <a
+                        href={downloadUrl(`/custom-platform/runs/${r.id}/payload`)}
+                        download
+                        className="text-[var(--primary)] underline"
+                      >
+                        Download
+                      </a>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

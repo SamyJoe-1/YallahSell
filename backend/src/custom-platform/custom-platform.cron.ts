@@ -73,6 +73,10 @@ export class CustomPlatformCron implements OnModuleInit, OnModuleDestroy {
         }
       }
       await this.db.$executeRaw`
+        DELETE pl FROM custom_platform_run_payloads pl
+          JOIN custom_platform_runs r ON r.id = pl.run_id
+         WHERE r.created_at < NOW() - INTERVAL 90 DAY`;
+      await this.db.$executeRaw`
         DELETE FROM custom_platform_runs WHERE created_at < NOW() - INTERVAL 90 DAY LIMIT 5000`;
     } catch (e) {
       this.logger.error(`custom platform cron tick failed: ${(e as Error).message}`);

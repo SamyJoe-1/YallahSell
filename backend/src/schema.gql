@@ -1646,6 +1646,7 @@ type CustomPlatformRun {
   createdAt: DateTime!
   durationMs: Int!
   error: String
+  hasPayload: Boolean!
   httpStatus: Int
   id: Int!
   ok: Boolean!
