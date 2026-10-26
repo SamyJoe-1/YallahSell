@@ -22,7 +22,7 @@
 /** The three cards for one wallet. Loader = rollup row + open-orders SUM. */
 export const walletOverviewKey = (userId: bigint | string): string =>
   `wallet:ov:u${userId}`;
-export const WALLET_OVERVIEW_TTL = 60;
+export const WALLET_OVERVIEW_TTL = 24 * 60 * 60;
 
 /**
  * The two LIFETIME figures on the overview (Total Withdrawn, Total Fees). They
@@ -34,11 +34,22 @@ export const WALLET_OVERVIEW_TTL = 60;
  * recomputed exactly when THIS owner's wallet moved, and never otherwise. The
  * TTL only reclaims keys of owners who stopped coming back.
  */
-export const walletLifetimeKey = (userId: bigint | string, ver: bigint | number): string =>
-  // `r4` = formula revision. The doc is keyed on the rollup version only, so a change
-  // to HOW it is computed (r4: Total Fees = fees + drop-shipping product cost) would otherwise keep serving the old document for its full TTL.
-  // Bump the revision whenever totalFees/totalWithdrawn change.
-  `wallet:life:r4:u${userId}:v${ver}`;
+export const walletLifetimeKey = (userId: bigint | string): string =>
+  // `r5` = formula revision AND the move from a versioned key to one fixed key
+  // per owner (freshness is a stamp stored INSIDE the value - see
+  // `getOrLoadStamped`). Bump the revision whenever totalFees/totalWithdrawn change.
+  `wallet:life:r5:u${userId}`;
+
+/**
+ * Per-owner "his ledger fees may have changed" counter. The lifetime figures used
+ * to listen ONLY to `wallet_rollup.ver`, which moves with the wallet BALANCE. But
+ * Total Fees is a SUM over `order_ledger`, and fees post to the ledger without
+ * any balance movement (a Payment-OFF delivery, and its reset), so the stamp never
+ * moved and Available Balance (= Orders - Fees - Withdrawn - Pending) kept showing
+ * the pre-settle fees for up to the TTL. Bumped after every status-moving order
+ * write (settle, set-as-paid, reset, return) for that order's merchant.
+ */
+export const walletFeesNs = (userId: bigint | string): string => `walletfees:${userId}`;
 export const WALLET_LIFETIME_TTL = 24 * 60 * 60;
 
 /**
@@ -55,4 +66,14 @@ export const WALLET_LIFETIME_TTL = 24 * 60 * 60;
 export const WALLET_LIST_NS = 'wallet-list';
 export const walletListKey = (version: number, signature: string): string =>
   `wallet:list:v${version}:${signature}`;
-export const WALLET_LIST_TTL = 30;
+export const WALLET_LIST_TTL = 6 * 60 * 60;
+
+/**
+ * Stable (un-versioned) wallet keys, overwritten in place; the namespaces they
+ * depend on ride as a stamp inside the value (`getOrLoadStamped`), so a write
+ * leaves no orphan behind and the TTL can be long. `admincount` because the rows
+ * carry user labels. `kind` keeps the grid's different loaders apart.
+ */
+export const walletListStableKey = (kind: string, signature: string): string =>
+  `wallet:${kind}2:${signature}`;
+export const WALLET_STAMP_NS = [WALLET_LIST_NS, 'admincount'] as const;

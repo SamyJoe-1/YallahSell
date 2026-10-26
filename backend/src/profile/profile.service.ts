@@ -8,6 +8,7 @@ import { AppException } from '../common/errors/app.exception';
 import { isValidTimeZone } from '../common/datetime/zoned-time';
 import { ProfileSocialModel, SaveProfileInput, UserProfileModel } from './profile.models';
 import { findPlatform, normalizeSocialUrl, SOCIAL_PLATFORMS } from './social-platforms';
+import { ORDER_DOC_NS } from '../orders/orders.cache';
 
 /**
  * The profile page — read and write, for oneself and for anyone else.
@@ -81,6 +82,8 @@ export class ProfileService {
     const v = await this.cache.version('authz');
     await this.cache.del(`auth:v${v}:profile:u${userId}`, `auth:v${v}:me:u${userId}`);
     await this.cache.bumpVersion('admincount');
+    // The agent's name is embedded in every cached order they called.
+    await this.cache.bumpVersion(ORDER_DOC_NS);
   }
 
   // ── Read ───────────────────────────────────────────────────────────────────

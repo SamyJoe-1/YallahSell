@@ -28,6 +28,7 @@ import {
   ORDER_COUNTS_NS,
   ORDER_LIST_NS,
   REPORTS_CACHE_NS,
+  bumpOrderViews,
 } from '../orders/orders.cache';
 
 export interface StepCount {
@@ -1182,7 +1183,7 @@ export class SoftDeleteService {
       // insights and agent performance sum the same rows and go with it.
       ...(rootType === 'order'
         ? [
-            this.cache.bumpVersion(ORDER_LIST_NS),
+            bumpOrderViews(this.cache),
             this.cache.bumpVersion(REPORTS_CACHE_NS),
             this.cache.bumpVersion(INSIGHTS_CACHE_NS),
             this.cache.bumpVersion(AGENT_PERF_CACHE_NS),

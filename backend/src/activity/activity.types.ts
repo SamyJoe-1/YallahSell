@@ -257,3 +257,15 @@ export function truncateDiff(
     fields: Object.keys(diff),
   });
 }
+
+/**
+ * Entity types whose per-entity timeline is read from cache. The sink drops the
+ * feed key of every such entity the moment a row for it LANDS in MySQL — not
+ * when it is recorded: the buffer/Kafka path delivers later than `record()`, so
+ * invalidating at record time would let a reader re-cache the pre-write feed.
+ */
+export const CACHED_FEED_ENTITY_TYPES: ReadonlySet<string> = new Set(['order']);
+
+/** One entity's timeline document. Shared by the reader and the sink's DEL. */
+export const entityFeedKey = (entityType: string, entityId: string | bigint): string =>
+  `act:feed:${entityType}:${entityId}`;

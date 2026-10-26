@@ -33,6 +33,7 @@
  * customer list.
  */
 
+import { entityFeedKey } from '../activity/activity.types';
 import { Injectable } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -54,16 +55,21 @@ import {
   ORDER_LIST_NS,
   ORDER_LIST_TTL,
   ORDER_TTL,
+  ORDER_ACTIVITY_TTL,
+  ORDER_DOC_DEP_NS,
   orderCacheKey,
   orderFinKey,
   ORDER_FIN_TTL,
   ORDER_FIN_NS,
-  orderCountsKey,
+  orderCountsStableKey,
+  orderListStableKey,
+  orderMoneyFallbackKey,
+  getOrLoadStamped,
+  nsStamp,
   ORDER_MONEY_NS,
   ORDER_MONEY_TTL,
   orderMoneyKey,
   orderFilterOptKey,
-  orderListKey,
   REASONS_KEY,
   REASONS_TTL,
 } from './orders.cache';
@@ -336,14 +342,27 @@ export class OrdersService {
     return c.ids.length ? { merchantId: { notIn: c.ids } } : null;
   }
 
-  private whereFor(viewer: Viewer, f: OrderListFilter): Prisma.OrderWhereInput {
+  private async whereFor(
+    viewer: Viewer,
+    f: OrderListFilter,
+  ): Promise<Prisma.OrderWhereInput> {
     const picked = numericIds(f.ids ?? undefined);
     const cold = OrdersService.coldClause(viewer);
     const items = OrdersService.itemsClause(f.productIds, f.skuIds);
     // The search clause is an `OR` — the SAME key `scopeFor` uses for a
     // non-staff caller. Spread side by side the search replaced the scope, so a
     // merchant's search matched other merchants' orders. It rides the AND list.
-    const search = OrdersService.searchClause(f.search);
+    let search = OrdersService.searchClause(f.search);
+    // An AWB (single or pasted list) is one more way to name an order. It lives
+    // on `qs_shipments`, which the Prisma `where` cannot reach, so the term is
+    // resolved to order ids first and OR-ed beside the existing arms — it only
+    // ever ADDS matches, and still rides inside the scope/cold AND below.
+    const awbOrders = await this.awbOrderIds(f.search);
+    if (awbOrders.length) {
+      search = Object.keys(search).length
+        ? { OR: [search, { id: { in: awbOrders } }] }
+        : { id: { in: awbOrders } };
+    }
     const and: Prisma.OrderWhereInput[] = [
       ...(cold ? [cold] : []),
       ...((items.AND as Prisma.OrderWhereInput[] | undefined) ?? []),
@@ -481,6 +500,30 @@ export class OrdersService {
     return { OR: or };
   }
 
+  /**
+   * Orders whose QS shipment AWB is one of the search tokens. Exact match on
+   * `qs_shipments.awb` (idx_qs_ship_awb) — one indexed IN, run only on a cache
+   * miss of the list. Tokens are split like the box's bulk paste; anything that
+   * cannot be an AWB (too short, odd characters) is skipped. Best effort: if the
+   * QS tables are absent the search simply behaves as before.
+   */
+  private async awbOrderIds(term?: string | null): Promise<bigint[]> {
+    const q = term?.trim();
+    if (!q) return [];
+    const tokens = [...new Set(q.split(/[\s,]+/).filter(Boolean))]
+      .filter((t) => t.length >= 5 && t.length <= 40 && /^[A-Za-z0-9_-]+$/.test(t))
+      .slice(0, OrdersService.MAX_SEARCH_TOKENS);
+    if (!tokens.length) return [];
+    try {
+      const rows = await this.db.$queryRaw<{ order_id: bigint }[]>`
+        SELECT DISTINCT order_id FROM qs_shipments
+         WHERE awb IN (${Prisma.join(tokens)})`;
+      return rows.map((r) => BigInt(r.order_id));
+    } catch {
+      return [];
+    }
+  }
+
   /** Most distinct terms one pasted search will match; the rest are ignored. */
   private static readonly MAX_SEARCH_TOKENS = 500;
 
@@ -550,6 +593,14 @@ export class OrdersService {
     }
     // Every token may also be an integration's own number — one indexed IN.
     or.push({ reference: { in: tokens } });
+    // A short multi-word term made only of plain words (no digits, no SKU code) is
+    // a client NAME ("Samy Joe"). Same `contains` the single-word box uses; kept
+    // off long pastes (a column of references must not become a LIKE scan).
+    const nameShaped =
+      tokens.length <= 5 &&
+      q.length <= 60 &&
+      tokens.every((t) => !/\d/.test(t) && !looksLikeCode(t));
+    if (nameShaped) or.push({ clientName: { contains: tokens.join(' ') } });
     return { OR: or };
   }
 
@@ -664,11 +715,18 @@ export class OrdersService {
    * status strip keep the hot path off MySQL between writes.
    */
   async list(viewer: Viewer, f: OrderListFilter) {
-    const listVer = await this.cache.version(ORDER_LIST_NS);
-    const key = orderListKey(listVer, this.signature(viewer, f));
+    // One fixed key per filter, overwritten in place; the list version AND the
+    // foreign-data namespaces its rows embed (product titles, currency glyphs,
+    // fee profiles) ride as a stamp INSIDE the value. See getOrLoadStamped.
+    const key = orderListStableKey(this.signature(viewer, f));
 
-    return this.cache.getOrLoad(key, ORDER_LIST_TTL, async () => {
-      const where = this.whereFor(viewer, f);
+    return getOrLoadStamped(
+      this.cache,
+      key,
+      ORDER_LIST_TTL,
+      nsStamp(this.cache, [ORDER_LIST_NS, ...ORDER_DOC_DEP_NS]),
+      async () => {
+      const where = await this.whereFor(viewer, f);
 
       const total = await this.db.order.count({ where });
       const { skip, take, info } = paginate(
@@ -823,7 +881,8 @@ export class OrdersService {
         }),
         pageInfo: info,
       };
-    });
+    },
+    );
   }
 
   /**
@@ -955,7 +1014,7 @@ export class OrdersService {
     page: number,
     perPage: number,
   ) {
-    const where = this.whereFor(viewer, f);
+    const where = await this.whereFor(viewer, f);
     const total = await this.db.order.count({ where });
     const { skip, take, info } = paginate({ page, perPage }, total);
 
@@ -1071,6 +1130,7 @@ export class OrdersService {
     for (const list of linesByOrder.values()) {
       list.sort((x, y) => (KIND_RANK[x.kind] ?? 9) - (KIND_RANK[y.kind] ?? 9));
     }
+    const qsByOrder = await this.qsInfoFor(orderIds);
     const NO_LINE: ExportLine = {
       kind: '',
       sku: '',
@@ -1089,6 +1149,7 @@ export class OrdersService {
         const base = {
           id: o.id.toString(),
           reference: o.reference ?? '',
+          awb: qsByOrder.get(o.id.toString())?.awb ?? '',
           type: o.type,
           status: o.status,
           dispatchStage: o.dispatchStage ?? '',
@@ -1149,12 +1210,14 @@ export class OrdersService {
    */
   async counts(viewer: Viewer, f: OrderListFilter) {
     // The counts break the CURRENTLY-SHOWN set down by status: every bucket, so
-    // each card keeps its own number no matter which one is active — hence the
+    // each tab keeps its own number no matter which one is active — hence the
     // status axis (`status` / `statuses`) and the list-only mechanics
-    // (pagination, sort) are stripped. But the DATE WINDOW stays: the cards sit
-    // above the table and must sum the exact rows it lists, so a "this month"
-    // table gets "this month" cards. `signature()` already folds the window into
-    // the cache key, so distinct windows get distinct entries.
+    // (pagination, sort) are stripped. (The three MONEY cards are different: they
+    // DO follow a status filter — see `moneyLive` / `moneyFromRollup`.) But the
+    // DATE WINDOW stays: the cards sit above the table and must sum the exact
+    // rows it lists, so a "this month" table gets "this month" cards.
+    // `signature()` already folds the window into the cache key, so distinct
+    // windows get distinct entries.
     const listOnly: OrderListFilter = {
       ...f,
       status: null,
@@ -1169,14 +1232,15 @@ export class OrdersService {
     // ORDER_COUNTS_NS and every prior key here orphans at once. `version()` is
     // memoised 5s in-process, so the cards catch up within ~5s of a transition
     // across the fleet rather than after the 5m TTL.
-    const v = await this.cache.version(ORDER_COUNTS_NS);
-    return this.cache.getOrLoad(
-      orderCountsKey(v, sig),
+    return getOrLoadStamped(
+      this.cache,
+      orderCountsStableKey(sig),
       ORDER_COUNTS_TTL,
+      nsStamp(this.cache, [ORDER_COUNTS_NS]),
       async () => {
         const grouped = await this.db.order.groupBy({
           by: ['status'],
-          where: this.whereFor(viewer, listOnly),
+          where: await this.whereFor(viewer, listOnly),
           _count: { _all: true },
         });
         const byStatus = new Map(grouped.map((g) => [g.status, g._count._all]));
@@ -1272,8 +1336,6 @@ export class OrdersService {
   ) {
     const listOnly: OrderListFilter = {
       ...f,
-      status: null,
-      statuses: null,
       page: null,
       perPage: null,
       sort: null,
@@ -1284,7 +1346,11 @@ export class OrdersService {
       orderMoneyKey(v, this.signature(viewer, listOnly)),
       ORDER_MONEY_TTL,
       async () => {
-        const groups = await this.rollup.groups(scope);
+        const all = await this.rollup.groups(scope);
+        // The rollup is bucketed BY status, so a status filter is a plain filter
+        // over its groups (the live path applies it in the WHERE instead).
+        const wanted = f.statuses?.length ? f.statuses : f.status ? [f.status] : null;
+        const groups = wanted ? all.filter((g) => wanted.includes(g.status)) : all;
         const symbols = await this.currencySymbols(
           groups.map((g) => g.currencyCode),
         );
@@ -1312,22 +1378,21 @@ export class OrdersService {
   private async moneyLive(viewer: Viewer, f: OrderListFilter) {
     const listOnly: OrderListFilter = {
       ...f,
-      status: null,
-      statuses: null,
       page: null,
       perPage: null,
       sort: null,
       dir: null,
     };
     const sig = this.signature(viewer, listOnly);
-    const v = await this.cache.version(ORDER_COUNTS_NS);
-    return this.cache.getOrLoad(
-      orderCountsKey(v, `m:${sig}`),
+    return getOrLoadStamped(
+      this.cache,
+      orderMoneyFallbackKey(sig),
       ORDER_COUNTS_TTL,
+      nsStamp(this.cache, [ORDER_COUNTS_NS, ...ORDER_DOC_DEP_NS]),
       async () => {
         const grouped = await this.db.order.groupBy({
           by: ['status', 'currencyCode', 'exchangeRate', 'financeManaged', 'paid'],
-          where: this.whereFor(viewer, listOnly),
+          where: await this.whereFor(viewer, listOnly),
           _count: { _all: true },
           _sum: {
             grandTotal: true,
@@ -1513,7 +1578,8 @@ export class OrdersService {
   ): Promise<Array<{ id: string; label: string }>> {
     const q = (search ?? '').trim();
     const take = OrdersService.optLimit(limit);
-    return this.cache.getOrLoad(
+    return getOrLoadStamped(
+      this.cache,
       // `users.viewPii` shapes the label (`#<id>` vs `#<id> <username>`), so it
       // is part of the key — the two viewers never share a cached list.
       orderFilterOptKey(
@@ -1521,6 +1587,7 @@ export class OrdersService {
         `${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${take}`,
       ),
       ORDER_FILTER_OPT_TTL,
+      nsStamp(this.cache, ['admincount']),
       async () => {
         // Digits only → id; anything else → words over name/username, plus
         // email/phone ONLY for a viewer who may see them (matching a field the
@@ -1570,9 +1637,11 @@ export class OrdersService {
   > {
     const q = (search ?? '').trim();
     const take = OrdersService.optLimit(limit);
-    return this.cache.getOrLoad(
+    return getOrLoadStamped(
+      this.cache,
       orderFilterOptKey('prod', `${q.toLowerCase()}:${take}`),
       ORDER_FILTER_OPT_TTL,
+      nsStamp(this.cache, ['catalog']),
       async () => {
         const rows = await this.db.product.findMany({
           where: {
@@ -1622,9 +1691,11 @@ export class OrdersService {
   > {
     const q = (search ?? '').trim();
     const take = OrdersService.optLimit(limit);
-    return this.cache.getOrLoad(
+    return getOrLoadStamped(
+      this.cache,
       orderFilterOptKey('sku', `${q.toLowerCase()}:${take}`),
       ORDER_FILTER_OPT_TTL,
+      nsStamp(this.cache, ['catalog']),
       async () => {
         const rows = await this.db.productSku.findMany({
           where: {
@@ -1739,7 +1810,13 @@ export class OrdersService {
     const take = OrdersService.QUICK_LIMIT;
     const plan = OrdersService.quickPlan(term);
 
-    return this.cache.getOrLoad(key, ORDER_FILTER_OPT_TTL, async () => {
+    return getOrLoadStamped(
+      this.cache,
+      key,
+      ORDER_FILTER_OPT_TTL,
+      // Order hits change with every order write; product hits with the catalog.
+      nsStamp(this.cache, [ORDER_LIST_NS, 'catalog']),
+      async () => {
       const [orderRows, productRows] = await Promise.all([
         plan.orderWhere
           ? this.db.order.findMany({
@@ -1826,7 +1903,8 @@ export class OrdersService {
           price: p.price != null ? p.price.toFixed(2) : null,
         })),
       };
-    });
+    },
+    );
   }
 
   /** Dropdown, not a listing: a hard cap per side for the navbar omni-search. */
@@ -2491,11 +2569,28 @@ export class OrdersService {
    * totals + activity — are served from this single payload plus the activity
    * feed, which reads `activity_log` directly by (entity_type, entity_id).
    */
+  /**
+   * Fingerprint of every version namespace the order document is built from, in
+   * ONE MGET. `catalog` (products, SKUs, geo, categories), `int` (store / platform
+   * names), `sellcfg` (configured prices), `orderfin` (fee profiles), `admincount`
+   * (admin-edited users, i.e. the agent names on calls). A null (Redis down)
+   * counts as 0 — same as `CacheService.version`.
+   */
+  private async orderDocDeps(): Promise<string> {
+    const vs = await this.cache.mgetStrings(ORDER_DOC_DEP_NS.map((n) => `ver:${n}`));
+    return vs.map((v) => v ?? '0').join('.');
+  }
+
   async detail(viewer: Viewer, id: bigint) {
-    const raw = await this.cache.getOrLoad(
-      orderCacheKey(id),
-      ORDER_TTL,
-      async () => {
+    // The document embeds data owned by OTHER sections (product titles and
+    // thumbnails, geo names, store names, configured prices, fee profiles), which
+    // a per-order DEL can never reach — one product sits in thousands of orders.
+    // So each cached copy carries the fingerprint of the namespaces that feed it
+    // and reads as a miss when any has moved (`orderDocDeps`). Per-order writes
+    // still `del` the key by id exactly as before.
+    const key = orderCacheKey(id);
+    const load = async () => {
+        const deps = await this.orderDocDeps();
         const order = await this.db.order.findFirst({
           where: { id, deletedAt: null },
           include: {
@@ -2690,9 +2785,14 @@ export class OrdersService {
               `${u.first_name} ${u.last_name}`.trim() || u.username,
             ]),
           ) as Record<string, string>,
+          __deps: deps,
         };
-      },
-    );
+    };
+    let raw = await this.cache.getOrLoad(key, ORDER_TTL, load);
+    if (raw.__deps !== (await this.orderDocDeps())) {
+      await this.cache.del(key);
+      raw = await this.cache.getOrLoad(key, ORDER_TTL, load);
+    }
     const doc = hydrateOrderDoc(raw);
 
     // Scope is checked AFTER the cache read, never baked into the key: one
@@ -2790,30 +2890,54 @@ export class OrdersService {
    * an index range scan, and the partition pruning means an order opened today
    * never touches last year's rows.
    *
-   * NOT CACHED. The feed's whole job is to show what just happened, and it is
-   * one bounded index range — caching it would trade the only thing it is for
-   * a saving it does not need.
+   * CACHE POLICY (doctrine §5.1): key `act:feed:order:{id}`, TTL 10m,
+   * invalidated by `DirectActivitySink` the moment a row for this order LANDS
+   * in `activity_log` (every write path ends there: buffer, Kafka consumer,
+   * `recordCritical`). Invalidating at record time instead would race the
+   * buffer and re-cache the pre-write feed. The 10m TTL only bounds that rare
+   * race and a row inserted by hand in SQL, which no code path can see.
+   *
+   * The cached document is JSON, so ids are strings and the time is ISO —
+   * `bigint` would make `JSON.stringify` throw and the cache would silently
+   * never fill.
    */
   async activity(id: bigint, limit = 50) {
-    return this.db.$queryRaw<
-      Array<{
-        id: bigint;
-        occurredAt: Date;
-        actorId: bigint | null;
-        actorLabel: string | null;
-        action: string;
-        summary: string | null;
-        diffJson: string | null;
-      }>
-    >`
-      SELECT id, occurred_at AS occurredAt, actor_id AS actorId,
-             actor_label AS actorLabel, action, summary,
-             diff_json AS diffJson
-        FROM activity_log
-       WHERE entity_type = 'order' AND entity_id = ${id.toString()}
-       ORDER BY occurred_at DESC, id DESC
-       LIMIT ${limit}
-    `;
+    return this.cache.getOrLoad(
+      // No `limit` in the key: the sink DELs exactly this key, and the only
+      // caller uses the default. A second limit would need its own invalidation.
+      entityFeedKey('order', id),
+      ORDER_ACTIVITY_TTL,
+      async () => {
+        const rows = await this.db.$queryRaw<
+          Array<{
+            id: bigint;
+            occurredAt: Date;
+            actorId: bigint | null;
+            actorLabel: string | null;
+            action: string;
+            summary: string | null;
+            diffJson: string | null;
+          }>
+        >`
+          SELECT id, occurred_at AS occurredAt, actor_id AS actorId,
+                 actor_label AS actorLabel, action, summary,
+                 diff_json AS diffJson
+            FROM activity_log
+           WHERE entity_type = 'order' AND entity_id = ${id.toString()}
+           ORDER BY occurred_at DESC, id DESC
+           LIMIT ${limit}
+        `;
+        return rows.map((r) => ({
+          id: r.id.toString(),
+          occurredAt: r.occurredAt.toISOString(),
+          actorId: r.actorId?.toString() ?? null,
+          actorLabel: r.actorLabel,
+          action: r.action,
+          summary: r.summary,
+          diffJson: r.diffJson,
+        }));
+      },
+    );
   }
 
   /**

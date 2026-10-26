@@ -6,7 +6,7 @@ import { OrdersService, type Viewer } from './orders.service';
  * nothing from the injected services), so the service is built with null deps.
  */
 type Probe = {
-  whereFor(v: Viewer, f: Record<string, unknown>): Record<string, unknown>;
+  whereFor(v: Viewer, f: Record<string, unknown>): Promise<Record<string, unknown>>;
   signature(v: Viewer, f: Record<string, unknown>): string;
 };
 const svc = new OrdersService(
@@ -36,45 +36,45 @@ describe('in-house merchant id parsing', () => {
 });
 
 describe('Cold Orders partition (whereFor)', () => {
-  it('normal queue excludes the in-house merchants', () => {
-    const w = svc.whereFor(staff('exclude'), {});
+  it('normal queue excludes the in-house merchants', async () => {
+    const w = await svc.whereFor(staff('exclude'), {});
     expect(w.AND).toContainEqual({ merchantId: { notIn: ids } });
   });
 
-  it('cold queue is only the in-house merchants', () => {
-    const w = svc.whereFor(staff('only'), {});
+  it('cold queue is only the in-house merchants', async () => {
+    const w = await svc.whereFor(staff('only'), {});
     expect(w.AND).toContainEqual({ merchantId: { in: ids } });
   });
 
-  it('an empty list excludes nothing, but cold shows nobody', () => {
+  it('an empty list excludes nothing, but cold shows nobody', async () => {
     const none: Viewer = { id: 1n, canViewAll: true, cold: { mode: 'exclude', ids: [] } };
-    expect(svc.whereFor(none, {}).AND).toBeUndefined();
+    expect((await svc.whereFor(none, {})).AND).toBeUndefined();
     const cold: Viewer = { id: 1n, canViewAll: true, cold: { mode: 'only', ids: [] } };
-    expect(svc.whereFor(cold, {}).AND).toContainEqual({ merchantId: { in: [] } });
+    expect((await svc.whereFor(cold, {})).AND).toContainEqual({ merchantId: { in: [] } });
   });
 
-  it('a picked Marketer filter cannot override the partition', () => {
-    const w = svc.whereFor(staff('exclude'), { merchantId: '5212' });
+  it('a picked Marketer filter cannot override the partition', async () => {
+    const w = await svc.whereFor(staff('exclude'), { merchantId: '5212' });
     expect(w.AND).toContainEqual({ merchantId: { notIn: ids } });
     expect(w.merchantId).toBe(5212n);
   });
 
-  it('search and product filters ride the same AND list', () => {
-    const w = svc.whereFor(staff('exclude'), { search: 'ali', productIds: [7] });
+  it('search and product filters ride the same AND list', async () => {
+    const w = await svc.whereFor(staff('exclude'), { search: 'ali', productIds: [7] });
     expect(w.AND).toHaveLength(3);
   });
 
-  it('no partition for a viewer without one, or without viewAll', () => {
-    expect(svc.whereFor(staff(), {}).AND).toBeUndefined();
+  it('no partition for a viewer without one, or without viewAll', async () => {
+    expect((await svc.whereFor(staff(), {})).AND).toBeUndefined();
     const merchant: Viewer = { id: 5212n, canViewAll: false, cold: { mode: 'exclude', ids } };
-    const w = svc.whereFor(merchant, {});
+    const w = await svc.whereFor(merchant, {});
     expect(w.AND).toBeUndefined();
     expect(w.OR).toEqual([{ merchantId: 5212n }, { agentId: 5212n }]);
   });
 
-  it("a merchant's search cannot widen past his own rows", () => {
+  it("a merchant's search cannot widen past his own rows", async () => {
     const merchant: Viewer = { id: 9n, canViewAll: false };
-    const w = svc.whereFor(merchant, { search: '90053' });
+    const w = await svc.whereFor(merchant, { search: '90053' });
     expect(w.OR).toEqual([{ merchantId: 9n }, { agentId: 9n }]);
     expect(w.AND).toHaveLength(1);
   });

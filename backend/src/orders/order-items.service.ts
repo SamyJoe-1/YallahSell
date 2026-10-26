@@ -64,6 +64,7 @@ import {
   orderCacheKey,
   orderFinKey,
   REPORTS_CACHE_NS,
+  bumpOrderViews,
 } from './orders.cache';
 import { WALLET_LIST_NS } from '../wallet/wallet.cache';
 import { rollUp, type LineInput } from './order-money';
@@ -520,7 +521,7 @@ export class OrderItemsService {
 
     await this.cache.del(orderCacheKey(input.orderId), orderFinKey(input.orderId));
 
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
 
     await this.cache.bumpVersion(REPORTS_CACHE_NS);
 
@@ -675,7 +676,7 @@ export class OrderItemsService {
 
     await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
 
     await this.cache.bumpVersion(REPORTS_CACHE_NS);
 
@@ -724,7 +725,7 @@ export class OrderItemsService {
 
     await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
 
     await this.cache.bumpVersion(REPORTS_CACHE_NS);
 
@@ -812,7 +813,7 @@ export class OrderItemsService {
 
     await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
 
     await this.cache.bumpVersion(REPORTS_CACHE_NS);
 
@@ -906,7 +907,7 @@ export class OrderItemsService {
 
     await this.cache.del(orderCacheKey(orderId), orderFinKey(orderId));
 
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
 
     await this.cache.bumpVersion(REPORTS_CACHE_NS);
 

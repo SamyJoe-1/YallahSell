@@ -71,7 +71,7 @@ export class ActivityConsumerService implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService,
     private readonly cache: CacheService,
   ) {
-    this.sink = new DirectActivitySink(this.prisma);
+    this.sink = new DirectActivitySink(this.prisma, this.cache);
   }
 
   async onModuleInit(): Promise<void> {

@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../cache/cache.service';
 import { appLog } from '../logging/app-log';
 import { DirectActivitySink, KafkaActivitySink } from './activity.sinks';
 import {
@@ -82,10 +83,11 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
+    private readonly cache: CacheService,
   ) {}
 
   async onModuleInit(): Promise<void> {
-    const direct = new DirectActivitySink(this.prisma);
+    const direct = new DirectActivitySink(this.prisma, this.cache);
     this.direct = direct;
     const brokers = this.config.get<string>('kafkaBrokers') ?? '';
 

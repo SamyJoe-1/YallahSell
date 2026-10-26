@@ -97,6 +97,7 @@ import {
   ORDER_LIST_NS,
   noteOrderCountry,
   REPORTS_CACHE_NS,
+  bumpOrderViews,
 } from './orders.cache';
 import { normalisePhone, PhoneError, type NormalisedPhone } from './phone';
 import {
@@ -715,7 +716,7 @@ export class OrderImportService {
       void this.cache.bumpVersion(ORDER_COUNTS_NS);
       void noteOrderCountry(this.cache, scope.countryId, scope.merchantId);
     }
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
     // Imported orders enter the reporting window regardless of status — orphan
     // every cached report so the Orders card and trend pick them up.
     void this.cache.bumpVersion(REPORTS_CACHE_NS);

@@ -3958,6 +3958,9 @@ type OrderStatusFlowEntry {
   actorLabel: String
   at: DateTime!
 
+  """Why the order was cancelled — set on a cancelled status entry only."""
+  cancelReason: String
+
   """Dispatch sub-stage entered — set on dispatch only."""
   dispatchStage: String
 

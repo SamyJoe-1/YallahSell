@@ -54,8 +54,9 @@ import {
   REPORTS_CACHE_NS,
   orderCacheKey,
   orderFinKey,
+  bumpOrderViews,
 } from './orders.cache';
-import { WALLET_LIST_NS } from '../wallet/wallet.cache';
+import { WALLET_LIST_NS, walletFeesNs } from '../wallet/wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { ActorLabelService } from './actor-label.service';
 import { OrdersService } from './orders.service';
@@ -191,33 +192,49 @@ export class OrderMutationsService {
     // hears about status / agent / total changes. Fire-and-forget (see
     // OrderMoneyRollupService); a failure never fails the write.
     this.rollup.touch([id]);
-    await this.cache.del(orderCacheKey(id), orderFinKey(id));
-    // The queue rows show more than the status — agent, calls, totals, client —
-    // so EVERY write to an order orphans the cached list, not only the ones that
-    // move a status bucket. Gating this on `countsMoved` left a logged call or
-    // an assignment invisible in the table until the 30s TTL ran out.
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+
+    // Every operation below is independent, so they run TOGETHER: one round-trip
+    // of latency instead of ~ten in a row (measured: a status move cost about
+    // twice as much when they were awaited one by one).
+    const ops: Array<Promise<unknown>> = [
+      this.cache.del(orderCacheKey(id), orderFinKey(id)),
+      // The queue rows show more than the status - agent, calls, totals, client -
+      // so EVERY write orphans the cached list AND the status counts (both filter
+      // on those fields), not only the ones that move a status bucket.
+      bumpOrderViews(this.cache),
+    ];
     if (countsMoved) {
-      // Bump the list namespace so the next queue fetch gets a new key (cache
-      // miss → fresh query). Old ord:list:v* keys expire by their 30s TTL —
-      // no wildcard scan. Without this bump the DataTable re-fetches after a
-      // bulk status change and gets the still-live 30s list, showing stale
-      // statuses until the TTL expires.
-      await this.cache.bumpVersion(ORDER_COUNTS_NS);
-      // A status move can settle or reverse the order's finance, which writes
-      // wallet transactions + roll-ups inside the order's own transaction
-      // (OrderApplyService → WalletWriteService.onSettled/onReversed). Those
-      // paths never told the Wallets table, the Invoices table or the balance
-      // cards, so a delivered order's money showed up there only when a 30-60s
-      // TTL ran out.
-      await this.cache.bumpVersion(WALLET_LIST_NS);
-      await this.cache.bumpVersion(INVOICES_LIST_NS);
-      // A status move changes what every cached report sums — delivered count,
-      // revenue, margin, the rates. Orphan them all; the 6h TTL is only a
-      // backstop. One INCR, no wildcard scan (see orders.cache.ts).
-      await this.cache.bumpVersion(REPORTS_CACHE_NS);
-      await this.cache.bumpVersion(INSIGHTS_CACHE_NS);
-      await this.cache.bumpVersion(AGENT_PERF_CACHE_NS);
+      ops.push(
+        // A status move can post (or reverse) ledger fees for the merchant
+        // WITHOUT moving his wallet balance (Payment OFF), which is all the
+        // lifetime figures used to listen to. Raise his fees signal so Total Fees
+        // and Available Balance rebuild.
+        this.bumpOwnerFees(id),
+        // A status move can settle or reverse the order's finance, writing wallet
+        // transactions + roll-ups inside the order's own transaction, which the
+        // Wallets table, the Invoices table and the balance cards must hear about.
+        this.cache.bumpVersion(WALLET_LIST_NS),
+        this.cache.bumpVersion(INVOICES_LIST_NS),
+        // ...and it changes what every cached report sums. One INCR each, no
+        // wildcard scan (see orders.cache.ts).
+        this.cache.bumpVersion(REPORTS_CACHE_NS),
+        this.cache.bumpVersion(INSIGHTS_CACHE_NS),
+        this.cache.bumpVersion(AGENT_PERF_CACHE_NS),
+      );
+    }
+    await Promise.all(ops);
+  }
+
+  /** Best-effort: the rollup version and the TTL remain the backstop. */
+  private async bumpOwnerFees(id: bigint): Promise<void> {
+    try {
+      const owner = await this.db.order.findUnique({
+        where: { id },
+        select: { merchantId: true },
+      });
+      if (owner) await this.cache.bumpVersion(walletFeesNs(owner.merchantId));
+    } catch {
+      /* never fail the write over a cache signal */
     }
   }
 
@@ -447,13 +464,27 @@ export class OrderMutationsService {
             staged = outcome.staged;
             warnings = outcome.warnings;
 
+            // The reason is stored by TEXT so the status-history popup can show it
+            // later even after a reset clears `cancel_reason_id` on the order.
+            const cancelReasonText =
+              to === 'cancelled' && cancelReasonId
+                ? ((
+                    await tx.reason.findUnique({
+                      where: { id: cancelReasonId },
+                      select: { content: true },
+                    })
+                  )?.content ?? null)
+                : null;
             this.activity.record({
               action: 'order.status_changed',
               entityType: 'order',
               entityId: order.id,
               entityLabel: String(order.id),
               summary: `Order ${order.id}: ${from} → ${to}`,
-              diff: { status: [from, to] },
+              diff: {
+                status: [from, to],
+                ...(cancelReasonText ? { cancelReason: [null, cancelReasonText] } : {}),
+              },
               actorId,
               actorLabel,
             });
@@ -953,20 +984,29 @@ export class OrderMutationsService {
             skip = 'This order changed while you were working on it.';
             return;
           }
-          this.activity.record({
-            action: 'order.paid',
-            entityType: 'order',
-            entityId: order.id,
-            entityLabel: String(order.id),
-            summary: `Order ${order.id} set as paid — profit and fees released to the wallet`,
-            diff: { paid: [false, true] },
-            actorId,
-            actorLabel,
-          });
         }),
         `bulkMarkPaid #${id}`,
       );
-      if (skip === null) await this.invalidate(id, true);
+      if (skip === null) {
+        // Money moved, so the audit row is written DIRECT and awaited, after the
+        // commit — not through the buffered/Kafka path. That path is
+        // fire-and-forget: if the activity consumer stops draining, events are
+        // accepted by the broker and never reach `activity_log`, and nothing
+        // falls back (prod, 2026-10-26: Set as paid settled orders, zero rows).
+        // Same rule as `recordCritical`'s other callers; after the commit so a
+        // deadlock-retried or rolled-back attempt can never leave a false row.
+        await this.activity.recordCritical({
+          action: 'order.paid',
+          entityType: 'order',
+          entityId: id,
+          entityLabel: String(id),
+          summary: `Order ${id} set as paid — profit and fees released to the wallet`,
+          diff: { paid: [false, true] },
+          actorId,
+          actorLabel,
+        });
+        await this.invalidate(id, true);
+      }
       return skip;
     });
     return res;

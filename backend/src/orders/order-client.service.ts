@@ -50,6 +50,7 @@ import {
   orderCacheKey,
   orderFinKey,
   REPORTS_CACHE_NS,
+  bumpOrderViews,
 } from './orders.cache';
 import { itemsEditable } from './order-status';
 import type { OrderStatus } from './order-status';
@@ -409,7 +410,7 @@ export class OrderClientService {
 
     await this.cache.del(orderCacheKey(input.orderId), orderFinKey(input.orderId));
 
-    await this.cache.bumpVersion(ORDER_LIST_NS);
+    await bumpOrderViews(this.cache);
 
     await this.cache.bumpVersion(REPORTS_CACHE_NS);
 

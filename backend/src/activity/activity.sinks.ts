@@ -1,7 +1,13 @@
 import { Logger } from '@nestjs/common';
 import { CompressionTypes, Kafka, logLevel, type Producer } from 'kafkajs';
 import type { PrismaService } from '../prisma/prisma.service';
-import type { ActivityEvent, ActivitySink } from './activity.types';
+import type { CacheService } from '../cache/cache.service';
+import {
+  CACHED_FEED_ENTITY_TYPES,
+  entityFeedKey,
+  type ActivityEvent,
+  type ActivitySink,
+} from './activity.types';
 
 /**
  * DIRECT sink — batched INSERT straight into `activity_log`.
@@ -20,7 +26,10 @@ export class DirectActivitySink implements ActivitySink {
   readonly name = 'direct';
   private static readonly logger = new Logger('DirectActivitySink');
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache?: CacheService,
+  ) {}
 
   healthy(): boolean {
     return true;
@@ -59,6 +68,19 @@ export class DirectActivitySink implements ActivitySink {
        VALUES ${rows}`,
       ...params,
     );
+
+    // The rows are in MySQL now — drop the cached timelines they extend. One
+    // variadic DEL for the whole batch, and only for entity types that have a
+    // cached feed. Best-effort: the feed's TTL bounds a missed drop.
+    if (this.cache) {
+      const keys = new Set<string>();
+      for (const e of batch) {
+        if (e.entityId != null && CACHED_FEED_ENTITY_TYPES.has(e.entityType)) {
+          keys.add(entityFeedKey(e.entityType, e.entityId));
+        }
+      }
+      if (keys.size > 0) await this.cache.del(...keys).catch(() => undefined);
+    }
 
     DirectActivitySink.logger.debug?.(`wrote ${batch.length} activity row(s)`);
   }

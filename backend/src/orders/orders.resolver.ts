@@ -389,9 +389,9 @@ export class OrdersResolver {
     await this.orders.detail(await this.viewer(me), BigInt(orderId));
     const rows = await this.orders.activity(BigInt(orderId));
     return rows.map((r) => ({
-      id: r.id.toString(),
-      occurredAt: r.occurredAt,
-      actorId: r.actorId?.toString() ?? null,
+      id: r.id,
+      occurredAt: new Date(r.occurredAt),
+      actorId: r.actorId,
       actorLabel: r.actorLabel,
       action: r.action,
       summary: r.summary,
@@ -427,6 +427,7 @@ export class OrdersResolver {
         fromStatus: null,
         dispatchStage: null,
         actorLabel: null,
+        cancelReason: null,
       },
     ];
     // Only what has a source: creation + logged movements. No birth-time
@@ -443,11 +444,25 @@ export class OrdersResolver {
         const st = get('status');
         if (!st?.after) continue;
         const isReset = r.action === 'order.reset';
-        out.push(
-          this.flowEntry(at, isReset ? 'reset' : 'status', st.after, isReset ? st.before : null, null, actor),
-        );
+        const entry = this.flowEntry(at, isReset ? 'reset' : 'status', st.after, isReset ? st.before : null, null, actor);
+        if (!isReset && st.after === 'cancelled') {
+          entry.cancelReason = get('cancelReason')?.after ?? null;
+        }
+        out.push(entry);
         if (isReset && logistic && st.after === 'wfd') {
           out.push(this.flowEntry(at, 'dispatch', null, null, 'label_created'));
+        }
+      }
+    }
+    // Entries logged before the reason was recorded: the order's CURRENT reason
+    // is the truth for its latest cancellation (a reset clears it).
+    const current = (detail.order as { cancelReason?: { content: string } | string | null }).cancelReason;
+    const currentText = typeof current === 'string' ? current : (current?.content ?? null);
+    if (currentText && detail.status === 'cancelled') {
+      for (let i = out.length - 1; i >= 0; i--) {
+        if (out[i].kind === 'status' && out[i].status === 'cancelled') {
+          out[i].cancelReason ??= currentText;
+          break;
         }
       }
     }
@@ -462,7 +477,7 @@ export class OrdersResolver {
     dispatchStage: string | null,
     actorLabel: string | null = null,
   ): OrderStatusFlowEntryModel {
-    return { at, kind, status, fromStatus, dispatchStage, actorLabel };
+    return { at, kind, status, fromStatus, dispatchStage, actorLabel, cancelReason: null };
   }
 
   @Query(() => OrderDeletePreviewModel, {
@@ -934,6 +949,8 @@ export class OrdersResolver {
     { key: 'sku', label: 'SKU', width: 20 },
     { key: 'id', label: 'Reference', type: 'int', width: 12 },
     { key: 'reference', label: 'Ext. Reference', width: 18 },
+    // The QS shipment's AWB (blank until the order has one).
+    { key: 'awb', label: 'AWB', width: 18 },
     { key: 'clientName', label: 'Name', width: 24 },
     { key: 'mobile', label: 'Mobile', width: 18 },
     { key: 'clientCity', label: 'City', width: 18 },

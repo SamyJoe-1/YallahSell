@@ -15,7 +15,11 @@ import {
   WALLET_OVERVIEW_TTL,
   WALLET_LIFETIME_TTL,
   walletLifetimeKey,
+  walletFeesNs,
+  walletListStableKey,
+  WALLET_STAMP_NS,
 } from './wallet.cache';
+import { getOrLoadStamped, nsStamp } from '../cache/stamped';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import {
   WalletCategoryGql,
@@ -118,10 +122,11 @@ export class WalletService {
     // the agents and the operation inside the order's own transaction, and the
     // set of touched users is not known to the caller). One bump on any wallet
     // write now orphans every card at once; the `del`s elsewhere stay harmless.
-    const overviewVer = await this.cache.version(WALLET_LIST_NS);
-    return this.cache.getOrLoad(
-      `${walletOverviewKey(userId)}:v${overviewVer}`,
+    return getOrLoadStamped(
+      this.cache,
+      walletOverviewKey(userId),
       WALLET_OVERVIEW_TTL,
+      nsStamp(this.cache, WALLET_STAMP_NS),
       async () => {
         const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
         const [cod, lifetime] = await Promise.all([
@@ -249,7 +254,6 @@ export class WalletService {
 
     const dir: 'asc' | 'desc' = args.dir === SortDir.asc ? 'asc' : 'desc';
     const orderBy = (SORT_MAP[args.sort ?? ''] ?? SORT_MAP.date)(dir);
-    const v = await this.cache.version(WALLET_LIST_NS);
 
     const sig = [
       userId,
@@ -273,9 +277,11 @@ export class WalletService {
       args.dateTo ?? '',
     ].join('|');
 
-    const page = await this.cache.getOrLoad(
-      walletListKey(v, sig),
+    const page = await getOrLoadStamped(
+      this.cache,
+      walletListStableKey('t1', sig),
       WALLET_LIST_TTL,
+      nsStamp(this.cache, WALLET_STAMP_NS),
       async () => {
         const total = await this.db.walletTxn.count({ where });
         const { skip, take, info } = paginate(args, total);
@@ -332,7 +338,6 @@ export class WalletService {
       ...this.buildWhere(userId, args),
       status: 'approved',
     };
-    const v = await this.cache.version(WALLET_LIST_NS);
     const sig = [
       'totals',
       userId,
@@ -352,9 +357,11 @@ export class WalletService {
       args.dateTo ?? '',
     ].join('|');
 
-    return this.cache.getOrLoad(
-      walletListKey(v, sig),
+    return getOrLoadStamped(
+      this.cache,
+      walletListStableKey('t2', sig),
       WALLET_LIST_TTL,
+      nsStamp(this.cache, WALLET_STAMP_NS),
       async () => {
         const orderWhere: Prisma.OrderWhereInput = {
           ...(userId === null ? {} : { merchantId: userId }),
@@ -471,7 +478,6 @@ export class WalletService {
       viewerId == null
         ? false
         : await this.authz.hasAll(viewerId, ['users.viewPii']);
-    const v = await this.cache.version(WALLET_LIST_NS);
 
     const sig = [
       'admin',
@@ -497,9 +503,11 @@ export class WalletService {
       args.dateTo ?? '',
     ].join('|');
 
-    const page = await this.cache.getOrLoad(
-      walletListKey(v, sig),
+    const page = await getOrLoadStamped(
+      this.cache,
+      walletListStableKey('t3', sig),
       WALLET_LIST_TTL,
+      nsStamp(this.cache, WALLET_STAMP_NS),
       async () => {
         const total = await this.db.walletTxn.count({ where });
         const { skip, take, info } = paginate(args, total);
@@ -887,9 +895,15 @@ export class WalletService {
     withdrawals: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     fees: { base: Prisma.Decimal; local: { amount: string; currency: string } };
   }> {
-    const doc = await this.cache.getOrLoad(
-      walletLifetimeKey(userId, ver),
+    const doc = await getOrLoadStamped(
+      this.cache,
+      walletLifetimeKey(userId),
       WALLET_LIFETIME_TTL,
+      // The owner's balance version AND his fees signal: either moving rebuilds.
+      async () => {
+        const [fees] = await this.cache.mgetStrings([`ver:${walletFeesNs(userId)}`]);
+        return `${ver}.${fees ?? '0'}`;
+      },
       async () => {
         const [w, f] = await Promise.all([
           this.totalWithdrawn(userId),
@@ -1017,10 +1031,11 @@ export class WalletService {
       : forUserId
         ? this.resolveTarget(viewer, forUserId)
         : null;
-    const v = await this.cache.version(WALLET_LIST_NS);
-    return this.cache.getOrLoad(
-      `wallet:countries:v${v}:${scoped ?? 'all'}`,
+    return getOrLoadStamped(
+      this.cache,
+      `wallet:countries2:${scoped ?? 'all'}`,
       WALLET_LIST_TTL,
+      nsStamp(this.cache, WALLET_STAMP_NS),
       async () => {
         const rows =
           scoped === null

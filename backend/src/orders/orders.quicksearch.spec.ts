@@ -57,7 +57,11 @@ function harness(rows: {
     (_k: string, _ttl: number, loader: () => unknown): unknown => loader(),
   );
   const version = jest.fn().mockResolvedValue(1);
-  const cache = { getOrLoad, version };
+  // `mgetStrings` feeds the freshness stamp (`getOrLoadStamped`): an empty
+  // answer gives the same stamp before and after the load, i.e. "still fresh".
+  const mgetStrings = jest.fn().mockResolvedValue([]);
+  const del = jest.fn().mockResolvedValue(undefined);
+  const cache = { getOrLoad, version, mgetStrings, del };
   const svc = new OrdersService(db as never, cache as never, {} as never, {} as never);
   return { svc, cache, order, product, orderItem };
 }

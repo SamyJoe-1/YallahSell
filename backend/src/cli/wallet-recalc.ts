@@ -28,7 +28,7 @@ import { AppModule } from '../app.module';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ORDER_LIST_NS, ORDER_COUNTS_NS, REPORTS_CACHE_NS } from '../orders/orders.cache';
-import { WALLET_LIST_NS, walletLifetimeKey, walletOverviewKey } from '../wallet/wallet.cache';
+import { WALLET_LIST_NS, walletFeesNs, walletLifetimeKey, walletOverviewKey } from '../wallet/wallet.cache';
 import { WalletService } from '../wallet/wallet.service';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 
@@ -132,7 +132,8 @@ async function main(): Promise<void> {
     // Drop this user's cached card documents (all revisions of the lifetime doc
     // are keyed on the rollup version) and bump every list namespace.
     const ver = (await db.walletRollup.findUnique({ where: { userId } }))?.ver ?? 0n;
-    for (let v = 0n; v <= ver + 1n; v++) await cache.del(walletLifetimeKey(userId, v));
+    await cache.del(walletLifetimeKey(userId));
+    await cache.bumpVersion(walletFeesNs(userId));
     await cache.del(walletOverviewKey(userId));
     for (const ns of [WALLET_LIST_NS, INVOICES_LIST_NS, ORDER_LIST_NS, ORDER_COUNTS_NS, REPORTS_CACHE_NS]) {
       await cache.bumpVersion(ns);

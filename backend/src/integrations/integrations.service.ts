@@ -1,3 +1,4 @@
+import { ORDER_DOC_NS } from '../orders/orders.cache';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { seal } from '../common/crypto/secret-box';
@@ -961,6 +962,8 @@ export class IntegrationsService {
     }
 
     await this.cache.bumpVersion(IntegrationsService.NS);
+    // Label / platform edits show in every cached order of this integration.
+    await this.cache.bumpVersion(ORDER_DOC_NS);
     this.activity.record({
       action: existing ? 'integration.updated' : 'integration.created',
       entityType: 'integration',

@@ -868,6 +868,11 @@ export class OrderStatusFlowEntryModel {
       'Who did it. Null for the order’s own merchant (never disclosed to them) and for system moves.',
   })
   actorLabel!: string | null;
+  @Field(() => String, {
+    nullable: true,
+    description: 'Why the order was cancelled — set on a cancelled status entry only.',
+  })
+  cancelReason!: string | null;
 }
 
 @ObjectType('CancelReason')

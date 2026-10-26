@@ -9,6 +9,7 @@ import { merchantRef } from '../common/merchant-ref';
 import { paginate } from '../admin/admin.util';
 import { SortDir } from '../admin/admin.args';
 import { INVOICES_LIST_NS } from './invoices.cache';
+import { getOrLoadStamped, nsStamp } from '../cache/stamped';
 import {
   BankAccountListArgs,
   BankAccountModel,
@@ -61,7 +62,7 @@ export interface InvoiceCurrency {
  */
 @Injectable()
 export class InvoicesService {
-  private static readonly LIST_TTL = 30;
+  private static readonly LIST_TTL = 6 * 60 * 60;
   /** Versioned namespace for the admin Invoices table pages. */
   private static readonly NS = INVOICES_LIST_NS;
 
@@ -134,7 +135,6 @@ export class InvoicesService {
   ): Promise<MerchantInvoicePageModel> {
     const canViewPii = await this.authz.hasAll(viewerId, ['users.viewPii']);
     const search = args.search?.trim() ?? '';
-    const v = await this.cache.version(InvoicesService.NS);
     const sig = [
       canViewPii ? 'pii' : 'nopii',
       args.page,
@@ -143,9 +143,11 @@ export class InvoicesService {
       search,
     ].join('|');
 
-    const page = await this.cache.getOrLoad(
-      `inv:v${v}:list:${sig}`,
+    const page = await getOrLoadStamped(
+      this.cache,
+      `inv:list2:${sig}`,
       InvoicesService.LIST_TTL,
+      nsStamp(this.cache, [InvoicesService.NS, 'admincount']),
       async () => {
         // 052 — the Wallets table is every merchant with a NON-ZERO balance, in
         // either direction. Still bounded by `idx_rollup_invoice

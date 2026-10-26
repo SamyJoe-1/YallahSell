@@ -53,9 +53,37 @@ import type { CacheService } from '../cache/cache.service';
 export const REASONS_KEY = 'cat:reasons:all';
 export const REASONS_TTL = 30 * 24 * 60 * 60; // 30d
 
-/** One order document. Invalidated explicitly; the TTL is a backstop. */
+/**
+ * One order document. Freshness comes from invalidation, not the TTL: every order
+ * write `del`s this key, and edits to the data it embeds from other sections
+ * bump a dependency namespace (`ORDER_DOC_DEP_NS`). The TTL only reclaims keys
+ * for orders nobody opens again.
+ */
 export const orderCacheKey = (id: bigint | string): string => `ord:one:${id}`;
-export const ORDER_TTL = 60;
+export const ORDER_TTL = 24 * 60 * 60;
+
+/**
+ * Namespaces the order DOCUMENT embeds data from. Each cached copy is stamped
+ * with their versions and reads as a miss when any has moved, so a product /
+ * geo / store / price / fee-profile edit reaches every order that shows it
+ * without a bump at every order write site. Add a namespace here the day the
+ * document starts embedding a new source.
+ */
+export const ORDER_DOC_DEP_NS = ['catalog', 'sellcfg', 'orderfin', 'ordone'] as const; // 'orderfin' = ORDER_FIN_NS
+
+/**
+ * The document's OWN dependency namespace, for the two things it embeds that no
+ * other namespace tracks at the right frequency: integration / store names and
+ * the agent names on calls. NOT `int` (bumped on every incoming integration
+ * order) and NOT `admincount` (bumped by every register / archive) — putting
+ * either in the fingerprint would flush every cached order each time. Bumped
+ * ONLY by: integration save, integration verify (store name), and a user's
+ * profile save (`ProfileService.invalidate`, shared by self and admin edits).
+ */
+export const ORDER_DOC_NS = 'ordone';
+
+/** One order's timeline. Dropped by the activity sink on landing; TTL = backstop. */
+export const ORDER_ACTIVITY_TTL = 24 * 60 * 60;
 
 /**
  * The queue's per-row money badge (final price is separate): the estimated /
@@ -88,7 +116,7 @@ export const ORDER_FIN_NS = 'orderfin';
 export const ORDER_LIST_NS = 'ordlist';
 export const orderListKey = (version: number, signature: string): string =>
   `ord:list:v${version}:${signature}`;
-export const ORDER_LIST_TTL = 30;
+export const ORDER_LIST_TTL = 6 * 60 * 60;
 
 /**
  * Per-status counts for the tab bar. The expensive half, and lag-tolerant —
@@ -134,7 +162,7 @@ export const INSIGHTS_CACHE_NS = 'insights';
 export const AGENT_PERF_CACHE_NS = 'agentperf';
 export const orderCountsKey = (version: number, signature: string): string =>
   `ord:counts:v${version}:${signature}`;
-export const ORDER_COUNTS_TTL = 5 * 60;
+export const ORDER_COUNTS_TTL = 6 * 60 * 60;
 
 /**
  * The money cards (Revenue / Earnings / Returns) on /orders — namespace bumped
@@ -172,7 +200,7 @@ export const ORDER_AGENTS_TTL = 24 * 60 * 60;
  */
 export const orderFilterOptKey = (kind: string, q: string): string =>
   `ord:fopt:${kind}:${q || '*'}`;
-export const ORDER_FILTER_OPT_TTL = 5 * 60;
+export const ORDER_FILTER_OPT_TTL = 6 * 60 * 60;
 
 /**
  * The versioned namespace for SELL CONFIGURATION — merchant cross-sell links
@@ -246,3 +274,35 @@ export async function noteOrderAssignee(
 ): Promise<void> {
   if (agentId !== null) await cache.del(orderCountriesKey(`u:${agentId}`));
 }
+
+/**
+ * Orphan every cached queue page AND every cached status-count card in one call.
+ *
+ * The two are one decision, not two: the counts are computed over the same
+ * filters as the list (agent, call count, product, SKU, payment, date…), so any
+ * write that can change a list row can change a count. Bumping only the list on
+ * an assignment or an item edit — as the code used to — left the tab numbers
+ * wrong until their TTL ran out; with freshness coming from invalidation, that
+ * TTL is no longer there to hide it. EVERY order write path calls this.
+ */
+export async function bumpOrderViews(cache: CacheService): Promise<void> {
+  await Promise.all([
+    cache.bumpVersion(ORDER_LIST_NS),
+    cache.bumpVersion(ORDER_COUNTS_NS),
+  ]);
+}
+
+/**
+ * Stable (un-versioned) keys for the combinatorial order reads. The version used
+ * to live IN the key, so every write left the previous page behind as an
+ * orphan that only its TTL could reclaim — with writes every second that is a
+ * dead 15KB page per filter per second, and a long TTL turns it into gigabytes.
+ * One fixed key per filter, overwritten in place, with the version stamped
+ * INSIDE the value (`getOrLoadStamped`), has no garbage at all, which is what
+ * lets the TTL be long.
+ */
+export const orderListStableKey = (signature: string): string => `ord:list2:${signature}`;
+export const orderCountsStableKey = (signature: string): string => `ord:cnt2:${signature}`;
+export const orderMoneyFallbackKey = (signature: string): string => `ord:mny2:${signature}`;
+
+export { getOrLoadStamped, nsStamp } from '../cache/stamped';

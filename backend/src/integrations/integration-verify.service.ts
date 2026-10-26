@@ -16,6 +16,7 @@ import {
 } from './google-sheets-writer.service';
 import { unmappedColumns } from './google-sheet-poller.service';
 import { OrderIngestService } from '../orders/order-ingest.service';
+import { ORDER_DOC_NS } from '../orders/orders.cache';
 import type { MappingDocument } from './integration-keys';
 
 /**
@@ -272,6 +273,7 @@ export class IntegrationVerifyService {
       },
     });
     await this.cache.bumpVersion(IntegrationVerifyService.NS);
+    await this.cache.bumpVersion(ORDER_DOC_NS).catch(() => undefined);
 
     this.activity.record({
       action: 'integration.verified' as const,
@@ -648,6 +650,7 @@ export class IntegrationVerifyService {
     await this.cache
       .bumpVersion(IntegrationVerifyService.NS)
       .catch(() => undefined);
+    await this.cache.bumpVersion(ORDER_DOC_NS).catch(() => undefined);
 
     if (gsheetRowId) {
       await this.db.integrationGoogleSheet
@@ -783,6 +786,7 @@ export class IntegrationVerifyService {
         data: { verifiedAt: new Date(), status: true },
       });
       await this.cache.bumpVersion(IntegrationVerifyService.NS);
+      await this.cache.bumpVersion(ORDER_DOC_NS).catch(() => undefined);
       IntegrationVerifyService.logger.log(
         `Integration ${integrationId} verified by first inbound call${domain ? ` from ${domain}` : ''}`,
       );
