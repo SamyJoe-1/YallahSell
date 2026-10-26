@@ -228,11 +228,11 @@ export default function CacheManagementPage() {
               </Alert>
             ))}
 
-            <ul className="space-y-2">
+            <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
               {plan.steps.map((s) => (
                 <li
                   key={s.groupId}
-                  className="rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-4 py-3"
+                  className="min-w-0 rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5"
                 >
                   <p className="text-sm font-medium text-[var(--text)]">{s.label}</p>
                   <p className="text-[13px] text-[var(--text-muted)]">{s.action}</p>

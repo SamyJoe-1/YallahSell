@@ -107,6 +107,7 @@ const ORDER_EXPORT_COLUMNS: ExportColumnOption[] = [
   ["sku", "SKU"],
   ["id", "Reference"],
   ["reference", "Ext. Reference"],
+  ["awb", "AWB"],
   ["clientName", "Name"],
   ["mobile", "Mobile"],
   ["clientCity", "City"],
@@ -1308,12 +1309,17 @@ export default function OrdersPage() {
   const ordersFooter = (rows: OrderRow[]): Partial<Record<string, React.ReactNode>> => {
     type Sum = { final: number; estimated: number; actual: number; fees: number };
     const bySymbol = new Map<string, Sum>();
+    // The final-price (COD) sum counts only the statuses the Revenue card counts
+    // (everything except cancelled / duplicated / returned), from the SAME list,
+    // so the footer and the card cannot disagree about which orders are money. A
+    // cancelled order's COD is never collected.
+    const revenueStatuses = new Set<string>(cardGroupStatuses("revenue"));
     let calls = 0;
     for (const r of rows) {
       const sum =
         bySymbol.get(r.currencySymbol) ??
         { final: 0, estimated: 0, actual: 0, fees: 0 };
-      sum.final += Math.round(Number(r.payableTotal) * 100);
+      if (revenueStatuses.has(r.status)) sum.final += Math.round(Number(r.payableTotal) * 100);
       if (r.profitKind && r.profitAmount !== null)
         sum[r.profitKind] += Math.round(Number(r.profitAmount) * 100);
       bySymbol.set(r.currencySymbol, sum);

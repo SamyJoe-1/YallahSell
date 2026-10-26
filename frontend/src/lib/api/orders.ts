@@ -574,11 +574,13 @@ export function fetchOrders(
  * lists.
  */
 const COUNT_VARS =
+  "$status: OrderStatus, $statuses: [OrderStatus!], " +
   "$search: String, $datePreset: DatePreset, $dateFrom: String, $dateTo: String, " +
   "$type: OrderType, $countryId: Int, $cityId: ID, $agentId: ID, $unassigned: Boolean, " +
   "$merchantId: ID, $cancelReasonId: Int, $productIds: [Int!], $skuIds: [ID!], " +
   "$callCount: String, $payment: String, $dateField: OrderDateField, $cold: Boolean";
 const COUNT_ARGS =
+  "status: $status, statuses: $statuses, " +
   "search: $search, datePreset: $datePreset, dateFrom: $dateFrom, dateTo: $dateTo, " +
   "type: $type, countryId: $countryId, cityId: $cityId, agentId: $agentId, unassigned: $unassigned, " +
   "merchantId: $merchantId, cancelReasonId: $cancelReasonId, productIds: $productIds, skuIds: $skuIds, " +
@@ -613,7 +615,12 @@ const MONEY_BLOCK = "count localAmount usdAmount currencyCode currencySymbol";
 /** Revenue / Earnings / Returns for the cards under the status strip. */
 export function fetchOrderMoneySummary(
   q: URLSearchParams,
-  overrides?: { agentId?: string | null; unassigned?: boolean },
+  overrides?: {
+    agentId?: string | null;
+    unassigned?: boolean;
+    /** The status set a clicked status TAB implies (the strip works it out). */
+    statuses?: OrderStatus[] | null;
+  },
 ): Promise<OrderMoneySummary> {
   return gql<{ orderMoneySummary: OrderMoneySummary }>(
     `query OrderMoneySummary(${COUNT_VARS}) {
@@ -624,17 +631,38 @@ export function fetchOrderMoneySummary(
          delivered shipped
        }
      }`,
-    countVars(q, overrides),
+    countVars(q, overrides, true),
     { auth: true },
   ).then((r) => r.orderMoneySummary);
 }
 
 function countVars(
   q: URLSearchParams,
-  overrides?: { agentId?: string | null; unassigned?: boolean },
+  overrides?: {
+    agentId?: string | null;
+    unassigned?: boolean;
+    statuses?: OrderStatus[] | null;
+  },
+  withStatus = false,
 ): Record<string, unknown> {
   const v = listVars(q);
+  // The small status TABS never take a status filter: they ARE the status picker,
+  // and narrowing them would zero every other tab you could click next. The three
+  // MONEY cards do (`withStatus`): a status filter from the Filters panel, or the
+  // status set of a clicked tab (`overrides.statuses`), narrows them like every
+  // other filter. Clicking one of the money cards themselves sets `?cards=` too;
+  // that sends neither, so the three stay comparable and clickable.
+  const cardActive = !!q.get("cards");
+  const statuses = withStatus
+    ? overrides?.statuses?.length
+      ? overrides.statuses
+      : cardActive
+        ? undefined
+        : v.statuses
+    : undefined;
   return {
+    status: withStatus && !cardActive && !statuses ? v.status : undefined,
+    statuses,
     search: v.search,
     datePreset: v.datePreset,
     dateFrom: v.dateFrom,
@@ -762,6 +790,8 @@ export interface OrderStatusFlowEntry {
   dispatchStage: DispatchStage | null;
   /** Null for the order's own merchant (never disclosed) and for system moves. */
   actorLabel: string | null;
+  /** Set on a cancelled status entry only. */
+  cancelReason: string | null;
 }
 
 /** Marketer-facing status flow, oldest first. Not cached server-side. */
@@ -771,7 +801,7 @@ export function fetchOrderStatusFlow(
   return gql<{ orderStatusFlow: OrderStatusFlowEntry[] }>(
     `query OrderStatusFlow($orderId: ID!) {
        orderStatusFlow(orderId: $orderId) {
-         at kind status fromStatus dispatchStage actorLabel
+         at kind status fromStatus dispatchStage actorLabel cancelReason
        }
      }`,
     { orderId },

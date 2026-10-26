@@ -114,9 +114,10 @@ export function OrderStatusFlowDialog({ open, orderId, onClose }: Props) {
           });
         });
         return;
-      } else if (r.kind === "status" && r.status && SHOWN[r.status])
+      } else if (r.kind === "status" && r.status && SHOWN[r.status]) {
         label = t(SHOWN[r.status] as MessageKey);
-      else if (r.kind === "reset") {
+        if (r.status === "cancelled") sub = r.cancelReason;
+      } else if (r.kind === "reset") {
         label = t("statusFlow.reset");
         const from = r.fromStatus ? SHOWN[r.fromStatus] : undefined;
         if (from) sub = t("statusFlow.resetFrom", { status: t(from) });

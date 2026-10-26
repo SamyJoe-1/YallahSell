@@ -364,37 +364,16 @@ export function StatusCard({
           </div>
         )}
 
-        {/* Dispatch sub-stage. Shown whenever the order carries one (logistic +
-            wfd); the forward buttons appear only with orders.dispatch.advance.
-            It is a label under the status, not another status — no confirm. */}
-        {order.dispatchStage && (
+        {/* Tracking: the AWB and the carrier's own sub-status. The warehouse
+            Dispatch sub-stage is deliberately not shown here. */}
+        {order.qsAwb && (
           <div className="mt-4 border-t border-[var(--border)] pt-3">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs font-medium text-[var(--text-muted)]">
-                {t("orders.dispatchStage")}
+                {t("orders.tracking")}
               </span>
-              <Pill tone="info">
-                {t(`status.dispatch.${order.dispatchStage}` as MessageKey)}
-              </Pill>
-              {order.can.advanceDispatch &&
-                order.nextDispatchStages.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    disabled={dispatchBusy}
-                    onClick={() => moveDispatch(s)}
-                    className={cn(
-                      "inline-flex h-8 items-center gap-2 rounded-[var(--radius-md)] border-2 px-3",
-                      "text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
-                      SKIN.wfd.off,
-                    )}
-                  >
-                    <span className={cn("h-2 w-2 rounded-full", SKIN.wfd.dot)} />
-                    {t("orders.dispatchAdvanceTo", {
-                      stage: t(`status.dispatch.${s}` as MessageKey),
-                    })}
-                  </button>
-                ))}
+              <span className="font-mono text-xs text-[var(--text)]">{order.qsAwb}</span>
+              {order.qsSubstatus && <Pill tone="info">{order.qsSubstatus}</Pill>}
             </div>
           </div>
         )}

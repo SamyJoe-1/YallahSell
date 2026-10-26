@@ -772,6 +772,9 @@ const en = {
   "statusFlow.by": "By {name}",
   "statusFlow.empty": "No movements yet",
   "callsHistory.title": "Calls history",
+  "callsHistory.tabCall": "Call Center",
+  "callsHistory.tabLogistic": "Logistic Attempts",
+  "callsHistory.noLogistic": "No logistic attempts yet",
   "orders.deleteTitle": "Archive order",
   "orders.deleteSubtitle": "This can be undone from the Archive section.",
   "orders.deleteBodyOne":
@@ -2238,6 +2241,9 @@ const ar: Record<MessageKey, string> = {
   "statusFlow.by": "بواسطة {name}",
   "statusFlow.empty": "لا توجد حركات بعد",
   "callsHistory.title": "سجل المكالمات",
+  "callsHistory.tabCall": "مركز الاتصال",
+  "callsHistory.tabLogistic": "محاولات الشحن",
+  "callsHistory.noLogistic": "لا محاولات شحن بعد",
   "orders.deleteTitle": "أرشفة الطلب",
   "orders.deleteSubtitle": "يمكن التراجع عن ذلك من قسم الأرشيف.",
   "orders.deleteBodyOne":

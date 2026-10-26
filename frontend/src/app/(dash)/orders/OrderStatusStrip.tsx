@@ -551,6 +551,12 @@ export function OrderStatusStrip({
     return p.toString();
   }, [params, defaultDatePreset, cold]);
 
+  // A clicked status TAB narrows the three money cards to its statuses; a clicked
+  // MONEY card does not (the three must stay comparable and clickable).
+  const moneyStatuses: OrderStatus[] | undefined =
+    active && !(active in MONEY_CARD_GROUPS) ? cardGroupStatuses(active) : undefined;
+  const moneyKey = (moneyStatuses ?? []).join(",");
+
   const [counts, setCounts] = React.useState<Record<string, number> | null>(null);
   const [money, setMoney] = React.useState<OrderMoneySummary | null>(null);
 
@@ -564,13 +570,14 @@ export function OrderStatusStrip({
       })
       .catch(() => !cancelled && setCounts({}));
     // Independent of the counts: a failure here must not blank the status cards.
-    fetchOrderMoneySummary(sp, { agentId })
+    fetchOrderMoneySummary(sp, { agentId, statuses: moneyStatuses })
       .then((m) => !cancelled && setMoney(m))
       .catch(() => !cancelled && setMoney(null));
     return () => {
       cancelled = true;
     };
-  }, [qs, agentId, refreshKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qs, agentId, refreshKey, moneyKey]);
 
   const sum = (statuses: OrderStatus[]): number | null => {
     if (!counts) return null;
