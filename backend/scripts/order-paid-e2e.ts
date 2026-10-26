@@ -35,6 +35,7 @@ import {
   type ApplyContext,
 } from '../src/orders/order-apply.service';
 import { OrderMutationsService } from '../src/orders/order-mutations.service';
+import { CacheService } from '../src/cache/cache.service';
 import { INITIAL_STATUS } from '../src/orders/order-status';
 
 type Tx = Prisma.TransactionClient;
@@ -56,6 +57,12 @@ async function main(): Promise<void> {
   const db = app.get(CatalogPrismaService);
   const apply = app.get(OrderApplyService);
   const mutations = app.get(OrderMutationsService);
+  const cacheSvc = app.get(CacheService);
+  // The cache signals a settle must fire. They live in Redis, which a rolled-back
+  // DB transaction does not undo, so they can be asserted for real.
+  const SIGNALS = ['wallet-list', 'inv', 'ordcounts', 'ordlist', 'reports'] as const;
+  const signals = async (): Promise<number[]> =>
+    (await cacheSvc.mgetStrings(SIGNALS.map((n) => `ver:${n}`))).map((v) => Number(v ?? 0));
   const actor = 1n;
 
   // Templates: a real order of each shape, borrowed and re-stated inside the tx.
@@ -91,9 +98,12 @@ async function main(): Promise<void> {
         });
         (mutations as unknown as { activity: unknown }).activity = {
           record: () => undefined,
+          // Set as paid writes its audit row DIRECT after the commit; stubbed so
+          // nothing escapes the rolled-back transaction.
+          recordCritical: async () => undefined,
         };
-        (mutations as unknown as { invalidate: unknown }).invalidate =
-          async () => undefined;
+        // NOT stubbed any more: the real invalidate runs, so the cache signals are real.
+        // (The rollup `touch` it also calls is fire-and-forget and tolerates the open tx.)
 
         for (const [label, o] of templates) {
           if (!o) {
@@ -159,7 +169,12 @@ async function main(): Promise<void> {
           );
 
           // ── 2. bulk mix: only the real candidate settles ──────────────────
+          const sigBefore = await signals();
           const res = await mutations.bulkMarkPaid([o.id, 999999999999n], actor);
+          const sigAfter = await signals();
+          SIGNALS.forEach((n, i) =>
+            check(`set as paid fires the "${n}" cache signal`, sigAfter[i] > sigBefore[i], `${sigBefore[i]} -> ${sigAfter[i]}`),
+          );
           check(
             'bulkMarkPaid: 1 moved, 1 failed (unknown id)',
             res.moved === 1 && res.failed === 1 && res.skipped === 0,
