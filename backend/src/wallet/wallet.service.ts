@@ -54,7 +54,7 @@ const SORT_MAP: Record<
  * order, the product cost — what we keep out of the COD. Commission is then
  * COD − Fees. The detail drawer / print still show each part separately.
  */
-const costOf = (o: {
+type CostParts = {
   type: string;
   status: string;
   financeSettledAt: Date | null;
@@ -62,15 +62,16 @@ const costOf = (o: {
   liftCostTotal: Prisma.Decimal;
   freeGiftCost: Prisma.Decimal;
   companyLiftNet: Prisma.Decimal | null;
-}): Prisma.Decimal =>
-  o.type === 'drop_shipping' && o.status === 'delivered' && o.financeSettledAt !== null
-    ? o.primaryCostTotal
-        .add(o.liftCostTotal)
-        .add(o.freeGiftCost)
-        // Orders settled under the old 50/50 lift split: our half of the lift profit
-        // comes out of the commission too (0 on every order settled since).
-        .add(o.companyLiftNet ?? ZERO)
-    : ZERO;
+};
+const isSettledDelivery = (o: CostParts): boolean =>
+  o.type === 'drop_shipping' && o.status === 'delivered' && o.financeSettledAt !== null;
+/** Product cost: primary + lift (up/cross-sell) + free-gift cost. The export's "Product Cost". */
+const productCostOf = (o: CostParts): Prisma.Decimal =>
+  isSettledDelivery(o) ? o.primaryCostTotal.add(o.liftCostTotal).add(o.freeGiftCost) : ZERO;
+/** Our half of the lift profit on orders settled under the removed 50/50 split (0 since). */
+const companyShareOf = (o: CostParts): Prisma.Decimal =>
+  isSettledDelivery(o) ? (o.companyLiftNet ?? ZERO) : ZERO;
+const costOf = (o: CostParts): Prisma.Decimal => productCostOf(o).add(companyShareOf(o));
 
 export interface WalletViewer {
   id: bigint;
@@ -1109,7 +1110,7 @@ export class WalletService {
     fees: Map<string, Map<string, Prisma.Decimal>>;
     orders: Map<
       string,
-      { cost: Prisma.Decimal; delivery: Prisma.Decimal; rto: Prisma.Decimal }
+      { cost: Prisma.Decimal; company: Prisma.Decimal; delivery: Prisma.Decimal; rto: Prisma.Decimal }
     >;
   }> {
     const ids = [
@@ -1120,7 +1121,7 @@ export class WalletService {
     const out = new Map<string, Map<string, Prisma.Decimal>>();
     const orders = new Map<
       string,
-      { cost: Prisma.Decimal; delivery: Prisma.Decimal; rto: Prisma.Decimal }
+      { cost: Prisma.Decimal; company: Prisma.Decimal; delivery: Prisma.Decimal; rto: Prisma.Decimal }
     >();
     if (ids.length === 0) return { fees: out, orders };
     const [fees, ords] = await Promise.all([
@@ -1132,7 +1133,13 @@ export class WalletService {
         where: { id: { in: ids } },
         select: {
           id: true,
+          type: true,
+          status: true,
+          financeSettledAt: true,
           primaryCostTotal: true,
+          liftCostTotal: true,
+          freeGiftCost: true,
+          companyLiftNet: true,
           deliveryFee: true,
           callcenterFee: true,
           rtoFee: true,
@@ -1141,7 +1148,8 @@ export class WalletService {
     ]);
     for (const o of ords) {
       orders.set(o.id.toString(), {
-        cost: o.primaryCostTotal,
+        cost: productCostOf(o),
+        company: companyShareOf(o),
         delivery: o.deliveryFee.add(o.callcenterFee),
         rto: o.rtoFee,
       });

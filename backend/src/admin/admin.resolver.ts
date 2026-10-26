@@ -1402,7 +1402,7 @@ export class AdminResolver {
       { key: 'epoch', label: 'Epoch', type: 'int', width: 8 },
       { key: 'status', label: 'Status', width: 12 },
       { key: 'codAmount', label: 'COD Amount', type: 'number', width: 14, sumIf: APPROVED_ONLY },
-      { key: 'primaryCost', label: 'Primary Cost', type: 'number', width: 14, sumIf: APPROVED_ONLY },
+      { key: 'productCost', label: 'Product Cost', type: 'number', width: 14, sumIf: APPROVED_ONLY },
       // Delivery includes the call-centre leg (same figure as the drawer).
       { key: 'deliveryFee', label: 'Delivery Fee', type: 'number', width: 14, sumIf: APPROVED_ONLY },
       { key: 'rtoFee', label: 'RTO Fee', type: 'number', width: 12, sumIf: APPROVED_ONLY },
@@ -1781,10 +1781,12 @@ export class AdminResolver {
               let total = (ord?.delivery ?? new Prisma.Decimal(0)).add(
                 ord?.rto ?? 0,
               );
-              extra.primaryCost = nz(ord?.cost);
+              extra.productCost = nz(ord?.cost);
               extra.deliveryFee = nz(ord?.delivery);
               extra.rtoFee = nz(ord?.rto);
-              let other = new Prisma.Decimal(0);
+              // Our lift share on old 50/50-split orders is a fee too, so Total Fees
+              // = delivery + RTO + every fee column + Other + Product Cost.
+              let other = ord?.company ?? new Prisma.Decimal(0);
               for (const [key, amt] of fees ?? []) {
                 total = total.add(amt);
                 if (known.has(key)) extra[`fee:${key}`] = amt.toFixed(2);
@@ -1802,6 +1804,12 @@ export class AdminResolver {
                 else {
                   codAmount = null;
                   feesTotal = null;
+                  // Order-level parts belong to the order's FIRST row only, so a
+                  // column sum still equals the Total Fees sum.
+                  extra.productCost = null;
+                  extra.deliveryFee = null;
+                  extra.rtoFee = null;
+                  other = other.sub(ord?.company ?? new Prisma.Decimal(0));
                 }
                 // Same rule as the footer: COD sums delivered + paid orders only.
                 if (!row.codCounts) codAmount = null;
