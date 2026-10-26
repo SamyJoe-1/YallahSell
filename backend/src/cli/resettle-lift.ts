@@ -103,16 +103,60 @@ async function main(): Promise<void> {
         `${open.length} open order(s) to refresh`,
     );
     let oldSum = 0;
+    let deltaSum = 0;
     for (const o of settled) {
-      const m = Number(o.marketerLiftNet ?? 0);
       const c = Number(o.companyLiftNet ?? 0);
       oldSum += c;
+      // What the re-settlement WILL produce, computed from the order's own lines and
+      // its profile, so a dry run can be checked by hand before --apply.
+      const items = await db.orderItem.findMany({
+        where: { orderId: o.id },
+        select: { kind: true, qty: true, unitCost: true, unitPrice: true },
+      });
+      const qty = (k: string): number => items.filter((i) => i.kind === k).reduce((n, i) => n + i.qty, 0);
+      const lineSum = (k: string, f: (i: (typeof items)[number]) => Prisma.Decimal): Prisma.Decimal =>
+        items.filter((i) => i.kind === k).reduce((n, i) => n.add(f(i)), new Prisma.Decimal(0));
+      const liftTotal = lineSum('up_sell', (i) => (i.unitPrice ?? new Prisma.Decimal(0)).mul(i.qty)).add(
+        lineSum('cross_sell', (i) => (i.unitPrice ?? new Prisma.Decimal(0)).mul(i.qty)),
+      );
+      const liftCost = lineSum('up_sell', (i) => i.unitCost.mul(i.qty)).add(lineSum('cross_sell', (i) => i.unitCost.mul(i.qty)));
+      const giftCost = lineSum('free_gift', (i) => i.unitCost.mul(i.qty));
+      const liftRaw = liftTotal.sub(liftCost).sub(giftCost);
+      const liftNetAfter = liftRaw.isNegative() ? new Prisma.Decimal(0) : liftRaw;
+
+      // Rate per unit from the profile that prices this order (integration pin, else country).
+      const profileId = await (
+        svc as unknown as { unitFeeProfileId: (t: unknown, x: unknown) => Promise<number | null> }
+      ).unitFeeProfileId(db, { ...o });
+      const prof = profileId === null ? null : await db.profileFee.findUnique({ where: { id: profileId }, select: { details: true } });
+      const cc = ((prof?.details ?? {}) as Record<string, Record<string, string>>).call_center ?? {};
+      const rateUp = cc['order.upsell'];
+      const rateCross = cc['order.crosssell'];
+      const feeShould = new Prisma.Decimal(rateUp ?? 0).mul(qty('up_sell')).add(new Prisma.Decimal(rateCross ?? 0).mul(qty('cross_sell')));
+      const feePresent =
+        (await db.orderFee.aggregate({
+          where: { orderId: o.id, epoch: o.epoch, feeKey: { in: ['order.upsell', 'order.crosssell'] } },
+          _sum: { amount: true },
+        }))._sum.amount ?? new Prisma.Decimal(0);
+      const feeAdd = feeShould.sub(feePresent);
+      const txn = await db.walletTxn.findFirst({
+        where: { orderId: o.id, epoch: o.epoch, kind: 'order', status: 'approved' },
+        select: { grossSrc: true },
+      });
+      const now = txn?.grossSrc ?? new Prisma.Decimal(0);
+      const after = (o.marketerPrimaryNet ?? new Prisma.Decimal(0))
+        .add(liftNetAfter)
+        .sub((o.feesTotal ?? new Prisma.Decimal(0)).add(feeAdd));
+      deltaSum += Number(after.sub(now));
       console.log(
-        `  #${o.id}  ${o.currencyCode}  ${o.type}  lift now: merchant ${m.toFixed(2)} / company ${c.toFixed(2)}` +
-          `  (checked for a missing up/cross-sell fee on apply)`,
+        `  #${o.id}  ${o.currencyCode}  commission now ${now.toFixed(2)} → after ${after.toFixed(2)} (${after.sub(now).isNegative() ? '' : '+'}${after.sub(now).toFixed(2)})` +
+          `  | lift to merchant ${Number(o.marketerLiftNet ?? 0).toFixed(2)} → ${liftNetAfter.toFixed(2)}, company share ${c.toFixed(2)} → 0.00` +
+          `  | up/cross-sell fee: ${qty('up_sell')} up + ${qty('cross_sell')} cross, rate ${rateUp ?? 'NONE'}/${rateCross ?? 'NONE'}, ` +
+          `charged ${feePresent.toFixed(2)}, should be ${feeShould.toFixed(2)} → add ${feeAdd.toFixed(2)}`,
       );
     }
     console.log(`  company lift share to hand back (mixed currencies summed raw): ${oldSum.toFixed(2)}`);
+    console.log(`  total commission change for this user (mixed currencies summed raw): ${deltaSum.toFixed(2)}`);
     if (!apply) {
       console.log('\nNothing written. Re-run with --apply.');
       return;

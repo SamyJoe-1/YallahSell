@@ -25,8 +25,12 @@ async function main(): Promise<void> {
   let checked = 0;
 
   const live = async (where: Prisma.OrderWhereInput) => {
+    // Must mirror `OrdersService.moneyLive` exactly: `financeManaged` + `paid` are
+    // group keys because a delivered Payment-ON order earns nothing until "Set as
+    // paid" (080), so its margin is forced to 0. Without them this "live" figure
+    // counted unpaid orders' earnings and reported a false mismatch.
     const g = await db.order.groupBy({
-      by: ['status', 'currencyCode', 'exchangeRate'],
+      by: ['status', 'currencyCode', 'exchangeRate', 'financeManaged', 'paid'],
       where: { deletedAt: null, ...where },
       _count: { _all: true },
       _sum: {
@@ -41,6 +45,7 @@ async function main(): Promise<void> {
         currencyCode: x.currencyCode,
         exchangeRate: x.exchangeRate,
         count: x._count._all,
+        awaitingPayment: x.status === 'delivered' && x.financeManaged && !x.paid,
         ...x._sum,
       })),
       sym,
