@@ -460,6 +460,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "archive-users", labelKey: "nav.archiveUsers", href: "/archive?entity=user" },
           { key: "archive-products", labelKey: "nav.archiveProducts", href: "/archive?entity=product" },
           { key: "archive-offers", labelKey: "nav.archiveOffers", href: "/archive?entity=offer" },
+          { key: "archive-skus", labelKey: "nav.archiveSkus", href: "/archive?entity=sku" },
           { key: "archive-categories", labelKey: "nav.archiveCategories", href: "/archive?entity=category" },
           { key: "archive-collections", labelKey: "nav.archiveCollections", href: "/archive?entity=collection" },
           { key: "archive-banners", labelKey: "nav.archiveBanners", href: "/archive?entity=banner" },

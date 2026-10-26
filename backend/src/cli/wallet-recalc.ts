@@ -122,7 +122,9 @@ async function main(): Promise<void> {
     console.log(`  Unpaid Orders           : ${o.unpaidLocal} ${o.unpaidCurrency}`);
     console.log(`  Pending Balance         : ${o.pendingLocal} ${o.pendingCurrency}  (USD ${o.pendingBase})`);
     const feeBase = await db.$queryRaw<{ b: Prisma.Decimal | null }[]>`
-      SELECT SUM(ROUND((o.fees_total + o.delivery_fee + o.callcenter_fee + o.rto_fee) / o.exchange_rate, 2)) b
+      SELECT SUM(ROUND((o.fees_total + o.delivery_fee + o.callcenter_fee + o.rto_fee
+                  + IF(o.type = 'drop_shipping' AND o.status = 'delivered' AND o.finance_settled_at IS NOT NULL,
+                       o.primary_cost_total + o.lift_cost_total + o.free_gift_cost, 0)) / o.exchange_rate, 2)) b
         FROM wallet_txn t JOIN orders o ON o.id = t.order_id
        WHERE t.user_id = ${userId} AND t.kind = 'order' AND t.status = 'approved' AND o.exchange_rate > 0`;
     console.log(`  Σ Fees column (approved order rows, USD): ${new D(feeBase[0]?.b ?? 0).toFixed(2)}  vs card ${o.feesBase}`);

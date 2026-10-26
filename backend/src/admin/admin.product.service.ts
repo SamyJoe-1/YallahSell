@@ -2458,9 +2458,15 @@ export class AdminProductService {
     // PLATFORM rows only. A seller's share (ownerKey != 0) is never read into
     // this comparison and therefore can never be deactivated by it.
     const existing = await tx.productSku.findMany({
-      where: { productId, countryId: offer.countryId, ownerKey: 0, deletedAt: null },
+      // Tombstoned rows are READ too: `uq_sku_combo` ignores `deleted_at`, so a
+      // soft-deleted row still occupies its (country, variety, lane, merchant)
+      // seat. Matching only live rows made a re-added SKU try to INSERT into
+      // that seat and die on a raw duplicate-key error. A tombstone that
+      // matches the lane is REVIVED by the update branch below instead.
+      where: { productId, countryId: offer.countryId, ownerKey: 0 },
       select: {
         id: true,
+        deletedAt: true,
         skuListId: true,
         skuList: { select: { code: true } },
         varietyKey: true,
@@ -2495,8 +2501,13 @@ export class AdminProductService {
           merchantKey,
           ...(exceptId !== undefined ? { id: { not: exceptId } } : {}),
         },
-        select: { id: true },
+        select: { id: true, deletedAt: true },
       });
+      if (clash?.deletedAt) {
+        throw AppException.validation(
+          `SKU "${code}" already exists but is ARCHIVED (soft-deleted, SKU #${clash.id}). Restore it from Archive → SKUs instead of adding it again.`,
+        );
+      }
       if (clash) {
         throw AppException.validation(
           saleType === 'wholesale'
@@ -2559,6 +2570,7 @@ export class AdminProductService {
         // Keyed on the id we just read INSIDE this transaction, so the row
         // cannot have been repointed underneath us.
         const prior = priorByLane.get(lane);
+        const revive = prior!.deletedAt !== null;
         if (
           stockLog &&
           sku.stock !== undefined &&
@@ -2608,6 +2620,7 @@ export class AdminProductService {
           data: {
             ...skuData,
             ...(codeChanged ? { skuListId: listId } : {}),
+            ...(revive ? { deletedAt: null, deletedBy: null, deletedBatch: null } : {}),
           },
         });
       } else {
@@ -2695,6 +2708,7 @@ export class AdminProductService {
     const gone = existing
       .filter(
         (s) =>
+          s.deletedAt === null &&
           reconcile.includes(s.saleType) &&
           !wanted.has(laneOf(s.saleType, s.merchantKey, s.varietyKey)),
       )

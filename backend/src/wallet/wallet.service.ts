@@ -48,6 +48,24 @@ const SORT_MAP: Record<
   status: (d) => [{ status: d }, { id: 'desc' }],
 };
 
+/**
+ * The figure the wallet calls "Fees" on every surface (grid, footer, export, the
+ * Total Fees card): the order's fees PLUS, on a settled delivered drop-shipping
+ * order, the product cost — what we keep out of the COD. Commission is then
+ * COD − Fees. The detail drawer / print still show each part separately.
+ */
+const costOf = (o: {
+  type: string;
+  status: string;
+  financeSettledAt: Date | null;
+  primaryCostTotal: Prisma.Decimal;
+  liftCostTotal: Prisma.Decimal;
+  freeGiftCost: Prisma.Decimal;
+}): Prisma.Decimal =>
+  o.type === 'drop_shipping' && o.status === 'delivered' && o.financeSettledAt !== null
+    ? o.primaryCostTotal.add(o.liftCostTotal).add(o.freeGiftCost)
+    : ZERO;
+
 export interface WalletViewer {
   id: bigint;
   canViewAll: boolean;
@@ -318,7 +336,7 @@ export class WalletService {
           ...(userId === null ? {} : { merchantId: userId }),
           walletTxns: { some: { ...where, kind: 'order' } },
         };
-        const [txn, orders, codOrders] = await Promise.all([
+        const [txn, orders, costOrders, codOrders] = await Promise.all([
           this.db.walletTxn.groupBy({
             by: ['currencyCode'],
             where,
@@ -329,6 +347,17 @@ export class WalletService {
             by: ['currencyCode'],
             where: orderWhere,
             _sum: { feesTotal: true, deliveryFee: true, callcenterFee: true, rtoFee: true },
+          }),
+          // Product cost of settled delivered drop-shipping orders (see costOf).
+          this.db.order.groupBy({
+            by: ['currencyCode'],
+            where: {
+              ...orderWhere,
+              type: 'drop_shipping',
+              status: 'delivered',
+              financeSettledAt: { not: null },
+            },
+            _sum: { primaryCostTotal: true, liftCostTotal: true, freeGiftCost: true },
           }),
           // COD = the "Total Orders" card's definition: delivered + paid
           // Payment-ON orders only. Returned / open orders never count.
@@ -343,6 +372,14 @@ export class WalletService {
             _sum: { grandTotal: true },
           }),
         ]);
+        const costBy = new Map(
+          costOrders.map((o) => [
+            o.currencyCode,
+            (o._sum.primaryCostTotal ?? ZERO)
+              .add(o._sum.liftCostTotal ?? ZERO)
+              .add(o._sum.freeGiftCost ?? ZERO),
+          ]),
+        );
         const codBy = new Map(
           codOrders.map((o) => [o.currencyCode, o._sum.grandTotal ?? ZERO]),
         );
@@ -355,7 +392,8 @@ export class WalletService {
               fees: (o._sum.feesTotal ?? ZERO)
                 .add(o._sum.deliveryFee ?? ZERO)
                 .add(o._sum.callcenterFee ?? ZERO)
-                .add(o._sum.rtoFee ?? ZERO),
+                .add(o._sum.rtoFee ?? ZERO)
+                .add(costBy.get(o.currencyCode) ?? ZERO),
             },
           ]),
         );
@@ -927,16 +965,16 @@ export class WalletService {
         JOIN orders o ON o.id = l.order_id
        WHERE l.user_id = ${userId} AND l.account = 'fees'
        GROUP BY o.currency_code`;
-    // A DELIVERED drop-shipping order carries its delivery + call-centre fees
-    // INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
+    // A DELIVERED drop-shipping order carries its delivery + call-centre fees and
+    // its product cost INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
     // a row), so the ledger sum above misses them. Add them from the order's
     // snapshot; a reset order has them zeroed and finance_settled_at cleared, so
     // it nets out the same way the ledger does.
     const ops = await this.db.$queryRaw<
       Array<{ currency_code: string; amount: Prisma.Decimal | null; base_amount: Prisma.Decimal | null }>
     >`SELECT currency_code,
-             SUM(delivery_fee + callcenter_fee) AS amount,
-             SUM(ROUND((delivery_fee + callcenter_fee) / exchange_rate, 2)) AS base_amount
+             SUM(delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost) AS amount,
+             SUM(ROUND((delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost) / exchange_rate, 2)) AS base_amount
         FROM orders
        WHERE merchant_id = ${userId} AND deleted_at IS NULL
          AND type = 'drop_shipping' AND fee_profile_id IS NULL
@@ -1156,6 +1194,11 @@ export class WalletService {
         deliveryFee: true,
         callcenterFee: true,
         rtoFee: true,
+        type: true,
+        financeSettledAt: true,
+        primaryCostTotal: true,
+        liftCostTotal: true,
+        freeGiftCost: true,
         reference: true,
         status: true,
         financeManaged: true,
@@ -1172,6 +1215,7 @@ export class WalletService {
             .add(o.deliveryFee)
             .add(o.callcenterFee)
             .add(o.rtoFee)
+            .add(costOf(o))
             .toFixed(2),
           reference: o.reference ?? null,
           status: o.status as string,

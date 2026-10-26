@@ -28,6 +28,7 @@ const SECTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: "user", label: "Users" },
   { value: "product", label: "Products" },
   { value: "offer", label: "Country offers" },
+  { value: "sku", label: "SKUs" },
   { value: "category", label: "Categories" },
   { value: "collection", label: "Collections" },
   { value: "banner", label: "Banners" },
