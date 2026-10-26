@@ -99,9 +99,10 @@ async function main(): Promise<void> {
 
         for (const basket of BASKETS) {
           for (const rate of RATES) {
-            for (const legacy of [false, true]) {
+            for (const variant of ['new', 'old-bp', 'delivered-before-fee-rule'] as const) {
+              const legacy = variant === 'old-bp';
               scenarios += 1;
-              const tag = `[${basket.name} | rate ${rate ?? 'absent'} | ${legacy ? 'old 50/50 row' : 'new'}]`;
+              const tag = `[${basket.name} | rate ${rate ?? 'absent'} | ${variant}]`;
               const cc = { ...(baseDetails.call_center ?? {}) };
               delete cc['order.upsell'];
               delete cc['order.crosssell'];
@@ -173,6 +174,8 @@ async function main(): Promise<void> {
 
               try {
                 await mutations.transition(tpl.id, 'delivered', actor);
+                // An order delivered BEFORE the up/cross-sell fee rule existed has no fee rows.
+                if (variant === 'delivered-before-fee-rule') await tx.orderFee.deleteMany({ where: { orderId: tpl.id, epoch } });
                 await mutations.bulkMarkPaid([tpl.id], actor);
               } catch (e) {
                 check(`${tag} delivers + settles`, false, e instanceof Error ? e.message : String(e));

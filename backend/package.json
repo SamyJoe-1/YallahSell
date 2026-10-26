@@ -35,6 +35,8 @@
     "orders:recalc-finance": "ts-node -r tsconfig-paths/register src/cli/recalc-finance.ts",
     "wallet:recalc": "node dist/src/cli/wallet-recalc.js",
     "wallet:recalc:dev": "ts-node -r tsconfig-paths/register src/cli/wallet-recalc.ts",
+    "orders:recalc-finance:prod": "node dist/src/cli/recalc-finance.js",
+    "orders:resettle-lift:prod": "node dist/src/cli/resettle-lift.js",
     "orders:resettle-lift": "ts-node -r tsconfig-paths/register src/cli/resettle-lift.ts",
     "softdelete:verify": "ts-node -r tsconfig-paths/register src/cli/soft-delete-verify.ts",
     "purge:verify": "ts-node -r tsconfig-paths/register src/cli/purge-verify.ts",

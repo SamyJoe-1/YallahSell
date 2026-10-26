@@ -896,6 +896,23 @@ export class OrderApplyService {
     if (awaitsPayment(order)) return;
     if (!(await this.claimPhase(tx, order, 'finance', actorId))) return;
 
+    // Up-sell / cross-sell per-unit fee, accrued here as well as at delivery.
+    // `transition` accrues it on the way INTO delivered, but with Payment ON the
+    // money settles LATER (Set as paid), and an order delivered before the fee rule
+    // existed (or whose fee row is otherwise missing) would settle with no fee and
+    // keep the marketer's whole lift. accrueUnitFee is idempotent (uq_fees_event),
+    // so on every order that already has its fee this is a no-op.
+    if (order.status === 'delivered') {
+      const lift = await tx.orderItem.findMany({
+        where: { orderId: order.id, kind: { in: ['up_sell', 'cross_sell'] } },
+        select: { kind: true, qty: true },
+      });
+      const units = (k: string): number =>
+        lift.filter((i) => i.kind === k).reduce((n, i) => n + i.qty, 0);
+      await this.accrueUnitFee(tx, order, 'order.upsell', units('up_sell'));
+      await this.accrueUnitFee(tx, order, 'order.crosssell', units('cross_sell'));
+    }
+
     const fees = await tx.orderFee.aggregate({
       where: { orderId: order.id, epoch: order.epoch },
       _sum: { amount: true },
