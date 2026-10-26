@@ -3,7 +3,7 @@
  * Audit ONE user's wallet against his orders, and refresh everything that is cached.
  *
  *   docker compose exec backend npm run wallet:recalc -- --user 47            # audit, writes nothing
- *   docker compose exec backend npm run wallet:recalc -- --user 47 --apply    # + flush wallet caches
+ *   docker compose exec backend npm run wallet:recalc -- --user 47 --apply    # + flush caches + print the final cards
  *
  * WHAT IT CHECKS (read-only)
  *   1. Per settled order: the fees the order's snapshot says were charged
@@ -14,8 +14,10 @@
  *      orders:resettle-lift).
  *   2. The wallet's stored balance row, and what its transactions add up to.
  *
- * WHAT --apply DOES: bumps the wallet / invoices / orders / reports cache
- * namespaces so the Fees column and cards are rebuilt from the database. It moves
+
+ * WHAT --apply DOES: drops this user's cached card documents, bumps the wallet /
+ * invoices / orders / reports cache namespaces, then recomputes and PRINTS the six
+ * cards from the database next to the sum of the Fees column. It moves
  * NO money and rewrites NO order — a wallet balance is only ever changed by a
  * settlement, never by this script.
  */
@@ -26,7 +28,8 @@ import { AppModule } from '../app.module';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { CacheService } from '../cache/cache.service';
 import { ORDER_LIST_NS, ORDER_COUNTS_NS, REPORTS_CACHE_NS } from '../orders/orders.cache';
-import { WALLET_LIST_NS } from '../wallet/wallet.cache';
+import { WALLET_LIST_NS, walletLifetimeKey, walletOverviewKey } from '../wallet/wallet.cache';
+import { WalletService } from '../wallet/wallet.service';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 
 const D = Prisma.Decimal;
@@ -96,13 +99,33 @@ async function main(): Promise<void> {
     for (const t of txn) console.log(`  wallet_txn ${t.status}: ${String(t.n)} row(s), gross ${t.gross ?? '0'}`);
 
     if (!apply) {
-      console.log('\nNothing written. Re-run with --apply to flush the caches.');
+      console.log('\nNothing written. Re-run with --apply to flush the caches and print the final cards.');
       return;
     }
+    // Drop this user's cached card documents (all revisions of the lifetime doc
+    // are keyed on the rollup version) and bump every list namespace.
+    const ver = (await db.walletRollup.findUnique({ where: { userId } }))?.ver ?? 0n;
+    for (let v = 0n; v <= ver + 1n; v++) await cache.del(walletLifetimeKey(userId, v));
+    await cache.del(walletOverviewKey(userId));
     for (const ns of [WALLET_LIST_NS, INVOICES_LIST_NS, ORDER_LIST_NS, ORDER_COUNTS_NS, REPORTS_CACHE_NS]) {
       await cache.bumpVersion(ns);
     }
-    console.log('\nCaches flushed — reload the wallet page.');
+
+    // The cards exactly as the wallet page now computes them, next to the sum of
+    // the Fees column over the same user's approved order transactions.
+    const o = await app.get(WalletService).overview({ id: userId, canViewAll: true }, userId.toString());
+    console.log('\nFINAL CARDS');
+    console.log(`  Total Orders (paid COD) : ${o.estimatedLocal} ${o.estimatedCurrency}  (USD ${o.estimatedBase})`);
+    console.log(`  Total Fees              : ${o.feesLocal} ${o.feesCurrency}  (USD ${o.feesBase})`);
+    console.log(`  Total Withdrawn         : ${o.totalWithdrawnLocal} ${o.totalWithdrawnCurrency}  (USD ${o.totalWithdrawnBase})`);
+    console.log(`  Available Balance       : ${o.withdrawnLocal} ${o.withdrawnCurrency}  (USD ${o.withdrawnBase})`);
+    console.log(`  Unpaid Orders           : ${o.unpaidLocal} ${o.unpaidCurrency}`);
+    console.log(`  Pending Balance         : ${o.pendingLocal} ${o.pendingCurrency}  (USD ${o.pendingBase})`);
+    const feeBase = await db.$queryRaw<{ b: Prisma.Decimal | null }[]>`
+      SELECT SUM(ROUND((o.fees_total + o.delivery_fee + o.callcenter_fee + o.rto_fee) / o.exchange_rate, 2)) b
+        FROM wallet_txn t JOIN orders o ON o.id = t.order_id
+       WHERE t.user_id = ${userId} AND t.kind = 'order' AND t.status = 'approved' AND o.exchange_rate > 0`;
+    console.log(`  Σ Fees column (approved order rows, USD): ${new D(feeBase[0]?.b ?? 0).toFixed(2)}  vs card ${o.feesBase}`);
   } finally {
     await app.close();
   }

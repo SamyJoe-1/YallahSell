@@ -35,7 +35,11 @@ export const WALLET_OVERVIEW_TTL = 60;
  * TTL only reclaims keys of owners who stopped coming back.
  */
 export const walletLifetimeKey = (userId: bigint | string, ver: bigint | number): string =>
-  `wallet:life:u${userId}:v${ver}`;
+  // `r2` = formula revision. The doc is keyed on the rollup version only, so a change
+  // to HOW it is computed (r2: Total Fees now includes drop-shipping delivery +
+  // call-centre fees) would otherwise keep serving the old document for its full TTL.
+  // Bump the revision whenever totalFees/totalWithdrawn change.
+  `wallet:life:r2:u${userId}:v${ver}`;
 export const WALLET_LIFETIME_TTL = 24 * 60 * 60;
 
 /**
