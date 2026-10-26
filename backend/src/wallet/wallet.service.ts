@@ -160,18 +160,35 @@ export class WalletService {
           'pending',
           pendingBase,
         );
-        // Available Balance = the wallet's own balance, `wallet_rollup.withdrawn_base`
-        // (approved money only; pending is its own bucket). It is delta-maintained in
-        // the settlement transaction and journaled line by line (078), so it already
-        // nets every payout, fee, withdrawal and invoice payment.
-        //
-        // It used to be re-derived here as Total Orders − Total Fees − Withdrawn −
-        // Pending. That is right for a merchant who is owed the COD, and wrong for
-        // drop-shipping, where the COD is ours and the merchant is owed only the
-        // commission: a 100 SAR order paying 58.99 showed 100 available.
-        const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
-        const isInvoice = withdrawnBase.isNegative();
-        const withdrawnView = await this.localViewOfBalance(userId, withdrawnBase);
+        // Available Balance = Total Orders − Total Fees − Total Withdrawn − Pending.
+        const withdrawnBase = totalOrders.base
+          .sub(fees.base)
+          .sub(withdrawals.base)
+          .sub(pendingBase);
+        const isInvoice = (rollup?.withdrawnBase ?? ZERO).isNegative();
+        const availCurrencies = new Set(
+          [
+            [totalOrders.base, totalOrders.currency],
+            [fees.base, fees.local.currency],
+            [withdrawals.base, withdrawals.local.currency],
+            [pendingBase, pendingView.currency],
+          ]
+            .filter(([b]) => !(b as Prisma.Decimal).isZero())
+            .map(([, c]) => c as string),
+        );
+        const availCur =
+          availCurrencies.size === 1 ? [...availCurrencies][0] : 'USD';
+        const availLocal =
+          availCur === 'USD'
+            ? withdrawnBase
+            : new D(totalOrders.amount)
+                .sub(fees.local.amount)
+                .sub(withdrawals.local.amount)
+                .sub(pendingView.amount);
+        const withdrawnView = {
+          amount: availLocal.toFixed(2),
+          currency: availCur,
+        };
         // Currency of the debt — resolved ONLY when there is one, so the
         // common positive-balance load pays nothing. Duplicates
         // InvoicesService.resolveCurrencies deliberately: importing that here
@@ -821,29 +838,6 @@ export class WalletService {
       amount: outstandingBase.mul(rate).toFixed(2),
       currency,
     };
-  }
-
-  /**
-   * Local-currency display of the available balance. The journal's newest row
-   * carries the balance in the wallet's own currency (`balance_after_src`) — use
-   * it when it agrees with the rollup, so a balance brought forward from purged
-   * rows still shows in local money; otherwise fall back to the approved rows.
-   */
-  private async localViewOfBalance(
-    userId: bigint,
-    base: Prisma.Decimal,
-  ): Promise<{ amount: string; currency: string }> {
-    if (base.isZero()) return { amount: '0.00', currency: 'USD' };
-    const last = await this.db.$queryRaw<
-      Array<{ balance_after_base: Prisma.Decimal; balance_after_src: Prisma.Decimal | null; currency_code: string | null }>
-    >`SELECT balance_after_base, balance_after_src, currency_code
-        FROM wallet_journal WHERE user_id = ${userId}
-       ORDER BY created_at DESC, id DESC LIMIT 1`;
-    const j = last[0];
-    if (j?.balance_after_src != null && j.currency_code && new D(j.balance_after_base).equals(base)) {
-      return { amount: new D(j.balance_after_src).toFixed(2), currency: j.currency_code };
-    }
-    return this.localViewOfTxns(userId, 'approved', base);
   }
 
   /**
