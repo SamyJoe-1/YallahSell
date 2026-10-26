@@ -1116,6 +1116,13 @@ export class WalletService {
         grandTotal: true,
         primaryTotal: true,
         feesTotal: true,
+        // Drop-shipping carries no fee profile: its operation fees (delivery +
+        // call-centre on a delivered order, RTO on a returned one) live in these
+        // snapshot columns, NOT in orders.fees_total (= SUM(order_fees)). Reading
+        // fees_total alone showed 0.00 for every drop-shipping order.
+        deliveryFee: true,
+        callcenterFee: true,
+        rtoFee: true,
         reference: true,
         status: true,
         financeManaged: true,
@@ -1128,7 +1135,11 @@ export class WalletService {
         {
           cod: o.grandTotal.toFixed(2),
           primary: o.primaryTotal.toFixed(2),
-          fees: (o.feesTotal ?? ZERO).toFixed(2),
+          fees: (o.feesTotal ?? ZERO)
+            .add(o.deliveryFee)
+            .add(o.callcenterFee)
+            .add(o.rtoFee)
+            .toFixed(2),
           reference: o.reference ?? null,
           status: o.status as string,
           codCounts: o.status === 'delivered' && o.financeManaged && o.paid,

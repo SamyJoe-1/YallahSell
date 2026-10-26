@@ -57,8 +57,9 @@ export function pickDropProfileId(
   return own[0]?.id ?? null;
 }
 
-const labelOf = (name: string, rate: Dec, qty: number): string =>
-  `${name} (${rate.toFixed(2)} × ${qty} pcs)`;
+// Short on purpose (1-3 words): the card's label column truncates anything
+// longer, and rate × qty is already readable from the order lines.
+const labelOf = (name: string, _rate: Dec, _qty: number): string => name;
 
 /** Projected lines: rate × units, one per fee that has a rate and units. */
 export function projectLiftFeeLines(

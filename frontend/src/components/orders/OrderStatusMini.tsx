@@ -139,6 +139,7 @@ export function OrderStatusMini({
             <div className="min-w-[170px] flex-1">
               <Select
                 placeholder={t("orders.status")}
+                menuPlacement="top"
                 value={
                   picked === ""
                     ? null

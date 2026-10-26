@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/Button";
 import { notify } from "@/lib/notify";
 import { downloadUrl } from "@/lib/api-url";
+import { authStore } from "@/lib/auth-store";
 import { friendlyMessage } from "@/lib/useResource";
 import {
   deleteCustomPlatform,
@@ -897,6 +898,28 @@ function Field({ name, children }: { name: string; children: React.ReactNode }) 
   );
 }
 
+/**
+ * The payload endpoint is an authenticated GET, so a plain <a href> would reach it
+ * without the bearer token and fail with 401. Fetch with the token, then hand the
+ * blob to a synthetic link (same pattern as the table export download).
+ */
+async function downloadPayload(runId: number): Promise<void> {
+  try {
+    const res = await fetch(downloadUrl(`/custom-platform/runs/${runId}/payload`), {
+      headers: { Authorization: `Bearer ${authStore.access ?? ""}` },
+    });
+    if (!res.ok) throw new Error(res.status === 404 ? "No payload was kept for this run." : `Download failed (${res.status}).`);
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `payload-run${runId}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    notify.error(friendlyMessage(e).message);
+  }
+}
+
 function RunsLog({ runs }: { runs: CpRun[] }) {
   return (
     <div className={card}>
@@ -934,13 +957,13 @@ function RunsLog({ runs }: { runs: CpRun[] }) {
                   <td className="ps-3 text-danger">{r.error ?? ""}</td>
                   <td className="text-end">
                     {r.hasPayload ? (
-                      <a
-                        href={downloadUrl(`/custom-platform/runs/${r.id}/payload`)}
-                        download
+                      <button
+                        type="button"
+                        onClick={() => void downloadPayload(r.id)}
                         className="text-[var(--primary)] underline"
                       >
                         Download
-                      </a>
+                      </button>
                     ) : (
                       "—"
                     )}

@@ -33,6 +33,8 @@
     "order-money:verify:prod": "node dist/src/cli/order-money-verify.js",
     "order-money:rebuild": "ts-node -r tsconfig-paths/register src/cli/order-money-rebuild.ts",
     "orders:recalc-finance": "ts-node -r tsconfig-paths/register src/cli/recalc-finance.ts",
+    "wallet:recalc": "node dist/src/cli/wallet-recalc.js",
+    "wallet:recalc:dev": "ts-node -r tsconfig-paths/register src/cli/wallet-recalc.ts",
     "orders:resettle-lift": "ts-node -r tsconfig-paths/register src/cli/resettle-lift.ts",
     "softdelete:verify": "ts-node -r tsconfig-paths/register src/cli/soft-delete-verify.ts",
     "purge:verify": "ts-node -r tsconfig-paths/register src/cli/purge-verify.ts",

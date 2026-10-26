@@ -42,6 +42,10 @@ export function Select({ label, error, invalid, id, ...props }: SelectProps) {
       <ReactSelect<SelectOption, false>
         instanceId={selId}
         unstyled
+        // Flip upward when there is no room below, and never scroll the page
+        // to fit the menu (that is what added dead height under pop-ups).
+        menuPlacement="auto"
+        menuShouldScrollIntoView={false}
         menuPortalTarget={mounted ? document.body : undefined}
         // Above the Modal scrim/card (`z-[90]`). Both this menu and the Modal
         // portal to <body>, so they are z-index siblings — anything lower than
