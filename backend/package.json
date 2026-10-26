@@ -14,6 +14,7 @@
     "build": "nest build",
     "cache:ls": "ts-node -r tsconfig-paths/register src/cli/cache-flush.ts --ls",
     "cache:flush": "ts-node -r tsconfig-paths/register src/cli/cache-flush.ts",
+    "cache:audit": "ts-node -r tsconfig-paths/register src/cli/cache-audit.ts",
     "catalog:generate": "prisma generate --config prisma.catalog.config.ts",
     "catalog:pull": "prisma db pull --config prisma.catalog.config.ts",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",

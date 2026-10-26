@@ -100,10 +100,13 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     label: 'Catalog (everything)',
     description:
       'Homepage documents, product lists, counts, facets, search results and section config. One atomic version bump — instant regardless of key count. The homepage is re-warmed immediately so no visitor pays the rebuild.',
-    strategy: { kind: 'version', ns: 'catalog', orphanPrefixes: ['catalog'] },
+    // `ins:mp` = the Insights product breakdown, keyed on THIS namespace's version
+    // (not Insights'), so a catalog flush is what refreshes it.
+    strategy: { kind: 'version', ns: 'catalog', orphanPrefixes: ['catalog', 'ins:mp'] },
     inspect: async (ctx) => [
       `${await catalogPrefix(ctx)}:*`,
       'catalog:sections',
+      `ins:mp:v${await ctx.version('catalog')}:*`,
     ],
     rewarm: true,
     nextTags: ['catalog'],
@@ -343,7 +346,7 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     strategy: {
       kind: 'version',
       ns: 'sellcfg',
-      orphanPrefixes: ['ord:picker'],
+      orphanPrefixes: ['ord:picker', 'ord:picker:s2'],
     },
     inspect: async (ctx) => [`ord:picker:v${await ctx.version('sellcfg')}:*`],
     impact: 'low',
@@ -362,7 +365,7 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       // and adding one would make GeoService pay a `ver:` GET before every
       // read of a list that changes a few times a year.
       kind: 'pattern',
-      patterns: async () => ['geo:countries', 'geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
+      patterns: async () => ['geo:countries', 'geo:countries:*', 'geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
     },
     inspect: async () => ['geo:countries', 'geo:dialcodes', 'geo:cities:*', 'geo:areas:*'],
     impact: 'low',
@@ -408,7 +411,9 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
       ns: 'orderfin',
       orphanPrefixes: ['ord:fin'],
     },
-    inspect: async (ctx) => [`ord:fin:{id} (v${await ctx.version('orderfin')})`],
+    // A real glob: the dashboard SCANs this to count keys, and the audit matches
+    // against it. (It used to be a human-readable label, which matched nothing.)
+    inspect: async () => ['ord:fin:*'],
     impact: 'low',
   },
   {
@@ -445,9 +450,14 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     strategy: {
       kind: 'version',
       ns: 'reports',
-      orphanPrefixes: ['rpt'],
+      // `stk` = the Stock Management pages (`stk:mv|sk:v{N}:...`): StockReportService
+      // reads this same namespace, and a prefix left out here leaks a generation per bump.
+      orphanPrefixes: ['rpt', 'stk:mv', 'stk:sk'],
     },
-    inspect: async (ctx) => [`rpt:v${await ctx.version('reports')}:*`],
+    inspect: async (ctx) => [
+      `rpt:v${await ctx.version('reports')}:*`,
+      `stk:*:v${await ctx.version('reports')}:*`,
+    ],
     impact: 'low',
   },
   {
@@ -533,7 +543,201 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     inspect: async () => ['user:label:*', 'user:uname:*'],
     impact: 'low',
   },
+
+  // ── Orders: the view page, the queue, the timeline ────────────────────────
+  {
+    id: 'orders.documents',
+    label: 'Order view page (document, timeline, money badge, tracking)',
+    description:
+      'Everything the order VIEW page reads: the cached order document (`ord:one:{id}` - products, client, calls, status, and the names it embeds from products, stores, geo and users), its timeline (`act:feed:order:{id}`), the money badge (`ord:fin:{id}`) and the tracking snippet (`qs:info:{id}`). Give an order id to flush just that order; leave it empty to flush every order. Use after editing orders, order_items, order_contacts, product titles, stores or users directly in SQL. The document is flushed by one version bump (each copy reads as stale and rebuilds on the next open), the rest by scan.',
+    strategy: { kind: 'version', ns: 'ordone', orphanPrefixes: [] },
+    inspect: async () => ['ord:one:*', 'act:feed:order:*'],
+    itemKeys: async (id) => [
+      `ord:one:${id}`,
+      `ord:fin:${id}`,
+      `act:feed:order:${id}`,
+      `qs:info:${id}`,
+      `qs:awb:${id}`,
+    ],
+    cascades: ['orders.timeline', 'orders.finBadges', 'orders.queue', 'qs.tracking'],
+    impact: 'low',
+  },
+  {
+    id: 'orders.timeline',
+    label: 'Order timelines',
+    description:
+      'Every cached order timeline (`act:feed:order:{id}`). Dropped automatically the moment an activity row for the order lands in MySQL; this button is for rows inserted or edited directly in SQL.',
+    strategy: { kind: 'pattern', patterns: async () => ['act:feed:*'] },
+    inspect: async () => ['act:feed:*'],
+    impact: 'low',
+  },
+  {
+    id: 'orders.queue',
+    label: 'Order queue (list pages, counts, money cards, search)',
+    description:
+      'The Orders table pages (`ord:list2:*`), the status-tab counts (`ord:cnt2:*`), the money cards (`ord:money:*`, `ord:mny2:*`), the filter dropdown options (`ord:fopt:*`) and the visible-countries list (`ord:countries:*`). Every order write refreshes these automatically; this button is for after editing orders directly in SQL. Flushed by version bumps - atomic, no scan except the small option lists.',
+    strategy: { kind: 'version', ns: 'ordlist', orphanPrefixes: ['ord:list'] },
+    inspect: async () => ['ord:list2:*', 'ord:cnt2:*', 'ord:mny2:*'],
+    cascades: ['orders.counts', 'orders.money', 'orders.filterOptions', 'orders.countries'],
+    impact: 'low',
+  },
+  {
+    id: 'orders.money',
+    label: 'Order money cards (rollup)',
+    description:
+      'The Orders money cards served from the pre-summed rollup (`ord:money:v{N}:*`). Bumped only when the rollup actually changes; this button is for after editing order totals or the rollup table in SQL.',
+    strategy: { kind: 'version', ns: 'ordmoney', orphanPrefixes: ['ord:money'] },
+    inspect: async (ctx) => [`ord:money:v${await ctx.version('ordmoney')}:*`],
+    impact: 'low',
+  },
+  {
+    id: 'orders.filterOptions',
+    label: 'Order filter dropdowns & quick search',
+    description:
+      'The product / SKU / marketer dropdown options and the navbar quick-search results (`ord:fopt:*`). Keyed by the typed text, so a scan.',
+    strategy: { kind: 'pattern', patterns: async () => ['ord:fopt:*'] },
+    inspect: async () => ['ord:fopt:*'],
+    impact: 'low',
+  },
+  {
+    id: 'orders.countries',
+    label: 'Order countries filter',
+    description:
+      'Which countries have orders, per viewer scope (`ord:countries:*`, 30-day reference tier). Flush after the first order of a new country, or after editing countries directly in SQL.',
+    strategy: { kind: 'pattern', patterns: async () => ['ord:countries:*'] },
+    inspect: async () => ['ord:countries:*'],
+    impact: 'low',
+  },
+  {
+    id: 'qs.tracking',
+    label: 'Shipment tracking snippets',
+    description:
+      'The AWB + carrier sub-status shown on orders (`qs:info:{orderId}`, `qs:awb:{orderId}`) and the tracking timelines (`qs:track:{shipmentId}`). Refreshed by every qs_shipments write; this is for direct SQL edits.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['qs:info:*', 'qs:awb:*', 'qs:track:*'],
+    },
+    inspect: async () => ['qs:info:*', 'qs:awb:*', 'qs:track:*'],
+    impact: 'low',
+  },
+
+  // ── Wallet & invoices ─────────────────────────────────────────────────────
+  {
+    id: 'wallet',
+    label: 'Wallets (balance cards, transaction grids, lifetime totals)',
+    description:
+      'Every cached wallet read: the balance cards (`wallet:ov:u{id}`), the transaction and order grids (`wallet:t*2:*`), the lifetime totals (`wallet:life:*`) and the country filter. Written by every settle, reset, withdrawal and approval; this is for after editing wallet_txn or wallet_rollup directly in SQL. Deliberately narrower than `wallet:*` - `wallet:reset:lock` is a live lock, not a cache.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => [
+        'wallet:ov:*',
+        'wallet:life:*',
+        'wallet:t*',
+        'wallet:countries*',
+        'wallet:list:*',
+      ],
+    },
+    inspect: async () => ['wallet:ov:*', 'wallet:life:*', 'wallet:t*', 'wallet:countries*'],
+    cascades: ['invoices'],
+    impact: 'low',
+  },
+  {
+    id: 'invoices',
+    label: 'Invoices / Wallets table',
+    description:
+      'The /wallets table pages (`inv:list2:*`). Written by every payout, invoice payment and wallet reset; this is for direct SQL edits.',
+    strategy: { kind: 'pattern', patterns: async () => ['inv:list2:*', 'inv:v*'] },
+    inspect: async () => ['inv:list2:*', 'inv:v*'],
+    impact: 'low',
+  },
+
+  // ── Admin / audit / account ───────────────────────────────────────────────
+  {
+    id: 'activitylog',
+    label: 'Activity Logs page & log-day counts',
+    description:
+      'The admin Activity Logs pages and user typeahead (`activitylog:*`) and the per-day log counts (`logs:v1:day:*`). Pure 30s/5m caches - a firehose with no per-write hook.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['activitylog:*', 'logs:v1:day:*'],
+    },
+    inspect: async () => ['activitylog:*', 'logs:v1:day:*'],
+    impact: 'low',
+  },
+  {
+    id: 'admin.accountManagers',
+    label: 'Account-manager list',
+    description: 'The account-manager picker (`adm:acctmgr:all`, 24h).',
+    strategy: { kind: 'pattern', patterns: async () => ['adm:acctmgr:all'] },
+    inspect: async () => ['adm:acctmgr:all'],
+    impact: 'low',
+  },
+  {
+    id: 'settings.inHouse',
+    label: 'In-house merchants setting',
+    description: 'The in-house merchant id list (`cfg:yallahsell-merchants`, 30d).',
+    strategy: { kind: 'pattern', patterns: async () => ['cfg:yallahsell-merchants'] },
+    inspect: async () => ['cfg:yallahsell-merchants'],
+    impact: 'low',
+  },
+
+  // ── Blog ──────────────────────────────────────────────────────────────────
+  {
+    id: 'blog',
+    label: 'Blog (public pages, search, ads config)',
+    description:
+      'Every cached public blog read (`blog:v{N}:*`): feeds, category pages, posts, search, sitemap, ad slots. One version bump.',
+    strategy: { kind: 'version', ns: 'blog', orphanPrefixes: ['blog'] },
+    inspect: async (ctx) => [`blog:v${await ctx.version('blog')}:*`],
+    cascades: ['blog.analytics'],
+    impact: 'low',
+  },
+  {
+    id: 'blog.analytics',
+    label: 'Blog analytics dashboard',
+    description: 'The blog analytics date-range payloads (`blog-analytics:*`, 5m).',
+    strategy: { kind: 'pattern', patterns: async () => ['blog-analytics:*'] },
+    inspect: async () => ['blog-analytics:*'],
+    impact: 'low',
+  },
 ] as const;
+
+/**
+ * Keys that live in Redis but are NOT caches: flushing them breaks something.
+ * "Everything" must never touch these, and `cache:audit` treats any Redis key that
+ * is neither covered by a group above nor listed here as a MISTAKE - a new cache
+ * someone forgot to register, or new state someone forgot to classify. That
+ * check is what keeps this registry honest as the codebase grows.
+ */
+export const NON_CACHE_KEYS: ReadonlyArray<{ pattern: string; why: string }> = [
+  { pattern: 'ver:*', why: 'Namespace version counters. Deleting one resets it to 0 and resurrects stale generations - flushes BUMP them instead.' },
+  { pattern: 'rl:*', why: 'Rate-limit windows (auth, landing, blog). Wiping them lifts every throttle.' },
+  { pattern: 'int:seen:*', why: 'Webhook replay protection.' },
+  { pattern: 'int:rate:*', why: 'Integration webhook rate windows.' },
+  { pattern: 'partner:rate:*', why: 'Partner API rate windows.' },
+  { pattern: 'qs:webhook:rate', why: 'QS webhook rate window.' },
+  { pattern: 'qs:cron:lock', why: 'QS cron mutual-exclusion lock.' },
+  { pattern: 'qs:scan:*', why: 'QS stock-sync plan chunks held between steps.' },
+  { pattern: 'mps:*', why: 'my_products_skus sync cursor + lock.' },
+  { pattern: 'fx:sync:slot', why: 'Exchange-rate sync twice-daily slot claim.' },
+  { pattern: 'wallet:reset:lock', why: 'Fleet-wide wallet reset lock.' },
+  { pattern: 'ordmoney:backfill', why: 'Money-rollup backfill lock.' },
+  { pattern: 'activity:seen:*', why: 'Activity consumer dedupe - flushing it would double-write audit rows.' },
+  { pattern: 'logstat:*', why: 'Per-day log statistics counters.' },
+  { pattern: 'blog:sched:*', why: 'Blog scheduler minute lock.' },
+  { pattern: 'blog:rt:*', why: 'Blog realtime visitor counters.' },
+  { pattern: 'blog:uv:*', why: 'Blog unique-visitor markers.' },
+  { pattern: 'blog:ab:*', why: 'Blog adblock markers.' },
+  { pattern: 'blog:idem:*', why: 'Blog publish idempotency keys.' },
+  { pattern: 'auth:rot:*', why: 'Refresh-token rotation grace markers.' },
+  { pattern: 'auth:pendingRef:*', why: 'Pending referral held between signup steps.' },
+  { pattern: 'goauth:state:*', why: 'Google OAuth one-time state.' },
+  { pattern: 'access:link:*', why: 'Single-use access links.' },
+  { pattern: 'legacy:link:*', why: 'Legacy-app deep-link tokens.' },
+  { pattern: '*:job:*', why: 'Export job progress (admin, reports, insights, agents, stock) - its only home is Redis.' },
+  { pattern: 'clickshare_database_*', why: 'Not written by this backend (legacy app prefix). Reported so it is never silently wiped.' },
+];
+
 
 const ALL_GROUP: CacheGroup = {
   id: 'all',
@@ -581,4 +785,46 @@ export function expandCascades(rootId: string): CacheGroup[] {
 /** Every Next.js tag touched by a flush of `rootId` (including cascades). */
 export function nextTagsFor(groups: CacheGroup[]): string[] {
   return [...new Set(groups.flatMap((g) => g.nextTags ?? []))];
+}
+
+/** Minimal glob: `*` matches any run of characters (including `:`), nothing else is special. */
+export function globToRegExp(glob: string): RegExp {
+  const escaped = glob.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+  return new RegExp(`^${escaped}$`);
+}
+
+/**
+ * Which group (if any) would a flush of "Everything" reach this live key through?
+ * A key is covered when it matches a group's flush pattern or inspect pattern, or
+ * sits under a version group's orphan prefix. `unknown` is a GAP: a cache nobody
+ * registered, or state nobody classified in `NON_CACHE_KEYS`.
+ */
+export async function classifyKey(
+  key: string,
+  ctx: KeyContext,
+): Promise<
+  { kind: 'group'; id: string } | { kind: 'state'; why: string } | { kind: 'unknown' }
+> {
+  for (const st of NON_CACHE_KEYS) {
+    if (globToRegExp(st.pattern).test(key)) return { kind: 'state', why: st.why };
+  }
+  for (const g of REGISTERED_GROUPS) {
+    const globs: string[] = [];
+    if (g.strategy.kind === 'pattern') globs.push(...(await g.strategy.patterns(ctx)));
+    if (g.strategy.kind === 'version') {
+      // Exactly the shape `sweepOrphans` deletes: `{prefix}:v{N}:...`. A key that merely
+      // starts with the prefix (e.g. `auth:actv:u1` under `auth`) is NOT reached.
+      for (const pre of g.strategy.orphanPrefixes) {
+        const head = `${pre}:v`;
+        if (key.startsWith(head) && /^\d+:/.test(key.slice(head.length))) {
+          return { kind: 'group', id: g.id };
+        }
+      }
+    }
+    if (g.inspect) globs.push(...(await g.inspect(ctx)));
+    for (const glob of globs) {
+      if (globToRegExp(glob).test(key)) return { kind: 'group', id: g.id };
+    }
+  }
+  return { kind: 'unknown' };
 }
