@@ -61,9 +61,15 @@ const costOf = (o: {
   primaryCostTotal: Prisma.Decimal;
   liftCostTotal: Prisma.Decimal;
   freeGiftCost: Prisma.Decimal;
+  companyLiftNet: Prisma.Decimal | null;
 }): Prisma.Decimal =>
   o.type === 'drop_shipping' && o.status === 'delivered' && o.financeSettledAt !== null
-    ? o.primaryCostTotal.add(o.liftCostTotal).add(o.freeGiftCost)
+    ? o.primaryCostTotal
+        .add(o.liftCostTotal)
+        .add(o.freeGiftCost)
+        // Orders settled under the old 50/50 lift split: our half of the lift profit
+        // comes out of the commission too (0 on every order settled since).
+        .add(o.companyLiftNet ?? ZERO)
     : ZERO;
 
 export interface WalletViewer {
@@ -374,7 +380,7 @@ export class WalletService {
               status: 'delivered',
               financeSettledAt: { not: null },
             },
-            _sum: { primaryCostTotal: true, liftCostTotal: true, freeGiftCost: true },
+            _sum: { primaryCostTotal: true, liftCostTotal: true, freeGiftCost: true, companyLiftNet: true },
           }),
           // COD = the "Total Orders" card's definition: delivered + paid
           // Payment-ON orders only. Returned / open orders never count.
@@ -394,7 +400,8 @@ export class WalletService {
             o.currencyCode,
             (o._sum.primaryCostTotal ?? ZERO)
               .add(o._sum.liftCostTotal ?? ZERO)
-              .add(o._sum.freeGiftCost ?? ZERO),
+              .add(o._sum.freeGiftCost ?? ZERO)
+              .add(o._sum.companyLiftNet ?? ZERO),
           ]),
         );
         const codBy = new Map(
@@ -960,15 +967,15 @@ export class WalletService {
        WHERE l.user_id = ${userId} AND l.account = 'fees'
        GROUP BY o.currency_code`;
     // A DELIVERED drop-shipping order carries its delivery + call-centre fees and
-    // its product cost INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
+    // its product cost (and, on old 50/50-split orders, our lift share) INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
     // a row), so the ledger sum above misses them. Add them from the order's
     // snapshot; a reset order has them zeroed and finance_settled_at cleared, so
     // it nets out the same way the ledger does.
     const ops = await this.db.$queryRaw<
       Array<{ currency_code: string; amount: Prisma.Decimal | null; base_amount: Prisma.Decimal | null }>
     >`SELECT currency_code,
-             SUM(delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost) AS amount,
-             SUM(ROUND((delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost) / exchange_rate, 2)) AS base_amount
+             SUM(delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) AS amount,
+             SUM(ROUND((delivery_fee + callcenter_fee + primary_cost_total + lift_cost_total + free_gift_cost + COALESCE(company_lift_net, 0)) / exchange_rate, 2)) AS base_amount
         FROM orders
        WHERE merchant_id = ${userId} AND deleted_at IS NULL
          AND type = 'drop_shipping' AND fee_profile_id IS NULL
@@ -1193,6 +1200,7 @@ export class WalletService {
         primaryCostTotal: true,
         liftCostTotal: true,
         freeGiftCost: true,
+        companyLiftNet: true,
         reference: true,
         status: true,
         financeManaged: true,

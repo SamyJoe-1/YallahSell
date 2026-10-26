@@ -91,6 +91,33 @@ async function main(): Promise<void> {
       console.log('  every settled order: fees snapshot matches the ledger.');
     }
 
+    // Per order: COD − Fees must equal the commission that was credited. Any order
+    // where it does not is listed with every component, so the cause is visible
+    // instead of guessed.
+    const recon = await db.$queryRaw<Record<string, unknown>[]>`
+      SELECT o.id, o.currency_code cur, o.grand_total cod, t.gross_src commission,
+             o.fees_total, o.delivery_fee, o.callcenter_fee, o.rto_fee,
+             o.primary_cost_total, o.lift_cost_total, o.free_gift_cost,
+             o.company_lift_net, o.marketer_lift_net, o.lift_total, o.finance_settled_at
+        FROM wallet_txn t JOIN orders o ON o.id = t.order_id
+       WHERE t.user_id = ${userId} AND t.kind = 'order' AND t.status = 'approved'
+         AND o.status = 'delivered' AND o.paid = 1 AND o.type = 'drop_shipping'`;
+    const off: string[] = [];
+    for (const r of recon) {
+      const n = (k: string): Prisma.Decimal => new D(String(r[k] ?? 0));
+      const fees = n('fees_total').add(n('delivery_fee')).add(n('callcenter_fee')).add(n('rto_fee'))
+        .add(n('primary_cost_total')).add(n('lift_cost_total')).add(n('free_gift_cost')).add(n('company_lift_net'));
+      const gap = n('cod').sub(fees).sub(n('commission'));
+      if (!gap.isZero()) {
+        off.push(
+          `  #${String(r.id)} ${String(r.cur)}: COD ${n('cod')} − fees ${fees} = ${n('cod').sub(fees)} but commission ${n('commission')} (gap ${gap}) ` +
+            `[fees_total ${n('fees_total')}, company_lift ${n('company_lift_net')}, lift_total ${n('lift_total')}, marketer_lift ${n('marketer_lift_net')}, settled ${String(r.finance_settled_at)}]`,
+        );
+      }
+    }
+    console.log(off.length ? `  ${off.length} delivered order(s) where COD − Fees ≠ Commission:` : '  every delivered order: COD − Fees = Commission.');
+    off.forEach((l) => console.log(l));
+
     const roll = await db.$queryRaw<Record<string, unknown>[]>`
       SELECT withdrawn_base, pending_base FROM wallet_rollup WHERE user_id = ${userId}`;
     const txn = await db.$queryRaw<{ status: string; n: bigint; gross: string | null }[]>`
@@ -124,7 +151,7 @@ async function main(): Promise<void> {
     const feeBase = await db.$queryRaw<{ b: Prisma.Decimal | null }[]>`
       SELECT SUM(ROUND((o.fees_total + o.delivery_fee + o.callcenter_fee + o.rto_fee
                   + IF(o.type = 'drop_shipping' AND o.status = 'delivered' AND o.finance_settled_at IS NOT NULL,
-                       o.primary_cost_total + o.lift_cost_total + o.free_gift_cost, 0)) / o.exchange_rate, 2)) b
+                       o.primary_cost_total + o.lift_cost_total + o.free_gift_cost + COALESCE(o.company_lift_net, 0), 0)) / o.exchange_rate, 2)) b
         FROM wallet_txn t JOIN orders o ON o.id = t.order_id
        WHERE t.user_id = ${userId} AND t.kind = 'order' AND t.status = 'approved' AND o.exchange_rate > 0`;
     console.log(`  Σ Fees column (approved order rows, USD): ${new D(feeBase[0]?.b ?? 0).toFixed(2)}  vs card ${o.feesBase}`);
