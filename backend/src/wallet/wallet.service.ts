@@ -142,35 +142,18 @@ export class WalletService {
           'pending',
           pendingBase,
         );
-        // Available Balance = Total Orders − Total Fees − Total Withdrawn − Pending.
-        const withdrawnBase = totalOrders.base
-          .sub(fees.base)
-          .sub(withdrawals.base)
-          .sub(pendingBase);
-        const isInvoice = (rollup?.withdrawnBase ?? ZERO).isNegative();
-        const availCurrencies = new Set(
-          [
-            [totalOrders.base, totalOrders.currency],
-            [fees.base, fees.local.currency],
-            [withdrawals.base, withdrawals.local.currency],
-            [pendingBase, pendingView.currency],
-          ]
-            .filter(([b]) => !(b as Prisma.Decimal).isZero())
-            .map(([, c]) => c as string),
-        );
-        const availCur =
-          availCurrencies.size === 1 ? [...availCurrencies][0] : 'USD';
-        const availLocal =
-          availCur === 'USD'
-            ? withdrawnBase
-            : new D(totalOrders.amount)
-                .sub(fees.local.amount)
-                .sub(withdrawals.local.amount)
-                .sub(pendingView.amount);
-        const withdrawnView = {
-          amount: availLocal.toFixed(2),
-          currency: availCur,
-        };
+        // Available Balance = the wallet's own balance, `wallet_rollup.withdrawn_base`
+        // (approved money only; pending is its own bucket). It is delta-maintained in
+        // the settlement transaction and journaled line by line (078), so it already
+        // nets every payout, fee, withdrawal and invoice payment.
+        //
+        // It used to be re-derived here as Total Orders − Total Fees − Withdrawn −
+        // Pending. That is right for a merchant who is owed the COD, and wrong for
+        // drop-shipping, where the COD is ours and the merchant is owed only the
+        // commission: a 100 SAR order paying 58.99 showed 100 available.
+        const withdrawnBase = rollup?.withdrawnBase ?? ZERO;
+        const isInvoice = withdrawnBase.isNegative();
+        const withdrawnView = await this.localViewOfBalance(userId, withdrawnBase);
         // Currency of the debt — resolved ONLY when there is one, so the
         // common positive-balance load pays nothing. Duplicates
         // InvoicesService.resolveCurrencies deliberately: importing that here
@@ -345,7 +328,7 @@ export class WalletService {
           this.db.order.groupBy({
             by: ['currencyCode'],
             where: orderWhere,
-            _sum: { feesTotal: true },
+            _sum: { feesTotal: true, deliveryFee: true, callcenterFee: true, rtoFee: true },
           }),
           // COD = the "Total Orders" card's definition: delivered + paid
           // Payment-ON orders only. Returned / open orders never count.
@@ -368,7 +351,11 @@ export class WalletService {
             o.currencyCode,
             {
               cod: codBy.get(o.currencyCode) ?? ZERO,
-              fees: o._sum.feesTotal ?? ZERO,
+              // Drop-shipping operation fees live beside fees_total, not in it.
+              fees: (o._sum.feesTotal ?? ZERO)
+                .add(o._sum.deliveryFee ?? ZERO)
+                .add(o._sum.callcenterFee ?? ZERO)
+                .add(o._sum.rtoFee ?? ZERO),
             },
           ]),
         );
@@ -799,6 +786,29 @@ export class WalletService {
   }
 
   /**
+   * Local-currency display of the available balance. The journal's newest row
+   * carries the balance in the wallet's own currency (`balance_after_src`) — use
+   * it when it agrees with the rollup, so a balance brought forward from purged
+   * rows still shows in local money; otherwise fall back to the approved rows.
+   */
+  private async localViewOfBalance(
+    userId: bigint,
+    base: Prisma.Decimal,
+  ): Promise<{ amount: string; currency: string }> {
+    if (base.isZero()) return { amount: '0.00', currency: 'USD' };
+    const last = await this.db.$queryRaw<
+      Array<{ balance_after_base: Prisma.Decimal; balance_after_src: Prisma.Decimal | null; currency_code: string | null }>
+    >`SELECT balance_after_base, balance_after_src, currency_code
+        FROM wallet_journal WHERE user_id = ${userId}
+       ORDER BY created_at DESC, id DESC LIMIT 1`;
+    const j = last[0];
+    if (j?.balance_after_src != null && j.currency_code && new D(j.balance_after_base).equals(base)) {
+      return { amount: new D(j.balance_after_src).toFixed(2), currency: j.currency_code };
+    }
+    return this.localViewOfTxns(userId, 'approved', base);
+  }
+
+  /**
    * Local-currency display of a settled-money card. Same rule and blended rate
    * as `InvoicesService.resolveCurrencies` (what the withdraw dialog uses), so
    * the Withdrawn card and the dialog can never disagree: exactly ONE currency
@@ -917,15 +927,38 @@ export class WalletService {
         JOIN orders o ON o.id = l.order_id
        WHERE l.user_id = ${userId} AND l.account = 'fees'
        GROUP BY o.currency_code`;
-    const base = rows
-      .reduce((s, r) => s.add(new D(r.base_amount ?? 0)), ZERO)
-      .negated();
+    // A DELIVERED drop-shipping order carries its delivery + call-centre fees
+    // INSIDE the commission (no `fees` ledger row — RTO is the only one that gets
+    // a row), so the ledger sum above misses them. Add them from the order's
+    // snapshot; a reset order has them zeroed and finance_settled_at cleared, so
+    // it nets out the same way the ledger does.
+    const ops = await this.db.$queryRaw<
+      Array<{ currency_code: string; amount: Prisma.Decimal | null; base_amount: Prisma.Decimal | null }>
+    >`SELECT currency_code,
+             SUM(delivery_fee + callcenter_fee) AS amount,
+             SUM(ROUND((delivery_fee + callcenter_fee) / exchange_rate, 2)) AS base_amount
+        FROM orders
+       WHERE merchant_id = ${userId} AND deleted_at IS NULL
+         AND type = 'drop_shipping' AND fee_profile_id IS NULL
+         AND status = 'delivered' AND finance_settled_at IS NOT NULL
+         AND exchange_rate > 0
+       GROUP BY currency_code`;
+    const byCur = new Map<string, { amount: Prisma.Decimal; base: Prisma.Decimal }>();
+    for (const r of rows) {
+      byCur.set(r.currency_code, { amount: new D(r.amount ?? 0).negated(), base: new D(r.base_amount ?? 0).negated() });
+    }
+    for (const r of ops) {
+      const cur = byCur.get(r.currency_code) ?? { amount: ZERO, base: ZERO };
+      byCur.set(r.currency_code, {
+        amount: cur.amount.add(new D(r.amount ?? 0)),
+        base: cur.base.add(new D(r.base_amount ?? 0)),
+      });
+    }
+    const base = [...byCur.values()].reduce((s, v) => s.add(v.base), ZERO);
+    const only = byCur.size === 1 ? [...byCur.entries()][0] : null;
     const local =
-      rows.length === 1 && !base.isZero()
-        ? {
-            amount: new D(rows[0].amount ?? 0).negated().toFixed(2),
-            currency: rows[0].currency_code,
-          }
+      only && !base.isZero()
+        ? { amount: only[1].amount.toFixed(2), currency: only[0] }
         : { amount: base.toFixed(2), currency: 'USD' };
     return { base, local };
   }
