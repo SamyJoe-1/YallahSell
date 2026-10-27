@@ -464,6 +464,20 @@ function GroupEntry({
         className={leafClasses(childActive, false)}
         style={childActive ? activeStyle : undefined}
       >
+        {entry.toggleOnly ? (
+          <button
+            type="button"
+            onClick={() => accordion.toggle(entry.key, childActive)}
+            className="flex min-w-0 flex-1 items-center gap-2.5 outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+          >
+            <span className="flex w-[18px] shrink-0 justify-center">
+              <Icon name={entry.icon} />
+            </span>
+            <span className="cs-sidebar-label min-w-0 flex-1 truncate text-start">
+              {t(entry.labelKey)}
+            </span>
+          </button>
+        ) : (
         <Link
           href={entry.children[0].href}
           onClick={() => {
@@ -479,6 +493,7 @@ function GroupEntry({
             {t(entry.labelKey)}
           </span>
         </Link>
+        )}
         {badge !== undefined && badge > 0 && <Badge count={badge} active={childActive} />}
         <button
           type="button"

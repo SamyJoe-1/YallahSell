@@ -57,6 +57,8 @@ export interface NavGroup {
    * their crumb and their accordion behaviour.
    */
   hidden?: boolean;
+  /** Header click only expands/collapses; it does not navigate to children[0]. */
+  toggleOnly?: boolean;
   /** Hitting the group header opens children[0] AND expands the group. */
   children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission"> & NavChildExtra>;
 }
@@ -564,6 +566,7 @@ const MERCHANT_SECTIONS: NavSection[] = [
         labelKey: "nav.products",
         icon: "products",
         badgeKey: "product",
+        toggleOnly: true,
         children: [
           { key: "products-mine", labelKey: "nav.myProducts", href: "/products" },
           { key: "products-drop-marketplace", labelKey: "nav.dropMarketplace", href: PRODUCTS_URL },
