@@ -34,6 +34,10 @@ import { OrderMutationsService } from '../src/orders/order-mutations.service';
 import { OrderMoneyRollupService } from '../src/orders/order-money-rollup.service';
 import { WalletResolver } from '../src/wallet/wallet.resolver';
 import { InvoicesResolver } from '../src/invoices/invoices.resolver';
+import { ReportsResolver } from '../src/reports/reports.resolver';
+import { InsightsResolver } from '../src/insights/insights.resolver';
+import { AgentsPerformanceResolver } from '../src/agents-performance/agents-performance.resolver';
+import { StockReportResolver } from '../src/stock-report/stock-report.resolver';
 import { SoftDeleteService } from '../src/soft-delete/soft-delete.service';
 import { Prisma } from '../src/prisma/catalog/generated';
 
@@ -90,6 +94,10 @@ async function main(): Promise<void> {
   const rollup = app.get(OrderMoneyRollupService) as unknown as { flush: () => Promise<void> };
   const walletR = app.get(WalletResolver);
   const invoicesR = app.get(InvoicesResolver);
+  const reportsR = app.get(ReportsResolver);
+  const insightsR = app.get(InsightsResolver);
+  const agentPerfR = app.get(AgentsPerformanceResolver);
+  const stockR = app.get(StockReportResolver);
   const softDelete = app.get(SoftDeleteService);
 
   // ── fixtures: borrow a merchant / country / SKU from a real order ──────────
@@ -122,7 +130,8 @@ async function main(): Promise<void> {
   ];
   const wipe = async (): Promise<void> => {
     for (const p of WIPE) await cache.delMatching(p);
-    await cache.bumpVersion('ordmoney');
+    // version-keyed analytics caches: bumping their namespace forces a true rebuild
+    for (const ns of ['ordmoney', 'reports', 'insights', 'agentperf', 'catalog']) await cache.bumpVersion(ns);
   };
 
   const t0all = performance.now();
@@ -221,6 +230,17 @@ async function main(): Promise<void> {
               read: () => ordersR.orderActivity(String(oid), me(v)).catch((e: Error) => `ERR:${e.message}`),
             });
           }
+          // Reports / Insights / Agent performance / Stock management. Window = all time.
+          const tomorrow = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+          const filter = { from: '2000-01-01', to: tomorrow, dateField: 'CREATION' } as never;
+          const guard = (fn: () => Promise<unknown>) => () => fn().catch((e: Error) => `ERR:${e.message}`);
+          out.push({ name: 'reports page', viewer: 'admin', read: guard(() => reportsR.report(filter, me('admin'))) });
+          out.push({ name: 'reports page', viewer: 'merchant', read: guard(() => reportsR.report(filter, me('merchant'))) });
+          out.push({ name: 'insights page', viewer: 'admin', read: guard(() => insightsR.insights(filter, me('admin'))) });
+          out.push({ name: 'insights page', viewer: 'merchant', read: guard(() => insightsR.insights(filter, me('merchant'))) });
+          out.push({ name: 'agents performance', viewer: 'admin', read: guard(() => agentPerfR.agentsPerformance(filter, me('admin'))) });
+          out.push({ name: 'stock movements', viewer: 'admin', read: guard(() => stockR.stockMovements(filter, undefined, me('admin'))) });
+          out.push({ name: 'stock SKU roster', viewer: 'admin', read: guard(() => stockR.stockSkus(filter, undefined, me('admin'))) });
           out.push({ name: 'wallet cards (merchant)', viewer: 'merchant', read: () => walletR.walletOverview(me('merchant')) });
           out.push({ name: 'wallet cards (admin->merchant)', viewer: 'admin', read: () => walletR.walletOverview(me('admin'), String(merchantId)) });
           out.push({
@@ -268,6 +288,17 @@ async function main(): Promise<void> {
           const page = (await ordersR.order(String(oid), me('admin')).catch(() => null)) as unknown as { status?: string } | null;
           if (row && !row.deletedAt) {
             check(`${step} | order page status == row (${row.status})`, page?.status === row.status, `${page?.status}`);
+          }
+          // ground truth: Reports' delivered count == the rows; Stock roster == the SKU row
+          const allWin = { from: '2000-01-01', to: new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10), dateField: 'CREATION' } as never;
+          const rep = (await reportsR.report(allWin, me('admin')).catch(() => null)) as unknown as { summary?: { delivered?: number; orders?: number } } | null;
+          const dDelivered = await tx.order.count({ where: { deletedAt: null, status: 'delivered' } });
+          check(`${step} | reports page delivered == rows (${dDelivered})`, rep?.summary?.delivered === dDelivered, `${rep?.summary?.delivered}`);
+          const roster = (await stockR.stockSkus(allWin, undefined, me('admin')).catch(() => null)) as unknown as { rows?: Array<{ skuId: string; stock: number }> } | null;
+          const mine = roster?.rows?.find((r) => r.skuId === String(skuId));
+          if (mine) {
+            const real = await tx.productSku.findUnique({ where: { id: skuId }, select: { stock: true } });
+            check(`${step} | stock roster == SKU row (${real?.stock})`, mine.stock === real?.stock, `${mine.stock}`);
           }
           return performance.now() - t0 - (performance.now() - t0 - cachedMs) * 0;
         };
