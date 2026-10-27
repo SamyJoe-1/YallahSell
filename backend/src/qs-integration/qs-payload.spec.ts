@@ -2,6 +2,7 @@ import {
   buildQsPayload,
   coord,
   qsReference,
+  qsWireReference,
   toLocalMobile,
 } from './qs-payload';
 import type { QsOrderInput } from './qs-payload';
@@ -23,6 +24,14 @@ const base = (over: Partial<QsOrderInput> = {}): QsOrderInput => ({
   codAmount: 199,
   items: [{ sku: 'test002', qty: 2, price: 99.5, imageUrl: null }],
   ...over,
+});
+
+describe('qsWireReference', () => {
+  it('is the bare order id at every epoch — QS never sees a -2 suffix', () => {
+    expect(qsWireReference(42n)).toBe('42');
+    const r = buildQsPayload(base({ epoch: 2 }));
+    expect(r.ok && r.payload.reference).toBe('42');
+  });
 });
 
 describe('qsReference', () => {

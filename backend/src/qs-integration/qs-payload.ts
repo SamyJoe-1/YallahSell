@@ -40,6 +40,10 @@ export interface QsOrderInput {
   }>;
 }
 
+/** What QS sees as Customer Reference: the order id, ALWAYS bare — never suffixed. */
+export const qsWireReference = (orderId: bigint): string => String(orderId);
+
+/** Our internal per-epoch key (unique in qs_shipments). NEVER sent to QS. */
 export const qsReference = (orderId: bigint, epoch: number): string =>
   epoch > 1 ? `${orderId}-${epoch}` : String(orderId);
 
@@ -75,7 +79,7 @@ export function buildQsPayload(o: QsOrderInput): BuildResult {
   return {
     ok: true,
     payload: {
-      reference: qsReference(o.id, o.epoch),
+      reference: qsWireReference(o.id),
       name: o.clientName.trim(),
       mobile,
       email: o.clientEmail?.trim() || '',

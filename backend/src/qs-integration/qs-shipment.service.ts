@@ -366,7 +366,7 @@ export class QsShipmentService {
     const picked = o.accountId ?? null;
     await this.db.$executeRaw`
       INSERT INTO qs_shipments (order_id, epoch, account_id, qs_reference, state, attempts)
-      VALUES (${o.id}, ${epoch}, ${picked}, ${payload.reference}, 'pushing', 0)
+      VALUES (${o.id}, ${epoch}, ${picked}, ${qsReference(o.id, epoch)}, 'pushing', 0)
       ON DUPLICATE KEY UPDATE
         account_id = IF(awb IS NULL AND NOT (state = 'pushing' AND attempts > 0),
                         COALESCE(VALUES(account_id), account_id), account_id)`;
