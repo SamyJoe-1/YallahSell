@@ -161,6 +161,7 @@ export const NAV_SECTIONS: NavSection[] = [
         key: "products",
         labelKey: "nav.products",
         icon: "products",
+        toggleOnly: true,
         permission: "products.view",
         // Merchant-submitted products only. The counter is scoped server-side
         // by `products.manage`, so a merchant — who holds `products.view` and
