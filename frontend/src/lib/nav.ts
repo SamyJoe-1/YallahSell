@@ -57,7 +57,7 @@ export interface NavGroup {
    * their crumb and their accordion behaviour.
    */
   hidden?: boolean;
-  /** Header click only expands/collapses; it does not navigate to children[0]. */
+  /** Mobile drawer only: header click expands/collapses instead of navigating to children[0]. */
   toggleOnly?: boolean;
   /** Hitting the group header opens children[0] AND expands the group. */
   children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission"> & NavChildExtra>;

@@ -464,7 +464,9 @@ function GroupEntry({
         className={leafClasses(childActive, false)}
         style={childActive ? activeStyle : undefined}
       >
-        {entry.toggleOnly ? (
+        {/* `onNavigate` is only passed by the mobile drawer, so toggle-only
+            groups keep their link behaviour on the desktop sidebar. */}
+        {entry.toggleOnly && onNavigate ? (
           <button
             type="button"
             onClick={() => accordion.toggle(entry.key, childActive)}
