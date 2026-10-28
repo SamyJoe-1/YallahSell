@@ -327,7 +327,12 @@ export function DataTable<Row>({
     visibleHeaderActions[0];
 
   const showActionColumn = visibleRowActions.length > 0;
-  const showCheckbox = visibleBulkActions.length > 0 || selectable;
+  // Ticking rows also drives "export exactly these", so anyone who can export
+  // gets the checkboxes even when they hold no bulk action (e.g. a supervisor
+  // without archive rights).
+  const canExportSelected = Boolean(exportKind) && has("exports.create");
+  const showCheckbox =
+    visibleBulkActions.length > 0 || selectable || canExportSelected;
   const colCount =
     columns.length + (showActionColumn ? 1 : 0) + (showCheckbox ? 1 : 0);
 
