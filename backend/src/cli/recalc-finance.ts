@@ -47,7 +47,7 @@ const SELECT = {
   deliveryFee: true,
   rtoFee: true,
   callcenterFee: true,
-  paid: true,
+  payment: true,
   currencyCode: true,
   exchangeRate: true,
 } as const;

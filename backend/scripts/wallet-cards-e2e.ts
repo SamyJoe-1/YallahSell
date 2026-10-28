@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     const est = await sum(Prisma.sql`SELECT SUM(projected_payout_base) v FROM orders
       WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status IN ('confirmed','wfd','dip')`);
     const unp = await sum(Prisma.sql`SELECT SUM(projected_payout_base) v FROM orders
-      WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status='delivered' AND paid=0`);
+      WHERE merchant_id=${u} AND deleted_at IS NULL AND finance_managed=1 AND status='delivered' AND payment='unpaid'`);
     const fees = await sum(Prisma.sql`SELECT -SUM(base_amount) v FROM order_ledger WHERE user_id=${u} AND account='fees'`);
     const wd = await sum(Prisma.sql`SELECT -SUM(gross_base) v FROM wallet_txn WHERE user_id=${u} AND kind='payout' AND gross_base<0`);
     const okAll =
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
           await tx.order.update({
             where: { id: o.id },
             data: {
-              epoch, status: 'pending', paid: false, financeManaged: true, stockManaged: false,
+              epoch, status: 'pending', payment: 'unpaid', financeManaged: true, stockManaged: false,
               financeSettledAt: null, feesTotal: null, deliveryFee: D(0), rtoFee: D(0), callcenterFee: D(0),
               marketerPrimaryNet: null, marketerLiftNet: null, companyLiftNet: null, projectedPayoutBase: null,
               dispatchStage: null, stockAppliedAt: null, confirmedAt: null, deliveredAt: null,

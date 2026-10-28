@@ -238,7 +238,11 @@ export function FinanceCard({ order }: { order: OrderDetail }) {
     <Card
       title={t("orders.finance")}
       actions={
-        order.awaitingPayment ? (
+        order.payment === "refunded" ? (
+          <Pill tone="danger" title={t("orders.refundedTip")}>
+            {t("orders.refunded")}
+          </Pill>
+        ) : order.awaitingPayment ? (
           <Pill tone="warning" title={t("orders.unpaidTip")}>
             {t("orders.unpaid")}
           </Pill>

@@ -238,6 +238,9 @@ export class AdminExportArgs extends AdminListArgs {
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) txnKind?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) docType?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(20) orderRef?: string;
+  // The wallet filter panel's "Type" (delivered / returned / refunded …). Was
+  // missing, so an export under that filter silently ignored it.
+  @Field({ nullable: true }) @IsOptional() @IsIn(['delivered','returned','refunded','other_order','withdrawal','invoice_payment','adjustment','payout']) category?: string;
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(3) currencyCode?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() minAmount?: string;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() maxAmount?: string;

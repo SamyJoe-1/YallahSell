@@ -411,7 +411,7 @@ export function simulate(world) {
         mPrimNet, mLiftNet, cLiftNet, projected,
         callAttempts: contacts.filter((c) => c.channel === 'phone').length, noAnswerStreak: 0,
         cancelReasonId, delayedTo,
-        stockAppliedAt, financeSettledAt, paid,
+        stockAppliedAt, financeSettledAt, payment: paid ? 'paid' : 'unpaid',
         confirmedAt, deliveredAt, cancelledAt, returnedAt, closedAt,
         createdAt, updatedAt: new Date(updatedMs),
       };

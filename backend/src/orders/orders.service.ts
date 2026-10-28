@@ -155,9 +155,11 @@ const OPERATOR_ROLE_KEYS = ['agent', 'supervisor'] as const;
 function isUnpaid(o: {
   status: string;
   financeManaged: boolean;
-  paid: boolean;
+  payment: string;
 }): boolean {
-  return o.status === 'delivered' && o.financeManaged && !o.paid;
+  return (
+    o.status === 'delivered' && o.financeManaged && o.payment === 'unpaid'
+  );
 }
 
 function hydrateOrderDoc<
@@ -262,8 +264,12 @@ export interface OrderListFilter {
   skuIds?: string[] | null;
   /** `"0"`..`"8"` exact call_attempts, `"9plus"` = ≥ 9. */
   callCount?: string | null;
-  /** 080: `unpaid` / `paid` — delivered Payment-ON orders by cash-confirmed state. */
-  payment?: 'paid' | 'unpaid' | string | null;
+  /**
+   * 080/094: `unpaid` / `paid` / `refunded`. `unpaid` is the delivered
+   * Payment-ON queue awaiting "Set as paid"; `paid` and `refunded` are the
+   * column itself (only a delivered order can be paid, only a paid one refunded).
+   */
+  payment?: 'paid' | 'unpaid' | 'refunded' | string | null;
   /** Free-text: order id / client name / (digits ⇒ national-phone prefix). */
   search?: string | null;
   /**
@@ -369,15 +375,19 @@ export class OrdersService {
       ...(Object.keys(search).length ? [search] : []),
       // 080 payment state. In the AND list (not spread) so it NARROWS whatever
       // status view is open instead of overwriting its `status` clause.
-      ...(f.payment === 'unpaid' || f.payment === 'paid'
+      // `unpaid` is NOT the bare column value (that is every open order's
+      // default): it means "delivered, Payment ON, still awaiting Set as paid".
+      ...(f.payment === 'unpaid'
         ? [
             {
               status: 'delivered' as const,
               financeManaged: true,
-              paid: f.payment === 'paid',
+              payment: 'unpaid' as const,
             },
           ]
-        : []),
+        : f.payment === 'paid' || f.payment === 'refunded'
+          ? [{ payment: f.payment as 'paid' | 'refunded' }]
+          : []),
     ];
     return {
       deletedAt: null,
@@ -768,7 +778,7 @@ export class OrdersService {
           noAnswerStreak: true,
           stockManaged: true,
           financeManaged: true,
-          paid: true,
+          payment: true,
           createdAt: true,
           updatedAt: true,
         },
@@ -851,8 +861,11 @@ export class OrdersService {
             ...o,
             profitKind: badge?.kind ?? null,
             profitAmount: badge?.amount ?? null,
-            // A list page cached before 080 has no `paid`; the field is non-null.
-            paid: o.paid ?? false,
+            // A list page cached before 094 carries the old boolean `paid` and no
+            // `payment`; the field is non-null, so rehydrate it from the old one.
+            payment:
+              o.payment ??
+              ((o as { paid?: boolean }).paid ? 'paid' : 'unpaid'),
             id: o.id.toString(),
             currencySymbol: symbolByCode.get(o.currencyCode) ?? o.currencyCode,
             merchantId: o.merchantId.toString(),
@@ -1391,7 +1404,7 @@ export class OrdersService {
       nsStamp(this.cache, [ORDER_COUNTS_NS, ...ORDER_DOC_DEP_NS]),
       async () => {
         const grouped = await this.db.order.groupBy({
-          by: ['status', 'currencyCode', 'exchangeRate', 'financeManaged', 'paid'],
+          by: ['status', 'currencyCode', 'exchangeRate', 'financeManaged', 'payment'],
           where: await this.whereFor(viewer, listOnly),
           _count: { _all: true },
           _sum: {
@@ -1415,7 +1428,9 @@ export class OrdersService {
             exchangeRate: g.exchangeRate,
             count: g._count._all,
             awaitingPayment:
-              g.status === 'delivered' && g.financeManaged && !g.paid,
+              g.status === 'delivered' &&
+              g.financeManaged &&
+              g.payment === 'unpaid',
             ...g._sum,
           })),
           (code) => symbols.get(code) ?? null,
@@ -2245,7 +2260,7 @@ export class OrdersService {
         countryId: true,
         feeProfileId: true,
         financeManaged: true,
-        paid: true,
+        payment: true,
         epoch: true,
         primaryTotal: true,
         deliveryFee: true,
@@ -2818,12 +2833,15 @@ export class OrdersService {
     // billing point nothing has moved, and a stored projection would read as
     // money the marketer is owed. The settled figures are the columns.
     const totals = rollUp(doc.items as LineInput[], doc.primaryTotal);
-    // 080. A document cached before the column existed carries no `paid`; those
-    // orders were settled under the old rule, so "settled" is the right answer.
-    const paid: boolean =
-      (doc as { paid?: boolean }).paid ?? doc.financeSettledAt !== null;
+    // 080/094. A document cached before the column existed carries no `payment`
+    // (and, before 094, the boolean `paid`); those orders were settled under the
+    // old rule, so "settled" is the right answer.
+    const legacy = doc as { paid?: boolean };
+    const payment: 'unpaid' | 'paid' | 'refunded' =
+      doc.payment ??
+      ((legacy.paid ?? doc.financeSettledAt !== null) ? 'paid' : 'unpaid');
     const awaitingPayment =
-      status === 'delivered' && doc.financeManaged && !paid;
+      status === 'delivered' && doc.financeManaged && payment === 'unpaid';
     // Delivered but unpaid drop-shipping has snapshotted no fee yet: project it
     // with the live rate, exactly as an open order is.
     const liveFees =
@@ -2873,7 +2891,7 @@ export class OrdersService {
         doc.dispatchStage ?? null,
       ),
       settled: doc.financeSettledAt !== null,
-      paid,
+      payment,
       awaitingPayment,
     };
   }
@@ -2959,7 +2977,7 @@ export class OrdersService {
              diff_json AS diffJson
         FROM activity_log
        WHERE entity_type = 'order' AND entity_id = ${id.toString()}
-         AND action IN ('order.status_changed', 'order.reset', 'order.dispatch_changed')
+         AND action IN ('order.status_changed', 'order.reset', 'order.dispatch_changed', 'order.refunded')
        ORDER BY occurred_at ASC, id ASC
        LIMIT ${limit}
     `;

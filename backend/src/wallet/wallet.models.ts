@@ -38,11 +38,12 @@ export enum WalletTxnKindGql {
   order = 'order',
   adjustment = 'adjustment',
   payout = 'payout',
+  refund = 'refund',
 }
 registerEnumType(WalletTxnKindGql, {
   name: 'WalletTxnKind',
   description:
-    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved).',
+    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout.',
 });
 
 /**
@@ -83,6 +84,7 @@ export enum WalletCategoryGql {
   invoice_payment = 'invoice_payment',
   adjustment = 'adjustment',
   payout = 'payout',
+  refunded = 'refunded',
 }
 registerEnumType(WalletCategoryGql, { name: 'WalletCategory' });
 

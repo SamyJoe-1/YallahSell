@@ -2136,9 +2136,10 @@ model Order {
   /// by INSERTing into OrderPhaseApplied and letting the primary key answer.
   stockAppliedAt        DateTime?           @map("stock_applied_at") @db.Timestamp(0)
   financeSettledAt      DateTime?           @map("finance_settled_at") @db.Timestamp(0)
-  /// 080: COD money confirmed received. Meaningful only for finance_managed + delivered
-  /// orders: delivery alone settles nothing, "Set as paid" (bulk) does. Reset clears it.
-  paid                  Boolean             @default(false)
+  /// 094 (was boolean `paid`, 080): COD payment state. `unpaid` → `paid` by bulk
+  /// "Set as paid" (delivered + finance_managed only), `paid` → `refunded` by bulk
+  /// Refund (which also moves the order to `returned`). Reset puts it back to `unpaid`.
+  payment               OrderPayment        @default(unpaid)
   confirmedAt           DateTime?           @map("confirmed_at") @db.Timestamp(0)
   /// Stamped on entry to `delivered`, cleared by Reset. Its own column (not
   /// `closed_at`, which also covers returned/cancelled) so the queue's date
@@ -2499,6 +2500,7 @@ enum WalletTxnKind {
   order
   adjustment
   payout
+  refund
 
   @@map("wallet_txn_kind")
 }
@@ -3236,8 +3238,18 @@ enum OrderLedgerAccount {
 enum OrderLedgerReason {
   settle
   reverse
+  refund
 
   @@map("order_ledger_reason")
+}
+
+/// 094 — see orders.payment.
+enum OrderPayment {
+  unpaid
+  paid
+  refunded
+
+  @@map("orders_payment")
 }
 
 enum OrderPhase {

@@ -72,7 +72,7 @@ function Fact({
 /** Order status → pill tone: delivered is good, dead ends are bad, rest in flight. */
 function orderTone(status: string): FactTone {
   if (status === "delivered") return "success";
-  if (["returned", "cancelled", "canceled", "rejected"].includes(status))
+  if (["returned", "refunded", "cancelled", "canceled", "rejected"].includes(status))
     return "danger";
   return "warning";
 }

@@ -80,6 +80,7 @@ export type ActivityAction =
   | 'order.status_changed'
   | 'order.reset'
   | 'order.paid'
+  | 'order.refunded'
   | 'order.contacted'
   | 'order.items_changed'
   // `order.assigned` — who set or cleared the operator (`agent_id`). Its own

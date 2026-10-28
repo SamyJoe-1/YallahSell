@@ -144,7 +144,10 @@ export class WalletWriteService {
       where: {
         orderId: order.id,
         epoch: order.epoch,
-        kind: 'order',
+        // 094: a refunded order has BOTH its payout and its mirror `refund` row
+        // standing. Reset rejects the pair, so the rollup gets back exactly what
+        // the refund kept (the fees) and nothing is double-counted.
+        kind: { in: ['order', 'refund'] },
         status: { not: 'rejected' },
       },
     });
@@ -168,6 +171,123 @@ export class WalletWriteService {
         note: 'Order reset',
       });
     }
+  }
+
+  /**
+   * Refuse a refund whose original payout is not `approved` — see `onRefunded`.
+   * Public so `OrderApplyService.refund` can ask BEFORE it writes anything: the
+   * cheap, expected refusals should never depend on a rollback to undo work.
+   */
+  async assertRefundable(tx: Tx, order: WalletApplyCtx): Promise<void> {
+    const settlement = await tx.walletTxn.findFirst({
+      where: {
+        orderId: order.id,
+        epoch: order.epoch,
+        kind: 'order',
+        userId: order.merchantId,
+      },
+      select: { status: true },
+    });
+    if (settlement && settlement.status !== 'approved') {
+      throw AppException.validation(
+        `The payout of this order is ${settlement.status} in the wallet — approve it before refunding.`,
+        { rule: 'payout_not_approved' },
+      );
+    }
+  }
+
+  /**
+   * A REFUND (094). Two writes, one transaction:
+   *   1. the order's payout transaction is marked `rejected` (note 'refunded')
+   *      and its amount backed out of the balance — the money it announced is
+   *      gone;
+   *   2. a NEGATIVE `refund` transaction for the FEES that stay charged
+   *      (`feesBase` < 0, summed by the caller from the ledger) — so the merchant
+   *      ends owing exactly the fees, and the accountant sees "Refunded".
+   * Net effect on the balance = -(payout) + feesBase = -(revenue), the same as
+   * mirroring the revenue; this is just how it reads in the grid.
+   *
+   * No fees → no refund row (`ck_wtxn_refund_shape` forbids zero); the rejected
+   * payout alone says it. Refuses when the payout is pending/rejected already —
+   * see `assertRefundable`.
+   */
+  async onRefunded(
+    tx: Tx,
+    order: WalletApplyCtx,
+    feesBase: Prisma.Decimal,
+    feesSrc: Prisma.Decimal,
+    actorId: bigint | null,
+  ): Promise<void> {
+    await this.assertRefundable(tx, order);
+
+    const payout = await tx.walletTxn.findFirst({
+      where: {
+        orderId: order.id,
+        epoch: order.epoch,
+        kind: 'order',
+        userId: order.merchantId,
+        status: 'approved',
+      },
+    });
+    if (payout) {
+      await tx.walletTxn.update({
+        where: { id: payout.id },
+        data: {
+          status: 'rejected',
+          note: 'refunded',
+          decidedBy: actorId,
+          decidedAt: new Date(),
+        },
+      });
+      await this.applyRollupDelta(
+        tx,
+        payout.userId,
+        { withdrawn: payout.grossBase.negated() },
+        {
+          event: 'order_refunded',
+          walletTxnId: payout.id,
+          orderId: order.id,
+          epoch: order.epoch,
+          deltaSrc: payout.grossSrc?.negated() ?? null,
+          currencyCode: payout.currencyCode,
+          note: 'Order refunded — payout rejected',
+          actorId,
+        },
+      );
+    }
+
+    if (feesBase.isZero()) return;
+    const created = await tx.walletTxn.create({
+      data: {
+        userId: order.merchantId,
+        kind: 'refund',
+        orderId: order.id,
+        epoch: order.epoch,
+        grossBase: feesBase,
+        grossSrc: feesSrc,
+        currencyCode: order.currencyCode,
+        status: 'approved',
+        note: 'Refunded',
+        decidedBy: actorId,
+        decidedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    await this.applyRollupDelta(
+      tx,
+      order.merchantId,
+      { withdrawn: feesBase },
+      {
+        event: 'order_refunded',
+        walletTxnId: created.id,
+        orderId: order.id,
+        epoch: order.epoch,
+        deltaSrc: feesSrc,
+        currencyCode: order.currencyCode,
+        note: 'Order refunded — fees kept',
+        actorId,
+      },
+    );
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -430,7 +550,7 @@ export class WalletWriteService {
         // proof-of-transfer link (`wallet_invoice_payment.wallet_txn_id`) and
         // is a permanent financial record, not a rolling line item. Only
         // settlement rows (`kind='order'`) are windowed.
-        kind: 'order',
+        kind: { in: ['order', 'refund'] },
       },
     });
     return count;

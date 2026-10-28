@@ -2832,7 +2832,7 @@ type Mutation {
   adminSetUserPassword(input: AdminSetPasswordInput!): Boolean!
   adminSetUserPermissionOverrides(permissionIds: [ID!]!, userId: ID!): Boolean!
   adminSetUserRoles(input: SetUserRolesInput!): Boolean!
-  adminStartExport(active: Boolean, availability: Boolean, categoryId: Int, countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
+  adminStartExport(active: Boolean, availability: Boolean, category: String, categoryId: Int, countryCode: String, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: String, group: String, hasAccount: Boolean, ids: [ID!], inStock: Boolean, kind: String!, maxAmount: String, merchantId: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], saleType: String, scope: String, search: String, service: String, sort: String, status: String, toCountryCode: String, traderIds: [Int!], txnKind: String, txnStatus: String, userId: ID, verified: Boolean): ExportJob!
   adminSyncExchangeRates: ExchangeRateSyncResult!
   adminTransitionProduct(input: ProductTransitionInput!): String!
   adminUpdateCountryCurrency(input: UpdateCountryCurrencyInput!): Boolean!
@@ -2861,7 +2861,12 @@ type Mutation {
   backToPending(orderId: ID!): Boolean!
 
   """
-  Reset up to 200 orders: each one has stock returned, money reversed (including `paid` back to false), epoch bumped and status sent back to its start. Per-order result; no order rolls back another.
+  "Refund" — BULK ONLY. For delivered, PAID orders: posts a negative `refund` wallet transaction mirroring the payout (the payout itself is untouched), moves the order to `returned` and puts its stock back — one transaction per order, all or nothing. Per-order: `moved` (refunded), `skipped` (not delivered / not paid / already refunded), `failed`.
+  """
+  bulkRefundOrders(input: BulkOrderIdsInput!): BulkTransitionResult!
+
+  """
+  Reset up to 200 orders: each one has stock returned, money reversed (including `payment` back to unpaid), epoch bumped and status sent back to its start. Per-order result; no order rolls back another.
   """
   bulkResetOrders(input: BulkOrderIdsInput!): BulkTransitionResult!
 
@@ -3384,7 +3389,7 @@ type OrderDetail {
   agentId: ID
 
   """
-  Delivered, Payment ON, not yet set as paid: the money figures shown are an estimate and the wallet has not moved.
+  Delivered, Payment ON, still `unpaid`: the money figures shown are an estimate and the wallet has not moved.
   """
   awaitingPayment: Boolean!
   callAttempts: Int!
@@ -3458,8 +3463,8 @@ type OrderDetail {
   nextStatuses: [OrderStatus!]!
   noAnswerStreak: Int!
 
-  """080: COD cash confirmed received (see OrderRow.paid)."""
-  paid: Boolean!
+  """094: COD payment state (see OrderRow.payment)."""
+  payment: OrderPayment!
 
   """
   The fee profile's CURRENT Payment flag (the order's own snapshot can be stale). true for drop-shipping.
@@ -3685,14 +3690,14 @@ type OrderListItem {
   noAnswerStreak: Int!
 
   """
-  080: COD cash confirmed received. Only meaningful for a delivered Payment-on order — delivered + financeManaged + !paid is "awaiting payment", nothing has settled.
-  """
-  paid: Boolean!
-
-  """
   What the customer pays: finalTotal when the operator overrode it, grandTotal otherwise. Decimal string.
   """
   payableTotal: String!
+
+  """
+  094 (was boolean `paid`): COD payment state. Only meaningful for a delivered Payment-on order — delivered + financeManaged + `unpaid` is "awaiting payment", nothing has settled.
+  """
+  payment: OrderPayment!
 
   """Decimal string in the order currency; pairs with profitKind."""
   profitAmount: String
@@ -3838,6 +3843,15 @@ type OrderNeighbors {
 type OrderPage {
   pageInfo: AdminPageInfo!
   rows: [OrderListItem!]!
+}
+
+"""
+unpaid → paid (bulk "Set as paid") → refunded (bulk "Refund", which also returns the order). Only a delivered Payment-on order ever leaves unpaid.
+"""
+enum OrderPayment {
+  paid
+  refunded
+  unpaid
 }
 
 type OrderPickerCategory {
@@ -6446,6 +6460,7 @@ enum WalletCategory {
   invoice_payment
   other_order
   payout
+  refunded
   returned
   withdrawal
 }
@@ -6559,12 +6574,13 @@ type WalletTxnFeeLine {
 }
 
 """
-order = one order settlement; adjustment = manual correction; payout = cash-out (reserved).
+order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout.
 """
 enum WalletTxnKind {
   adjustment
   order
   payout
+  refund
 }
 
 type WalletTxnLedgerLine {

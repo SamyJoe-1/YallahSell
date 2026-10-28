@@ -25,7 +25,7 @@ import {
  * Labels live HERE (`statusFlow.*`), the server ships codes only. The mover's
  * name arrives null for the order's own merchant, so nothing is hidden by CSS.
  */
-const SHOWN: Partial<Record<OrderStatus, MessageKey>> = {
+const SHOWN: Partial<Record<string, MessageKey>> = {
   confirmed: "statusFlow.confirmed",
   cancelled: "statusFlow.cancelled",
   duplicated: "statusFlow.duplicated",
@@ -33,6 +33,8 @@ const SHOWN: Partial<Record<OrderStatus, MessageKey>> = {
   dip: "statusFlow.dip",
   delivered: "statusFlow.delivered",
   returned: "statusFlow.returned",
+  // 094: delivered → returned by a Refund is logged as `refunded`.
+  refunded: "statusFlow.refunded",
 };
 
 interface Item {

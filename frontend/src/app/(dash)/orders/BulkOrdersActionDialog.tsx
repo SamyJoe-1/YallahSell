@@ -6,25 +6,29 @@ import { Button } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import {
+  bulkRefundOrders,
   bulkResetOrders,
   bulkSetOrdersPaid,
   type BulkTransitionResult,
 } from "@/lib/api/orders";
 
 /**
- * The two selection-only order actions that need nothing but a confirmation:
+ * The selection-only order actions that need nothing but a confirmation:
  *
  *   paid   "Set as paid" — the COD cash for delivered, Payment-on orders has
  *          arrived; profit − fees is released to the wallet. BULK ONLY by the
  *          owner's rule, so there is deliberately no per-order twin of this.
- *   reset  Reset — unwinds stock and money (and `paid`) for every ticked order,
+ *   refund "Refund" — a delivered, PAID order is taken back: a negative wallet
+ *          transaction mirrors its payout, it becomes `returned`, stock returns.
+ *          Bulk only, all-or-nothing per order on the server.
+ *   reset  Reset — unwinds stock and money (and `payment`) for every ticked order,
  *          from any status.
  *
  * Both run the server's per-order path in a loop with partial success, so the
  * result view mirrors BulkStatusDialog: moved / skipped / failed, with the
  * notable rows listed. Reset is destructive, so its confirm button is danger.
  */
-export type BulkOrdersAction = "paid" | "reset";
+export type BulkOrdersAction = "paid" | "refund" | "reset";
 
 interface Props {
   open: boolean;
@@ -49,10 +53,12 @@ export function BulkOrdersActionDialog({
   const countLabel =
     count === 1 ? t("orders.oneOrder") : t("orders.nOrders", { n: count });
   const isReset = action === "reset";
+  const isRefund = action === "refund";
+  const k = isReset ? "Reset" : isRefund ? "Refund" : "Paid";
 
   const run = (): void => {
     setBusy(true);
-    (isReset ? bulkResetOrders : bulkSetOrdersPaid)(orderIds)
+    (isReset ? bulkResetOrders : isRefund ? bulkRefundOrders : bulkSetOrdersPaid)(orderIds)
       .then((res) => {
         setResult(res);
         onDone();
@@ -67,7 +73,7 @@ export function BulkOrdersActionDialog({
       <Modal
         open={open}
         onClose={onClose}
-        title={t(isReset ? "orders.bulkResetResultTitle" : "orders.bulkPaidResultTitle")}
+        title={t(`orders.bulk${k}ResultTitle`)}
         description={t("orders.bulkStatusDone", {
           moved: result.moved,
           skipped: result.skipped,
@@ -83,7 +89,7 @@ export function BulkOrdersActionDialog({
           <div className="flex flex-wrap gap-2">
             <Tally
               tone="success"
-              label={t(isReset ? "orders.bulkResetDoneLabel" : "orders.bulkPaidDoneLabel")}
+              label={t(`orders.bulk${k}DoneLabel`)}
               n={result.moved}
             />
             <Tally tone="muted" label={t("orders.bulkSkipped")} n={result.skipped} />
@@ -123,8 +129,8 @@ export function BulkOrdersActionDialog({
       open={open}
       onClose={onClose}
       busy={busy}
-      title={t(isReset ? "orders.bulkResetTitle" : "orders.bulkPaidTitle", { n: countLabel })}
-      description={t(isReset ? "orders.bulkResetBody" : "orders.bulkPaidBody")}
+      title={t(`orders.bulk${k}Title`, { n: countLabel })}
+      description={t(`orders.bulk${k}Body`)}
       footer={
         <>
           <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
@@ -132,17 +138,17 @@ export function BulkOrdersActionDialog({
           </Button>
           <Button
             size="sm"
-            variant={isReset ? "danger" : "primary"}
+            variant={isReset || isRefund ? "danger" : "primary"}
             onClick={run}
             disabled={busy || count === 0}
           >
-            {t(isReset ? "orders.bulkResetApply" : "orders.bulkPaidApply", { n: count })}
+            {t(`orders.bulk${k}Apply`, { n: count })}
           </Button>
         </>
       }
     >
       <p className="text-sm text-[var(--text-muted)]">
-        {t(isReset ? "orders.bulkResetNote" : "orders.bulkPaidNote")}
+        {t(`orders.bulk${k}Note`)}
       </p>
     </Modal>
   );

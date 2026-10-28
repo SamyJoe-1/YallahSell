@@ -88,6 +88,8 @@ export interface DataTableProps<Row> {
   headerActions?: HeaderAction[];
   rowActions?: Array<RowAction<Row>>;
   bulkActions?: Array<BulkAction<Row>>;
+  /** Show row checkboxes even with no bulk actions — ticked rows narrow the export. */
+  selectable?: boolean;
   /** Stable identity for selection. Never the array index. */
   rowKey: (row: Row) => string;
   /** Called with the current table state; returns one page. */
@@ -168,6 +170,7 @@ export function DataTable<Row>({
   headerActions = [],
   rowActions = [],
   bulkActions = [],
+  selectable = false,
   rowKey,
   load,
   showDate = true,
@@ -324,7 +327,7 @@ export function DataTable<Row>({
     visibleHeaderActions[0];
 
   const showActionColumn = visibleRowActions.length > 0;
-  const showCheckbox = visibleBulkActions.length > 0;
+  const showCheckbox = visibleBulkActions.length > 0 || selectable;
   const colCount =
     columns.length + (showActionColumn ? 1 : 0) + (showCheckbox ? 1 : 0);
 

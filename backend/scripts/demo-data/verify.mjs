@@ -56,9 +56,9 @@ console.log('— orders');
 await check('settled (paid) orders: net matches ledger', `
   SELECT o.id, o.marketer_primary_net, l.amount FROM orders o
   LEFT JOIN order_ledger l ON l.order_id = o.id AND l.account = 'marketer_primary'
-  WHERE o.paid = 1 AND (l.id IS NULL OR ABS(l.amount - o.marketer_primary_net) >= 0.005)`);
+  WHERE o.payment = 'paid' AND (l.id IS NULL OR ABS(l.amount - o.marketer_primary_net) >= 0.005)`);
 await check('delivered + finance-managed + unpaid has no ledger and a projection', `
-  SELECT o.id FROM orders o WHERE o.status = 'delivered' AND o.finance_managed = 1 AND o.paid = 0
+  SELECT o.id FROM orders o WHERE o.status = 'delivered' AND o.finance_managed = 1 AND o.payment = 'unpaid'
     AND (o.finance_settled_at IS NOT NULL OR o.projected_payout_base IS NULL OR EXISTS (SELECT 1 FROM order_ledger l WHERE l.order_id = o.id))`);
 await check('returned drop-shipping orders carry the RTO fee both ways', `
   SELECT o.id FROM orders o WHERE o.status = 'returned' AND o.finance_managed = 1

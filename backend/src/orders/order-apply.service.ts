@@ -83,6 +83,9 @@ function toBase(
 /** Prisma transaction client — every method here demands one. */
 type Tx = Prisma.TransactionClient;
 
+/** `orders.payment` (094). */
+export type OrderPaymentState = 'unpaid' | 'paid' | 'refunded';
+
 /** The order columns this service needs. Narrow on purpose. */
 export interface ApplyContext {
   id: bigint;
@@ -95,10 +98,11 @@ export interface ApplyContext {
   stockManaged: boolean;
   financeManaged: boolean;
   /**
-   * 080: the COD cash has been confirmed received. Only read for a delivered,
-   * finance-managed order — see `awaitsPayment`.
+   * 094 (was the boolean `paid`): `unpaid` → `paid` (Set as paid) → `refunded`
+   * (Refund). Only `unpaid` on a delivered finance-managed order is read as
+   * "awaiting payment" — see `awaitsPayment`.
    */
-  paid: boolean;
+  payment: OrderPaymentState;
   feeProfileId: number | null;
   primaryTotal: Prisma.Decimal;
   deliveryFee: Prisma.Decimal;
@@ -118,9 +122,11 @@ export interface ApplyContext {
  * return settles its fees on the spot, exactly as before.
  */
 export function awaitsPayment(
-  o: Pick<ApplyContext, 'status' | 'financeManaged' | 'paid'>,
+  o: Pick<ApplyContext, 'status' | 'financeManaged' | 'payment'>,
 ): boolean {
-  return o.status === 'delivered' && o.financeManaged && !o.paid;
+  return (
+    o.status === 'delivered' && o.financeManaged && o.payment === 'unpaid'
+  );
 }
 
 /** MySQL duplicate-key. The guard table's whole vocabulary. */
@@ -891,7 +897,7 @@ export class OrderApplyService {
   ): Promise<void> {
     if (!isBillingPoint(order.type, order.status)) return;
     // 080 — COD: delivery alone settles nothing. No phase claim, no ledger, no
-    // fees; `markPaid` calls back in here with `paid: true` once the cash is
+    // fees; `markPaid` calls back in here with `payment: 'paid'` once the cash is
     // confirmed, and the claim below then goes through exactly as it used to.
     if (awaitsPayment(order)) return;
     if (!(await this.claimPhase(tx, order, 'finance', actorId))) return;
@@ -1144,6 +1150,40 @@ export class OrderApplyService {
   }
 
   /**
+   * The compensating rows that would zero this order's ledger: for every
+   * (user, account) with a non-zero net, its negation — `amount` and the frozen
+   * `baseAmount` together, so the wallet's sum of this order nets to zero
+   * exactly. Shared by Reset (`reason: 'reverse'`) and Refund (`'refund'`).
+   */
+  private async compensationRows(
+    tx: Tx,
+    order: ApplyContext,
+    reason: 'reverse' | 'refund',
+  ): Promise<Prisma.OrderLedgerCreateManyInput[]> {
+    // A refund takes back the REVENUE only. Fees were charged for work that was
+    // done (the order was shipped and delivered), so the `fees` account stays
+    // exactly as settled — owner: total fees 23 before, 23 after.
+    const nets = await tx.orderLedger.groupBy({
+      by: ['userId', 'account'],
+      where: { orderId: order.id },
+      _sum: { amount: true, baseAmount: true },
+    });
+
+    return nets
+      .filter((n) => n._sum.amount && !n._sum.amount.isZero())
+      .filter((n) => reason !== 'refund' || n.account !== 'fees')
+      .map((n) => ({
+        orderId: order.id,
+        epoch: order.epoch,
+        userId: n.userId,
+        account: n.account,
+        amount: n._sum.amount!.negated(),
+        baseAmount: (n._sum.baseAmount ?? new D(0)).negated(),
+        reason,
+      }));
+  }
+
+  /**
    * Claw back everything this order's ledger still shows, as COMPENSATING ROWS.
    *
    * Read the net per (user, account) and post its negation. Nothing is deleted,
@@ -1153,25 +1193,7 @@ export class OrderApplyService {
    * left to negate.
    */
   async reverseFinance(tx: Tx, order: ApplyContext): Promise<void> {
-    const nets = await tx.orderLedger.groupBy({
-      by: ['userId', 'account'],
-      where: { orderId: order.id },
-      _sum: { amount: true, baseAmount: true },
-    });
-
-    const rows = nets
-      .filter((n) => n._sum.amount && !n._sum.amount.isZero())
-      .map((n) => ({
-        orderId: order.id,
-        epoch: order.epoch,
-        userId: n.userId,
-        account: n.account,
-        amount: n._sum.amount!.negated(),
-        // The frozen USD figure claws back in lock-step with `amount`, so the
-        // wallet's sum of this order nets to zero exactly.
-        baseAmount: (n._sum.baseAmount ?? new D(0)).negated(),
-        reason: 'reverse' as const,
-      }));
+    const rows = await this.compensationRows(tx, order, 'reverse');
 
     if (rows.length > 0) {
       await tx.orderLedger.createMany({ data: rows });
@@ -1238,9 +1260,9 @@ export class OrderApplyService {
         cancelledAt: null,
         returnedAt: null,
         closedAt: null,
-        // 080: the cash is no longer confirmed — the wallet reversal above
-        // already took the money back, this makes the flag agree with it.
-        paid: false,
+        // 080/094: the cash is no longer confirmed (or was refunded) — the wallet
+        // reversal above already took the money back, this makes the state agree.
+        payment: 'unpaid',
         // A logistic order resets back to `wfd`, so it also resets to the first
         // dispatch stage; every other type resets to a call-centre status where
         // no stage applies, so this is null. ck_orders_dispatch_stage would
@@ -1289,16 +1311,136 @@ export class OrderApplyService {
         epoch: order.epoch,
         status: 'delivered',
         financeManaged: true,
-        paid: false,
+        payment: 'unpaid',
       },
-      data: { paid: true },
+      data: { payment: 'paid' },
     });
     if (flipped.count === 0) return false;
 
-    const paidCtx: ApplyContext = { ...order, paid: true };
+    const paidCtx: ApplyContext = { ...order, payment: 'paid' };
     await this.settleFinance(tx, paidCtx, actorId);
     // The estimate is spent: the money is real now.
     await this.refreshProjection(tx, paidCtx);
+    return true;
+  }
+
+  /**
+   * REFUND (094): a delivered, PAID order is taken back. Money, status and stock
+   * move TOGETHER or not at all — every step runs on the caller's transaction, so
+   * a failure anywhere (wallet row, ledger, stock drift) rolls the whole order
+   * back to `delivered` + `paid`. There is no half-refunded state to repair.
+   *
+   *   1. the order flips `delivered/paid → returned/refunded` as ONE conditional
+   *      UPDATE — two accountants ticking the same order cannot both refund it
+   *      (the loser sees `false`);
+   *   2. the ledger gets compensating rows (`reason = 'refund'`); the payout
+   *      `wallet_txn` is marked REJECTED and a NEGATIVE `refund` txn carries the
+   *      fees that stay charged (see `WalletWriteService.onRefunded`);
+   *   3. the goods go back on the shelf (`restoreStock`, reason `return`).
+   *
+   * FEES STAY. A refund takes back the revenue (COD slashed, Total Orders falls
+   * by it) but the fees charged for the delivery were for work that happened, so
+   * the `fees` ledger account is NOT reversed: COD 160 / fees 23 → after the
+   * refund Total Fees is still 23 and the merchant's position is -23 (-160 once
+   * the 137 was withdrawn). No extra RTO fee is added. `financeSettledAt` is
+   * KEPT — wallet rows exist, so the order must stay un-archivable.
+   *
+   * Returns false when the order is not (any more) delivered + paid.
+   */
+  async refund(
+    tx: Tx,
+    order: ApplyContext,
+    actorId: bigint | null,
+  ): Promise<boolean> {
+    if (
+      order.status !== 'delivered' ||
+      !order.financeManaged ||
+      order.payment !== 'paid'
+    ) {
+      return false;
+    }
+    // Expected refusals first, before a single write (the rest still rides the
+    // transaction: any throw below rolls the whole order back).
+    await this.wallet.assertRefundable(tx, order);
+    const flipped = await tx.order.updateMany({
+      where: {
+        id: order.id,
+        epoch: order.epoch,
+        status: 'delivered',
+        financeManaged: true,
+        payment: 'paid',
+      },
+      data: { payment: 'refunded', status: 'returned', returnedAt: new Date() },
+    });
+    if (flipped.count === 0) return false;
+
+    const refunded: ApplyContext = {
+      ...order,
+      status: 'returned',
+      payment: 'refunded',
+    };
+
+    const rows = await this.compensationRows(tx, order, 'refund');
+    // Drop-shipping carries its delivery + call-centre legs INSIDE
+    // `marketer_primary`, which was just reversed whole — so those legs would
+    // quietly be handed back. They are fees for work done like any other: post
+    // them as explicit `fees` rows so they stay charged.
+    if (order.feeProfileId === null) {
+      const kept = order.deliveryFee.add(order.callcenterFee);
+      if (!kept.isZero()) {
+        const base = toBase(kept, order.exchangeRate);
+        rows.push(
+          {
+            orderId: order.id,
+            epoch: order.epoch,
+            userId: order.merchantId,
+            account: 'fees',
+            amount: kept.negated(),
+            baseAmount: base.negated(),
+            reason: 'refund',
+          },
+          {
+            orderId: order.id,
+            epoch: order.epoch,
+            userId: null,
+            account: 'fees',
+            amount: kept,
+            baseAmount: base,
+            reason: 'refund',
+          },
+        );
+      }
+    }
+    if (rows.length > 0) {
+      await tx.orderLedger.createMany({ data: rows });
+    }
+    // The payout row is rejected and the FEES (all the merchant's `fees` ledger
+    // rows for this order, incl. any posted just above) become the refund row.
+    const kept = await tx.orderLedger.aggregate({
+      where: { orderId: order.id, userId: order.merchantId, account: 'fees' },
+      _sum: { amount: true, baseAmount: true },
+    });
+    await this.wallet.onRefunded(
+      tx,
+      order,
+      kept._sum.baseAmount ?? new D(0),
+      kept._sum.amount ?? new D(0),
+      actorId,
+    );
+
+    await tx.order.update({
+      where: { id: order.id },
+      data: {
+        // Revenue is reversed, fees stay charged: keep the fee snapshot
+        // (feesTotal / delivery / call-centre / RTO) and clear only the profit nets.
+        marketerPrimaryNet: null,
+        marketerLiftNet: null,
+        companyLiftNet: null,
+      },
+    });
+
+    await this.restoreStock(tx, refunded, 'return', actorId);
+    await this.refreshProjection(tx, refunded);
     return true;
   }
 

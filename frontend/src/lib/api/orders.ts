@@ -56,6 +56,9 @@ export type OrderItemKind = "primary" | "up_sell" | "cross_sell" | "free_gift";
 export type ContactChannel = "phone" | "whatsapp" | "email";
 export type ContactResult = "answered" | "no_answer" | "sent";
 
+/** `orders.payment` (094): unpaid → paid (Set as paid) → refunded (Refund). */
+export type OrderPayment = "unpaid" | "paid" | "refunded";
+
 export interface OrderRow {
   id: string;
   /** The integration's / sheet's own order number; null for in-house orders. */
@@ -112,8 +115,8 @@ export interface OrderRow {
   noAnswerStreak: number;
   stockManaged: boolean;
   financeManaged: boolean;
-  /** 080: COD cash confirmed. Delivered + financeManaged + !paid = awaiting payment. */
-  paid: boolean;
+  /** 094 (was boolean `paid`): delivered + financeManaged + `unpaid` = awaiting payment. */
+  payment: OrderPayment;
   createdAt: string;
   updatedAt: string;
 }
@@ -334,9 +337,9 @@ export interface OrderDetail {
   feeProfileId: number | null;
   stockManaged: boolean;
   financeManaged: boolean;
-  /** 080: COD cash confirmed received. */
-  paid: boolean;
-  /** Delivered + Payment ON + not paid: figures are an estimate, wallet untouched. */
+  /** 094: COD payment state. */
+  payment: OrderPayment;
+  /** Delivered + Payment ON + unpaid: figures are an estimate, wallet untouched. */
   awaitingPayment: boolean;
   clientName: string;
   /** The NATIONAL part only — the prefix is `clientPhoneCode`. */
@@ -482,7 +485,7 @@ const ORDER_ROW_FIELDS = `
   countryId currencyCode currencySymbol
   merchantId merchantLabel hasAwb qsSubstatus agentId assignedAt clientName clientPhone clientPhoneCode
   grandTotal payableTotal profitKind profitAmount integrationId firstProductEn firstProductAr
-  callAttempts noAnswerStreak stockManaged financeManaged paid createdAt updatedAt
+  callAttempts noAnswerStreak stockManaged financeManaged payment createdAt updatedAt
 `;
 
 /**
@@ -704,7 +707,7 @@ export function fetchOrder(id: string): Promise<OrderDetail> {
        order(id: $id) {
          id type status statusLabelKey dispatchStage dispatchStageLabelKey
          epoch countryId countryName qsAwb qsSubstatus currencyCode currencySymbol
-         merchantId merchantLabel agentId feeProfileId stockManaged financeManaged paid awaitingPayment
+         merchantId merchantLabel agentId feeProfileId stockManaged financeManaged payment awaitingPayment
          clientName clientPhone clientPhoneCode clientPhoneE164 clientPhoneAlt
          clientEmail clientNationalAddress clientAddress clientLat clientLng
          clientNote clientId
@@ -1078,7 +1081,26 @@ export function bulkSetOrdersPaid(orderIds: string[]): Promise<BulkTransitionRes
   ).then((r) => r.bulkSetOrdersPaid);
 }
 
-/** Reset up to 200 orders: stock back, money (and `paid`) reversed, status to start. */
+/**
+ * "Refund" - bulk only. A delivered, PAID order gets a negative wallet
+ * transaction mirroring its payout, becomes `returned`, and its stock comes back
+ * (one all-or-nothing transaction per order on the server).
+ */
+export function bulkRefundOrders(orderIds: string[]): Promise<BulkTransitionResult> {
+  return gql<{ bulkRefundOrders: BulkTransitionResult }>(
+    `mutation BulkRefundOrders($input: BulkOrderIdsInput!) {
+       bulkRefundOrders(input: $input) {
+         moved skipped failed
+         outcomes { orderId kind message }
+         stockWarnings { skuId skuCode remaining band }
+       }
+     }`,
+    { input: { orderIds } },
+    { auth: true },
+  ).then((r) => r.bulkRefundOrders);
+}
+
+/** Reset up to 200 orders: stock back, money (and `payment`) reversed, status to start. */
 export function bulkResetOrders(orderIds: string[]): Promise<BulkTransitionResult> {
   return gql<{ bulkResetOrders: BulkTransitionResult }>(
     `mutation BulkResetOrders($input: BulkOrderIdsInput!) {

@@ -101,7 +101,7 @@ async function main(): Promise<void> {
              o.company_lift_net, o.marketer_lift_net, o.lift_total, o.finance_settled_at
         FROM wallet_txn t JOIN orders o ON o.id = t.order_id
        WHERE t.user_id = ${userId} AND t.kind = 'order' AND t.status = 'approved'
-         AND o.status = 'delivered' AND o.paid = 1 AND o.type = 'drop_shipping'`;
+         AND o.status = 'delivered' AND o.payment = 'paid' AND o.type = 'drop_shipping'`;
     const off: string[] = [];
     for (const r of recon) {
       const n = (k: string): Prisma.Decimal => new D(String(r[k] ?? 0));

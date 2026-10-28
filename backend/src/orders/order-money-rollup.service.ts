@@ -89,7 +89,7 @@ interface OrderRow {
   rto_fee: Dec;
   fees_total: Dec | null;
   finance_managed: number | boolean;
-  paid: number | boolean;
+  payment: string;
   deleted_at: Date | null;
 }
 
@@ -163,7 +163,7 @@ export function snapOf(o: OrderRow): Snap | null {
   // 080: a delivered Payment-ON order earns nothing until "Set as paid", so it
   // contributes no margin to Total Earnings yet (its count still feeds the rate).
   const awaitingPayment =
-    o.status === 'delivered' && !!o.finance_managed && !o.paid;
+    o.status === 'delivered' && !!o.finance_managed && o.payment === 'unpaid';
   return {
     day: localDay(o.created_at),
     merchantId: o.merchant_id,
@@ -403,7 +403,7 @@ export class OrderMoneyRollupService implements OnModuleInit, OnModuleDestroy {
           SELECT id, created_at, merchant_id, agent_id, country_id, type, status,
                  currency_code, exchange_rate, grand_total, primary_cost_total,
                  lift_cost_total, free_gift_cost, delivery_fee, callcenter_fee,
-                 rto_fee, fees_total, finance_managed, paid, deleted_at
+                 rto_fee, fees_total, finance_managed, payment, deleted_at
             FROM orders
            WHERE id IN (${Prisma.join(sorted)})
            ORDER BY id

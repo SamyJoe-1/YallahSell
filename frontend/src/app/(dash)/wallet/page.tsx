@@ -103,9 +103,9 @@ export default function WalletPage() {
               ) : (
                 <span className="text-[13px]">{text}</span>
               )}
-              {r.orderStatus === "returned" && (
+              {(r.orderStatus === "returned" || r.orderStatus === "refunded") && (
                 <span className="text-[11px] font-bold uppercase tracking-wide text-[var(--color-danger)]">
-                  Returned
+                  {r.orderStatus === "refunded" ? "Refunded" : "Returned"}
                 </span>
               )}
               {/* A withdrawal / invoice payment with a proof file: a small,
@@ -138,7 +138,7 @@ export default function WalletPage() {
                   hard luck. Only the fees below are real money. */}
               <span
                 className={
-                  r.orderStatus === "returned"
+                  r.orderStatus === "returned" || r.orderStatus === "refunded"
                     ? "font-semibold tabular-nums text-[var(--text-faint)] line-through decoration-[var(--text-faint)] opacity-50"
                     : "font-semibold tabular-nums"
                 }
@@ -227,6 +227,7 @@ export default function WalletPage() {
           { value: "invoice_payment", label: "Invoice payments" },
           { value: "adjustment", label: "Adjustments" },
           { value: "payout", label: "Payouts" },
+          { value: "refunded", label: "Refunded orders" },
         ],
       },
       {
@@ -386,6 +387,7 @@ export default function WalletPage() {
       <DataTable<WalletTxnRow>
         title={userId ? "Wallet" : "My Wallet"}
         exportKind="wallet-txn"
+        selectable
         exportExtra={userId ? { userId } : undefined}
         columns={columns}
         filters={filters}

@@ -444,8 +444,10 @@ export class OrdersResolver {
         const st = get('status');
         if (!st?.after) continue;
         const isReset = r.action === 'order.reset';
-        const entry = this.flowEntry(at, isReset ? 'reset' : 'status', st.after, isReset ? st.before : null, null, actor);
-        if (!isReset && st.after === 'cancelled') {
+        // 094: a refund moves delivered → returned; the history reads "Refunded".
+        const shown = r.action === 'order.refunded' ? 'refunded' : st.after;
+        const entry = this.flowEntry(at, isReset ? 'reset' : 'status', shown, isReset ? st.before : null, null, actor);
+        if (!isReset && shown === 'cancelled') {
           entry.cancelReason = get('cancelReason')?.after ?? null;
         }
         out.push(entry);
@@ -777,7 +779,29 @@ export class OrdersResolver {
 
   @Mutation(() => BulkTransitionResultModel, {
     description:
-      'Reset up to 200 orders: each one has stock returned, money reversed (including `paid` back to false), epoch bumped and status sent back to its start. Per-order result; no order rolls back another.',
+      '"Refund" — BULK ONLY. For delivered, PAID orders: posts a negative `refund` wallet transaction mirroring the payout (the payout itself is untouched), moves the order to `returned` and puts its stock back — one transaction per order, all or nothing. Per-order: `moved` (refunded), `skipped` (not delivered / not paid / already refunded), `failed`.',
+  })
+  @Permissions('orders.refund')
+  async bulkRefundOrders(
+    @Args('input') input: BulkOrderIdsInput,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<BulkTransitionResultModel> {
+    const res = await this.mutations.bulkRefund(
+      input.orderIds.map((id) => BigInt(id)),
+      me.id,
+    );
+    return {
+      ...res,
+      outcomes: res.outcomes.map((o) => ({
+        ...o,
+        kind: o.kind as BulkTransitionResultKindGql,
+      })),
+    };
+  }
+
+  @Mutation(() => BulkTransitionResultModel, {
+    description:
+      'Reset up to 200 orders: each one has stock returned, money reversed (including `payment` back to unpaid), epoch bumped and status sent back to its start. Per-order result; no order rolls back another.',
   })
   @Permissions('orders.reset')
   async bulkResetOrders(

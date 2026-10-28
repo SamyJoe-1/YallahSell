@@ -54,7 +54,7 @@ const SELECT = {
   callcenterFee: true,
   currencyCode: true,
   exchangeRate: true,
-  paid: true,
+  payment: true,
   marketerPrimaryNet: true,
   marketerLiftNet: true,
   companyLiftNet: true,

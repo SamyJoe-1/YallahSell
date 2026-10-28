@@ -610,6 +610,7 @@ export function statementFilter(args: WalletTxnListArgs): StatementFilter {
       [WalletTxnKindGql.order]: [
         'order_settled',
         'order_reversed',
+        'order_refunded',
         'status_change',
       ],
       [WalletTxnKindGql.payout]: ['withdrawal', 'invoice_payment'],
@@ -661,6 +662,8 @@ export function describe(l: {
       return `Settlement of ${order}`;
     case 'order_reversed':
       return `Reversal of ${order} (reset)`;
+    case 'order_refunded':
+      return `Refunded ${order}`;
     case 'status_change':
       return `Status of ${order}: ${l.note ?? 'changed'}`;
     case 'withdrawal':

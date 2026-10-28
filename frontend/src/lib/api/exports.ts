@@ -54,6 +54,7 @@ const EXTRA_EXPORT_FIELDS = [
   "txnKind",
   "docType",
   "orderRef",
+  "category",
   "currencyCode",
   "minAmount",
   "maxAmount",

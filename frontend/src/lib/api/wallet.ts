@@ -19,7 +19,7 @@ import type { ExportJob } from "./exports";
  * order's own currency — display only.
  */
 
-export type WalletTxnKind = "order" | "adjustment" | "payout";
+export type WalletTxnKind = "order" | "adjustment" | "payout" | "refund";
 export type WalletTxnStatus = "approved" | "pending" | "rejected";
 /**
  * What the settled order produced. `payout` = we owe the merchant; `invoice` =

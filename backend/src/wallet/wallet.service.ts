@@ -131,9 +131,9 @@ export class WalletService {
         const rollup = await this.db.walletRollup.findUnique({ where: { userId } });
         const [cod, lifetime] = await Promise.all([
           // Total Orders / Unpaid Orders: Σ COD (grand_total) of delivered
-          // orders, split by `paid`. Base = grand_total / exchange_rate.
+          // orders, split by `payment`. Base = grand_total / exchange_rate.
           this.db.order.groupBy({
-            by: ['currencyCode', 'exchangeRate', 'paid'],
+            by: ['currencyCode', 'exchangeRate', 'payment'],
             where: {
               merchantId: userId,
               deletedAt: null,
@@ -146,12 +146,12 @@ export class WalletService {
         ]);
         const { withdrawals, fees } = lifetime;
 
-        const codView = (paid: boolean) => {
+        const codView = (payment: 'paid' | 'unpaid') => {
           let base = ZERO;
           let local = ZERO;
           const codes = new Set<string>();
           for (const g of cod) {
-            if (g.paid !== paid) continue;
+            if (g.payment !== payment) continue;
             const amt = g._sum.grandTotal ?? ZERO;
             codes.add(g.currencyCode);
             local = local.add(amt);
@@ -163,8 +163,8 @@ export class WalletService {
             ? { base, amount: local.toFixed(2), currency: [...codes][0] }
             : { base, amount: base.toFixed(2), currency: 'USD' };
         };
-        const totalOrders = codView(true);
-        const unpaidOrders = codView(false);
+        const totalOrders = codView('paid');
+        const unpaidOrders = codView('unpaid');
 
         const pendingBase = rollup?.pendingBase ?? ZERO;
         const pendingView = await this.localViewOfTxns(
@@ -398,7 +398,7 @@ export class WalletService {
               ...orderWhere,
               status: 'delivered',
               financeManaged: true,
-              paid: true,
+              payment: 'paid',
             },
             _sum: { grandTotal: true },
           }),
@@ -601,6 +601,7 @@ export class WalletService {
     }
 
     if (row.kind !== 'order' || row.orderId == null || row.epoch == null) {
+      if (row.kind === 'refund') base.orderStatus = 'refunded';
       return base;
     }
 
@@ -609,6 +610,7 @@ export class WalletService {
         where: { id: row.orderId },
         select: {
           status: true,
+          payment: true,
           type: true,
           countryId: true,
           exchangeRate: true,
@@ -641,7 +643,8 @@ export class WalletService {
       }),
     ]);
 
-    base.orderStatus = order?.status ?? null;
+    base.orderStatus =
+      order?.payment === 'refunded' ? 'delivered' : (order?.status ?? null);
     base.orderType = order?.type ?? null;
     base.countryId = order?.countryId ?? null;
 
@@ -1195,6 +1198,7 @@ export class WalletService {
         reference: string | null;
         status: string;
         codCounts: boolean;
+        refunded: boolean;
       }
     >
   > {
@@ -1227,7 +1231,7 @@ export class WalletService {
         reference: true,
         status: true,
         financeManaged: true,
-        paid: true,
+        payment: true,
       },
     });
     return new Map(
@@ -1244,7 +1248,9 @@ export class WalletService {
             .toFixed(2),
           reference: o.reference ?? null,
           status: o.status as string,
-          codCounts: o.status === 'delivered' && o.financeManaged && o.paid,
+          refunded: o.payment === 'refunded',
+          codCounts:
+            o.status === 'delivered' && o.financeManaged && o.payment === 'paid',
         },
       ]),
     );
@@ -1267,6 +1273,7 @@ export class WalletService {
         reference: string | null;
         status: string;
         codCounts: boolean;
+        refunded: boolean;
       }
     > = new Map(),
     pays: ReadonlyMap<string, RowPayment> = new Map(),
@@ -1298,7 +1305,14 @@ export class WalletService {
       grossBase: r.grossBase.toFixed(2),
       grossSrc: r.grossSrc?.toFixed(2) ?? null,
       currencyCode: r.currencyCode ?? null,
-      orderStatus: m?.status ?? null,
+      // The REFUND row reads "Refunded" (COD slashed). The payout it cancelled
+      // keeps reading as the delivered payout it was — now Rejected.
+      orderStatus:
+        r.kind === 'refund'
+          ? 'refunded'
+          : m?.refunded && r.kind === 'order'
+            ? 'delivered'
+            : (m?.status ?? null),
       codAmount: m?.cod ?? null,
       primaryTotal: m?.primary ?? null,
       feesTotal: m?.fees ?? null,
@@ -1350,12 +1364,16 @@ export class WalletService {
   ): string {
     if (paymentDirection === 'withdrawal') return 'Withdrawn Request';
     if (paymentDirection === 'invoice') return 'Invoice Payment';
+    // 094: the mirror of a refunded order's payout.
+    if (kind === 'refund') return `Refunded order #${orderId ?? '—'}`;
     if (kind !== 'order') {
       return kind.charAt(0).toUpperCase() + kind.slice(1);
     }
     // A returned order is a LOSS (fees only), not an earning — say so in the
-    // label so nobody reads the row as a normal invoice/payout.
-    if (orderStatus === 'returned') {
+    // label so nobody reads the row as a normal invoice/payout. The sign guard
+    // matters since 094: a REFUNDED order is `returned` too, but its original
+    // row is still the +payout it always was (the refund is its own row).
+    if (orderStatus === 'returned' && docType === WalletDocTypeGql.invoice) {
       return `Returned order #${orderId ?? '—'} (fees)`;
     }
     const verb = docType === WalletDocTypeGql.invoice ? 'Invoice' : 'Payout';
@@ -1369,9 +1387,23 @@ export class WalletService {
     const noPayment = { invoicePayment: { is: null } };
     switch (c) {
       case WalletCategoryGql.delivered:
-        return { kind: 'order', order: { is: { status: 'delivered' } } };
+        // A refunded order is `returned` now, but its original payout (positive)
+        // is still a delivered-order row — see `labelFor`.
+        return {
+          kind: 'order',
+          OR: [
+            { order: { is: { status: 'delivered' } } },
+            { grossBase: { gt: 0 }, order: { is: { status: 'returned' } } },
+          ],
+        };
       case WalletCategoryGql.returned:
-        return { kind: 'order', order: { is: { status: 'returned' } } };
+        return {
+          kind: 'order',
+          grossBase: { lt: 0 },
+          order: { is: { status: 'returned' } },
+        };
+      case WalletCategoryGql.refunded:
+        return { kind: 'refund' };
       case WalletCategoryGql.other_order:
         return {
           kind: 'order',
@@ -1392,6 +1424,7 @@ export class WalletService {
   private static categoryFromText(t: string): WalletCategoryGql | null {
     const s = t.toLowerCase();
     if (s.startsWith('withdraw')) return WalletCategoryGql.withdrawal;
+    if (s.startsWith('refund')) return WalletCategoryGql.refunded;
     if (s.startsWith('return')) return WalletCategoryGql.returned;
     if (s.startsWith('deliver')) return WalletCategoryGql.delivered;
     if (s.startsWith('invoice pay')) return WalletCategoryGql.invoice_payment;
@@ -1463,6 +1496,11 @@ export class WalletService {
     }
     if (args.countryIds?.length) {
       and.push({ order: { is: { countryId: { in: args.countryIds } } } });
+    }
+    // Ticked rows (export of a selection). Same filters still apply on top.
+    if (args.ids?.length) {
+      const ids = args.ids.filter((x) => /^\d{1,20}$/.test(x)).map((x) => BigInt(x));
+      and.push({ id: { in: ids.length ? ids : [BigInt(0)] } });
     }
     if (and.length) w.AND = and;
 

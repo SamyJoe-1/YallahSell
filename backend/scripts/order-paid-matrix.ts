@@ -156,7 +156,7 @@ async function main(): Promise<void> {
                   type,
                   epoch,
                   status: 'pending',
-                  paid: false,
+                  payment: 'unpaid',
                   financeManaged: fm,
                   stockManaged: KEEP_STOCK ? base.stockManaged : false,
                   feeProfileId: type === 'drop_shipping' ? null : donor.feeProfileId,
@@ -203,11 +203,11 @@ async function main(): Promise<void> {
               const delta = (await bal()).sub(b0);
               const net = (await ledgerBase()).sub(l0);
               check(`${label} I1 wallet=ledger`, delta.equals(net), `${delta} vs ${net}`);
-              check(`${label} I2 paid⇒delivered∧PayON`, !o.paid || (o.status === 'delivered' && o.financeManaged));
-              if (o.status === 'delivered' && o.financeManaged && !o.paid) {
+              check(`${label} I2 paid⇒delivered∧PayON`, o.payment === 'unpaid' || (o.status === 'delivered' && o.financeManaged));
+              if (o.status === 'delivered' && o.financeManaged && o.payment === 'unpaid') {
                 check(`${label} I3 delivered/unpaid moves nothing`, (await ledgerRows(o.epoch)) === 0 && o.financeSettledAt === null);
               }
-              if (o.status === 'delivered' && o.financeManaged && o.paid) {
+              if (o.status === 'delivered' && o.financeManaged && o.payment === 'paid') {
                 check(`${label} I4 paid ⇒ settled`, o.financeSettledAt !== null);
               }
               if (o.status === 'delivered' && !o.financeManaged) {
@@ -286,7 +286,7 @@ async function main(): Promise<void> {
                 const o = await row();
                 check(`${label} I7 status=start`, o.status === INITIAL_STATUS[type], o.status);
                 check(`${label} I7 epoch+1`, o.epoch === e0 + 1);
-                check(`${label} I7 paid=false`, o.paid === false);
+                check(`${label} I7 paid=false`, o.payment === 'unpaid');
                 check(`${label} I7 not settled`, o.financeSettledAt === null);
                 check(`${label} I7 ledger nets 0`, (await ledgerBase()).isZero(), `${await ledgerBase()}`);
                 check(`${label} I7 wallet back to baseline`, (await bal()).equals(b0), `${await bal()} vs ${b0}`);

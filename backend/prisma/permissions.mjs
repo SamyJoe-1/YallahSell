@@ -55,6 +55,10 @@ export const PERMISSIONS = [
   //                      releases a delivered order's profit − fees into the wallet.
   //                      Moves money FORWARD, so its own key, not folded into reset.
   ['orders.markPaid', 'orders'],
+  //   refund             "Refund" (bulk only): takes a delivered, PAID order back — a negative
+  //                      wallet transaction mirrors the payout, the order becomes `returned`
+  //                      and its stock returns. Reverses money, so its own key (094).
+  ['orders.refund', 'orders'],
   //   items.edit         change the product lines (only while pending/processing).
   ['orders.items.edit', 'orders'],
   //   primaryTotal.edit  change the marketer's declared order total. Split from

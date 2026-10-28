@@ -152,7 +152,7 @@ async function main(): Promise<void> {
                 data: {
                   epoch,
                   status: 'dip',
-                  paid: false,
+                  payment: 'unpaid',
                   financeManaged: true,
                   financeSettledAt: null,
                   feesTotal: null,
@@ -184,7 +184,7 @@ async function main(): Promise<void> {
               const o = await tx.order.findUniqueOrThrow({ where: { id: tpl.id } });
               const t = await tx.walletTxn.findFirst({ where: { orderId: tpl.id, epoch, kind: 'order', status: 'approved' } });
               if (!t) {
-                check(`${tag} wallet txn exists`, false, `status=${o.status} paid=${o.paid} settled=${String(o.financeSettledAt)}`);
+                check(`${tag} wallet txn exists`, false, `status=${o.status} payment=${o.payment} settled=${String(o.financeSettledAt)}`);
                 continue;
               }
 

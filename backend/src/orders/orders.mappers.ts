@@ -21,6 +21,7 @@ import type {
   OrderExtraModel,
   OrderItemModel,
   OrderPageModel,
+  OrderPaymentGql,
   OrderPickerResultModel,
   OrderPlaceModel,
   OrderStoreModel,
@@ -213,7 +214,7 @@ export class OrdersMapper {
     itemsEditable: boolean;
     canBackToPending: boolean;
     settled: boolean;
-    paid: boolean;
+    payment: 'unpaid' | 'paid' | 'refunded';
     awaitingPayment: boolean;
     can: OrderCapabilitiesModel;
     /**
@@ -276,7 +277,7 @@ export class OrdersMapper {
 
       stockManaged: o.stockManaged,
       financeManaged: o.financeManaged,
-      paid: d.paid,
+      payment: d.payment as OrderPaymentGql,
       awaitingPayment: d.awaitingPayment,
 
       clientName: o.clientName,

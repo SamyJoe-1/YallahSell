@@ -746,13 +746,17 @@ export default function OrdersPage() {
             >
             <OrderStatusBadge
               status={o.status}
-              label={t(STATUS_KEY[o.status])}
+              // A refunded order IS returned, but the status cell reads
+              // "Refunded" instead (and the payment pill is dropped, below).
+              label={o.payment === "refunded" ? t("orders.refunded") : t(STATUS_KEY[o.status])}
               title={[
                 // Literally "DIP - <latest carrier status>" — not the translated
                 // status name ("In Transit" for a logistic order).
                 o.status === "dip" && o.qsSubstatus
                   ? `DIP - ${o.qsSubstatus}`
-                  : t(STATUS_KEY[o.status]),
+                  : o.payment === "refunded"
+                    ? t("orders.refundedTip")
+                    : t(STATUS_KEY[o.status]),
                 TYPE_LABEL[o.type],
                 o.dispatchStageLabelKey ? t(o.dispatchStageLabelKey) : null,
               ]
@@ -770,14 +774,16 @@ export default function OrdersPage() {
               {/* COD (080): on the SAME line, directly AFTER the order type —
                   Paid / Unpaid for a delivered Payment-ON order. Nothing for
                   any other order. */}
-              {o.status === "delivered" && o.financeManaged && (
-                <Pill
-                  tone={o.paid ? "success" : "warning"}
-                  title={o.paid ? undefined : t("orders.unpaidTip")}
-                >
-                  {o.paid ? t("orders.paid") : t("orders.unpaid")}
-                </Pill>
-              )}
+              {o.payment !== "refunded" &&
+                o.status === "delivered" &&
+                o.financeManaged && (
+                  <Pill
+                    tone={o.payment === "paid" ? "success" : "warning"}
+                    title={o.payment === "paid" ? undefined : t("orders.unpaidTip")}
+                  >
+                    {o.payment === "paid" ? t("orders.paid") : t("orders.unpaid")}
+                  </Pill>
+                )}
             </span>
           </div>
         ),
@@ -1102,6 +1108,7 @@ export default function OrdersPage() {
         options: [
           { value: "unpaid", label: t("orders.unpaid") },
           { value: "paid", label: t("orders.paid") },
+          { value: "refunded", label: t("orders.refunded") },
         ],
       },
       {
@@ -1283,6 +1290,14 @@ export default function OrdersPage() {
       icon: <StatusSwapIcon />,
       onSelect: (rows) => setBulkActionFor({ action: "paid", ids: rows.map((r) => r.id) }),
       permission: "orders.markPaid",
+    },
+    {
+      key: "refund",
+      label: t("orders.refund"),
+      icon: <StatusSwapIcon />,
+      tone: "danger",
+      onSelect: (rows) => setBulkActionFor({ action: "refund", ids: rows.map((r) => r.id) }),
+      permission: "orders.refund",
     },
     {
       key: "reset",

@@ -80,6 +80,18 @@ export enum OrderItemKindGql {
 }
 registerEnumType(OrderItemKindGql, { name: 'OrderItemKind' });
 
+/** `orders.payment` (094) — see the column's comment in the Prisma schema. */
+export enum OrderPaymentGql {
+  unpaid = 'unpaid',
+  paid = 'paid',
+  refunded = 'refunded',
+}
+registerEnumType(OrderPaymentGql, {
+  name: 'OrderPayment',
+  description:
+    'unpaid → paid (bulk "Set as paid") → refunded (bulk "Refund", which also returns the order). Only a delivered Payment-on order ever leaves unpaid.',
+});
+
 export enum OrderDispatchStageGql {
   label_created = 'label_created',
   preparing = 'preparing',
@@ -222,11 +234,11 @@ export class OrderListItemModel {
   @Field(() => Int) noAnswerStreak!: number;
   @Field() stockManaged!: boolean;
   @Field() financeManaged!: boolean;
-  @Field({
+  @Field(() => OrderPaymentGql, {
     description:
-      '080: COD cash confirmed received. Only meaningful for a delivered Payment-on order — delivered + financeManaged + !paid is "awaiting payment", nothing has settled.',
+      '094 (was boolean `paid`): COD payment state. Only meaningful for a delivered Payment-on order — delivered + financeManaged + `unpaid` is "awaiting payment", nothing has settled.',
   })
-  paid!: boolean;
+  payment!: OrderPaymentGql;
   @Field() createdAt!: Date;
   @Field() updatedAt!: Date;
 }
@@ -700,11 +712,13 @@ export class OrderDetailModel {
 
   @Field() stockManaged!: boolean;
   @Field() financeManaged!: boolean;
-  @Field({ description: '080: COD cash confirmed received (see OrderRow.paid).' })
-  paid!: boolean;
+  @Field(() => OrderPaymentGql, {
+    description: '094: COD payment state (see OrderRow.payment).',
+  })
+  payment!: OrderPaymentGql;
   @Field({
     description:
-      'Delivered, Payment ON, not yet set as paid: the money figures shown are an estimate and the wallet has not moved.',
+      'Delivered, Payment ON, still `unpaid`: the money figures shown are an estimate and the wallet has not moved.',
   })
   awaitingPayment!: boolean;
 
@@ -1074,13 +1088,14 @@ export class OrderListArgs extends AdminListArgs {
   callCount?: string;
 
   /**
-   * COD payment state (080): `unpaid` = delivered, Payment ON, cash not yet
-   * confirmed; `paid` = delivered, Payment ON, set as paid. A string so the
-   * filter stays extensible; anything else is rejected.
+   * COD payment state (080, three-way since 094): `unpaid` = delivered, Payment
+   * ON, cash not yet confirmed; `paid` = set as paid; `refunded` = refunded (and
+   * so returned). A string so the filter stays extensible; anything else is
+   * rejected.
    */
   @Field(() => String, { nullable: true })
   @IsOptional()
-  @Matches(/^(paid|unpaid)$/)
+  @Matches(/^(paid|unpaid|refunded)$/)
   payment?: string;
 
   /**

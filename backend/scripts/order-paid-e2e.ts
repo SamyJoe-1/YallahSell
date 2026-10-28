@@ -138,7 +138,7 @@ async function main(): Promise<void> {
           await restate({
             epoch: epoch0,
             status: 'dip',
-            paid: false,
+            payment: 'unpaid',
             financeManaged: true,
             financeSettledAt: null,
             feesTotal: null,
@@ -165,7 +165,7 @@ async function main(): Promise<void> {
           const afterDeliver = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
           check(
             'delivered/unpaid: not settled, paid = false',
-            afterDeliver.financeSettledAt === null && afterDeliver.paid === false,
+            afterDeliver.financeSettledAt === null && afterDeliver.payment === 'unpaid',
           );
 
           // ── 2. bulk mix: only the real candidate settles ──────────────────
@@ -181,7 +181,7 @@ async function main(): Promise<void> {
             JSON.stringify(res.outcomes),
           );
           const after = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
-          check('paid: flag set', after.paid === true);
+          check('paid: flag set', after.payment === 'paid');
           check('paid: finance_settled_at stamped', after.financeSettledAt !== null);
           check('paid: ledger rows written', (await ledgerCount(epoch0)) > 0);
           check('paid: exactly one wallet txn', (await txnCount()) === t0 + 1, `${await txnCount()} vs ${t0}`);
@@ -212,7 +212,7 @@ async function main(): Promise<void> {
           const rs = await mutations.bulkReset([o.id], actor);
           check('bulkReset: moved', rs.moved === 1, JSON.stringify(rs.outcomes));
           const reset = await tx.order.findUniqueOrThrow({ where: { id: o.id } });
-          check('reset: paid = false', reset.paid === false);
+          check('reset: paid = false', reset.payment === 'unpaid');
           check('reset: epoch + 1', reset.epoch === epoch0 + 1);
           check('reset: back to the starting status', reset.status === start, reset.status);
           check('reset: not settled', reset.financeSettledAt === null);
@@ -231,7 +231,7 @@ async function main(): Promise<void> {
             're-deliver: nothing moves, unpaid',
             (await bal()).equals(b2) &&
               (await ledgerCount(epoch0 + 1)) === 0 &&
-              (await tx.order.findUniqueOrThrow({ where: { id: o.id } })).paid === false,
+              (await tx.order.findUniqueOrThrow({ where: { id: o.id } })).payment === 'unpaid',
           );
 
           // ── 6. reset while UNPAID: clean, nothing to reverse ─────────────
@@ -243,7 +243,7 @@ async function main(): Promise<void> {
             rs2.moved === 1 &&
               (await bal()).equals(b2) &&
               (await journalCount()) === j3 &&
-              reset2.paid === false &&
+              reset2.payment === 'unpaid' &&
               reset2.status === start,
             JSON.stringify(rs2.outcomes),
           );
@@ -270,7 +270,7 @@ async function main(): Promise<void> {
           await restate({
             status: 'returned',
             financeManaged: true,
-            paid: false,
+            payment: 'unpaid',
             returnedAt: new Date(),
           });
           const retCtx = await ctxOf();

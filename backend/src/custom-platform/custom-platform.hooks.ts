@@ -327,7 +327,7 @@ export class CustomPlatformHooks implements OnModuleInit, OnModuleDestroy {
     const events = await this.db.$queryRaw<{ id: bigint; entity_id: string; diff_json: string | null }[]>`
       SELECT id, entity_id, diff_json FROM activity_log
        WHERE id > ${h.cursor_id} AND occurred_at >= NOW() - INTERVAL 2 DAY
-         AND action = 'order.status_changed' AND entity_type = 'order'
+         AND action IN ('order.status_changed', 'order.refunded') AND entity_type = 'order'
        ORDER BY id LIMIT 500`;
     if (events.length === 0) return;
     const cfg = this.configOf(h);

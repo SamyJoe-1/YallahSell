@@ -273,6 +273,7 @@ export default function TransactionsPage() {
           { value: "order", label: "order" },
           { value: "adjustment", label: "adjustment" },
           { value: "payout", label: "payout" },
+          { value: "refund", label: "refund" },
         ],
       },
       {

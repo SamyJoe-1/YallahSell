@@ -384,13 +384,13 @@ await insertMany(conn, 'orders',
     'client_id', 'client_name', 'client_phone', 'client_phone_code', 'client_phone_e164', 'client_phone_alt', 'client_email', 'client_city_id', 'client_area_id', 'client_city', 'client_address', 'client_note',
     'primary_total', 'lift_total', 'grand_total', 'primary_cost_total', 'lift_cost_total', 'free_gift_cost', 'delivery_fee', 'rto_fee', 'callcenter_fee', 'lift_split_bp',
     'marketer_primary_net', 'marketer_lift_net', 'company_lift_net', 'projected_payout_base', 'call_attempts', 'no_answer_streak', 'cancel_reason_id', 'delayed_to',
-    'stock_applied_at', 'finance_settled_at', 'paid', 'confirmed_at', 'delivered_at', 'cancelled_at', 'returned_at', 'closed_at', 'created_at', 'updated_at'],
+    'stock_applied_at', 'finance_settled_at', 'payment', 'confirmed_at', 'delivered_at', 'cancelled_at', 'returned_at', 'closed_at', 'created_at', 'updated_at'],
   O.map((o) => [
     o.id, null, o.type, o.status, o.dispatchStage, o.country.id, o.currency, o.rate, o.merchantId, o.merchantKey, o.agentId, o.assignedAt, o.feeProfileId, o.stockManaged, o.financeManaged, 1,
     o.cust.id, o.cust.name, o.cust.nat, o.cust.code, o.cust.e164, o.cust.alt, o.cust.email, o.cust.cityId, o.cust.areaId, o.cust.cityName, o.cust.address, o.cust.note,
     o.primaryTotal, o.liftTotal, o.grandTotal, o.primaryCost, o.liftCost, 0, o.deliveryFee, o.rtoFee, o.callcenterFee, 5000,
     o.mPrimNet, o.mLiftNet, o.cLiftNet, o.projected, o.callAttempts, o.noAnswerStreak, o.cancelReasonId, o.delayedTo,
-    o.stockAppliedAt, o.financeSettledAt, o.paid, o.confirmedAt, o.deliveredAt, o.cancelledAt, o.returnedAt, o.closedAt, o.createdAt, o.updatedAt,
+    o.stockAppliedAt, o.financeSettledAt, o.payment, o.confirmedAt, o.deliveredAt, o.cancelledAt, o.returnedAt, o.closedAt, o.createdAt, o.updatedAt,
   ]), 250);
 await insertMany(conn, 'order_items', ['order_id', 'sku_id', 'product_id', 'kind', 'merchant_key', 'qty', 'unit_cost', 'unit_price', 'rate_bp', 'line_total', 'created_at', 'updated_at'],
   sim.items.map((i) => [i.orderId, i.skuId, i.productId, i.kind, i.merchantKey, i.qty, i.unitCost, i.unitPrice, 0, i.lineTotal, i.at, i.at]), 500);

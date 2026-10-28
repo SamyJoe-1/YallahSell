@@ -88,7 +88,7 @@ const CONTEXT_SELECT = {
   agentId: true,
   stockManaged: true,
   financeManaged: true,
-  paid: true,
+  payment: true,
   feeProfileId: true,
   primaryTotal: true,
   /// Destination country — keys the delivery / RTO fee lookup at settlement.
@@ -945,7 +945,7 @@ export class OrderMutationsService {
 
   /**
    * "Set as paid", BULK ONLY (owner: "no single order to do it"). For each
-   * delivered, finance-managed, not-yet-paid order: flip `paid` and settle —
+   * delivered, finance-managed, unpaid order: flip `payment` to paid and settle —
    * fees out, profit in — in ONE transaction, via the same `settleFinance`
    * delivery used to run.
    *
@@ -976,7 +976,11 @@ export class OrderMutationsService {
             skip = 'Payment is off for this order — nothing to release.';
             return;
           }
-          if (ctx.paid) {
+          if (ctx.payment === 'refunded') {
+            skip = 'Already refunded.';
+            return;
+          }
+          if (ctx.payment === 'paid') {
             skip = 'Already paid.';
             return;
           }
@@ -1001,7 +1005,75 @@ export class OrderMutationsService {
           entityId: id,
           entityLabel: String(id),
           summary: `Order ${id} set as paid — profit and fees released to the wallet`,
-          diff: { paid: [false, true] },
+          diff: { payment: ['unpaid', 'paid'] },
+          actorId,
+          actorLabel,
+        });
+        await this.invalidate(id, true);
+      }
+      return skip;
+    });
+    return res;
+  }
+
+  /**
+   * "Refund", BULK ONLY (same rule as Set as paid). For each delivered order
+   * whose payment is `paid`: ONE transaction flips it to `returned` + `refunded`,
+   * posts the negative `refund` wallet transaction mirroring the payout, and puts
+   * the stock back — all or nothing (see `OrderApplyService.refund`).
+   *
+   * Anything else in the selection is SKIPPED with a reason, never failed: not
+   * delivered, not paid (unpaid / Payment off) or already refunded. Row-locked
+   * per order so a concurrent Reset / second accountant can only turn this order
+   * into a skip, never a double refund.
+   */
+  async bulkRefund(orderIds: bigint[], actorId: bigint) {
+    const actorLabel = await this.actorLabels.labelFor(actorId);
+    const res = await this.runPerOrder(orderIds, async (id) => {
+      let skip: string | null = null;
+      await withDeadlockRetry(
+        () =>
+          this.db.$transaction(async (tx) => {
+            skip = null;
+            await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id} FOR UPDATE`;
+            const order = await this.load(tx, id);
+            const ctx: ApplyContext = {
+              ...order,
+              type: order.type as OrderType,
+              status: order.status as OrderStatus,
+            };
+            if (ctx.payment === 'refunded') {
+              skip = 'Already refunded.';
+              return;
+            }
+            if (ctx.status !== 'delivered') {
+              skip = 'Only delivered orders can be refunded.';
+              return;
+            }
+            if (!ctx.financeManaged || ctx.payment !== 'paid') {
+              skip = 'Only paid orders can be refunded — this one is not paid.';
+              return;
+            }
+            if (!(await this.apply.refund(tx, ctx, actorId))) {
+              skip = 'This order changed while you were working on it.';
+              return;
+            }
+          }),
+        `bulkRefund #${id}`,
+      );
+      if (skip === null) {
+        // Money moved — audit row written direct and awaited, after the commit
+        // (same reasoning as bulkMarkPaid).
+        await this.activity.recordCritical({
+          action: 'order.refunded',
+          entityType: 'order',
+          entityId: id,
+          entityLabel: String(id),
+          summary: `Order ${id} refunded — payout reversed in the wallet, stock returned`,
+          diff: {
+            payment: ['paid', 'refunded'],
+            status: ['delivered', 'returned'],
+          },
           actorId,
           actorLabel,
         });

@@ -7,6 +7,7 @@ export interface JournalEntry {
   event:
     | 'order_settled'
     | 'order_reversed'
+    | 'order_refunded'
     | 'status_change'
     | 'withdrawal'
     | 'invoice_payment'
