@@ -57,8 +57,6 @@ export interface NavGroup {
    * their crumb and their accordion behaviour.
    */
   hidden?: boolean;
-  /** Mobile drawer only: header click expands/collapses instead of navigating to children[0]. */
-  toggleOnly?: boolean;
   /** Hitting the group header opens children[0] AND expands the group. */
   children: Array<Pick<NavLeaf, "key" | "labelKey" | "href" | "permission"> & NavChildExtra>;
 }
@@ -161,7 +159,6 @@ export const NAV_SECTIONS: NavSection[] = [
         key: "products",
         labelKey: "nav.products",
         icon: "products",
-        toggleOnly: true,
         permission: "products.view",
         // Merchant-submitted products only. The counter is scoped server-side
         // by `products.manage`, so a merchant — who holds `products.view` and
@@ -567,7 +564,6 @@ const MERCHANT_SECTIONS: NavSection[] = [
         labelKey: "nav.products",
         icon: "products",
         badgeKey: "product",
-        toggleOnly: true,
         children: [
           { key: "products-mine", labelKey: "nav.myProducts", href: "/products" },
           { key: "products-drop-marketplace", labelKey: "nav.dropMarketplace", href: PRODUCTS_URL },
