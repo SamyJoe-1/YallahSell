@@ -416,6 +416,9 @@ function GroupEntry({
   const activeHref = activeChildHref(pathname, searchParams, entry.children, keys);
   const childActive = activeHref !== null;
   const open = accordion.isOpen(entry.key, childActive);
+  // Plain boolean (not a truthiness test on `onNavigate` itself), so TS does
+  // not narrow `onNavigate` to `never` in the desktop branch below.
+  const inDrawerNav = typeof onNavigate === "function" ? true : false;
 
   // Collapsed: no chevron, no badge, no sub-list — so the wrapper <div> has
   // nothing left to hold, and having one actively hurt: it owned the row's
@@ -467,7 +470,7 @@ function GroupEntry({
         {/* `onNavigate` is only passed by the mobile drawer, so toggle-only
             groups keep their link behaviour on the desktop sidebar. */}
         {/* Every group header in the drawer only toggles; children navigate. */}
-        {onNavigate ? (
+        {inDrawerNav ? (
           <button
             type="button"
             onClick={() => accordion.toggle(entry.key, childActive)}
