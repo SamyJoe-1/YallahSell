@@ -4646,7 +4646,7 @@ type Query {
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
   adminProductStockMovements(limit: Int, productId: Int!): AdminProductStockMovements!
-  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String, traderId: Int): AdminProductPage!
+  adminProducts(availability: Boolean, categoryId: Int, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], inStock: Boolean, merchantId: String, page: Int! = 1, perPage: Int! = 25, saleType: String, search: String, sort: String, traderIds: [Int!]): AdminProductPage!
   adminPurgePreview(batchId: String!): PurgePreviewModel!
   adminRole(id: ID!): AdminRoleRow!
   adminRoleOptions: [AdminRoleOption!]!

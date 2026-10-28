@@ -206,7 +206,7 @@ export class AdminExportArgs extends AdminListArgs {
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inStock?: boolean;
   @Field({ nullable: true }) @IsOptional() @IsNumberString() merchantId?: string;
   @Field({ nullable: true }) @IsOptional() @IsIn(['dropshipping', 'wholesale']) saleType?: string;
-  @Field(() => Int, { nullable: true }) @IsOptional() @IsInt() traderId?: number;
+  @Field(() => [Int], { nullable: true }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsInt({ each: true }) traderIds?: number[];
   // Shared: Products / Users / Service-Requests
   @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2) countryCode?: string;
   // Users
@@ -329,11 +329,13 @@ export class AdminProductsArgs extends AdminListArgs {
   @IsIn(['dropshipping', 'wholesale'])
   saleType?: string;
 
-  /** Products with this trader assigned (the join table, not per-SKU). */
-  @Field(() => Int, { nullable: true })
+  /** Products with ANY of these traders assigned (the join table, not per-SKU). */
+  @Field(() => [Int], { nullable: true })
   @IsOptional()
-  @IsInt()
-  traderId?: number;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsInt({ each: true })
+  traderIds?: number[];
 }
 
 @ArgsType()

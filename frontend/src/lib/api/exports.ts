@@ -38,7 +38,7 @@ const EXTRA_EXPORT_FIELDS = [
   "inStock",
   "merchantId",
   "saleType",
-  "traderId",
+  "traderIds",
   "countryCode",
   "roleKeys",
   "verified",
@@ -65,7 +65,6 @@ const EXTRA_EXPORT_FIELDS = [
 const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
   switch (f) {
     case "categoryId":
-    case "traderId":
       return `$${f}: Int`;
     case "userId":
       // Backend declares `userId: ID` (AdminExportArgs); GraphQL rejects a
@@ -75,6 +74,7 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
     case "orderIds":
       return `$${f}: [String!]`;
     case "countryIds":
+    case "traderIds":
       return `$${f}: [Int!]`;
     case "availability":
     case "inStock":
@@ -89,7 +89,7 @@ const EXTRA_EXPORT_VARS = EXTRA_EXPORT_FIELDS.map((f) => {
 const EXTRA_EXPORT_ARGS = EXTRA_EXPORT_FIELDS.map((f) => `${f}: $${f}`).join(", ");
 
 const BOOL_FIELDS = new Set(["availability", "inStock", "verified", "active", "hasAccount"]);
-const INT_FIELDS = new Set(["categoryId", "traderId"]);
+const INT_FIELDS = new Set(["categoryId"]);
 
 /**
  * The Wallet page's own filter panel uses `status` / `kind` as its
@@ -112,10 +112,12 @@ function coerceExtra(kind: string, state: TableState): Record<string, unknown> {
   const alias = kind === "wallet-txn" ? WALLET_TXN_ALIAS : undefined;
   for (const [stateKey, v] of Object.entries(state.values)) {
     if (v === undefined || v === "") continue;
-    const key = alias?.[stateKey] ?? stateKey;
+    // The Products filter's URL/state key is `traderId` (kept so old links
+    // still resolve); the wire field is the plural list.
+    const key = stateKey === "traderId" ? "traderIds" : (alias?.[stateKey] ?? stateKey);
     if (!(EXTRA_EXPORT_FIELDS as readonly string[]).includes(key)) continue;
     if (BOOL_FIELDS.has(key)) out[key] = v === "true";
-    else if (key === "countryIds") {
+    else if (key === "countryIds" || key === "traderIds") {
       const ids = (Array.isArray(v) ? v : [v]).map(Number).filter(Number.isInteger);
       if (ids.length) out[key] = ids;
     } else if (key === "orderIds") {

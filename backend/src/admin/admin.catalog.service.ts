@@ -285,8 +285,8 @@ export class AdminCatalogService {
     }
     // The product-level assignment (`product_traders`), not a per-SKU one —
     // matches what the Basic Info step's Assigned Traders checklist sets.
-    if (args.traderId) {
-      where.traders = { some: { traderId: args.traderId } };
+    if (args.traderIds?.length) {
+      where.traders = { some: { traderId: { in: args.traderIds } } };
     }
     if (args.inStock !== undefined) {
       where.offers = {

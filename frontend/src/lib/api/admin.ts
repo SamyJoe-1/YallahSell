@@ -253,10 +253,10 @@ export async function fetchProducts(
   }>(
     `query AdminProducts(${LIST_VARS}, $countryCode: String,
                          $availability: Boolean, $inStock: Boolean,
-                         $saleType: String, $merchantId: String, $traderId: Int) {
+                         $saleType: String, $merchantId: String, $traderIds: [Int!]) {
        adminProducts(${LIST_ARGS}, countryCode: $countryCode,
                      availability: $availability, inStock: $inStock,
-                     saleType: $saleType, merchantId: $merchantId, traderId: $traderId) {
+                     saleType: $saleType, merchantId: $merchantId, traderIds: $traderIds) {
          rows { id slug title thumbnail categoryName isDropshipping isWholesale availability
                 status countryCodes markets { code name flagSvg } traders { id name code }
                 skuCount availableUnits fromPrice currencyCode currencySymbol
@@ -273,7 +273,10 @@ export async function fetchProducts(
       // A STRING on the wire: user ids are BIGINT and a JS number stops being
       // exact above 2^53.
       merchantId: q.get("merchantId") || undefined,
-      traderId: q.get("traderId") ? Number(q.get("traderId")) : undefined,
+      traderIds: (() => {
+        const ids = q.getAll("traderId").map(Number).filter(Number.isInteger);
+        return ids.length ? ids : undefined;
+      })(),
     },
     { auth: true },
   );

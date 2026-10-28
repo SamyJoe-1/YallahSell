@@ -449,7 +449,7 @@ export default function ProductsPage() {
       {
         key: "traderId",
         label: t("nav.traders"),
-        kind: "select",
+        kind: "multiselect",
         searchable: true,
         options: traders.map((tr) => ({ value: String(tr.id), label: `${tr.code} · ${tr.name}` })),
       },
