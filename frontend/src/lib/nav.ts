@@ -418,6 +418,13 @@ export const NAV_SECTIONS: NavSection[] = [
             href: "/website-integration/custom-platform",
             permission: "custom-platform.access",
           },
+          {
+            // 096 — per-merchant API keys for the public REST API.
+            key: "website-integration-api-access",
+            labelKey: "nav.apiAccess",
+            href: "/website-integration/api-access",
+            permission: "api-access.manage",
+          },
         ],
       },
       {

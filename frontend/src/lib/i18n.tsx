@@ -305,6 +305,7 @@ const en = {
   "nav.websiteIntegration": "Website Integration",
   "nav.qsIntegration": "QS Integration",
   "nav.customPlatform": "Custom Platform",
+  "nav.apiAccess": "API Access",
   // ── Stores → Integrations (015) ──────────────────────────────────────────
   "page.integrations": "Integrations",
   "act.addIntegration": "Add integration",
@@ -1806,6 +1807,7 @@ const ar: Record<MessageKey, string> = {
   "nav.websiteIntegration": "تكامل المواقع",
   "nav.qsIntegration": "تكامل QS",
   "nav.customPlatform": "منصة مخصصة",
+  "nav.apiAccess": "الوصول عبر API",
   "page.integrations": "التكاملات",
   "act.addIntegration": "إضافة تكامل",
   "act.testConnection": "اختبار الاتصال",

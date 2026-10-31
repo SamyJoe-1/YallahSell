@@ -129,6 +129,8 @@ const TOP_TIER_ONLY_KEYS = [
   'qs-integration.cron',
   // (082) holds third-party API credentials and pushes the whole catalogue.
   'custom-platform.access',
+  // (096) mints credentials for the public merchant API.
+  'api-access.manage',
   // Applying a bulk QS scan to real stock — rewrites many SKUs at once.
   'stock.sync-apply',
 ];

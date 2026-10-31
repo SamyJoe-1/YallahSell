@@ -693,6 +693,46 @@ type AgentPerfTrendBucketModel {
   revenue: String!
 }
 
+type ApiAccessKey {
+  blocked: Boolean!
+  canMarketplace: Boolean!
+  createdAt: String!
+  enabled: Boolean!
+  hourlyLimit: Int!
+  id: ID!
+  keyLast4: String!
+  lastUsedAt: String
+  merchantId: ID!
+  merchantName: String!
+  rotatedAt: String
+  usedThisHour: Int!
+}
+
+type ApiAccessKeyPage {
+  pageInfo: AdminPageInfo!
+  rows: [ApiAccessKey!]!
+}
+
+type ApiAccessLog {
+  createdAt: String!
+  endpoint: String!
+  id: ID!
+  ip: String!
+  latencyMs: Int!
+  query: String
+  status: Int!
+}
+
+type ApiAccessLogPage {
+  pageInfo: AdminPageInfo!
+  rows: [ApiAccessLog!]!
+}
+
+type ApiAccessSecret {
+  id: ID!
+  key: String!
+}
+
 type AppLogEntryModel {
   code: String!
   contextJson: String
@@ -2849,6 +2889,24 @@ type Mutation {
   Generate a structured PDF of the current agent performance view. xlsx is produced client-side.
   """
   agentsPerformanceStartExport(filter: ReportFilterInput!, format: ReportExportFormat!): ExportJob!
+  apiAccessDelete(id: ID!): Boolean!
+
+  """Create the merchant’s key. The plaintext is returned ONCE."""
+  apiAccessGenerate(merchantId: ID!): ApiAccessSecret!
+
+  """
+  Replace the secret. The old key stops working. Plaintext returned ONCE.
+  """
+  apiAccessRegenerate(id: ID!): ApiAccessSecret!
+  apiAccessSetEnabled(enabled: Boolean!, id: ID!): Boolean!
+  apiAccessSetLimit(id: ID!, limit: Int!): Boolean!
+  apiAccessSetMarketplace(enabled: Boolean!, id: ID!): Boolean!
+
+  """Clear an auto-block and this hour’s counter."""
+  apiAccessUnblock(id: ID!): Boolean!
+
+  """Lift a temporary IP ban."""
+  apiAccessUnblockIp(ip: String!): Boolean!
 
   """
   Assign (or clear, with a null agentId) the operator on one or more orders. Returns rows changed.
@@ -4791,6 +4849,8 @@ type Query {
   Every country that exists, active market or not — for pickers that are not scoped to where we currently ship (e.g. bank account country). Authenticated, not permission-gated. Cached 30 days.
   """
   allCountries: [Country!]!
+  apiAccessKeys(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, enabled: Boolean, ids: [ID!], marketplace: Boolean, page: Int! = 1, perPage: Int! = 25, search: String, sort: String): ApiAccessKeyPage!
+  apiAccessLogs(id: ID!, page: Int! = 1, perPage: Int! = 25, status: Int): ApiAccessLogPage!
   appLogDays(section: String): [String!]!
   appLogEntries(input: AppLogFilterInput!): AppLogPage!
   appLogHours(day: String!, section: String): [String!]!
@@ -6010,6 +6070,8 @@ input StockSkuQueryArgs {
 }
 
 type StockSkuRowModel {
+  accountId: Int
+  accountLabel: String
   band: StockBandGql!
   countryCode: String!
   ownerName: String
@@ -6021,6 +6083,7 @@ type StockSkuRowModel {
   productTitle: String!
   skuCode: String!
   skuId: ID!
+  skuListId: ID
   stock: Int!
   variety: String
   virtualStock: Int!

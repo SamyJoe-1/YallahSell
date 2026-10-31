@@ -370,6 +370,8 @@ export const PERMISSIONS = [
   // (082) Custom Platform — outside APIs we push all drop-shipping products to
   // daily. Holds their credentials, so top-tier only (roles.mjs).
   ['custom-platform.access', 'website-integration'],
+  // (096) API Access — mints the keys merchants use against the public REST API.
+  ['api-access.manage', 'website-integration'],
   // ── Landing Pages (041) ────────────────────────────────────────────────────
   // Same three-grant scope model as integrations above, because a landing page
   // is likewise a MERCHANT'S OWN property and not platform configuration:

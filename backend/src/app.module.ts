@@ -30,6 +30,7 @@ import { FinanceModule } from './finance/finance.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { QsIntegrationModule } from './qs-integration/qs-integration.module';
 import { CustomPlatformModule } from './custom-platform/custom-platform.module';
+import { ApiAccessModule } from './api-access/api-access.module';
 import { LandingModule } from './landing/landing.module';
 import { BlogModule } from './blog/blog.module';
 import { OrdersModule } from './orders/orders.module';
@@ -103,6 +104,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     IntegrationsModule,
     QsIntegrationModule,
     CustomPlatformModule,
+    ApiAccessModule,
     LandingModule,
     BlogModule,
     OrdersModule,
