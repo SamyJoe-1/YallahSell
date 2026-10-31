@@ -106,7 +106,11 @@ export function Modal({
       style={{ paddingInlineStart: "max(1rem, var(--cs-shell-inset, 0px))" }}
     >
       <div
-        className="fixed inset-0 bg-black/40 backdrop-blur-[2px] cs-tbl-scrim"
+        // Overscan: `inset-0` stops exactly at the layout viewport, so at
+        // fractional display scaling / dvh rounding the last pixel rows of the
+        // page stay un-dimmed and un-blurred (a bright strip along the bottom).
+        // Bleeding past every edge is clipped by the viewport and costs nothing.
+        className="fixed -inset-4 bg-black/40 backdrop-blur-[2px] cs-tbl-scrim"
         onClick={busy ? undefined : onClose}
         aria-hidden="true"
       />

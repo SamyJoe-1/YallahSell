@@ -213,12 +213,6 @@ export default function OperationPerformancePage() {
 
   const ccWidgets: CardWidget[] = [
     {
-      key: "handling",
-      label: "Handling",
-      tone: "warning",
-      value: fmtSeconds(cc?.handlingAvg),
-    },
-    {
       key: "confirmation",
       label: "Confirmation",
       tone: "success",
@@ -237,18 +231,6 @@ export default function OperationPerformancePage() {
   ];
 
   const lgWidgets: CardWidget[] = [
-    {
-      key: "handling",
-      label: "Handling",
-      tone: "warning",
-      value: fmtSeconds(lg?.handlingAvg),
-    },
-    {
-      key: "processing",
-      label: "Processing",
-      tone: "primary",
-      value: fmtSeconds(lg?.processingAvg),
-    },
     {
       key: "delivery",
       label: "Delivery",

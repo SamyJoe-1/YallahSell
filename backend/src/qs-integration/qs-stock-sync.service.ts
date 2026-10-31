@@ -56,6 +56,14 @@ interface ListRow {
   product_status: string;
   product_deleted_at: Date | null;
   country_code: string;
+  /** 097 — the QS account this SKU is linked to (NULL = not linked). */
+  account_id: number | bigint | null;
+}
+
+/** Which account a SKU was found on — written to sku_list.account_id on apply. */
+interface AccountLink {
+  skuListId: string;
+  accountId: number;
 }
 
 /**
@@ -159,7 +167,9 @@ export class QsStockSyncService {
     actorId: bigint,
   ): Promise<StockSyncOutcome[]> {
     if (!/^[0-9a-f-]{36}$/.test(scanId)) throw AppException.validation('Bad scan id.');
-    const { outcomes, items } = await this.evaluate(skuListIds, { bulk: true });
+    const { outcomes, items, links } = await this.evaluate(skuListIds, { bulk: true });
+    // Found on QS => the SKU's account is saved right now. No Apply needed.
+    await this.writeLinks(links);
     const key = QsStockSyncService.planKey(scanId, chunk);
     const stored: StoredPlan = { actorId: actorId.toString(), items };
     await this.cache.set(key, stored, QsStockSyncService.PLAN_TTL_SEC);
@@ -200,7 +210,8 @@ export class QsStockSyncService {
   // ── single row (the Syncing button): scan + apply of ONE SKU ──────────────
 
   async syncOne(skuListId: string, actorId: bigint): Promise<StockSyncOutcome[]> {
-    const { outcomes, items } = await this.evaluate([skuListId], { bulk: false });
+    const { outcomes, items, links } = await this.evaluate([skuListId], { bulk: false });
+    await this.writeLinks(links);
     const done: StockSyncOutcome[] = [];
     for (const o of outcomes) {
       const item = items.find((i) => i.skuListId === o.skuListId);
@@ -214,16 +225,16 @@ export class QsStockSyncService {
   private async evaluate(
     skuListIds: string[],
     opts: { bulk: boolean },
-  ): Promise<{ outcomes: StockSyncOutcome[]; items: PlanItem[] }> {
+  ): Promise<{ outcomes: StockSyncOutcome[]; items: PlanItem[]; links: AccountLink[] }> {
     const ids = [...new Set(skuListIds.filter((s) => /^\d+$/.test(s)))].map((s) => BigInt(s));
-    if (ids.length === 0) return { outcomes: [], items: [] };
+    if (ids.length === 0) return { outcomes: [], items: [], links: [] };
     if (ids.length > QsStockSyncService.BATCH_MAX) {
       throw AppException.validation(`At most ${QsStockSyncService.BATCH_MAX} SKUs per batch.`);
     }
     const lists = await this.db.$queryRaw<ListRow[]>(Prisma.sql`
       SELECT l.id, l.product_id, l.code, l.stock, p.title_en AS product_title,
              p.status AS product_status, p.deleted_at AS product_deleted_at,
-             c.code AS country_code
+             c.code AS country_code, l.account_id AS account_id
         FROM sku_list l
         JOIN products p ON p.id = l.product_id
         JOIN countries c ON c.id = l.country_id
@@ -241,7 +252,8 @@ export class QsStockSyncService {
 
     const outcomes: StockSyncOutcome[] = [];
     const items: PlanItem[] = [];
-    const base = (l: ListRow): StockSyncOutcome => {
+    const links: AccountLink[] = [];
+    const base =(l: ListRow): StockSyncOutcome => {
       const own = ownersOf.get(l.id.toString()) ?? [];
       const total = Number(l.stock);
       return {
@@ -309,6 +321,9 @@ export class QsStockSyncService {
           });
           continue;
         }
+        if (Number(l.account_id ?? 0) !== q.accountId) {
+          links.push({ skuListId: l.id.toString(), accountId: q.accountId });
+        }
         const own = ownersOf.get(l.id.toString()) ?? [];
         const total = Number(l.stock);
         const decision = planSync(
@@ -361,7 +376,18 @@ export class QsStockSyncService {
         });
       }
     }
-    return { outcomes, items };
+    return { outcomes, items, links };
+  }
+
+  /** Persist SKU → account links (metadata only — never touches stock). */
+  private async writeLinks(links: AccountLink[]): Promise<void> {
+    for (const k of links) {
+      await this.db.$executeRaw`
+        UPDATE sku_list SET account_id = ${k.accountId}
+         WHERE id = ${BigInt(k.skuListId)}
+           AND (account_id IS NULL OR account_id <> ${k.accountId})`;
+    }
+    if (links.length > 0) void this.cache.bumpVersion('reports');
   }
 
   // ── apply ONE planned change ──────────────────────────────────────────────

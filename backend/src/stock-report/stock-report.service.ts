@@ -64,6 +64,9 @@ interface SkuSqlRow {
   stock: number | bigint;
   virtual_stock: number | bigint;
   stock_band: string;
+  sku_list_id: bigint | null;
+  account_id: number | bigint | null;
+  account_label: string | null;
 }
 
 /**
@@ -305,9 +308,16 @@ export class StockReportService {
 
   // ── SKU roster ───────────────────────────────────────────────────────────
 
+  /**
+   * `staff` = the caller holds `reports.view`. It is part of the cache key (a
+   * viewer-dependent payload is KEYED, never skipped — §5.1) and it is the ONLY
+   * thing that lets the QS account fields out: a merchant's page is built
+   * without them, so they cannot leak through the shared cache either.
+   */
   async skus(
     input: StockReportFilterInput,
     args: StockSkuQueryArgs,
+    staff = false,
   ): Promise<StockSkuPageModel> {
     const scope = this.scopeOf(input);
     const sig = this.sig('sk', scope, {
@@ -315,18 +325,20 @@ export class StockReportService {
       z: args.pageSize,
       sf: args.sortField,
       sd: args.sortDir,
+      st: staff,
     });
     const ver = await this.cache.version(StockReportService.NS);
     return this.cache.getOrLoad(
       `stk:sk:v${ver}:${sig}`,
       StockReportService.TTL,
-      () => this.buildSkus(scope, args),
+      () => this.buildSkus(scope, args, staff),
     );
   }
 
   private async buildSkus(
     scope: StockScope,
     args: StockSkuQueryArgs,
+    staff: boolean,
   ): Promise<StockSkuPageModel> {
     const [tiles] = await this.db.$queryRaw<
       { total_all: bigint; out_of_stock: bigint; low_stock: bigint }[]
@@ -359,11 +371,24 @@ export class StockReportService {
         c.code AS country_code,
         (${OWNERSHIP_EXPR}) AS ownership,
         usr.username AS owner_name,
-        s.stock AS stock, s.virtual_stock AS virtual_stock, s.stock_band AS stock_band
+        s.stock AS stock, s.virtual_stock AS virtual_stock, s.stock_band AS stock_band,
+        ${
+          staff
+            ? Prisma.sql`sl.id AS sku_list_id, qa.id AS account_id,
+        CASE WHEN qa.id IS NULL THEN NULL
+             ELSE COALESCE(NULLIF(TRIM(qa.label), ''), CONCAT(qa.country_code, ' account #', qa.id)) END AS account_label`
+            : Prisma.sql`NULL AS sku_list_id, NULL AS account_id, NULL AS account_label`
+        }
       FROM product_skus s
       JOIN products p ON p.id = s.product_id
       JOIN countries c ON c.id = s.country_id
       LEFT JOIN users usr ON usr.id = COALESCE(s.merchant_id, s.owner_seller_id)
+      ${
+        staff
+          ? Prisma.sql`LEFT JOIN sku_list sl ON sl.id = s.sku_list_id
+      LEFT JOIN qs_accounts qa ON qa.id = sl.account_id`
+          : Prisma.empty
+      }
       WHERE ${skuScopeWhere(scope, { withLevel: true, merchantBroaden: 'viaMyProducts' })}
       ORDER BY ${skuOrderBy(args.sortField, args.sortDir)}
       LIMIT ${args.pageSize} OFFSET ${offset}
@@ -397,6 +422,13 @@ export class StockReportService {
         stock: int(r.stock),
         virtualStock: int(r.virtual_stock),
         band: toBand(r.stock_band),
+        ...(staff
+          ? {
+              skuListId: r.sku_list_id != null ? String(r.sku_list_id) : undefined,
+              accountId: r.account_id != null ? int(r.account_id) : undefined,
+              accountLabel: r.account_label ?? undefined,
+            }
+          : {}),
       })),
       total,
       page: args.page,

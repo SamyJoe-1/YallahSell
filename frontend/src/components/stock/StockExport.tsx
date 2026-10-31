@@ -83,6 +83,10 @@ export async function movementSheet(filter: StockReportFilterInput): Promise<She
 
 export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
   const rows: Array<Array<string | number | null>> = [];
+  // The QS account column exists only when the server sent account data — it
+  // does that for staff and never for a merchant, so a merchant's file has no
+  // such column at all.
+  let withAccount = false;
   for (let page = 1; (page - 1) * PAGE < XLSX_ROW_CAP; page++) {
     const res = await fetchStockSkus(filter, {
       page,
@@ -91,6 +95,7 @@ export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
       sortDir: "ASC",
     });
     for (const r of res.rows) {
+      if (r.skuListId) withAccount = true;
       rows.push([
         r.skuCode + (r.variety ? ` (${r.variety})` : ""),
         r.productTitle,
@@ -98,6 +103,7 @@ export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
         r.ownership === "MERCHANT"
           ? `Merchant${r.ownerName ? ` — ${r.ownerName}` : ""}`
           : "Marketplace",
+        r.accountLabel ?? "—",
         r.stock,
         r.virtualStock,
         r.band,
@@ -112,11 +118,12 @@ export async function skuSheet(filter: StockReportFilterInput): Promise<Sheet> {
       { header: "Product", width: 34 },
       { header: "Country", width: 10 },
       { header: "Ownership", width: 20 },
-      { header: "Stock", width: 8, format: "int" },
-      { header: "Displayed", width: 10, format: "int" },
+      ...(withAccount ? [{ header: "Account", width: 24 }] : []),
+      { header: "Stock", width: 8, format: "int" as const },
+      { header: "Displayed", width: 10, format: "int" as const },
       { header: "Band", width: 10 },
     ],
-    rows,
+    rows: withAccount ? rows : rows.map((r) => r.filter((_, i) => i !== 4)),
   };
 }
 

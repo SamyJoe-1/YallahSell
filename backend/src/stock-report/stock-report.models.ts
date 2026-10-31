@@ -259,6 +259,13 @@ export class StockSkuRowModel {
   @Field(() => Int) stock!: number;
   @Field(() => Int) virtualStock!: number;
   @Field(() => StockBandGql) band!: StockBandGql;
+
+  /** 097 — QS account the physical SKU lives on. STAFF ONLY: always null for a merchant. */
+  @Field(() => Int, { nullable: true }) accountId?: number;
+  /** The account's label (what a person reads), never the id. STAFF ONLY. */
+  @Field({ nullable: true }) accountLabel?: string;
+  /** The physical SKU (sku_list id) — what the Account cell edits. STAFF ONLY. */
+  @Field(() => ID, { nullable: true }) skuListId?: string;
 }
 
 @ObjectType()

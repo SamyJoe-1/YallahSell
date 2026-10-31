@@ -3503,6 +3503,9 @@ model SkuList {
   /// SIGNED: orders decrement it exactly like the row; it dips below zero only
   /// when QS reported fewer units than the rows hold.
   stock          Int          @default(0)
+  /// 097: the QS account (qs_accounts.id) this SKU lives on; NULL = not linked.
+  /// FK lives in SQL only (qs_accounts is raw-SQL, not a Prisma model).
+  accountId      Int?         @map("account_id") @db.UnsignedInt
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   country        Country      @relation(fields: [countryId], references: [id], onDelete: Restrict, map: "fk_sku_list_country")
@@ -3515,5 +3518,6 @@ model SkuList {
   @@unique([id, countryId], map: "uq_sku_list_id_country")
   @@index([code], map: "idx_sku_list_code")
   @@index([productId], map: "idx_sku_list_product")
+  @@index([accountId], map: "idx_sku_list_account")
   @@map("sku_list")
 }

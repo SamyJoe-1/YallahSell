@@ -108,9 +108,23 @@ export default function StockManagementPage() {
   const canAllocate = staff && !!perms?.includes("stock.allocate");
   const skColumns = React.useMemo(() => {
     if (staff) {
+      const accountCol: StockColumn<StockSkuRow> = {
+        key: "account",
+        label: "Account",
+        render: (r) => (
+          <span className={r.accountLabel ? "" : "text-[var(--text-muted)]"}>
+            {r.accountLabel ?? "—"}
+          </span>
+        ),
+      };
+      const staffCols: Array<StockColumn<StockSkuRow>> = [];
+      for (const c of skuColumns) {
+        staffCols.push(c);
+        if (c.key === "ownership") staffCols.push(accountCol);
+      }
       // Actions: staff only, never on the merchant dashboard. Same grants as
       // /products/[id]/stock (View = products.view, Edit = products.stock).
-      if (!canViewSku && !canEditSku) return skuColumns;
+      if (!canViewSku && !canEditSku) return staffCols;
       const actions: StockColumn<StockSkuRow> = {
         key: "actions",
         label: "Actions",
@@ -129,7 +143,7 @@ export default function StockManagementPage() {
           />
         ),
       };
-      return [...skuColumns, actions];
+      return [...staffCols, actions];
     }
     return skuColumns
       .filter((c) => c.key !== "ownership" && c.key !== "stock")

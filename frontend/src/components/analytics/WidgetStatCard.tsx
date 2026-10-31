@@ -99,7 +99,7 @@ export function WidgetStatCard({
       >
         {value}
       </span>
-      <div className="mt-1 flex flex-wrap gap-1.5">
+      <div className="mt-0.5 flex flex-wrap gap-1">
         {widgets.map((w) => {
           const wt = WIDGET_TONES[w.tone];
           return (
@@ -107,14 +107,14 @@ export function WidgetStatCard({
               key={w.key}
               title={w.title}
               className={cn(
-                "inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px]",
+                "inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-px text-[10px] leading-4",
                 wt.box,
               )}
             >
-              {w.icon ?? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", wt.dot)} />}
+              {w.icon ?? <span aria-hidden className={cn("size-1 shrink-0 rounded-full", wt.dot)} />}
               <span className={cn("font-semibold", wt.text)}>{w.label}</span>
               <span className={cn("font-bold tabular-nums", wt.text)}>{w.value}</span>
-              {w.sub && <span className="text-[10.5px] text-[var(--text-muted)]">{w.sub}</span>}
+              {w.sub && <span className="text-[9px] text-[var(--text-muted)]">{w.sub}</span>}
             </span>
           );
         })}
@@ -132,7 +132,7 @@ export function WorkingIcon({ className }: { className?: string }) {
     <svg
       viewBox="0 0 16 16"
       aria-hidden
-      className={cn("size-3 shrink-0 motion-safe:animate-spin [animation-duration:1.6s]", className)}
+      className={cn("size-2.5 shrink-0 motion-safe:animate-spin [animation-duration:1.6s]", className)}
     >
       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2" />
       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />

@@ -26,6 +26,7 @@ import {
   type MerchantOption,
 } from "@/lib/api/admin";
 import { fetchOrderMarketers } from "@/lib/api/orders";
+import { fetchProductForm } from "@/lib/api/products";
 import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { useAppRouter } from "@/components/navigation/NavigationLoader";
@@ -193,6 +194,15 @@ export default function ProductsPage() {
     fetchCountries(q)
       .then((p) => setCountries(p.rows))
       .catch(() => setCountries([]));
+  }, []);
+
+  // The category filter's options. The product form's lookup bundle already
+  // serves the category list (cached server-side, 30d reference tier).
+  const [categories, setCategories] = React.useState<Array<{ id: number; label: string }>>([]);
+  React.useEffect(() => {
+    fetchProductForm()
+      .then((f) => setCategories(f.categories))
+      .catch(() => setCategories([]));
   }, []);
 
   // The trader filter's options. Same shallow, cached-server-side list the
@@ -410,16 +420,24 @@ export default function ProductsPage() {
       searchable: true,
       options: countries.map((c) => ({ value: c.code, label: c.name })),
     };
+    const category: FilterDef = {
+      key: "categoryId",
+      label: t("col.category"),
+      kind: "select",
+      searchable: true,
+      options: categories.map((c) => ({ value: String(c.id), label: c.label })),
+    };
     const stock: FilterDef = { key: "inStock", label: t("col.stock"), kind: "bool" };
 
-    // Merchant: Search + Country + Stock + Date (the date range is the table's
-    // own control, enabled via `showDate` below). Nothing about sale type,
-    // "which merchant", or listed/unlisted — those are staff questions.
-    if (isMerchant) return [search, country, stock];
+    // Merchant: Search + Country + Category + Stock + Date (the date range is
+    // the table's own control, enabled via `showDate` below). Nothing about sale
+    // type, "which merchant", or listed/unlisted — those are staff questions.
+    if (isMerchant) return [search, country, category, stock];
 
     return [
       search,
       country,
+      category,
       // A Both product matches EITHER value — the server reads the flag, not an
       // enum, so "wholesale" means `is_wholesale = 1` rather than "wholesale
       // only". Filtering to "wholesale" and not seeing a Both product would be
@@ -455,7 +473,7 @@ export default function ProductsPage() {
       { key: "availability", label: t("col.listed"), kind: "bool" },
       stock,
     ];
-  }, [t, merchants, loadMerchants, traders, countries, isMerchant]);
+  }, [t, merchants, loadMerchants, traders, countries, categories, isMerchant]);
 
   // ── Header actions ───────────────────────────────────────────────────────
   // Merchant: "Add product" only (into the same form staff use, gated on

@@ -90,6 +90,7 @@ export class StockReportExportService {
     filter: StockReportFilterInput,
     table: StockExportTable,
     format: StockExportFormat,
+    staff = false,
   ): Promise<ExportJobModel> {
     const id = randomUUID();
     const tbl =
@@ -116,10 +117,10 @@ export class StockReportExportService {
         table === StockExportTable.MOVEMENTS
           ? await this.movementSections(filter)
           : table === StockExportTable.SKUS
-            ? await this.skuSections(filter)
+            ? await this.skuSections(filter, staff)
             : [
                 ...(await this.movementSections(filter)),
-                ...(await this.skuSections(filter)).map((s) => ({
+                ...(await this.skuSections(filter, staff)).map((s) => ({
                   ...s,
                   pageBreakBefore: true,
                 })),
@@ -273,6 +274,7 @@ export class StockReportExportService {
 
   private async skuSections(
     filter: StockReportFilterInput,
+    staff: boolean,
   ): Promise<PdfSection[]> {
     const rows: (string | number)[][] = [];
     let page = 1;
@@ -283,7 +285,7 @@ export class StockReportExportService {
       q.pageSize = PAGE;
       q.sortField = StockSkuSortField.STOCK;
       q.sortDir = StockSortDir.ASC;
-      const res = await this.stock.skus(filter, q);
+      const res = await this.stock.skus(filter, q, staff);
       tiles = {
         totalSkus: res.totalSkus,
         outOfStock: res.outOfStock,
@@ -297,6 +299,7 @@ export class StockReportExportService {
           r.ownership === StockOwnership.MERCHANT
             ? `Merchant${r.ownerName ? ` — ${r.ownerName}` : ''}`
             : 'Marketplace',
+          ...(staff ? [r.accountLabel ?? '—'] : []),
           r.stock,
           r.virtualStock,
           r.band,
@@ -314,6 +317,7 @@ export class StockReportExportService {
           { header: 'Product', width: '*' },
           { header: 'Country', width: 'auto' },
           { header: 'Ownership', width: 'auto' },
+          ...(staff ? [{ header: 'Account', width: 'auto' as const }] : []),
           { header: 'Stock', align: 'right' },
           { header: 'Displayed', align: 'right' },
           { header: 'Band', width: 'auto' },

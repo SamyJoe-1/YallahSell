@@ -99,6 +99,10 @@ export interface StockSkuRow {
   stock: number;
   virtualStock: number;
   band: StockBand;
+  /** Staff only — always null on the merchant dashboard (the server never sends it). */
+  skuListId: string | null;
+  accountId: number | null;
+  accountLabel: string | null;
 }
 
 export interface StockSkuPage {
@@ -139,6 +143,7 @@ const SKU_FIELDS = `
     productId productTitle productThumbnail productSlug productStorefront
     ownership ownerName
     stock virtualStock band
+    skuListId accountId accountLabel
   }
   total page pageSize totalSkus outOfStock lowStock`;
 

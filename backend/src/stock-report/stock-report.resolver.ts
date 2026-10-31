@@ -51,6 +51,11 @@ export class StockReportResolver {
     throw AppException.forbidden();
   }
 
+  /** Staff (`reports.view`) may see the QS account columns; a merchant never does. */
+  private async isStaff(me: AuthContextUser): Promise<boolean> {
+    return (await this.authz.getEffectivePermissions(me.id)).has('reports.view');
+  }
+
   @Query(() => StockMovementPageModel, {
     description:
       'Per-SKU stock inc/dec ledger, newest first — order-driven moves merged with manual admin corrections. Server-paginated and server-sorted.',
@@ -80,6 +85,7 @@ export class StockReportResolver {
     return this.stock.skus(
       await this.scopeFilter(filter, me),
       query ?? new StockSkuQueryArgs(),
+      await this.isStaff(me),
     );
   }
 
@@ -133,6 +139,7 @@ export class StockReportResolver {
       await this.scopeFilter(filter, me),
       table,
       format,
+      await this.isStaff(me),
     );
   }
 
