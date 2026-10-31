@@ -77,6 +77,24 @@ export class OrderIntakeResolver {
     return this.creates.feeProfiles(type as OrderType, countryId);
   }
 
+  /**
+   * The fee profile Cold Orders pre-selects, named by env (read server-side so
+   * the browser never needs the variable): COLD_FEE_PROFILE_ID, or the
+   * NEXT_PUBLIC_-prefixed spelling. Null when unset or the id doesn't exist.
+   */
+  @Query(() => OrderFeeProfileScopeModel, { nullable: true })
+  @Permissions('orders.create')
+  coldOrderFeeProfile(): Promise<OrderFeeProfileScopeModel | null> {
+    const raw = (
+      process.env.COLD_FEE_PROFILE_ID ??
+      process.env.NEXT_PUBLIC_COLD_FEE_PROFILE_ID ??
+      ''
+    ).trim();
+    const id = Number(raw);
+    if (!Number.isInteger(id) || id <= 0) return Promise.resolve(null);
+    return this.creates.feeProfileScope(id);
+  }
+
   /** Country + operation of one fee profile (for the Cold Orders preset). */
   @Query(() => OrderFeeProfileScopeModel, { nullable: true })
   @Permissions('orders.create')

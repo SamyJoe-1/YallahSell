@@ -28,7 +28,7 @@ import {
 import { fetchInHouseMerchants } from "@/lib/api/settings";
 import {
   createOrder,
-  fetchFeeProfileScope,
+  fetchColdFeeProfile,
   fetchFeeProfiles,
   type FeeProfileOption,
 } from "@/lib/api/order-intake";
@@ -195,7 +195,6 @@ export default function CreateOrderPage() {
         profile belongs to one operation), so the type is found by looking the id
         up per type. Everything stays editable; any failure leaves a blank form. */
   const cold = base === "/orders/cold";
-  const COLD_PROFILE_ID = process.env.NEXT_PUBLIC_COLD_FEE_PROFILE_ID?.trim() ?? "";
   const coldApplied = React.useRef(false);
   React.useEffect(() => {
     if (!cold || coldApplied.current || !countryId) return;
@@ -212,21 +211,20 @@ export default function CreateOrderPage() {
       } catch {
         /* no settings access — agent picks the merchant */
       }
-      if (!COLD_PROFILE_ID) return;
       try {
-        const scope = await fetchFeeProfileScope(Number(COLD_PROFILE_ID));
+        const scope = await fetchColdFeeProfile();
         if (!scope) {
-          notify.error(`Cold fee profile ${COLD_PROFILE_ID} does not exist.`);
+          notify.error("Cold fee profile is not set (COLD_FEE_PROFILE_ID) or does not exist.");
           return;
         }
-        presetProfile.current = COLD_PROFILE_ID;
+        presetProfile.current = String(scope.id);
         setCountryId(String(scope.countryId));
         setType(scope.operation);
       } catch (e) {
         notify.error(friendlyMessage(e).message);
       }
     })();
-  }, [cold, countryId, COLD_PROFILE_ID]);
+  }, [cold, countryId]);
 
   /** Wipe everything the customer typed, keep the SCOPE they set up. */
   const resetClient = (): void => {

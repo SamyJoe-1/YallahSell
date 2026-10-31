@@ -4912,6 +4912,7 @@ type Query {
   """
   cities(countryId: Int!): [City!]!
   clientConfig: ClientConfig!
+  coldOrderFeeProfile: OrderFeeProfileScope
 
   """
   Every country we operate in — the market picker for any dashboard form (integrations, landing pages). Authenticated, not permission-gated: same class of reference data as the city list. Cached 30 days.

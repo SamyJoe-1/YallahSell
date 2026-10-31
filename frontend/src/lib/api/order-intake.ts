@@ -44,18 +44,18 @@ export function fetchFeeProfiles(
 }
 
 /** Country + operation a profile belongs to; null when the id doesn't exist. */
-export function fetchFeeProfileScope(
-  id: number,
-): Promise<{ id: number; countryId: number; operation: OrderType } | null> {
+export function fetchColdFeeProfile(): Promise<{
+  id: number;
+  countryId: number;
+  operation: OrderType;
+} | null> {
   return gql<{
-    orderFeeProfileScope: { id: number; countryId: number; operation: OrderType } | null;
+    coldOrderFeeProfile: { id: number; countryId: number; operation: OrderType } | null;
   }>(
-    `query OrderFeeProfileScope($id: Int!) {
-       orderFeeProfileScope(id: $id) { id countryId operation }
-     }`,
-    { id },
+    `query ColdOrderFeeProfile { coldOrderFeeProfile { id countryId operation } }`,
+    {},
     { auth: true },
-  ).then((r) => r.orderFeeProfileScope);
+  ).then((r) => r.coldOrderFeeProfile);
 }
 
 export interface CreateOrderPayload {
