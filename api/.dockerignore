@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.gitignore
+
+# Secrets never enter an image.
+.env
+.env.*
+!.env.example
+
+*.tsbuildinfo
+*.log
+README.md

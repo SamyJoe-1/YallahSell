@@ -140,6 +140,12 @@ services:
       BLOG_ADSENSE_CLIENT: ${BLOG_ADSENSE_CLIENT:-}
       BLOG_ANALYTICS_SALT: ${BLOG_ANALYTICS_SALT:-}
 
+      # 096 public merchant API. The SAME two values are given to the `api`
+      # service below: the first signs/verifies key checksums, the second
+      # guards the private /internal/api-access bridge the gateway calls.
+      API_KEY_SECRET: ${API_KEY_SECRET:?API_KEY_SECRET is required}
+      API_INTERNAL_SECRET: ${API_INTERNAL_SECRET:?API_INTERNAL_SECRET is required}
+
       # HMAC key for the unlisted /p/<token>/<slug> product links (>= 32 chars).
       # Empty ⇒ minting refuses ("Private links are not configured") rather than
       # signing with a guessable default. Rotating it revokes every issued link.
@@ -313,6 +319,36 @@ services:
       BLOG_REVALIDATE_SECRET: ${BLOG_REVALIDATE_SECRET:?BLOG_REVALIDATE_SECRET is required}
     depends_on:
       backend:
+        condition: service_healthy
+    networks: [edge]
+    logging: *default-logging
+
+  # ── Public merchant API (api.yallahsell.com) ───────────────────────────────
+  # Stateless gateway: no database. Talks to redis (rate limits, bans) and to
+  # the backend's private bridge over the compose network. See deploy/API-DEPLOY.md.
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    image: clickshare/api:${TAG:-latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      PORT: "4100"
+      BACKEND_INTERNAL_URL: http://backend:4000
+      REDIS_URL: redis://redis:6379
+      API_KEY_SECRET: ${API_KEY_SECRET:?API_KEY_SECRET is required}
+      API_INTERNAL_SECRET: ${API_INTERNAL_SECRET:?API_INTERNAL_SECRET is required}
+      # Proxy hops in front of the container: host nginx = 1. Behind Cloudflare
+      # as well, set TRUST_CLOUDFLARE=true (only if the origin accepts
+      # Cloudflare traffic exclusively).
+      TRUST_PROXY_HOPS: ${API_TRUST_PROXY_HOPS:-1}
+      TRUST_CLOUDFLARE: ${API_TRUST_CLOUDFLARE:-false}
+    depends_on:
+      backend:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks: [edge]
     logging: *default-logging
