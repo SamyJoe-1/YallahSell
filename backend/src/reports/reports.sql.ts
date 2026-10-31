@@ -76,6 +76,8 @@ export interface ReportScope {
   merchantId?: bigint;
   agentId?: bigint;
   productId?: bigint;
+  /** Bulk id lookup — when set, the date window is skipped (see ReportFilterInput). */
+  orderIds?: bigint[];
 }
 
 /**
@@ -84,12 +86,16 @@ export interface ReportScope {
  */
 export function scopeWhere(scope: ReportScope): Prisma.Sql {
   const col = Prisma.raw(`o.\`${dateColumn(scope.dateField)}\``);
-  const parts: Prisma.Sql[] = [
-    Prisma.sql`o.deleted_at IS NULL`,
-    Prisma.sql`${col} IS NOT NULL`,
-    Prisma.sql`${col} >= ${scope.window.from}`,
-    Prisma.sql`${col} < ${scope.window.to}`,
-  ];
+  const parts: Prisma.Sql[] = [Prisma.sql`o.deleted_at IS NULL`];
+  if (scope.orderIds && scope.orderIds.length > 0) {
+    parts.push(Prisma.sql`o.id IN (${Prisma.join(scope.orderIds)})`);
+  } else {
+    parts.push(
+      Prisma.sql`${col} IS NOT NULL`,
+      Prisma.sql`${col} >= ${scope.window.from}`,
+      Prisma.sql`${col} < ${scope.window.to}`,
+    );
+  }
 
   if (scope.countryIds && scope.countryIds.length > 0) {
     parts.push(

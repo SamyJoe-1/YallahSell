@@ -14,8 +14,8 @@ import {
   type ServerColumn,
   type ServerSort,
 } from "@/components/analytics/ServerPagedTable";
+import Link from "next/link";
 import { Pill } from "@/components/table/cells";
-import { OrderQuickView } from "../orders/OrderQuickView";
 import type { Sheet } from "@/lib/analytics/export";
 import { fetchDialCodes } from "@/lib/api/geo";
 import type { ReportFilterInput } from "@/lib/api/reports";
@@ -135,7 +135,7 @@ function useOrdersTable(
 
 export default function OperationPerformancePage() {
   const { t } = useI18n();
-  const data = useReportFilters({ defaultPreset: "this_month" });
+  const data = useReportFilters({ defaultPreset: "this_month", orderIds: true });
   const { apiInput } = data;
 
   // Country codes → ids, same handshake as `/insights`.
@@ -160,6 +160,7 @@ export default function OperationPerformancePage() {
       merchantId: apiInput.merchantId,
       productId: apiInput.productId,
       agentId: apiInput.agentId,
+      orderIds: apiInput.orderIds?.length ? apiInput.orderIds : undefined,
     };
   }, [ready, apiInput, codeToId]);
   const filterKey = filter ? JSON.stringify(filter) : "";
@@ -192,8 +193,6 @@ export default function OperationPerformancePage() {
   const finished = useOrdersTable("FINISHED", filter, { key: "CREATED", dir: "DESC" });
   const open = useOrdersTable("OPEN", filter, { key: "UPDATED", dir: "DESC" });
 
-  const [quickViewId, setQuickViewId] = React.useState<string | null>(null);
-
   const o = payload?.orders;
   const cc = payload?.callCenter;
   const lg = payload?.logistic;
@@ -218,7 +217,6 @@ export default function OperationPerformancePage() {
       label: "Handling",
       tone: "warning",
       value: fmtSeconds(cc?.handlingAvg),
-      sub: cc ? `${num(cc.handlingCount)} orders` : undefined,
     },
     {
       key: "confirmation",
@@ -244,45 +242,40 @@ export default function OperationPerformancePage() {
       label: "Handling",
       tone: "warning",
       value: fmtSeconds(lg?.handlingAvg),
-      sub: lg ? `${num(lg.handlingCount)} orders` : undefined,
     },
     {
       key: "processing",
       label: "Processing",
       tone: "primary",
       value: fmtSeconds(lg?.processingAvg),
-      sub: lg ? `${num(lg.processingCount)} orders` : undefined,
     },
     {
       key: "delivery",
       label: "Delivery",
       tone: "success",
       value: fmtSeconds(lg?.deliveryAvg),
-      sub: lg ? `${num(lg.deliveredCount)} delivered` : undefined,
     },
     {
       key: "payments",
       label: "Payments",
       tone: "info",
       value: fmtSeconds(lg?.paymentAvg),
-      sub: lg ? `${num(lg.paidCount)} paid` : undefined,
     },
     {
       key: "return",
       label: "Return",
       tone: "danger",
       value: fmtSeconds(lg?.returnAvg),
-      sub: lg ? `${pct(lg.returnRate)} rate` : undefined,
       title: lg ? `${num(lg.returnedCount)} returned` : undefined,
     },
   ];
 
-  /** Date on top, the time that leg took underneath. */
+  /** Date and the time that leg took, on ONE line. */
   const stamp = (at: string | null, took: number | null): React.ReactNode =>
     at ? (
-      <span className="flex flex-col leading-tight">
-        <span className="tabular-nums text-[var(--text)]">{fmtDate(at)}</span>
-        <span className="text-[11px] tabular-nums text-[var(--text-muted)]">{fmtSeconds(took)}</span>
+      <span className="whitespace-nowrap tabular-nums">
+        {fmtDate(at)}
+        <span className="text-[var(--text-muted)]"> · {fmtSeconds(took)}</span>
       </span>
     ) : (
       <span className="text-[var(--text-muted)]">{dash}</span>
@@ -299,13 +292,12 @@ export default function OperationPerformancePage() {
         sortKey: "ID",
         width: "84px",
         render: (r) => (
-          <button
-            type="button"
-            onClick={() => setQuickViewId(r.id)}
+          <Link
+            href={`/orders?search=${r.id}&open=1`}
             className="font-semibold text-primary-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] dark:text-primary-300"
           >
             #{r.id}
-          </button>
+          </Link>
         ),
       },
       {
@@ -321,37 +313,24 @@ export default function OperationPerformancePage() {
         render: (r) => {
           const s = r.status as OrderStatus;
           return (
-            <span className="flex flex-col items-start gap-0.5">
-              <Pill tone={STATUS_TONE[s] ?? "neutral"}>
-                {STATUS_KEY[s] ? t(STATUS_KEY[s]) : r.status}
-              </Pill>
-              {r.payment === "refunded" && (
-                <span className="text-[10.5px] font-semibold text-danger">Refunded</span>
-              )}
-            </span>
+            <Pill tone={STATUS_TONE[s] ?? "neutral"}>
+              {STATUS_KEY[s] ? t(STATUS_KEY[s]) : r.status}
+            </Pill>
           );
         },
       },
     ];
-    if (scope === "OPEN") {
-      cols.push({
-        key: "updated",
-        label: "Last update",
-        sortKey: "UPDATED",
-        render: (r) => <span className="tabular-nums">{fmtDate(r.updatedAt)}</span>,
-      });
-    }
     cols.push(
       {
         key: "handling",
         label: "Handling",
         sortKey: "HANDLING",
         render: (r) => {
-          // Finished: first touch → end. Open: first touch → now, so far.
+          // Finished: creation → end. Open: creation → now, so far.
           const took =
             scope === "FINISHED"
-              ? between(r.handledAt, r.endedAt)
-              : between(r.handledAt, serverNow ?? null);
+              ? between(r.createdAt, r.endedAt)
+              : between(r.createdAt, serverNow ?? null);
           return (
             <span
               className={
@@ -370,7 +349,7 @@ export default function OperationPerformancePage() {
         key: "confirmation",
         label: "Confirmation",
         sortKey: "CONFIRMATION",
-        render: (r) => stamp(r.confirmedAt, between(r.handledAt, r.confirmedAt)),
+        render: (r) => stamp(r.confirmedAt, between(r.createdAt, r.confirmedAt)),
       },
       {
         key: "delivery",
@@ -405,8 +384,8 @@ export default function OperationPerformancePage() {
         r.status,
         fmtSeconds(
           scope === "FINISHED"
-            ? between(r.handledAt, r.endedAt)
-            : between(r.handledAt, pg?.serverNow ?? null),
+            ? between(r.createdAt, r.endedAt)
+            : between(r.createdAt, pg?.serverNow ?? null),
         ),
         fmtDate(r.confirmedAt),
         fmtDate(r.deliveredAt),
@@ -462,12 +441,6 @@ export default function OperationPerformancePage() {
         exportBase="Operation-performance"
       />
 
-      <OrderQuickView
-        key={quickViewId ?? "none"}
-        open={quickViewId !== null}
-        orderId={quickViewId}
-        onClose={() => setQuickViewId(null)}
-      />
 
       {error && (
         <div className="mb-4 rounded-[var(--radius-lg)] border border-danger/40 bg-danger/10 px-4 py-3 text-[13px] text-danger">

@@ -47,8 +47,8 @@ interface Props<T> {
   className?: string;
 }
 
-/** Row ≈ 2.9rem (two-line cells: a date over a duration, a pill over a note), header ≈ 2rem. */
-const ROW_REM = 2.9;
+/** Row ≈ 2.5rem (single-line cells), header ≈ 2rem. */
+const ROW_REM = 2.5;
 const HEAD_REM = 2;
 
 export function ServerPagedTable<T>({
@@ -139,7 +139,7 @@ export function ServerPagedTable<T>({
                   <td
                     key={c.key}
                     className={cn(
-                      "py-2 pe-2 align-top",
+                      "whitespace-nowrap py-2 pe-3 align-middle",
                       c.align === "end" ? "text-end" : "text-start",
                       c.secondary && "hidden lg:table-cell",
                     )}

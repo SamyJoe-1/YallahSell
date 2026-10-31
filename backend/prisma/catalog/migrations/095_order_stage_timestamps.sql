@@ -101,6 +101,30 @@ SET @skew := COALESCE((
                        ELSE o.cancelled_at END)) < 86400
 ), 0);
 
+-- 2a. REPAIR a wrongly stamped `created_at`.
+--     A restore/import script stamped whole batches of orders with ONE shared
+--     creation time (e.g. 22 orders at the same second, weeks AFTER they were
+--     confirmed or even delivered). The truth is still in the log: the order's
+--     own `order.created` event. Repaired ONLY when ALL hold, so a normal order
+--     is never touched:
+--       • ten or more orders share that exact created_at (a batch stamp), and
+--       • the order has an `order.created` / `order.imported` event, and
+--       • that event is more than an hour EARLIER than the stored created_at.
+--     The old value is kept in extra_json.created_at_before_095 — reversible.
+--     Without this, every duration measured from creation reads 0s for them.
+UPDATE `orders` o
+  JOIN (SELECT CAST(entity_id AS UNSIGNED) AS oid, MAX(occurred_at) AS at
+          FROM activity_log
+         WHERE entity_type = 'order' AND action IN ('order.created', 'order.imported')
+         GROUP BY entity_id) c ON c.oid = o.id
+  JOIN (SELECT created_at AS ts FROM `orders` GROUP BY created_at HAVING COUNT(*) >= 10) b
+    ON b.ts = o.created_at
+   SET o.updated_at = o.updated_at,
+       o.extra_json = JSON_SET(COALESCE(o.extra_json, JSON_OBJECT()), '$.created_at_before_095',
+                               DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s')),
+       o.created_at = c.at + INTERVAL @skew SECOND
+ WHERE c.at + INTERVAL @skew SECOND < o.created_at - INTERVAL 1 HOUR;
+
 DROP TEMPORARY TABLE IF EXISTS `_op_since`;
 CREATE TEMPORARY TABLE `_op_since` (PRIMARY KEY (`oid`)) ENGINE = InnoDB
 AS SELECT oid, MAX(at) AS since
@@ -147,3 +171,32 @@ UPDATE `orders` o
 DROP TEMPORARY TABLE IF EXISTS `_op_stamp`;
 DROP TEMPORARY TABLE IF EXISTS `_op_since`;
 DROP TEMPORARY TABLE IF EXISTS `_op_ev`;
+
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- 3. Fallback for orders with NO activity_log history (seeded / imported /
+--    audit rows lost). Derived from the milestone columns the order already
+--    has, only into slots still NULL — a measured value is never overwritten.
+--
+--    APPROXIMATIONS, deliberately: with no first-touch event the call-centre
+--    verdict moment stands in for it (handling reads ~0s), and the order's
+--    entry to WFD/DIP is taken as its confirmation (created, for logistic —
+--    born past the call centre). Better a visible estimate than a dash on a
+--    delivered order; real traffic stamps the exact moments from now on.
+-- ─────────────────────────────────────────────────────────────────────────────
+UPDATE `orders` o
+   SET o.updated_at      = o.updated_at,
+       o.handled_at      = COALESCE(o.handled_at,
+                             IF(o.status = 'pending', NULL,
+                                COALESCE(o.confirmed_at, o.cancelled_at,
+                                         IF(o.type = 'logistic', o.created_at, COALESCE(o.closed_at, o.created_at))))),
+       o.wfd_at          = COALESCE(o.wfd_at,
+                             IF(o.type <> 'call_center' AND o.status IN ('wfd','dip','delivered','returned'),
+                                IF(o.type = 'logistic', o.created_at, COALESCE(o.confirmed_at, o.created_at)), NULL)),
+       o.ship_handled_at = COALESCE(o.ship_handled_at,
+                             IF(o.type <> 'call_center' AND o.status IN ('dip','delivered','returned'),
+                                IF(o.type = 'logistic', o.created_at, COALESCE(o.confirmed_at, o.created_at)), NULL)),
+       o.dip_at          = COALESCE(o.dip_at,
+                             IF(o.type <> 'call_center' AND o.status IN ('dip','delivered','returned'),
+                                IF(o.type = 'logistic', o.created_at, COALESCE(o.confirmed_at, o.created_at)), NULL))
+ WHERE o.handled_at IS NULL OR o.wfd_at IS NULL OR o.ship_handled_at IS NULL OR o.dip_at IS NULL;

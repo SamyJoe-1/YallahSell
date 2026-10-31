@@ -55,6 +55,8 @@ export interface ReportFilters {
   productId?: string;
   /** Numeric user id, as a string. */
   agentId?: string;
+  /** Bulk order ids (Operation Performance only) — bypasses the date window. */
+  orderIds?: string[];
 }
 
 /** A resolved window: concrete dates plus the buckets charts plot against. */

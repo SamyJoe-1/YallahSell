@@ -5398,6 +5398,7 @@ input ReportFilterInput {
   from: String!
   grain: ReportGrain
   merchantId: ID
+  orderIds: [ID!]
   productId: ID
   to: String!
 }

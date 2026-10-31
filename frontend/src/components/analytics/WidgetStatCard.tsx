@@ -99,26 +99,23 @@ export function WidgetStatCard({
       >
         {value}
       </span>
-      <div className="mt-1 grid grid-cols-2 gap-1.5">
+      <div className="mt-1 flex flex-wrap gap-1.5">
         {widgets.map((w) => {
           const wt = WIDGET_TONES[w.tone];
           return (
-            <div
+            <span
               key={w.key}
               title={w.title}
-              className={cn("flex min-w-0 flex-col gap-0.5 rounded-[var(--radius-sm)] border px-2.5 py-1.5", wt.box)}
-            >
-              <span className={cn("flex min-w-0 items-center gap-1.5 text-[11px] font-semibold", wt.text)}>
-                {w.icon ?? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", wt.dot)} />}
-                <span className="truncate">{w.label}</span>
-              </span>
-              <span className={cn("text-[15px] font-bold leading-tight tabular-nums", wt.text)}>
-                {w.value}
-              </span>
-              {w.sub && (
-                <span className="truncate text-[10.5px] text-[var(--text-muted)]">{w.sub}</span>
+              className={cn(
+                "inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11.5px]",
+                wt.box,
               )}
-            </div>
+            >
+              {w.icon ?? <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", wt.dot)} />}
+              <span className={cn("font-semibold", wt.text)}>{w.label}</span>
+              <span className={cn("font-bold tabular-nums", wt.text)}>{w.value}</span>
+              {w.sub && <span className="text-[10.5px] text-[var(--text-muted)]">{w.sub}</span>}
+            </span>
           );
         })}
       </div>

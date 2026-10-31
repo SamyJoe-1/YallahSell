@@ -71,8 +71,8 @@ END`;
 
 /**
  * Sort whitelist. Durations sort on the same expressions the table renders.
- * For an OPEN order "handling so far" grows as handled_at gets older, so it
- * sorts on handled_at reversed — no NOW() in an ORDER BY of a cached read.
+ * For an OPEN order "handling so far" grows as created_at gets older, so it
+ * sorts on created_at reversed — no NOW() in an ORDER BY of a cached read.
  */
 function sortExpr(sort: OpOrdersSort, scope: OpOrdersScope): string {
   switch (sort) {
@@ -86,10 +86,10 @@ function sortExpr(sort: OpOrdersSort, scope: OpOrdersScope): string {
       return 'CAST(o.status AS CHAR)';
     case OpOrdersSort.HANDLING:
       return scope === OpOrdersScope.OPEN
-        ? '-UNIX_TIMESTAMP(o.handled_at)'
-        : secs('o.handled_at', ENDED_AT);
+        ? '-UNIX_TIMESTAMP(o.created_at)'
+        : secs('o.created_at', ENDED_AT);
     case OpOrdersSort.CONFIRMATION:
-      return secs('o.handled_at', 'o.confirmed_at');
+      return secs('o.created_at', 'o.confirmed_at');
     case OpOrdersSort.DELIVERY:
       return secs('o.dip_at', 'o.delivered_at');
     case OpOrdersSort.PAYMENT:
@@ -200,6 +200,10 @@ export class OperationPerformanceService {
       merchantId: input.merchantId ? BigInt(input.merchantId) : undefined,
       agentId: input.agentId ? BigInt(input.agentId) : undefined,
       productId: input.productId ? BigInt(input.productId) : undefined,
+      orderIds:
+        input.orderIds && input.orderIds.length > 0
+          ? [...new Set(input.orderIds)].map((i) => BigInt(i)).sort((a, b) => (a < b ? -1 : 1))
+          : undefined,
     };
   }
 
@@ -214,6 +218,10 @@ export class OperationPerformanceService {
           m: scope.merchantId?.toString() ?? null,
           p: scope.productId?.toString() ?? null,
           a: scope.agentId?.toString() ?? null,
+          // Large lists hash to one fixed-size token, never into the key itself.
+          o: scope.orderIds
+            ? createHash('sha1').update(scope.orderIds.join(',')).digest('hex')
+            : null,
         }),
       )
       .digest('hex');
@@ -252,15 +260,15 @@ export class OperationPerformanceService {
         AVG(CASE WHEN o.type <> 'logistic' AND ${R(CC_END)} IS NOT NULL
                  THEN ${R(secs('o.created_at', CC_END))} END) AS cc_proc_avg,
         SUM(o.type <> 'logistic' AND ${R(CC_END)} IS NOT NULL) AS cc_proc_n,
-        AVG(CASE WHEN o.type <> 'logistic' AND o.handled_at IS NOT NULL AND ${R(CC_END)} IS NOT NULL
-                 THEN ${R(secs('o.handled_at', CC_END))} END) AS cc_handle_avg,
-        SUM(o.type <> 'logistic' AND o.handled_at IS NOT NULL AND ${R(CC_END)} IS NOT NULL) AS cc_handle_n,
-        AVG(CASE WHEN o.type <> 'logistic' AND o.handled_at IS NOT NULL AND o.confirmed_at IS NOT NULL
-                 THEN ${R(secs('o.handled_at', 'o.confirmed_at'))} END) AS cc_conf_avg,
+        AVG(CASE WHEN o.type <> 'logistic' AND ${R(CC_END)} IS NOT NULL
+                 THEN ${R(secs('o.created_at', CC_END))} END) AS cc_handle_avg,
+        SUM(o.type <> 'logistic' AND ${R(CC_END)} IS NOT NULL) AS cc_handle_n,
+        AVG(CASE WHEN o.type <> 'logistic' AND o.confirmed_at IS NOT NULL
+                 THEN ${R(secs('o.created_at', 'o.confirmed_at'))} END) AS cc_conf_avg,
         SUM(o.type <> 'logistic' AND o.confirmed_at IS NOT NULL) AS cc_conf_n,
-        AVG(CASE WHEN o.type <> 'logistic' AND o.handled_at IS NOT NULL AND o.confirmed_at IS NULL
+        AVG(CASE WHEN o.type <> 'logistic' AND o.confirmed_at IS NULL
                       AND o.status = 'cancelled' AND o.cancelled_at IS NOT NULL
-                 THEN ${R(secs('o.handled_at', 'o.cancelled_at'))} END) AS cc_canc_avg,
+                 THEN ${R(secs('o.created_at', 'o.cancelled_at'))} END) AS cc_canc_avg,
         SUM(o.type <> 'logistic' AND o.confirmed_at IS NULL AND o.status = 'cancelled') AS cc_canc_n,
         SUM(${CONFIRMATION_ELIGIBLE}) AS confirm_denom,
         SUM(${DENOM_IN}) AS confirmed_rate_n,

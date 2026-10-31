@@ -8,6 +8,7 @@ import {
   registerEnumType,
 } from '@nestjs/graphql';
 import {
+  ArrayMaxSize,
   IsArray,
   IsIn,
   IsInt,
@@ -101,6 +102,18 @@ export class ReportFilterInput {
   @IsOptional()
   @IsString()
   agentId?: string;
+
+  /**
+   * Bulk order-id lookup (Operation Performance). When present the date window
+   * is NOT applied — pasting ids means "these orders", wherever they fall.
+   * Capped so one request can never carry an unbounded IN list.
+   */
+  @Field(() => [ID], { nullable: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(2000)
+  @Matches(/^\d{1,18}$/, { each: true, message: 'order ids must be numeric' })
+  orderIds?: string[];
 
   /** Override the grain the window would otherwise imply. */
   @Field(() => ReportGrainGql, { nullable: true })

@@ -50,6 +50,7 @@ const OWNED_KEYS = [
   "merchant",
   "product",
   "agent",
+  "ids",
 ] as const;
 
 const DEFAULT_PRESET: ReportPreset = "last_30";
@@ -84,6 +85,10 @@ function parseFilters(
     merchantId: params.get("merchant") ?? undefined,
     productId: params.get("product") ?? undefined,
     agentId: params.get("agent") ?? undefined,
+    orderIds: (params.get("ids") ?? "")
+      .split(",")
+      .filter((i) => /^\d{1,18}$/.test(i))
+      .slice(0, 2000),
   };
 }
 
@@ -105,6 +110,7 @@ function toQuery(
   if (f.merchantId) params.set("merchant", f.merchantId);
   if (f.productId) params.set("product", f.productId);
   if (f.agentId) params.set("agent", f.agentId);
+  if (f.orderIds && f.orderIds.length > 0) params.set("ids", f.orderIds.join(","));
 
   const q = params.toString();
   return q ? `?${q}` : "";
@@ -114,6 +120,8 @@ export interface ReportData {
   filters: ReportFilters;
   /** The page's own default period — "untouched" is measured against this. */
   defaultPreset: ReportPreset;
+  /** This page can narrow to pasted order ids (shows the filter box). */
+  supportsOrderIds: boolean;
   setFilters: (next: Partial<ReportFilters>) => void;
   clearFilter: (key: keyof ReportFilters | "date") => void;
   reset: () => void;
@@ -142,7 +150,10 @@ export interface ReportData {
  * changing what an untouched URL means on the other report pages.
  */
 export function useReportFilters(
-  { defaultPreset = DEFAULT_PRESET }: { defaultPreset?: ReportPreset } = {},
+  {
+    defaultPreset = DEFAULT_PRESET,
+    orderIds: supportsOrderIds = false,
+  }: { defaultPreset?: ReportPreset; orderIds?: boolean } = {},
 ): ReportData {
   const params = useSearchParams();
   const pathname = usePathname();
@@ -194,7 +205,8 @@ export function useReportFilters(
     filters.countries.length > 0 ||
     !!filters.merchantId ||
     !!filters.productId ||
-    !!filters.agentId;
+    !!filters.agentId ||
+    (filters.orderIds?.length ?? 0) > 0;
 
   const activeCount =
     (filters.preset !== defaultPreset ? 1 : 0) +
@@ -202,7 +214,8 @@ export function useReportFilters(
     (filters.countries.length > 0 ? 1 : 0) +
     (filters.merchantId ? 1 : 0) +
     (filters.productId ? 1 : 0) +
-    (filters.agentId ? 1 : 0);
+    (filters.agentId ? 1 : 0) +
+    ((filters.orderIds?.length ?? 0) > 0 ? 1 : 0);
 
   const range = React.useMemo(
     () => resolveRange(filters.preset, today, filters.from, filters.to),
@@ -220,8 +233,9 @@ export function useReportFilters(
       merchantId: filters.merchantId,
       productId: filters.productId,
       agentId: filters.agentId,
+      orderIds: filters.orderIds,
     }),
-    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId],
+    [range.from, range.to, filters.dateField, filters.countries, filters.merchantId, filters.productId, filters.agentId, filters.orderIds],
   );
 
   // ── mock series, kept for the sibling prototype pages ──
@@ -240,6 +254,7 @@ export function useReportFilters(
   return {
     filters,
     defaultPreset,
+    supportsOrderIds,
     setFilters,
     clearFilter,
     reset,

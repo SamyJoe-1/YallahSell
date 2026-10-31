@@ -34,6 +34,8 @@ export interface ReportFilterInput {
   merchantId?: string;
   productId?: string;
   agentId?: string;
+  /** Bulk order-id lookup — the date window is skipped when set. */
+  orderIds?: string[];
   grain?: ReportGrain;
 }
 

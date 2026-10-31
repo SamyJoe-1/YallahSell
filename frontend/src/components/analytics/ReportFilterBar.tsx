@@ -62,7 +62,7 @@ const remember = (k: string, label: string): void => {
 };
 
 export function ReportFilterBar({ data }: { data: ReportData }) {
-  const { filters, setFilters, clearFilter, reset, activeCount, dirty, defaultPreset } = data;
+  const { filters, setFilters, clearFilter, reset, activeCount, dirty, defaultPreset, supportsOrderIds } = data;
   const [open, setOpen] = React.useState(false);
 
   // A merchant (`reports.viewOwn`, not `reports.view`) only ever sees his own
@@ -133,6 +133,7 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
           filters={filters}
           staffScope={staffScope}
           defaultPreset={defaultPreset}
+          supportsOrderIds={supportsOrderIds}
           onClose={() => setOpen(false)}
           onApply={(next) => {
             setFilters(next);
@@ -142,6 +143,11 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
       )}
     </div>
   );
+}
+
+/** Any mix of commas, spaces and newlines → unique numeric ids, capped at 2000. */
+function parseIds(text: string): string[] {
+  return [...new Set(text.split(/[^0-9]+/).filter((i) => i.length > 0 && i.length <= 18))].slice(0, 2000);
 }
 
 // ── pills ──────────────────────────────────────────────────────────────────
@@ -199,6 +205,13 @@ function buildPills(
       key: "agent",
       filterKey: "agentId",
       text: `Agent: ${labelCache.get(`a:${f.agentId}`) ?? `#${f.agentId}`}`,
+    });
+  }
+  if (f.orderIds && f.orderIds.length > 0) {
+    out.push({
+      key: "ids",
+      filterKey: "orderIds",
+      text: `Order IDs: ${f.orderIds.length}`,
     });
   }
   return out;
@@ -278,12 +291,14 @@ function FilterPopup({
   filters,
   staffScope,
   defaultPreset,
+  supportsOrderIds,
   onClose,
   onApply,
 }: {
   filters: ReportFilters;
   staffScope: boolean;
   defaultPreset: ReportFilters["preset"];
+  supportsOrderIds: boolean;
   onClose: () => void;
   onApply: (next: Partial<ReportFilters>) => void;
 }) {
@@ -297,6 +312,8 @@ function FilterPopup({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  const [idsText, setIdsText] = React.useState((filters.orderIds ?? []).join(String.fromCharCode(10)));
 
   const set = <K extends keyof ReportFilters>(
     k: K,
@@ -452,12 +469,26 @@ function FilterPopup({
                 />
               </div>
             ))}
+
+          {supportsOrderIds && (
+          <div>
+            <FieldLabel>Filters</FieldLabel>
+            <input
+              type="search"
+              className="h-10 w-full rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--surface)] px-3 text-sm focus:border-primary-400 focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+              placeholder="Searching..."
+              aria-label="Order IDs"
+              value={idsText}
+              onChange={(e) => setIdsText(e.target.value)}
+            />
+          </div>
+          )}
         </div>
 
         <footer className="flex items-center justify-between gap-3 border-t border-[var(--border)] px-5 py-3">
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
               setDraft({
                 preset: defaultPreset,
                 from: "",
@@ -467,8 +498,10 @@ function FilterPopup({
                 merchantId: undefined,
                 productId: undefined,
                 agentId: undefined,
-              })
-            }
+                orderIds: [],
+              });
+              setIdsText("");
+            }}
             className="text-xs font-medium text-[var(--text-muted)] hover:text-danger"
           >
             Clear all
@@ -489,6 +522,7 @@ function FilterPopup({
                   merchantId: draft.merchantId,
                   productId: draft.productId,
                   agentId: draft.agentId,
+                  orderIds: parseIds(idsText),
                 })
               }
             >
