@@ -16,8 +16,8 @@ import {
  * The order's status history, in the MARKETER's vocabulary — opened from the
  * status widget in the quick view.
  *
- * Not the raw state machine: call-centre churn (pending / processing / no
- * answer / delayed) is internal and is dropped, delivery reads as a story
+ * Every status the order passed through is listed (including pending /
+ * processing / no answer / delayed); delivery reads as a story
  * ("Waiting For Delivery" → "Delivery in Progress - Label Created" → …), and a
  * Reset is always shown — an order that reached Delivered and was rewound must
  * not look like it went straight to Returned.
@@ -26,6 +26,10 @@ import {
  * name arrives null for the order's own merchant, so nothing is hidden by CSS.
  */
 const SHOWN: Partial<Record<string, MessageKey>> = {
+  pending: "statusFlow.pending",
+  processing: "statusFlow.processing",
+  no_answer: "statusFlow.no_answer",
+  delayed: "statusFlow.delayed",
   confirmed: "statusFlow.confirmed",
   cancelled: "statusFlow.cancelled",
   duplicated: "statusFlow.duplicated",

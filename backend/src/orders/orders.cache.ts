@@ -160,6 +160,15 @@ export const INSIGHTS_CACHE_NS = 'insights';
  * rate and per-agent rows.
  */
 export const AGENT_PERF_CACHE_NS = 'agentperf';
+
+/**
+ * Operation Performance's SECOND namespace (see OperationPerformanceService).
+ * Its keys also carry `ver:reports`, so every status/milestone write already
+ * invalidates it; this one is bumped by EVERY `OrderMutationsService.invalidate`
+ * so the two writes Reports ignores — a dispatch-stage advance and an operator
+ * assignment — still refresh the page.
+ */
+export const OPS_PERF_CACHE_NS = 'opperf';
 export const orderCountsKey = (version: number, signature: string): string =>
   `ord:counts:v${version}:${signature}`;
 export const ORDER_COUNTS_TTL = 6 * 60 * 60;

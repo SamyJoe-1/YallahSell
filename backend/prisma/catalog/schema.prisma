@@ -2141,6 +2141,14 @@ model Order {
   /// Refund (which also moves the order to `returned`). Reset puts it back to `unpaid`.
   payment               OrderPayment        @default(unpaid)
   confirmedAt           DateTime?           @map("confirmed_at") @db.Timestamp(0)
+  /// 095 — stage clocks for Operation Performance. `handledAt` = first move out
+  /// of `pending`; `wfdAt`/`dipAt` = entry to those statuses; `shipHandledAt` =
+  /// first logistics move after `wfd` (dispatch advance or leaving wfd);
+  /// `paidAt` = Set as paid. Cleared by Reset / Back-to-pending like confirmedAt.
+  handledAt             DateTime?           @map("handled_at") @db.Timestamp(0)
+  wfdAt                 DateTime?           @map("wfd_at") @db.Timestamp(0)
+  shipHandledAt         DateTime?           @map("ship_handled_at") @db.Timestamp(0)
+  dipAt                 DateTime?           @map("dip_at") @db.Timestamp(0)
   /// Stamped on entry to `delivered`, cleared by Reset. Its own column (not
   /// `closed_at`, which also covers returned/cancelled) so the queue's date
   /// filter can target "delivered date" without also pinning the status. See 028.
@@ -2152,6 +2160,7 @@ model Order {
   /// Reports date-type filter can target "returned date" without pinning the
   /// status. Companion to `deliveredAt` / `cancelledAt`. See 050.
   returnedAt           DateTime?           @map("returned_at") @db.Timestamp(0)
+  paidAt                DateTime?           @map("paid_at") @db.Timestamp(0)
   closedAt              DateTime?           @map("closed_at") @db.Timestamp(0)
   createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamp(0)
   updatedAt             DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)

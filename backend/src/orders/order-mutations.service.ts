@@ -48,6 +48,7 @@ import {
 import {
   INSIGHTS_CACHE_NS,
   AGENT_PERF_CACHE_NS,
+  OPS_PERF_CACHE_NS,
   ORDER_COUNTS_NS,
   ORDER_LIST_NS,
   noteOrderAssignee,
@@ -160,19 +161,43 @@ export class OrderMutationsService {
     // ones want `cancelReason: { connect }`, which updateMany cannot express).
     extra: Prisma.OrderUncheckedUpdateManyInput = {},
   ): Promise<void> {
+    // 095 stage clocks, stamped HERE because every status edge goes through
+    // this one method (transition, auto-advance on a logged call, back-to-
+    // pending). Back-to-pending restarts every clock, like confirmed_at.
+    const now = new Date();
+    const from = order.status as OrderStatus;
+    const clocks: Prisma.OrderUncheckedUpdateManyInput =
+      to === 'pending'
+        ? { handledAt: null, wfdAt: null, shipHandledAt: null, dipAt: null, paidAt: null }
+        : {
+            ...(from === 'pending' ? { handledAt: now } : {}),
+            ...(to === 'wfd' ? { wfdAt: now } : {}),
+            ...(to === 'dip' ? { dipAt: now } : {}),
+          };
     const affected = await tx.order.updateMany({
       where: {
         id: order.id,
-        status: order.status as OrderStatus,
+        status: from,
         epoch: order.epoch,
       },
-      data: { status: to, ...extra },
+      data: { status: to, ...clocks, ...extra },
     });
     if (affected.count === 0) {
       throw AppException.conflict(
         'This order changed while you were working on it. Reload and try again.',
       );
     }
+    // Leaving `wfd` is the first logistics move unless a dispatch-stage advance
+    // already was — only-if-NULL, so it cannot be one combined update.
+    if (from === 'wfd') await this.stampShipHandled(tx, order.id, now);
+  }
+
+  /** 095 — first logistics move after `wfd`. Idempotent (only fills NULL). */
+  private async stampShipHandled(tx: Tx, id: bigint, at: Date): Promise<void> {
+    await tx.order.updateMany({
+      where: { id, shipHandledAt: null },
+      data: { shipHandledAt: at },
+    });
   }
 
   /**
@@ -202,6 +227,8 @@ export class OrderMutationsService {
       // so EVERY write orphans the cached list AND the status counts (both filter
       // on those fields), not only the ones that move a status bucket.
       bumpOrderViews(this.cache),
+      // Operation Performance: dispatch advances and assignments move it too.
+      this.cache.bumpVersion(OPS_PERF_CACHE_NS),
     ];
     if (countsMoved) {
       ops.push(
@@ -808,6 +835,7 @@ export class OrderMutationsService {
           'This order changed while you were working on it. Reload and try again.',
         );
       }
+      await this.stampShipHandled(tx, order.id, new Date());
 
       // Kafka: same sink as every status change. `activity.v1`, at-least-once,
       // direct-write fallback — nothing about a dispatch move is special.
@@ -1286,6 +1314,33 @@ export class OrderMutationsService {
           ...(cancelReasonId
             ? { cancelReasonId, cancelledAt: new Date(), closedAt: new Date() }
             : {}),
+        });
+        // The auto-advance is a status movement like any other — without this
+        // row the status history never showed pending → no_answer / processing.
+        this.activity.record({
+          action: 'order.status_changed',
+          entityType: 'order',
+          entityId: order.id,
+          entityLabel: String(order.id),
+          summary: `Order ${order.id}: ${from} → ${next}`,
+          diff: {
+            status: [from, next],
+            ...(cancelReasonId
+              ? {
+                  cancelReason: [
+                    null,
+                    (
+                      await tx.reason.findUnique({
+                        where: { id: cancelReasonId },
+                        select: { content: true },
+                      })
+                    )?.content ?? null,
+                  ],
+                }
+              : {}),
+          },
+          actorId,
+          actorLabel,
         });
         const entered: ApplyContext = { ...ctx, status: next };
         // No status this path can reach is a stock point today, so this is

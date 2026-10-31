@@ -3280,6 +3280,105 @@ type OkResult {
   ok: Boolean!
 }
 
+type OpCallCenterCardModel {
+  cancellationAvg: Float
+  cancellationRate: Float!
+  cancelledCount: Int!
+  confirmDenom: Int!
+  confirmationAvg: Float
+  confirmationRate: Float!
+  confirmedCount: Int!
+  handlingAvg: Float
+  handlingCount: Int!
+  processingAvg: Float
+  processingCount: Int!
+}
+
+type OpLogisticCardModel {
+  deliveredCount: Int!
+  deliveryAvg: Float
+  deliveryRate: Float!
+  handlingAvg: Float
+  handlingCount: Int!
+  paidCount: Int!
+  paymentAvg: Float
+  processingAvg: Float
+  processingCount: Int!
+  returnAvg: Float
+  returnRate: Float!
+  returnedCount: Int!
+  shipDenom: Int!
+}
+
+type OpOrderRowModel {
+  cancelledAt: DateTime
+  confirmedAt: DateTime
+  createdAt: DateTime!
+  deliveredAt: DateTime
+  dipAt: DateTime
+  endedAt: DateTime
+  handledAt: DateTime
+  id: ID!
+  paidAt: DateTime
+  payment: String!
+  returnedAt: DateTime
+  status: String!
+  type: String!
+  updatedAt: DateTime!
+  wfdAt: DateTime
+}
+
+type OpOrdersCardModel {
+  active: Int!
+  cancelled: Int!
+  completed: Int!
+  pending: Int!
+  total: Int!
+}
+
+input OpOrdersPageInput {
+  dir: OpSortDir
+  page: Int! = 1
+  pageSize: Int! = 25
+  scope: OpOrdersScope!
+  sort: OpOrdersSort
+}
+
+type OpOrdersPageModel {
+  page: Int!
+  pageSize: Int!
+  rows: [OpOrderRowModel!]!
+  serverNow: DateTime!
+  total: Int!
+}
+
+enum OpOrdersScope {
+  FINISHED
+  OPEN
+}
+
+enum OpOrdersSort {
+  CONFIRMATION
+  CREATED
+  DELIVERY
+  HANDLING
+  ID
+  PAYMENT
+  STATUS
+  UPDATED
+}
+
+enum OpSortDir {
+  ASC
+  DESC
+}
+
+type OperationPerformancePayloadModel {
+  callCenter: OpCallCenterCardModel!
+  logistic: OpLogisticCardModel!
+  orders: OpOrdersCardModel!
+}
+
 type OrderActivity {
   action: String!
   actorId: ID
@@ -4866,6 +4965,16 @@ type Query {
     section: String
     sort: String
   ): NotificationTablePage!
+
+  """
+  Average time per order leg (call centre, logistics, payment) plus the order-state counts, for a window and set of filters. Same filter input and grants as `insights`.
+  """
+  operationPerformance(filter: ReportFilterInput!): OperationPerformancePayloadModel!
+
+  """
+  One page (max 100) of finished or still-open orders in the window, with every stage timestamp. Server-sorted on a whitelisted key.
+  """
+  operationPerformanceOrders(filter: ReportFilterInput!, page: OpOrdersPageInput!): OpOrdersPageModel!
   order(id: ID!): OrderDetail!
 
   """

@@ -1260,6 +1260,14 @@ export class OrderApplyService {
         cancelledAt: null,
         returnedAt: null,
         closedAt: null,
+        // 095 stage clocks start over with the epoch. A logistic reset lands
+        // back in `wfd`, so its warehouse clock restarts NOW; a call-centre
+        // reset lands in `pending`, where nobody has touched it yet.
+        handledAt: resetTo === 'pending' ? null : undefined,
+        wfdAt: resetTo === 'wfd' ? new Date() : null,
+        shipHandledAt: null,
+        dipAt: null,
+        paidAt: null,
         // 080/094: the cash is no longer confirmed (or was refunded) — the wallet
         // reversal above already took the money back, this makes the state agree.
         payment: 'unpaid',
@@ -1313,7 +1321,7 @@ export class OrderApplyService {
         financeManaged: true,
         payment: 'unpaid',
       },
-      data: { payment: 'paid' },
+      data: { payment: 'paid', paidAt: new Date() },
     });
     if (flipped.count === 0) return false;
 

@@ -127,6 +127,11 @@ export const NAV_SECTIONS: NavSection[] = [
           { key: "reports-stock", labelKey: "nav.stockManagement", href: "/stock-management" },
           { key: "reports-insights", labelKey: "nav.insights", href: "/insights" },
           {
+            key: "reports-operation",
+            labelKey: "nav.operationPerformance",
+            href: "/operation-performance",
+          },
+          {
             key: "reports-agents",
             labelKey: "nav.agentPerformance",
             href: "/agents-performance",

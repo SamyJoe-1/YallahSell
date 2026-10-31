@@ -437,7 +437,19 @@ export class OrdersResolver {
       const actor = showActor ? r.actorLabel : null;
       const ch = this.mapper.toActivityChanges(r.diffJson);
       const get = (f: string) => ch.find((c) => c.field === f);
-      if (r.action === 'order.dispatch_changed') {
+      if (r.action === 'order.contacted') {
+        // Legacy: a call's auto-advance used to log only this row, never a
+        // status_changed. Newer calls have both — skip when one is within 5s.
+        const to = /\(order moved to (\w+)\)/.exec(r.summary ?? '')?.[1];
+        if (!to) continue;
+        const dup = rows.some(
+          (o) =>
+            o.action === 'order.status_changed' &&
+            Math.abs(o.occurredAt.getTime() - at.getTime()) < 5000 &&
+            this.mapper.toActivityChanges(o.diffJson).find((c) => c.field === 'status')?.after === to,
+        );
+        if (!dup) out.push(this.flowEntry(at, 'status', to, null, null, actor));
+      } else if (r.action === 'order.dispatch_changed') {
         const to = get('dispatchStage')?.after;
         if (to) out.push(this.flowEntry(at, 'dispatch', null, null, to, actor));
       } else {

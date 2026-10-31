@@ -50,6 +50,8 @@ const CACHES: Array<[string, string | null]> = [
   ['ins:v7:abc', 'insights'],
   ['ins:mp:v7:abc', 'catalog'],
   ['agp:v7:abc', 'agentperf'],
+  ['opp:v7:r3:abc', 'opperf'],
+  ['oppt:v7:r3:abc:OPEN:1:25:UPDATED:DESC', 'opperf'],
   // admin / auth
   ['admin:v7:read:users:abc', 'admin'],
   ['admin:v7:count:users:abc', 'admin'],

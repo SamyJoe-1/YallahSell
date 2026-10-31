@@ -486,6 +486,22 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     inspect: async (ctx) => [`agp:v${await ctx.version('agentperf')}:*`],
     impact: 'low',
   },
+  {
+    id: 'opperf',
+    label: 'Operation performance',
+    description:
+      'Every cached /operation-performance card set and table page (`opp:v{O}:r{R}:{sig}`, `oppt:v{O}:r{R}:…`). Keys carry BOTH this version and the reports one; this namespace is bumped by every order write (dispatch advances and assignments included), so this button is for after a direct SQL edit. One atomic version bump regardless of key count.',
+    strategy: {
+      kind: 'version',
+      ns: 'opperf',
+      orphanPrefixes: ['opp', 'oppt'],
+    },
+    inspect: async (ctx) => {
+      const v = await ctx.version('opperf');
+      return [`opp:v${v}:*`, `oppt:v${v}:*`];
+    },
+    impact: 'low',
+  },
 
   // ── Integrations ──────────────────────────────────────────────────────────
   {

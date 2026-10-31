@@ -62,7 +62,7 @@ const remember = (k: string, label: string): void => {
 };
 
 export function ReportFilterBar({ data }: { data: ReportData }) {
-  const { filters, setFilters, clearFilter, reset, activeCount, dirty } = data;
+  const { filters, setFilters, clearFilter, reset, activeCount, dirty, defaultPreset } = data;
   const [open, setOpen] = React.useState(false);
 
   // A merchant (`reports.viewOwn`, not `reports.view`) only ever sees his own
@@ -82,8 +82,8 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
   }, []);
 
   const pills = React.useMemo(
-    () => buildPills(filters, staffScope),
-    [filters, staffScope],
+    () => buildPills(filters, staffScope, defaultPreset),
+    [filters, staffScope, defaultPreset],
   );
 
   return (
@@ -132,6 +132,7 @@ export function ReportFilterBar({ data }: { data: ReportData }) {
         <FilterPopup
           filters={filters}
           staffScope={staffScope}
+          defaultPreset={defaultPreset}
           onClose={() => setOpen(false)}
           onApply={(next) => {
             setFilters(next);
@@ -151,9 +152,13 @@ interface Pill {
   text: string;
 }
 
-function buildPills(f: ReportFilters, staffScope = true): Pill[] {
+function buildPills(
+  f: ReportFilters,
+  staffScope = true,
+  defaultPreset: ReportFilters["preset"] = "last_30",
+): Pill[] {
   const out: Pill[] = [];
-  if (f.preset !== "last_30") {
+  if (f.preset !== defaultPreset) {
     const label =
       f.preset === "custom_date" && f.from
         ? f.from
@@ -272,11 +277,13 @@ const ENTITY_DEFS: FilterDef[] = [
 function FilterPopup({
   filters,
   staffScope,
+  defaultPreset,
   onClose,
   onApply,
 }: {
   filters: ReportFilters;
   staffScope: boolean;
+  defaultPreset: ReportFilters["preset"];
   onClose: () => void;
   onApply: (next: Partial<ReportFilters>) => void;
 }) {
@@ -452,7 +459,7 @@ function FilterPopup({
             type="button"
             onClick={() =>
               setDraft({
-                preset: "last_30",
+                preset: defaultPreset,
                 from: "",
                 to: "",
                 dateField: "CREATION",

@@ -65,8 +65,11 @@ const DATE_FIELDS: ReportDateField[] = [
   "RETURNED",
 ];
 
-function parseFilters(params: URLSearchParams): ReportFilters {
-  const preset = (params.get("date") ?? DEFAULT_PRESET) as ReportPreset;
+function parseFilters(
+  params: URLSearchParams,
+  defaultPreset: ReportPreset,
+): ReportFilters {
+  const preset = (params.get("date") ?? defaultPreset) as ReportPreset;
   const countries = (params.get("cc") ?? "")
     .split(",")
     .map((c) => c.trim().toUpperCase())
@@ -84,11 +87,15 @@ function parseFilters(params: URLSearchParams): ReportFilters {
   };
 }
 
-function toQuery(f: ReportFilters, current: URLSearchParams): string {
+function toQuery(
+  f: ReportFilters,
+  current: URLSearchParams,
+  defaultPreset: ReportPreset,
+): string {
   const params = new URLSearchParams(current.toString());
   for (const key of OWNED_KEYS) params.delete(key);
 
-  if (f.preset !== DEFAULT_PRESET) params.set("date", f.preset);
+  if (f.preset !== defaultPreset) params.set("date", f.preset);
   if (f.preset === "custom" || f.preset === "custom_date") {
     if (f.from) params.set("from", f.from);
     if (f.to) params.set("to", f.to);
@@ -105,6 +112,8 @@ function toQuery(f: ReportFilters, current: URLSearchParams): string {
 
 export interface ReportData {
   filters: ReportFilters;
+  /** The page's own default period — "untouched" is measured against this. */
+  defaultPreset: ReportPreset;
   setFilters: (next: Partial<ReportFilters>) => void;
   clearFilter: (key: keyof ReportFilters | "date") => void;
   reset: () => void;
@@ -127,7 +136,14 @@ export interface ReportData {
   prevTotals: Totals;
 }
 
-export function useReportFilters(): ReportData {
+/**
+ * `defaultPreset` lets one page open on a different period than the shared
+ * "last 30 days" (Operation Performance opens on the current month) without
+ * changing what an untouched URL means on the other report pages.
+ */
+export function useReportFilters(
+  { defaultPreset = DEFAULT_PRESET }: { defaultPreset?: ReportPreset } = {},
+): ReportData {
   const params = useSearchParams();
   const pathname = usePathname();
   const router = useRouter();
@@ -135,25 +151,26 @@ export function useReportFilters(): ReportData {
   const [today] = React.useState(() => iso(new Date()));
 
   const filters = React.useMemo(
-    () => parseFilters(new URLSearchParams(params.toString())),
-    [params],
+    () => parseFilters(new URLSearchParams(params.toString()), defaultPreset),
+    [params, defaultPreset],
   );
 
   const setFilters = React.useCallback(
     (next: Partial<ReportFilters>) => {
       const current = new URLSearchParams(params.toString());
-      router.replace(pathname + toQuery({ ...filters, ...next }, current), {
-        scroll: false,
-      });
+      router.replace(
+        pathname + toQuery({ ...filters, ...next }, current, defaultPreset),
+        { scroll: false },
+      );
     },
-    [filters, params, pathname, router],
+    [filters, params, pathname, router, defaultPreset],
   );
 
   const clearFilter = React.useCallback(
     (key: keyof ReportFilters | "date") => {
       const patch: Partial<ReportFilters> =
         key === "date" || key === "preset"
-          ? { preset: DEFAULT_PRESET, from: "", to: "" }
+          ? { preset: defaultPreset, from: "", to: "" }
           : key === "dateField"
             ? { dateField: DEFAULT_DATE_FIELD }
             : key === "countries"
@@ -161,7 +178,7 @@ export function useReportFilters(): ReportData {
               : { [key]: undefined };
       setFilters(patch);
     },
-    [setFilters],
+    [setFilters, defaultPreset],
   );
 
   const reset = React.useCallback(() => {
@@ -172,7 +189,7 @@ export function useReportFilters(): ReportData {
   }, [params, pathname, router]);
 
   const dirty =
-    filters.preset !== DEFAULT_PRESET ||
+    filters.preset !== defaultPreset ||
     filters.dateField !== DEFAULT_DATE_FIELD ||
     filters.countries.length > 0 ||
     !!filters.merchantId ||
@@ -180,7 +197,7 @@ export function useReportFilters(): ReportData {
     !!filters.agentId;
 
   const activeCount =
-    (filters.preset !== DEFAULT_PRESET ? 1 : 0) +
+    (filters.preset !== defaultPreset ? 1 : 0) +
     (filters.dateField !== DEFAULT_DATE_FIELD ? 1 : 0) +
     (filters.countries.length > 0 ? 1 : 0) +
     (filters.merchantId ? 1 : 0) +
@@ -222,6 +239,7 @@ export function useReportFilters(): ReportData {
 
   return {
     filters,
+    defaultPreset,
     setFilters,
     clearFilter,
     reset,

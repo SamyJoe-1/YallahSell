@@ -2970,14 +2970,16 @@ export class OrdersService {
         occurredAt: Date;
         actorLabel: string | null;
         action: string;
+        summary: string | null;
         diffJson: string | null;
       }>
     >`
       SELECT occurred_at AS occurredAt, actor_label AS actorLabel, action,
-             diff_json AS diffJson
+             summary, diff_json AS diffJson
         FROM activity_log
        WHERE entity_type = 'order' AND entity_id = ${id.toString()}
-         AND action IN ('order.status_changed', 'order.reset', 'order.dispatch_changed', 'order.refunded')
+         AND (action IN ('order.status_changed', 'order.reset', 'order.dispatch_changed', 'order.refunded')
+              OR (action = 'order.contacted' AND summary LIKE '%(order moved to %'))
        ORDER BY occurred_at ASC, id ASC
        LIMIT ${limit}
     `;
