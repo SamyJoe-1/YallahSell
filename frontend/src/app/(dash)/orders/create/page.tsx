@@ -25,8 +25,10 @@ import {
   TYPE_LABEL,
   type OrderType,
 } from "@/lib/api/orders";
+import { fetchInHouseMerchants } from "@/lib/api/settings";
 import {
   createOrder,
+  fetchFeeProfileScope,
   fetchFeeProfiles,
   type FeeProfileOption,
 } from "@/lib/api/order-intake";
@@ -106,6 +108,7 @@ export default function CreateOrderPage() {
   const [busy, setBusy] = React.useState(false);
 
   const needsProfile = type !== "drop_shipping";
+  const presetProfile = React.useRef("");
 
   /* ── Country list. Reuses the dial-code document: it already carries every
         active country with a prefix, which is exactly the set an order may be
@@ -174,9 +177,56 @@ export default function CreateOrderPage() {
       return;
     }
     fetchFeeProfiles(type, Number(countryId))
-      .then(setProfiles)
+      .then((rows) => {
+        setProfiles(rows);
+        const want = presetProfile.current;
+        if (want && rows.some((p) => String(p.id) === want)) {
+          setFeeProfileId(want);
+        }
+        presetProfile.current = "";
+      })
       .catch(() => setProfiles([]));
   }, [type, countryId, needsProfile]);
+
+  /* ── Cold Orders preset. Opened from /orders/cold the form arrives already
+        scoped: the merchant is the FIRST in-house account (Settings → YallahSell
+        Merchants) and the fee profile is the one named by
+        NEXT_PUBLIC_COLD_FEE_PROFILE_ID. The profile fixes the order type (a
+        profile belongs to one operation), so the type is found by looking the id
+        up per type. Everything stays editable; any failure leaves a blank form. */
+  const cold = base === "/orders/cold";
+  const COLD_PROFILE_ID = process.env.NEXT_PUBLIC_COLD_FEE_PROFILE_ID?.trim() ?? "";
+  const coldApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (!cold || coldApplied.current || !countryId) return;
+    coldApplied.current = true;
+    void (async () => {
+      try {
+        const ids = await fetchInHouseMerchants();
+        const first = ids[0];
+        if (first) {
+          setMerchantId(first);
+          const hit = (await fetchOrderMarketers(first)).find((m) => m.id === first);
+          setMerchantLabel(hit?.label ?? `#${first}`);
+        }
+      } catch {
+        /* no settings access — agent picks the merchant */
+      }
+      if (!COLD_PROFILE_ID) return;
+      try {
+        const scope = await fetchFeeProfileScope(Number(COLD_PROFILE_ID));
+        if (!scope) {
+          notify.error(`Cold fee profile ${COLD_PROFILE_ID} does not exist.`);
+          return;
+        }
+        presetProfile.current = COLD_PROFILE_ID;
+        setCountryId(String(scope.countryId));
+        setType(scope.operation);
+      } catch (e) {
+        notify.error(friendlyMessage(e).message);
+      }
+    })();
+  }, [cold, countryId, COLD_PROFILE_ID]);
 
   /** Wipe everything the customer typed, keep the SCOPE they set up. */
   const resetClient = (): void => {

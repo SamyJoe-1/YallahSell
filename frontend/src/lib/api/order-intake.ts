@@ -43,6 +43,21 @@ export function fetchFeeProfiles(
   ).then((r) => r.orderFeeProfiles);
 }
 
+/** Country + operation a profile belongs to; null when the id doesn't exist. */
+export function fetchFeeProfileScope(
+  id: number,
+): Promise<{ id: number; countryId: number; operation: OrderType } | null> {
+  return gql<{
+    orderFeeProfileScope: { id: number; countryId: number; operation: OrderType } | null;
+  }>(
+    `query OrderFeeProfileScope($id: Int!) {
+       orderFeeProfileScope(id: $id) { id countryId operation }
+     }`,
+    { id },
+    { auth: true },
+  ).then((r) => r.orderFeeProfileScope);
+}
+
 export interface CreateOrderPayload {
   type: OrderType;
   merchantId: string;

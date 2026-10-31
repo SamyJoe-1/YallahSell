@@ -34,6 +34,7 @@ import {
   CreatedOrderModel,
   ImportOrdersInput,
   OrderFeeProfileOptionModel,
+  OrderFeeProfileScopeModel,
   OrderImportColumnModel,
   OrderImportResultModel,
   OrderImportScopeInput,
@@ -74,6 +75,15 @@ export class OrderIntakeResolver {
     @Args('countryId', { type: () => Int }) countryId: number,
   ): Promise<OrderFeeProfileOptionModel[]> {
     return this.creates.feeProfiles(type as OrderType, countryId);
+  }
+
+  /** Country + operation of one fee profile (for the Cold Orders preset). */
+  @Query(() => OrderFeeProfileScopeModel, { nullable: true })
+  @Permissions('orders.create')
+  orderFeeProfileScope(
+    @Args('id', { type: () => Int }) id: number,
+  ): Promise<OrderFeeProfileScopeModel | null> {
+    return this.creates.feeProfileScope(id);
   }
 
   /**

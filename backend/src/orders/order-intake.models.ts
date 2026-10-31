@@ -146,6 +146,15 @@ export class OrderFeeProfileOptionModel {
   payment!: boolean;
 }
 
+/** Where one fee profile lives — lets a preset pick its country and type. */
+@ObjectType('OrderFeeProfileScope')
+export class OrderFeeProfileScopeModel {
+  @Field(() => Int) id!: number;
+  @Field(() => Int) countryId!: number;
+  @Field({ description: 'call_center | logistic | full_operation' })
+  operation!: string;
+}
+
 /* ══════════════════════════════════════════════════════════════════════════
  * BULK IMPORT — shared scope
  * ══════════════════════════════════════════════════════════════════════════ */

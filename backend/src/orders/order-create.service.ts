@@ -254,6 +254,16 @@ export class OrderCreateService {
     }));
   }
 
+  /** Country + operation of one profile (primary-key read), or null. */
+  async feeProfileScope(
+    id: number,
+  ): Promise<{ id: number; countryId: number; operation: string } | null> {
+    return this.db.profileFee.findUnique({
+      where: { id },
+      select: { id: true, countryId: true, operation: true },
+    });
+  }
+
   /* ══════════════════════════════════════════════════════════════════════
    * THE CLIENT ROW
    * ══════════════════════════════════════════════════════════════════════ */
