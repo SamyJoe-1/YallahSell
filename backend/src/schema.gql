@@ -3678,6 +3678,14 @@ type OrderFeeProfileOption {
   payment: Boolean!
 }
 
+type OrderFeeProfileScope {
+  countryId: Int!
+  id: Int!
+
+  """call_center | logistic | full_operation"""
+  operation: String!
+}
+
 type OrderImportColumn {
   """
   Header fragments that identify this field in SOMEONE ELSE’S sheet. The client’s auto-mapper scores against these.
@@ -5064,6 +5072,7 @@ type Query {
   What is attached to these orders, and may they be archived at all — drives the Delete confirmation.
   """
   orderDeletePreview(orderIds: [ID!]!): OrderDeletePreview!
+  orderFeeProfileScope(id: Int!): OrderFeeProfileScope
 
   """
   Fee profiles that may be attached to a new order of this type in this country. Empty for drop_shipping, which takes none. Reference tier, cached 30d.

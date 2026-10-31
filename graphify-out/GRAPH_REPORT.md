@@ -1,12 +1,18 @@
-# Graph Report - .  (2026-10-25)
+# Graph Report - clickshare_new  (2026-10-31)
 
 ## Corpus Check
-- Large corpus: 2250 files · ~5,502,526 words. Semantic extraction will be expensive (many Claude tokens). Consider running on a subfolder.
+- 1861 files · ~5,643,859 words
+- Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 23876 nodes · 42623 edges · 684 communities (542 shown, 142 thin omitted)
-- Extraction: 99% EXTRACTED · 1% INFERRED · 0% AMBIGUOUS · INFERRED: 226 edges (avg confidence: 0.77)
+- 30286 nodes · 49641 edges · 1037 communities (886 shown, 151 thin omitted)
+- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 231 edges (avg confidence: 0.77)
 - Token cost: 0 input · 0 output
+
+## Graph Freshness
+- Built from commit: `17b2e36f`
+- Run `git rev-parse HEAD` and compare to check if the graph is stale.
+- Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - [[_COMMUNITY_index.d.ts  AnyNull|index.d.ts / AnyNull]]
@@ -636,30 +642,381 @@
 - [[_COMMUNITY_size|size]]
 - [[_COMMUNITY_contentType|contentType]]
 - [[_COMMUNITY_size|size]]
+- [[_COMMUNITY_Community 684|Community 684]]
+- [[_COMMUNITY_Community 685|Community 685]]
+- [[_COMMUNITY_Community 686|Community 686]]
+- [[_COMMUNITY_Community 687|Community 687]]
+- [[_COMMUNITY_Community 688|Community 688]]
+- [[_COMMUNITY_Community 689|Community 689]]
+- [[_COMMUNITY_Community 690|Community 690]]
+- [[_COMMUNITY_Community 691|Community 691]]
+- [[_COMMUNITY_Community 692|Community 692]]
+- [[_COMMUNITY_Community 693|Community 693]]
+- [[_COMMUNITY_Community 694|Community 694]]
+- [[_COMMUNITY_Community 695|Community 695]]
+- [[_COMMUNITY_Community 696|Community 696]]
+- [[_COMMUNITY_Community 697|Community 697]]
+- [[_COMMUNITY_Community 698|Community 698]]
+- [[_COMMUNITY_Community 699|Community 699]]
+- [[_COMMUNITY_Community 700|Community 700]]
+- [[_COMMUNITY_Community 701|Community 701]]
+- [[_COMMUNITY_Community 702|Community 702]]
+- [[_COMMUNITY_Community 703|Community 703]]
+- [[_COMMUNITY_Community 704|Community 704]]
+- [[_COMMUNITY_Community 705|Community 705]]
+- [[_COMMUNITY_Community 706|Community 706]]
+- [[_COMMUNITY_Community 707|Community 707]]
+- [[_COMMUNITY_Community 708|Community 708]]
+- [[_COMMUNITY_Community 709|Community 709]]
+- [[_COMMUNITY_Community 710|Community 710]]
+- [[_COMMUNITY_Community 711|Community 711]]
+- [[_COMMUNITY_Community 712|Community 712]]
+- [[_COMMUNITY_Community 713|Community 713]]
+- [[_COMMUNITY_Community 714|Community 714]]
+- [[_COMMUNITY_Community 715|Community 715]]
+- [[_COMMUNITY_Community 716|Community 716]]
+- [[_COMMUNITY_Community 717|Community 717]]
+- [[_COMMUNITY_Community 718|Community 718]]
+- [[_COMMUNITY_Community 719|Community 719]]
+- [[_COMMUNITY_Community 720|Community 720]]
+- [[_COMMUNITY_Community 721|Community 721]]
+- [[_COMMUNITY_Community 722|Community 722]]
+- [[_COMMUNITY_Community 723|Community 723]]
+- [[_COMMUNITY_Community 724|Community 724]]
+- [[_COMMUNITY_Community 725|Community 725]]
+- [[_COMMUNITY_Community 726|Community 726]]
+- [[_COMMUNITY_Community 727|Community 727]]
+- [[_COMMUNITY_Community 728|Community 728]]
+- [[_COMMUNITY_Community 729|Community 729]]
+- [[_COMMUNITY_Community 730|Community 730]]
+- [[_COMMUNITY_Community 731|Community 731]]
+- [[_COMMUNITY_Community 732|Community 732]]
+- [[_COMMUNITY_Community 733|Community 733]]
+- [[_COMMUNITY_Community 734|Community 734]]
+- [[_COMMUNITY_Community 735|Community 735]]
+- [[_COMMUNITY_Community 736|Community 736]]
+- [[_COMMUNITY_Community 737|Community 737]]
+- [[_COMMUNITY_Community 738|Community 738]]
+- [[_COMMUNITY_Community 739|Community 739]]
+- [[_COMMUNITY_Community 740|Community 740]]
+- [[_COMMUNITY_Community 741|Community 741]]
+- [[_COMMUNITY_Community 742|Community 742]]
+- [[_COMMUNITY_Community 743|Community 743]]
+- [[_COMMUNITY_Community 744|Community 744]]
+- [[_COMMUNITY_Community 745|Community 745]]
+- [[_COMMUNITY_Community 746|Community 746]]
+- [[_COMMUNITY_Community 747|Community 747]]
+- [[_COMMUNITY_Community 748|Community 748]]
+- [[_COMMUNITY_Community 749|Community 749]]
+- [[_COMMUNITY_Community 750|Community 750]]
+- [[_COMMUNITY_Community 751|Community 751]]
+- [[_COMMUNITY_Community 752|Community 752]]
+- [[_COMMUNITY_Community 753|Community 753]]
+- [[_COMMUNITY_Community 754|Community 754]]
+- [[_COMMUNITY_Community 755|Community 755]]
+- [[_COMMUNITY_Community 756|Community 756]]
+- [[_COMMUNITY_Community 757|Community 757]]
+- [[_COMMUNITY_Community 758|Community 758]]
+- [[_COMMUNITY_Community 759|Community 759]]
+- [[_COMMUNITY_Community 760|Community 760]]
+- [[_COMMUNITY_Community 761|Community 761]]
+- [[_COMMUNITY_Community 762|Community 762]]
+- [[_COMMUNITY_Community 763|Community 763]]
+- [[_COMMUNITY_Community 764|Community 764]]
+- [[_COMMUNITY_Community 765|Community 765]]
+- [[_COMMUNITY_Community 766|Community 766]]
+- [[_COMMUNITY_Community 767|Community 767]]
+- [[_COMMUNITY_Community 768|Community 768]]
+- [[_COMMUNITY_Community 769|Community 769]]
+- [[_COMMUNITY_Community 770|Community 770]]
+- [[_COMMUNITY_Community 771|Community 771]]
+- [[_COMMUNITY_Community 772|Community 772]]
+- [[_COMMUNITY_Community 773|Community 773]]
+- [[_COMMUNITY_Community 774|Community 774]]
+- [[_COMMUNITY_Community 775|Community 775]]
+- [[_COMMUNITY_Community 776|Community 776]]
+- [[_COMMUNITY_Community 777|Community 777]]
+- [[_COMMUNITY_Community 778|Community 778]]
+- [[_COMMUNITY_Community 779|Community 779]]
+- [[_COMMUNITY_Community 780|Community 780]]
+- [[_COMMUNITY_Community 781|Community 781]]
+- [[_COMMUNITY_Community 782|Community 782]]
+- [[_COMMUNITY_Community 783|Community 783]]
+- [[_COMMUNITY_Community 784|Community 784]]
+- [[_COMMUNITY_Community 785|Community 785]]
+- [[_COMMUNITY_Community 786|Community 786]]
+- [[_COMMUNITY_Community 787|Community 787]]
+- [[_COMMUNITY_Community 788|Community 788]]
+- [[_COMMUNITY_Community 789|Community 789]]
+- [[_COMMUNITY_Community 790|Community 790]]
+- [[_COMMUNITY_Community 791|Community 791]]
+- [[_COMMUNITY_Community 792|Community 792]]
+- [[_COMMUNITY_Community 793|Community 793]]
+- [[_COMMUNITY_Community 794|Community 794]]
+- [[_COMMUNITY_Community 795|Community 795]]
+- [[_COMMUNITY_Community 796|Community 796]]
+- [[_COMMUNITY_Community 797|Community 797]]
+- [[_COMMUNITY_Community 798|Community 798]]
+- [[_COMMUNITY_Community 799|Community 799]]
+- [[_COMMUNITY_Community 800|Community 800]]
+- [[_COMMUNITY_Community 801|Community 801]]
+- [[_COMMUNITY_Community 802|Community 802]]
+- [[_COMMUNITY_Community 803|Community 803]]
+- [[_COMMUNITY_Community 804|Community 804]]
+- [[_COMMUNITY_Community 805|Community 805]]
+- [[_COMMUNITY_Community 806|Community 806]]
+- [[_COMMUNITY_Community 807|Community 807]]
+- [[_COMMUNITY_Community 808|Community 808]]
+- [[_COMMUNITY_Community 809|Community 809]]
+- [[_COMMUNITY_Community 810|Community 810]]
+- [[_COMMUNITY_Community 811|Community 811]]
+- [[_COMMUNITY_Community 812|Community 812]]
+- [[_COMMUNITY_Community 813|Community 813]]
+- [[_COMMUNITY_Community 814|Community 814]]
+- [[_COMMUNITY_Community 815|Community 815]]
+- [[_COMMUNITY_Community 816|Community 816]]
+- [[_COMMUNITY_Community 817|Community 817]]
+- [[_COMMUNITY_Community 818|Community 818]]
+- [[_COMMUNITY_Community 819|Community 819]]
+- [[_COMMUNITY_Community 820|Community 820]]
+- [[_COMMUNITY_Community 821|Community 821]]
+- [[_COMMUNITY_Community 822|Community 822]]
+- [[_COMMUNITY_Community 823|Community 823]]
+- [[_COMMUNITY_Community 824|Community 824]]
+- [[_COMMUNITY_Community 825|Community 825]]
+- [[_COMMUNITY_Community 826|Community 826]]
+- [[_COMMUNITY_Community 827|Community 827]]
+- [[_COMMUNITY_Community 828|Community 828]]
+- [[_COMMUNITY_Community 829|Community 829]]
+- [[_COMMUNITY_Community 830|Community 830]]
+- [[_COMMUNITY_Community 831|Community 831]]
+- [[_COMMUNITY_Community 832|Community 832]]
+- [[_COMMUNITY_Community 833|Community 833]]
+- [[_COMMUNITY_Community 834|Community 834]]
+- [[_COMMUNITY_Community 835|Community 835]]
+- [[_COMMUNITY_Community 836|Community 836]]
+- [[_COMMUNITY_Community 837|Community 837]]
+- [[_COMMUNITY_Community 838|Community 838]]
+- [[_COMMUNITY_Community 839|Community 839]]
+- [[_COMMUNITY_Community 840|Community 840]]
+- [[_COMMUNITY_Community 841|Community 841]]
+- [[_COMMUNITY_Community 842|Community 842]]
+- [[_COMMUNITY_Community 843|Community 843]]
+- [[_COMMUNITY_Community 844|Community 844]]
+- [[_COMMUNITY_Community 845|Community 845]]
+- [[_COMMUNITY_Community 846|Community 846]]
+- [[_COMMUNITY_Community 847|Community 847]]
+- [[_COMMUNITY_Community 848|Community 848]]
+- [[_COMMUNITY_Community 849|Community 849]]
+- [[_COMMUNITY_Community 850|Community 850]]
+- [[_COMMUNITY_Community 851|Community 851]]
+- [[_COMMUNITY_Community 852|Community 852]]
+- [[_COMMUNITY_Community 853|Community 853]]
+- [[_COMMUNITY_Community 854|Community 854]]
+- [[_COMMUNITY_Community 855|Community 855]]
+- [[_COMMUNITY_Community 856|Community 856]]
+- [[_COMMUNITY_Community 857|Community 857]]
+- [[_COMMUNITY_Community 858|Community 858]]
+- [[_COMMUNITY_Community 859|Community 859]]
+- [[_COMMUNITY_Community 860|Community 860]]
+- [[_COMMUNITY_Community 861|Community 861]]
+- [[_COMMUNITY_Community 862|Community 862]]
+- [[_COMMUNITY_Community 863|Community 863]]
+- [[_COMMUNITY_Community 864|Community 864]]
+- [[_COMMUNITY_Community 865|Community 865]]
+- [[_COMMUNITY_Community 866|Community 866]]
+- [[_COMMUNITY_Community 867|Community 867]]
+- [[_COMMUNITY_Community 868|Community 868]]
+- [[_COMMUNITY_Community 869|Community 869]]
+- [[_COMMUNITY_Community 870|Community 870]]
+- [[_COMMUNITY_Community 871|Community 871]]
+- [[_COMMUNITY_Community 872|Community 872]]
+- [[_COMMUNITY_Community 873|Community 873]]
+- [[_COMMUNITY_Community 874|Community 874]]
+- [[_COMMUNITY_Community 875|Community 875]]
+- [[_COMMUNITY_Community 876|Community 876]]
+- [[_COMMUNITY_Community 877|Community 877]]
+- [[_COMMUNITY_Community 878|Community 878]]
+- [[_COMMUNITY_Community 879|Community 879]]
+- [[_COMMUNITY_Community 880|Community 880]]
+- [[_COMMUNITY_Community 881|Community 881]]
+- [[_COMMUNITY_Community 882|Community 882]]
+- [[_COMMUNITY_Community 883|Community 883]]
+- [[_COMMUNITY_Community 884|Community 884]]
+- [[_COMMUNITY_Community 885|Community 885]]
+- [[_COMMUNITY_Community 886|Community 886]]
+- [[_COMMUNITY_Community 887|Community 887]]
+- [[_COMMUNITY_Community 888|Community 888]]
+- [[_COMMUNITY_Community 889|Community 889]]
+- [[_COMMUNITY_Community 890|Community 890]]
+- [[_COMMUNITY_Community 891|Community 891]]
+- [[_COMMUNITY_Community 892|Community 892]]
+- [[_COMMUNITY_Community 893|Community 893]]
+- [[_COMMUNITY_Community 894|Community 894]]
+- [[_COMMUNITY_Community 895|Community 895]]
+- [[_COMMUNITY_Community 896|Community 896]]
+- [[_COMMUNITY_Community 897|Community 897]]
+- [[_COMMUNITY_Community 898|Community 898]]
+- [[_COMMUNITY_Community 899|Community 899]]
+- [[_COMMUNITY_Community 900|Community 900]]
+- [[_COMMUNITY_Community 901|Community 901]]
+- [[_COMMUNITY_Community 902|Community 902]]
+- [[_COMMUNITY_Community 903|Community 903]]
+- [[_COMMUNITY_Community 904|Community 904]]
+- [[_COMMUNITY_Community 905|Community 905]]
+- [[_COMMUNITY_Community 906|Community 906]]
+- [[_COMMUNITY_Community 907|Community 907]]
+- [[_COMMUNITY_Community 908|Community 908]]
+- [[_COMMUNITY_Community 909|Community 909]]
+- [[_COMMUNITY_Community 910|Community 910]]
+- [[_COMMUNITY_Community 911|Community 911]]
+- [[_COMMUNITY_Community 912|Community 912]]
+- [[_COMMUNITY_Community 913|Community 913]]
+- [[_COMMUNITY_Community 914|Community 914]]
+- [[_COMMUNITY_Community 915|Community 915]]
+- [[_COMMUNITY_Community 916|Community 916]]
+- [[_COMMUNITY_Community 917|Community 917]]
+- [[_COMMUNITY_Community 918|Community 918]]
+- [[_COMMUNITY_Community 919|Community 919]]
+- [[_COMMUNITY_Community 920|Community 920]]
+- [[_COMMUNITY_Community 921|Community 921]]
+- [[_COMMUNITY_Community 922|Community 922]]
+- [[_COMMUNITY_Community 923|Community 923]]
+- [[_COMMUNITY_Community 924|Community 924]]
+- [[_COMMUNITY_Community 925|Community 925]]
+- [[_COMMUNITY_Community 926|Community 926]]
+- [[_COMMUNITY_Community 927|Community 927]]
+- [[_COMMUNITY_Community 928|Community 928]]
+- [[_COMMUNITY_Community 929|Community 929]]
+- [[_COMMUNITY_Community 930|Community 930]]
+- [[_COMMUNITY_Community 931|Community 931]]
+- [[_COMMUNITY_Community 932|Community 932]]
+- [[_COMMUNITY_Community 933|Community 933]]
+- [[_COMMUNITY_Community 934|Community 934]]
+- [[_COMMUNITY_Community 935|Community 935]]
+- [[_COMMUNITY_Community 936|Community 936]]
+- [[_COMMUNITY_Community 937|Community 937]]
+- [[_COMMUNITY_Community 938|Community 938]]
+- [[_COMMUNITY_Community 939|Community 939]]
+- [[_COMMUNITY_Community 940|Community 940]]
+- [[_COMMUNITY_Community 941|Community 941]]
+- [[_COMMUNITY_Community 942|Community 942]]
+- [[_COMMUNITY_Community 943|Community 943]]
+- [[_COMMUNITY_Community 944|Community 944]]
+- [[_COMMUNITY_Community 945|Community 945]]
+- [[_COMMUNITY_Community 946|Community 946]]
+- [[_COMMUNITY_Community 947|Community 947]]
+- [[_COMMUNITY_Community 948|Community 948]]
+- [[_COMMUNITY_Community 949|Community 949]]
+- [[_COMMUNITY_Community 950|Community 950]]
+- [[_COMMUNITY_Community 951|Community 951]]
+- [[_COMMUNITY_Community 952|Community 952]]
+- [[_COMMUNITY_Community 953|Community 953]]
+- [[_COMMUNITY_Community 954|Community 954]]
+- [[_COMMUNITY_Community 955|Community 955]]
+- [[_COMMUNITY_Community 956|Community 956]]
+- [[_COMMUNITY_Community 957|Community 957]]
+- [[_COMMUNITY_Community 958|Community 958]]
+- [[_COMMUNITY_Community 959|Community 959]]
+- [[_COMMUNITY_Community 960|Community 960]]
+- [[_COMMUNITY_Community 961|Community 961]]
+- [[_COMMUNITY_Community 962|Community 962]]
+- [[_COMMUNITY_Community 963|Community 963]]
+- [[_COMMUNITY_Community 964|Community 964]]
+- [[_COMMUNITY_Community 965|Community 965]]
+- [[_COMMUNITY_Community 966|Community 966]]
+- [[_COMMUNITY_Community 967|Community 967]]
+- [[_COMMUNITY_Community 968|Community 968]]
+- [[_COMMUNITY_Community 969|Community 969]]
+- [[_COMMUNITY_Community 970|Community 970]]
+- [[_COMMUNITY_Community 971|Community 971]]
+- [[_COMMUNITY_Community 972|Community 972]]
+- [[_COMMUNITY_Community 973|Community 973]]
+- [[_COMMUNITY_Community 974|Community 974]]
+- [[_COMMUNITY_Community 975|Community 975]]
+- [[_COMMUNITY_Community 976|Community 976]]
+- [[_COMMUNITY_Community 977|Community 977]]
+- [[_COMMUNITY_Community 978|Community 978]]
+- [[_COMMUNITY_Community 979|Community 979]]
+- [[_COMMUNITY_Community 980|Community 980]]
+- [[_COMMUNITY_Community 981|Community 981]]
+- [[_COMMUNITY_Community 982|Community 982]]
+- [[_COMMUNITY_Community 983|Community 983]]
+- [[_COMMUNITY_Community 984|Community 984]]
+- [[_COMMUNITY_Community 985|Community 985]]
+- [[_COMMUNITY_Community 986|Community 986]]
+- [[_COMMUNITY_Community 987|Community 987]]
+- [[_COMMUNITY_Community 988|Community 988]]
+- [[_COMMUNITY_Community 989|Community 989]]
+- [[_COMMUNITY_Community 990|Community 990]]
+- [[_COMMUNITY_Community 991|Community 991]]
+- [[_COMMUNITY_Community 992|Community 992]]
+- [[_COMMUNITY_Community 993|Community 993]]
+- [[_COMMUNITY_Community 994|Community 994]]
+- [[_COMMUNITY_Community 995|Community 995]]
+- [[_COMMUNITY_Community 996|Community 996]]
+- [[_COMMUNITY_Community 997|Community 997]]
+- [[_COMMUNITY_Community 998|Community 998]]
+- [[_COMMUNITY_Community 999|Community 999]]
+- [[_COMMUNITY_Community 1000|Community 1000]]
+- [[_COMMUNITY_Community 1001|Community 1001]]
+- [[_COMMUNITY_Community 1002|Community 1002]]
+- [[_COMMUNITY_Community 1003|Community 1003]]
+- [[_COMMUNITY_Community 1004|Community 1004]]
+- [[_COMMUNITY_Community 1005|Community 1005]]
+- [[_COMMUNITY_Community 1006|Community 1006]]
+- [[_COMMUNITY_Community 1007|Community 1007]]
+- [[_COMMUNITY_Community 1008|Community 1008]]
+- [[_COMMUNITY_Community 1009|Community 1009]]
+- [[_COMMUNITY_Community 1010|Community 1010]]
+- [[_COMMUNITY_Community 1011|Community 1011]]
+- [[_COMMUNITY_Community 1012|Community 1012]]
+- [[_COMMUNITY_Community 1013|Community 1013]]
+- [[_COMMUNITY_Community 1014|Community 1014]]
+- [[_COMMUNITY_Community 1015|Community 1015]]
+- [[_COMMUNITY_Community 1016|Community 1016]]
+- [[_COMMUNITY_Community 1017|Community 1017]]
+- [[_COMMUNITY_Community 1018|Community 1018]]
+- [[_COMMUNITY_Community 1019|Community 1019]]
+- [[_COMMUNITY_Community 1020|Community 1020]]
+- [[_COMMUNITY_Community 1021|Community 1021]]
+- [[_COMMUNITY_Community 1022|Community 1022]]
+- [[_COMMUNITY_Community 1023|Community 1023]]
+- [[_COMMUNITY_Community 1024|Community 1024]]
+- [[_COMMUNITY_Community 1025|Community 1025]]
+- [[_COMMUNITY_Community 1026|Community 1026]]
+- [[_COMMUNITY_Community 1027|Community 1027]]
+- [[_COMMUNITY_Community 1028|Community 1028]]
+- [[_COMMUNITY_Community 1029|Community 1029]]
+- [[_COMMUNITY_Community 1030|Community 1030]]
+- [[_COMMUNITY_Community 1031|Community 1031]]
+- [[_COMMUNITY_Community 1032|Community 1032]]
+- [[_COMMUNITY_Community 1033|Community 1033]]
+- [[_COMMUNITY_Community 1034|Community 1034]]
 
 ## God Nodes (most connected - your core abstractions)
 1. `_()` - 485 edges
 2. `_()` - 485 edges
 3. `$()` - 453 edges
 4. `$()` - 453 edges
-5. `AuthContextUser` - 272 edges
-6. `CacheService` - 190 edges
-7. `CatalogPrismaService` - 178 edges
-8. `useI18n()` - 138 edges
-9. `useI18n()` - 115 edges
-10. `Button` - 113 edges
+5. `AuthContextUser` - 282 edges
+6. `CacheService` - 212 edges
+7. `CatalogPrismaService` - 196 edges
+8. `useI18n()` - 141 edges
+9. `useI18n()` - 118 edges
+10. `Button` - 115 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `ChartFrame()` --calls--> `CHILDREN`  [INFERRED]
   frontend/src/components/charts/primitives.tsx → backend/scripts/restore-merchant-orders.mjs
+- `main()` --calls--> `mk()`  [INFERRED]
+  backend/src/cli/sku-seeder.ts → api/src/security/security.spec.ts
+- `main()` --calls--> `mk()`  [INFERRED]
+  backend/scripts/notifications-smoke.mjs → api/src/security/security.spec.ts
 - `main()` --calls--> `BAND`  [INFERRED]
   backend/scripts/notifications-smoke.mjs → frontend/src/components/analytics/RateCell.tsx
 - `main()` --calls--> `saveProduct()`  [INFERRED]
   backend/scripts/signals-smoke.mjs → frontend/src/lib/api/products.ts
-- `resolveDateWindow()` --calls--> `addDays()`  [INFERRED]
-  backend/src/admin/admin.util.ts → frontend/src/lib/analytics/range.ts
-- `StoreFrame()` --calls--> `hex()`  [INFERRED]
-  products-frontend/src/components/store/StoreFrame.tsx → backend/src/catalog/catalog.product.service.ts
 
 ## Import Cycles
 - 1-file cycle: `frontend/src/app/(dash)/orders/cold/[id]/page.tsx -> frontend/src/app/(dash)/orders/cold/[id]/page.tsx`
@@ -674,11 +1031,11 @@
 - **Blog layered protection** — blog_security_cloudflare_layer, blog_security_stored_xss, blog_security_rate_limits_fail_open, blog_deploy_nginx_routing [INFERRED 0.85]
 - **Backend cache flush to storefront and blog revalidation** — backend_stack_redis_cache, products_frontend_stack_isr_revalidation, blog_deploy_revalidation [INFERRED 0.75]
 
-## Communities (684 total, 142 thin omitted)
+## Communities (1037 total, 151 thin omitted)
 
 ### Community 0 - "index.d.ts / AnyNull"
 Cohesion: 0.00
-Nodes (7837): AnyNull, At, AtBasic, AtLeast, AtLoose, AtStrict, BatchPayload, BigIntFieldRefInput (+7829 more)
+Nodes (7844): AnyNull, At, AtBasic, AtLeast, AtLoose, AtStrict, BatchPayload, BigIntFieldRefInput (+7836 more)
 
 ### Community 1 - "index.d.ts / AnyNull"
 Cohesion: 0.00
@@ -686,7 +1043,7 @@ Nodes (865): AnyNull, At, AtBasic, AtLeast, AtLoose, AtStrict, BatchPayload, Big
 
 ### Community 2 - "orders.ts / page.tsx"
 Cohesion: 0.01
-Nodes (244): PRESET_LABELS, buildPills(), DATE_FIELD_OPTIONS, dateFieldLabel(), ENTITY_DEFS, FilterPopup(), labelCache, Pill (+236 more)
+Nodes (200): RateBandKind, buildPills(), DATE_FIELD_OPTIONS, dateFieldLabel(), ENTITY_DEFS, FilterPopup(), labelCache, Pill (+192 more)
 
 ### Community 3 - "client.d.ts / AccelerateEngineConfig"
 Cohesion: 0.01
@@ -694,147 +1051,147 @@ Nodes (324): AccelerateEngineConfig, AccelerateExtensionFetch, AccelerateExtensi
 
 ### Community 4 - "Button.tsx / Button"
 Cohesion: 0.02
-Nodes (244): AccountManagerOption, ActivityActorOption, AdminAreaRow, AdminBannerRow, AdminCategoryRow, AdminCityRow, AdminCollectionRow, AdminCountryDetail (+236 more)
+Nodes (165): AdminAreaRow, AdminBannerRow, AdminCategoryRow, AdminCityRow, AdminCollectionRow, AdminCountryDetail, fetchBanner(), fetchCategory() (+157 more)
 
 ### Community 5 - "client.d.ts / AccelerateExtensionFetch"
 Cohesion: 0.01
 Nodes (313): AccelerateExtensionFetch, AccelerateExtensionFetchDecorator, Action, ActiveConnectorType, Aggregate, AllModelsToStringIndex, ApplyOmit, Args (+305 more)
 
 ### Community 6 - "CacheService / CatalogPrismaService"
-Cohesion: 0.02
-Nodes (86): ActivityConsumerService, ActivityService, DirectActivitySink, ensureActivityTopic(), KafkaActivitySink, ActivityAction, ActivityEvent, ActivityInput (+78 more)
+Cohesion: 0.01
+Nodes (146): ActivityConsumerService, ActivityService, DirectActivitySink, ensureActivityTopic(), KafkaActivitySink, ActivityAction, ActivityEvent, ActivityInput (+138 more)
 
 ### Community 7 - "landing.service.ts / landing.models.ts"
-Cohesion: 0.02
-Nodes (153): sanitizeDescription(), MEDIA, isBot(), MoneyModel, SkuSelectionModel, VarietyGroupModel, absoluteMediaUrl(), PUBLIC_CATALOG_URL (+145 more)
+Cohesion: 0.01
+Nodes (166): sanitizeDescription(), MEDIA, MoneyModel, SkuSelectionModel, absoluteMediaUrl(), PUBLIC_CATALOG_URL, COPY, DEFAULT_THEME (+158 more)
 
 ### Community 8 - "ProductForm.tsx / useDashboardUser()"
 Cohesion: 0.02
-Nodes (156): AdjustStockInput, describeVariety(), fetchProductHeader(), fetchProductStock(), fetchProductStockMovements(), MarketOfferInput, MarketSkuInput, ProductHeader (+148 more)
+Nodes (150): adjustSkuStock(), AdjustStockInput, describeVariety(), fetchProductHeader(), fetchProductStock(), fetchProductStockMovements(), fetchSkuStock(), MarketOfferInput (+142 more)
 
 ### Community 9 - "orders.service.ts / order-mutations.service.ts"
 Cohesion: 0.02
-Nodes (145): DriftRow, main(), SELECT, main(), NoChange, SELECT, Col, backoffMs() (+137 more)
+Nodes (156): main(), SELECT, main(), NoChange, SELECT, main(), backoffMs(), isTransientLockError() (+148 more)
 
 ### Community 10 - "landing.ts / LandingWizard.tsx"
 Cohesion: 0.02
-Nodes (153): checkStoreDomain(), connectStoreDomain(), convertLandingLead(), dismissLandingLead(), duplicateLandingPage(), fetchLandingLeads(), fetchLandingPage(), fetchLandingPages() (+145 more)
+Nodes (158): AdminUserRow, fetchProfileFeePicks(), ProfileFeePick, checkStoreDomain(), connectStoreDomain(), duplicateLandingPage(), fetchLandingPage(), fetchLandingPages() (+150 more)
 
 ### Community 11 - "useI18n() / useI18n()"
-Cohesion: 0.04
-Nodes (119): ACTION_LABELS, actionLabel(), actionOptionLabel(), GENERIC_VERB_LABELS, GENERIC_VERBS, SECTION_LABELS, SECTION_TONE, sectionLabel() (+111 more)
+Cohesion: 0.02
+Nodes (197): ACTION_LABELS, actionLabel(), actionOptionLabel(), GENERIC_VERB_LABELS, GENERIC_VERBS, SECTION_LABELS, SECTION_TONE, sectionLabel() (+189 more)
 
 ### Community 12 - "notify / useResource.ts"
-Cohesion: 0.02
-Nodes (123): archiveManyEntities(), CacheGroup, fetchCacheOverview(), fetchFlushPlan(), flushCache(), FlushPlan, FlushPlanStep, FlushResult (+115 more)
+Cohesion: 0.04
+Nodes (57): fetchIntegration(), fetchIntegrationFeeProfiles(), fetchIntegrationIntakeLog(), fetchIntegrations(), fetchIntegrationSheet(), fetchIntegrationSkus(), fetchSheetHeaders(), IntakeLogRow (+49 more)
 
 ### Community 13 - "AuthContextUser / orders.resolver.ts"
 Cohesion: 0.02
-Nodes (88): AuthContextUser, GoogleOAuthResolver, MediaResolver, NotificationFeedArgs, NotificationPageModel, NotificationPrefsInput, NotificationSettingsModel, NotificationUnreadCountsModel (+80 more)
+Nodes (83): accruedLiftFeeLines(), Dec, labelOf(), LIFT_FEE_KEYS, LIFT_FEES, LiftFeeLine, LiftFeeRates, liftRatesOf() (+75 more)
 
 ### Community 14 - "PostEditor.tsx / blog.ts"
-Cohesion: 0.02
-Nodes (98): Ads(), CreativeDraft, SlotCard(), BlogAdminPost, BlogAdminRow, BlogAdProvider, BlogAnalytics, BlogCategory (+90 more)
+Cohesion: 0.03
+Nodes (88): Ads(), CreativeDraft, SlotCard(), BlogAdminPost, BlogAdminRow, BlogAdProvider, BlogAnalytics, BlogCategory (+80 more)
 
 ### Community 15 - "qs-integration.resolver.ts / qs-shipment.service"
 Cohesion: 0.03
-Nodes (78): DispatchGate, DispatchGateRegistry, DispatchSource, AccountAttempt, chunk(), FirstHit, QsAccountRouter, StockPick (+70 more)
+Nodes (68): PageInfoModel, DispatchGate, DispatchGateRegistry, DispatchSource, QsAccountRouter, pageInfo(), QsAdminService, QsAttemptRow (+60 more)
 
 ### Community 16 - "Locale / catalog.product.service.ts"
-Cohesion: 0.03
-Nodes (91): Cursor, decodeCursor(), encodeCursor(), BannerRow, CategoryRow, CollectionRow, CountryRow, money() (+83 more)
+Cohesion: 0.02
+Nodes (106): DocContact, DocItem, ProductHitRow, ProductRow, SkuRow, CatalogCountsService, Cursor, decodeCursor() (+98 more)
 
 ### Community 17 - "$() / constructor()"
 Cohesion: 0.02
-Nodes (82): $(), ai(), Am(), an(), Bp(), bs(), clone(), _cloneInto() (+74 more)
+Nodes (70): $(), Ad(), ai(), Bp(), bs(), Cd(), clone(), _cloneInto() (+62 more)
 
 ### Community 18 - "DashboardShell.tsx / RegisterWizard.tsx"
 Cohesion: 0.02
-Nodes (102): authConfig(), AuthPayload, AuthUser, changeMyPassword(), completeMyProfile(), detectCountry(), login(), LoginResult (+94 more)
+Nodes (119): authConfig(), AuthPayload, changeMyPassword(), completeMyProfile(), detectCountry(), login(), LoginResult, loginWithGoogle() (+111 more)
 
 ### Community 19 - "$() / constructor()"
 Cohesion: 0.02
-Nodes (70): $(), Ad(), ai(), Bp(), bs(), Cd(), clone(), _cloneInto() (+62 more)
+Nodes (80): $(), Ad(), ai(), Am(), an(), Bp(), bs(), Cd() (+72 more)
 
 ### Community 20 - "_() / constructor()"
 Cohesion: 0.02
-Nodes (53): _(), aa(), Bm(), bs(), bu(), clone(), _cloneInto(), constructor() (+45 more)
+Nodes (57): _(), aa(), Bd(), Bm(), bs(), bu(), clone(), _cloneInto() (+49 more)
 
 ### Community 21 - "insights.service.ts / agents-performance.service"
-Cohesion: 0.04
-Nodes (83): AgentPerfAgentModel, AgentPerfDateModel, AgentPerfDetailModel, AgentPerfRowModel, AgentPerfSummaryModel, AgentPerfTrendBucketModel, AgentsPerformanceService, Cell (+75 more)
+Cohesion: 0.20
+Nodes (7): InsightsService, num(), grainSql(), ReportGrain, dateColumn(), ReportScope, scopeWhere()
 
 ### Community 22 - "ProductView.tsx / ProductView.tsx"
-Cohesion: 0.03
-Nodes (71): describeWindow(), EditorialBuy(), priceNumeral(), CountryOffer, ProductDetail, ProductSku, SkuSelection, submitServiceRequest() (+63 more)
+Cohesion: 0.04
+Nodes (54): EditorialBuy(), priceNumeral(), SkuSelection, VarietyGroup, VarietyValue, CONTACT, stripHtml(), activeGroups() (+46 more)
 
 ### Community 23 - "_() / constructor()"
 Cohesion: 0.02
-Nodes (45): _(), aa(), Bm(), bs(), bu(), clone(), _cloneInto(), constructor() (+37 more)
+Nodes (53): _(), aa(), Bm(), bs(), bu(), clone(), _cloneInto(), constructor() (+45 more)
 
 ### Community 24 - "StoreBlocks.tsx / store.ts"
 Cohesion: 0.04
-Nodes (89): generateMetadata(), StoreCart(), generateMetadata(), Sort, SORTS, StoreCategory(), generateMetadata(), StoreCheckout() (+81 more)
+Nodes (88): generateMetadata(), StoreCart(), generateMetadata(), Sort, SORTS, StoreCategory(), generateMetadata(), StoreCheckout() (+80 more)
 
 ### Community 25 - "AppException / app.exception.ts"
-Cohesion: 0.03
-Nodes (36): AdminExportController, TargetRow, AgentsPerformanceExportController, AuthThrottleService, GoogleProfile, GoogleService, assertActorOutranksTarget(), isAdminScoped() (+28 more)
+Cohesion: 0.02
+Nodes (77): AdminExportController, AdminExportService, ExportJobModel, TargetRow, AgentsPerformanceExportController, AgentsPerformanceExportService, JobState, AgentPerfPayloadModel (+69 more)
 
 ### Community 26 - "wallet.ts / invoices.ts"
-Cohesion: 0.03
-Nodes (77): BankAccountOption, BankAccountRow, decideInvoicePayment(), deleteBankAccount(), fetchBankAccountOptions(), fetchBankAccounts(), fetchInvoicePayments(), fetchMerchantInvoices() (+69 more)
+Cohesion: 0.04
+Nodes (81): BankAccountOption, decideInvoicePayment(), fetchBankAccountOptions(), fetchInvoicePayments(), fetchMerchantInvoices(), fetchMyInvoice(), fetchMyWithdrawable(), formatAmount() (+73 more)
 
 ### Community 27 - "landing.resolver.ts / integrations.resolver.ts"
-Cohesion: 0.06
-Nodes (47): Permissions(), PermissionsGuard, CacheGroupModel, FlushPlanModel, FlushPlanStepModel, FlushResultModel, RedisStatsModel, CacheAdminResolver (+39 more)
+Cohesion: 0.02
+Nodes (101): ApiAccessEnabledArgs, ApiAccessIdArgs, ApiAccessKeyModel, ApiAccessKeyPageModel, ApiAccessLimitArgs, ApiAccessListArgs, ApiAccessLogModel, ApiAccessLogPageModel (+93 more)
 
 ### Community 28 - "admin.product.service.ts / order-apply.service.t"
-Cohesion: 0.03
-Nodes (58): AnyOfferInput, DESCRIPTION_SANITIZE_OPTIONS, PreparedOffer, PreparedSku, SkuStockDelta, VarietyGroup, VarietyValue, BY_KEY (+50 more)
+Cohesion: 0.04
+Nodes (47): BY_KEY, FEE_OPTIONS, FeeGroup, FeeOption, findFeeOption(), GROUPS_FOR_OPERATION, isValidFeeAmount(), FeeOptionModel (+39 more)
 
 ### Community 29 - "catalog.ts / ListingView.tsx"
-Cohesion: 0.03
-Nodes (75): HeroSlider(), MarqueeRail(), CategoriesSection(), CollectionsSection(), CountriesSection(), BadgeColor, Banner, CATALOG_TAGS (+67 more)
+Cohesion: 0.04
+Nodes (76): localized(), CategoriesSection(), CollectionsSection(), CountriesSection(), BadgeColor, CATALOG_TAGS, CatalogFacets, CategoryTile (+68 more)
 
 ### Community 30 - "admin.resolver.ts / AdminResolver"
-Cohesion: 0.04
-Nodes (48): AdminArchiveArgs, AdminContentArgs, AdminExportArgs, AdminSetPasswordInput, ArchiveInput, ArchiveManyInput, AreaInput, AssignAccountManagerInput (+40 more)
+Cohesion: 0.01
+Nodes (170): AdminAccessService, AdminActivityService, AdminActivityArgs, AdminArchiveArgs, AdminAreasArgs, AdminCitiesArgs, AdminContentArgs, AdminCountriesArgs (+162 more)
 
 ### Community 31 - "DataTable.tsx / ExportDialog.tsx"
-Cohesion: 0.04
-Nodes (65): BOOL_FIELDS, coerceExtra(), ExportJob, EXTRA_EXPORT_ARGS, EXTRA_EXPORT_FIELDS, EXTRA_EXPORT_VARS, INT_FIELDS, pollExportJob() (+57 more)
+Cohesion: 0.14
+Nodes (18): BOOL_FIELDS, coerceExtra(), ExportJob, EXTRA_EXPORT_ARGS, EXTRA_EXPORT_FIELDS, EXTRA_EXPORT_VARS, INT_FIELDS, pollExportJob() (+10 more)
 
 ### Community 32 - "landing.ts / LandingRuntime.tsx"
 Cohesion: 0.05
-Nodes (76): Countdown(), amiri, EditorialLanding(), FlyerForm(), FlyerLanding(), CartIcon(), CheckIcon(), ChevronIcon() (+68 more)
+Nodes (81): Countdown(), amiri, EditorialLanding(), FlyerForm(), FlyerLanding(), CartIcon(), CheckIcon(), ChevronIcon() (+73 more)
 
 ### Community 33 - "app.module.ts / orders.module.ts"
-Cohesion: 0.08
-Nodes (43): ActivityModule, AdminModule, AdminReadCacheModule, AgentsPerformanceModule, AuthModule, AuthzModule, BlogBeaconController, BlogModule (+35 more)
+Cohesion: 0.05
+Nodes (56): ActivityModule, AdminModule, AdminReadCacheModule, AgentsPerformanceModule, ApiAccessModule, AuthModule, AuthzModule, AppModule (+48 more)
 
 ### Community 34 - "notify.ts / StockSyncAll.tsx"
-Cohesion: 0.03
-Nodes (76): ImportOutcome, applyStockChunk(), downloadStockSyncReport(), fetchStockSyncPlan(), scanStockBatch(), StockSyncOutcome, StockSyncStatus, allocateSkuLists() (+68 more)
+Cohesion: 0.02
+Nodes (159): AccountManagerOption, AdminPermissionRow, AdminRoleRow, ArchiveBatchRow, fetchAccountManagers(), fetchAllPermissions(), archiveManyEntities(), assignAccountManager() (+151 more)
 
 ### Community 35 - "admin.catalog.service.ts / AdminListArgs"
-Cohesion: 0.05
-Nodes (39): AdminAreasArgs, AdminCitiesArgs, AdminCountriesArgs, AdminLanesArgs, AdminListArgs, AdminPermissionsArgs, AdminProductsArgs, AdminServiceRequestsArgs (+31 more)
+Cohesion: 0.04
+Nodes (30): fetchMyProfile(), fetchSocialPlatforms(), fetchUserProfile(), ProfileSocial, saveProfile(), SaveProfileInput, SocialPlatformOption, UserProfile (+22 more)
 
 ### Community 36 - "index.ts / GoogleSheetPollerService"
-Cohesion: 0.05
-Nodes (52): CanonicalLine, CanonicalOrder, CanonicalProvenance, cleanPhone(), IntakeSource, num(), str(), utmSourceFrom() (+44 more)
+Cohesion: 0.14
+Nodes (30): CanonicalLine, CanonicalOrder, CanonicalProvenance, cleanPhone(), num(), str(), utmSourceFrom(), CANONICAL_TOP (+22 more)
 
 ### Community 37 - "page.tsx / page.tsx"
-Cohesion: 0.05
-Nodes (69): AgentsPerformancePage(), CardTrend(), ChartCard(), Props, Segmented(), compact(), CURRENCY_PREFIX, currencyPrefix() (+61 more)
+Cohesion: 0.06
+Nodes (66): AgentsPerformancePage(), CardTrend(), ChartCard(), Props, Segmented(), compact(), CURRENCY_PREFIX, currencyPrefix() (+58 more)
 
 ### Community 38 - "icons.tsx / useMarketing()"
 Cohesion: 0.07
-Nodes (50): metadata, AboutBody(), VALUE_ICONS, ContactBody(), MarketingContentContext, useContent(), useMarketing(), useMarketingAll() (+42 more)
+Nodes (40): metadata, AboutBody(), VALUE_ICONS, MarketingContentContext, useContent(), useMarketing(), useMarketingAll(), FaqBody() (+32 more)
 
 ### Community 39 - "WalletService / wallet-statement.service.ts"
-Cohesion: 0.04
-Nodes (36): PdfColumn, PdfDocOptions, PdfPrinter, PdfSummaryLine, VFS, vfsRaw, walletListKey(), SetWalletTxnStatusInput (+28 more)
+Cohesion: 0.03
+Nodes (58): describeWindow(), getOrLoadStamped(), nsStamp(), orderCountsKey(), orderFilterOptKey(), orderListKey(), orderMoneyFallbackKey(), FindManyMock (+50 more)
 
 ### Community 40 - "PrismaPromise / Prisma__activity_logClient"
 Cohesion: 0.03
@@ -842,31 +1199,31 @@ Nodes (80): PrismaPromise, Prisma__activity_logClient, Prisma__app_settingsClien
 
 ### Community 41 - "OrdersService / InHouseMerchantsService"
 Cohesion: 0.04
-Nodes (17): OrderClientService, RollupScope, OrderPickerService, orderCountsKey(), orderFilterOptKey(), orderListKey(), orderMoneyKey(), ids (+9 more)
+Nodes (57): CreatedOrder, createOrder(), CreateOrderPayload, downloadReport(), downloadTemplate(), FeeProfileOption, fetchFeeProfiles(), fetchFeeProfileScope() (+49 more)
 
 ### Community 42 - "Sidebar.tsx / Navbar.tsx"
-Cohesion: 0.04
-Nodes (55): fetchOrderCountries(), quickSearch(), QuickSearchOrder, QuickSearchProduct, QuickSearchResult, dismissSectionBadge(), fetchSectionBadges(), SectionBadge (+47 more)
+Cohesion: 0.03
+Nodes (100): AuthUser, clearAllNotifications(), dismissNotification(), fetchNotifications(), fetchNotificationSettings(), fetchUnreadCount(), fetchUnreadCounts(), LiveNotification (+92 more)
 
 ### Community 43 - "StorePageClient.tsx / StoreClient.tsx"
 Cohesion: 0.05
-Nodes (59): cache, closeCartDrawer(), drawerListeners, EMPTY, fromMinor(), key(), lineTotal(), listeners (+51 more)
+Nodes (63): LandingOffer, cache, CartLine, closeCartDrawer(), drawerListeners, EMPTY, fromMinor(), key() (+55 more)
 
 ### Community 44 - "stock-report.service.ts / stock-report.resolver."
 Cohesion: 0.07
-Nodes (37): PdfSection, fmtDate(), JobState, StockReportExportService, StockBandGql, StockChangeKind, StockExportFormat, StockExportTable (+29 more)
+Nodes (36): fmtDate(), JobState, StockReportExportService, StockBandGql, StockChangeKind, StockExportFormat, StockExportTable, StockLevelFilter (+28 more)
 
 ### Community 45 - "FacetLanding.tsx / ProductPageBody.tsx"
 Cohesion: 0.05
-Nodes (43): metadata, DESCRIPTION, homeMetadata(), HomePageBody(), TITLE, HomeView(), fetchHome(), fetchPrivateProduct() (+35 more)
+Nodes (47): metadata, DESCRIPTION, homeMetadata(), HomePageBody(), TITLE, fetchHome(), fetchPrivateProduct(), fetchProduct() (+39 more)
 
 ### Community 46 - "graphql.ts / gql()"
-Cohesion: 0.06
-Nodes (55): ClientErrorReport, installGlobalErrorReporting(), reportClientError(), seen, AppError(), DashboardError(), DiagnosticsBoot(), ConnectionWatch() (+47 more)
+Cohesion: 0.05
+Nodes (65): ApiAccessPage(), A, ApiKeyRow, ApiLogRow, deleteApiKey(), fetchApiKeys(), fetchApiLogs(), flag() (+57 more)
 
 ### Community 47 - "IntegrationsService / integrations.models.ts"
-Cohesion: 0.06
-Nodes (24): IntegrationDetailModel, IntegrationFeeProfileOptionModel, IntegrationListArgs, IntegrationMarket, IntegrationModel, IntegrationPageModel, IntegrationSecretModel, IntegrationSkuModel (+16 more)
+Cohesion: 0.11
+Nodes (6): IntegrationListArgs, IntegrationModel, IntegrationPageModel, SaveIntegrationInput, IntegrationsService, normalizeSpreadsheetId()
 
 ### Community 48 - "build.mjs / accountManagers"
 Cohesion: 0.03
@@ -877,68 +1234,68 @@ Cohesion: 0.06
 Nodes (68): #a(), apiKey(), Ba(), build(), cl(), commitTransaction(), connect(), Da() (+60 more)
 
 ### Community 50 - "NotificationsService / NotificationsBus"
-Cohesion: 0.05
-Nodes (17): NotificationsBus, Subscriber, NotificationsController, FeedRow, NotificationsService, ALL_TYPES, AUDIENCE, AudienceSpec (+9 more)
+Cohesion: 0.04
+Nodes (26): NotificationsBus, Subscriber, NotificationFeedArgs, NotificationModel, NotificationPageArgs, NotificationPageModel, NotificationPrefsInput, NotificationSettingsModel (+18 more)
 
 ### Community 51 - "ExportJobModel / AdminExportService"
-Cohesion: 0.06
-Nodes (10): AdminExportService, ExportJobModel, AgentsPerformanceExportService, JobState, AgentPerfPayloadModel, AgentsPerformanceResolver, PdfDocumentService, InsightsExportService (+2 more)
+Cohesion: 0.05
+Nodes (28): CountryOffer, ProductDetail, ProductSku, submitServiceRequest(), orgRef, Assurance(), ITEMS, Collapse() (+20 more)
 
 ### Community 52 - "interpretNode() / #a()"
 Cohesion: 0.06
-Nodes (66): #a(), apiKey(), Ba(), build(), cl(), commitTransaction(), connect(), Da() (+58 more)
+Nodes (68): #a(), apiKey(), Ba(), build(), cl(), commitTransaction(), connect(), Da() (+60 more)
 
 ### Community 53 - "invoices.service.ts / invoices.resolver.ts"
-Cohesion: 0.07
-Nodes (26): PageInfoModel, BankAccountInput, BankAccountListArgs, BankAccountModel, BankAccountOptionModel, BankAccountPageModel, DecideInvoicePaymentInput, InvoiceDecision (+18 more)
+Cohesion: 0.04
+Nodes (43): BankAccountInput, BankAccountListArgs, BankAccountModel, BankAccountOptionModel, BankAccountPageModel, DecideInvoicePaymentInput, InvoiceDecision, InvoiceDirectionGql (+35 more)
 
 ### Community 54 - "AdminProductService / SkuListEntryModel"
-Cohesion: 0.07
-Nodes (20): ProductMarketOfferInput, SkuStockInput, AdminProductFormDataModel, AdminProductFormModel, AdminStockSkuModel, AdminProductService, assertJsonArray(), parseImages() (+12 more)
+Cohesion: 0.11
+Nodes (6): AdminProductService, assertJsonArray(), parseImages(), parseVarietyGroups(), readStockDiff(), toStockSku()
 
 ### Community 55 - "validate_data.py / validate()"
 Cohesion: 0.07
 Nodes (46): _catalog_date(), _check_app_interface_contract(), _check_catalog_contract(), _check_catalog_summary(), _check_chart_contract(), _check_color_contract(), _check_core_data_contract(), _check_file() (+38 more)
 
 ### Community 56 - "GoogleOAuthService / google-sheet-poller.service"
-Cohesion: 0.06
-Nodes (25): GoogleOAuthController, GoogleAccountMeta, GoogleAccountView, GoogleOAuthService, scopeHasWrite(), SCOPES, KEY, blankSummary() (+17 more)
+Cohesion: 0.10
+Nodes (18): blankSummary(), SheetCfg, SheetFetchSummary, SyncState, cellRange(), cellText(), CHECKPOINT_HEADERS, CheckpointColumns (+10 more)
 
 ### Community 57 - "order-money-rollup.service.ts / OrderMoneyRollup"
-Cohesion: 0.06
-Nodes (33): main(), addTo(), Bucket, bucketKey(), Dec, diffSnaps(), isLocalMidnight(), localDay() (+25 more)
+Cohesion: 0.16
+Nodes (17): main(), block(), Dec, foldMoneySummary(), foldRollup(), marginOf(), MoneyBlock, MoneyGroup (+9 more)
 
 ### Community 58 - "admin.models.ts / AdminCountryDetailModel"
-Cohesion: 0.04
-Nodes (36): isLive(), AccountManagerOptionModel, ActivityLogRowModel, AdminActivityActorModel, AdminAreaRowModel, AdminBannerRowModel, AdminCategoryRowModel, AdminCityRowModel (+28 more)
+Cohesion: 0.06
+Nodes (18): ApiAccessDataService, iso(), money(), OrderListQuery, ApiAccessInternalController, InternalSecretGuard, isObj(), checksum() (+10 more)
 
 ### Community 59 - "page.tsx / customPlatform.ts"
 Cohesion: 0.06
 Nodes (42): A, CpDelivery, CpFeed, CpHook, CpLocale, CpMethod, CpRun, CustomPlatform (+34 more)
 
 ### Community 60 - "page.tsx / stock-report.ts"
-Cohesion: 0.05
-Nodes (41): fetchStockMovements(), fetchStockSkus(), pollStockExportJob(), searchStockProducts(), searchStockSkus(), startStockExport(), StockBand, StockChangeKind (+33 more)
+Cohesion: 0.06
+Nodes (40): fetchStockMovements(), fetchStockSkus(), pollStockExportJob(), searchStockProducts(), startStockExport(), StockBand, StockChangeKind, StockExportFormat (+32 more)
 
 ### Community 61 - "content.ts / content-data.ts"
-Cohesion: 0.06
-Nodes (32): DISALLOW, ServiceEntry, services(), generateMetadata(), Params, generateMetadata(), Params, AI_CRAWLERS (+24 more)
+Cohesion: 0.04
+Nodes (48): 1. Goals, 2. Audience, 3. Brand Voice, 4. Resources, Analytics & Optimization, Batching Strategy (2-3 hours weekly), Before Creating Content, Blog Post → Social Content (+40 more)
 
 ### Community 62 - "scripts / activity:verify"
-Cohesion: 0.04
-Nodes (53): scripts, activity:verify, blog:generate, blog:migrate, blog:migrate:status, build, cache:flush, cache:ls (+45 more)
+Cohesion: 0.03
+Nodes (62): scripts, activity:verify, blog:generate, blog:migrate, blog:migrate:status, build, cache:audit, cache:flush (+54 more)
 
 ### Community 63 - "landing.store-domain.service.ts / LandingStoreDo"
-Cohesion: 0.09
-Nodes (23): DomainRow, LandingStoreDomainService, StoreDomainInfoModel, StoreHostModel, CfHostname, CloudflareError, StoreDomainCloudflare, assertCustomHost() (+15 more)
+Cohesion: 0.04
+Nodes (47): 1. Start with a Hypothesis, 2. Test One Thing, 3. Statistical Rigor, 4. Measure What Matters, A/B Test Setup, Analysis, Analysis Checklist, Analyzing Results (+39 more)
 
 ### Community 64 - "L() / #i()"
-Cohesion: 0.06
-Nodes (51): _a(), cm(), connect(), di(), dm(), Dp(), ea(), enumValues() (+43 more)
+Cohesion: 0.08
+Nodes (39): _a(), cm(), connect(), dm(), enumValues(), equals(), Fi(), get() (+31 more)
 
 ### Community 65 - "L() / interpretNode()"
-Cohesion: 0.05
-Nodes (51): Ae(), cr(), di(), Dp(), ea(), El(), em(), emit() (+43 more)
+Cohesion: 0.08
+Nodes (30): bc(), cancelAllTransactions(), disconnect(), El(), emit(), get(), getAllBatchQueryCallbacks(), getBatch() (+22 more)
 
 ### Community 66 - "page.tsx / qs.ts"
 Cohesion: 0.07
@@ -949,32 +1306,32 @@ Cohesion: 0.08
 Nodes (45): mysqlBin(), q(), ROOT, url, failures, feed(), gql(), lastEvent() (+37 more)
 
 ### Community 68 - "get() / #i()"
-Cohesion: 0.06
-Nodes (49): _a(), bc(), cancelAllTransactions(), cm(), connect(), disconnect(), dm(), enumValues() (+41 more)
+Cohesion: 0.07
+Nodes (49): _a(), cm(), connect(), dm(), Dp(), ea(), enumValues(), Fe() (+41 more)
 
 ### Community 69 - "SoftDeleteService / cascade-plan.ts"
-Cohesion: 0.08
-Nodes (24): AREA, BANNER, CascadePlan, CascadeStep, CATEGORY, CITY, COLLECTION, COUNTRY (+16 more)
+Cohesion: 0.06
+Nodes (34): check(), failures, main(), VOLATILE, AREA, BANNER, CascadePlan, CascadeStep (+26 more)
 
 ### Community 70 - "page-meta.ts / LegalDocView.tsx"
-Cohesion: 0.08
-Nodes (22): metadata, metadata, metadata, metadata, metadata, metadata, metadata, metadata (+14 more)
+Cohesion: 0.06
+Nodes (32): metadata, metadata, metadata, metadata, metadata, metadata, metadata, metadata (+24 more)
 
 ### Community 71 - "ExportMenu.tsx / useReportFilters.ts"
-Cohesion: 0.08
-Nodes (35): download(), downloadXlsx(), exportFilename(), printReport(), ExportMenu(), ICON, Props, marketName() (+27 more)
+Cohesion: 0.09
+Nodes (22): download(), downloadXlsx(), exportFilename(), printReport(), ExportMenu(), ICON, marketName(), PRESET_LABELS (+14 more)
 
 ### Community 72 - "addErrorMessage() / ac()"
-Cohesion: 0.13
-Nodes (47): ac(), addErrorMessage(), addField(), addSuggestion(), ar(), asObject(), Be(), cc() (+39 more)
+Cohesion: 0.14
+Nodes (44): ac(), addErrorMessage(), addField(), addSuggestion(), asObject(), cc(), co(), dc() (+36 more)
 
 ### Community 73 - "slice() / fill()"
-Cohesion: 0.06
-Nodes (47): alloc(), allocUnsafe(), ao(), au(), Bd(), cu(), _d(), destroy() (+39 more)
+Cohesion: 0.08
+Nodes (35): alloc(), allocUnsafe(), ao(), au(), _d(), destroy(), digest(), digestInto() (+27 more)
 
 ### Community 74 - "index.ts / primitives.tsx"
 Cohesion: 0.10
-Nodes (35): CardTrendPoint, Plot(), BarChart(), BarSeries, Plot(), Props, DonutChart(), Props (+27 more)
+Nodes (37): CardTrendPoint, Plot(), BarChart(), BarSeries, Plot(), Props, DonutChart(), Props (+29 more)
 
 ### Community 75 - "$() / l()"
 Cohesion: 0.07
@@ -993,48 +1350,48 @@ Cohesion: 0.13
 Nodes (45): ac(), addErrorMessage(), addField(), addSuggestion(), asObject(), _c(), cc(), dc() (+37 more)
 
 ### Community 79 - "blog.analytics.service.ts / BlogAnalyticsService"
-Cohesion: 0.08
-Nodes (19): AI, browserOf(), classifyReferrer(), deviceOf(), ReferrerInfo, SEARCH, Source, utcDay() (+11 more)
+Cohesion: 0.13
+Nodes (6): BlogAnalyticsService, emptyPost(), isBlogLocale(), BlogAnalyticsModel, BlogDimRowModel, BlogTotalsModel
 
 ### Community 80 - "layout.tsx / i18n.tsx"
-Cohesion: 0.05
-Nodes (28): currencyArabic, currencyLatin, currencySar, I18nContext, I18nContextValue, I18nProvider(), localeListeners, ru (+20 more)
+Cohesion: 0.06
+Nodes (26): I18nContext, I18nContextValue, I18nProvider(), localeListeners, ru, currencyArabic, currencyLatin, currencySar (+18 more)
 
 ### Community 81 - "addErrorMessage() / ac()"
-Cohesion: 0.14
-Nodes (44): ac(), addErrorMessage(), addField(), addSuggestion(), asObject(), cc(), co(), dc() (+36 more)
+Cohesion: 0.13
+Nodes (47): ac(), addErrorMessage(), addField(), addSuggestion(), ar(), asObject(), Be(), cc() (+39 more)
 
 ### Community 82 - "mock.ts / seriesFor()"
 Cohesion: 0.09
 Nodes (39): AGENT_NAMES, agentPerformance(), AgentRow, between(), cache, callHeatmap(), carrierPerformance(), CarrierRow (+31 more)
 
 ### Community 83 - "auth.service.ts / auth.resolver.ts"
-Cohesion: 0.11
-Nodes (28): UserWithRole, requestMeta(), AdditionalInfoInput, AdminSetUserPasswordInput, ChangeMyPasswordInput, CompleteProfileInput, GoogleLoginInput, IdentityInput (+20 more)
+Cohesion: 0.16
+Nodes (11): LoginInput, RefreshInput, VerifyLoginOtpInput, VerifyPasswordResetCodeInput, AuthConfig, AuthTokens, AuthUser, DetectedCountry (+3 more)
 
 ### Community 84 - "slide_search_core.py / search_with_context()"
 Cohesion: 0.08
 Nodes (36): format_context(), format_result(), main(), Format a single search result for display, Format contextual recommendations for display., BM25, calculate_pattern_break(), detect_domain() (+28 more)
 
 ### Community 85 - "page-schema.ts / structured-data.ts"
-Cohesion: 0.09
-Nodes (31): AboutPage(), ArabicAboutPage(), ArabicContactPage(), ContactPage(), ArabicFaqPage(), FaqPage(), metadata, metadata (+23 more)
+Cohesion: 0.07
+Nodes (40): AboutPage(), ArabicAboutPage(), ArabicFaqPage(), FaqPage(), metadata, metadata, metadata, ArabicHomePage() (+32 more)
 
 ### Community 86 - "NotificationsPanel.tsx / page.tsx"
-Cohesion: 0.08
-Nodes (29): NotificationRow, clearAllNotifications(), dismissManyNotifications(), dismissNotification(), fetchNotifications(), fetchNotificationSettings(), fetchUnreadCount(), fetchUnreadCounts() (+21 more)
+Cohesion: 0.04
+Nodes (47): 1. Break into sub-tasks, 1. Platform & Format, 2. Generate in waves, 2. Product & Offer, 3. Audience & Intent, 3. Quality filter, 4. Performance Data (if iterating), 5. Constraints (+39 more)
 
 ### Community 87 - "partner-api.service.ts / partner-api.dto.ts"
-Cohesion: 0.11
-Nodes (20): PartnerApiController, PartnerBulkInsertBody, PartnerBulkInsertResponse, PartnerBulkOrderInput, PartnerBulkOrderLineInput, PartnerBulkResultItem, PartnerErrorResponse, PartnerOrderDetailDto (+12 more)
+Cohesion: 0.12
+Nodes (18): PartnerApiController, PartnerBulkInsertBody, PartnerBulkInsertResponse, PartnerBulkOrderInput, PartnerBulkOrderLineInput, PartnerBulkResultItem, PartnerErrorResponse, PartnerOrderDetailDto (+10 more)
 
 ### Community 88 - "TestTailwindConfigGenerator / .test_add_breakpoi"
 Cohesion: 0.05
 Nodes (21): Test adding colors multiple times., Test adding full color palette., Test adding custom breakpoints., Test TailwindConfigGenerator class., Test that adding same plugin twice doesn't duplicate., Test plugin recommendations., Test plugin recommendations for Next.js., Test generating TypeScript configuration. (+13 more)
 
 ### Community 89 - "primary-margin.ts / MarginProfileService"
-Cohesion: 0.09
-Nodes (22): MarginProfileModel, SaveMarginProfileInput, MarginProfileResolver, MarginProfileService, applyMargin(), applyOne(), applyPrimaryMargin(), asObject() (+14 more)
+Cohesion: 0.17
+Nodes (17): applyMargin(), applyOne(), applyPrimaryMargin(), asObject(), D(), decStr(), money2(), mustAmount() (+9 more)
 
 ### Community 90 - "ro() / rc()"
 Cohesion: 0.08
@@ -1045,36 +1402,40 @@ Cohesion: 0.08
 Nodes (39): addItem(), ae(), append(), At(), bc(), de(), Et(), Fe() (+31 more)
 
 ### Community 92 - "BlogAdminService / BlogAdminResolver"
-Cohesion: 0.10
-Nodes (10): BlogAdminResolver, BlogAdminService, BlogAdCreativeInput, BlogAdminCategoryModel, BlogAdminPostModel, BlogAdminSlotModel, BlogAdSlotInput, BlogCategoryInput (+2 more)
+Cohesion: 0.12
+Nodes (5): BlogAdminResolver, BlogAdminService, BlogAdminCategoryModel, BlogAdminPostModel, BlogAdminSlotModel
 
 ### Community 93 - "roles.mjs / sync-permissions.mjs"
 Cohesion: 0.07
 Nodes (32): PERMISSIONS, SELLER_PERMS, adminPerms, agentPerms, ALL_PERMISSION_KEYS, DELETE_GRANTS_KEYS, KEY_SET, marketingPerms (+24 more)
 
+### Community 94 - "AuthService / .log()"
+Cohesion: 0.10
+Nodes (5): AuthService, RegisterInput, VerifyEmailInput, AuthPayload, RegisterResult
+
 ### Community 95 - "perf-log.ts / settings.service.ts"
-Cohesion: 0.08
-Nodes (22): RuntimeFlags, UpdateAppSettingInput, diagnosticsPlugin, GqlContext, perfPlugin, als, buffer, cleanupOldDays() (+14 more)
+Cohesion: 0.11
+Nodes (20): bootstrap(), RuntimeFlags, diagnosticsPlugin, GqlContext, perfPlugin, als, buffer, cleanupOldDays() (+12 more)
 
 ### Community 96 - "interpretNode() / runInChildSpan()"
-Cohesion: 0.07
-Nodes (37): Ae(), build(), commitTransaction(), cr(), dispatchEngineSpans(), em(), execute(), #f() (+29 more)
+Cohesion: 0.13
+Nodes (22): build(), commitTransaction(), dispatchEngineSpans(), #f(), fl(), getActiveContext(), getGlobalOmit(), getTraceParent() (+14 more)
 
 ### Community 97 - "blog.models.ts / blog.public.service.ts"
-Cohesion: 0.08
-Nodes (30): BLOG_AD_SLOT_KEYS, BLOG_LOCALES, RESERVED_SLUGS, TTL, BlogAdConfigModel, BlogAdminCreativeModel, BlogAdminPostRowModel, BlogAdminTranslationModel (+22 more)
+Cohesion: 0.10
+Nodes (22): BLOG_AD_SLOT_KEYS, BLOG_LOCALES, TTL, BlogAdminCreativeModel, BlogAdminPostRowModel, BlogAdminTranslationModel, BlogAdProviderEnum, BlogAdSlotPublicModel (+14 more)
 
 ### Community 98 - "cache-admin.service.ts / cache-registry.ts"
-Cohesion: 0.09
-Nodes (20): CacheAdminService, FlushPlan, FlushPlanStep, FlushResult, GroupInventory, ALL_GROUP, CACHE_GROUPS, CacheGroup (+12 more)
+Cohesion: 0.06
+Nodes (30): CacheAdminService, FlushPlan, FlushPlanStep, FlushResult, GroupInventory, ALL_GROUP, CACHE_GROUPS, CacheGroup (+22 more)
 
 ### Community 99 - "ContentEditor.tsx / content-store.ts"
-Cohesion: 0.08
-Nodes (26): attempts, passphraseOk(), rateLimited(), saveContentAction(), SaveResult, CONTENT_SCHEMA, ContentEditor(), ContentValues (+18 more)
+Cohesion: 0.06
+Nodes (31): DISALLOW, attempts, passphraseOk(), rateLimited(), saveContentAction(), SaveResult, CONTENT_SCHEMA, ContentEditor() (+23 more)
 
 ### Community 100 - "log.resolver.ts / log.service.ts"
 Cohesion: 0.09
-Nodes (16): AppLogFilterInput, ClearAppLogsInput, RecordClientErrorInput, LOG_LEVELS, AppLogEntryModel, AppLogPage, LogSectionCount, LogSectionModel (+8 more)
+Nodes (15): AppLogFilterInput, ClearAppLogsInput, RecordClientErrorInput, LOG_LEVELS, AppLogEntryModel, AppLogPage, LogSectionCount, LogSectionModel (+7 more)
 
 ### Community 101 - "dependencies / devDependencies"
 Cohesion: 0.05
@@ -1093,36 +1454,36 @@ Cohesion: 0.08
 Nodes (19): AdblockGate(), AdFill(), Creative, Window, AdSlot(), metadata, poppins, tajawal (+11 more)
 
 ### Community 105 - "slice() / fill()"
-Cohesion: 0.08
-Nodes (35): alloc(), allocUnsafe(), ao(), au(), _d(), destroy(), digest(), digestInto() (+27 more)
+Cohesion: 0.06
+Nodes (47): alloc(), allocUnsafe(), ao(), au(), Bd(), cu(), _d(), destroy() (+39 more)
 
 ### Community 106 - "ys() / hs()"
-Cohesion: 0.10
-Nodes (35): Cl(), concat(), da(), de(), dt(), ep(), findField(), Gc() (+27 more)
+Cohesion: 0.17
+Nodes (13): Cl(), da(), Gp(), includes(), indexOf(), isEncoding(), isPreviewFeatureOn(), isRawAction() (+5 more)
 
 ### Community 107 - "ys() / hs()"
-Cohesion: 0.10
-Nodes (35): Cl(), concat(), da(), de(), dt(), ep(), findField(), Gc() (+27 more)
+Cohesion: 0.17
+Nodes (13): Cl(), da(), Gp(), includes(), indexOf(), isEncoding(), isPreviewFeatureOn(), isRawAction() (+5 more)
 
 ### Community 108 - "custom-platform.models.ts / CustomPlatformResolv"
-Cohesion: 0.11
-Nodes (19): CustomPlatformDeliveryModel, CustomPlatformEnabledArgs, CustomPlatformFeedInput, CustomPlatformFeedModel, CustomPlatformHeaderInput, CustomPlatformHeaderModel, CustomPlatformHookInput, CustomPlatformHookModel (+11 more)
+Cohesion: 0.12
+Nodes (18): CustomPlatformDeliveryModel, CustomPlatformEnabledArgs, CustomPlatformFeedInput, CustomPlatformFeedModel, CustomPlatformHeaderInput, CustomPlatformHeaderModel, CustomPlatformHookInput, CustomPlatformHookModel (+10 more)
 
 ### Community 109 - "samples / domain:chart"
 Cohesion: 0.06
 Nodes (35): samples, domain:chart, domain:color, domain:google-fonts, domain:gsap, domain:icons, domain:landing, domain:product (+27 more)
 
 ### Community 110 - "invoices-write.service.ts / wallet-write.service"
-Cohesion: 0.09
-Nodes (15): Direction, FULL_EPSILON, Prepared, check(), main(), ROLLBACK, Tx, JournalEntry (+7 more)
+Cohesion: 0.04
+Nodes (46): 10-12 Slide Framework, Before Starting, Buyer Persona Cards, Calculator Design, Card Structure, Case Study Briefs (Sales Format), Common Mistakes, Core Principles (+38 more)
 
 ### Community 111 - "types.ts / DocPage"
 Cohesion: 0.09
 Nodes (18): page, DocPage, NavNode, ShotSide, page, page, page, page (+10 more)
 
 ### Community 112 - "T() / values()"
-Cohesion: 0.07
-Nodes (34): aa(), ap(), cancelAllTransactions(), cp(), _d(), disconnect(), ds(), ed() (+26 more)
+Cohesion: 0.08
+Nodes (31): ap(), cp(), _d(), Dd(), ds(), ed(), Ei(), Ge() (+23 more)
 
 ### Community 113 - "MailService / mail.service.ts"
 Cohesion: 0.11
@@ -1137,24 +1498,24 @@ Cohesion: 0.06
 Nodes (33): dependencies, @apollo/server, argon2, @as-integrations/express5, @casl/ability, class-transformer, class-validator, dotenv (+25 more)
 
 ### Community 116 - "t() / runInChildSpan()"
-Cohesion: 0.08
-Nodes (33): as(), Bn(), build(), commitTransaction(), cp(), cs(), dispatchEngineSpans(), ec() (+25 more)
+Cohesion: 0.09
+Nodes (30): Ae(), commitTransaction(), cr(), em(), execute(), #f(), getGlobalOmit(), getTransaction() (+22 more)
 
 ### Community 117 - "blog.admin.service.ts / blog.content.ts"
-Cohesion: 0.10
-Nodes (16): Tx, esc(), FaqEntry, PMNode, renderContent(), RenderedContent, renderText(), safeHref() (+8 more)
+Cohesion: 0.11
+Nodes (15): RESERVED_SLUGS, esc(), FaqEntry, PMNode, renderContent(), RenderedContent, renderText(), safeHref() (+7 more)
 
 ### Community 118 - "LandingResolver / StoreSettingsArgs"
-Cohesion: 0.07
-Nodes (13): LandingLeadArgs, LandingLeadConvertModel, LandingLeadListModel, LandingProductSearchArgs, LandingSeedArgs, ReviewLandingPageInput, LandingResolver, ConnectStoreDomainInput (+5 more)
+Cohesion: 0.04
+Nodes (46): 1. Minimize Required Fields, 2. Show Value Before Asking for Commitment, 3. Reduce Perceived Effort, 4. Remove Uncertainty, At the Form Level, Audit Findings, B2B SaaS Trial, B2C App (+38 more)
 
 ### Community 119 - "from() / toString()"
-Cohesion: 0.08
-Nodes (32): addItem(), allocUnsafeSlow(), am(), byteLength(), construct(), Fa(), from(), Gm() (+24 more)
+Cohesion: 0.06
+Nodes (56): addItem(), allocUnsafeSlow(), am(), byteLength(), concat(), construct(), de(), dt() (+48 more)
 
 ### Community 120 - "from() / toString()"
-Cohesion: 0.08
-Nodes (32): addItem(), allocUnsafeSlow(), am(), byteLength(), construct(), Fa(), from(), Gm() (+24 more)
+Cohesion: 0.06
+Nodes (56): addItem(), allocUnsafeSlow(), am(), byteLength(), concat(), construct(), de(), dt() (+48 more)
 
 ### Community 121 - "design_system.py / generate_design_system()"
 Cohesion: 0.09
@@ -1165,40 +1526,40 @@ Cohesion: 0.08
 Nodes (32): $type, $value, bg, fg, font-size, hover-bg, padding-x, padding-y (+24 more)
 
 ### Community 123 - "read_rows() / TestReasoningContract"
-Cohesion: 0.10
-Nodes (7): read_rows(), split_values(), style_identities(), TestGeneratedCatalogContract, TestLandingAndStackContract, TestReasoningContract, TestStyleIdentityContract
+Cohesion: 0.07
+Nodes (14): Find matching reasoning rule for a category., Apply reasoning rules to search results., apply_decision_rules(), parse_decision_rules(), Return deterministic mutations and an audit trail; never execute data., Parse the canonical condition -> action-array representation., _validate_action(), read_rows() (+6 more)
 
 ### Community 124 - "routes.ts / Navbar.tsx"
-Cohesion: 0.10
-Nodes (16): localized(), LocaleLink, absoluteUrl(), alternatesFor(), isLocalized(), isUrlLocale(), languagesFor(), LOCALIZED_PREFIXES (+8 more)
+Cohesion: 0.05
+Nodes (34): LocaleLink, HeroSlider(), HomeView(), MarqueeRail(), isTrackTransition(), snapTrack(), Banner, fetchSuggestions() (+26 more)
 
 ### Community 125 - "T() / H()"
-Cohesion: 0.08
-Nodes (31): ap(), cp(), _d(), Dd(), ds(), ed(), Ei(), Ge() (+23 more)
+Cohesion: 0.06
+Nodes (40): aa(), ap(), cancelAllTransactions(), cp(), _d(), Dd(), disconnect(), ds() (+32 more)
 
 ### Community 126 - "ListViews.tsx / HomeView.tsx"
 Cohesion: 0.13
 Nodes (24): metadata, P, metadata, P, HeroBackdrop(), HeroScene, NavigatorHints, buildSafe() (+16 more)
 
 ### Community 127 - "get-started.ts / page.tsx"
-Cohesion: 0.11
-Nodes (22): advantages, banners(), DashboardBanner, GreetingKey, greetingKeyForHour(), GREETINGS, greetingText(), Market (+14 more)
+Cohesion: 0.08
+Nodes (26): advantages, banners(), DashboardBanner, GreetingKey, greetingKeyForHour(), GREETINGS, greetingText(), Market (+18 more)
 
 ### Community 128 - "write() / W()"
-Cohesion: 0.11
-Nodes (30): addMarginSymbol(), afterNextNewline(), compare(), copy(), G(), getCurrentLineLength(), hc(), indent() (+22 more)
+Cohesion: 0.13
+Nodes (27): addMarginSymbol(), afterNextNewline(), compare(), copy(), G(), getCurrentLineLength(), indent(), readIntBE() (+19 more)
 
 ### Community 129 - "slice() / toString()"
 Cohesion: 0.09
 Nodes (29): bl(), br(), Bu(), en(), fm(), fromContent(), highlight(), hl() (+21 more)
 
 ### Community 130 - "slice() / toString()"
-Cohesion: 0.09
-Nodes (29): bl(), br(), Bu(), en(), fm(), fromContent(), highlight(), hl() (+21 more)
+Cohesion: 0.06
+Nodes (43): addMarginSymbol(), afterNextNewline(), bl(), br(), Bu(), en(), fm(), fromContent() (+35 more)
 
 ### Community 131 - "PostView.tsx / PostCard.tsx"
-Cohesion: 0.13
-Nodes (19): generateMetadata(), P, generateMetadata(), P, ShareBar(), getPost(), formatDate(), postPath() (+11 more)
+Cohesion: 0.07
+Nodes (33): generateMetadata(), P, generateMetadata(), P, ar, en, Locale, LOCALES (+25 more)
 
 ### Community 132 - "layout.tsx / Controls.tsx"
 Cohesion: 0.11
@@ -1214,27 +1575,27 @@ Nodes (27): addHours(), args, CITIES, clampNow(), connOpts(), COUNT, DAYS, __dir
 
 ### Community 135 - "write() / W()"
 Cohesion: 0.13
-Nodes (28): addMarginSymbol(), afterNextNewline(), compare(), copy(), G(), getCurrentLineLength(), hc(), indent() (+20 more)
+Nodes (27): addMarginSymbol(), afterNextNewline(), compare(), copy(), G(), getCurrentLineLength(), indent(), readIntBE() (+19 more)
 
 ### Community 136 - "html-token-validator.py / validate_html()"
 Cohesion: 0.14
 Nodes (24): Path, get_context(), is_allowed_exception(), is_allowed_rgba(), is_inside_block(), load_css_variables(), main(), print_result() (+16 more)
 
 ### Community 137 - "FinanceService / ProfileFeeModel"
-Cohesion: 0.12
-Nodes (10): FeeGroup, isValidFeeAmount(), FeeOptionModel, ProfileFeeLineInput, ProfileFeeLineModel, ProfileFeeModel, ProfileOperation, SaveProfileFeeInput (+2 more)
+Cohesion: 0.05
+Nodes (43): 1. Business Context, 1. Lead Magnet Recommendation, 1. Solve a Specific Problem, 2. Content Outline, 2. Current Lead Generation, 2. Match the Buyer Stage, 3. Content Assets, 3. Gating & Capture Plan (+35 more)
 
 ### Community 138 - "lockedCases / domain-chart-time-series"
 Cohesion: 0.07
 Nodes (28): minimumGrade, withinTop, minimumGrade, withinTop, minimumGrade, withinTop, minimumGrade, withinTop (+20 more)
 
 ### Community 139 - "i18n-core.tsx / Locale"
-Cohesion: 0.09
-Nodes (17): BadgeSpec, FALLBACK, humanize(), ProductBadge(), resolveBadge(), ResolvedBadge, SPECS, ar (+9 more)
+Cohesion: 0.08
+Nodes (18): BadgeSpec, FALLBACK, humanize(), ProductBadge(), resolveBadge(), ResolvedBadge, SPECS, ar (+10 more)
 
 ### Community 140 - "IntakeQueueService / intake-queue.consumer.ts"
-Cohesion: 0.10
-Nodes (6): AutoDispatchService, IntakeQueueConsumer, SheetStamp, ClaimedJob, IntakeQueueService, sourceUrlOf()
+Cohesion: 0.05
+Nodes (43): Amazon Reviews (for physical products or software with Amazon presence), App Store Reviews (iOS App Store / Google Play), B2C and Consumer App Research, Blog Post and Forum Research, Comparison Content, Competitor Reviews on G2, Confidence Labels in Practice, Consumer Community Platforms (+35 more)
 
 ### Community 141 - "devDependencies / dependencies"
 Cohesion: 0.07
@@ -1265,31 +1626,27 @@ Cohesion: 0.11
 Nodes (27): metrics, floor, tolerance, metrics, metrics, designSystemCoherence, mrrAt3, ndcgAt3 (+19 more)
 
 ### Community 148 - "gray / 50"
-Cohesion: 0.08
-Nodes (27): $type, $value, $type, $value, $type, $value, $type, $value (+19 more)
+Cohesion: 0.06
+Nodes (44): $type, $value, $type, $value, $type, $value, $type, $value (+36 more)
 
 ### Community 149 - "TestDomainDetection / TestTokenizer"
 Cohesion: 0.07
 Nodes (4): TestBm25CoreBehavior, TestDiagnosticsContracts, TestDomainDetection, TestTokenizer
-
-### Community 150 - "AdminMutationsService / .constructor()"
-Cohesion: 0.10
-Nodes (5): AdminAccessService, AdminRolesArgs, AdminRolePageModel, AdminRoleRowModel, AdminMutationsService
 
 ### Community 151 - "page.tsx / margin-profiles.ts"
 Cohesion: 0.10
 Nodes (17): deleteMarginProfile(), fetchAll(), loadMarginProfiles(), MarginProfileRow, saveMarginProfile(), SaveMarginProfileInput, EMPTY, filledBands() (+9 more)
 
 ### Community 152 - "PricingDialog.tsx / CrossSellDialog.tsx"
-Cohesion: 0.11
-Nodes (17): CrossSellBoard, CrossSellCandidate, CrossSellCandidateSku, fetchCrossSellBoard(), fetchProductPricing(), PricingGroup, PricingRowInput, PricingSkuRow (+9 more)
+Cohesion: 0.05
+Nodes (43): Arbitrary Values, Aspect Ratio, Background Colors, Border Color, Border Radius, Border Style, Border Width, Borders (+35 more)
 
 ### Community 153 - "api.ts / feeds.ts"
-Cohesion: 0.13
-Nodes (17): GET(), GET(), GET(), AdCreative, AdSlotConfig, Alternate, BlogApiError, Card (+9 more)
+Cohesion: 0.24
+Nodes (10): GET(), GET(), GET(), getRecent(), searchPosts(), llmsTxt(), rssFeed(), xml() (+2 more)
 
 ### Community 154 - "CustomPlatformService / feedUrl()"
-Cohesion: 0.22
+Cohesion: 0.20
 Nodes (3): feedUrl(), CustomPlatformService, truthy()
 
 ### Community 155 - "index.js / writeSheet()"
@@ -1298,27 +1655,27 @@ Nodes (19): app, BORDER, CENTER, columnSpec(), ExcelJS, express, FONT, fs (+11 m
 
 ### Community 156 - "MarketingShell.tsx / FloatingSocials.tsx"
 Cohesion: 0.09
-Nodes (18): LiteLocaleProvider(), MarketingContentProvider(), SOCIAL_LINKS, getSlimContent, BRAND_COLORS, FloatingSocials(), RING1_ANGLES, RING2_ANGLES (+10 more)
+Nodes (21): BRAND_COLORS, FloatingSocials(), RING1_ANGLES, RING2_ANGLES, GulfFlag(), AcademyIcon(), AffiliateIcon(), ChevronDownIcon() (+13 more)
 
 ### Community 157 - "PricingService / pricing.models.ts"
-Cohesion: 0.12
-Nodes (12): CrossSellBoardModel, CrossSellCandidate, CrossSellCandidateSku, CrossSellTargetInput, PricingGroup, PricingRowInput, PricingSkuRow, ProductPricingModel (+4 more)
+Cohesion: 0.08
+Nodes (15): CrossSellBoardModel, CrossSellCandidate, CrossSellCandidateSku, CrossSellTargetInput, PricingGroup, PricingRowInput, PricingSkuRow, ProductPricingModel (+7 more)
 
 ### Community 158 - "SignalsService / signals.service.ts"
-Cohesion: 0.15
+Cohesion: 0.14
 Nodes (12): SectionBadgeModel, SignalSectionEnum, SignalsResolver, SignalsService, Tx, SECTION_SPEC, SectionBadge, SectionSpec (+4 more)
 
 ### Community 159 - "color / blue"
-Cohesion: 0.12
-Nodes (26): $type, $value, $type, $value, $type, $value, 500, 600 (+18 more)
+Cohesion: 0.53
+Nodes (6): $type, $value, 600, 600, 600, 600
 
 ### Community 160 - "xlsx.ts / zip.ts"
 Cohesion: 0.13
 Nodes (18): buildXlsx(), CellFormat, cellXml(), colLetter(), Column, esc(), EXCEL_EPOCH, excelSerial() (+10 more)
 
 ### Community 161 - "get() / request()"
-Cohesion: 0.09
-Nodes (25): bc(), cancelAllTransactions(), disconnect(), get(), getAllBatchQueryCallbacks(), getBatch(), getPrintWidth(), getSingle() (+17 more)
+Cohesion: 0.05
+Nodes (43): Approval Workflow Tiers, Before Starting, Building a Scoring Model, Calendar Scheduling Integration, Common Scoring Mistakes, Core Principles, CRM Automation Workflows, Dashboard Structure (+35 more)
 
 ### Community 162 - "registry.ts / Article.tsx"
 Cohesion: 0.16
@@ -1333,68 +1690,68 @@ Cohesion: 0.11
 Nodes (23): BANKS, CANCEL_REASON_WEIGHTS, CITY_WEIGHT_HINTS, COUNTRIES, DELIVERY_NOTES, EG_FEMALE, EG_LAST, EG_MALE (+15 more)
 
 ### Community 165 - "routes.ts / layout.tsx"
-Cohesion: 0.13
-Nodes (18): DeferredHosts(), Hosts, isPublicMarketingPath(), jetbrains, metadata, poppins, tajawal, PUBLIC_ROUTES (+10 more)
+Cohesion: 0.11
+Nodes (22): DeferredHosts(), Hosts, isPublicMarketingPath(), currencyArabic, currencyLatin, currencySar, jetbrains, metadata (+14 more)
 
 ### Community 166 - "DesignSystemGenerator / TestEndToEndCoherence"
-Cohesion: 0.13
-Nodes (9): DesignSystemGenerator, Generates design system recommendations from aggregated searches., Load reasoning rules from CSV., Find matching reasoning rule for a category., Apply reasoning rules to search results., Select best matching result based on priority keywords., TestReasoningMatch, The exact reproduction from issue #428. (+1 more)
+Cohesion: 0.09
+Nodes (15): DesignSystemGenerator, _filter_anti_patterns_for_mode(), Drop "avoid dark mode" advice once dark mode is the resolved answer., Generates design system recommendations from aggregated searches., Load reasoning rules from CSV., Execute searches across multiple domains., Select best matching result based on priority keywords., Extract results list from search result dict. (+7 more)
 
 ### Community 168 - "range.ts / useStockFilters.ts"
-Cohesion: 0.16
-Nodes (20): addDays(), bucketize(), daysBetween(), eachDay(), iso(), MONTHS, parseIso(), PRESET_ORDER (+12 more)
+Cohesion: 0.11
+Nodes (33): Props, addDays(), bucketize(), daysBetween(), eachDay(), iso(), MONTHS, parseIso() (+25 more)
 
 ### Community 169 - "app-log.ts / app-logger.service.ts"
 Cohesion: 0.13
-Nodes (18): appLog, AppLogEntry, buffer, BufferedLine, cleanupOldDays(), dayKey(), flush(), listSectionFolders() (+10 more)
+Nodes (17): appLog, AppLogEntry, buffer, BufferedLine, cleanupOldDays(), dayKey(), flush(), listSectionFolders() (+9 more)
 
 ### Community 170 - "order-intake.models.ts / OrderIntakeResolver"
-Cohesion: 0.13
-Nodes (17): ImportScope, CreatedOrderModel, CreateOrderInputGql, ImportOrdersInput, OrderFeeProfileOptionModel, OrderImportColumnModel, OrderImportGroupInput, OrderImportOutcomeModel (+9 more)
+Cohesion: 0.05
+Nodes (43): 1. Business Type, 1. Every send has a real cost, 2. Current State, 2. Opt-in is your most valuable asset, 3. Compliance Posture, 3. Each message must justify itself, 4. Brevity + clarity, 4. Goal (+35 more)
 
 ### Community 171 - "TailwindConfigGenerator / main()"
 Cohesion: 0.12
 Nodes (13): main(), Add custom font families.          Args:             fonts: Dict of font_type: [, Add custom spacing values.          Args:             spacing: Dict of name: val, Add custom breakpoints.          Args:             breakpoints: Dict of name: wi, Add plugin requirements.          Args:             plugins: List of plugin name, Get plugin recommendations based on configuration.          Returns:, Generate configuration file content.          Returns:             Configuration, Generate Tailwind CSS configuration files. (+5 more)
 
 ### Community 172 - "write() / values()"
-Cohesion: 0.12
-Nodes (23): aa(), addMarginSymbol(), afterNextNewline(), cancelAllTransactions(), disconnect(), eo(), getCurrentLineLength(), getPrintWidth() (+15 more)
+Cohesion: 0.05
+Nodes (42): Audit Framework, Audit Report Structure, Canonicalization for Multilingual Sites, Common Issues by Site Type, Content/Blog Sites, Content Depth, Content Optimization, Content Quality Across Locales (+34 more)
 
 ### Community 173 - "compilerOptions / tsconfig.json"
 Cohesion: 0.09
 Nodes (22): compilerOptions, allowSyntheticDefaultImports, baseUrl, declaration, emitDecoratorMetadata, esModuleInterop, experimentalDecorators, forceConsistentCasingInFileNames (+14 more)
 
 ### Community 174 - "main.ts / zoned-time.ts"
-Cohesion: 0.16
-Nodes (13): formatterFor(), formatters, isValidTimeZone(), naiveWallClockToInstant(), offsetMs(), DateTimeScalar, parseInput(), scalar (+5 more)
+Cohesion: 0.23
+Nodes (6): DateTimeScalar, parseInput(), scalar, als, logContext, LogRequestContext
 
 ### Community 175 - "ls() / ei()"
-Cohesion: 0.11
-Nodes (22): append(), bp(), ei(), fp(), getAllClientExtensions(), getAllComputedFields(), getAllModelExtensions(), getComputedFields() (+14 more)
+Cohesion: 0.12
+Nodes (20): append(), bp(), ei(), getAllClientExtensions(), getAllComputedFields(), getAllModelExtensions(), getComputedFields(), getOrCreate() (+12 more)
 
 ### Community 176 - "BlogPublicService / BlogPostCardModel"
-Cohesion: 0.20
-Nodes (5): BlogLocale, BlogPostCardModel, BlogPublicResolver, loc(), BlogPublicService
+Cohesion: 0.15
+Nodes (11): BlogLocale, BlogAdConfigModel, BlogCategoryModel, BlogFeedModel, BlogPostCardModel, BlogPostResultModel, BlogSitemapPageModel, BlogPublicResolver (+3 more)
 
 ### Community 177 - "BM25 / core.py"
-Cohesion: 0.13
-Nodes (17): BM25, detect_domain(), get_cip_brief(), _load_csv(), Load CSV and return list of dicts, Core search function using BM25, Auto-detect the most relevant domain from query, Main search function with auto-domain detection (+9 more)
+Cohesion: 0.10
+Nodes (22): BM25, detect_domain(), get_cip_brief(), _load_csv(), Load CSV and return list of dicts, Core search function using BM25, Auto-detect the most relevant domain from query, Main search function with auto-domain detection (+14 more)
 
 ### Community 178 - "QsShipmentService / .pushOrders()"
 Cohesion: 0.18
-Nodes (3): chunk(), num(), QsShipmentService
+Nodes (3): QsShipmentService, isFinal(), mk()
 
 ### Community 179 - "core.py / _search_csv_detailed()"
-Cohesion: 0.16
-Nodes (21): _contains_phrase(), detect_domain(), _domain_keywords(), _file_signature(), _get_bm25(), _load_csv(), _load_csv_snapshot(), _load_product_keywords() (+13 more)
+Cohesion: 0.06
+Nodes (56): BM25, _contains_phrase(), detect_domain(), _domain_keywords(), _exact_match_diagnostic(), _exact_row_identity(), _exact_stack_identifier(), _file_signature() (+48 more)
 
 ### Community 180 - "AllProducts.tsx / allProductsMetadata()"
-Cohesion: 0.16
-Nodes (15): FulfillmentType, ProductSort, AllProducts(), allProductsMetadata(), arr(), AVAIL_TO_FULFILLMENT, DESCRIPTION, load (+7 more)
+Cohesion: 0.05
+Nodes (41): Abandoned Cart (highest-ROI flow for ecom), Account alert, Auth code (2FA), Browse Abandonment, Delivery confirmation, Early access, Flash sale (single send), Holiday / BFCM (2-send sequence) (+33 more)
 
 ### Community 181 - "localePath() / Header.tsx"
-Cohesion: 0.16
-Nodes (11): Mode, SearchOverlay(), ThemeToggle(), categoryPath(), localePath(), Header(), pill(), LangSwitch() (+3 more)
+Cohesion: 0.17
+Nodes (10): Mode, SearchOverlay(), ThemeToggle(), localePath(), Header(), pill(), LangSwitch(), Loc (+2 more)
 
 ### Community 182 - "categoryMetadata() / page.tsx"
 Cohesion: 0.11
@@ -1418,7 +1775,7 @@ Nodes (21): description, title, description, title, description, title, descript
 
 ### Community 187 - "ru.json / servicePage"
 Cohesion: 0.10
-Nodes (20): comingSoon, back, body, title, servicePage, ctaButton, ctaTitle, kicker (+12 more)
+Nodes (20): comingSoon, back, body, title, faqPage, contactUs, intro, kicker (+12 more)
 
 ### Community 188 - "seo / faq"
 Cohesion: 0.10
@@ -1429,11 +1786,11 @@ Cohesion: 0.10
 Nodes (21): features, headline, intro, name, features, headline, intro, name (+13 more)
 
 ### Community 190 - "qs-status.ts / qs-payload.ts"
-Cohesion: 0.17
-Nodes (17): buildQsPayload(), BuildResult, coord(), QsOrderInput, qsReference(), round2(), toLocalMobile(), DELIVERED (+9 more)
+Cohesion: 0.38
+Nodes (8): buildQsPayload(), BuildResult, coord(), QsOrderInput, qsReference(), qsWireReference(), round2(), toLocalMobile()
 
 ### Community 191 - "_select_palette_for_mode() / _palette_is_dark()"
-Cohesion: 0.13
+Cohesion: 0.12
 Nodes (12): _contrast_ratio(), _derive_dark_palette(), _palette_is_dark(), WCAG relative luminance of a #RRGGBB string, or None if unparseable., True when a colors.csv row's Background is a dark surface., WCAG contrast ratio for two hex colors, or None if either is invalid., Keep product brand tokens while deriving accessible dark surfaces., Pick the highest-ranked palette matching the resolved mode.      Only the dark c (+4 more)
 
 ### Community 192 - "functions / summary"
@@ -1458,7 +1815,7 @@ Nodes (19): compilerOptions, allowJs, esModuleInterop, incremental, isolatedModu
 
 ### Community 197 - "log-stats.ts / logging.plugin.ts"
 Cohesion: 0.12
-Nodes (15): GqlContext, loggingPlugin, normalizeRoute(), dayKey(), flush(), foldStats(), logger, logStats (+7 more)
+Nodes (16): GqlContext, loggingPlugin, LOG_SECTIONS, normalizeRoute(), dayKey(), flush(), foldStats(), logger (+8 more)
 
 ### Community 198 - "BM25 / _search_csv()"
 Cohesion: 0.15
@@ -1493,24 +1850,24 @@ Cohesion: 0.14
 Nodes (3): HomeSkeleton(), ListingSkeleton(), ProductSkeleton()
 
 ### Community 206 - "TopBar.tsx / CountryPicker.tsx"
-Cohesion: 0.14
-Nodes (12): Props, MARKETS, MultiPicker(), PickerOption, Props, GulfFlag(), ChevronDownIcon(), LOCALES (+4 more)
+Cohesion: 0.28
+Nodes (5): Props, MARKETS, MultiPicker(), PickerOption, Props
 
 ### Community 207 - "r() / Fr()"
-Cohesion: 0.11
-Nodes (19): El(), emit(), fm(), Fr(), handleAndLogRequestError(), handleRequestError(), Iu(), kn() (+11 more)
+Cohesion: 0.06
+Nodes (50): Ae(), cr(), di(), Dp(), ea(), El(), em(), emit() (+42 more)
 
 ### Community 208 - "IntegrationVerifyService / .testGoogleSheet()"
-Cohesion: 0.18
-Nodes (7): unmappedColumns(), IntegrationVerifyService, SheetCheckModel, TestResultModel, __dirname, fail(), url
+Cohesion: 0.20
+Nodes (6): unmappedColumns(), IntegrationVerifyService, TestResultModel, __dirname, fail(), url
 
 ### Community 209 - "blog-seed-demo.mjs / longBody()"
 Cohesion: 0.18
 Nodes (18): AD_DEMO, arBody, catIds, CATS, COVERS, doc(), faq(), gql() (+10 more)
 
 ### Community 210 - "search() / _normalize()"
-Cohesion: 0.13
-Nodes (19): _exact_match_diagnostic(), _exact_stack_identifier(), _legacy_successor_guidance(), _normalize(), _project_row(), Apply longest-first synonym substitution at token boundaries., Resolve an explicit style identity without opening generic variant ranking., Resolve a deprecated in-domain alias, or expose a cross-domain redirect. (+11 more)
+Cohesion: 0.05
+Nodes (41): 1. Business Context, 1. Content Pillars, 1. Customer Impact (40%), 1. Keyword Data, 2. Call Transcripts, 2. Content-Market Fit (30%), 2. Customer Research, 2. Priority Topics (+33 more)
 
 ### Community 211 - "e() / generate()"
 Cohesion: 0.12
@@ -1521,12 +1878,12 @@ Cohesion: 0.12
 Nodes (18): bo(), e(), ee(), Gd(), generate(), Ln(), rp(), Sd() (+10 more)
 
 ### Community 213 - "InvoicesWriteService / .recordPayment()"
-Cohesion: 0.18
-Nodes (3): InvoicesWriteService, commit(), D()
+Cohesion: 0.05
+Nodes (41): 1. Alternative pages (highest ROI), 2. Use-case / ICP pages, 3. Template / asset gallery (if applicable), 3-week prep timeline, 4. "Best of" listicles you wrote yourself, 5. Integration pages (when integrations ship), Badges and paid plans, Before Starting (+33 more)
 
 ### Community 214 - "LegacyLinkService / legacy-link.service.ts"
-Cohesion: 0.16
-Nodes (5): LegacyLinkController, LegacyLinkModule, LegacyAvailability, LegacyLinkPayload, LegacyLinkService
+Cohesion: 0.15
+Nodes (6): LegacyLinkController, LegacyLinkModule, LegacyAvailability, LegacyCredentialMatch, LegacyLinkPayload, LegacyLinkService
 
 ### Community 215 - "fetch-background.py / get_background_image()"
 Cohesion: 0.17
@@ -1537,8 +1894,8 @@ Cohesion: 0.11
 Nodes (17): insertedIds, opening, actor_id, balance_after_base, balance_after_src, created_at, currency_code, delta_base (+9 more)
 
 ### Community 217 - "AuthResolver / OkResult"
-Cohesion: 0.26
-Nodes (3): AuthResolver, ok(), OkResult
+Cohesion: 0.12
+Nodes (16): AuthResolver, ok(), requestMeta(), AdditionalInfoInput, AdminSetUserPasswordInput, ChangeMyPasswordInput, CompleteProfileInput, GoogleLoginInput (+8 more)
 
 ### Community 218 - "phosphor-icons-upstream.json / source"
 Cohesion: 0.12
@@ -1549,12 +1906,12 @@ Cohesion: 0.17
 Nodes (16): ALL_ON, arganOil(), flyerDeal(), GULF_CODES, LANDING_FIXTURE_SLUGS, LANDING_FIXTURES, makeupBag(), money() (+8 more)
 
 ### Community 220 - "BM25 / .tokenize()"
-Cohesion: 0.17
-Nodes (12): BM25, _passes_threshold(), _query_coverage(), BM25 ranking algorithm for text search, Lowercase, normalize synonyms, split, remove punctuation, filter stopwords, Build BM25 index from documents, Score all documents against query, All indexed terms, for suggestion/typo-recovery purposes. (+4 more)
+Cohesion: 0.05
+Nodes (40): 1. Track for Decisions, Not Data, 2. Start with the Questions, 3. Name Things Consistently, 4. Maintain Data Quality, Analytics Tracking, Best Practices, Best Practices, Common Issues (+32 more)
 
 ### Community 221 - "search_stack() / TestWebStackFreshness"
-Cohesion: 0.20
-Nodes (4): Search stack-specific guidelines, search_stack(), _rows(), TestWebStackFreshness
+Cohesion: 0.07
+Nodes (7): Search stack-specific guidelines, search_stack(), TestSearchDomains, _rows(), TestNativeDesktopStackFreshness, _rows(), TestWebStackFreshness
 
 ### Community 222 - "opening / wallet-journal-rebuild-47.json"
 Cohesion: 0.12
@@ -1577,24 +1934,24 @@ Cohesion: 0.13
 Nodes (16): es(), Fd(), getAllClientExtensions(), getAllComputedFields(), getAllModelExtensions(), getAllQueryCallbacks(), getOrCreate(), ip() (+8 more)
 
 ### Community 227 - "custom-platform.hooks.ts / normaliseHookConfig()"
-Cohesion: 0.18
-Nodes (14): BACKOFF_MIN, buildHookBody(), cleanKey(), DEFAULT_HOOK_CONFIG, Delivery, FORBIDDEN, Hook, HookConfig (+6 more)
+Cohesion: 0.12
+Nodes (15): BACKOFF_MIN, buildHookBody(), cleanKey(), CustomPlatformHooks, DEFAULT_HOOK_CONFIG, Delivery, FORBIDDEN, Hook (+7 more)
 
 ### Community 228 - "relevance-thresholds.json / splitPolicy"
 Cohesion: 0.12
 Nodes (15): approvingMaintainer, baselineRevision, oracleFingerprint, runtimeFingerprint, schemaVersion, splitPolicy, calibration, held_out (+7 more)
 
 ### Community 229 - "format-error.ts / log-sections.ts"
-Cohesion: 0.18
-Nodes (13): debugDetail(), formatGraphqlError(), GQL_SAFE_CODES, NOT_WORTH_A_LOG_LINE, persist(), withDebug(), LogSection, OP_INDEX (+5 more)
+Cohesion: 0.17
+Nodes (14): debugDetail(), formatGraphqlError(), GQL_SAFE_CODES, NOT_WORTH_A_LOG_LINE, persist(), withDebug(), isKnownSection(), LogSection (+6 more)
 
 ### Community 230 - "generate.py / generate_icon()"
 Cohesion: 0.20
 Nodes (15): apply_color(), apply_viewbox_size(), extract_svgs(), generate_batch(), generate_icon(), generate_sizes(), load_env(), main() (+7 more)
 
 ### Community 231 - "ProductGallery.tsx / ProductGallery.tsx"
-Cohesion: 0.18
-Nodes (10): isTrackTransition(), snapTrack(), ImageLightbox(), View, ProductGallery(), Assurance(), ITEMS, ImageLightbox() (+2 more)
+Cohesion: 0.05
+Nodes (39): Ask for Review, Billing, Billing Emails, Campaign Emails, Campaigns, Cancellation Survey, Cancelled Customers, Contents (+31 more)
 
 ### Community 232 - "dropshipping / yallacare"
 Cohesion: 0.12
@@ -1617,20 +1974,20 @@ Cohesion: 0.12
 Nodes (16): TailwindConfigGenerator.add_breakpoints, TailwindConfigGenerator.add_fonts, TailwindConfigGenerator.__init__, functions, excluded_lines, executed_lines, missing_lines, summary (+8 more)
 
 ### Community 238 - "AdminUsersService / AdminUsersArgs"
-Cohesion: 0.20
-Nodes (4): AdminUsersArgs, AdminUserPageModel, AdminUserRowModel, AdminUsersService
+Cohesion: 0.05
+Nodes (38): AARRR emphasis, AARRR emphasis, AARRR emphasis, AARRR emphasis, AARRR emphasis, AARRR emphasis, AARRR emphasis, Archetype 1 — B2B SaaS (+30 more)
 
 ### Community 239 - "AdminRateSyncService / ExchangeRateSyncResultMod"
-Cohesion: 0.19
-Nodes (3): ExchangeRateHistoryRowModel, ExchangeRateSyncResultModel, AdminRateSyncService
+Cohesion: 0.05
+Nodes (38): 1. Business Context, 1. Page Hierarchy (ASCII Tree), 2. Current State, 2. Visual Sitemap (Mermaid), 3. Site Type, 3. URL Map Table, 4. Content Inventory, 4. Navigation Spec (+30 more)
 
 ### Community 240 - "$c() / ii()"
 Cohesion: 0.15
 Nodes (15): $c(), Di(), el(), Fo(), getLocation(), getPlaceholderValues(), ii(), oi() (+7 more)
 
 ### Community 241 - "t() / as()"
-Cohesion: 0.15
-Nodes (15): as(), Bn(), cp(), cs(), ec(), fp(), indentedCurrentLine(), newLine() (+7 more)
+Cohesion: 0.09
+Nodes (25): as(), bc(), Bn(), cancelAllTransactions(), cp(), cs(), disconnect(), ec() (+17 more)
 
 ### Community 242 - "$c() / ii()"
 Cohesion: 0.15
@@ -1649,28 +2006,28 @@ Cohesion: 0.13
 Nodes (15): privacy, legal, acknowledge, appliesToLabel, contactLabel, docs, effectiveLabel, scrollHint (+7 more)
 
 ### Community 247 - "qs.types.ts / qs-gateway.service.ts"
-Cohesion: 0.28
-Nodes (10): QsBulkQuantity, QsCreated, QsCreateItem, QsCreatePayload, QsCredentials, QsFailureKind, QsHistoryEvent, QsLatestStatus (+2 more)
+Cohesion: 0.15
+Nodes (18): AccountAttempt, chunk(), FirstHit, StockPick, QsAccount, QsAccountInput, Row, truthy() (+10 more)
 
 ### Community 248 - ".generate() / _filter_anti_patterns_for_mode()"
-Cohesion: 0.16
-Nodes (8): _filter_anti_patterns_for_mode(), Drop "avoid dark mode" advice once dark mode is the resolved answer., Execute searches across multiple domains., Extract results list from search result dict., Generate complete design system recommendation.          variance/motion/density, Bucket a 1-10 dial value into its tier config. Returns None if value is None., _resolve_dial(), TestAntiPatternGating
+Cohesion: 0.05
+Nodes (37): 1. Page Purpose, 2. Audience, 3. Product/Offer, 4. Context, About Page, Above the Fold, Alternatives, Annotations (+29 more)
 
 ### Community 249 - "PagedTable.tsx / Pagination.tsx"
-Cohesion: 0.16
-Nodes (10): maxCache, maxOf(), PagedColumn, PagedTable(), Props, SortState, PAGE_SIZES, pageWindow() (+2 more)
+Cohesion: 0.20
+Nodes (8): maxCache, maxOf(), Props, SortState, PAGE_SIZES, pageWindow(), Pagination(), Props
 
 ### Community 250 - "write() / withIndent()"
-Cohesion: 0.23
-Nodes (14): addMarginSymbol(), afterNextNewline(), getCurrentLineLength(), indent(), setColor(), underline(), unindent(), withIndent() (+6 more)
+Cohesion: 0.12
+Nodes (23): aa(), addMarginSymbol(), afterNextNewline(), cancelAllTransactions(), disconnect(), eo(), getCurrentLineLength(), getPrintWidth() (+15 more)
 
 ### Community 251 - "generate.py / generate_cip_set()"
 Cohesion: 0.23
 Nodes (13): build_cip_prompt(), check_logo_required(), generate_cip_set(), generate_with_nano_banana(), load_env(), load_logo_image(), main(), Generate image using Gemini Nano Banana (native image generation)      Supports (+5 more)
 
 ### Community 252 - "handleRequestError() / ar()"
-Cohesion: 0.17
-Nodes (13): Am(), an(), ar(), Be(), Fl(), Gu(), handleAndLogRequestError(), handleRequestError() (+5 more)
+Cohesion: 0.05
+Nodes (37): 1. One Email, One Job, 2. Value Before Ask, 3. Relevance Over Volume, 4. Clear Path Forward, Billing Emails, Campaign Emails, Core Principles, CTA Guidelines (+29 more)
 
 ### Community 253 - "Production docker-compose stack / backend servic"
 Cohesion: 0.23
@@ -1679,6 +2036,10 @@ Nodes (13): nginx routing /blog and /blog-api under apex domain, Production dock
 ### Community 254 - "Sidebar.tsx / SearchEntry"
 Cohesion: 0.19
 Nodes (7): SearchEntry, Sidebar(), href(), Leaf(), Section(), sectionHoldsCurrent(), SideNode
+
+### Community 255 - "CustomPlatformHooks / .get()"
+Cohesion: 0.05
+Nodes (37): Account Foundation, Account Foundation, Account Foundation, Ad Extensions, Analytics Integration, Audience Setup, Audience Setup, Audience Setup (+29 more)
 
 ### Community 256 - "relevance-cases.json / globalNegativeApplicabili"
 Cohesion: 0.15
@@ -1697,7 +2058,7 @@ Cohesion: 0.18
 Nodes (7): BadgeSpec, FALLBACK, humanize(), ProductBadge(), resolveBadge(), ResolvedBadge, SPECS
 
 ### Community 260 - "QsClient / .call()"
-Cohesion: 0.42
+Cohesion: 0.37
 Nodes (4): asArr(), asObj(), failure(), QsClient
 
 ### Community 261 - "qs-pipeline-check.mjs / [A, B]"
@@ -1720,6 +2081,10 @@ Nodes (13): $type, $value, border, padding, shadow, border, component, card (+5 
 Cohesion: 0.15
 Nodes (12): files, tests/test_shadcn_add.py, meta, branch_coverage, format, show_contexts, timestamp, version (+4 more)
 
+### Community 266 - "TestSearchDomains / .test_every_stack_file_exist"
+Cohesion: 0.05
+Nodes (37): 1. Color Palette, 2. Typography, 3. Logo Usage, 4. Voice & Tone, 5. Imagery Guidelines, 6. Design Components, Accessibility, AI Image Generation (+29 more)
+
 ### Community 267 - "kr() / Nd()"
 Cohesion: 0.21
 Nodes (12): Bd(), Id(), kd(), kr(), Lt(), Nd(), Od(), Sa() (+4 more)
@@ -1737,8 +2102,8 @@ Cohesion: 0.27
 Nodes (7): Avatar(), initialsFrom(), gradientFor(), hashOf(), rngFor(), TONES, ProfileCover()
 
 ### Community 271 - "_resolve_color_mode() / _style_is_dark_primary()"
-Cohesion: 0.21
-Nodes (7): _query_wants_dark(), True when a styles.csv row describes itself as dark-first., True when the query explicitly asks for a dark theme., Resolve the mode the rest of the output has to agree with., _resolve_color_mode(), _style_is_dark_primary(), TestModeResolution
+Cohesion: 0.10
+Nodes (9): _query_wants_dark(), True when a styles.csv row describes itself as dark-first., True when the query explicitly asks for a dark theme., Resolve the mode the rest of the output has to agree with., _resolve_color_mode(), _style_is_dark_primary(), TestModeResolution, read_rows() (+1 more)
 
 ### Community 272 - "design-tokens-starter.json / semantic"
 Cohesion: 0.17
@@ -1748,13 +2113,21 @@ Nodes (11): $type, $value, dark, semantic, $schema, $type, $value, semantic (+3 
 Cohesion: 0.18
 Nodes (12): ShadcnInstaller, shadcn_add.py, classes, excluded_lines, executed_lines, missing_lines, summary, excluded_lines (+4 more)
 
+### Community 274 - "TestNativeDesktopStackFreshness / _rows()"
+Cohesion: 0.05
+Nodes (36): 1. Current AI Visibility, 2. Content & Domain, 3. Goals, 4. Competitive Landscape, Agentic Experiences, AI SEO, AI SEO by Content Type, AI Visibility Audit (+28 more)
+
+### Community 275 - "TestStyleTaxonomy / test_style_taxonomy.py"
+Cohesion: 0.05
+Nodes (36): dependencies, class-transformer, class-validator, ioredis, @nestjs/common, @nestjs/core, @nestjs/platform-express, @nestjs/swagger (+28 more)
+
 ### Community 276 - "access-link.ts / .mintAccessLink()"
-Cohesion: 0.27
-Nodes (6): accessLinkRedisKey(), AccessLinkTicket, buildAccessLinkUrl(), hashAccessToken(), newAccessToken(), AuthUser
+Cohesion: 0.06
+Nodes (35): Common Copy Problems & Fixes, Content Refresh Editing, Copy Editing, Copy Editing Checklist, Core Philosophy, Expert Panel Scoring, How It Works, Paragraph-Level Checks (+27 more)
 
 ### Community 277 - "seo.ts / pageMeta()"
-Cohesion: 0.24
-Nodes (6): metadata, metadata, languages(), OG_LOCALE, pageMeta(), publisher
+Cohesion: 0.10
+Nodes (19): metadata, GET(), metadata, GET(), url(), wrap(), AdCreative, AdSlotConfig (+11 more)
 
 ### Community 278 - "PrismaPromise / Prisma__BlogAdCreativeClient"
 Cohesion: 0.18
@@ -1794,7 +2167,7 @@ Nodes (10): exports, ./bold/*.svg, ./duotone/*.svg, ./fill/*.svg, ./light/*.svg,
 
 ### Community 287 - "Products Frontend Tech Stack / Currency glyph fo"
 Cohesion: 0.20
-Nodes (11): Currency glyph fonts README, Currency coverage check (CI), Repair faces last in font stack, U+20C1 Saudi Riyal glyph source, Product detail versions README, Price gate 017 (showPrice, ContactManagers), v1 card-stack (legacy, ?version=1), v2 deal-sheet layout (default) (+3 more)
+Nodes (9): Price gate 017 (showPrice, ContactManagers), Product detail — versioned, The price gate (017), v1 card-stack (legacy, ?version=1), v2 deal-sheet layout (default), What v2 changed, and why, Why the two are duplicated rather than sharing primitives, Money as decimal strings (+1 more)
 
 ### Community 288 - "metrics / metrics"
 Cohesion: 0.44
@@ -1865,16 +2238,16 @@ Cohesion: 0.20
 Nodes (9): author, description, license, name, overrides, sanitize-html, private, htmlparser2 (+1 more)
 
 ### Community 306 - "Backend Tech Stack / JSONL logging and perf tele"
-Cohesion: 0.27
-Nodes (10): Backend README, Backend Tech Stack, Uniform error envelope {code,message,traceId}, Optional Kafka (degrades to in-process sink), JSONL logging and perf telemetry pipelines, Mail service (nodemailer, console in dev), OTP verification (hashed, rate limited), Runtime flags via app_settings (debug, diagnostics, perf_log_mode) (+2 more)
+Cohesion: 0.14
+Nodes (16): Backend, Run, Setup, Test, Useful CLIs, Uniform error envelope {code,message,traceId}, Optional Kafka (degrades to in-process sink), JSONL logging and perf telemetry pipelines (+8 more)
 
 ### Community 307 - "qd() / Bd()"
-Cohesion: 0.22
-Nodes (10): Bd(), cu(), Hd(), jd(), ki(), kt(), lu(), qd() (+2 more)
+Cohesion: 0.06
+Nodes (35): Banner Design (Built-in), Banner: Design Rules, Banner: Quick Size Reference, Banner: Top Art Styles, Banner: Workflow, CIP Design (Built-in), CIP: Generate Brief, CIP: Generate Mockups (+27 more)
 
 ### Community 308 - "og.tsx / ogImage()"
-Cohesion: 0.31
-Nodes (5): GET(), GET(), OG_SIZE, ogImage(), tajawal()
+Cohesion: 0.29
+Nodes (6): GET(), GET(), getPost(), OG_SIZE, ogImage(), tajawal()
 
 ### Community 309 - "CurrencyGlyphProbe.tsx / page.tsx"
 Cohesion: 0.22
@@ -1885,8 +2258,8 @@ Cohesion: 0.29
 Nodes (9): addMs(), fmtDate(), fmtTs(), insertMany(), lit(), makeRng(), pad(), round2() (+1 more)
 
 ### Community 311 - "Pixels.tsx / ensureGtag()"
-Cohesion: 0.27
-Nodes (8): ACTIVE, ensureGtag(), inject(), loadAll(), LOADED, Pixels(), PurchasePayload, Window
+Cohesion: 0.06
+Nodes (35): 1. Visual Communication First, 2. Minimal Text Integration, 3. Expert Craftsmanship, 4. Systematic Patterns, Analog Meditation, Approach, Canvas Boundaries, Canvas Design System (+27 more)
 
 ### Community 312 - "generate.py / generate_logo()"
 Cohesion: 0.29
@@ -1933,8 +2306,8 @@ Cohesion: 0.27
 Nodes (8): FLOWS, main(), OUT, ROOT, runFlow(), settle(), signIn(), VIEWPORT
 
 ### Community 323 - "wallet-journal-rebuild.mjs / cents()"
-Cohesion: 0.22
-Nodes (8): cents(), eventFor(), MANIFEST, ROOT, UNDO, url, USER, WRITE
+Cohesion: 0.06
+Nodes (35): Ad Creative Use Cases, Cartesia Sonic, Choosing a Voice Tool, Choosing the Right Tool, Code-Based Video: Remotion, Cost Comparison for 100 Ad Variations, Decision Tree, ElevenLabs (+27 more)
 
 ### Community 324 - "duration / fast"
 Cohesion: 0.20
@@ -1961,16 +2334,16 @@ Cohesion: 0.22
 Nodes (8): browser, dependencies, @prisma/client-runtime-utils, main, name, sideEffects, types, version
 
 ### Community 330 - "Frontend Tech Stack / JWT auth with rotating has"
-Cohesion: 0.25
-Nodes (9): JWT auth with rotating hashed refresh tokens, GraphQL-only API (Apollo, code-first), Frontend AGENTS.md (Next.js breaking changes warning), Frontend README, Frontend Tech Stack, Hand-rolled GraphQL fetch client with token refresh, In-house UI components and i18n (no shadcn, no i18n lib), Tokens in localStorage (known gap) (+1 more)
+Cohesion: 0.18
+Nodes (9): JWT auth with rotating hashed refresh tokens, GraphQL-only API (Apollo, code-first), This is NOT the Next.js you know, Frontend, Run, Hand-rolled GraphQL fetch client with token refresh, In-house UI components and i18n (no shadcn, no i18n lib), Tokens in localStorage (known gap) (+1 more)
 
 ### Community 331 - "Blog deploy and operate guide / YallahSell Blog "
-Cohesion: 0.22
-Nodes (9): Two Prisma datasources (clickshare_v2 + e_global_trading catalog), Blog deploy and operate guide, Blog revalidate hook (backend to blog after writes), yallahsell_blog database, No CAPTCHA on reads, YallahSell Blog SEO audit, First-party cookieless analytics, GEO / AI-agent readiness (llms.txt, RSS, FAQPage) (+1 more)
+Cohesion: 0.13
+Nodes (15): Two Prisma datasources (clickshare_v2 + e_global_trading catalog), Blog deploy and operate guide, Blog revalidate hook (backend to blog after writes), yallahsell_blog database, Blog attack surface and protection layers, Cloudflare WAF/rate-limit/cache rules, No CAPTCHA on reads, Rate limits fail open when Redis down (+7 more)
 
 ### Community 332 - "route.ts / GET()"
-Cohesion: 0.33
-Nodes (6): GET(), GET(), url(), wrap(), getSitemap(), abs()
+Cohesion: 0.06
+Nodes (34): 1. Honesty Builds Trust, 2. Depth Over Surface, 3. Help Them Decide, 4. Modular Content Architecture, Centralized Competitor Data, Competitor & Alternative Pages, Competitor Data File, Content Architecture (+26 more)
 
 ### Community 333 - "google-font-licenses.json / source"
 Cohesion: 0.22
@@ -2013,16 +2386,16 @@ Cohesion: 0.25
 Nodes (8): BRAND, DEEP, esc(), GLYPHS, OUT, slide(), SLIDES, TEAL
 
 ### Community 343 - "parse_decision_rules() / reasoning_contract.py"
-Cohesion: 0.28
-Nodes (5): apply_decision_rules(), parse_decision_rules(), Return deterministic mutations and an audit trail; never execute data., Parse the canonical condition -> action-array representation., _validate_action()
+Cohesion: 0.06
+Nodes (33): 1. Current Churn Situation, 2. Billing & Platform, 3. Product & Usage Data, 4. Constraints, Before Starting, Billing Providers (Dunning), Cancel Flow A/B Tests, Cancel Flow Design (+25 more)
 
 ### Community 344 - "AdminActivityService / AdminActivityArgs"
-Cohesion: 0.43
-Nodes (3): AdminActivityService, AdminActivityArgs, AdminActivityPageModel
+Cohesion: 0.06
+Nodes (33): 1. Audience Overlap Analysis, 1. Shared Audience Moments, 2. Combined Value Propositions, 2. Partner Scoring Criteria, 3. Unique Assets Each Brings, 3. Where to Find Partners, 4. Campaign Idea Prompts, Approaching Potential Partners (+25 more)
 
 ### Community 345 - "private-link.ts / mintPrivateLinkToken()"
-Cohesion: 0.46
-Nodes (5): mintPrivateLinkToken(), PrivateLinkClaims, secret(), sign(), verifyPrivateLinkToken()
+Cohesion: 0.06
+Nodes (33): Failure modes to watch for, Intake 10 — Strategic posture, Intake 1 — Client overview, Intake 2 — ICP, Intake 3 — Funnel state today, Intake 4 — Funding state, Intake 5 — Team, Intake 6 — Budget (+25 more)
 
 ### Community 346 - "./runtime/client / node"
 Cohesion: 0.25
@@ -2045,8 +2418,8 @@ Cohesion: 0.29
 Nodes (3): DOC, BlogAdminPostListModel, BlogPostStatusEnum
 
 ### Community 352 - "i18n.ts / dir()"
-Cohesion: 0.25
-Nodes (6): ar, en, Locale, LOCALES, Dict, dir()
+Cohesion: 0.06
+Nodes (33): 1. Underpowered tests, 2. Overpowered tests, 3. Wrong baseline rate, 4. Ignoring segments, 5. Testing too many things, Adjusting for Multiple Variants, Can I run this test?, Common Sample Size Mistakes (+25 more)
 
 ### Community 353 - "generate_html() / render-html.py"
 Cohesion: 0.36
@@ -2069,8 +2442,8 @@ Cohesion: 0.25
 Nodes (8): proposedFinalTargets, designSystemCoherence, mrrAt3, ndcgAt3, negativeAbstention, precisionAt1, routingAccuracy, typoRecoveryAt3
 
 ### Community 359 - "ads.ts / lib.test.ts"
-Cohesion: 0.36
-Nodes (6): isSlotKey(), pickWeighted(), SlotKey, SlotSize, SlotSpec, splitAtSlots()
+Cohesion: 0.06
+Nodes (32): 1. Value Before Ask, 2. Show, Don't Just Tell, 3. Friction-Free Path, 4. Respect the No, A/B Testing, Anti-Patterns to Avoid, Conversion Killers, Core Principles (+24 more)
 
 ### Community 360 - "page.tsx / storePreviewOrigins()"
 Cohesion: 0.36
@@ -2149,8 +2522,12 @@ Cohesion: 0.29
 Nodes (6): Args, Exact, GetRuntimeOutput, Narrowable, Operation, RuntimeName
 
 ### Community 379 - "Blog attack surface and protection layers / Redi"
-Cohesion: 0.29
-Nodes (7): Hand-rolled RBAC+ABAC authz (deny wins, Redis cached), Redis cache-aside with single-flight and versioned namespaces, Blog attack surface and protection layers, Cloudflare WAF/rate-limit/cache rules, Rate limits fail open when Redis down, Allow-list renderer + sanitize-html for stored XSS, ISR plus revalidateTag hook from backend cache flush
+Cohesion: 0.06
+Nodes (32): 1. Business Context, 2. Value & Competition, 3. Current Performance, 4. Goals, Above the Fold, Before Setting Prices, Before Starting, Choosing Your Value Metric (+24 more)
+
+### Community 380 - "custom-platform.cron.ts / CustomPlatformCron"
+Cohesion: 0.06
+Nodes (32): Demo Script Templates, Discovery Call Script, Executive Overview Script, First Demo Script, How to Handle "Can You Show Me X?", Interaction Point Guidance, Questions NOT to Ask During Demos, Scene 1: Opening (2 min) (+24 more)
 
 ### Community 381 - "data-provenance.json / freshnessPolicy"
 Cohesion: 0.29
@@ -2159,6 +2536,10 @@ Nodes (6): freshnessPolicy, manual-verifiedDays, needs-reviewDays, generatedAt, 
 ### Community 382 - "proxy.ts / proxy()"
 Cohesion: 0.33
 Nodes (6): config, proxy(), HostAnswer, lookup(), memo, OWN_HOSTS
+
+### Community 383 - "ShipmentTrackingResolver / ShipmentTrackingModel"
+Cohesion: 0.06
+Nodes (32): Access Degradation Options, Backup Payment Methods, Banner Pattern, Benchmarking, Card Expiry Management, Card Updater Services, Chargebee, Decline Type Classification (+24 more)
 
 ### Community 384 - "demo-covers.mjs / bg()"
 Cohesion: 0.29
@@ -2214,8 +2595,8 @@ Nodes (5): config, path, Prisma, PrismaClient, {
 }
 
 ### Community 392 - "Cd() / Ye()"
-Cohesion: 0.40
-Nodes (6): Ad(), Cd(), Ea(), Rd(), vr(), Ye()
+Cohesion: 0.06
+Nodes (32): Advanced Patterns, Basic Structure, Button Click, Common Tag Configurations, Consent Management, Consent Mode Integration, Container Structure, Contents (+24 more)
 
 ### Community 393 - "index.js / config"
 Cohesion: 0.33
@@ -2247,16 +2628,16 @@ Nodes (5): config, path, Prisma, PrismaClient, {
 }
 
 ### Community 394 - "main() / search.py"
-Cohesion: 0.47
-Nodes (5): format_brief(), format_results(), main(), Format search results for display, Format CIP brief for display
+Cohesion: 0.06
+Nodes (32): Auto-Translated Content (2025 Stance), Canonical Overrides Hreflang, Canonicalization & i18n, Content Negotiation / IP Redirects, Content Quality Across Locales, Crawl Budget, Default Language, Framework Locale Modes (+24 more)
 
 ### Community 395 - "permissions / settings.json"
 Cohesion: 0.33
 Nodes (5): permissions, allow, ask, deny, $schema
 
 ### Community 396 - "notifications.models.ts / .page()"
-Cohesion: 0.40
-Nodes (4): NotificationModel, NotificationPageArgs, NotificationTablePageModel, SECTIONS
+Cohesion: 0.06
+Nodes (32): Accordion, Alert, Alert Dialog, Avatar, Badge, Button, Card, Checkbox (+24 more)
 
 ### Community 397 - "card.tsx / logoDataUri()"
 Cohesion: 0.40
@@ -2416,6 +2797,10 @@ Nodes (5): ./runtime/index-browser, default, import, require, types
 Cohesion: 0.40
 Nodes (5): ./runtime/wasm-compiler-edge, default, import, require, types
 
+### Community 426 - "IntakePurgeService / .constructor()"
+Cohesion: 0.06
+Nodes (32): 1. Mobile-First Design, 2. Consistent Breakpoint Usage, 3. Test at Breakpoint Boundaries, 4. Use Container for Content Width, 5. Progressive Enhancement, 6. Avoid Too Many Breakpoints, Best Practices, Breakpoint System (+24 more)
+
 ### Community 427 - "search.py / format_output()"
 Cohesion: 0.40
 Nodes (4): format_output(), generate_design_brief(), Format results for Claude consumption (token-optimized), Generate a comprehensive logo design brief based on query
@@ -2449,16 +2834,16 @@ Cohesion: 0.40
 Nodes (5): features, headline, intro, name, b2b-sales
 
 ### Community 435 - "call-center / features"
-Cohesion: 0.40
-Nodes (5): features, headline, intro, name, call-center
+Cohesion: 0.06
+Nodes (32): 1. Program Type, 2. Current State, 3. Product Fit, 4. Resources, A/B Tests to Run, Affiliate Programs, Affiliate Programs, Before Launch (+24 more)
 
 ### Community 436 - "cta / body"
 Cohesion: 0.40
 Nodes (5): cta, body, button, title, whatsapp
 
 ### Community 437 - "faqPage / contactUs"
-Cohesion: 0.40
-Nodes (5): faqPage, contactUs, intro, kicker, stillStuck
+Cohesion: 0.09
+Nodes (25): fmtSeconds(), Props, ServerColumn, ServerPagedTable(), ServerSort, Tone, CardWidget, TONES (+17 more)
 
 ### Community 441 - "_tmp-currency-test-toggle.mjs / bumpCatalogVersi"
 Cohesion: 0.50
@@ -2548,6 +2933,10 @@ Nodes (5): TestShadcnInstaller.test_init_dry_run, excluded_lines, executed_lines
 Cohesion: 0.50
 Nodes (3): API_ORIGIN, CSP, nextConfig
 
+### Community 463 - "site.ts / graphqlUrl()"
+Cohesion: 0.11
+Nodes (25): OpCallCenterCardModel, OperationPerformancePayloadModel, OpLogisticCardModel, OpOrderRowModel, OpOrdersCardModel, OpOrdersPageInput, OpOrdersPageModel, OpOrdersScope (+17 more)
+
 ### Community 464 - "google-catalog.json / axisRegistry"
 Cohesion: 0.50
 Nodes (3): axisRegistry, familyMetadataList, promotedScript
@@ -2568,6 +2957,10 @@ Nodes (3): autoPort, configurations, version
 Cohesion: 0.83
 Nodes (3): main(), probe(), shape()
 
+### Community 469 - "timezoneForCountry() / country-timezone.ts"
+Cohesion: 0.33
+Nodes (7): COUNTRY_TIMEZONE, timezoneForCountry(), formatterFor(), formatters, isValidTimeZone(), naiveWallClockToInstant(), offsetMs()
+
 ### Community 470 - "mkUser() / personName()"
 Cohesion: 0.50
 Nodes (4): mkUser(), personName(), phoneFor(), main()
@@ -2581,8 +2974,8 @@ Cohesion: 0.67
 Nodes (3): POST(), ALLOWED_TAGS, tokenMatches()
 
 ### Community 476 - "_row_identities() / _exact_row_identity()"
-Cohesion: 0.50
-Nodes (4): _exact_row_identity(), Return non-empty public identities from ordinary and alias fields., Return one row whose stable public identity exactly matches the query., _row_identities()
+Cohesion: 0.06
+Nodes (31): Before starting, Content Marketing — the trust engine, During engagement, Early stage (pre-product-market-fit), Growth Marketing — the demand engine, Growth stage (post-PMF, scaling what works), High-leverage combinations, How this informs the plan (+23 more)
 
 ### Community 535 - "domain-color-spa / minimumGrade"
 Cohesion: 0.67
@@ -2605,12 +2998,12 @@ Cohesion: 0.67
 Nodes (3): minimumGrade, withinTop, domain-react-parallel-promises
 
 ### Community 540 - "domain-style-glassmorphism / minimumGrade"
-Cohesion: 0.67
-Nodes (3): minimumGrade, withinTop, domain-style-glassmorphism
+Cohesion: 0.06
+Nodes (30): 1. Image Goal, 2. Production Approach, 3. Technical Context, AI Image Generation, Before Starting, Blog & Article Hero Images, Brand Assets, Canva (+22 more)
 
 ### Community 541 - "stack-threejs-orbitcontrols / minimumGrade"
-Cohesion: 0.67
-Nodes (3): stack-threejs-orbitcontrols, minimumGrade, withinTop
+Cohesion: 0.06
+Nodes (30): Announcement Tactics, Before Starting, Borrowed Channels, Case Studies, Cons, Core Philosophy, Five-Phase Launch Approach, How to Launch Successfully (+22 more)
 
 ### Community 550 - "marketplace/all-products.png / h"
 Cohesion: 0.67
@@ -2736,25 +3129,1357 @@ Nodes (3): stores/landing-create.png, h, w
 Cohesion: 0.67
 Nodes (3): stores/landing-pages.png, h, w
 
+### Community 684 - "Community 684"
+Cohesion: 0.06
+Nodes (30): 1. Time-to-Value Is Everything, 2. One Goal Per Session, 3. Do, Don't Show, 4. Progress Creates Motivation, Activation Metrics, Common Patterns by Product Type, Core Principles, Defining Activation (+22 more)
+
+### Community 685 - "Community 685"
+Cohesion: 0.06
+Nodes (30): Audience Examples, Audience Export, Audiences, Common Issues, Configuration, Contents, Conversion Values, Conversions Setup (+22 more)
+
+### Community 686 - "Community 686"
+Cohesion: 0.06
+Nodes (30): 1. Data story, 2. Exclusive launch / milestone, 3. Op-ed / contributed piece, 4. Customer story, 5. Trend piece / connector, 6. Newsjack response, Banned vocabulary, Building the Media List (+22 more)
+
+### Community 687 - "Community 687"
+Cohesion: 0.06
+Nodes (30): Accessibility, Base System, Best Practices, Clean & Modern, Common Font Pairings, Contrast Requirements, CSS Implementation, Editorial (+22 more)
+
+### Community 688 - "Community 688"
+Cohesion: 0.06
+Nodes (30): 1. Video Goal, 2. Production Approach, 3. Technical Context, Agent-Native Video Pipeline, AI Avatars, AI Video Generation, Batch Social Clips, Before Starting (+22 more)
+
+### Community 689 - "Community 689"
+Cohesion: 0.07
+Nodes (29): Contents, Objection Handling, Content CTAs, Conversion Focus, Conversion Path, Cross-Page Experiments, CTA & Routing, Demo Request Page Experiments (+21 more)
+
+### Community 690 - "Community 690"
+Cohesion: 0.07
+Nodes (29): Contents, Personalization Experiments, Accessibility, CTA Optimization, Dynamic Content, Email Content, Email & Multi-Channel Experiments, Feedback Loops (+21 more)
+
+### Community 691 - "Community 691"
+Cohesion: 0.07
+Nodes (29): Advanced Matching, Aggregated Event Measurement, Browser-side checks, Common Mistakes, Conversion tracking, Conversion Tracking Setup, Conversions API (CAPI), Debugging tools (+21 more)
+
+### Community 692 - "Community 692"
+Cohesion: 0.07
+Nodes (29): 10. Sales material, 11. Messaging, 12. Pricing, 13. CRO (conversion rate optimization), 14. GTM launches, 15. Ads (paid), 16. SEO, 17. Internationalization (+21 more)
+
+### Community 693 - "Community 693"
+Cohesion: 0.07
+Nodes (29): Article & Blog Directories, B2B & International, Design & Creative, Directory List — Full Reference, Education, Events, Health & Fitness, Home & Construction (+21 more)
+
+### Community 694 - "Community 694"
+Cohesion: 0.07
+Nodes (29): Acquisition leading indicators, Activation leading indicators, Anchoring against the VC growth path, B2B SaaS (subscription), Commerce (DTC, non-subscription), Content / media business, D2C consumer app (subscription), Data sources mapping (+21 more)
+
+### Community 695 - "Community 695"
+Cohesion: 0.07
+Nodes (29): 1:1 vs group, Agency retainer, Async vs cohort-based, Choosing your format, Coaching (1:1, group, mastermind), Course (async, cohort-based, live), Default format, Default format (+21 more)
+
+### Community 696 - "Community 696"
+Cohesion: 0.07
+Nodes (29): Backlink Deep Dive, backlinks_backlinks, backlinks_bulk_ranks, backlinks_referring_domains, backlinks_summary, Competitive Analysis, Contents, dataforseo_labs_google_competitors_domain (+21 more)
+
+### Community 697 - "Community 697"
+Cohesion: 0.07
+Nodes (28): 1. Facts Over Opinions, 2. Structured and Comparable, 3. Current Data, 4. Honest Assessment, Competitive Positioning Data, Competitor Profiling, Core Principles, Deep Profile (comprehensive) (+20 more)
+
+### Community 698 - "Community 698"
+Cohesion: 0.07
+Nodes (28): Alert, Anatomy, Anatomy, Anatomy, Anatomy, Anatomy, Badge, Button (+20 more)
+
+### Community 699 - "Community 699"
+Cohesion: 0.07
+Nodes (28): Account Events, B2B / SaaS Specific Events, Browsing, Cart, Checkout, Contents, Conversion Events, Core Usage (+20 more)
+
+### Community 700 - "Community 700"
+Cohesion: 0.07
+Nodes (28): Absolute Don'ts, Approved Backgrounds, Before Using Logo, Clear Space, Co-branding, Color Rules, Color Usage, Color Variants (+20 more)
+
+### Community 701 - "Community 701"
+Cohesion: 0.07
+Nodes (28): Accordion, Alert, ARIA Labels, Checkbox and Radio, Color Contrast, Command Palette Navigation, Component-Specific Patterns, Dialog/Modal Navigation (+20 more)
+
+### Community 702 - "Community 702"
+Cohesion: 0.07
+Nodes (28): Additional Video Structures, Analytics & Iteration, Audio Strategy, B-Roll Heavy, Batch Creation Workflow, Controversial Hooks (Best for comments), Curiosity Hooks (Best for engagement), Frequency Recommendations (+20 more)
+
+### Community 703 - "Community 703"
+Cohesion: 0.07
+Nodes (27): Contents, Objection Handling, Personalization Experiments, Copy & Messaging Experiments, CTAs, Discounts & Offers, Dismiss Behavior, Frequency Capping (+19 more)
+
+### Community 704 - "Community 704"
+Cohesion: 0.07
+Nodes (27): 1. Solve a Real Problem, 2. Adjacent to Core Product, 3. Simple and Focused, 4. Worth the Investment, Build Custom, Build vs. Buy, Core Principles, Embed Existing (+19 more)
+
+### Community 705 - "Community 705"
+Cohesion: 0.07
+Nodes (27): 1. MQL Alert and Assignment, 1. MQL Alert and Assignment (Salesforce Flow), 1. New Lead → CRM + Slack + Task, 2. Meeting Booked → CRM + Prep Email, 2. MQL SLA Escalation, 2. SLA Escalation (Salesforce Flow), 3. Deal Closed → Onboarding Stack, 3. Lead Scoring Update and MQL Promotion (+19 more)
+
+### Community 706 - "Community 706"
+Cohesion: 0.07
+Nodes (27): Annual Subscribers, B2B / Team Plans, B2C / Self-Serve SaaS, Cancel Flow by Billing Interval, Cancel Flow by Business Type, Cancel Flow Patterns, Compliance Notes, Confirmation Page (+19 more)
+
+### Community 707 - "Community 707"
+Cohesion: 0.07
+Nodes (27): 1. Accuracy First, 2. Use JSON-LD, 3. Follow Google's Guidelines, 4. Validate Everything, Article/BlogPosting, BreadcrumbList, CMS / WordPress, Common Errors (+19 more)
+
+### Community 708 - "Community 708"
+Cohesion: 0.13
+Nodes (20): ACTOR, CACHE_NAMESPACES, createRow(), executeOps(), invalidateCaches(), main(), Opts, Outcome (+12 more)
+
+### Community 709 - "Community 709"
+Cohesion: 0.07
+Nodes (26): 1. Keyword Pattern Research, 1. Unique Value Per Page, 2. Data Requirements, 2. Proprietary Data Wins, 3. Clean URL Structure, 3. Template Design, 4. Genuine Search Intent Match, 4. Internal Linking Architecture (+18 more)
+
+### Community 710 - "Community 710"
+Cohesion: 0.07
+Nodes (26): Common Marketing Content Types, Content Modeling for Marketing, Contentful, Copywriting, Core Principles, Decision Checklist, Draft → Review → Publish Cycle, Editorial Workflows (+18 more)
+
+### Community 711 - "Community 711"
+Cohesion: 0.08
+Nodes (25): Canada — CASL, Audit-ready compliance checklist, Australia — Spam Act 2003, Common rejections, Consent, Consent requirements, Consent tiers, EU / UK — GDPR + ePrivacy Directive (+17 more)
+
+### Community 712 - "Community 712"
+Cohesion: 0.08
+Nodes (25): 1. Value Proposition Clarity (Highest Impact), 2. Headline Effectiveness, 3. CTA Placement, Copy, and Hierarchy, 4. Visual Hierarchy and Scannability, 5. Trust Signals and Social Proof, 6. Objection Handling, 7. Friction Points, Blog Post CRO (+17 more)
+
+### Community 713 - "Community 713"
+Cohesion: 0.08
+Nodes (25): A note on tone, Common client-type variations, Cross-references — skills this plan integrates with, File layout per plan, Funding-stage capability unlocks, Growth patterns — the real shape of SaaS growth, How exhaustive should the plan be?, How this skill is invoked (+17 more)
+
+### Community 714 - "Community 714"
+Cohesion: 0.08
+Nodes (25): Accessibility, Archival, Asset Approval Checklist, Automation Support, Color Compliance, Common Issues & Fixes, Content Accessibility, Content Quality (+17 more)
+
+### Community 715 - "Community 715"
+Cohesion: 0.08
+Nodes (25): Anti-Patterns, Champion Deck, Economic Buyer Deck, Persona Customization Guide, Sales Deck Frameworks, Slide 10: Pricing Overview, Slide 11: Next Steps / CTA, Slide 1: Current World Problem (+17 more)
+
+### Community 716 - "Community 716"
+Cohesion: 0.08
+Nodes (25): Common Pitfalls, Core Prompt Structure, Detailed Brief, Eco/Sustainable, Effective Keywords by Style, Fashion Brand, Healthcare, Industry-Specific Prompts (+17 more)
+
+### Community 717 - "Community 717"
+Cohesion: 0.08
+Nodes (24): Apparel, Business Card, Car/Sedan, CIP Deliverable Guide, Core Identity, Digital Assets, Email Signature, Envelope (+16 more)
+
+### Community 718 - "Community 718"
+Cohesion: 0.08
+Nodes (24): Accessibility Requirements, Brand Compliance Validation, Checking Contrast, Color Documentation Format, Color Extraction, Color Palette Examples, Color Palette Management, Color System Structure (+16 more)
+
+### Community 719 - "Community 719"
+Cohesion: 0.08
+Nodes (24): AEO and GEO Content Patterns, Answer Engine Optimization (AEO) Patterns, Authoritative Claim Block, Business/Marketing Content, Comparison Table Block, Contents, Definition Block, Domain-Specific GEO Tactics (+16 more)
+
+### Community 720 - "Community 720"
+Cohesion: 0.08
+Nodes (24): Bluesky, Bluesky (free, public API), Comment Quality Tiers, Common Workflows, Contents, "Find people complaining about [competitor]", "Find target-account posts I missed", "Give me my top 10 posts to comment on today" (+16 more)
+
+### Community 721 - "Community 721"
+Cohesion: 0.08
+Nodes (24): Content / Blog Site, Documentation Site, E-Commerce, Hybrid SaaS + Content, Navigation, Navigation, Navigation, Navigation (+16 more)
+
+### Community 722 - "Community 722"
+Cohesion: 0.08
+Nodes (24): Accessibility, Accessibility Requirements, ARIA States, Color Contrast, Color Variants, Disabled States, Error Messages, Error States (+16 more)
+
+### Community 723 - "Community 723"
+Cohesion: 0.08
+Nodes (24): Accessibility Patterns, Alternative: Tailwind-Only Setup, Best Practices, Common Patterns, Component Layer: shadcn/ui, Component Library Guide, Component + Styling Setup, Core Stack (+16 more)
+
+### Community 724 - "Community 724"
+Cohesion: 0.08
+Nodes (23): Apple App Store — Key Facts, ASO Audit, Before Auditing, Common Issues Checklist, Detect store type from URL, Dimensions and Weights, Fetch the listing, Google Play — Key Facts (+15 more)
+
+### Community 725 - "Community 725"
+Cohesion: 0.08
+Nodes (23): Additional Formulas, Audience-Focused, Benefits Section, Compact Landing Page, Contents, Copy Frameworks Reference, Core Sections, Differentiation-Focused (+15 more)
+
+### Community 726 - "Community 726"
+Cohesion: 0.08
+Nodes (23): Adjustments by client category, B2B SaaS, Consumer apps (D2C), Deep-tech / scientific / clinical, Funding-Stage Capability Unlocks, How to apply tier logic in a plan, Hybrid hardware + software, Marketplace / two-sided (+15 more)
+
+### Community 727 - "Community 727"
+Cohesion: 0.08
+Nodes (23): Best Practice Guidelines, Concluding Content, Contents, Emphasising Key Points, Expert quotes, Giving Examples, Hedging Language, Indicating Addition (+15 more)
+
+### Community 728 - "Community 728"
+Cohesion: 0.08
+Nodes (23): 1. Data hot take, 2. Contrarian, 3. "We predicted this", 4. Customer impact, 5. Insider explainer, 6. Trend connector, 7. Founder POV, Companion Practice: The Public Trail (+15 more)
+
+### Community 729 - "Community 729"
+Cohesion: 0.08
+Nodes (23): Art Direction Styles (Reuse from Banner), Color & Contrast, Design Best Practices, HTML Design Rules, HTML Template Structure, Option A: Chrome Headless CLI (Recommended — zero dependencies), Option B: chrome-devtools skill, Option C: Playwright script (+15 more)
+
+### Community 730 - "Community 730"
+Cohesion: 0.08
+Nodes (23): 10. 301 redirects, 11. Alt text + WebP images, 12. Lazy loading, 13. Organization schema, 14. Breadcrumbs, 15. Internal links, 16. Google Analytics (GA4), 17. Search Console (+15 more)
+
+### Community 731 - "Community 731"
+Cohesion: 0.09
+Nodes (22): Best Practices, Chart.js Integration, Command, Component Spec Pattern, Contextual Decision Flow, Decision System CSVs, Design System, Integration (+14 more)
+
+### Community 732 - "Community 732"
+Cohesion: 0.09
+Nodes (23): Availability Heuristic, Bandwagon Effect / Social Proof, Confirmation Bias, Curse of Knowledge, Default Effect, Endowment Effect, Fundamental Attribution Error, Goal-Gradient Effect (+15 more)
+
+### Community 733 - "Community 733"
+Cohesion: 0.09
+Nodes (22): Blogs / Newsletters (RSS), Bluesky, Brand mentions, Competitor mentions (monitor for switching language), Do Not Engage, High-intent (someone shopping or switching), ICP (for scoring), Keywords (intent signals) (+14 more)
+
+### Community 734 - "Community 734"
+Cohesion: 0.09
+Nodes (22): Anti-Patterns, Blog Category Sidebar, Bottom Tab Bar, Breadcrumbs, Column-Based Footer (Standard), Common Fixes, Documentation Sidebar, Expanded Footer (+14 more)
+
+### Community 735 - "Community 735"
+Cohesion: 0.09
+Nodes (22): @apply Directive, Best Practices, Color Customization, Complete Tailwind Config, Configuration Examples, Content Configuration, Custom Color Palette, Custom Font Sizes (+14 more)
+
+### Community 736 - "Community 736"
+Cohesion: 0.09
+Nodes (21): Asset Types, Before Starting, Customer Research, Deliverable Formats, Extraction Framework, Mode 1: Analyze Existing Assets, Mode 1: Analyzing Existing Research Assets, Mode 2: Digital Watering Hole Research (+13 more)
+
+### Community 737 - "Community 737"
+Cohesion: 0.09
+Nodes (21): Always include after the table, Before Starting, Common Mistakes, Compliance Guardrails, CSV — when >25 rows or user requests a file, Default — chat table, Inputs to Collect, Output Formats (+13 more)
+
+### Community 738 - "Community 738"
+Cohesion: 0.15
+Nodes (8): QsStockSyncService, AllocationError, AllocationPlan, AllocationRow, planAllocation(), planSync(), SyncDecision, unallocated()
+
+### Community 739 - "Community 739"
+Cohesion: 0.09
+Nodes (21): Action-Oriented CTAs, Ad Copy Templates Reference, Before-After-Bridge (BAB), Contents, Copy Testing Priority, CTA Variations, Direct Response, Feature-Benefit Bridge (+13 more)
+
+### Community 740 - "Community 740"
+Cohesion: 0.09
+Nodes (21): Abstract/Brand, AI Image Prompting Guide, Aspect Ratios Quick Reference, Batch Generation Workflow, Clean/Corporate, Common Prompt Mistakes, Composition Keywords, Cost Optimization (+13 more)
+
+### Community 741 - "Community 741"
+Cohesion: 0.09
+Nodes (21): Audience Size Guidelines, Audience Targeting Reference, Best practices:, Best practices:, Company-Based Targeting, Contents, Core Audiences (Interest/Demographic), Custom Audiences (+13 more)
+
+### Community 742 - "Community 742"
+Cohesion: 0.09
+Nodes (21): Customer, Evangelist, Lead, Lead Rejection and Recycling, Lifecycle Stage Definitions, Mid-Market (Balanced), MQL Criteria Templates by Business Type, MQL (Marketing Qualified Lead) (+13 more)
+
+### Community 743 - "Community 743"
+Cohesion: 0.09
+Nodes (21): "A committee decides this", Authority Objections, Competition Objections, "Competitor X is cheaper", Detailed Objection Responses, "Does it integrate with X?", "I need to check with my boss", "It's too expensive" (+13 more)
+
+### Community 744 - "Community 744"
+Cohesion: 0.09
+Nodes (21): Carousel Ad, Character Counting Tips, Display Ads, Google Ads, In-Feed Ads, Lead Ads (Instant Form), LinkedIn Ads, Message Ad (InMail) (+13 more)
+
+### Community 745 - "Community 745"
+Cohesion: 0.09
+Nodes (21): 10. Press Mention, 11. Lifestyle Hero, 12. Numbered List, 13. FAQ Card, 14. Competitor Callout, 15. Origin Story, 1. Headline Statement, 2. Us vs. Them (+13 more)
+
+### Community 746 - "Community 746"
+Cohesion: 0.16
+Nodes (18): loadSnapshots(), codeProblem(), fail(), Lane, listKey(), ListSeat, ListSnap, Op (+10 more)
+
+### Community 747 - "Community 747"
+Cohesion: 0.10
+Nodes (20): 10. Brand Voice, 11. Proof Points, 12. Goals, 1. Product Overview, 2. Target Audience, 3. Personas (B2B only), 4. Problems & Pain Points, 5. Competitive Landscape (+12 more)
+
+### Community 748 - "Community 748"
+Cohesion: 0.10
+Nodes (20): After, After, After, After, After, After, Before, Before (+12 more)
+
+### Community 749 - "Community 749"
+Cohesion: 0.10
+Nodes (20): Coaching / consulting, Common mistakes, Conditional guarantees with too many conditions, Course / cohort, Direct response / paid traffic, Examples by business type, Forgetting to test it, Guarantee Design (+12 more)
+
+### Community 750 - "Community 750"
+Cohesion: 0.10
+Nodes (20): Contents, Contrarian Hooks, Curiosity Hooks, Hook Formulas, Instagram Templates, LinkedIn Post Templates, Post Format Templates, Social Proof Hooks (+12 more)
+
+### Community 751 - "Community 751"
+Cohesion: 0.10
+Nodes (20): ABM Routing Rules, Basic Round-Robin Rules, By Company Size, By Geography, By Industry, HubSpot Round-Robin Setup, Hybrid Territory Model, Implementing Speed-to-Lead (+12 more)
+
+### Community 752 - "Community 752"
+Cohesion: 0.10
+Nodes (20): Bonus expiry, Bonus "stacking" that's always available, Capacity-based scarcity, Cohort scarcity, Countdown timers that reset, Fake scarcity to avoid, Founding-member pricing, Honest scarcity formats (+12 more)
+
+### Community 753 - "Community 753"
+Cohesion: 0.10
+Nodes (20): Calibration Cadence, Calibration Steps, Company Attributes, Contact Attributes, Example Scoring Models, Explicit Scoring Template (Fit), High-Intent Signals, Implicit Scoring Template (Engagement) (+12 more)
+
+### Community 754 - "Community 754"
+Cohesion: 0.10
+Nodes (19): compilerOptions, declaration, emitDecoratorMetadata, esModuleInterop, experimentalDecorators, forceConsistentCasingInFileNames, lib, module (+11 more)
+
+### Community 755 - "Community 755"
+Cohesion: 0.10
+Nodes (19): 1. What attribution can and can't tell you, 2. Attribution models, 3. The three measurement paradigms, 4. Self-reported attribution, 5. Reconciling conflicting sources, 6. The blind spots, 7. Business-type fork, Attribution (+11 more)
+
+### Community 756 - "Community 756"
+Cohesion: 0.13
+Nodes (5): AccessLogService, LogEntry, BridgeClient, ProductsController, ApiKeyGuard
+
+### Community 757 - "Community 757"
+Cohesion: 0.10
+Nodes (19): A note on the order of presentation, AARRR Framework — Primer for Plan Sequencing, Acquisition, Activation, Brand and content — not a stage, cross-cutting, Diagnosing the binding constraint — which AARRR stage is highest leverage?, How to assign a move to a stage, If activation works but users churn → start with Retention (+11 more)
+
+### Community 758 - "Community 758"
+Cohesion: 0.10
+Nodes (19): By Behavior, By Profile, By Stage, Contents, CTA Buttons vs. Links, Dynamic Content, Email Copy Guidelines, Formatting (+11 more)
+
+### Community 759 - "Community 759"
+Cohesion: 0.10
+Nodes (19): Apollo, Browserbase, BuiltWith / Wappalyzer, Clay, Clearbit, Critical compliance line, Crunchbase, Firecrawl (+11 more)
+
+### Community 760 - "Community 760"
+Cohesion: 0.10
+Nodes (19): Banner Design Tasks, Brand Identity Tasks, Component Creation, Corporate Identity Program Tasks, Design Routing Guide, Design System Migration, Icon Design Tasks, Implementation Tasks (+11 more)
+
+### Community 761 - "Community 761"
+Cohesion: 0.10
+Nodes (19): Audience-Specific (137-139), Competitor & Comparison (11-13), Content Formats (97-109), Content & SEO (1-10), Contents, Developer & Technical (133-136), Email Marketing (45-53), Events & Speaking (65-72) (+11 more)
+
+### Community 762 - "Community 762"
+Cohesion: 0.10
+Nodes (19): 1. Core deliverable, 2. Bonus stack, 3. Guarantee, 4. Scarcity / urgency, 5. Name, 6. Price + payment structure, Define it as an outcome, not a feature list, Define the scope explicitly (+11 more)
+
+### Community 763 - "Community 763"
+Cohesion: 0.10
+Nodes (19): Champion Enablement One-Pager, Color, Copy Prompts, File Format, Font Sizing, Layout Guidance, One-Pager Templates, Post-Meeting Leave-Behind (+11 more)
+
+### Community 764 - "Community 764"
+Cohesion: 0.10
+Nodes (19): Acquisition skills, Acquisition tooling, Activation skills, Activation tooling, Capability unlocks by funding stage, Cross-cutting / brand foundation skills, Cross-cutting tooling, Marketing Operations Stack — Skills + MCPs per AARRR Stage (+11 more)
+
+### Community 765 - "Community 765"
+Cohesion: 0.10
+Nodes (19): Base Color Presets, Best Practices, Color Customization, Color Format, Component Customization, CSS Variable System, Customize Styles, Customize Variants (+11 more)
+
+### Community 766 - "Community 766"
+Cohesion: 0.10
+Nodes (19): Common mistake, Common mistake, Common mistake, Common mistake, Diagnostic: scoring the levers, How to decrease, How to decrease, How to increase (+11 more)
+
+### Community 767 - "Community 767"
+Cohesion: 0.16
+Nodes (14): ArabicContactPage(), ContactPage(), metadata, metadata, ContactBody(), SOCIAL_LINKS, Footer(), MailIcon() (+6 more)
+
+### Community 768 - "Community 768"
+Cohesion: 0.11
+Nodes (18): 1. Finding & Vetting Partners, 2. Outreach, 3. Structuring the Deal, 4. Disclosure & Compliance (non-negotiable), 5. The Creative Brief, 6. Measurement & ROI, Ambassador Program Design, Before Starting (+10 more)
+
+### Community 769 - "Community 769"
+Cohesion: 0.26
+Nodes (4): errText(), GoogleSheetPollerService, rangeOf(), readSyncState()
+
+### Community 770 - "Community 770"
+Cohesion: 0.11
+Nodes (18): AI Video Prompting Guide, Aspect Ratios, Camera Movement Vocabulary, Cinematic, Commercial/Corporate, Common Prompt Mistakes, Cost Optimization, Documentary (+10 more)
+
+### Community 771 - "Community 771"
+Cohesion: 0.11
+Nodes (18): Asset Entry (manifest.json), Asset Organization Guide, By Campaign, By Status, By Type, Cleanup Workflow, Components, Directory Structure (+10 more)
+
+### Community 772 - "Community 772"
+Cohesion: 0.11
+Nodes (18): AARRR assignment for all 139 ideas, Acquisition (116 entries), Activation (8 entries), Cross-cutting / brand foundation (2 entries), Developer-specific / dev tool products (2 entries), How to apply this to a specific client, How to maintain this doc, How to read this doc (+10 more)
+
+### Community 773 - "Community 773"
+Cohesion: 0.11
+Nodes (18): Accessibility Considerations, Analogous, Black, Blue, Color Combinations by Industry, Color Harmony Types, Complementary, Green (+10 more)
+
+### Community 774 - "Community 774"
+Cohesion: 0.11
+Nodes (18): 1. Wordmark (Logotype), 2. Lettermark (Monogram), 3. Pictorial Mark (Brand Mark), 4. Abstract Mark, 5. Mascot, 6. Emblem, 7. Combination Mark, Aesthetic Styles (+10 more)
+
+### Community 775 - "Community 775"
+Cohesion: 0.11
+Nodes (18): A, B, C, Contents, D, E, F, G-H (+10 more)
+
+### Community 776 - "Community 776"
+Cohesion: 0.11
+Nodes (18): 1. Instrument usage data, 2. Correlate with customer success, 3. Identify value thresholds, Analyzing Results, Contents, Example Analysis, Example Survey Question, How It Works (+10 more)
+
+### Community 777 - "Community 777"
+Cohesion: 0.18
+Nodes (6): AbuseService, clientIp(), reqIp(), ApiError, Errors, ApiExceptionFilter
+
+### Community 778 - "Community 778"
+Cohesion: 0.16
+Nodes (16): argList(), argNum(), download(), fetchOnce(), inflight, isExternal(), Kind, localize() (+8 more)
+
+### Community 779 - "Community 779"
+Cohesion: 0.13
+Nodes (15): InsightsAgentModel, InsightsCallCellModel, InsightsStatusGroupModel, InsightsSummaryModel, InsightsTrendBucketModel, AgentCallRow, AgentOrderRow, CallCellRow (+7 more)
+
+### Community 780 - "Community 780"
+Cohesion: 0.11
+Nodes (17): Academic-Specific AI Tells, AI Writing Detection, Concluding Phrases to Avoid, Contents, Em Dashes: The Primary AI Tell, Filler Words and Empty Intensifiers, Guidelines, How to Self-Check (+9 more)
+
+### Community 781 - "Community 781"
+Cohesion: 0.11
+Nodes (17): Apparel (Polo/T-Shirt), Base Prompt Structure, Business Card, CIP Mockup Prompt Engineering, Context Modifiers, Corporate Minimal, Deliverable-Specific Modifiers, Letterhead (+9 more)
+
+### Community 782 - "Community 782"
+Cohesion: 0.11
+Nodes (17): Audit Frequency, Brand Consistency Checklist, Channel Audit, Collateral, Colors, Common Issues, Email, Imagery (+9 more)
+
+### Community 783 - "Community 783"
+Cohesion: 0.11
+Nodes (17): 2a — Capture-phase link decorator, 2b — Read the anonymous id safely, 2c — Merge in the webhook, Adapting to other stacks, Anonymity guard — fail closed, Cross-subdomain stitching, First-Party Attribution — The Own-Your-Attribution Runbook, First-touch data quality — the cheapest big win (+9 more)
+
+### Community 784 - "Community 784"
+Cohesion: 0.11
+Nodes (17): Cheat Sheets, Checklists, Contents, Document Templates, Ebooks & Guides, Email-Based Mini-Courses, Evergreen Webinars, Lead Magnet Format Guide (+9 more)
+
+### Community 785 - "Community 785"
+Cohesion: 0.11
+Nodes (17): Channel S-curves, Growth Patterns — The Real Shape of SaaS Growth, How they combine, How this informs the plan, Layering growth curves — Channel × Product × Market, Market S-curves, Operational guidance for the planner, Pattern 1 — Linear growth (+9 more)
+
+### Community 786 - "Community 786"
+Cohesion: 0.11
+Nodes (17): Browser Research Workflow, Common Mistakes (Local SMB), Compliance Notes (Local SMB-specific), Cross-verification, Decay signals, Discovery Sources (Local SMB branch), ICP Signals That Matter (Local SMB branch), Lead Scoring (Local SMB) (+9 more)
+
+### Community 787 - "Community 787"
+Cohesion: 0.11
+Nodes (17): AI / ML Press (Tier 1–2), Business & Marketing Press, Developer & DevTools Press, How to pitch a podcast, How to use this list, Industry / Vertical Press, Maintaining This List, Media Outlets — Where to Pitch (+9 more)
+
+### Community 788 - "Community 788"
+Cohesion: 0.11
+Nodes (17): A. Screen-print collage (editorial, "In a Nutshell" docu energy), B. Flat vector explainer (clean, techy, infinitely brandable), Brand-flexible styles (token-driven), C. Papercraft diorama (warm, tactile, premium-crafty), Compliance, D. Pop-art comic (loud, scroll-stopping, promo-friendly), E. Claymation (charming, high pattern-interrupt), F. Monoline editorial (the most universally brandable) (+9 more)
+
+### Community 789 - "Community 789"
+Cohesion: 0.11
+Nodes (17): 10. Translations, 11. Directory, 12. Profiles, 1. Templates, 2. Curation, 3. Conversions, 4. Comparisons, 5. Examples (+9 more)
+
+### Community 790 - "Community 790"
+Cohesion: 0.11
+Nodes (17): Concrete credential, Contents, Daily Triage Workflow, Pre-formatted for their workflow, Press Request Platforms — Inbound PR, Quotable specificity, Response Template, ROI Reality Check (+9 more)
+
+### Community 791 - "Community 791"
+Cohesion: 0.11
+Nodes (17): Contents, Enterprise Pricing, Enterprise Pricing Strategies, Enterprise Tier Elements, Example Tier Structure, Freemium vs. Free Trial, Good-Better-Best Framework, How Many Tiers? (+9 more)
+
+### Community 792 - "Community 792"
+Cohesion: 0.18
+Nodes (13): AI, browserOf(), classifyReferrer(), deviceOf(), ReferrerInfo, SEARCH, Source, utcDay() (+5 more)
+
+### Community 793 - "Community 793"
+Cohesion: 0.12
+Nodes (16): Before Writing, Cold Email Writing, Data & Benchmarks, Every sentence must earn its place, Follow-Up Sequences, Lead with their world, not yours, One ask, low friction, Personalization must connect to the problem (+8 more)
+
+### Community 794 - "Community 794"
+Cohesion: 0.12
+Nodes (16): Before You Start, Build around a shared identity, not just a product, Building a Brand Ambassador / Advocate Program, Community Health Metrics, Community-Led Support (Deflection + Retention), Community Marketing, Community Strategy Principles, Growing an Existing Community (+8 more)
+
+### Community 795 - "Community 795"
+Cohesion: 0.12
+Nodes (16): Building Authority, By Budget, By Stage, By Timeline, Enterprise Sales, How to Use This Skill, Ideas by Category (Quick Reference), Implementation Tips (+8 more)
+
+### Community 796 - "Community 796"
+Cohesion: 0.12
+Nodes (16): Budget Planning — Scientific Methods for Setting the Marketing Budget, Calculating CAC (blended, not paid-only), How this flows into the plan, Method 1 — Revenue-Based (5–40% of annual revenue), Method 2 — Goal-Based (reverse-engineered from the revenue target), Required buffer, The formula, The math (Aggressive example) (+8 more)
+
+### Community 797 - "Community 797"
+Cohesion: 0.12
+Nodes (16): AirDrop Reveal, Anatomy of the Ad, Apple Notes Reveal, ChatGPT Reveal, Compliance and Grounding, Concept Angles, Craft Rules (the details that sell the illusion), iOS-Native Reveal Video Ads (iMessage, ChatGPT, Apple Notes, AirDrop) (+8 more)
+
+### Community 798 - "Community 798"
+Cohesion: 0.12
+Nodes (16): Advantage+ transition, Benchmarks and seasonality, Contents, Creative production math, Fatigue detection, Graduation criteria (Testing → Scaling), Lead forms and social amnesia, Meta Decision System (B2B) (+8 more)
+
+### Community 799 - "Community 799"
+Cohesion: 0.12
+Nodes (16): AI-specific, Category Tag Library, Do / Don't Quick Reference, Framework: Lead Sentence Varies by Tier, Industry, Job-to-be-done, Positioning Variations Library, Technical (+8 more)
+
+### Community 800 - "Community 800"
+Cohesion: 0.12
+Nodes (16): API layer, Authentication, Authorization, Backend — Tech Stack, Caching, Database, Deployment, Domain modules (+8 more)
+
+### Community 801 - "Community 801"
+Cohesion: 0.12
+Nodes (15): 22 Art Direction Styles, Banner Sizes & Art Direction Styles Reference, Complete Banner Sizes, CTA Rules, Design Principles, Pinterest Research Queries, Print, Print Specs (+7 more)
+
+### Community 802 - "Community 802"
+Cohesion: 0.12
+Nodes (15): 22 Art Direction Styles, Banner Sizes & Art Direction Styles Reference, Complete Banner Sizes, CTA Rules, Design Principles, Pinterest Research Queries, Print, Print Specs (+7 more)
+
+### Community 803 - "Community 803"
+Cohesion: 0.12
+Nodes (15): By Format Type, By Industry (Landing Page), By Traffic Source, Conversion Rate Benchmarks, Cost Benchmarks, Cost Per Lead by Channel, Creation Cost by Format, Lead Magnet Benchmarks (+7 more)
+
+### Community 804 - "Community 804"
+Cohesion: 0.12
+Nodes (15): Before Starting, "Build my press page", Common Workflows, Core Philosophy, "Find journalists who cover [beat]", "Help me newsjack [trending story]", Measurement, Owned: Press Page + Media Kit (+7 more)
+
+### Community 805 - "Community 805"
+Cohesion: 0.12
+Nodes (15): Affiliate Enablement, Affiliate Program Design, Affiliate Program Tools, Affiliate Recruitment, Choosing a Tool, Commission Structures, Common Referral Fraud, Contents (+7 more)
+
+### Community 806 - "Community 806"
+Cohesion: 0.12
+Nodes (15): Bonus delivery: timing matters, Bonus-stack-as-substitute-for-core, Bonus Stacking, Bonuses that devalue the core, Common objections → matching bonus, How to find your buyer's actual objections, Inflated values, Same-as-everyone-else bonuses (+7 more)
+
+### Community 807 - "Community 807"
+Cohesion: 0.12
+Nodes (15): Alternatives Index, Centralized Competitor Data, Competitor Data Template, Content Architecture for Competitor Pages, Contents, Footer Navigation, Implementation Notes, Index Page Best Practices (+7 more)
+
+### Community 808 - "Community 808"
+Cohesion: 0.12
+Nodes (15): ASO Audit Report Template, Competitor Comparison (if applicable), Conversion Signals, Description Analysis, Detailed Findings, Header, Keyword Suggestions, Limitations (+7 more)
+
+### Community 809 - "Community 809"
+Cohesion: 0.19
+Nodes (12): AgentPerfAgentModel, AgentPerfDateModel, AgentPerfDetailModel, AgentPerfRowModel, AgentPerfSummaryModel, AgentPerfTrendBucketModel, Cell, ContactDayRow (+4 more)
+
+### Community 810 - "Community 810"
+Cohesion: 0.24
+Nodes (12): advance(), bucketGrid(), grainFor(), isoWeek(), keyOf(), MONTHS, pad(), parseWindowBound() (+4 more)
+
+### Community 811 - "Community 811"
+Cohesion: 0.24
+Nodes (8): AppModule, bootstrap(), K, QuotaResult, edgeMiddleware(), CONFIG, loadConfig(), secret()
+
+### Community 812 - "Community 812"
+Cohesion: 0.15
+Nodes (15): as(), Bn(), cp(), cs(), ec(), fp(), indentedCurrentLine(), newLine() (+7 more)
+
+### Community 813 - "Community 813"
+Cohesion: 0.13
+Nodes (14): Contents, Beyond Checkmarks, Comparison Table Best Practices, Feature Comparison Section, Include Ratings Where Useful, Migration Section, Organize by Category, Paragraph Comparison (Not Just Tables) (+6 more)
+
+### Community 814 - "Community 814"
+Cohesion: 0.13
+Nodes (14): Canada — CASL, Anti-Patterns (Don't Do These), Apollo / ZoomInfo / Clearbit, Crunchbase, EU / UK — GDPR, Google Maps, Lawful bases for cold B2B outreach, LinkedIn (+6 more)
+
+### Community 815 - "Community 815"
+Cohesion: 0.17
+Nodes (14): buildMappingDocument(), isOrderKey(), isProductKey(), KeyRequirement, LINE_ITEM, MappingError, MappingInput, ORDER_KEYS (+6 more)
+
+### Community 817 - "Community 817"
+Cohesion: 0.13
+Nodes (15): Barbell Strategy, Circle of Competence, First Principles, Foundational Thinking Models, Inversion, Jobs to Be Done, Law of Diminishing Returns, Local vs. Global Optima (+7 more)
+
+### Community 818 - "Community 818"
+Cohesion: 0.13
+Nodes (14): CIP Brief (Start Here), CIP Design Reference, Commands, Deliverable Categories, Design Styles, Detailed References, Generate Mockups, HTML Presentation Features (+6 more)
+
+### Community 819 - "Community 819"
+Cohesion: 0.13
+Nodes (14): AIDA (Attention-Interest-Desire-Action), Before-After-Bridge, Contrast Patterns, Copywriting Formulas, Core Formulas, Cost of Inaction, FAB (Features-Advantages-Benefits), Formula-to-Slide Mapping (+6 more)
+
+### Community 820 - "Community 820"
+Cohesion: 0.13
+Nodes (14): 3C's (Alex Berman), ACCA — Awareness, Comprehension, Conviction, Action, AIDA — Attention, Interest, Desire, Action, BAB — Before, After, Bridge, Cold Email Copywriting Frameworks, Justin Michael Method, Mouse Trap (Lavender/Will Allred), PAS — Problem, Agitate, Solution (default) (+6 more)
+
+### Community 821 - "Community 821"
+Cohesion: 0.13
+Nodes (14): Account structure, Benchmarks and the weekly scorecard, Bidding by conversion volume, Brand bidding (and the pause test), Capture before you create, Contents, Google Search Playbook (B2B), Keywords and match types (+6 more)
+
+### Community 822 - "Community 822"
+Cohesion: 0.13
+Nodes (14): Available Styles, CLI Options, Commands, Generate Batch Variations, Generate Multiple Sizes, Generate Single Icon, Icon Categories, Icon Design Reference (+6 more)
+
+### Community 823 - "Community 823"
+Cohesion: 0.13
+Nodes (14): Common Mistakes (SaaS), Decay signals (downgrade scoring), Discovery Sources (SaaS branch), GitHub prospecting pattern (when audience is developers), Growth signals, ICP Signals That Matter (SaaS branch), Output Columns (SaaS branch), Qualification Checklist (SaaS branch) (+6 more)
+
+### Community 824 - "Community 824"
+Cohesion: 0.13
+Nodes (14): Article / BlogPosting, BreadcrumbList, Contents, Event, FAQPage, HowTo, Implementation Example (Next.js), LocalBusiness (+6 more)
+
+### Community 825 - "Community 825"
+Cohesion: 0.13
+Nodes (14): AIDA (Attention-Interest-Desire-Action), Before-After-Bridge, Contrast Patterns, Copywriting Formulas, Core Formulas, Cost of Inaction, FAB (Features-Advantages-Benefits), Formula-to-Slide Mapping (+6 more)
+
+### Community 826 - "Community 826"
+Cohesion: 0.13
+Nodes (14): Agency/Services, Analyzers/Auditors, Calculators, Contents, Developer Tools, E-commerce, Finance, Free Tool Types Reference (+6 more)
+
+### Community 827 - "Community 827"
+Cohesion: 0.14
+Nodes (13): Art Direction Styles (Top 10), Banner Design - Multi-Format Creative Banner System, Banner Size Quick Reference, Design Rules, Prerequisites, Security, Step 1: Gather Requirements (AskUserQuestion), Step 2: Research & Art Direction (+5 more)
+
+### Community 828 - "Community 828"
+Cohesion: 0.19
+Nodes (3): RedisService, AppConfig, HealthController
+
+### Community 829 - "Community 829"
+Cohesion: 0.14
+Nodes (14): API & data, App structure, Authentication (client side), Authorization (client side), Core, Error handling & resilience, Frontend — Tech Stack, Internationalization (+6 more)
+
+### Community 830 - "Community 830"
+Cohesion: 0.14
+Nodes (14): Anchoring Effect, Authority Bias, Commitment & Consistency, Contrast Effect, Decoy Effect, Door-in-the-Face Technique, Foot-in-the-Door Technique, Framing Effect (+6 more)
+
+### Community 831 - "Community 831"
+Cohesion: 0.14
+Nodes (14): API & data, App structure, Auth, Caching & invalidation, Core, Error handling, Internationalization, Logging (+6 more)
+
+### Community 832 - "Community 832"
+Cohesion: 0.14
+Nodes (13): B2B Prospecting Reference, Buying signals, Common Mistakes (B2B), Decay signals, Discovery Sources (B2B branch), Firmographic signals, ICP Signals That Matter (B2B branch), Output Columns (B2B branch) (+5 more)
+
+### Community 833 - "Community 833"
+Cohesion: 0.14
+Nodes (13): Card Styles, Component Variants, CSS Structures, Feature Grid (3 columns), Layout Decision Flow, Layout Patterns, Layout Selection by Use Case, Metric Styles (+5 more)
+
+### Community 834 - "Community 834"
+Cohesion: 0.14
+Nodes (13): Account audit shortlist, Audience sizing rules, Audience splitting rules, Benchmarks by funnel stage, Bidding progression, Campaign group build order, Contents, Format notes (+5 more)
+
+### Community 835 - "Community 835"
+Cohesion: 0.14
+Nodes (13): Core Statements, Elevator Pitches, Framework Structure, Message Architecture, Message by Audience, Message Testing, Messaging Framework, Mission Statement (+5 more)
+
+### Community 836 - "Community 836"
+Cohesion: 0.14
+Nodes (13): 1. Suganthan's free web tool (recommended for most sites), 2. WordPress plugin (pending wp.org approval), 3. By hand, A minimal concept file, Honest framing, Hosting & discovery, How to ship one, Open Knowledge Format (OKF) (+5 more)
+
+### Community 837 - "Community 837"
+Cohesion: 0.14
+Nodes (13): Card Styles, Component Variants, CSS Structures, Feature Grid (3 columns), Layout Decision Flow, Layout Patterns, Layout Selection by Use Case, Metric Styles (+5 more)
+
+### Community 838 - "Community 838"
+Cohesion: 0.14
+Nodes (13): Animation Tokens, Base Layer, Button Example, Component Classes, CSS Variables Setup, Dark Mode Toggle, HSL Format Benefits, shadcn/ui Alignment (+5 more)
+
+### Community 839 - "Community 839"
+Cohesion: 0.14
+Nodes (13): Brand Voice Framework, Character Spectrum, Emotion Spectrum, Language Spectrum, Step 1: Define Personality Traits, Step 2: Create Voice Chart, Step 3: Context Adaptation, Tone Spectrum (+5 more)
+
+### Community 840 - "Community 840"
+Cohesion: 0.15
+Nodes (12): ReportGrainGql, dec(), MarketRow, money(), num(), ProductRow, SummaryRow, TrendRow (+4 more)
+
+### Community 841 - "Community 841"
+Cohesion: 0.26
+Nodes (4): AgentsPerformanceService, money(), num(), rate()
+
+### Community 842 - "Community 842"
+Cohesion: 0.17
+Nodes (13): Am(), an(), ar(), Be(), Fl(), Gu(), handleAndLogRequestError(), handleRequestError() (+5 more)
+
+### Community 843 - "Community 843"
+Cohesion: 0.15
+Nodes (12): Adding a Custom Advisor, Anti-Patterns, Before Starting, Grounding Rules (non-negotiable), Live Research Pass, Marketing Council, Output Format, Related Skills (+4 more)
+
+### Community 844 - "Community 844"
+Cohesion: 0.15
+Nodes (12): Banned Vocabulary, Before Starting, Core Philosophy, Offer Design, Reference Library, Related Skills, The Anatomy of a Complete Offer, The Diagnostic Loop (+4 more)
+
+### Community 845 - "Community 845"
+Cohesion: 0.15
+Nodes (12): B2B Paid Playbook, Budget by stage, Channel selection, Contents, Kill rules, Lead quality scoring (Urgency / Budget / Fit), Leading vs. lagging signals, Measurement maturity check (+4 more)
+
+### Community 846 - "Community 846"
+Cohesion: 0.15
+Nodes (12): Android Vitals — Ranking Thresholds, App Icon, Character Limits, Custom Store Listings, Feature Graphic, Google Play Store — Official Specs & Guidelines, Preview Video, Prohibited in Metadata (enforced since Sept 2021) (+4 more)
+
+### Community 847 - "Community 847"
+Cohesion: 0.15
+Nodes (12): Available Styles, Color Psychology, Commands, Design Brief (Start Here), Detailed References, Generate Logo, Industry Defaults, Logo Design Reference (+4 more)
+
+### Community 848 - "Community 848"
+Cohesion: 0.15
+Nodes (12): Four Levels of Personalization, Level 1 — Basic (merge tags), Level 2 — Industry/segment, Level 3 — Role-level, Level 4 — Individual (gold standard), Observation-Based Openers (highest performing), Personalization at Scale, Research Signal Stack (+4 more)
+
+### Community 849 - "Community 849"
+Cohesion: 0.15
+Nodes (12): Color Presets, Examples, Files Modified, Important, Overview, Skills Used, Step 1: Gather Brand Input, Step 2: Update Brand Guidelines (+4 more)
+
+### Community 850 - "Community 850"
+Cohesion: 0.17
+Nodes (11): Ad Copy Frameworks, Google RSA Output Spec (mandatory when generating RSAs), Key Formulas, Paid Ads, Platform Selection Guide, Platform Setup, Reference Routing, Related Skills (+3 more)
+
+### Community 851 - "Community 851"
+Cohesion: 0.17
+Nodes (11): 1. DNS, 2. Two new secrets in the ROOT `.env` (next to `docker-compose.yml`), 3. Database migration + permission (once, before the first start), 4. Build and start, 5. nginx on the host, 6. Cloudflare (if the domain is proxied), 7. Verify (from your laptop), 8. Rollback (+3 more)
+
+### Community 852 - "Community 852"
+Cohesion: 0.17
+Nodes (11): Anatomy of a Marketing Loop, Anti-patterns, Authoring a new loop, Banned vocabulary, How to Use This Skill, Marketing Loops, Related Skills, Scheduling a loop (+3 more)
+
+### Community 853 - "Community 853"
+Cohesion: 0.23
+Nodes (6): ERR, OrdersController, FindOrderQuery, ListOrdersQuery, ORDER_STATUSES, TYPES
+
+### Community 854 - "Community 854"
+Cohesion: 0.17
+Nodes (11): Demand-Signal Discovery (Find Your First Customers), Evidence ledger (per qualified prospect), Prospect stages, Step 1 — Product brief (before any searching), Step 2 — Mine the five signal buckets, Step 3 — Source mix (public only), Step 4 — Score on demand-fit (not ICP-fit), Step 5 — Draft outreach, never send it (+3 more)
+
+### Community 855 - "Community 855"
+Cohesion: 0.17
+Nodes (11): Closing line, Per-section heuristics for "is this section done?", Plan Template — The 13-Section Structure, Section 1 — Executive summary, Section 5 — Activation, Section 6 — Retention, Section 7 — Referral, Skills + tools (+3 more)
+
+### Community 856 - "Community 856"
+Cohesion: 0.17
+Nodes (11): Calculating Referral Program ROI, Contents, Dropbox (Classic), Incentive Sizing Framework, Incentive Types Comparison, Key Metrics, Morning Brew, Notion (+3 more)
+
+### Community 857 - "Community 857"
+Cohesion: 0.17
+Nodes (11): 1. NICHE ID — Find Top Creators, 2. SCRAPE — Collect Posts at Scale, 3. ANALYZE — Extract What Actually Works, 4. PLAYBOOK — Codify Patterns, 5. LAYER VOICE — Apply Direct Response Principles, 6. CONVERT — Turn Attention into Action, Contents, Reverse Engineering Checklist (+3 more)
+
+### Community 858 - "Community 858"
+Cohesion: 0.17
+Nodes (11): 1. Title & Subtitle (Weight: 20%), 2. Description (Weight: 15%), 3. Visual Assets (Weight: 25%), 4. Ratings & Reviews (Weight: 20%), 5. Metadata & Freshness (Weight: 10%), 6. Conversion Signals (Weight: 10%), Apple App Store, ASO Scoring Criteria (+3 more)
+
+### Community 859 - "Community 859"
+Cohesion: 0.18
+Nodes (10): A/B Test Impact Thresholds, ASO Benchmarks & Conversion Data, Conversion Rate Benchmarks by Category, Custom Product Pages (Apple CPPs), Custom Store Listings (Google Play CSLs), In-App Events (Apple), Preview Video Impact, Promotional Content (Google Play) (+2 more)
+
+### Community 860 - "Community 860"
+Cohesion: 0.18
+Nodes (10): Benchmarks, Data & Expert Methods, Core Performance Metrics (2024–2025), Cultural Calibration, Declining Effectiveness Trend, Expert Quick Reference, Industry Variation, Performance Levers (ranked by impact), Realistic Funnel Model (+2 more)
+
+### Community 861 - "Community 861"
+Cohesion: 0.20
+Nodes (10): Adding a country with a new currency, Build, Coverage check, Currency glyph fonts, Repair faces last in font stack, Layout, Source fonts, U+20C1 Saudi Riyal glyph source (+2 more)
+
+### Community 862 - "Community 862"
+Cohesion: 0.18
+Nodes (11): Activation Energy, AIDA Funnel, BJ Fogg Behavior Model, COM-B Model, Design & Delivery Models, EAST Framework, Hick's Law, North Star Metric (+3 more)
+
+### Community 863 - "Community 863"
+Cohesion: 0.18
+Nodes (10): ABM on Meta, ABM Playbook (Paid), Acceleration campaigns (ads against open pipeline), Contents, Cross-channel orchestration, Cross-channel UTM remarketing, LinkedIn ABM, Measuring ABM (+2 more)
+
+### Community 864 - "Community 864"
+Cohesion: 0.18
+Nodes (10): Carousel Frameworks, Framework A: Value-Stack (4–14 slides), Framework B: Problem-Proof (6–10 slides), Framework C: Hack List (6–10 slides), Framework D: Rant Callout (4–8 slides), Framework E: Demo Walkthrough (5–11 slides), Measuring What Worked, Picking a Framework (+2 more)
+
+### Community 865 - "Community 865"
+Cohesion: 0.18
+Nodes (10): Before You Start, Clarity (Sweep 1), Copy Editing Checklist, Final Checks, Heightened Emotion (Sweep 6), Prove It (Sweep 4), So What (Sweep 3), Specificity (Sweep 5) (+2 more)
+
+### Community 866 - "Community 866"
+Cohesion: 0.18
+Nodes (10): Bold Dynamic, CIP Design Style Guide, Classic Traditional, Color Psychology, Corporate Minimal, Fresh Modern, Luxury Premium, Modern Tech (+2 more)
+
+### Community 867 - "Community 867"
+Cohesion: 0.18
+Nodes (10): Common mistakes, Data model, Grounding — the disclosure block is required, How it's built, Images vs. placeholders, Populating the data safely, Producing and delivering it, The Creative Review Page (+2 more)
+
+### Community 868 - "Community 868"
+Cohesion: 0.18
+Nodes (10): Facebook, Instagram, LinkedIn, Pinterest, Platform Limits Reference, Threads (Meta), TikTok, Twitter/X (+2 more)
+
+### Community 869 - "Community 869"
+Cohesion: 0.18
+Nodes (10): Color Palette, Colors, Core Visual Elements, Logo, Logo, Quick Checks, Typography, Typography (+2 more)
+
+### Community 870 - "Community 870"
+Cohesion: 0.18
+Nodes (11): 10. Charts & Data (LOW), 1. Accessibility (CRITICAL), 2. Touch & Interaction (CRITICAL), 3. Performance (HIGH), 4. Style Selection (HIGH), 5. Layout & Responsive (HIGH), 6. Typography & Color (MEDIUM), 7. Animation (MEDIUM) (+3 more)
+
+### Community 871 - "Community 871"
+Cohesion: 0.22
+Nodes (10): build(), dispatchEngineSpans(), equals(), fl(), getActiveContext(), getTraceParent(), getTracingHelper(), isEnabled() (+2 more)
+
+### Community 872 - "Community 872"
+Cohesion: 0.20
+Nodes (10): fm(), Fr(), Iu(), kn(), ku(), qm(), r(), renderAllMessages() (+2 more)
+
+### Community 873 - "Community 873"
+Cohesion: 0.20
+Nodes (9): Brand, Brand Sync Workflow, Quick Start, References, Routing, Scripts, Subcommands, Templates (+1 more)
+
+### Community 874 - "Community 874"
+Cohesion: 0.20
+Nodes (9): Contents, Common Axis Pairs, Competitive SWOT, Format, Positioning Map, Profile Templates, Profile Update Changelog, Quick Scan Template (+1 more)
+
+### Community 875 - "Community 875"
+Cohesion: 0.24
+Nodes (7): LookupQuery, PageQuery, Needs(), Public(), Request, VerifiedKey, RedisUnavailableError
+
+### Community 876 - "Community 876"
+Cohesion: 0.20
+Nodes (9): App Preview Video Specs, Apple App Store — Official Specs & Guidelines, Character Limits, Custom Product Pages (CPPs), In-App Events, Metadata Rejection Triggers (App Review Guidelines), Product Page Optimization (A/B Testing), Ratings & Reviews (+1 more)
+
+### Community 877 - "Community 877"
+Cohesion: 0.20
+Nodes (9): A Hook Is Three Components, Not a Line, Common Failure Modes, Fidelity Laddering, Grounding Rules (inherited, non-negotiable), Hook Opening Moves, The Diagnostic Funnel, The Generation Pipeline, The Hook System (+1 more)
+
+### Community 878 - "Community 878"
+Cohesion: 0.20
+Nodes (9): Always-escalate list, Compliance, Kill switch, Loop Guardrails & Compliance, PII handling, Pre-launch guardrail checklist, Publish & send guardrails (email, social, PR, community, reviews), Spend guardrails (ad-fatigue, paid-search, retargeting, expansion) (+1 more)
+
+### Community 879 - "Community 879"
+Cohesion: 0.20
+Nodes (10): 12.1 Acquisition ideas, 12.2 Activation ideas, 12.3 Retention ideas, 12.4 Referral ideas, 12.5 Revenue ideas, 12.6 Cross-cutting / brand foundation ideas, Idea-bank summary, Intro paragraph (+2 more)
+
+### Community 880 - "Community 880"
+Cohesion: 0.20
+Nodes (9): Allowing AI Bots in robots.txt, ChatGPT, Claude, Google AI Overviews, How Each AI Platform Picks Sources, Microsoft Copilot, Perplexity, The Fundamentals (+1 more)
+
+### Community 881 - "Community 881"
+Cohesion: 0.20
+Nodes (9): Axis 1 — Human buyer experience, Axis 2 — AI-agent readiness (the novel lens), Common failure patterns, How to run it, Output template, Pricing Page Teardown, Related, The rubric (+1 more)
+
+### Community 882 - "Community 882"
+Cohesion: 0.20
+Nodes (9): Common Structures, Duarte Sparkline Pattern, Matching Strategy to Context, Product Demo (6 slides), Sales Pitch (9 slides), Search Commands, Slide Strategies, Strategy Selection (+1 more)
+
+### Community 883 - "Community 883"
+Cohesion: 0.20
+Nodes (9): Common Structures, Duarte Sparkline Pattern, Matching Strategy to Context, Product Demo (6 slides), Sales Pitch (9 slides), Search Commands, Slide Strategies, Strategy Selection (+1 more)
+
+### Community 884 - "Community 884"
+Cohesion: 0.20
+Nodes (9): A/B Test Templates Reference, Contents, Experiment Prioritization Scorecard, Hypothesis Bank Template, Quick Test Brief Template, Results Documentation Template, Stakeholder Update Template, Test Plan Template (+1 more)
+
+### Community 886 - "Community 886"
+Cohesion: 0.27
+Nodes (5): checksumValid(), hashKey(), cfg, FakeRedis, SECRET
+
+### Community 887 - "Community 887"
+Cohesion: 0.22
+Nodes (8): 0. Docker quick start (the short version), 1. One-time setup (without Docker), 2. Environment, 3. nginx (inside the existing `yallahsell.com` server block), 4. Cloudflare, 5. After deploy — manual SEO actions, 6. Operations, Blog — deploy & operate
+
+### Community 888 - "Community 888"
+Cohesion: 0.22
+Nodes (8): /feature — full-stack feature builder, Step 0 — Planning gate (do not skip), Step 1 — Impact analysis (CLAUDE.md §4), Step 2 — Contract first (CLAUDE.md §6), Step 3 — Data layer (CLAUDE.md §5), Step 4 — Backend, Step 5 — Frontend, Step 6 — Verify & review
+
+### Community 889 - "Community 889"
+Cohesion: 0.22
+Nodes (9): Compounding, Critical Mass / Tipping Point, Exploration vs. Exploitation, Feedback Loops, Flywheel Effect, Growth & Scaling Models, Network Effects, Survivorship Bias (+1 more)
+
+### Community 890 - "Community 890"
+Cohesion: 0.25
+Nodes (6): CALL_CENTER_DETAILS, ctx(), D(), FULL_DETAILS, LOGISTIC_DETAILS, svc
+
+### Community 891 - "Community 891"
+Cohesion: 0.31
+Nodes (8): DELIVERED, HOLD, known(), MappedStatus, mapQsStatus(), RETURNED, STAYS_IN_DIP, QsTargetStatus
+
+### Community 892 - "Community 892"
+Cohesion: 0.22
+Nodes (8): Common mistakes, Originality guardrail, Reverse-Engineering an Edit (The Beat Sheet), Step 1 — Pull the reference so you can actually read the edit, Step 2 — Extract the anatomy, beat by beat, Step 3 — Write the beat sheet, Step 4 — Review once, then execute, When to use it
+
+### Community 893 - "Community 893"
+Cohesion: 0.22
+Nodes (8): 13. Measurement, RACI, open decisions, appendix, 1. Executive summary, Appendix — deep-dive links, Example — Quietude Marketing Plan v1, Measurement — the metrics that matter, Open decisions blocking the plan, Quietude — Marketing Plan v1, RACI
+
+### Community 894 - "Community 894"
+Cohesion: 0.22
+Nodes (8): Form CRO, Initial Assessment, Key Metrics, Measurement, Mobile Optimization, Related Skills, Task-Specific Questions, What to Track
+
+### Community 895 - "Community 895"
+Cohesion: 0.22
+Nodes (9): Checkboxes (Multi-select), Company/Organization, Dropdown Selects, Email Field, Field-by-Field Optimization, Job Title/Role, Message/Comments (Free Text), Name Fields (+1 more)
+
+### Community 896 - "Community 896"
+Cohesion: 0.22
+Nodes (8): Basic Hierarchy, Before/After Restructuring, Color-Coding Conventions, Hierarchy with Navigation Zones, Hierarchy with URL Labels, Hub-and-Spoke Content Model, Internal Linking Flow, Mermaid Diagram Templates
+
+### Community 897 - "Community 897"
+Cohesion: 0.22
+Nodes (8): C-Suite Subject Lines, Capitalization: lowercase wins, Internal Camouflage Principle, Length: 2–4 words, Personalization: context over name, Questions: only when highly specific, Subject Line Optimization, What to Avoid
+
+### Community 898 - "Community 898"
+Cohesion: 0.25
+Nodes (7): Alex Hormozi, Best for / blind spots, Core frameworks, Documented positions, Key works, Signature questions, Voice notes
+
+### Community 899 - "Community 899"
+Cohesion: 0.25
+Nodes (7): Ann Handley, Best for / blind spots, Core frameworks, Documented positions, Key works, Signature questions, Voice notes
+
+### Community 900 - "Community 900"
+Cohesion: 0.25
+Nodes (7): April Dunford, Best for / blind spots, Core frameworks, Documented positions, Key works, Signature questions, Voice notes
+
+### Community 901 - "Community 901"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Byron Sharp, Core frameworks, Documented positions, Key works, Signature questions, Voice notes
+
+### Community 902 - "Community 902"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Claude Hopkins (1866–1932), Core frameworks, Documented positions, Key works, Signature questions, Voice notes
+
+### Community 903 - "Community 903"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, David Ogilvy (1911–1999), Documented positions, Key works, Signature questions, Voice notes
+
+### Community 904 - "Community 904"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, Documented positions, Eugene Schwartz (1927–1995), Key works, Signature questions, Voice notes
+
+### Community 905 - "Community 905"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, Documented positions, Gary Halbert (1938–2007), Key works, Signature questions, Voice notes
+
+### Community 906 - "Community 906"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, Documented positions, Gary Vaynerchuk, Key works, Signature questions, Voice notes
+
+### Community 907 - "Community 907"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, Documented positions, Key works, Rory Sutherland, Signature questions, Voice notes
+
+### Community 908 - "Community 908"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, Documented positions, Key works, Russell Brunson (b. 1980), Signature questions, Voice notes
+
+### Community 909 - "Community 909"
+Cohesion: 0.25
+Nodes (7): Best for / blind spots, Core frameworks, Documented positions, Key works, Seth Godin, Signature questions, Voice notes
+
+### Community 910 - "Community 910"
+Cohesion: 0.39
+Nodes (4): provision-store-domain.sh script, apply(), fail(), reload()
+
+### Community 911 - "Community 911"
+Cohesion: 0.25
+Nodes (7): Contents, Facebook, Instagram, LinkedIn, Platform-Specific Strategy Guide, TikTok, Twitter/X
+
+### Community 912 - "Community 912"
+Cohesion: 0.25
+Nodes (7): Failure Modes, Step 1: Read the Three Signals, Step 2: Turn Signals into Evidence-Ranked Concepts, Step 3: Branch on Account State, Step 4: The Roadmap Artifact, Step 5: The Monthly Creative Retro, The Creative Strategy Loop
+
+### Community 913 - "Community 913"
+Cohesion: 0.25
+Nodes (8): 12.1 Acquisition ideas (88 mapped), 12.2 Activation ideas (7 mapped), 12.3 Retention ideas (8 mapped), 12.4 Referral ideas (5 mapped), 12.5 Revenue ideas (3 mapped — most ideas serve top-of-funnel), 12.6 Cross-cutting / brand foundation ideas, 12. Tactical idea bank — 139-idea cross-reference, Idea-bank summary
+
+### Community 914 - "Community 914"
+Cohesion: 0.25
+Nodes (7): Angle Rotation, CTA Adjustment by Seniority, Follow-Up Sequences, How Many: 3–5 Total Emails, Optimal Cadence, Phrases That Kill Response Rates, The Breakup Email
+
+### Community 915 - "Community 915"
+Cohesion: 0.25
+Nodes (7): Activation, Adapting and authoring loops, Marketing Loop Catalog, The feature-adoption loop, The lead-capture-asset loop, The onboarding drop-off loop, The signup-funnel-leak loop
+
+### Community 916 - "Community 916"
+Cohesion: 0.25
+Nodes (8): Earned, Social & Partnerships, The backlink-prospecting loop, The community-engagement loop, The competitor-watch loop, The directory-submission loop, The newsjacking loop, The partner-pipeline loop, The social-listening loop
+
+### Community 917 - "Community 917"
+Cohesion: 0.25
+Nodes (8): SEO & Content, The content-calendar refill loop, The content-decay loop, The content-repurposing loop, The internal-linking loop, The keyword-gap loop, The programmatic-SEO quality loop, The ranking-drop watch loop
+
+### Community 918 - "Community 918"
+Cohesion: 0.25
+Nodes (7): How to *read* a test (not run the stats), Incrementality — the experiments, Measurement Paradigms — MTA vs. MMM vs. Incrementality, MMM — media/marketing mix modeling, MTA — multi-touch attribution, Putting them together (the mature stack), The three, compared
+
+### Community 919 - "Community 919"
+Cohesion: 0.25
+Nodes (8): Audit rubric snapshot, Marketing budget (current), Phase of SaaS growth, Section 3 — Current state, Team composition (marketing surface area), What's already done (acknowledge, then build on), What's in-flight (drafted but not shipped), What's stuck (and needs to unstick this quarter)
+
+### Community 920 - "Community 920"
+Cohesion: 0.25
+Nodes (7): Google RSA Output Spec, Hard limits per RSA (enforce before responding), Medical / CFM compliance (when product context indicates pt-BR medical practice), Output ORDER (mandatory — emit in this order to avoid truncation), Output template (mandatory shape), Required sidecar artifacts (always include with RSA request), Self-check before responding
+
+### Community 921 - "Community 921"
+Cohesion: 0.25
+Nodes (7): How to Use, Primary Use Cases, Recommended, Rule Categories by Priority, Skip, UI/UX Pro Max - Design Intelligence, When to Apply
+
+### Community 922 - "Community 922"
+Cohesion: 0.29
+Nodes (7): AI variant farming (the 100-people test), Creative IS the targeting (broad audience + specific creative), Creative volume is the constraint (statics > polished video), Don't make ads look like ads, Modern Meta playbook (Andromeda era — 2026+), The one-keyword hack (identity-trigger keywords), Zombie campaigns
+
+### Community 923 - "Community 923"
+Cohesion: 0.29
+Nodes (6): Example invocation, How to investigate the code (do this before testing), Purpose, Reporting, Scope of "a section", What to actually test, per entity
+
+### Community 924 - "Community 924"
+Cohesion: 0.29
+Nodes (6): Agents (what each is for), `.claude/` — Clickshare (new version) tooling, Key facts baked in, Layout, Skills (type these), Tuning this setup
+
+### Community 925 - "Community 925"
+Cohesion: 0.29
+Nodes (6): Contents, Email Sequence Templates, Lead Nurture Sequence (Pre-Sale), Onboarding Sequence (Product Users), Re-Engagement Sequence, Welcome Sequence (Post-Signup)
+
+### Community 927 - "Community 927"
+Cohesion: 0.29
+Nodes (7): Announcement Banner, Discount/Promotion Popup, Email Capture Popup, Exit Intent Popup, Lead Magnet Popup, Popup Types, Slide-In
+
+### Community 928 - "Community 928"
+Cohesion: 0.29
+Nodes (7): Behavior-Based, Click-Triggered, Exit Intent, Page Count / Session-Based, Scroll-Based, Time-Based, Trigger Strategies
+
+### Community 929 - "Community 929"
+Cohesion: 0.29
+Nodes (6): Attribution by Business Type, B2B SaaS (long cycle, sales-assisted), Blended / PLG-with-sales, Ecommerce / DTC (short cycle, self-serve), The B2B playbook, The DTC playbook
+
+### Community 930 - "Community 930"
+Cohesion: 0.29
+Nodes (6): Applying This, Citations vs. Recommendations: The AI Visibility Ladder, The Self-Promotional Listicle Risk, The Visibility Ladder, What a Recommendation Is Worth, What Earns Recommendations
+
+### Community 931 - "Community 931"
+Cohesion: 0.29
+Nodes (6): AI SEO by Content Type, Blog Content, Comparison / Alternative Pages, Documentation / Help Content, Local Business / Ecom (Google emphasis), SaaS Product Pages
+
+### Community 932 - "Community 932"
+Cohesion: 0.29
+Nodes (7): 3. Current state, Audit rubric snapshot (17-section), Marketing budget (current), Team composition (marketing surface area), What's already done (acknowledge, then build on), What's in-flight (drafted but not shipped), What's stuck (and needs to unstick this quarter)
+
+### Community 933 - "Community 933"
+Cohesion: 0.29
+Nodes (6): Animation Classes, Background Images, Base Structure, Chart.js Integration, CSS Variables Reference, HTML Slide Template
+
+### Community 934 - "Community 934"
+Cohesion: 0.29
+Nodes (7): Ongoing Ops / Meta, The analytics-anomaly loop, The brand-mention / reputation loop, The campaign-postmortem loop, The experiment-backlog loop, The tracking-QA loop, The weekly-marketing-review loop
+
+### Community 935 - "Community 935"
+Cohesion: 0.29
+Nodes (7): Paid, The ad-fatigue loop, The daily-creative-drop loop, The landing-page regression loop, The monthly-creative-retro loop, The paid-search query-mining loop, The retargeting-hygiene loop
+
+### Community 936 - "Community 936"
+Cohesion: 0.29
+Nodes (7): Revenue, The expansion / upsell loop, The failed-payment / dunning loop, The paywall-optimization loop, The PQL / upgrade-intent loop, The pricing-page-experiment loop, The trial-conversion loop
+
+### Community 937 - "Community 937"
+Cohesion: 0.29
+Nodes (6): Idempotency patterns, Loop State & Run Logging, Resetting & backfilling safely, Run logging, What to store, Where state lives
+
+### Community 938 - "Community 938"
+Cohesion: 0.29
+Nodes (7): A concrete example, Capability unlocks by funding stage, MCPs / APIs mapped to stages, Section 11 — Marketing operations stack, Skills mapped to AARRR stages, Team and agency model (RACI), The thesis
+
+### Community 939 - "Community 939"
+Cohesion: 0.29
+Nodes (6): Key Features, Knowledge Base, Slides Reference, Usage, When to Use, Workflow
+
+### Community 940 - "Community 940"
+Cohesion: 0.29
+Nodes (6): Animation Classes, Background Images, Base Structure, Chart.js Integration, CSS Variables Reference, HTML Slide Template
+
+### Community 941 - "Community 941"
+Cohesion: 0.29
+Nodes (7): Query Contract, Step 1: Analyze User Requirements, Step 2: Generate Design System (new projects/pages), Step 2b: Persist Design System (Master + Overrides Pattern), Step 2c: Design Dials (optional), Step 3: Supplement with Detailed Searches (as needed), Step 4: Stack Guidelines
+
+### Community 942 - "Community 942"
+Cohesion: 0.33
+Nodes (6): Exclusions to Set Up, Funnel-Based Approach, Retarget with DIFFERENT offers (not the same one), Retargeting Strategies, Retargeting Windows, The 4-component retargeting framework
+
+### Community 943 - "Community 943"
+Cohesion: 0.33
+Nodes (5): collection, compilerOptions, deleteOutDir, $schema, sourceRoot
+
+### Community 944 - "Community 944"
+Cohesion: 0.47
+Nodes (5): assertActorOutranksTarget(), isAdminScoped(), isTopTier(), RoleRef, TOP_TIER_KEYS
+
+### Community 945 - "Community 945"
+Cohesion: 0.33
+Nodes (5): Blog — attack surface & protection layers, Content safety (stored XSS), Required Cloudflare configuration (the DDoS/WAF layer), Things deliberately NOT done, What an attacker can reach
+
+### Community 946 - "Community 946"
+Cohesion: 0.33
+Nodes (5): How to Use This Skill, Marketing Psychology & Mental Models, Quick Reference, Related Skills, Task-Specific Questions
+
+### Community 947 - "Community 947"
+Cohesion: 0.33
+Nodes (6): Charm Pricing / Left-Digit Effect, Mental Accounting (Pricing), Price Relativity / Good-Better-Best, Pricing Psychology, Rounded-Price (Fluency) Effect, Rule of 100
+
+### Community 948 - "Community 948"
+Cohesion: 0.33
+Nodes (6): Close Button, Design Best Practices, Imagery, Mobile Considerations, Sizing, Visual Hierarchy
+
+### Community 949 - "Community 949"
+Cohesion: 0.33
+Nodes (6): Experiment Ideas, Frequency & Rules Experiments, Messaging & Content Experiments, Personalization Experiments, Placement & Format Experiments, Trigger Experiments
+
+### Community 950 - "Community 950"
+Cohesion: 0.33
+Nodes (5): Attribution Models — The Math, Worked, Choosing — a short decision guide, Data-driven / algorithmic attribution (Shapley), plainly, The six models, applied, The worked journey
+
+### Community 951 - "Community 951"
+Cohesion: 0.33
+Nodes (5): Content Refresh Checklist, Content Refresh Editing, Refresh Cadence, Refresh vs. Rewrite, When to Refresh
+
+### Community 952 - "Community 952"
+Cohesion: 0.33
+Nodes (6): 11. Marketing operations stack, Capability unlocks by funding stage, MCPs / APIs mapped to stages, Skills mapped to AARRR stages, The Customer.io MCP unlock (concrete example), The thesis
+
+### Community 953 - "Community 953"
+Cohesion: 0.33
+Nodes (6): 12-month acquisition outlook, 4. Acquisition, 90-day acquisition moves, Current state, Skills + tools, The plan
+
+### Community 954 - "Community 954"
+Cohesion: 0.33
+Nodes (6): 12-month activation outlook, 5. Activation, 90-day activation moves, Current state, Skills + tools, The plan
+
+### Community 955 - "Community 955"
+Cohesion: 0.33
+Nodes (6): 12-month referral outlook, 7. Referral, 90-day referral moves, Current state, Skills + tools, The plan
+
+### Community 956 - "Community 956"
+Cohesion: 0.33
+Nodes (6): 12-month retention outlook, 6. Retention, 90-day retention moves, Current state, Skills + tools, The plan
+
+### Community 957 - "Community 957"
+Cohesion: 0.33
+Nodes (6): 12-month revenue outlook, 8. Revenue, 90-day revenue moves, Current state, Skills + tools, The plan
+
+### Community 958 - "Community 958"
+Cohesion: 0.33
+Nodes (6): 2. Strategic frame, Brand voice (the non-negotiable), The business model logic (per seed deck), The category we're claiming (and defending), What Quietude is, in one sentence, Who we're for (D2C ICP, distilled)
+
+### Community 959 - "Community 959"
+Cohesion: 0.33
+Nodes (6): Contact Form, Demo Request, Form Types: Specific Guidance, Lead Capture (Gated Content), Quote/Estimate Request, Survey Forms
+
+### Community 960 - "Community 960"
+Cohesion: 0.33
+Nodes (6): Retention, The churn-signal loop, The email-deliverability loop, The lifecycle-email-refresh loop, The re-engagement loop, The voice-of-customer loop
+
+### Community 961 - "Community 961"
+Cohesion: 0.33
+Nodes (5): Blank template (copy this), Fill-in prompts (answer these, in order), Loop Template, Ship checklist, Worked example (blank → filled)
+
+### Community 962 - "Community 962"
+Cohesion: 0.33
+Nodes (6): 12-month acquisition outlook, 90-day acquisition moves, Current state, Section 4 — Acquisition, Skills + tools, The plan
+
+### Community 963 - "Community 963"
+Cohesion: 0.33
+Nodes (6): Brand voice (the non-negotiable), Section 2 — Strategic frame, The business model logic, The category we're claiming, What {Company} is, in one sentence, Who we're for (ICP, distilled)
+
+### Community 964 - "Community 964"
+Cohesion: 0.33
+Nodes (6): Attentive, Compliance, Integration paths, Key features, Pricing, Watch out for
+
+### Community 965 - "Community 965"
+Cohesion: 0.33
+Nodes (6): AudienceTap, Compliance, Integration paths, Key features, Pricing, Watch out for
+
+### Community 966 - "Community 966"
+Cohesion: 0.33
+Nodes (6): Brevo (formerly Sendinblue), Compliance, Integration paths, Key features, Pricing, Watch out for
+
+### Community 967 - "Community 967"
+Cohesion: 0.33
+Nodes (6): Compliance, Integration paths, Key features, Klaviyo SMS, Pricing, Watch out for
+
+### Community 968 - "Community 968"
+Cohesion: 0.33
+Nodes (6): Compliance, Integration paths, Key features, Pricing, Twilio, Watch out for
+
+### Community 969 - "Community 969"
+Cohesion: 0.33
+Nodes (6): Compliance, Integration paths, Key features, Pricing, SimpleTexting, Watch out for
+
+### Community 970 - "Community 970"
+Cohesion: 0.33
+Nodes (6): Compliance, Integration paths, Key features, Plivo, Pricing, Watch out for
+
+### Community 971 - "Community 971"
+Cohesion: 0.33
+Nodes (6): Compliance, Customer.io, Integration paths, Key features, Pricing, Watch out for
+
+### Community 972 - "Community 972"
+Cohesion: 0.33
+Nodes (6): Compliance, Integration paths, Key features, Postscript, Pricing, Watch out for
+
+### Community 973 - "Community 973"
+Cohesion: 0.33
+Nodes (5): References (Knowledge Base), Routing, Slides, Subcommands, When to Use
+
+### Community 974 - "Community 974"
+Cohesion: 0.33
+Nodes (6): Accessibility, Interaction, Layout, Light/Dark Mode, Pre-Delivery Checklist, Visual Quality
+
+### Community 975 - "Community 975"
+Cohesion: 0.33
+Nodes (6): Available Domains, Available Stacks, How to Use This Skill, Output Formats, Prerequisites, Search Reference
+
+### Community 976 - "Community 976"
+Cohesion: 0.40
+Nodes (5): 1. Campaign Goals, 2. Product & Offer, 3. Audience, 4. Current State, Before Starting
+
+### Community 977 - "Community 977"
+Cohesion: 0.40
+Nodes (5): Applying audience knowledge to creative, Audience Understanding & Targeting, Common failure mode, Key Concepts (still apply), Platform-by-platform: where to apply audience knowledge
+
+### Community 978 - "Community 978"
+Cohesion: 0.40
+Nodes (5): Budget, Common Mistakes to Avoid, Creative, Strategy, Targeting
+
+### Community 979 - "Community 979"
+Cohesion: 0.40
+Nodes (4): Concurrency & atomicity (mandatory), Indexing heuristic, Method, The 10-million-row test
+
+### Community 980 - "Community 980"
+Cohesion: 0.40
+Nodes (4): Deploy, Known bounds, Protection layers (cheapest first), YallahSell Merchant API (`api/`)
+
+### Community 981 - "Community 981"
+Cohesion: 0.40
+Nodes (5): features, headline, intro, name, logistics
+
+### Community 982 - "Community 982"
+Cohesion: 0.40
+Nodes (5): servicePage, ctaButton, ctaTitle, kicker, otherServices
+
+### Community 983 - "Community 983"
+Cohesion: 0.40
+Nodes (4): Initial Assessment, Popup CRO, Related Skills, Task-Specific Questions
+
+### Community 984 - "Community 984"
+Cohesion: 0.40
+Nodes (5): B2B SaaS, Common Popup Strategies, Content/Media, E-commerce, Lead Generation
+
+### Community 985 - "Community 985"
+Cohesion: 0.40
+Nodes (5): Copy Formulas, CTA Buttons, Decline Options, Headlines, Subheadlines
+
+### Community 986 - "Community 986"
+Cohesion: 0.40
+Nodes (4): Brand Guidelines Template, Document Structure, Extractable Fields, Usage
+
+### Community 987 - "Community 987"
+Cohesion: 0.40
+Nodes (5): 10. 12-month outlook, Q1 — Months 1–3 (Jun–Aug 2026), Q2 — Months 4–6 (Sep–Nov 2026), Q3 — Months 7–9 (Dec 2026–Feb 2027), Q4 — Months 10–12 (Mar–May 2027)
+
+### Community 988 - "Community 988"
+Cohesion: 0.40
+Nodes (5): 9. 90-day roadmap, Weeks 1–2 — Unblock, Weeks 3–4 — Foundation, Weeks 5–8 — Velocity, Weeks 9–12 — Compound
+
+### Community 989 - "Community 989"
+Cohesion: 0.40
+Nodes (5): Copy & Design Experiments, Experiment Ideas, Form Structure Experiments, Form Type-Specific Experiments, Mobile & UX Experiments
+
+### Community 990 - "Community 990"
+Cohesion: 0.40
+Nodes (5): Field Order, Form Layout Optimization, Labels and Placeholders, Single Column vs. Multi-Column, Visual Design
+
+### Community 991 - "Community 991"
+Cohesion: 0.40
+Nodes (5): Referral & Advocacy, The case-study-sourcing loop, The referral-nudge loop, The review-and-UGC-harvest loop, The review-site-management loop
+
+### Community 992 - "Community 992"
+Cohesion: 0.40
+Nodes (4): Loop Orchestration & Rollout, Rollout path (adopt in this order), Rollout rules, The system view
+
+### Community 993 - "Community 993"
+Cohesion: 0.40
+Nodes (5): Appendix — deep-dive links, Measurement — the metrics that matter, Open decisions blocking the plan, RACI, Section 13 — Measurement, RACI, open decisions, appendix
+
+### Community 994 - "Community 994"
+Cohesion: 0.40
+Nodes (5): Section 9 — 90-day roadmap, Weeks 1–2 — Unblock, Weeks 3–4 — Foundation, Weeks 5–8 — Velocity, Weeks 9–12 — Compound
+
+### Community 995 - "Community 995"
+Cohesion: 0.40
+Nodes (5): Common Rules for Professional UI, Icons & Visual Elements, Interaction (App), Layout & Spacing, Light/Dark Mode Contrast
+
+### Community 996 - "Community 996"
+Cohesion: 0.40
+Nodes (5): Example Workflow, Step 1: Analyze Requirements, Step 2: Generate Design System, Step 3: Supplement with Detailed Searches (as needed), Step 4: Stack Guidelines
+
+### Community 997 - "Community 997"
+Cohesion: 0.50
+Nodes (4): Account Organization, Budget Allocation, Campaign Structure Best Practices, Naming Conventions
+
+### Community 998 - "Community 998"
+Cohesion: 0.50
+Nodes (4): Attribution Considerations, Reporting & Analysis, Scaling discipline (net cash > ROAS percentage), Weekly Review
+
+### Community 999 - "Community 999"
+Cohesion: 0.50
+Nodes (4): Bid Strategy Progression, Campaign Optimization, Key Metrics by Objective, Optimization Levers
+
+### Community 1000 - "Community 1000"
+Cohesion: 0.50
+Nodes (4): Creative Best Practices, Creative Testing Hierarchy, Image Ads, Video Ads Structure (15-30 sec)
+
+### Community 1001 - "Community 1001"
+Cohesion: 0.50
+Nodes (3): A2P 10DLC: what your platform should handle, Quick selection table, SMS Platform Reference
+
+### Community 1003 - "Community 1003"
+Cohesion: 0.50
+Nodes (4): 1. Timing Is Everything, 2. Value Must Be Obvious, 3. Respect the User, Core Principles
+
+### Community 1004 - "Community 1004"
+Cohesion: 0.50
+Nodes (4): Accessibility, Compliance and Accessibility, GDPR/Privacy, Google Guidelines
+
+### Community 1005 - "Community 1005"
+Cohesion: 0.50
+Nodes (4): Audience Targeting, Frequency and Rules, Frequency Capping, Page Rules
+
+### Community 1006 - "Community 1006"
+Cohesion: 0.50
+Nodes (4): Benchmarks, Key Metrics, Measurement, What to Track
+
+### Community 1007 - "Community 1007"
+Cohesion: 0.50
+Nodes (4): Multiple Popup Strategy, Output Format, Popup Design, Test Hypotheses
+
+### Community 1008 - "Community 1008"
+Cohesion: 0.50
+Nodes (4): 1. Every Field Has a Cost, 2. Value Must Exceed Effort, 3. Reduce Cognitive Load, Core Principles
+
+### Community 1009 - "Community 1009"
+Cohesion: 0.50
+Nodes (4): Addressing Objections, Near the Form, Reducing Perceived Effort, Trust and Friction Reduction
+
+### Community 1010 - "Community 1010"
+Cohesion: 0.50
+Nodes (4): Button Copy, Button Placement, Post-Submit States, Submit Button Optimization
+
+### Community 1011 - "Community 1011"
+Cohesion: 0.50
+Nodes (4): Error Handling, Error Messages, Inline Validation, On Submit
+
+### Community 1012 - "Community 1012"
+Cohesion: 0.50
+Nodes (4): Form Audit, Output Format, Recommended Form Design, Test Hypotheses
+
+### Community 1013 - "Community 1013"
+Cohesion: 0.50
+Nodes (4): Multi-Step Best Practices, Multi-Step Forms, Progressive Commitment Pattern, When to Use Multi-Step
+
+### Community 1014 - "Community 1014"
+Cohesion: 0.50
+Nodes (4): Framing (top of Section 10), Q{N} — Months {X}–{Y}, Section 10 — 12-month outlook, Structure (per quarter)
+
+### Community 1015 - "Community 1015"
+Cohesion: 0.50
+Nodes (4): Common Sticking Points, Pre-Delivery Checklist, Query Strategy, Tips for Better Results
+
+### Community 1016 - "Community 1016"
+Cohesion: 0.67
+Nodes (3): Headline mirroring, Landing Page Alignment (the headline-mirror trick), Three split tests minimum at all times
+
+### Community 1024 - "Community 1024"
+Cohesion: 0.67
+Nodes (3): stack-uwp-migration, minimumGrade, withinTop
+
+### Community 1025 - "Community 1025"
+Cohesion: 0.67
+Nodes (3): stack-winui-dispatcherqueue, minimumGrade, withinTop
+
+### Community 1027 - "Community 1027"
+Cohesion: 0.67
+Nodes (3): Section 8 — Revenue, Skills + tools, Unit economics
+
+### Community 1028 - "Community 1028"
+Cohesion: 0.67
+Nodes (3): $type, $value, 950
+
 ## Knowledge Gaps
-- **12686 isolated node(s):** `version`, `configurations`, `$schema`, `allow`, `ask` (+12681 more)
+- **17274 isolated node(s):** `version`, `configurations`, `$schema`, `allow`, `ask` (+17269 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **142 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **151 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `resolveDateWindow()` connect `admin.catalog.service.ts / AdminListArgs` to `CacheService / CatalogPrismaService`, `WalletService / wallet-statement.service.ts`, `range.ts / useStockFilters.ts`, `orders.service.ts / order-mutations.service.ts`, `notifications.models.ts / .page()`, `AdminUsersService / AdminUsersArgs`, `ExportJobModel / AdminExportService`, `AdminMutationsService / .constructor()`, `AdminActivityService / AdminActivityArgs`, `order-money-rollup.service.ts / OrderMoneyRollup`, `landing.resolver.ts / integrations.resolver.ts`, `admin.resolver.ts / AdminResolver`?**
-  _High betweenness centrality (0.043) - this node is a cross-community bridge._
-- **Why does `addDays()` connect `range.ts / useStockFilters.ts` to `admin.catalog.service.ts / AdminListArgs`?**
-  _High betweenness centrality (0.043) - this node is a cross-community bridge._
+- **Why does `resolveDateWindow()` connect `admin.resolver.ts / AdminResolver` to `WalletService / wallet-statement.service.ts`, `range.ts / useStockFilters.ts`, `orders.service.ts / order-mutations.service.ts`, `NotificationsService / NotificationsBus`, `AppException / app.exception.ts`, `landing.resolver.ts / integrations.resolver.ts`?**
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `addDays()` connect `range.ts / useStockFilters.ts` to `admin.resolver.ts / AdminResolver`?**
+  _High betweenness centrality (0.025) - this node is a cross-community bridge._
 - **Why does `MEDIA` connect `landing.service.ts / landing.models.ts` to `Button.tsx / Button`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _High betweenness centrality (0.018) - this node is a cross-community bridge._
 - **What connects `version`, `configurations`, `$schema` to the rest of the system?**
-  _12939 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _17527 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `index.d.ts / AnyNull` be split into smaller, more focused modules?**
-  _Cohesion score 0.00025516713447307985 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.00025493945188017844 - nodes in this community are weakly interconnected._
 - **Should `index.d.ts / AnyNull` be split into smaller, more focused modules?**
   _Cohesion score 0.0023094688221709007 - nodes in this community are weakly interconnected._
 - **Should `orders.ts / page.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.010700909577314071 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.01195700123052634 - nodes in this community are weakly interconnected._
