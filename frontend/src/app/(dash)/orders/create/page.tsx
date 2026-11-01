@@ -172,7 +172,14 @@ export default function CreateOrderPage() {
         server would refuse. ───────────────────────────────────────────────── */
   React.useEffect(() => {
     setFeeProfileId("");
-    if (!needsProfile || !countryId) {
+    if (!countryId) {
+      setProfiles([]);
+      return;
+    }
+    // 098: drop-shipping loads only PRIVATE drop-shipping profiles. A country
+    // with none returns [] and the optional field below never renders, so the
+    // default product looks and behaves exactly as before.
+    if (!needsProfile && type !== "drop_shipping") {
       setProfiles([]);
       return;
     }
@@ -256,6 +263,8 @@ export default function CreateOrderPage() {
         merchantId,
         countryId: Number(countryId),
         feeProfileId: needsProfile ? Number(feeProfileId) : null,
+        dropProfileId:
+          !needsProfile && feeProfileId ? Number(feeProfileId) : null,
         clientName: clientName.trim(),
         phoneCode,
         phone: phone.trim(),
@@ -434,8 +443,8 @@ export default function CreateOrderPage() {
               </div>
             </Field>
 
-            {needsProfile && (
-              <Field label={t("field.feeProfile")} required>
+            {(needsProfile || profiles.length > 0) && (
+              <Field label={t("field.feeProfile")} required={needsProfile}>
                 <Select
                   placeholder={t("intake.pickProfile")}
                   isDisabled={!countryId}

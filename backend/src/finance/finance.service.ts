@@ -138,6 +138,8 @@ export class FinanceService {
       payment: r.payment,
       inventory: r.inventory,
       public: r.public,
+      callCenterOn: r.callCenterOn,
+      logisticOn: r.logisticOn,
       lines: this.readLines(r.details),
       lineCount: this.readLines(r.details).length,
     }));
@@ -220,13 +222,28 @@ export class FinanceService {
       throw AppException.validation('Pick a country that still exists.');
     }
 
+    // 098 — the phase switches exist ONLY on a PRIVATE drop-shipping profile.
+    // Everywhere else they are forced on (ck_pfees_phases is the same rule for
+    // anything that bypasses this service).
+    const isPublic = input.public ?? true;
+    const switchable = operation === ProfileOperation.dropshipping && !isPublic;
+    const callCenterOn = switchable ? (input.callCenterOn ?? true) : true;
+    const logisticOn = switchable ? (input.logisticOn ?? true) : true;
+    if (!callCenterOn && !logisticOn) {
+      throw AppException.validation(
+        'Switch at least one phase on — a profile with neither does nothing.',
+      );
+    }
+
     const data = {
       name: input.name.trim(),
       countryId: input.countryId,
       operation,
       payment,
       inventory,
-      public: input.public ?? true,
+      callCenterOn,
+      logisticOn,
+      public: isPublic,
       details: details as Prisma.InputJsonValue,
     };
 

@@ -38,6 +38,9 @@ export interface ProfileFeeRow {
   payment: boolean;
   inventory: boolean;
   public: boolean;
+  /** 098 — phase switches; true/true on everything but private drop-shipping. */
+  callCenterOn: boolean;
+  logisticOn: boolean;
   lines: ProfileFeeLine[];
   lineCount: number;
 }
@@ -50,7 +53,7 @@ export interface FeeOption {
 }
 
 const ROW_FIELDS = `id name countryId countryName countryCode flagSvg currencyCode
-  operation payment inventory public lineCount
+  operation payment inventory public callCenterOn logisticOn lineCount
   lines { key group label labelKey amount }`;
 
 /**
@@ -181,6 +184,9 @@ export interface SaveProfileFeeInput {
   payment: boolean;
   inventory: boolean;
   public: boolean;
+  /** 098 — only honoured on a PRIVATE dropshipping profile. */
+  callCenterOn?: boolean;
+  logisticOn?: boolean;
   /** Checked lines only. Amounts stay STRINGS — see the note in admin-mutations. */
   lines: Array<{ key: string; amount: string }>;
 }

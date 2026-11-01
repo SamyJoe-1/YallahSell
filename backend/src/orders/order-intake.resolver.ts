@@ -146,6 +146,7 @@ export class OrderIntakeResolver {
         merchantId: BigInt(input.merchantId),
         countryId: input.countryId,
         feeProfileId: input.feeProfileId ?? null,
+        dropProfileId: input.dropProfileId ?? null,
         clientName: input.clientName,
         phoneCode: input.phoneCode,
         phone: input.phone,
@@ -241,6 +242,7 @@ export class OrderIntakeResolver {
       merchantId: BigInt(s.merchantId),
       countryId: s.countryId,
       feeProfileId: s.feeProfileId ?? null,
+      dropProfileId: s.dropProfileId ?? null,
     };
   }
 }

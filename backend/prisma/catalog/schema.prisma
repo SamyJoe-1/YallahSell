@@ -919,6 +919,10 @@ model ProfileFee {
   /// that unstorable rather than merely un-rendered.
   payment   Boolean          @default(false)
   inventory Boolean          @default(false)
+  /// 098. Phase switches of a PRIVATE drop-shipping profile. 1/1 everywhere else
+  /// (ck_pfees_phases). Off = that phase does not run and its fee leg is 0.
+  callCenterOn Boolean       @default(true) @map("call_center_on")
+  logisticOn   Boolean       @default(true) @map("logistic_on")
   /// TRUE = a standard price list. FALSE = negotiated for one client.
   public    Boolean          @default(true)
   /// `{ "call_center": { "order.confirmed": "12.00" }, "logistic": { … } }`
@@ -932,7 +936,9 @@ model ProfileFee {
   /// The rule it enforces: at most ONE public profile per (country, operation).
   /// Two would make the fee charged depend on which row the optimizer returned.
   publicKey String?          @map("public_key") @db.VarChar(16)
-  orders    Order[]
+  orders    Order[] @relation("OrderFeeProfile")
+  /// 098. Drop-shipping orders priced by this private profile.
+  dropOrders Order[] @relation("OrderDropProfile")
   /// 033. Connections that pinned this price list. ON DELETE SET NULL — a
   /// deleted profile unpins itself from every connection rather than blocking
   /// the delete (contrast `orders`, RESTRICT: settled history vs live config).
@@ -2010,6 +2016,14 @@ model Order {
   assignedAt            DateTime?           @map("assigned_at") @db.Timestamp(0)
   /// NULL only for drop_shipping, where we ARE the operation.
   feeProfileId          Int?                @map("fee_profile_id") @db.UnsignedInt
+  /// 098. A PRIVATE drop-shipping profile (public=0, operation=dropshipping)
+  /// whose amounts REPLACE the country_fees legs at settlement. `feeProfileId`
+  /// stays NULL on these orders, so every "NULL = drop-shipping" check is intact.
+  dropProfileId         Int?                @map("drop_profile_id") @db.UnsignedInt
+  /// 098. FROZEN copies of the profile's phase switches. 1/1 on every order that
+  /// has no `dropProfileId` (ck_orders_phases).
+  callCenterOn          Boolean             @default(true) @map("call_center_on")
+  logisticOn            Boolean             @default(true) @map("logistic_on")
   /// Which external storefront delivered the lead. NULL = created in-house.
   integrationId         String?             @map("integration_id") @db.Char(7)
   /// Which LANDING PAGE sold this order (041). NULL = it did not come from one.
@@ -2180,7 +2194,8 @@ model Order {
   country               Country             @relation(fields: [countryId], references: [id], onUpdate: Restrict, map: "fk_orders_country")
   integration           Integration?        @relation(fields: [integrationId], references: [id], onUpdate: Restrict, map: "fk_orders_integration")
   landingPage           LandingPage?        @relation(fields: [landingPageId], references: [id], onDelete: SetNull, onUpdate: Restrict, map: "fk_orders_landing")
-  feeProfile            ProfileFee?         @relation(fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_profile")
+  feeProfile            ProfileFee?         @relation("OrderFeeProfile", fields: [feeProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_profile")
+  dropProfile           ProfileFee?         @relation("OrderDropProfile", fields: [dropProfileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_drop_profile")
   cancelReason          Reason?             @relation(fields: [cancelReasonId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_orders_reason")
 
   @@unique([id, merchantKey], map: "uq_orders_id_merchant")
@@ -2198,6 +2213,7 @@ model Order {
   @@index([createdAt, id], map: "idx_orders_created")
   @@index([deletedBatch], map: "idx_orders_batch")
   @@index([feeProfileId], map: "idx_orders_profile")
+  @@index([dropProfileId], map: "idx_orders_drop_profile")
   @@index([integrationId], map: "idx_orders_integration")
   @@index([landingPageId, createdAt], map: "idx_orders_landing")
   @@index([cancelReasonId], map: "idx_orders_reason")

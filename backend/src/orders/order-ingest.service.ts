@@ -52,6 +52,7 @@ import { ActivityService } from '../activity/activity.service';
 import { SignalsService } from '../signals/signals.service';
 import { OrderCreateService, type IntakeContext } from './order-create.service';
 import { saleTypeFor } from './order-intake';
+import { dropColumns } from './drop-phases';
 import { normalisePhoneLoose, PhoneError, type NormalisedPhone } from './phone';
 import {
   INSIGHTS_CACHE_NS,
@@ -141,7 +142,7 @@ export class OrderIngestService {
         market: true,
         status: true,
         verifiedAt: true,
-        feeProfile: { select: { operation: true } },
+        feeProfile: { select: { operation: true, public: true } },
         shopify: { select: { storefrontUrl: true } },
         easyOrder: { select: { storefrontUrl: true } },
         salla: { select: { storefrontUrl: true } },
@@ -170,6 +171,16 @@ export class OrderIngestService {
     // `ck_orders_dropship` forbids a fee profile on a drop-shipping order even
     // when the connection pins one (the `dropshipping` ProfileOperation bundle).
     const feeProfileId = type === 'drop_shipping' ? null : integ.feeProfileId;
+    // 098 — ONLY a PRIVATE drop-shipping profile pinned on the connection is
+    // carried onto the order. The public default (what every existing
+    // connection pins) is discarded exactly as before, so nothing changes for
+    // them.
+    const dropProfileId =
+      type === 'drop_shipping' &&
+      integ.feeProfile?.operation === 'dropshipping' &&
+      integ.feeProfile.public === false
+        ? integ.feeProfileId
+        : null;
     const merchantId = integ.userId;
 
     const wantSaleType = saleTypeFor(type); // 'dropshipping' | 'wholesale'
@@ -212,6 +223,7 @@ export class OrderIngestService {
         merchantId,
         integ.countryId,
         feeProfileId,
+        dropProfileId,
       );
     } catch (e) {
       // A mis-scoped fee profile / disabled country is something an operator
@@ -419,6 +431,7 @@ export class OrderIngestService {
             merchantId: ctx.merchantId,
             merchantKey: ctx.shape.merchantKey,
             feeProfileId: ctx.feeProfileId,
+            ...dropColumns(ctx.dropProfile),
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,
             integrationId: integ.id,

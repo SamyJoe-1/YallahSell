@@ -45,6 +45,7 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
+import { machineType, phasesOf } from './drop-phases';
 import {
   INSIGHTS_CACHE_NS,
   AGENT_PERF_CACHE_NS,
@@ -91,6 +92,10 @@ const CONTEXT_SELECT = {
   financeManaged: true,
   payment: true,
   feeProfileId: true,
+  /// 098. Private drop-shipping profile + its frozen phase switches.
+  dropProfileId: true,
+  callCenterOn: true,
+  logisticOn: true,
   primaryTotal: true,
   /// Destination country — keys the delivery / RTO fee lookup at settlement.
   countryId: true,
@@ -331,7 +336,10 @@ export class OrderMutationsService {
             const type = order.type as OrderType;
             const from = order.status as OrderStatus;
 
-            if (!canTransition(type, from, to)) {
+            // 098: the WORKFLOW follows the order's frozen phase switches. For
+            // every order without a private profile both are on and
+            // `machineType` returns `type` unchanged.
+            if (!canTransition(machineType(type, phasesOf(order)), from, to)) {
               throw AppException.validation(
                 `An order cannot move from ${from} to ${to}`,
                 // Lets the bulk caller tell "not a legal edge" (report as SKIPPED)
@@ -758,7 +766,7 @@ export class OrderMutationsService {
       const type = order.type as OrderType;
       const from = order.status as OrderStatus;
 
-      if (!canGoBackToPending(type, from)) {
+      if (!canGoBackToPending(machineType(type, phasesOf(order)), from)) {
         throw AppException.validation(
           'Back to Pending is only available while the order is with the call centre. Use Reset instead.',
         );
@@ -1308,7 +1316,7 @@ export class OrderMutationsService {
         input.channel === 'phone' ? 'contact.call' : `contact.${input.channel}`;
       await this.apply.accruePerEventFee(tx, ctx, contactFeeKey);
 
-      if (next && canTransition(type, from, next)) {
+      if (next && canTransition(machineType(type, phasesOf(order)), from, next)) {
         statusMoved = true;
         await this.moveStatus(tx, order, next, {
           ...(cancelReasonId

@@ -90,6 +90,9 @@ export class ProfileFeeModel {
   @Field() payment!: boolean;
   @Field() inventory!: boolean;
   @Field() public!: boolean;
+  /** 098. Phase switches (true/true on everything but private drop-shipping). */
+  @Field() callCenterOn!: boolean;
+  @Field() logisticOn!: boolean;
   /** Only the CHECKED lines. An absent key means "not charged". */
   @Field(() => [ProfileFeeLineModel]) lines!: ProfileFeeLineModel[];
   /** `lines.length` — rendered as a count column without shipping the list. */
@@ -138,6 +141,13 @@ export class SaveProfileFeeInput {
   @Field({ nullable: true }) @IsOptional() @IsBoolean() inventory?: boolean;
 
   @Field({ nullable: true }) @IsOptional() @IsBoolean() public?: boolean;
+
+  /**
+   * 098. Phase switches — meaningful ONLY on a PRIVATE `dropshipping` profile;
+   * the service forces both true everywhere else. Omitted = on.
+   */
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() callCenterOn?: boolean;
+  @Field({ nullable: true }) @IsOptional() @IsBoolean() logisticOn?: boolean;
 
   /**
    * The CHECKED lines only. Capped at twice the current registry size: the list

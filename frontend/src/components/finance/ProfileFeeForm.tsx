@@ -68,6 +68,9 @@ interface FeeValues extends Record<string, unknown> {
   payment: boolean;
   inventory: boolean;
   isPublic: boolean;
+  /** 098 — phase switches, honoured only on a PRIVATE dropshipping profile. */
+  callCenterOn: boolean;
+  logisticOn: boolean;
   /** feeKey → amount string. A key PRESENT here is a ticked box. */
   amounts: Record<string, string>;
 }
@@ -79,6 +82,8 @@ const EMPTY_FEE: FeeValues = {
   payment: true,
   inventory: true,
   isPublic: true,
+  callCenterOn: true,
+  logisticOn: true,
   amounts: {},
 };
 
@@ -121,6 +126,8 @@ function buildFeeSchema(
     payment: { label: t("cell.payment"), rules: [] },
     inventory: { label: t("cell.inventory"), rules: [] },
     isPublic: { label: t("cell.publicProfile"), rules: [] },
+    callCenterOn: { label: t("op.callCenter"), rules: [] },
+    logisticOn: { label: t("op.logistic"), rules: [] },
     amounts: { label: "Fees", rules: [] },
   };
 
@@ -194,6 +201,9 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
         payment: v.operation === "call_center" ? false : v.payment,
         inventory: v.operation === "call_center" ? false : v.inventory,
         public: v.isPublic,
+        // Server forces both on unless this is a PRIVATE dropshipping profile.
+        callCenterOn: v.callCenterOn,
+        logisticOn: v.logisticOn,
         lines,
       });
       router.push("/profile-fees");
@@ -224,6 +234,8 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
             payment: row.payment,
             inventory: row.inventory,
             isPublic: row.public,
+            callCenterOn: row.callCenterOn,
+            logisticOn: row.logisticOn,
             amounts,
           });
         }
@@ -361,6 +373,23 @@ export function ProfileFeeForm({ profileId }: { profileId?: number }) {
               hint={t("form.visibilityHint")}
             />
           </div>
+
+          {/* 098 — the phases a PRIVATE drop-shipping profile runs. Hidden for
+              every other profile, so the default form is unchanged. */}
+          {form.values.operation === "dropshipping" && !form.values.isPublic && (
+            <div className="flex flex-wrap gap-x-6 gap-y-3 sm:col-span-2">
+              <SwitchField
+                label={t("op.callCenter")}
+                value={form.values.callCenterOn}
+                onChange={(v) => form.setValue("callCenterOn", v)}
+              />
+              <SwitchField
+                label={t("op.logistic")}
+                value={form.values.logisticOn}
+                onChange={(v) => form.setValue("logisticOn", v)}
+              />
+            </div>
+          )}
         </div>
 
         {allowedGroups.map((g) => (

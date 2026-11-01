@@ -84,6 +84,12 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
+import {
+  machineType,
+  phasesOf,
+  profileLegs,
+  type DropPhases,
+} from './drop-phases';
 import { rollUp, settle, type LineInput } from './order-money';
 import { foldMoneySummary, foldRollup } from './order-money-summary';
 import {
@@ -2176,7 +2182,25 @@ export class OrdersService {
   private async estimateShipmentFees(
     countryId: number,
     primaryProductIds: number[],
+    drop?: { profileId: number; phases: DropPhases } | null,
   ): Promise<{ deliveryFee: string; callcenterFee: string }> {
+    // 098 — a PRIVATE profile replaces the country legs outright; same rule as
+    // OrderApplyService.resolveShipmentFees, so the estimate the operator sees
+    // is the number settlement will post.
+    if (drop) {
+      const p = await this.db.profileFee.findUnique({
+        where: { id: drop.profileId },
+        select: { details: true },
+      });
+      const legs = profileLegs(
+        p?.details as Record<string, Record<string, string>> | null,
+        drop.phases,
+      );
+      return {
+        deliveryFee: new Prisma.Decimal(legs.deliveryFee).toFixed(2),
+        callcenterFee: new Prisma.Decimal(legs.callcenterFee).toFixed(2),
+      };
+    }
     const cf = await this.db.countryFee.findUnique({
       where: { countryId },
       select: { deliveryFee: true, callcenterFee: true },
@@ -2259,6 +2283,9 @@ export class OrdersService {
         status: true,
         countryId: true,
         feeProfileId: true,
+        dropProfileId: true,
+        callCenterOn: true,
+        logisticOn: true,
         financeManaged: true,
         payment: true,
         epoch: true,
@@ -2400,7 +2427,7 @@ export class OrdersService {
     const pinnedIds = [
       ...new Set(
         dropOrders
-          .map((o) => o.integration?.feeProfileId)
+          .map((o) => o.dropProfileId ?? o.integration?.feeProfileId)
           .filter((p): p is number => typeof p === 'number'),
       ),
     ];
@@ -2422,7 +2449,7 @@ export class OrdersService {
       const pid = pickDropProfileId(
         dropProfiles,
         o.countryId,
-        o.integration?.feeProfileId ?? null,
+        o.dropProfileId ?? o.integration?.feeProfileId ?? null,
       );
       const row = dropProfiles.find((p) => p.id === pid);
       if (!row) return ZERO;
@@ -2477,6 +2504,18 @@ export class OrdersService {
           const pid = productOf(o);
           const ov = pid === null ? null : offerBy.get(`${pid}:${o.countryId}`);
           if (ov != null) deliveryFee = ov;
+          // 098: a private profile replaces the country legs outright (same
+          // rule as OrderApplyService.resolveShipmentFees).
+          if (o.dropProfileId) {
+            const legs = profileLegs(
+              dropProfiles.find((p) => p.id === o.dropProfileId)?.details as
+                | Record<string, Record<string, string>>
+                | null,
+              phasesOf(o),
+            );
+            deliveryFee = new Prisma.Decimal(legs.deliveryFee);
+            callcenterFee = new Prisma.Decimal(legs.callcenterFee);
+          }
         }
         const s = settle({
           primaryTotal: o.primaryTotal,
@@ -2751,6 +2790,9 @@ export class OrdersService {
                 order.items
                   .filter((i) => i.kind === 'primary')
                   .map((i) => i.productId),
+                order.dropProfileId
+                  ? { profileId: order.dropProfileId, phases: phasesOf(order) }
+                  : null,
               )
             : null;
 
@@ -2761,7 +2803,7 @@ export class OrdersService {
           order.type === 'drop_shipping'
             ? await this.dropLiftRates(
                 order.countryId,
-                order.integration?.feeProfileId ?? null,
+                order.dropProfileId ?? order.integration?.feeProfileId ?? null,
               )
             : null;
 
@@ -2875,9 +2917,9 @@ export class OrdersService {
       totals,
       projected,
       /** What the status widget may offer — derived, never hardcoded in the UI. */
-      nextStatuses: nextStatuses(type, status),
+      nextStatuses: nextStatuses(machineType(type, phasesOf(doc)), status),
       itemsEditable: itemsEditable(status),
-      canBackToPending: canGoBackToPending(type, status),
+      canBackToPending: canGoBackToPending(machineType(type, phasesOf(doc)), status),
       // The dispatch sub-stage (logistic + wfd only; null everywhere else) and
       // the steps still open from it — same "derive server-side" contract as
       // nextStatuses.

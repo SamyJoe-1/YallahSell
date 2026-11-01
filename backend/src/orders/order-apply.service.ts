@@ -52,6 +52,7 @@ import {
   type OrderStatus,
   type OrderType,
 } from './order-status';
+import { machineType, phasesOf, profileLegs } from './drop-phases';
 import { rollUp, settle, unitsBySku, type LineInput } from './order-money';
 import {
   StockBandService,
@@ -104,6 +105,15 @@ export interface ApplyContext {
    */
   payment: OrderPaymentState;
   feeProfileId: number | null;
+  /**
+   * 098. A PRIVATE drop-shipping profile. Its amounts replace the country_fees
+   * legs at settlement; `feeProfileId` stays null so every "null = drop-shipping"
+   * rule below still holds. Optional: absent / null = the default product, which
+   * is exactly the pre-098 behaviour.
+   */
+  dropProfileId?: number | null;
+  callCenterOn?: boolean;
+  logisticOn?: boolean;
   primaryTotal: Prisma.Decimal;
   deliveryFee: Prisma.Decimal;
   rtoFee: Prisma.Decimal;
@@ -753,6 +763,8 @@ export class OrderApplyService {
   ): Promise<number | null> {
     if (order.feeProfileId !== null) return order.feeProfileId;
     if (order.type !== 'drop_shipping') return null;
+    // 098: a private profile prices its own per-unit lift fee too.
+    if (order.dropProfileId) return order.dropProfileId;
     const o = await tx.order.findUnique({
       where: { id: order.id },
       select: { integrationId: true },
@@ -895,7 +907,7 @@ export class OrderApplyService {
     order: ApplyContext,
     actorId: bigint | null,
   ): Promise<void> {
-    if (!isBillingPoint(order.type, order.status)) return;
+    if (!isBillingPoint(machineType(order.type, phasesOf(order)), order.status)) return;
     // 080 — COD: delivery alone settles nothing. No phase claim, no ledger, no
     // fees; `markPaid` calls back in here with `payment: 'paid'` once the cash is
     // confirmed, and the claim below then goes through exactly as it used to.
@@ -1119,6 +1131,27 @@ export class OrderApplyService {
     callcenterFee: Prisma.Decimal;
   }> {
     const ZERO = new Prisma.Decimal(0);
+
+    // 098 — a PRIVATE profile REPLACES the three legs (and the per-product
+    // delivery/RTO overrides: a negotiated contract is one price, not a base
+    // plus exceptions). A switched-off phase is 0. Orders with no private
+    // profile never enter this branch and resolve exactly as before.
+    if (order.dropProfileId) {
+      const p = await tx.profileFee.findUnique({
+        where: { id: order.dropProfileId },
+        select: { details: true },
+      });
+      const legs = profileLegs(
+        p?.details as Record<string, Record<string, string>> | null,
+        phasesOf(order),
+      );
+      return {
+        deliveryFee: new Prisma.Decimal(legs.deliveryFee),
+        rtoFee: new Prisma.Decimal(legs.rtoFee),
+        callcenterFee: new Prisma.Decimal(legs.callcenterFee),
+      };
+    }
+
     const cf = await tx.countryFee.findUnique({
       where: { countryId: order.countryId },
       select: { deliveryFee: true, rtoFee: true, callcenterFee: true },
@@ -1467,7 +1500,8 @@ export class OrderApplyService {
     actorId: bigint | null,
   ): Promise<ApplyOutcome> {
     let outcome: ApplyOutcome = EMPTY_OUTCOME;
-    const stockPoint = stockAppliesAt(order.type);
+    const machine = machineType(order.type, phasesOf(order));
+    const stockPoint = stockAppliesAt(machine);
     // wfd keeps its original checkpoint but no longer deducts; the deduction
     // happens on entry to dip. `applyStock` is idempotent on stock_applied_at,
     // so an order that already took its units at wfd (before this change) is a
@@ -1482,7 +1516,7 @@ export class OrderApplyService {
     if (order.status === 'returned') {
       await this.restoreStock(tx, order, 'return', actorId);
     }
-    if (isBillingPoint(order.type, order.status)) {
+    if (isBillingPoint(machine, order.status)) {
       await this.settleFinance(tx, order, actorId);
     }
     // Keep card 3 (Estimated Revenue) honest: recompute the projection on entry

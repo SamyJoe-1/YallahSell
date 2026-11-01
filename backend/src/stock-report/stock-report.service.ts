@@ -341,9 +341,15 @@ export class StockReportService {
     staff: boolean,
   ): Promise<StockSkuPageModel> {
     const [tiles] = await this.db.$queryRaw<
-      { total_all: bigint; out_of_stock: bigint; low_stock: bigint }[]
+      {
+        total_all: bigint;
+        out_of_stock: bigint;
+        low_stock: bigint;
+        total_stock: bigint;
+      }[]
     >(Prisma.sql`
       SELECT COUNT(*) AS total_all,
+             COALESCE(SUM(s.stock), 0) AS total_stock,
              COALESCE(SUM(s.stock = 0), 0) AS out_of_stock,
              COALESCE(SUM(s.stock BETWEEN 1 AND 20), 0) AS low_stock
         FROM product_skus s
@@ -436,6 +442,7 @@ export class StockReportService {
       totalSkus: int(tiles?.total_all),
       outOfStock: int(tiles?.out_of_stock),
       lowStock: int(tiles?.low_stock),
+      totalStock: int(tiles?.total_stock),
     };
   }
 
@@ -465,22 +472,40 @@ export class StockReportService {
         variety_json: string | null;
       }[]
     >(Prisma.sql`
-      SELECT s.id AS id, ${SKU_CODE_EXPR} AS code, p.title_en AS product_title,
+      SELECT s.sku_list_id AS id, ${SKU_CODE_EXPR} AS code, p.title_en AS product_title,
              s.variety_json AS variety_json
         FROM product_skus s
         JOIN products p ON p.id = s.product_id
        WHERE s.deleted_at IS NULL
+         AND s.sku_list_id IS NOT NULL
          AND (${SKU_CODE_EXPR} LIKE ${term} OR p.title_en LIKE ${term})
          ${scopeSql}
-       ORDER BY ${SKU_CODE_EXPR} ASC
-       LIMIT 20
+       ORDER BY ${SKU_CODE_EXPR} ASC, s.id ASC
+       LIMIT 200
     `);
-    return rows.map((r) => ({
-      id: r.id.toString(),
-      code: r.code,
-      productTitle: r.product_title,
-      variety: varietyLabel(r.variety_json),
-    }));
+    // 073: ONE physical SKU (sku_list) is shared by every owner row (drop-
+    // shipping + each merchant's wholesale), so the picker lists it once and the
+    // filter matches `product_skus.sku_list_id` — never one entry per owner.
+    const seen = new Set<string>();
+    const out: {
+      id: string;
+      code: string;
+      productTitle: string;
+      variety?: string;
+    }[] = [];
+    for (const r of rows) {
+      const id = r.id.toString();
+      if (seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        code: r.code,
+        productTitle: r.product_title,
+        variety: varietyLabel(r.variety_json),
+      });
+      if (out.length === 20) break;
+    }
+    return out;
   }
 
   // ── product type-ahead (filter popup) ────────────────────────────────────
@@ -550,6 +575,7 @@ export class StockReportService {
           sk: scope.skuIds?.map((s) => s.toString()) ?? null,
           oid: scope.orderIds ?? null,
           lvl: scope.stockLevel,
+          ty: scope.saleType ?? null,
           ...page,
         }),
       )

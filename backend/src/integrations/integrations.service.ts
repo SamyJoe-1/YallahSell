@@ -742,16 +742,44 @@ export class IntegrationsService {
     id: number | null,
     countryId: number,
     market: IntegrationMarket,
+    staff: boolean,
   ): Promise<number> {
     if (id == null) {
       throw AppException.validation('Pick a profile fee for this connection.');
     }
     const profile = await this.db.profileFee.findFirst({
       where: { id },
-      select: { id: true, countryId: true, operation: true },
+      select: {
+        id: true,
+        countryId: true,
+        operation: true,
+        public: true,
+        logisticOn: true,
+        callCenterOn: true,
+      },
     });
     if (!profile) {
       throw AppException.validation('That fee profile no longer exists.');
+    }
+    // A private (per-client negotiated) profile is staff-only. The picker already
+    // hides it from a merchant; this refuses a hand-sent id, which the picker
+    // alone never did.
+    if (!profile.public && !staff) {
+      throw AppException.validation('That fee profile no longer exists.');
+    }
+    // 098: a private drop-shipping profile must be one orders can actually use.
+    // Refused HERE, once, instead of failing every inbound order later.
+    if (profile.operation === 'dropshipping' && !profile.public) {
+      if (!profile.logisticOn) {
+        throw AppException.validation(
+          'Call-centre-only drop-shipping profiles are not supported yet.',
+        );
+      }
+      if (!profile.callCenterOn && !profile.logisticOn) {
+        throw AppException.validation(
+          'That fee profile has both phases switched off.',
+        );
+      }
     }
     if (profile.countryId !== countryId) {
       throw AppException.validation(
@@ -850,6 +878,7 @@ export class IntegrationsService {
       input.feeProfileId ?? null,
       input.countryId,
       input.market,
+      isOperator,
     );
 
     const existing = input.id

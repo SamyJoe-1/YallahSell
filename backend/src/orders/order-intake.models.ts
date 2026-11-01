@@ -67,6 +67,15 @@ export class CreateOrderInputGql {
   @IsInt()
   feeProfileId?: number;
 
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      '098. OPTIONAL private drop-shipping profile (drop_shipping orders only). Leave empty for the default product — nothing changes for those orders.',
+  })
+  @IsOptional()
+  @IsInt()
+  dropProfileId?: number;
+
   @Field()
   @IsString()
   @MaxLength(120)
@@ -176,6 +185,11 @@ export class OrderImportScopeInput {
   @IsOptional()
   @IsInt()
   feeProfileId?: number;
+
+  @Field(() => Int, { nullable: true })
+  @IsOptional()
+  @IsInt()
+  dropProfileId?: number;
 }
 
 /* ══════════════════════════════════════════════════════════════════════════

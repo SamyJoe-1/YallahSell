@@ -86,6 +86,13 @@ export enum StockLevelFilter {
 }
 registerEnumType(StockLevelFilter, { name: 'StockLevelFilter' });
 
+/** SKU sale type filter: drop-shipping vs services (wholesale). Omitted = both. */
+export enum StockSaleTypeFilter {
+  DROPSHIPPING = 'DROPSHIPPING',
+  SERVICES = 'SERVICES',
+}
+registerEnumType(StockSaleTypeFilter, { name: 'StockSaleTypeFilter' });
+
 export enum StockMoveSortField {
   AT = 'AT',
   SKU = 'SKU',
@@ -172,6 +179,12 @@ export class StockReportFilterInput {
   @IsArray()
   @IsInt({ each: true })
   orderIds?: number[];
+
+  /** Drop-shipping or Services (wholesale) SKUs only. Omitted = both. */
+  @Field(() => StockSaleTypeFilter, { nullable: true })
+  @IsOptional()
+  @IsIn(Object.values(StockSaleTypeFilter))
+  saleType?: StockSaleTypeFilter;
 
   @Field(() => StockLevelFilter, { defaultValue: StockLevelFilter.ALL })
   @IsIn(Object.values(StockLevelFilter))
@@ -294,6 +307,8 @@ export class StockSkuPageModel {
   @Field(() => Int) outOfStock!: number;
   /** stock 1–20. */
   @Field(() => Int) lowStock!: number;
+  /** Σ stock over the filtered set (type filter applied, stock-level bucket ignored). */
+  @Field(() => Int) totalStock!: number;
 }
 
 // ── pagination / sort args (plain, not an input class, kept resolver-side) ──

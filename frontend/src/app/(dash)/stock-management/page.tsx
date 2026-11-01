@@ -39,8 +39,6 @@ import {
  * A thin tile row sits above; there are no charts — the tables are the report.
  */
 
-const PRODUCTS_URL = process.env.NEXT_PUBLIC_PRODUCTS_URL ?? "http://localhost:3001";
-
 const nf = new Intl.NumberFormat("en-US");
 
 /** One line, never wrapped, hard-capped at 25 characters. */
@@ -257,7 +255,20 @@ export default function StockManagementPage() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        <StatCard
+          label="Total stock"
+          sub={
+            data.filters.saleType === "DROPSHIPPING"
+              ? "Drop-shipping"
+              : data.filters.saleType === "SERVICES"
+                ? "Services"
+                : "Drop-shipping + Services"
+          }
+          tone="brand"
+          hasDelta={false}
+          value={sk ? nf.format(sk.totalStock) : "—"}
+        />
         <StatCard
           label="SKUs in view"
           tone="brand"
@@ -591,9 +602,7 @@ const skuColumns: Array<StockColumn<StockSkuRow>> = [
           />
           <span className="flex min-w-0 items-center gap-1">
             <SkuCell code={r.skuCode} variety={r.variety} country={r.countryCode} />
-            {r.productStorefront === "public" && r.productSlug && (
-              <CopyUrlButton url={`${PRODUCTS_URL}/product/${r.productSlug}`} />
-            )}
+            <CopyUrlButton url={r.skuCode} label="Copy SKU" />
           </span>
         </span>
       </span>

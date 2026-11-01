@@ -205,6 +205,7 @@ export class StockReportExportService {
           filter.orderIds?.length
             ? `orders ${filter.orderIds.join(', ')}`
             : null,
+          filter.saleType ? `type ${filter.saleType}` : null,
           `stock level ${filter.stockLevel}`,
         ]
           .filter(Boolean)

@@ -9,13 +9,20 @@ import * as React from "react";
  * subdomain, e.g. https://catalog.yallahsell.com) — the same constant the "View"
  * row action already opens, so the two can never point at different hosts.
  */
-export function CopyUrlButton({ url }: { url: string }) {
+export function CopyUrlButton({
+  url,
+  label = "Copy product URL",
+}: {
+  url: string;
+  /** What the button copies, for the tooltip/aria — pass it when `url` isn't a URL. */
+  label?: string;
+}) {
   const [done, setDone] = React.useState(false);
   return (
     <button
       type="button"
       title={done ? "Copied" : url}
-      aria-label="Copy product URL"
+      aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
         void navigator.clipboard

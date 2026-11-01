@@ -610,6 +610,7 @@ export class WalletService {
         where: { id: row.orderId },
         select: {
           status: true,
+          epoch: true,
           payment: true,
           type: true,
           countryId: true,
@@ -669,7 +670,69 @@ export class WalletService {
       baseAmount: l.baseAmount.toFixed(2),
     }));
 
-    if (order) {
+    // A transaction from an EARLIER epoch (the order was Reset and settled again
+    // since) must not be painted with the order's CURRENT snapshot — the
+    // columns below hold only the latest settlement. Its own truth is the
+    // ledger of ITS epoch, which Reset never rewrites (it appends `reverse`
+    // rows), so the figures and the status are rebuilt from the `settle` rows.
+    const oldEpoch = order != null && order.epoch !== row.epoch;
+    const settleRows = ledger.filter(
+      (l) => l.reason === 'settle' && l.userId === row.userId,
+    );
+    const sumAcct = (account: string): Prisma.Decimal =>
+      settleRows
+        .filter((l) => l.account === account)
+        .reduce((s, l) => s.add(l.amount), ZERO);
+
+    if (order && oldEpoch) {
+      const primaryNet = sumAcct('marketer_primary');
+      const liftNet = sumAcct('marketer_lift');
+      // Merchant-side `fees` rows are negative; owed amount is their negation.
+      const feesOwed = sumAcct('fees').negated();
+      const returnedShape = primaryNet.isZero() && feesOwed.gt(0);
+      // The ledger stores only the NET, so the operation legs (delivery +
+      // call-centre) that were deducted inside it are recovered from settle()'s
+      // own identity: net = total − cost − delivery − callcenter − rto. Only for
+      // a delivered drop-shipping settlement (the only shape that deducts them
+      // inside the net); never negative; best-effort if the lines were edited
+      // after a Reset, since the cost used is the order's current one.
+      const opLegs =
+        order.type === 'drop_shipping' && primaryNet.gt(0)
+          ? D.max(
+              ZERO,
+              order.primaryTotal.sub(order.primaryCostTotal).sub(primaryNet),
+            )
+          : ZERO;
+      // The status this settlement recorded, not the order's status today.
+      if (primaryNet.gt(0)) base.orderStatus = 'delivered';
+      else if (returnedShape) base.orderStatus = 'returned';
+      base.breakdown = {
+        primaryTotal: order.primaryTotal.toFixed(2),
+        primaryCostTotal: order.primaryCostTotal.toFixed(2),
+        deliveryFee: opLegs.toFixed(2),
+        callcenterFee: '0.00',
+        deliveryLegFee: opLegs.toFixed(2),
+        // A returned settlement is its fee rows only (the RTO leg plus any
+        // accrued fees); a delivered one carries them inside the net.
+        rtoFee: returnedShape ? feesOwed.toFixed(2) : '0.00',
+        primaryNet: primaryNet.toFixed(2),
+        liftTotal: order.liftTotal.toFixed(2),
+        liftCostTotal: order.liftCostTotal.toFixed(2),
+        liftProfit: order.liftTotal.sub(order.liftCostTotal).toFixed(2),
+        marketerLiftNet: liftNet.toFixed(2),
+        liftFeesTotal: '0.00',
+        liftNetAfterFees: liftNet.toFixed(2),
+        companyLiftNet: '0.00',
+        freeGiftCost: order.freeGiftCost.toFixed(2),
+        feesTotal: returnedShape ? '0.00' : feesOwed.toFixed(2),
+        // What THIS settlement moved in his wallet: the sum of its own rows.
+        payout: settleRows
+          .filter((l) => l.userId === row.userId)
+          .reduce((s, l) => s.add(l.amount), ZERO)
+          .toFixed(2),
+        exchangeRate: order.exchangeRate.toFixed(6),
+      };
+    } else if (order) {
       const primaryNet = order.marketerPrimaryNet ?? ZERO;
       const liftNet = order.marketerLiftNet ?? ZERO;
       const feesTotal = order.feesTotal ?? ZERO;

@@ -193,6 +193,22 @@ export function formatGraphqlError(
     );
   }
 
+  // Apollo's own HTTP-level rejections (CSRF preflight guard, malformed body,
+  // unsupported method) carry `BAD_REQUEST`. They are the CALLER's fault — a
+  // bot, scanner or health check hitting /graphql without a JSON content-type —
+  // so they are a client-blame warn, never an INTERNAL error that turns the log
+  // red. The first-party frontend always sends JSON and cannot trigger this.
+  if (code === 'BAD_REQUEST') {
+    persist(ErrorCode.VALIDATION_ERROR, formatted.message, traceId, error);
+    return withDebug(
+      {
+        message: 'Invalid request.',
+        extensions: { code: ErrorCode.VALIDATION_ERROR, traceId },
+      },
+      debug,
+    );
+  }
+
   persist(
     ErrorCode.INTERNAL,
     'Something went wrong. Please try again.',

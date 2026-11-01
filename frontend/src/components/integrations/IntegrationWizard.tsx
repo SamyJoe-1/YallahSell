@@ -238,7 +238,14 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
   // country's drop-shipping bundle, forced and locked (migration 051). The
   // operator only chooses for a services connection, where several operations
   // are in play.
-  const feeLocked = market === "dropshipping";
+  //
+  // 098: it is a choice ONLY when there is something to choose — staff are also
+  // offered the country's PRIVATE drop-shipping profiles (negotiated per client:
+  // call centre and/or logistics switched off, custom fees). The default stays
+  // preselected, so nothing changes unless an admin deliberately picks one. A
+  // merchant is only ever sent the public default, so for them it stays locked.
+  const dropMarket = market === "dropshipping";
+  const feeLocked = dropMarket && visibleFeeProfiles.length <= 1;
 
   // DERIVED, not an effect: a hand-picked profile stands only while it is still
   // visible (country/market may have changed under it).
@@ -257,7 +264,7 @@ export function IntegrationWizard({ integrationId }: { integrationId?: string })
 
   const onFeeProfileChange = (v: string): void => setFeeChoice(v);
 
-  const feeProfileError = feeLocked
+  const feeProfileError = dropMarket
     ? "This country has no drop-shipping price list yet — create one before adding the integration."
     : "Pick a profile fee for this connection.";
 

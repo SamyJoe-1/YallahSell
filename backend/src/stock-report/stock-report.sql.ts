@@ -2,6 +2,7 @@ import { Prisma } from '../prisma/catalog/generated';
 import {
   StockLevelFilter,
   StockReportFilterInput,
+  StockSaleTypeFilter,
 } from './stock-report.models';
 
 /**
@@ -29,6 +30,7 @@ export interface StockScope {
   productId?: bigint;
   skuIds?: bigint[];
   orderIds?: number[];
+  saleType?: StockSaleTypeFilter;
   stockLevel: StockLevelFilter;
 }
 
@@ -50,6 +52,7 @@ export function toScope(input: StockReportFilterInput): StockScope {
       input.orderIds && input.orderIds.length
         ? [...new Set(input.orderIds)]
         : undefined,
+    saleType: input.saleType ?? undefined,
     stockLevel: input.stockLevel ?? StockLevelFilter.ALL,
   };
 }
@@ -139,11 +142,20 @@ export function skuScopeWhere(
       parts.push(Prisma.sql`(${direct})`);
     }
   }
+  if (scope.saleType) {
+    // Services = wholesale. Whitelisted literal, never interpolated from input.
+    parts.push(
+      scope.saleType === StockSaleTypeFilter.SERVICES
+        ? Prisma.sql`s.sale_type = 'wholesale'`
+        : Prisma.sql`s.sale_type = 'dropshipping'`,
+    );
+  }
   if (scope.productId != null) {
     parts.push(Prisma.sql`s.product_id = ${scope.productId}`);
   }
   if (scope.skuIds && scope.skuIds.length) {
-    parts.push(Prisma.sql`s.id IN (${Prisma.join(scope.skuIds)})`);
+    // ids are physical SKUs (`sku_list`), shared by every owner row (073).
+    parts.push(Prisma.sql`s.sku_list_id IN (${Prisma.join(scope.skuIds)})`);
   }
   if (scope.orderIds && scope.orderIds.length) {
     parts.push(

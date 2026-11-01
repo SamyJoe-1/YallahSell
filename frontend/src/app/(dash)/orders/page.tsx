@@ -896,17 +896,47 @@ export default function OrdersPage() {
         sortable: true,
         label: t("col.created"),
         secondary: true,
-        render: (o) => <DateCell iso={o.createdAt} />,
-      },
-      // Modified — sortable. Same query shape as Created/Total/Calls: the sort
-      // runs on the set idx_orders_queue has already narrowed by status, capped
-      // by MAX_PAGE and fronted by the 30s list cache. See SORT_MAP.updatedAt.
-      {
-        key: "updatedAt",
-        sortable: true,
-        label: t("col.modified"),
-        secondary: true,
-        render: (o) => <DateCell iso={o.updatedAt} />,
+        // Modified date folded under Created (pen icon = "modified on"); the
+        // standalone column is gone, SORT_MAP.updatedAt stays for deep links.
+        render: (o) => (
+          <div className="flex flex-col items-start gap-0.5">
+            <DateCell iso={o.createdAt} />
+            <span
+              className="inline-flex items-center gap-1 text-[var(--text-muted)]"
+              title={t("col.modified")}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 opacity-70"
+              >
+                <path
+                  d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              <time
+                dateTime={o.updatedAt}
+                title={new Date(o.updatedAt).toLocaleString()}
+                suppressHydrationWarning
+                className="whitespace-nowrap text-[10px] leading-tight"
+              >
+                {new Date(o.updatedAt).toLocaleDateString()}
+              </time>
+            </span>
+          </div>
+        ),
       },
     );
     return cols;

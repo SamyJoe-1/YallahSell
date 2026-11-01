@@ -7,6 +7,7 @@ import type { DatePresetKey, ResolvedRange } from "@/lib/analytics/types";
 import type {
   StockLevelFilter,
   StockReportFilterInput,
+  StockSaleTypeFilter,
 } from "@/lib/api/stock-report";
 
 /**
@@ -33,10 +34,13 @@ export interface StockFilters {
   skuIds: string[];
   /** Numeric order ids. */
   orderIds: number[];
+  /** Undefined = both Drop-shipping and Services. */
+  saleType?: StockSaleTypeFilter;
   stockLevel: StockLevelFilter;
 }
 
 const OWNED_KEYS = [
+  "type",
   "date",
   "from",
   "to",
@@ -74,7 +78,10 @@ function parseFilters(params: URLSearchParams): StockFilters {
     .map((s) => Number(s.trim()))
     .filter((n) => Number.isInteger(n) && n > 0);
   const lvlRaw = (params.get("lvl") ?? "").toUpperCase() as StockLevelFilter;
+  const typeRaw = (params.get("type") ?? "").toUpperCase();
   return {
+    saleType:
+      typeRaw === "DROPSHIPPING" || typeRaw === "SERVICES" ? typeRaw : undefined,
     preset,
     from: params.get("from") ?? "",
     to: params.get("to") ?? "",
@@ -102,6 +109,7 @@ function toQuery(f: StockFilters, current: URLSearchParams): string {
   if (f.skuIds.length) params.set("sku", f.skuIds.join(","));
   if (f.orderIds.length) params.set("oid", f.orderIds.join(","));
   if (f.stockLevel !== DEFAULT_LEVEL) params.set("lvl", f.stockLevel);
+  if (f.saleType) params.set("type", f.saleType.toLowerCase());
 
   const q = params.toString();
   return q ? `?${q}` : "";
@@ -177,6 +185,7 @@ export function useStockFilters(): StockFilterData {
     !!filters.productId ||
     filters.skuIds.length > 0 ||
     filters.orderIds.length > 0 ||
+    !!filters.saleType ||
     filters.stockLevel !== DEFAULT_LEVEL;
 
   const activeCount =
@@ -186,6 +195,7 @@ export function useStockFilters(): StockFilterData {
     (filters.productId ? 1 : 0) +
     (filters.skuIds.length > 0 ? 1 : 0) +
     (filters.orderIds.length > 0 ? 1 : 0) +
+    (filters.saleType ? 1 : 0) +
     (filters.stockLevel !== DEFAULT_LEVEL ? 1 : 0);
 
   const range = React.useMemo(
@@ -203,6 +213,7 @@ export function useStockFilters(): StockFilterData {
         p: filters.productId ?? null,
         sk: filters.skuIds,
         oid: filters.orderIds,
+        ty: filters.saleType ?? null,
         lvl: filters.stockLevel,
       }),
     [range.from, range.to, filters],
@@ -221,6 +232,7 @@ export function useStockFilters(): StockFilterData {
         productId: filters.productId,
         skuIds: filters.skuIds.length ? filters.skuIds : undefined,
         orderIds: filters.orderIds.length ? filters.orderIds : undefined,
+        saleType: filters.saleType,
         stockLevel: filters.stockLevel,
       };
     },

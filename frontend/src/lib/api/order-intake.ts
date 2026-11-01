@@ -63,6 +63,8 @@ export interface CreateOrderPayload {
   merchantId: string;
   countryId: number;
   feeProfileId?: number | null;
+  /** 098 — optional private drop-shipping profile (drop_shipping only). */
+  dropProfileId?: number | null;
   clientName: string;
   phoneCode: string;
   phone: string;
@@ -117,6 +119,8 @@ export interface ImportScope {
   merchantId: string;
   countryId: number;
   feeProfileId?: number | null;
+  /** 098 — optional private drop-shipping profile (drop_shipping only). */
+  dropProfileId?: number | null;
 }
 
 export interface PlannedRow {

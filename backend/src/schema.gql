@@ -1521,6 +1521,11 @@ input CreateOrderInputGql {
   countryId: Int!
 
   """
+  098. OPTIONAL private drop-shipping profile (drop_shipping orders only). Leave empty for the default product — nothing changes for those orders.
+  """
+  dropProfileId: Int
+
+  """
   REQUIRED for call_center / logistic / full_operation and refused on drop_shipping — ck_orders_profile and ck_orders_dropship. It is the price list the work is billed against, and on logistic/full_operation it also decides whether stock and finance are ours.
   """
   feeProfileId: Int
@@ -3752,6 +3757,7 @@ input OrderImportRowInput {
 
 input OrderImportScopeInput {
   countryId: Int!
+  dropProfileId: Int
   feeProfileId: Int
   merchantId: ID!
   type: OrderType!
@@ -4515,6 +4521,7 @@ type ProductTransitionModel {
 }
 
 type ProfileFee {
+  callCenterOn: Boolean!
   countryCode: String!
   countryId: Int!
   countryName: String!
@@ -4524,6 +4531,7 @@ type ProfileFee {
   inventory: Boolean!
   lineCount: Int!
   lines: [ProfileFeeLine!]!
+  logisticOn: Boolean!
   name: String!
   operation: ProfileOperation!
   payment: Boolean!
@@ -5668,10 +5676,12 @@ input SaveProductPricingInput {
 }
 
 input SaveProfileFeeInput {
+  callCenterOn: Boolean
   countryId: Int!
   id: ID
   inventory: Boolean
   lines: [ProfileFeeLineInput!]!
+  logisticOn: Boolean
   name: String!
   operation: ProfileOperation!
   payment: Boolean
@@ -6050,9 +6060,15 @@ input StockReportFilterInput {
   merchantId: ID
   orderIds: [Int!]
   productId: ID
+  saleType: StockSaleTypeFilter
   skuIds: [ID!]
   stockLevel: StockLevelFilter! = ALL
   to: String!
+}
+
+enum StockSaleTypeFilter {
+  DROPSHIPPING
+  SERVICES
 }
 
 type StockSkuOptionModel {
@@ -6070,6 +6086,7 @@ type StockSkuPageModel {
   rows: [StockSkuRowModel!]!
   total: Int!
   totalSkus: Int!
+  totalStock: Int!
 }
 
 input StockSkuQueryArgs {

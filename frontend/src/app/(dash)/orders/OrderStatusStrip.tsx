@@ -368,7 +368,7 @@ const MONEY_CARDS: MoneyDef[] = [
     key: "revenue",
     tone: "warning",
     labelKey: "orders.money.revenue",
-    gradient: "bg-gradient-to-br from-amber-400 to-orange-500 dark:from-amber-500/25 dark:to-orange-500/10 dark:ring-1 dark:ring-inset dark:ring-amber-400/25",
+    gradient: "bg-gradient-to-br from-amber-500/80 to-orange-600/80 dark:from-amber-500/25 dark:to-orange-500/10 dark:ring-1 dark:ring-inset dark:ring-amber-400/25",
     icon: (
       <svg {...MONEY_ICON_ATTRS}>
         <path d="M4 17 9.5 11.5l3.5 3.5L20 7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -380,7 +380,7 @@ const MONEY_CARDS: MoneyDef[] = [
     key: "earnings",
     tone: "success",
     labelKey: "orders.money.earnings",
-    gradient: "bg-gradient-to-br from-emerald-500 to-teal-600 dark:from-emerald-500/25 dark:to-teal-500/10 dark:ring-1 dark:ring-inset dark:ring-emerald-400/25",
+    gradient: "bg-gradient-to-br from-emerald-600/80 to-teal-700/80 dark:from-emerald-500/25 dark:to-teal-500/10 dark:ring-1 dark:ring-inset dark:ring-emerald-400/25",
     icon: (
       <svg {...MONEY_ICON_ATTRS}>
         <rect x="3" y="6.5" width="18" height="11" rx="2.5" stroke="currentColor" strokeWidth="1.7" />
@@ -392,7 +392,7 @@ const MONEY_CARDS: MoneyDef[] = [
     key: "returns",
     tone: "danger",
     labelKey: "orders.money.returns",
-    gradient: "bg-gradient-to-br from-rose-500 to-red-600 dark:from-rose-500/25 dark:to-red-500/10 dark:ring-1 dark:ring-inset dark:ring-rose-400/25",
+    gradient: "bg-gradient-to-br from-rose-500/80 to-red-600/80 dark:from-rose-500/25 dark:to-red-500/10 dark:ring-1 dark:ring-inset dark:ring-rose-400/25",
     icon: (
       <svg {...MONEY_ICON_ATTRS}>
         <path d="M9 5 4 10l5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />

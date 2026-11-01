@@ -15,7 +15,10 @@ import { fetchDialCodes } from "@/lib/api/geo";
 import { fetchOrderMarketers } from "@/lib/api/orders";
 import { searchStockProducts, searchStockSkus } from "@/lib/api/stock-report";
 import type { DatePresetKey, ResolvedRange } from "@/lib/analytics/types";
-import type { StockLevelFilter } from "@/lib/api/stock-report";
+import type {
+  StockLevelFilter,
+  StockSaleTypeFilter,
+} from "@/lib/api/stock-report";
 import type { StockFilterData, StockFilters } from "./useStockFilters";
 
 /**
@@ -46,7 +49,15 @@ const LEVEL_OPTIONS: { value: StockLevelFilter; label: string }[] = [
   { value: "LT50", label: "Lower than 50" },
   { value: "GT100", label: "Higher than 100" },
 ];
-const levelLabel = (v: StockLevelFilter): string =>
+const TYPE_OPTIONS: { value: StockSaleTypeFilter | "ALL"; label: string }[] = [
+  { value: "ALL", label: "All types" },
+  { value: "DROPSHIPPING", label: "Drop-shipping" },
+  { value: "SERVICES", label: "Services" },
+];
+const typeLabel = (v: StockSaleTypeFilter | undefined): string =>
+  TYPE_OPTIONS.find((o) => o.value === (v ?? "ALL"))?.label ?? "All types";
+
+const levelLabel =(v: StockLevelFilter): string =>
   LEVEL_OPTIONS.find((o) => o.value === v)?.label ?? v;
 
 const labelCache = new Map<string, string>();
@@ -188,6 +199,13 @@ function buildPills(f: StockFilters, staffScope: boolean): Pill[] {
       text: `Orders: ${f.orderIds.slice(0, 6).join(", ")}${f.orderIds.length > 6 ? ` +${f.orderIds.length - 6}` : ""}`,
     });
   }
+  if (f.saleType) {
+    out.push({
+      key: "type",
+      filterKey: "saleType",
+      text: `Type: ${typeLabel(f.saleType)}`,
+    });
+  }
   if (f.stockLevel !== "ALL") {
     out.push({
       key: "lvl",
@@ -323,6 +341,7 @@ function FilterPopup({
       productId: draft.productId,
       skuIds: draft.skuIds,
       orderIds: parsedOrderIds,
+      saleType: draft.saleType,
       stockLevel: draft.stockLevel,
     });
   };
@@ -338,6 +357,7 @@ function FilterPopup({
       productId: undefined,
       skuIds: [],
       orderIds: [],
+      saleType: undefined,
       stockLevel: "ALL",
     });
   };
@@ -387,6 +407,26 @@ function FilterPopup({
               }))}
               isSearchable
               aria-label="Date range"
+            />
+          </div>
+
+          {/* Type */}
+          <div>
+            <FieldLabel>Type</FieldLabel>
+            <Select
+              value={{
+                value: draft.saleType ?? "ALL",
+                label: typeLabel(draft.saleType),
+              }}
+              onChange={(o) =>
+                o &&
+                set(
+                  "saleType",
+                  o.value === "ALL" ? undefined : (o.value as StockSaleTypeFilter),
+                )
+              }
+              options={TYPE_OPTIONS}
+              aria-label="Type"
             />
           </div>
 

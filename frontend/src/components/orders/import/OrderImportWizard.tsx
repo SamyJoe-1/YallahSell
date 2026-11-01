@@ -182,10 +182,12 @@ export function OrderImportWizard() {
 
   React.useEffect(() => {
     setFeeProfileId("");
-    if (!needsProfile || !countryId) {
+    if (!countryId) {
       setProfiles([]);
       return;
     }
+    // 098: drop-shipping gets its PRIVATE profiles only ([] for most countries,
+    // which hides the optional picker — the default flow is unchanged).
     fetchFeeProfiles(type, Number(countryId))
       .then(setProfiles)
       .catch(() => setProfiles([]));
@@ -320,6 +322,7 @@ export function OrderImportWizard() {
       merchantId,
       countryId: Number(countryId),
       feeProfileId: needsProfile ? Number(feeProfileId) : null,
+      dropProfileId: !needsProfile && feeProfileId ? Number(feeProfileId) : null,
     }),
     [type, merchantId, countryId, feeProfileId, needsProfile],
   );
@@ -1034,9 +1037,10 @@ function StepConfirm({
           />
         </Field>
 
-        {needsProfile && (
-          <Field label={t("field.feeProfile")} required>
+        {(needsProfile || profiles.length > 0) && (
+          <Field label={t("field.feeProfile")} required={needsProfile}>
             <Select
+              isClearable={!needsProfile}
               placeholder={t("intake.pickProfile")}
               noOptionsMessage={() => t("intake.noProfiles")}
               value={

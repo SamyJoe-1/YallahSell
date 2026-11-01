@@ -24,6 +24,7 @@ export type StockMoveStatus =
   | "MANUAL";
 export type StockBand = "OUT" | "CRITICAL" | "LOW" | "OK";
 export type StockLevelFilter = "ALL" | "OUT" | "LT20" | "LT30" | "LT50" | "GT100";
+export type StockSaleTypeFilter = "DROPSHIPPING" | "SERVICES";
 export type StockSortDir = "ASC" | "DESC";
 export type StockMoveSortField =
   | "AT"
@@ -51,6 +52,8 @@ export interface StockReportFilterInput {
   productId?: string;
   skuIds?: string[];
   orderIds?: number[];
+  /** Omitted = both types. */
+  saleType?: StockSaleTypeFilter;
   stockLevel: StockLevelFilter;
 }
 
@@ -113,6 +116,7 @@ export interface StockSkuPage {
   totalSkus: number;
   outOfStock: number;
   lowStock: number;
+  totalStock: number;
 }
 
 export interface StockSkuOption {
@@ -145,7 +149,7 @@ const SKU_FIELDS = `
     stock virtualStock band
     skuListId accountId accountLabel
   }
-  total page pageSize totalSkus outOfStock lowStock`;
+  total page pageSize totalSkus outOfStock lowStock totalStock`;
 
 export interface StockMovementQuery {
   page: number;

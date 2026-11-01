@@ -51,6 +51,7 @@ import {
   orderShape,
   type OrderShape,
 } from './order-intake';
+import { dropColumns, phasesValid, type DropProfileRef } from './drop-phases';
 import {
   ORDER_COUNTS_NS,
   ORDER_LIST_NS,
@@ -75,6 +76,12 @@ export interface IntakeContext {
   merchantId: bigint;
   merchantLabel: string;
   feeProfileId: number | null;
+  /**
+   * 098. The PRIVATE drop-shipping profile this order is priced by, with its
+   * phase switches. Null for every order that did not pick one — which is every
+   * order that existed before 098.
+   */
+  dropProfile: DropProfileRef | null;
   shape: OrderShape;
 }
 
@@ -83,6 +90,8 @@ export interface CreateOrderInput {
   merchantId: bigint;
   countryId: number;
   feeProfileId?: number | null;
+  /** 098. Optional private drop-shipping profile (drop_shipping orders only). */
+  dropProfileId?: number | null;
   clientName: string;
   /** Dial prefix chosen in the form. A HINT — a pasted prefix overrides it. */
   phoneCode: string;
@@ -128,7 +137,13 @@ export class OrderCreateService {
     merchantId: bigint,
     countryId: number,
     feeProfileId: number | null,
+    dropProfileId: number | null = null,
   ): Promise<IntakeContext> {
+    if (dropProfileId && type !== 'drop_shipping') {
+      throw AppException.validation(
+        'A private drop-shipping profile only applies to drop-shipping orders.',
+      );
+    }
     if (needsFeeProfile(type) && !feeProfileId) {
       // Refused here with a sentence rather than in the database as
       // `ck_orders_profile`. Same rule, readable outcome.
@@ -187,6 +202,10 @@ export class OrderCreateService {
       }
     }
 
+    const dropProfile = dropProfileId
+      ? await this.vetDropProfile(dropProfileId, countryId)
+      : null;
+
     let shape: OrderShape;
     try {
       shape = orderShape(type, merchantId, profile);
@@ -207,8 +226,58 @@ export class OrderCreateService {
       // knows the viewer's `users.viewPii`.
       merchantLabel: `#${merchant.id}`,
       feeProfileId: profile?.id ?? null,
+      dropProfile,
       shape,
     };
+  }
+
+  /**
+   * 098 — vet a private drop-shipping profile picked on an order.
+   *
+   * Only a profile that is PRIVATE, priced for `dropshipping`, and for THIS
+   * country qualifies; the public default is never attached to an order (it
+   * stays the price list the country legs come from). Logistics must stay ON for
+   * now: a call-centre-only drop-shipping order has no settled meaning for the
+   * platform's goods and money yet, so it is refused rather than half-built.
+   */
+  private async vetDropProfile(
+    id: number,
+    countryId: number,
+  ): Promise<DropProfileRef> {
+    const p = await this.db.profileFee.findFirst({
+      where: { id },
+      select: {
+        id: true,
+        countryId: true,
+        operation: true,
+        public: true,
+        callCenterOn: true,
+        logisticOn: true,
+      },
+    });
+    if (!p) throw AppException.validation('That fee profile does not exist.');
+    if (p.operation !== 'dropshipping' || p.public) {
+      throw AppException.validation(
+        'Only a private drop-shipping profile can be attached to a drop-shipping order.',
+      );
+    }
+    if (p.countryId !== countryId) {
+      throw AppException.validation(
+        'That fee profile belongs to a different country.',
+      );
+    }
+    const phases = { callCenterOn: p.callCenterOn, logisticOn: p.logisticOn };
+    if (!phasesValid(phases)) {
+      throw AppException.validation(
+        'That fee profile has both phases switched off.',
+      );
+    }
+    if (!p.logisticOn) {
+      throw AppException.validation(
+        'Call-centre-only drop-shipping profiles are not supported yet.',
+      );
+    }
+    return { id: p.id, ...phases };
   }
 
   /**
@@ -229,7 +298,23 @@ export class OrderCreateService {
   ): Promise<
     Array<{ id: number; name: string; isPublic: boolean; inventory: boolean; payment: boolean }>
   > {
-    if (!needsFeeProfile(type)) return [];
+    if (!needsFeeProfile(type)) {
+      // 098 — drop-shipping offers ONLY private drop-shipping profiles. A
+      // country with none returns [] (as it always did), so the picker stays
+      // hidden and nothing changes for the default product.
+      const rows = await this.db.profileFee.findMany({
+        where: { countryId, operation: 'dropshipping', public: false },
+        select: { id: true, name: true, public: true, inventory: true, payment: true },
+        orderBy: { name: 'asc' },
+      });
+      return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        isPublic: r.public,
+        inventory: r.inventory,
+        payment: r.payment,
+      }));
+    }
     // Deliberately uncached: profile_fees is tens of rows behind (country,
     // operation), and a saved profile must appear instantly — FinanceService
     // never invalidated the old `ord:fprof:*` key. Public and private both
@@ -438,6 +523,7 @@ export class OrderCreateService {
         input.merchantId,
         input.countryId,
         input.feeProfileId ?? null,
+        input.dropProfileId ?? null,
       ),
       this.geo.knownDialCodes(),
       this.actorLabels.labelFor(actorId),
@@ -506,6 +592,7 @@ export class OrderCreateService {
           merchantId: ctx.merchantId,
           merchantKey: ctx.shape.merchantKey,
           feeProfileId: ctx.feeProfileId,
+          ...dropColumns(ctx.dropProfile),
           stockManaged: ctx.shape.stockManaged,
           financeManaged: ctx.shape.financeManaged,
           clientId,

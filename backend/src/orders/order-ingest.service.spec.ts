@@ -185,4 +185,37 @@ describe('OrderIngestService.run — early exits', () => {
     });
     await expect(svc.run(job)).rejects.toBeInstanceOf(IntakeRetryable);
   });
+
+  /* ── 098: which pinned profile reaches the order ──────────────────────── */
+
+  const pinned = (feeProfile: { operation: string; public: boolean }) => ({
+    ...verifiedGoogleSheetPaused,
+    status: true,
+    feeProfileId: 90014,
+    feeProfile,
+    market: 'dropshipping',
+  });
+
+  it('a connection pinned to the PUBLIC dropshipping profile passes NO drop profile (unchanged)', async () => {
+    const resolveContext = jest.fn().mockRejectedValue(new Error('stop'));
+    const { svc, job } = harness({
+      integration: pinned({ operation: 'dropshipping', public: true }),
+      resolveContext,
+    });
+    await expect(svc.run(job)).rejects.toThrow('stop');
+    // (type, merchant, country, feeProfileId, dropProfileId)
+    expect(resolveContext.mock.calls[0][3]).toBeNull();
+    expect(resolveContext.mock.calls[0][4]).toBeNull();
+  });
+
+  it('a connection pinned to a PRIVATE dropshipping profile carries it onto the order', async () => {
+    const resolveContext = jest.fn().mockRejectedValue(new Error('stop'));
+    const { svc, job } = harness({
+      integration: pinned({ operation: 'dropshipping', public: false }),
+      resolveContext,
+    });
+    await expect(svc.run(job)).rejects.toThrow('stop');
+    expect(resolveContext.mock.calls[0][3]).toBeNull(); // fee_profile_id stays empty
+    expect(resolveContext.mock.calls[0][4]).toBe(90014);
+  });
 });

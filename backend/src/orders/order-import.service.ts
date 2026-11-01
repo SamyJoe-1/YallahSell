@@ -107,6 +107,7 @@ import {
 import { saleTypeFor } from './order-intake';
 import { IMPORT_MAX_ROWS, type SkipReason, skipMessage } from './order-import.constants';
 import type { OrderType } from './order-status';
+import { dropColumns } from './drop-phases';
 
 /* ══════════════════════════════════════════════════════════════════════════
  * WIRE SHAPES
@@ -118,6 +119,8 @@ export interface ImportScope {
   countryId: number;
   merchantId: bigint;
   feeProfileId: number | null;
+  /** 098. Optional private drop-shipping profile. */
+  dropProfileId?: number | null;
 }
 
 /** What `plan` needs per row — the phone, and the reference that may override it. */
@@ -856,6 +859,7 @@ export class OrderImportService {
             merchantId: ctx.merchantId,
             merchantKey: ctx.shape.merchantKey,
             feeProfileId: ctx.feeProfileId,
+            ...dropColumns(ctx.dropProfile),
             stockManaged: ctx.shape.stockManaged,
             financeManaged: ctx.shape.financeManaged,
             clientId: clientByPhone.get(s.phone.e164) ?? null,
@@ -943,6 +947,7 @@ export class OrderImportService {
       scope.merchantId,
       scope.countryId,
       scope.feeProfileId,
+      scope.dropProfileId ?? null,
     );
   }
 }
