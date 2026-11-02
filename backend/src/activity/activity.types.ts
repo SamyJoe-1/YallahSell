@@ -174,6 +174,8 @@ export type ActivityAction =
   // which manager, and when?" is a distinct audit question.
   | 'user.account_manager_assigned'
   | 'user.account_manager_cleared'
+  | 'affiliate.code_set'
+  | 'affiliate.rates_set'
   | 'role.permissions_changed'
   | 'country.rate_changed'
   | 'cache.flushed'

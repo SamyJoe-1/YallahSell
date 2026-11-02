@@ -1,8 +1,9 @@
 /**
  * Auto-dispatch for whitelisted merchants' freshly fetched sheet orders.
  *
- * A freshly imported `logistic` order from a whitelisted merchant is walked
- * `pending → wfd → dip` with no human click. It is NOT a new write path: both
+ * A freshly imported `logistic` order — or, since 098, a drop-shipping order on a
+ * logistics-only private profile (see AUTO_DISPATCH_SHAPES) — from a
+ * whitelisted merchant is walked `pending → wfd → dip` with no human click. It is NOT a new write path: both
  * hops go through `OrderMutationsService.bulkTransition`, the very method the
  * Orders page's bulk action calls — same legality check, same stock gate into
  * `wfd`, same fee accrual, activity rows, notifications, cache invalidation,
@@ -25,6 +26,28 @@ import { OrderMutationsService } from '../orders/order-mutations.service';
  *  by owner's ruling — there is deliberately no admin UI for this list. */
 export const AUTO_DISPATCH_MERCHANT_IDS: ReadonlySet<string> = new Set(['47']);
 
+/**
+ * WHICH ORDERS HAVE NO HUMAN STEP LEFT BEFORE DISPATCH (the `OR` above).
+ *
+ *   1. a `logistic` order — logistics only by its type;
+ *   2. 098: a drop-shipping order priced by a PRIVATE profile that runs
+ *      LOGISTICS ONLY (call centre off). There is no call to wait for, so it is
+ *      exactly as ready as a `logistic` order.
+ *
+ * A private profile that keeps the call centre ON is deliberately NOT here: it
+ * still needs an agent to confirm it, so it stays manual — as does every
+ * ordinary drop-shipping order.
+ */
+export const AUTO_DISPATCH_SHAPES = [
+  { type: 'logistic' as const },
+  {
+    type: 'drop_shipping' as const,
+    dropProfileId: { not: null },
+    callCenterOn: false,
+    logisticOn: true,
+  },
+];
+
 @Injectable()
 export class AutoDispatchService {
   private static readonly logger = new Logger(AutoDispatchService.name);
@@ -41,9 +64,9 @@ export class AutoDispatchService {
       const rows = await this.db.order.findMany({
         where: {
           id: { in: orderIds },
-          type: 'logistic',
           status: 'pending',
           deletedAt: null,
+          OR: AUTO_DISPATCH_SHAPES,
           merchantId: {
             in: [...AUTO_DISPATCH_MERCHANT_IDS].map((m) => BigInt(m)),
           },

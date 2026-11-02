@@ -36,6 +36,7 @@ import { BlogModule } from './blog/blog.module';
 import { OrdersModule } from './orders/orders.module';
 import { PricingModule } from './pricing/pricing.module';
 import { WalletModule } from './wallet/wallet.module';
+import { AffiliateModule } from './affiliate/affiliate.module';
 import { InvoicesModule } from './invoices/invoices.module';
 import { ReportsModule } from './reports/reports.module';
 import { InsightsModule } from './insights/insights.module';
@@ -110,6 +111,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     OrdersModule,
     PricingModule,
     WalletModule,
+    AffiliateModule,
     InvoicesModule,
     ReportsModule,
     InsightsModule,

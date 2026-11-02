@@ -590,6 +590,31 @@ input AdvanceOrderDispatchInput {
   to: OrderDispatchStage!
 }
 
+type AffiliateProfileModel {
+  code: String
+  rates: [AffiliateRateModel!]!
+  referredCount: Int!
+  userId: ID!
+}
+
+input AffiliateRateInput {
+  amount: String
+  countryId: Int!
+}
+
+type AffiliateRateModel {
+  amount: String
+  countryCode: String!
+  countryId: Int!
+  countryName: String!
+  currencyCode: String!
+}
+
+input AffiliateSetRatesInput {
+  rates: [AffiliateRateInput!]!
+  userId: ID!
+}
+
 type AgentPerfAgentModel {
   agentId: ID!
   answerRate: Float!
@@ -2889,6 +2914,8 @@ type Mutation {
   Move a logistic order’s dispatch sub-stage forward (label_created → preparing → ready) while it sits in wfd. Presentation/warehouse tracking only — no stock, no money, not the status machine. Recorded on activity.v1 like every status change.
   """
   advanceOrderDispatch(input: AdvanceOrderDispatchInput!): Boolean!
+  affiliateGenerateCode(code: String!, userId: ID!): String!
+  affiliateSetRates(input: AffiliateSetRatesInput!): Int!
 
   """
   Generate a structured PDF of the current agent performance view. xlsx is produced client-side.
@@ -4844,12 +4871,13 @@ type Query {
   adminTraders(active: Boolean, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminTraderPage!
   adminUser(id: ID!): AdminUserRow!
   adminUserPermissionOverrides(userId: ID!): [ID!]!
-  adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
+  adminUsers(active: Boolean, countryCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, ids: [ID!], page: Int! = 1, perPage: Int! = 25, referredBy: String, roleKeys: [String!], search: String, sort: String, status: String, verified: Boolean): AdminUserPage!
 
   """
   Every user's transactions, newest first — the admin Transactions page. Not scoped to one wallet; `userId` here is a filter, not a boundary.
   """
   adminWalletTransactions(category: WalletCategory, countryIds: [Int!], currencyCode: String, dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, docType: WalletDocType, ids: [ID!], kind: WalletTxnKind, maxAmount: String, minAmount: String, orderIds: [String!], orderRef: String, page: Int! = 1, perPage: Int! = 25, search: String, sort: String, status: WalletTxnStatus, userId: ID): WalletTxnPage!
+  affiliateProfile(userId: ID!): AffiliateProfileModel!
 
   """
   Agent performance for a window and set of filters: the desk summary, the per-agent scorecard, the daily desk board and the agent-by-day detail. Same filter input and same grants as `report` / `insights`.
@@ -6774,10 +6802,11 @@ type WalletTxnFeeLine {
 }
 
 """
-order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout.
+order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant.
 """
 enum WalletTxnKind {
   adjustment
+  commission
   order
   payout
   refund

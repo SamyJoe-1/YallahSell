@@ -173,6 +173,7 @@ model User {
   @@index([phone])
   @@index([deletedAt], map: "idx_users_deleted")
   @@index([deletedBatch], map: "idx_users_batch")
+  @@index([referredBy], map: "users_referred_by_idx")
   @@map("users")
 }
 

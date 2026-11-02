@@ -144,7 +144,7 @@ export class WalletService {
           }),
           this.lifetime(userId, rollup?.ver ?? 0n),
         ]);
-        const { withdrawals, fees } = lifetime;
+        const { withdrawals, fees, commission } = lifetime;
 
         const codView = (payment: 'paid' | 'unpaid') => {
           let base = ZERO;
@@ -172,11 +172,13 @@ export class WalletService {
           'pending',
           pendingBase,
         );
-        // Available Balance = Total Orders − Total Fees − Total Withdrawn − Pending.
+        // Available Balance = Total Orders − Total Fees − Total Withdrawn
+        // − Pending + affiliate commission (099).
         const withdrawnBase = totalOrders.base
           .sub(fees.base)
           .sub(withdrawals.base)
-          .sub(pendingBase);
+          .sub(pendingBase)
+          .add(commission.base);
         const isInvoice = (rollup?.withdrawnBase ?? ZERO).isNegative();
         const availCurrencies = new Set(
           [
@@ -184,6 +186,7 @@ export class WalletService {
             [fees.base, fees.local.currency],
             [withdrawals.base, withdrawals.local.currency],
             [pendingBase, pendingView.currency],
+            [commission.base, commission.local.currency],
           ]
             .filter(([b]) => !(b as Prisma.Decimal).isZero())
             .map(([, c]) => c as string),
@@ -196,7 +199,8 @@ export class WalletService {
             : new D(totalOrders.amount)
                 .sub(fees.local.amount)
                 .sub(withdrawals.local.amount)
-                .sub(pendingView.amount);
+                .sub(pendingView.amount)
+                .add(commission.local.amount);
         const withdrawnView = {
           amount: availLocal.toFixed(2),
           currency: availCur,
@@ -960,6 +964,7 @@ export class WalletService {
   ): Promise<{
     withdrawals: { base: Prisma.Decimal; local: { amount: string; currency: string } };
     fees: { base: Prisma.Decimal; local: { amount: string; currency: string } };
+    commission: { base: Prisma.Decimal; local: { amount: string; currency: string } };
   }> {
     const doc = await getOrLoadStamped(
       this.cache,
@@ -968,23 +973,54 @@ export class WalletService {
       // The owner's balance version AND his fees signal: either moving rebuilds.
       async () => {
         const [fees] = await this.cache.mgetStrings([`ver:${walletFeesNs(userId)}`]);
-        return `${ver}.${fees ?? '0'}`;
+        // `.c` = the document carries the affiliate-commission total (099).
+        return `${ver}.${fees ?? '0'}.c`;
       },
       async () => {
-        const [w, f] = await Promise.all([
+        const [w, f, c] = await Promise.all([
           this.totalWithdrawn(userId),
           this.totalFees(userId),
+          this.totalCommission(userId),
         ]);
         return {
           w: { base: w.base.toFixed(2), local: w.local },
           f: { base: f.base.toFixed(2), local: f.local },
+          c: { base: c.base.toFixed(2), local: c.local },
         };
       },
     );
     return {
       withdrawals: { base: new D(doc.w.base), local: doc.w.local },
       fees: { base: new D(doc.f.base), local: doc.f.local },
+      commission: { base: new D(doc.c.base), local: doc.c.local },
     };
+  }
+
+  /**
+   * Affiliate commission (099): Σ approved `kind='commission'` rows. A reset
+   * flips the row to rejected (and bumps the rollup version that keys the
+   * cached document), so it drops out here. Tiny set per affiliate; the
+   * `(user_id, kind, …)` prefix of `uq_wtxn_event` serves the range.
+   */
+  private async totalCommission(userId: bigint): Promise<{
+    base: Prisma.Decimal;
+    local: { amount: string; currency: string };
+  }> {
+    const groups = await this.db.walletTxn.groupBy({
+      by: ['currencyCode'],
+      where: { userId, kind: 'commission', status: 'approved' },
+      _sum: { grossBase: true, grossSrc: true },
+    });
+    const base = groups.reduce((s, g) => s.add(g._sum.grossBase ?? ZERO), ZERO);
+    const only = groups[0];
+    const local =
+      groups.length === 1 && only?.currencyCode && !base.isZero()
+        ? {
+            amount: (only._sum.grossSrc ?? ZERO).toFixed(2),
+            currency: only.currencyCode,
+          }
+        : { amount: base.toFixed(2), currency: 'USD' };
+    return { base, local };
   }
 
   /**
@@ -1341,7 +1377,12 @@ export class WalletService {
     > = new Map(),
     pays: ReadonlyMap<string, RowPayment> = new Map(),
   ) {
-    const m = r.orderId != null ? money.get(r.orderId.toString()) : undefined;
+    // 099: a commission row points at ANOTHER user's order. The affiliate must not
+    // learn its COD / fees / status, so the order money map is never read for it.
+    const m =
+      r.orderId != null && r.kind !== 'commission'
+        ? money.get(r.orderId.toString())
+        : undefined;
     const pay = pays.get(r.id.toString());
     // The sign IS the document type — see WalletDocTypeGql. A settlement that
     // netted to zero cannot exist (`ck_wtxn_gross`), so there is no third case.
@@ -1359,6 +1400,7 @@ export class WalletService {
         r.orderId?.toString() ?? null,
         pay?.direction ?? null,
         m?.status ?? null,
+        r.sourceUserId?.toString() ?? null,
       ),
       status: r.status as unknown as WalletTxnStatusGql,
       userId: r.userId.toString(),
@@ -1424,7 +1466,11 @@ export class WalletService {
     orderId: string | null,
     paymentDirection: string | null = null,
     orderStatus: string | null = null,
+    sourceUserId: string | null = null,
   ): string {
+    if (kind === 'commission') {
+      return `Affiliate commission — order #${orderId ?? '—'} (merchant #${sourceUserId ?? '—'})`;
+    }
     if (paymentDirection === 'withdrawal') return 'Withdrawn Request';
     if (paymentDirection === 'invoice') return 'Invoice Payment';
     // 094: the mirror of a refunded order's payout.

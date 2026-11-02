@@ -359,7 +359,10 @@ export class OrdersMapper {
                   .toFixed(2)
               : o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
             : o.status === 'returned'
-              ? (o.rtoFee ? o.rtoFee.toFixed(2) : '0.00')
+              ? o.payment === 'refunded'
+                ? // Refund (094): the delivery + call-centre legs stay charged.
+                  o.deliveryFee.add(o.callcenterFee ?? 0).toFixed(2)
+                : o.rtoFee ? o.rtoFee.toFixed(2) : '0.00'
               : '0.00',
         // Live pre-billing estimate — see `OrdersService.estimateShipmentFees`.
         // Resolved once per detail request, never settled/stored.

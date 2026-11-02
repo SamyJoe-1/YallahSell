@@ -182,6 +182,18 @@ const REGISTERED_GROUPS: readonly CacheGroup[] = [
     impact: 'low',
   },
 
+  {
+    id: 'aff.referrals',
+    label: 'Affiliate · referred merchants',
+    description:
+      'The merchant → referrer map settlement checks before looking for an affiliate commission. Registration refreshes it by itself; flush after editing users.referred_by directly in SQL, or a referred merchant keeps earning nothing for up to a minute per server.',
+    strategy: {
+      kind: 'pattern',
+      patterns: async () => ['aff:referrals'],
+    },
+    impact: 'low',
+  },
+
   // ── Entity-scoped catalog groups (item flush + cascade) ───────────────────
   {
     id: 'catalog.products',

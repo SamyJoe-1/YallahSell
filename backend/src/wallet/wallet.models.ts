@@ -39,11 +39,12 @@ export enum WalletTxnKindGql {
   adjustment = 'adjustment',
   payout = 'payout',
   refund = 'refund',
+  commission = 'commission',
 }
 registerEnumType(WalletTxnKindGql, {
   name: 'WalletTxnKind',
   description:
-    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout.',
+    'order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant.',
 });
 
 /**

@@ -1090,6 +1090,13 @@ export class OrderApplyService {
       await this.wallet.onSettled(tx, order);
     }
 
+    // 099 — the merchant's referrer earns his per-country commission on a
+    // DELIVERED order only (a return settles fees, never commission). Outside the
+    // `rows` gate on purpose: it does not depend on the merchant's own ledger.
+    if (order.status === 'delivered') {
+      await this.wallet.onCommission(tx, order);
+    }
+
     await tx.order.update({
       where: { id: order.id },
       data: {
@@ -1232,6 +1239,11 @@ export class OrderApplyService {
       await tx.orderLedger.createMany({ data: rows });
       // Flip this order's current-epoch wallet transaction to 'rejected' and
       // back the money out of whichever card it was sitting in.
+      await this.wallet.onReversed(tx, order);
+    } else if (await this.wallet.isReferredMerchant(order.merchantId)) {
+      // 099 — a referred merchant's delivered order may carry an affiliate
+      // commission even when his own ledger nets to nothing. Organic merchants
+      // (the rest) never take this branch: it is an in-memory lookup.
       await this.wallet.onReversed(tx, order);
     }
 

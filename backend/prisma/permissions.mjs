@@ -192,6 +192,10 @@ export const PERMISSIONS = [
   // manager. Enforced but not seeded until you run
   // `node scripts/sync-permissions.mjs` — see the `users.setStatus` note above.
   ['users.assignManager', 'users'],
+  // Affiliate (099): generate a user's referral link and set the per-country
+  // commission he earns on delivered orders of merchants who signed up through
+  // it. Staff only. Seed with `node scripts/sync-permissions.mjs`.
+  ['affiliate.manage', 'affiliate'],
   ['roles.view', 'roles'], ['roles.manage', 'roles'],
   ['permissions.view', 'permissions'], ['permissions.manage', 'permissions'],
   ['countries.view', 'countries'], ['countries.create', 'countries'], ['countries.edit', 'countries'], ['countries.delete', 'countries'],

@@ -287,6 +287,13 @@ export class AdminUsersArgs extends AdminListArgs {
   @IsOptional()
   @IsBoolean()
   verified?: boolean;
+
+  /** Affiliate (099): only users registered through this user's referral link. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{1,18}$/)
+  referredBy?: string;
 }
 
 @ArgsType()

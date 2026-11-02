@@ -2471,7 +2471,13 @@ export class OrdersService {
 
       if (o.status === 'returned') {
         // A returned order owes only its real, final fees.
-        badge = { kind: 'fees', amount: o.rtoFee.add(feesNow).toFixed(2) };
+        // A REFUNDED order (094) keeps the delivery + call-centre legs it was
+        // charged; drop-shipping holds them on the order, not in order_fees.
+        const kept =
+          o.payment === 'refunded' && feesNow.isZero()
+            ? o.deliveryFee.add(o.callcenterFee ?? ZERO)
+            : feesNow;
+        badge = { kind: 'fees', amount: o.rtoFee.add(kept).toFixed(2) };
       } else if (o.status === 'cancelled') {
         if (accrued.gt(0)) badge = { kind: 'fees', amount: accrued.toFixed(2) };
       } else if (o.feeProfileId !== null) {

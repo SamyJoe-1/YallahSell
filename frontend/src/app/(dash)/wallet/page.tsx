@@ -92,7 +92,7 @@ export default function WalletPage() {
           const proof = proofHref(r.proofUrl ?? null);
           return (
             <span className="flex flex-col items-start leading-tight">
-              {r.orderId ? (
+              {r.orderId && r.kind !== "commission" ? (
                 <button
                   type="button"
                   className="text-start text-[13px] text-[var(--color-primary)] hover:underline"

@@ -21,7 +21,7 @@ import type {
   FilterOption,
   BulkAction,
 } from "@/components/table/types";
-import { fetchRoleOptions, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
+import { fetchRoleOptions, fetchUser, fetchUsers, type AdminUserRow } from "@/lib/api/admin";
 import {
   setUserActive,
   mintAccessLink,
@@ -71,6 +71,17 @@ function WalletIcon() {
     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
       <path d="M16 12h4M16 12a1.5 1.5 0 0 0 0 3h5v-3Z" />
+    </svg>
+  );
+}
+
+/** Affiliate — two people joined by a link. */
+function AffiliateIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+      <path d="M17 8v6M14 11h6" />
     </svg>
   );
 }
@@ -141,6 +152,39 @@ export default function UsersPage() {
       )
       .catch(() => setRoleOptions([]));
   }, []);
+
+  // "Referred by" filter (affiliate): pick the referrer by name/handle. The
+  // label cache lets the chip read a name for an id that arrived in the URL
+  // (the Affiliate page's "View users" link) before the picker was ever opened.
+  const referrerLabels = React.useRef(new Map<string, string>());
+  const [labelVer, bumpLabels] = React.useReducer((n: number) => n + 1, 0);
+  const userLabel = (u: AdminUserRow): string =>
+    (u.firstName ? `${u.firstName} ${u.lastName ?? ""}`.trim() : u.username) +
+    ` (#${u.id})`;
+  const loadReferrers = React.useCallback(async (q: string) => {
+    try {
+      const page = await fetchUsers(
+        new URLSearchParams({ search: q, perPage: "20" }),
+      );
+      return page.rows.map((u) => {
+        const label = userLabel(u);
+        referrerLabels.current.set(u.id, label);
+        return { value: u.id, label };
+      });
+    } catch {
+      return [];
+    }
+  }, []);
+  const referredByParam = params.get("referredBy");
+  React.useEffect(() => {
+    if (!referredByParam || referrerLabels.current.has(referredByParam)) return;
+    fetchUser(referredByParam)
+      .then((u) => {
+        referrerLabels.current.set(referredByParam, userLabel(u));
+        bumpLabels();
+      })
+      .catch(() => undefined);
+  }, [referredByParam]);
 
   const columns: Array<Column<AdminUserRow>> = React.useMemo(
     () => [
@@ -321,8 +365,16 @@ export default function UsersPage() {
       },
       { key: "verified", label: "Email verified", kind: "bool" },
       { key: "countryCode", label: t("col.country"), kind: "select", searchable: true, options: COUNTRY_FILTER_OPTIONS },
+      {
+        key: "referredBy",
+        label: "Referred by",
+        kind: "asyncselect",
+        loadOptions: loadReferrers,
+        resolveLabel: (v) => referrerLabels.current.get(v),
+        placeholder: "Referred by",
+      },
     ],
-    [t, roleOptions],
+    [t, roleOptions, loadReferrers, labelVer],
   );
 
   // Create and edit are ROUTES now, not dialogs — see `UserForm`. Only the
@@ -501,6 +553,16 @@ export default function UsersPage() {
           permission: "wallet.viewAll",
           // Merchant-only, same set as Products above.
           hidden: (u) => !u.roles.some((r) => MERCHANT_ROLE_KEYS.includes(r.key)),
+        },
+        {
+          key: "affiliate",
+          label: "Affiliate",
+          icon: <AffiliateIcon />,
+          tone: "success",
+          menu: true,
+          // Referral link + per-country commission for this user (099).
+          onSelect: (u) => router.push(`/users/${u.id}/affiliate`),
+          permission: "affiliate.manage",
         },
         {
           // "Access Link" — mint a 5-minute, single-use URL and drop it on the

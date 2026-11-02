@@ -7,6 +7,7 @@ import { AppException } from '../common/errors/app.exception';
 import { walletOverviewKey } from './wallet.cache';
 import { INVOICES_LIST_NS } from '../invoices/invoices.cache';
 import { WalletService } from './wallet.service';
+import { ReferralIndexService } from './referral-index.service';
 import { writeJournal, type JournalEntry } from './wallet-journal';
 
 /** Prisma transaction client. The settlement hooks demand one. */
@@ -56,6 +57,7 @@ export class WalletWriteService {
     private readonly cache: CacheService,
     private readonly activity: ActivityService,
     private readonly wallet: WalletService,
+    private readonly referrals: ReferralIndexService,
   ) {}
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -147,7 +149,9 @@ export class WalletWriteService {
         // 094: a refunded order has BOTH its payout and its mirror `refund` row
         // standing. Reset rejects the pair, so the rollup gets back exactly what
         // the refund kept (the fees) and nothing is double-counted.
-        kind: { in: ['order', 'refund'] },
+        // 099: the affiliate's commission for this order+epoch is rejected with
+        // it. (Refund and Return never reach here — they leave it standing.)
+        kind: { in: ['order', 'refund', 'commission'] },
         status: { not: 'rejected' },
       },
     });
@@ -171,6 +175,96 @@ export class WalletWriteService {
         note: 'Order reset',
       });
     }
+  }
+
+  /**
+   * 099 — credit the referring affiliate for a DELIVERED order of a merchant who
+   * signed up through his link. Runs inside `settleFinance`'s transaction, after
+   * the phase claim, so it fires once per (order, epoch); `uq_wtxn_event` is the
+   * belt to that braces.
+   *
+   * Paid at the same moment the merchant is paid (delivery for Payment OFF, Set
+   * as paid for Payment ON). Written `approved` straight away, like a payout.
+   * Reset (`onReversed`) and Refund (`onRefunded`) reject it; Return leaves it.
+   *
+   * Looks up two things and does nothing when either is missing: the merchant's
+   * `users.referred_by` (NULL = organic signup) and the affiliate's rate for the
+   * order's country (no row = no commission there).
+   */
+  async onCommission(
+    tx: Tx,
+    order: WalletApplyCtx & { countryId: number; exchangeRate: Prisma.Decimal },
+  ): Promise<void> {
+    // In-memory check first: an organic merchant (every merchant that predates
+    // 099) leaves here with ZERO queries. See ReferralIndexService.
+    const affiliateId = await this.referrals.referrerOf(order.merchantId);
+    // A merchant can never earn from his own orders.
+    if (affiliateId == null || affiliateId === order.merchantId) return;
+
+    const rate = await tx.affiliateCommissionRate.findUnique({
+      where: {
+        affiliateUserId_countryId: {
+          affiliateUserId: affiliateId,
+          countryId: order.countryId,
+        },
+      },
+      select: { amount: true },
+    });
+    if (!rate || rate.amount.lte(0)) return;
+
+    const grossSrc = rate.amount;
+    const grossBase = grossSrc
+      .div(order.exchangeRate)
+      .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    if (grossBase.lte(0)) return;
+
+    let txnId: bigint;
+    try {
+      const created = await tx.walletTxn.create({
+        data: {
+          userId: affiliateId,
+          kind: 'commission',
+          orderId: order.id,
+          epoch: order.epoch,
+          grossBase,
+          grossSrc,
+          currencyCode: order.currencyCode,
+          sourceUserId: order.merchantId,
+          status: 'approved',
+          decidedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      txnId = created.id;
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === DUPLICATE_KEY
+      ) {
+        return;
+      }
+      throw e;
+    }
+
+    await this.applyRollupDelta(
+      tx,
+      affiliateId,
+      { withdrawn: grossBase },
+      {
+        event: 'commission',
+        walletTxnId: txnId,
+        orderId: order.id,
+        epoch: order.epoch,
+        deltaSrc: grossSrc,
+        currencyCode: order.currencyCode,
+        note: `Affiliate commission — merchant #${order.merchantId}`,
+      },
+    );
+  }
+
+  /** True when this merchant was referred — see {@link ReferralIndexService}. */
+  async isReferredMerchant(merchantId: bigint): Promise<boolean> {
+    return (await this.referrals.referrerOf(merchantId)) !== null;
   }
 
   /**
@@ -251,6 +345,44 @@ export class WalletWriteService {
           deltaSrc: payout.grossSrc?.negated() ?? null,
           currencyCode: payout.currencyCode,
           note: 'Order refunded — payout rejected',
+          actorId,
+        },
+      );
+    }
+
+    // 099: a refund takes the affiliate's commission back too (same as reset).
+    const commissions = await tx.walletTxn.findMany({
+      where: {
+        orderId: order.id,
+        epoch: order.epoch,
+        kind: 'commission',
+        status: { not: 'rejected' },
+      },
+    });
+    for (const c of commissions) {
+      await tx.walletTxn.update({
+        where: { id: c.id },
+        data: {
+          status: 'rejected',
+          note: 'refunded',
+          decidedBy: actorId,
+          decidedAt: new Date(),
+        },
+      });
+      await this.applyRollupDelta(
+        tx,
+        c.userId,
+        c.status === 'approved'
+          ? { withdrawn: c.grossBase.negated() }
+          : { pending: c.grossBase.negated() },
+        {
+          event: 'order_refunded',
+          walletTxnId: c.id,
+          orderId: order.id,
+          epoch: order.epoch,
+          deltaSrc: c.grossSrc?.negated() ?? null,
+          currencyCode: c.currencyCode,
+          note: 'Order refunded — affiliate commission rejected',
           actorId,
         },
       );

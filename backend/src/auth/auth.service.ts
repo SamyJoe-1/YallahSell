@@ -1,3 +1,4 @@
+import { REFERRAL_INDEX_KEY } from '../wallet/referral-index.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -409,6 +410,9 @@ export class AuthService {
     // signals-driven "N new" badge (a separate, uncached path) updated
     // instantly. See AdminReadCacheService's invalidation note.
     await this.cache.bumpVersion('admincount');
+    // 099 — a newly referred merchant must reach the affiliate index before his
+    // first delivered order settles.
+    if (referredBy !== null) await this.cache.del(REFERRAL_INDEX_KEY);
 
     if (input.ref?.trim()) {
       // TTL matches the registration token below — the code must survive

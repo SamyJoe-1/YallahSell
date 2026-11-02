@@ -21,7 +21,7 @@
 
 /** The three cards for one wallet. Loader = rollup row + open-orders SUM. */
 export const walletOverviewKey = (userId: bigint | string): string =>
-  `wallet:ov:u${userId}`;
+  `wallet:ov:v2:u${userId}`;
 export const WALLET_OVERVIEW_TTL = 24 * 60 * 60;
 
 /**

@@ -274,6 +274,7 @@ export default function TransactionsPage() {
           { value: "adjustment", label: "adjustment" },
           { value: "payout", label: "payout" },
           { value: "refund", label: "refund" },
+          { value: "commission", label: "commission" },
         ],
       },
       {

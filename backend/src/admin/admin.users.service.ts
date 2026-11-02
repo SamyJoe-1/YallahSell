@@ -453,6 +453,8 @@ export class AdminUsersService {
 
     if (args.status) where.status = args.status as Prisma.UserWhereInput['status'];
     if (args.active !== undefined) where.active = args.active;
+    // Affiliate (099) — indexed by users_referred_by_idx.
+    if (args.referredBy) where.referredBy = BigInt(args.referredBy);
     if (args.countryCode) where.countryCode = args.countryCode.toUpperCase();
     if (args.verified !== undefined) {
       where.emailVerifiedAt = args.verified ? { not: null } : null;

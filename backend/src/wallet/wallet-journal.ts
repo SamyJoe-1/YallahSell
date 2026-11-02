@@ -8,6 +8,7 @@ export interface JournalEntry {
     | 'order_settled'
     | 'order_reversed'
     | 'order_refunded'
+    | 'commission'
     | 'status_change'
     | 'withdrawal'
     | 'invoice_payment'

@@ -103,9 +103,11 @@ export async function fetchUsers(
 ): Promise<TablePage<AdminUserRow>> {
   const res = await gql<{ adminUsers: { rows: AdminUserRow[]; pageInfo: PageInfo } }>(
     `query AdminUsers(${LIST_VARS}, $roleKeys: [String!], $status: String,
-                      $active: Boolean, $countryCode: String, $verified: Boolean) {
+                      $active: Boolean, $countryCode: String, $verified: Boolean,
+                      $referredBy: String) {
        adminUsers(${LIST_ARGS}, roleKeys: $roleKeys, status: $status,
-                  active: $active, countryCode: $countryCode, verified: $verified) {
+                  active: $active, countryCode: $countryCode, verified: $verified,
+                  referredBy: $referredBy) {
          rows { id username firstName lastName email phone avatar countryCode
                 status active emailVerified phoneVerified twoFactorEmail overrideCount
                 storeName accountManagerId accountManagerLabel createdAt
@@ -120,6 +122,7 @@ export async function fetchUsers(
       active: bool(q.get("active")),
       countryCode: q.get("countryCode") || undefined,
       verified: bool(q.get("verified")),
+      referredBy: q.get("referredBy") || undefined,
     },
     { auth: true },
   );

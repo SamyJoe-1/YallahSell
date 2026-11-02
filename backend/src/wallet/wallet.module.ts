@@ -7,6 +7,7 @@ import { WalletService } from './wallet.service';
 import { WalletWriteService } from './wallet-write.service';
 import { WalletPurgeService } from './wallet-purge.service';
 import { WalletStatementService } from './wallet-statement.service';
+import { ReferralIndexService } from './referral-index.service';
 import { ExportModule } from '../export/export.module';
 
 /**
@@ -39,9 +40,10 @@ import { ExportModule } from '../export/export.module';
     WalletWriteService,
     WalletPurgeService,
     WalletStatementService,
+    ReferralIndexService,
   ],
   // WalletWriteService → OrderApplyService (settlement hooks).
   // WalletService     → AdminResolver (the wallet-txn export fetcher).
-  exports: [WalletWriteService, WalletService],
+  exports: [WalletWriteService, WalletService, ReferralIndexService],
 })
 export class WalletModule {}
