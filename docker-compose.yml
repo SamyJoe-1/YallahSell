@@ -103,6 +103,11 @@ services:
       # variable — set it in one place or the UI and the API disagree.
       REGISTRATION_MODE: ${REGISTRATION_MODE:-1}
 
+      # Fee profile that Cold Orders → Create order pre-selects. Read by the
+      # API (coldOrderFeeProfile); compose forwards only listed variables, so
+      # the root .env value never reaches the container without this line.
+      COLD_FEE_PROFILE_ID: ${COLD_FEE_PROFILE_ID:-}
+
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-465}
       SMTP_USER: ${SMTP_USER:-}

@@ -23,6 +23,13 @@ folders:
   NestJS resolvers), not REST/OpenAPI. §6's "contract-first" principle still
   applies — the schema is written/reviewed before resolvers — just via GraphQL
   SDL instead of Swagger.
+- **Production runs on Docker** (`docker-compose.yml`, root `.env`). Compose
+  forwards only variables listed in each service's `environment:` block, so any
+  NEW env var must be (1) read by the code, (2) added to that service in
+  `docker-compose.yml` as `NAME: ${NAME:-}`, and (3) set in the server's root
+  `.env`, then `docker compose up -d --force-recreate <service>`. Missing (2)
+  is the classic "works on localhost, broken in production". Server-side config
+  is read by the backend — not `NEXT_PUBLIC_*`, which is inlined at build time.
 - **Cache:** Redis-backed, see §5.1. **Queue/events:** Kafka is used for select
   fan-out paths (activity log, integration intake) — not everywhere; check the
   relevant section before assuming a write needs a topic.
