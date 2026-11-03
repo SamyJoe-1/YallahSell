@@ -68,6 +68,19 @@ describe('toLocalMobile', () => {
 });
 
 describe('buildQsPayload', () => {
+  it('accepts an 8-digit Kuwait mobile', () => {
+    const r = buildQsPayload(
+      base({ clientPhoneE164: '+96568880248', clientPhone: '68880248' }),
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.payload.mobile).toBe('68880248');
+  });
+  it('still rejects a too-short Saudi mobile', () => {
+    const r = buildQsPayload(
+      base({ clientPhoneE164: '+96668880248', clientPhone: '68880248' }),
+    );
+    expect(r.ok).toBe(false);
+  });
   it('builds a COD payload with the defaults QS needs', () => {
     const r = buildQsPayload(base());
     expect(r.ok).toBe(true);

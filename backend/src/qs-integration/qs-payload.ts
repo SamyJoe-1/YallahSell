@@ -64,7 +64,10 @@ export function buildQsPayload(o: QsOrderInput): BuildResult {
   const problems: string[] = [];
   if (!o.clientName.trim()) problems.push('customer name is empty');
   const mobile = toLocalMobile(o.clientPhoneE164, o.clientPhone);
-  if (mobile.length < 9)
+  // Saudi mobiles are 9 digits (10 with the leading 0); Kuwait / Bahrain / Oman /
+  // Qatar national numbers are 8, so the floor is per country, not Saudi's.
+  const isSaudi = o.clientPhoneE164.replace(/\D/g, '').startsWith('966');
+  if (mobile.length < (isSaudi ? 9 : 8))
     problems.push('customer mobile is missing or too short');
   if (!o.city?.trim()) problems.push('customer city is empty');
   if (!o.address?.trim()) problems.push('customer address is empty');
