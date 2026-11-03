@@ -767,13 +767,23 @@ export async function fetchSitemapSlugs(): Promise<SitemapEntry[]> {
 export function formatMoney(
   m: Money,
   locale: Locale,
-  opts?: { round?: boolean },
+  opts?: { round?: boolean; oneDecimal?: boolean },
 ): string {
   const raw = Number(m.amount);
-  const n = opts?.round ? Math.round(raw) : raw;
+  // `oneDecimal`: at most ONE decimal, and none when it would be ".0" —
+  // 1.50 → 1.5, 4.00 → 4, 135312253.421 → 135312253.4. Used by the cost
+  // breakdown's unit cost / operation fee / floor price so the three figures
+  // always add up on screen.
+  const n = opts?.oneDecimal
+    ? Math.round(raw * 10) / 10
+    : opts?.round
+      ? Math.round(raw)
+      : raw;
   const formatted = new Intl.NumberFormat(
     locale === "ar" ? "ar-SA" : locale === "ru" ? "ru-RU" : "en-US",
-    { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 },
+    opts?.oneDecimal
+      ? { minimumFractionDigits: 0, maximumFractionDigits: 1 }
+      : { minimumFractionDigits: n % 1 === 0 ? 0 : 2, maximumFractionDigits: 2 },
   ).format(n);
   return `${formatted} ${m.currencySymbol ?? m.currencyCode}`;
 }

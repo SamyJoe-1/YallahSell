@@ -1056,7 +1056,7 @@ function AddWholesaleRow({
           <Select
             aria-label="Merchant"
             isDisabled={disabled}
-            placeholder="Search a merchant by id, name or username…"
+            placeholder="Choose a merchant…"
             onInputChange={(q, meta) => {
               if (meta.action === "input-change") searchMerchants(q);
             }}

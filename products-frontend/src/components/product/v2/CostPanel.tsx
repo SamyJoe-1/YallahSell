@@ -42,6 +42,8 @@ import { Row } from "./Sheet";
  * is a DISPLAY decision scoped to this band.
  */
 const ROUND = { round: true } as const;
+/** Unit cost, operation fee and floor price: one decimal, never ".0". */
+const ONE_DECIMAL = { oneDecimal: true } as const;
 
 /**
  * The width the arithmetic column is locked to.
@@ -79,7 +81,7 @@ export function PriceBlock({
   const canSwitch = Number.isFinite(rate) && rate > 0;
   const inUsd = usd && canSwitch;
 
-  const fmt = (m: Money, round = true): string =>
+  const fmt = (m: Money, mode: "whole" | "one" = "whole"): string =>
     inUsd
       ? formatMoney(
           {
@@ -89,7 +91,7 @@ export function PriceBlock({
           },
           locale,
         )
-      : formatMoney(m, locale, round ? ROUND : undefined);
+      : formatMoney(m, locale, mode === "one" ? ONE_DECIMAL : ROUND);
 
   const toggle = canSwitch ? (
     <CurrencyToggle
@@ -134,7 +136,7 @@ export function PriceBlock({
           {info ? (
             <Addend
               label={t("product.supplyPrice")}
-              value={fmt(sku.traderPrice)}
+              value={fmt(sku.traderPrice, "one")}
             />
           ) : (
           <>
@@ -144,7 +146,7 @@ export function PriceBlock({
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2">
             <Addend
               label={t("product.supplyPrice")}
-              value={fmt(sku.traderPrice)}
+              value={fmt(sku.traderPrice, "one")}
             />
             <span
               aria-hidden="true"
@@ -155,7 +157,7 @@ export function PriceBlock({
             <Addend
               align="end"
               label={t("product.fulfillment")}
-              value={fmt(offer.fulfillmentFee)}
+              value={fmt(offer.fulfillmentFee, "one")}
               hint={t("product.fulfillmentHint")}
             />
           </div>
@@ -181,7 +183,7 @@ export function PriceBlock({
             </p>
             <p className="mt-1.5 flex flex-wrap items-baseline justify-center gap-x-1.5">
               <span className="text-[34px] font-extrabold leading-none tracking-tight tabular-nums drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)] sm:text-[40px]">
-                {fmt(sku.costToDoor)}
+                {fmt(sku.costToDoor, "one")}
               </span>
               <span className="text-[11px] font-medium text-white/85">
                 {t("product.costUnit")}
