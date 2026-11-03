@@ -995,6 +995,8 @@ model Integration {
   feeProfileId    Int                     @map("fee_profile_id") @db.UnsignedInt
   /// Never true until `verifiedAt` is set — `ck_int_verified` enforces it.
   status          Boolean                 @default(false)
+  /// 102. Saved by an operator → exempt from `uq_int_combo` (staff may add several per profile).
+  allowMulti      Boolean                 @default(false) @map("allow_multi")
   verifiedAt      DateTime?               @map("verified_at") @db.Timestamp(0)
   /// SHA-256 (hex) of the webhook token. The token itself is shown once and
   /// never stored, so this table leaking does not let anyone forge a webhook.

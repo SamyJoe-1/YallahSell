@@ -932,6 +932,8 @@ export class IntegrationsService {
               // 033. Re-pick or clear the price list. Already vetted against the
               // (possibly new) country and market by `resolveFeeProfile`.
               feeProfileId,
+              // 102. Staff saves are exempt from the one-per-combo rule.
+              ...(isOperator ? { allowMulti: true } : {}),
             },
           });
           await this.writeDocument(tx, type, targetId, document);
@@ -958,6 +960,8 @@ export class IntegrationsService {
             label: input.label?.trim() || null,
             market: input.market as never,
             feeProfileId,
+            // 102. Operators may add several per profile; merchants stay at one.
+            allowMulti: isOperator,
             // ALWAYS created off. Only a successful Test Connection may set
             // `verifiedAt`, and `ck_int_verified` refuses `status` without it.
             status: false,
