@@ -339,7 +339,7 @@ export default function UsersPage() {
       {
         key: "roleKeys",
         label: t("col.roles"),
-        kind: "multiselect",
+        kind: "tagselect",
         searchable: true,
         options: roleOptions,
       },
