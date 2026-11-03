@@ -172,6 +172,21 @@ const FORM_QUERY = `
 `;
 
 /** `productId` omitted = the create form (lookups only). */
+/** Server-searched merchants for the Services "Add a SKU" picker (whole table, 20 per query). */
+export async function searchProductMerchants(
+  search: string,
+  limit?: number,
+): Promise<Array<{ id: string; label: string }>> {
+  const res = await gql<{ adminProductMerchants: Array<{ id: string; label: string }> }>(
+    `query AdminProductMerchants($search: String, $limit: Int) {
+       adminProductMerchants(search: $search, limit: $limit) { id label }
+     }`,
+    { search: search || null, limit: limit ?? null },
+    { auth: true },
+  );
+  return res.adminProductMerchants;
+}
+
 export async function fetchProductForm(productId?: number): Promise<ProductFormData> {
   const res = await gql<{ adminProductForm: ProductFormData }>(
     FORM_QUERY,

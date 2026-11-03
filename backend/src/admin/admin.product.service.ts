@@ -11,6 +11,8 @@ import { SignalsService } from '../signals/signals.service';
 import { StockBandService } from '../notifications/stock-band.service';
 import { AuthzService } from '../authz/authz.service';
 import { merchantRef } from '../common/merchant-ref';
+import { searchWhere } from '../common/search-query';
+import type { Prisma as AuthPrisma } from '@prisma/client';
 import {
   dropOrphans,
   lockForAllocation,
@@ -226,6 +228,59 @@ export class AdminProductService {
     return { ...lookups, product };
   }
 
+  /**
+   * Server-searched merchant typeahead for the Services "Add a SKU" picker —
+   * the whole `merchant` population is reachable by typing, never preloaded.
+   * Digits → id; words → name/username (+ email/phone for `users.viewPii`).
+   *
+   * Cache: `admin:v<admincount>:prodmerch:<pii>:<q>:<take>`, 6h (combinatorial
+   * tier — one key per query string); a user/role write bumps `admincount`.
+   */
+  async searchMerchants(
+    search: string | null | undefined,
+    limit: number | null | undefined,
+    viewerId: bigint | null | undefined,
+  ): Promise<Array<{ id: string; label: string; username?: string }>> {
+    const canViewPii = await this.canSeeMerchantName(viewerId);
+    const q = (search ?? '').trim().slice(0, 80);
+    const take = Math.min(Math.max(limit ?? 20, 1), 50);
+    const v = await this.cache.version('admincount');
+    return this.cache.getOrLoad(
+      `admin:v${v}:prodmerch:${canViewPii ? 'pii' : 'nopii'}:${q.toLowerCase()}:${take}`,
+      21_600,
+      async () => {
+        const found = searchWhere<AuthPrisma.UserWhereInput>(
+          q,
+          (tok) => [
+            { firstName: { contains: tok } },
+            { lastName: { contains: tok } },
+            { username: { contains: tok } },
+            ...(canViewPii
+              ? [{ email: { contains: tok } }, { phone: { contains: tok } }]
+              : []),
+          ],
+          (id) => ({ id }),
+        );
+        const rows = await this.prisma.user.findMany({
+          where: {
+            deletedAt: null,
+            status: 'active',
+            roles: { some: { role: { key: 'merchant' } } },
+            ...(found ?? {}),
+          },
+          select: { id: true, username: true },
+          orderBy: [{ firstName: 'asc' }, { username: 'asc' }],
+          take,
+        });
+        return rows.map((m) => ({
+          id: String(m.id),
+          label: merchantRef(m.id, m.username, canViewPii),
+          username: m.username,
+        }));
+      },
+    );
+  }
+
   private async lookups(
     canViewPii: boolean,
   ): Promise<Omit<AdminProductFormDataModel, 'product'>> {
@@ -297,9 +352,9 @@ export class AdminProductService {
             },
             select: { id: true, username: true },
             orderBy: [{ firstName: 'asc' }, { username: 'asc' }],
-            // Bounded: a picker is not a user directory. When merchant counts
-            // outgrow this, it becomes a searchable async select against
-            // adminUsers rather than a bigger list shipped to every form.
+            // Bounded: this is only the preloaded head + label lookup. The
+            // Services "Add a SKU" picker does NOT depend on it — it
+            // searches the whole table through `searchMerchants`.
             take: 500,
           }),
           // Active traders for the SKU picker. Fetched alongside the other

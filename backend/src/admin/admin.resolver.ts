@@ -82,6 +82,7 @@ import {
   AdminCategoryPageModel,
   AdminCollectionPageModel,
   AdminProductFormDataModel,
+  AdminMerchantOptionModel,
   AdminProductHeaderModel,
   AdminProductStockMovementsModel,
   AdminSkuStockDetailModel,
@@ -867,6 +868,17 @@ export class AdminResolver {
     @Args('productId', { type: () => Int, nullable: true }) productId?: number,
   ): Promise<AdminProductFormDataModel> {
     return this.products.form(productId ?? undefined, me.id);
+  }
+
+  /** Server-searched merchants for the Services "Add a SKU" picker. */
+  @Query(() => [AdminMerchantOptionModel])
+  @Permissions('products.view')
+  adminProductMerchants(
+    @CurrentUser() me: AuthContextUser,
+    @Args('search', { type: () => String, nullable: true }) search?: string,
+    @Args('limit', { type: () => Int, nullable: true }) limit?: number,
+  ): Promise<AdminMerchantOptionModel[]> {
+    return this.products.searchMerchants(search, limit, me.id);
   }
 
   /**

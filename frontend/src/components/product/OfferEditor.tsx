@@ -9,7 +9,12 @@ import { fieldClass } from "@/components/form/Field";
 import { SALE_TYPE_CHIPS, saleTypeSelection, ToggleChips } from "@/components/form/ToggleChips";
 import { combinations, describeKey, type VarietyGroupDraft } from "@/lib/product-varieties";
 import { generateSkuCode, generateVariantSkuCode } from "@/lib/sku-generator";
-import type { ProductFormData, ProductOfferForm, ProductSkuForm } from "@/lib/api/products";
+import {
+  searchProductMerchants,
+  type ProductFormData,
+  type ProductOfferForm,
+  type ProductSkuForm,
+} from "@/lib/api/products";
 import { DeleteRowButton, PLATFORM_OWNER, SkuGroupCard } from "./SaleTypeSections";
 import { useSkuDelete } from "./useSkuDelete";
 import { ArchiveDialog } from "@/components/form/ArchiveDialog";
@@ -996,7 +1001,24 @@ function AddWholesaleRow({
       .filter((g) => String(g.offer.countryId) === countryId)
       .map((g) => g.merchantId),
   );
-  const merchantOptions = lookups.merchants
+  // Server-searched: the merchant table is unbounded, so the box shows the
+  // first 20 and every keystroke searches ALL merchants (same as /orders).
+  const [found, setFound] = React.useState<Array<{ id: string; label: string }>>([]);
+  const searchSeq = React.useRef(0);
+  const searchMerchants = React.useCallback((q: string) => {
+    const seq = ++searchSeq.current;
+    searchProductMerchants(q, 20)
+      .then((rows) => {
+        if (seq === searchSeq.current) setFound(rows);
+      })
+      .catch(() => {
+        if (seq === searchSeq.current) setFound([]);
+      });
+  }, []);
+  React.useEffect(() => {
+    if (countryId) searchMerchants("");
+  }, [countryId, searchMerchants]);
+  const merchantOptions = found
     .filter((m) => !takenForCountry.has(m.id))
     .map((m) => ({ value: m.id, label: m.label }));
 
@@ -1033,10 +1055,11 @@ function AddWholesaleRow({
         <Cell label="Merchant">
           <Select
             aria-label="Merchant"
-            isDisabled={disabled || merchantOptions.length === 0}
-            placeholder={
-              merchantOptions.length === 0 ? "All merchants added" : "Choose a merchant…"
-            }
+            isDisabled={disabled}
+            placeholder="Search a merchant by id, name or username…"
+            onInputChange={(q, meta) => {
+              if (meta.action === "input-change") searchMerchants(q);
+            }}
             options={merchantOptions}
             value={null}
             onChange={(opt: SelectOption | null) => {
