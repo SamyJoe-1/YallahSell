@@ -61,3 +61,15 @@ describe('store-domain.host', () => {
     expect(off.slugFromSubdomain('s1.yallahsell.app')).toBeNull();
   });
 });
+
+describe('103 — domain ownership token', () => {
+  const h = load({});
+  it('is bound to store and host, stable, 32 hex chars', () => {
+    const a = h.ownershipToken(7n, 'shop.brand.com');
+    expect(a).toMatch(/^[0-9a-f]{32}$/);
+    expect(h.ownershipToken(7n, 'shop.brand.com')).toBe(a);
+    expect(h.ownershipToken(8n, 'shop.brand.com')).not.toBe(a);
+    expect(h.ownershipToken(7n, 'www.brand.com')).not.toBe(a);
+    expect(h.ownershipTxtName('shop.brand.com')).toBe('_yallahsell-verify.shop.brand.com');
+  });
+});

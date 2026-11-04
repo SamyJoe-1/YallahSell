@@ -18,6 +18,7 @@ import {
   useLeadCapture,
 } from "./order-client";
 import { OfferPicker } from "./OfferPicker";
+import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
 
 /**
  * The order form — the page's only destination.
@@ -52,6 +53,7 @@ export function OrderForm({
 
   const keyFor = useIdempotencyKey();
   const capture = useLeadCapture(page, keyFor, sku, qty);
+  const bot = useTurnstile(page.locale);
   const router = useRouter();
   const hasOffers = page.offers.length > 0 && Boolean(sku);
   const money = (m: Money) => formatMoney(m, page.locale);
@@ -90,8 +92,10 @@ export function OrderForm({
     setState("sending");
     setFailure(null);
     try {
+      const captchaToken = await bot.handle.token();
       const result = await submitLandingOrder({
         landingPageId: page.id,
+        captchaToken,
         // The SKU, not a price. The server re-derives what this costs.
         skuCode: sku?.code ?? "",
         quantity: qty,
@@ -116,6 +120,7 @@ export function OrderForm({
       });
     } catch (err) {
       setState("idle");
+      bot.handle.reset(); // tokens are single-use: a retry needs a fresh one
       // The server's own customer-safe message when it gave one; never a stack.
       setFailure(err instanceof Error && err.message ? err.message : copy.orderFailed);
     }
@@ -270,6 +275,8 @@ export function OrderForm({
             <span className="lp-num">{lineTotal ? money(lineTotal) : ""}</span>
           </div>
         </div>
+
+        <TurnstileBox boxRef={bot.ref} />
 
         {failure ? (
           <p className="lp-err" role="alert">

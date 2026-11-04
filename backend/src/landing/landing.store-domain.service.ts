@@ -16,6 +16,8 @@ import {
   HostError,
   looksLikeApex,
   normaliseHost,
+  ownershipToken,
+  ownershipTxtName,
   slugFromSubdomain,
   storeCnameTarget,
   domainsEnabled,
@@ -29,6 +31,7 @@ type DomainRow = {
   storeId: bigint;
   hostname: string;
   cfId: string | null;
+  verifyToken: string | null;
   status: 'pending' | 'active' | 'failed';
   sslStatus: string | null;
   lastError: string | null;
@@ -137,9 +140,16 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
     // adds it, not after the next check. It becomes CANONICAL only once active.
     const row = await this.db.storeDomain.findUnique({
       where: { hostname: host },
-      select: { status: true, hostname: true, store: { select: { slug: true, active: true } } },
+      select: {
+        status: true,
+        hostname: true,
+        verifiedAt: true,
+        store: { select: { slug: true, active: true } },
+      },
     });
-    if (!row || row.status === 'failed' || !row.store.active) return null;
+    // 103 — never serve a host whose ownership was not proven by TXT: an
+    // unproven claim is exactly a squat / dangling-CNAME takeover attempt.
+    if (!row || row.status === 'failed' || !row.verifiedAt || !row.store.active) return null;
     return { slug: row.store.slug, homeUrl: storeHomeUrl(row.store.slug, row) };
   }
 
@@ -176,33 +186,23 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
       throw AppException.conflict('Remove your current domain before connecting another one.');
     }
 
-    let row: DomainRow;
+    const token = ownershipToken(store.id, host);
+    const create = () =>
+      this.db.storeDomain.create({
+        data: { storeId: store.id, hostname: host, verifyToken: token },
+      });
     try {
-      row = (await this.db.storeDomain.create({
-        data: { storeId: store.id, hostname: host },
-      })) as DomainRow;
+      await create();
     } catch (e) {
-      if ((e as { code?: string }).code === 'P2002') {
-        throw AppException.conflict('That domain is already connected to another store.');
-      }
-      throw e;
+      if ((e as { code?: string }).code !== 'P2002') throw e;
+      // 103 — the host is claimed by another store. A PROVEN claim is final.
+      // An unproven one (a squat, or a seller who never finished) yields to
+      // whoever proves ownership by TXT — never to whoever typed it first.
+      await this.takeOverUnproven(host, store.id, token);
+      await create();
     }
-
-    if (this.cf.enabled) {
-      try {
-        const cf = await this.cfCreateOrAdopt(host);
-        row = (await this.db.storeDomain.update({
-          where: { id: row.id },
-          data: { cfId: cf.id, sslStatus: cf.ssl?.status ?? null },
-        })) as DomainRow;
-      } catch (e) {
-        // Never leave a row that claims a host Cloudflare does not know: the
-        // seller would see "pending" forever. Undo, and tell him.
-        await this.db.storeDomain.delete({ where: { id: row.id } }).catch(() => undefined);
-        this.logger.error(`connect ${host}: ${(e as Error).message}`);
-        throw AppException.validation(this.cfFriendly(e));
-      }
-    }
+    // Cloudflare / nginx provisioning happens in `refresh`, and only once the
+    // TXT ownership proof passes — an unproven host never gets a certificate.
 
     await this.afterWrite();
     this.activity.record({
@@ -268,8 +268,69 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
    * THE CHECK
    * ══════════════════════════════════════════════════════════════════════ */
 
+  /**
+   * 103 — another store holds `host` without proof. Hand it over only when
+   * the challenger's own TXT token is live in the domain's DNS.
+   */
+  private async takeOverUnproven(host: string, storeId: bigint, token: string): Promise<void> {
+    const held = (await this.db.storeDomain.findUnique({ where: { hostname: host } })) as DomainRow | null;
+    if (!held) return; // released in between — the retry will just insert
+    if (held.verifiedAt) {
+      throw AppException.conflict('That domain is already connected to another store.');
+    }
+    if (!(await this.txtProven(host, token))) {
+      throw AppException.conflict(
+        `Another store has started connecting this domain but has not proven it owns it. ` +
+          `If it is yours, add a TXT record named ${ownershipTxtName(host)} with the value ${token}, then press Connect again.`,
+      );
+    }
+    if (held.cfId && this.cf.enabled) {
+      await this.cf.remove(held.cfId).catch((e) =>
+        this.logger.warn(`takeover ${host}: CF remove failed: ${(e as Error).message}`),
+      );
+    }
+    await this.db.storeDomain.deleteMany({ where: { id: held.id, verifiedAt: null } });
+    this.logger.warn(`Domain ${host} taken over from store ${held.storeId} by proven owner store ${storeId}`);
+  }
+
+  /** True when `_yallahsell-verify.<host>` carries `token` (world DNS). */
+  private async txtProven(host: string, token: string): Promise<boolean> {
+    try {
+      const records = await this.dns.resolveTxt(ownershipTxtName(host));
+      return records.some((chunks) => chunks.join('').trim() === token);
+    } catch {
+      return false;
+    }
+  }
+
   /** Re-derive one row's status from DNS + Cloudflare, persist, invalidate on change. */
   private async refresh(row: DomainRow): Promise<DomainRow> {
+    // 103 — OWNERSHIP FIRST. Until the TXT proof is live nothing else runs:
+    // no Cloudflare hostname, no certificate, no traffic (`loadHost` refuses).
+    if (!row.verifiedAt) {
+      const token = row.verifyToken ?? ownershipToken(row.storeId, row.hostname);
+      if (!(await this.txtProven(row.hostname, token))) {
+        const status = this.pendingOrFailed(row);
+        const updated = (await this.db.storeDomain.update({
+          where: { id: row.id },
+          data: {
+            status,
+            verifyToken: token,
+            checkedAt: new Date(),
+            lastError: `Add a TXT record named ${ownershipTxtName(row.hostname)} with the value ${token} to prove you own this domain.`.slice(0, 300),
+          },
+        })) as DomainRow;
+        if (status !== row.status) await this.afterWrite();
+        return updated;
+      }
+      row = (await this.db.storeDomain.update({
+        where: { id: row.id },
+        data: { verifiedAt: new Date(), verifyToken: token },
+      })) as DomainRow;
+      // Serving starts now (loadHost reads verifiedAt) — flush the host map.
+      await this.afterWrite();
+    }
+
     const dns = await this.dnsCheck(row.hostname);
     let status: DomainRow['status'] = row.status;
     let sslStatus = row.sslStatus;
@@ -311,7 +372,6 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
       status = ok ? 'active' : this.pendingOrFailed(row);
     }
 
-    const becameActive = status === 'active' && row.status !== 'active';
     const updated = (await this.db.storeDomain.update({
       where: { id: row.id },
       data: {
@@ -320,7 +380,6 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
         cfId,
         lastError: lastError?.slice(0, 300) ?? null,
         checkedAt: new Date(),
-        ...(becameActive ? { verifiedAt: new Date() } : {}),
       },
     })) as DomainRow;
     if (status !== row.status) await this.afterWrite();
@@ -444,6 +503,8 @@ export class LandingStoreDomainService implements OnModuleInit, OnModuleDestroy 
             lastError: row.lastError,
             checkedAt: row.checkedAt?.toISOString() ?? null,
             verifiedAt: row.verifiedAt?.toISOString() ?? null,
+            txtName: ownershipTxtName(row.hostname),
+            txtValue: row.verifyToken ?? ownershipToken(row.storeId, row.hostname),
             recordName: cnameName(row.hostname),
             apex: looksLikeApex(row.hostname),
           }

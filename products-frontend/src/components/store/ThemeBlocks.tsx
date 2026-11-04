@@ -225,6 +225,12 @@ export function ThemedFooter({ store, copy, theme }: { store: Store; copy: Store
             <li>
               <Link href={`${base}/checkout`}>{copy.checkout}</Link>
             </li>
+            <li>
+              <Link href={`${base}/privacy`}>{copy.privacy}</Link>
+            </li>
+            <li>
+              <Link href={`${base}/report`} rel="nofollow">{copy.report}</Link>
+            </li>
           </ul>
         </div>
         <div className="st-tf-col">

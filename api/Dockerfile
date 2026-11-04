@@ -4,7 +4,7 @@
 # Final image: compiled JS + production node_modules only. No source, no .env.
 # ─────────────────────────────────────────────────────────────────────────────
 
-ARG NODE_VERSION=22-bookworm-slim
+ARG NODE_VERSION=22.23.4-bookworm-slim
 
 FROM node:${NODE_VERSION} AS deps
 WORKDIR /app

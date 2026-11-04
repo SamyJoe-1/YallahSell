@@ -223,7 +223,15 @@ export class OrderSheetService {
       },
     ];
 
-    const buf = await this.encode('yallahsell-orders-template.xlsx', 'Orders', columns, rows);
+    // No totals row: this sheet is filled in and uploaded back, and a "Total"
+    // row would be parsed as one more order line.
+    const buf = await this.encode(
+      'yallahsell-orders-template.xlsx',
+      'Orders',
+      columns,
+      rows,
+      { totals: false },
+    );
     return { buf, filename: 'yallahsell-orders-template.xlsx' };
   }
 
@@ -263,10 +271,19 @@ export class OrderSheetService {
     sheetName: string,
     columns: Array<{ key: string; label: string; type?: string; width?: number }>,
     rows: object[],
+    opts: { totals?: boolean } = {},
   ): Promise<Buffer> {
     return this.call<Buffer>(
       '/export',
-      Buffer.from(JSON.stringify({ filename, sheetName, columns, rows })),
+      Buffer.from(
+        JSON.stringify({
+          filename,
+          sheetName,
+          columns,
+          rows,
+          totals: opts.totals ?? true,
+        }),
+      ),
       'application/json',
       OrderSheetService.ENCODE_TIMEOUT_MS,
       'binary',

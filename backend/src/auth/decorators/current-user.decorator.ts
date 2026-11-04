@@ -1,6 +1,7 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 import { GqlExecutionContext } from '@nestjs/graphql';
 import type { AuthContextUser } from '../auth.types';
+import { clientIp } from '../../common/net/client-ip';
 
 export const CurrentUser = createParamDecorator(
   (_data: unknown, context: ExecutionContext): AuthContextUser => {
@@ -19,22 +20,17 @@ export const CurrentUser = createParamDecorator(
  * visitor's, poisoning every "new sign-in" notification and quietly widening
  * the per-IP rate limiters (they all keyed off this same value).
  *
- * Fix: prefer Cloudflare's `CF-Connecting-IP` header, which Cloudflare sets to
- * the true client IP and strips/overwrites if a client tries to spoof it — so
- * it's trustworthy as long as the origin is only reachable through Cloudflare
- * (it is; nginx is not exposed directly). Falls back to `req.ip` for any
- * request that didn't come through Cloudflare (local dev, health checks).
+ * Fix: prefer Cloudflare's `CF-Connecting-IP` header — but ONLY when the edge
+ * peer is a Cloudflare address (see `clientIp`). A request that reaches the
+ * origin directly is identified by its TCP peer, so a forged header cannot
+ * mint a fresh "IP" per request and walk through the per-IP limiters.
  */
 export function requestMeta(req: {
   ip?: string;
   headers: Record<string, unknown>;
   socket?: { remoteAddress?: string };
 }): { ip?: string; userAgent?: string } {
-  const cfIp = req.headers['cf-connecting-ip'];
-  const ip =
-    (typeof cfIp === 'string' ? cfIp : undefined) ??
-    req.ip ??
-    req.socket?.remoteAddress;
+  const ip = clientIp(req);
   const ua = req.headers['user-agent'];
   return { ip, userAgent: typeof ua === 'string' ? ua : undefined };
 }

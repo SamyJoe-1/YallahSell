@@ -314,7 +314,8 @@ const orderVars = {
     quantity: 2,
     fullName: 'Smoke Test',
     phoneCode: live.defaultPhoneCode || '966',
-    phone: '512345678',
+    // 103 — fresh per run: the per-phone daily cap would otherwise trip re-runs.
+    phone: `5${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
     city: live.cities[0] ?? '',
     address: '12 Test Street',
     paymentMethod: 'cod',

@@ -17,7 +17,8 @@ import { diagError } from "@/lib/diag";
  * convention, completely different user experience, purely because of where it
  * lives in the tree.
  *
- * Retry uses `unstable_retry()` rather than `reset()`: the failures we actually
+ * Retry uses `retry()` (stable since Next 16.3; was `unstable_retry`) rather
+ * than `reset()`: the failures we actually
  * see here are server-side (a query that threw, an unreachable API), and
  * `reset()` only re-renders with the same failed payload — it cannot recover
  * from a Server Component error. Retrying re-fetches, which is the only thing
@@ -25,12 +26,10 @@ import { diagError } from "@/lib/diag";
  */
 export default function DashboardError({
   error,
-  unstable_retry,
-  reset,
+  retry,
 }: {
   error: Error & { digest?: string };
-  unstable_retry?: () => void;
-  reset: () => void;
+  retry: () => void;
 }) {
   const [debugMode, setDebugMode] = React.useState(getRuntimeConfig().debugMode);
 
@@ -45,8 +44,6 @@ export default function DashboardError({
     });
     void refreshRuntimeConfig().then((c) => setDebugMode(c.debugMode));
   }, [error]);
-
-  const retry = unstable_retry ?? reset;
 
   return (
     <>

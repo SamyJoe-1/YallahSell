@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
-    "test": "node test/image-export.test.mjs"
+    "test": "node test/image-export.test.mjs && node test/parse-roundtrip.test.mjs"
   },
   "dependencies": {
     "exceljs": "^4.4.0",

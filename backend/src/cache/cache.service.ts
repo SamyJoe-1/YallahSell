@@ -426,14 +426,17 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
    * produce 2, and a GET followed by a SET produces 1 — which is precisely the
    * moment a limiter is supposed to be working.
    *
-   * ▲ FAILS OPEN. Returns 0 when Redis is away, and 0 is below every threshold,
-   *   so callers let the request through. That is the deliberate choice for a
-   *   limiter in front of a SELLING page: a cache outage must not stop
-   *   customers ordering. Anything where failing open is unacceptable
-   *   (authentication, money) must not be built on this.
+   * ▲ DEGRADES TO THIS PROCESS when Redis is away. It used to return 0 (fail
+   *   fully open), which meant a Redis outage — or an attacker who can cause
+   *   one — switched off every limiter on the open internet at once. Now the
+   *   count is kept in a bounded in-process map: per instance rather than
+   *   fleet-wide, so the effective limit is N× looser across N replicas, but
+   *   never unlimited. Customers still order (nothing here throws); a flood
+   *   still hits a ceiling. Anything where an N× looser limit is unacceptable
+   *   (authentication, money) must still not be built on this alone.
    */
   async incrWindow(key: string, ttlSec: number): Promise<number> {
-    if (!this.up || !this.redis) return 0;
+    if (!this.up || !this.redis) return this.localIncr(key, ttlSec);
     try {
       const res = await this.redis
         .pipeline()
@@ -444,10 +447,34 @@ export class CacheService implements OnModuleInit, OnModuleDestroy {
         .expire(key, ttlSec, 'NX')
         .exec();
       const n = res?.[0]?.[1];
-      return typeof n === 'number' ? n : 0;
+      return typeof n === 'number' ? n : this.localIncr(key, ttlSec);
     } catch {
-      return 0;
+      return this.localIncr(key, ttlSec);
     }
+  }
+
+  /**
+   * The Redis-down fallback for `incrWindow`. Bounded: past LOCAL_MAX keys the
+   * expired ones are swept, and if it is still full the map is cleared — a
+   * random-key flood must cost bounded memory, never an OOM.
+   */
+  private static readonly LOCAL_MAX = 50_000;
+  private readonly localCounters = new Map<
+    string,
+    { n: number; exp: number }
+  >();
+  private localIncr(key: string, ttlSec: number): number {
+    const now = Date.now();
+    const hit = this.localCounters.get(key);
+    if (hit && hit.exp > now) return ++hit.n;
+    if (this.localCounters.size >= CacheService.LOCAL_MAX) {
+      for (const [k, v] of this.localCounters)
+        if (v.exp <= now) this.localCounters.delete(k);
+      if (this.localCounters.size >= CacheService.LOCAL_MAX)
+        this.localCounters.clear();
+    }
+    this.localCounters.set(key, { n: 1, exp: now + ttlSec * 1000 });
+    return 1;
   }
 
   /** Read a whole hash. Returns null when Redis is unavailable (≠ "empty"). */

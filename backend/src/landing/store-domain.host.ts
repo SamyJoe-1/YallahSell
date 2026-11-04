@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { domainToASCII } from 'node:url';
 import { PUBLIC_CATALOG_URL } from '../common/public-urls';
 
@@ -143,6 +144,24 @@ export function assertCustomHost(raw: string): string {
     }
   }
   return host;
+}
+
+/**
+ * 103 — DOMAIN OWNERSHIP PROOF. The seller publishes a TXT record
+ * `_yallahsell-verify.<host>` = `ownershipToken(storeId, host)`.
+ *
+ * The token is deterministic and NOT secret, on purpose: what proves ownership
+ * is the ability to publish a record in that domain's DNS, which a squatter
+ * does not have however well he knows the value. Binding it to the store id
+ * means one store's proof can never be replayed as another's, and makes a
+ * challenger's token computable without storing anything for him.
+ */
+export const OWNERSHIP_LABEL = '_yallahsell-verify';
+export function ownershipTxtName(host: string): string {
+  return `${OWNERSHIP_LABEL}.${host}`;
+}
+export function ownershipToken(storeId: bigint, host: string): string {
+  return createHash('sha256').update(`yallahsell-domain|${storeId}|${host}`).digest('hex').slice(0, 32);
 }
 
 /**

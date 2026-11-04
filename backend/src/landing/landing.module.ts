@@ -10,6 +10,8 @@ import { LandingResolver } from './landing.resolver';
 import { LandingPublicResolver } from './landing.public.resolver';
 import { LandingService } from './landing.service';
 import { LandingPublicService } from './landing.public.service';
+import { LandingGuardService } from './landing.guard.service';
+import { LandingSafetyService } from './landing.safety.service';
 import { LandingFunnelService } from './landing.funnel.service';
 import { LandingLeadsService } from './landing.leads.service';
 import { LandingStoreService } from './landing.store.service';
@@ -65,6 +67,8 @@ import { StoreDomainProvisioner } from './store-domain.provisioner';
     LandingPublicResolver,
     LandingService,
     LandingPublicService,
+    LandingGuardService,
+    LandingSafetyService,
     LandingFunnelService,
     LandingLeadsService,
     LandingStoreService,

@@ -16,6 +16,7 @@ import {
 import { readPixels } from './landing.pixels';
 import { readOffers, totalFor } from './landing.offers';
 import { LandingFunnelService } from './landing.funnel.service';
+import { LandingGuardService } from './landing.guard.service';
 import {
   LandingOrderInput,
   LandingOrderResultModel,
@@ -93,6 +94,7 @@ export class LandingPublicService {
     private readonly items: OrderItemsService,
     private readonly storefront: StorefrontPublisherService,
     private readonly funnel: LandingFunnelService,
+    private readonly guard: LandingGuardService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -278,7 +280,8 @@ export class LandingPublicService {
     ip: string | null,
   ): Promise<LandingOrderResultModel> {
     await this.rateLimit(input.landingPageId, ip);
-    return this.placeOrder(input);
+    await this.guard.assertHuman(input.captchaToken, ip);
+    return this.placeOrder(input, { velocity: true });
   }
 
   /**
@@ -287,7 +290,10 @@ export class LandingPublicService {
    * session key as the idempotency key, so the customer finishing the same form
    * afterwards gets the SAME order back instead of a second one.
    */
-  async placeOrder(input: LandingOrderInput): Promise<LandingOrderResultModel> {
+  async placeOrder(
+    input: LandingOrderInput,
+    opts: { velocity: boolean } = { velocity: false },
+  ): Promise<LandingOrderResultModel> {
     const page = await this.db.landingPage.findFirst({
       where: {
         id: input.landingPageId,
@@ -325,6 +331,11 @@ export class LandingPublicService {
     const total = totalFor(line.price, input.quantity, readOffers(page.offers));
     const type = await this.orderTypeFor(page.market, page.feeProfileId);
     const cityId = await this.resolveCity(page.countryId, input.city, page.locale);
+
+    // 103 — blocklist always (also on a seller's convert), velocity only on
+    // the public door; AFTER validation so a malformed request never burns a
+    // real customer's daily allowance.
+    await this.guard.assertPhoneAllowed(page.merchantId, input.phoneCode, input.phone, opts);
 
     // ── Claim the idempotency key BEFORE any order is written ─────────────
     const claimed = await this.claim(input.idempotencyKey, page.id);
@@ -570,10 +581,8 @@ export class LandingPublicService {
   /**
    * Fixed-window limits, per IP and per page. See the constants for why both.
    *
-   * FAILS OPEN when Redis is away (`incrWindow` returns 0): a cache outage must
-   * not stop customers ordering from a page a seller is paying to advertise.
-   * That is a deliberate trade and it is stated here so nobody reads the
-   * absence of an error as the limiter working.
+   * When Redis is away `incrWindow` counts in this process instead (per
+   * instance, bounded) — customers still order, a flood still hits a ceiling.
    */
   async rateLimit(pageId: string, ip: string | null): Promise<void> {
     const window = LandingPublicService.WINDOW_SEC;

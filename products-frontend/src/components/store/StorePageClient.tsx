@@ -16,6 +16,7 @@ import {
   isAvailable,
 } from "@/lib/variants";
 import { offerSaving, readUtm, useIdempotencyKey } from "@/components/landing/order-client";
+import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
 import { QtyStepper, useAddToCart, useStore } from "./StoreClient";
 import { CashIcon, CheckIcon, CloseIcon, LockIcon } from "./icons";
 import { WhatsAppIcon } from "@/components/landing/LandingExtras";
@@ -357,6 +358,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
   const router = useRouter();
   const { lines, subtotal, clear } = useCart(slug);
   const keyFor = useIdempotencyKey();
+  const bot = useTurnstile(locale);
   const [geo, setGeo] = React.useState<{ cities: string[]; phoneCodes: string[]; defaultPhoneCode: string } | null>(null);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [state, setState] = React.useState<"idle" | "sending">("idle");
@@ -405,9 +407,11 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
     setState("sending");
     setFailure(null);
     try {
+      const captchaToken = await bot.handle.token();
       const res = await submitStoreOrder({
         storeSlug: slug,
         idempotencyKey: keyFor(),
+        captchaToken,
         fullName: get("fullName"),
         phoneCode: get("phoneCode"),
         phone: digits,
@@ -444,6 +448,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
       router.push(`${base}/order-received`);
     } catch (err) {
       setState("idle");
+      bot.handle.reset();
       setFailure(err instanceof Error && err.message ? err.message : copy.required);
     }
   }
@@ -530,6 +535,7 @@ export function CheckoutView({ freeShipping }: { freeShipping: boolean }) {
         <p className="st-co-note">
           <LockIcon size={14} /> {copy.agree}
         </p>
+        <TurnstileBox boxRef={bot.ref} />
         {failure ? (
           <p className="st-err" role="alert">
             {failure}

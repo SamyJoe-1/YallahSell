@@ -9,7 +9,7 @@ import {
 import { Injectable, Logger, UseGuards } from '@nestjs/common';
 import { IsIn, IsString, MaxLength } from 'class-validator';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { GqlAuthGuard } from '../auth/guards/gql-auth.guard';
 import { PermissionsGuard } from '../authz/permissions.guard';
@@ -18,6 +18,8 @@ import type { AuthContextUser } from '../auth/auth.types';
 import { AppException } from '../common/errors/app.exception';
 import { AuthzService } from '../authz/authz.service';
 import { ActivityService } from '../activity/activity.service';
+import { CacheService } from '../cache/cache.service';
+import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 
 /**
  * Media upload, over GraphQL, base64 — matching the existing KYC document path
@@ -229,10 +231,97 @@ export class UploadedMediaModel {
 export class MediaResolver {
   private static readonly logger = new Logger(MediaResolver.name);
 
+  /**
+   * 103 — DISK SAFETY. Every tenant shares one disk; before 103 any account
+   * with an upload grant could fill it (8MB × unlimited) and take the whole
+   * platform — MySQL logs, exports, every other upload — down with it.
+   *   • per-user rate: UPLOADS_PER_HOUR (fixed window, Redis; per-process
+   *     fallback when Redis is down);
+   *   • per-user quota: MEDIA_QUOTA_MB (default 1024), decided by an ATOMIC
+   *     conditional UPDATE on `media_usage` — two parallel uploads cannot both
+   *     squeeze under the cap. Staff (`products.manage` / `landing-pages.viewAll`)
+   *     are exempt from the quota, not from the rate or the disk floor;
+   *   • disk floor: MEDIA_MIN_FREE_MB (default 2048) — below it every upload is
+   *     refused and logged loudly, so the disk never reaches 100%.
+   */
+  private static readonly UPLOADS_PER_HOUR = 120;
+
   constructor(
     private readonly activity: ActivityService,
     private readonly authz: AuthzService,
+    private readonly cache: CacheService,
+    private readonly db: CatalogPrismaService,
   ) {}
+
+  private static mb(name: string, fallback: number): number {
+    const n = Number(process.env[name]);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  }
+
+  /** Rate + disk floor + quota reservation. Returns an undo for a failed write. */
+  private async reserve(
+    me: AuthContextUser,
+    bytes: number,
+    dir: string,
+  ): Promise<() => Promise<void>> {
+    const hour = Math.floor(Date.now() / 3_600_000);
+    const n = await this.cache.incrWindow(`rl:media:${me.id}:${hour}`, 3600);
+    if (n > MediaResolver.UPLOADS_PER_HOUR) {
+      throw AppException.validation(
+        'You have uploaded a lot of files in the last hour. Please wait a little.',
+      );
+    }
+
+    try {
+      const fs = await statfs(dir);
+      const free = Number(fs.bavail) * Number(fs.bsize);
+      if (
+        free - bytes <
+        MediaResolver.mb('MEDIA_MIN_FREE_MB', 2048) * 1024 * 1024
+      ) {
+        MediaResolver.logger.error(
+          `UPLOAD REFUSED — disk floor reached (${Math.round(free / 1048576)}MB free)`,
+        );
+        throw AppException.validation(
+          'Uploads are paused for maintenance. Please try again later.',
+        );
+      }
+    } catch (e) {
+      if (e instanceof AppException) throw e;
+      MediaResolver.logger.warn(
+        `statfs ${dir} failed: ${(e as Error).message}`,
+      );
+    }
+
+    if (
+      await this.authz.hasAny(me.id, [
+        'products.manage',
+        'landing-pages.viewAll',
+      ])
+    ) {
+      return () => Promise.resolve();
+    }
+    const cap = BigInt(
+      Math.round(MediaResolver.mb('MEDIA_QUOTA_MB', 1024) * 1024 * 1024),
+    );
+    const size = BigInt(bytes);
+    const uid = BigInt(me.id);
+    await this.db
+      .$executeRaw`INSERT IGNORE INTO media_usage (user_id, bytes, files) VALUES (${uid}, 0, 0)`;
+    const ok = await this.db.$executeRaw`
+      UPDATE media_usage SET bytes = bytes + ${size}, files = files + 1
+      WHERE user_id = ${uid} AND bytes + ${size} <= ${cap}`;
+    if (!ok) {
+      throw AppException.validation(
+        `You have reached your storage limit (${Math.round(Number(cap) / 1048576)}MB). Remove unused images or contact support.`,
+      );
+    }
+    return async () => {
+      await this.db.$executeRaw`
+        UPDATE media_usage SET bytes = GREATEST(CAST(bytes AS SIGNED) - ${size}, 0), files = GREATEST(CAST(files AS SIGNED) - 1, 0)
+        WHERE user_id = ${uid}`.catch(() => undefined);
+    };
+  }
 
   /**
    * TWO DOORS INTO ONE UPLOAD, mirroring `AdminResolver.adminSaveProduct`.
@@ -393,7 +482,13 @@ export class MediaResolver {
       // upload a stored-XSS. Rejected rather than sanitised: a partial
       // sanitiser is worse than a clear refusal.
       const text = buf.toString('utf8').toLowerCase();
-      if (/<script|on\w+\s*=|javascript:|<foreignobject/.test(text)) {
+      // 103 — also entity-encoded payloads (`&#106;avascript:`), DTD entity
+      // tricks and `data:` sub-documents, which slip past a plain keyword scan.
+      if (
+        /<script|on\w+\s*=|javascript:|<foreignobject|<!entity|<!doctype|&#|data:|<iframe|<embed|<object/.test(
+          text,
+        )
+      ) {
         throw AppException.validation(
           'SVG files containing scripts are rejected.',
         );
@@ -405,7 +500,13 @@ export class MediaResolver {
     const name = `${randomUUID()}.${ext}`;
     const dir = path.join(process.cwd(), 'storage', 'uploads', folder);
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, name), buf);
+    const undo = await this.reserve(me, buf.length, dir);
+    try {
+      await writeFile(path.join(dir, name), buf);
+    } catch (e) {
+      await undo();
+      throw e;
+    }
 
     const url = `/uploads/${folder}/${name}`;
 

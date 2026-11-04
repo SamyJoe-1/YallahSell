@@ -223,6 +223,8 @@ function remapHrefs<T>(v: T, fn: (href: string) => string): T {
 export interface StoreOrderPayload {
   storeSlug: string;
   idempotencyKey: string;
+  /** 103 — Cloudflare Turnstile token (single use). */
+  captchaToken?: string | null;
   fullName: string;
   phoneCode: string;
   phone: string;

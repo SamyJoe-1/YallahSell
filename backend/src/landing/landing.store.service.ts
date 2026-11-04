@@ -644,7 +644,7 @@ export class LandingStoreService {
       take: args.perPage,
     });
     const ids = stores.map((s) => s.merchantId);
-    const [counts, users, canViewPii] = await Promise.all([
+    const [counts, users, canViewPii, reports] = await Promise.all([
       this.db.landingPage.groupBy({
         by: ['merchantId', 'status'],
         where: { merchantId: { in: ids }, deletedAt: null },
@@ -654,7 +654,16 @@ export class LandingStoreService {
         ? this.auth.user.findMany({ where: { id: { in: ids } }, select: { id: true, username: true } })
         : [],
       this.authz.hasAll(actorId, ['users.viewPii']),
+      // 103 — open abuse reports, one grouped read on `idx_sar_store`.
+      stores.length
+        ? this.db.storeAbuseReport.groupBy({
+            by: ['storeId'],
+            where: { storeId: { in: stores.map((s) => s.id) }, status: 'open' },
+            _count: { _all: true },
+          })
+        : [],
     ]);
+    const open = new Map(reports.map((r) => [r.storeId, r._count._all]));
     const name = new Map(users.map((u) => [u.id.toString(), u.username]));
     const n = (m: bigint, st: string) =>
       counts.find((c) => c.merchantId === m && c.status === st)?._count._all ?? 0;
@@ -671,6 +680,7 @@ export class LandingStoreService {
         publicUrl: s.active && PUBLIC_CATALOG_URL ? `${PUBLIC_CATALOG_URL}/s/${s.slug}` : null,
         livePages: n(s.merchantId, 'approved'),
         pendingPages: n(s.merchantId, 'pending'),
+        openReports: open.get(s.id) ?? 0,
         createdAt: s.createdAt.toISOString(),
       })),
       pageInfo: {

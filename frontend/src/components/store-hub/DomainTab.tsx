@@ -179,6 +179,19 @@ export function DomainTab({ merchantId }: { merchantId?: string }) {
                       </tr>
                     </thead>
                     <tbody>
+                      {/* 103 — ownership proof first: nothing is served or
+                          certified for this host until the TXT record is live. */}
+                      {!d.verifiedAt ? (
+                        <tr className="border-b border-[var(--border)]">
+                          <td className="px-3 py-2 font-mono">TXT</td>
+                          <td className="px-3 py-2">
+                            <CopyText text={d.recordName === "@" ? "_yallahsell-verify" : `_yallahsell-verify.${d.recordName}`} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <CopyText text={d.txtValue} />
+                          </td>
+                        </tr>
+                      ) : null}
                       <tr>
                         <td className="px-3 py-2 font-mono">CNAME</td>
                         <td className="px-3 py-2">
@@ -192,6 +205,7 @@ export function DomainTab({ merchantId }: { merchantId?: string }) {
                   </table>
                 </div>
                 <ul className="list-disc space-y-1 ps-5 text-xs text-[var(--text-muted)]">
+                  {!d.verifiedAt ? <li>{t("hub.domain.txtNote")}</li> : null}
                   {d.apex ? <li>{t("hub.domain.apexNote")}</li> : null}
                   <li>{t("hub.domain.cfNote")}</li>
                   <li>{t("hub.domain.waitNote")}</li>

@@ -397,6 +397,8 @@ export interface LandingOrderPayload {
   paymentMethod: string;
   /** Client-generated, stable across retries — see below. */
   idempotencyKey: string;
+  /** 103 — Cloudflare Turnstile token (single use). */
+  captchaToken?: string | null;
   /**
    * Read from the URL the ad dropped the customer on. A MAP here because that
    * is what `readUtm` produces and what a caller thinks in; it is converted to

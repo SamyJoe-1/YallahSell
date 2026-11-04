@@ -12,7 +12,7 @@
 # of "builds fine, crashes at boot". Not worth the ~40MB saving.
 # ─────────────────────────────────────────────────────────────────────────────
 
-ARG NODE_VERSION=22-bookworm-slim
+ARG NODE_VERSION=22.23.4-bookworm-slim
 
 # ── Stage 1: full dependency tree (needs devDeps: nest CLI, tsc) ─────────────
 FROM node:${NODE_VERSION} AS deps

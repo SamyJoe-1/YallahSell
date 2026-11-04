@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { CatalogPrismaService } from '../prisma/catalog-prisma.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Prisma } from '../prisma/catalog/generated';
@@ -24,9 +24,49 @@ import {
  * NOT cached: a lead list is worked through by a person making calls, and a
  * row he converted must not reappear on his next refresh. Paged in SQL on
  * `idx_lead_owner` / `idx_lead_status`, newest first.
+ *
+ * 103 — RETENTION. A lead is a stranger's name, phone and address captured
+ * BEFORE he chose to order. We keep it LEAD_RETENTION_DAYS (default 180), then
+ * delete it — data we no longer need is data that can no longer leak. Daily,
+ * in batches of 1000 on `idx_lead_status` (one status at a time so the index
+ * prefix is used), idempotent across replicas.
  */
 @Injectable()
-export class LandingLeadsService {
+export class LandingLeadsService implements OnModuleInit, OnModuleDestroy {
+  private static readonly logger = new Logger(LandingLeadsService.name);
+  private purgeTimer?: NodeJS.Timeout;
+
+  onModuleInit(): void {
+    this.purgeTimer = setInterval(() => void this.purgeOld(), 86_400_000);
+    this.purgeTimer.unref();
+    setTimeout(() => void this.purgeOld(), 60_000).unref();
+  }
+
+  onModuleDestroy(): void {
+    if (this.purgeTimer) clearInterval(this.purgeTimer);
+  }
+
+  async purgeOld(): Promise<number> {
+    const days = Number(process.env.LEAD_RETENTION_DAYS);
+    const keep = Number.isFinite(days) && days >= 30 ? days : 180;
+    const before = new Date(Date.now() - keep * 86_400_000);
+    let total = 0;
+    try {
+      for (const status of ['open', 'converted', 'dismissed'] as const) {
+        for (;;) {
+          const n = await this.db.$executeRaw`
+            DELETE FROM landing_leads WHERE status = ${status} AND created_at < ${before} LIMIT 1000`;
+          total += n;
+          if (n < 1000) break;
+        }
+      }
+      if (total) LandingLeadsService.logger.log(`Retention: deleted ${total} leads older than ${keep} days`);
+    } catch (e) {
+      LandingLeadsService.logger.error(`Lead retention purge failed: ${(e as Error).message}`);
+    }
+    return total;
+  }
+
   constructor(
     private readonly db: CatalogPrismaService,
     private readonly auth: PrismaService,

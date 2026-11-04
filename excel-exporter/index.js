@@ -73,8 +73,13 @@ function imageFormula(url) {
  * 200MB ceiling. The API caps an export at 100k rows (~40MB of JSON); this is
  * generous headroom above that and still a bound. An unbounded body parser on a
  * service whose whole job is "accept a large array" is a one-request OOM.
+ *
+ * `inflate: false` — the backend never compresses what it sends here, so a
+ * gzip/deflate/br body is refused (415) instead of decompressed. Second lock
+ * beside the patched Node runtime against Node2Shell (CVE-2026-111497), which
+ * is reached precisely through Express 5 decompressing a Brotli body.
  */
-app.use(express.json({ limit: '200mb' }));
+app.use(express.json({ limit: '200mb', inflate: false }));
 
 /* ─── House style ─────────────────────────────────────────────────────────────
  * Mirrors the reference workbook the owner supplied: Calibri 11, thin black
@@ -204,7 +209,7 @@ function styleHeader(headerRow, columns) {
  * so peak memory is one row regardless of row count — an `image` column is just
  * a formula cell, it costs nothing extra.
  */
-async function writeSheet(wb, sheetName, columns, rows, anchors) {
+async function writeSheet(wb, sheetName, columns, rows, anchors, opts = {}) {
   // A column with no value on ANY row is dropped. With zero rows the sheet
   // keeps its headers (otherwise it would be a blank page).
   if (rows.length > 0) {
@@ -271,7 +276,10 @@ async function writeSheet(wb, sheetName, columns, rows, anchors) {
 
   // TFOOT — one totals row under the data, real SUM formulas (cached result
   // included so viewers that do not recalculate still show the number).
-  if (rows.length > 0 && summable.some(Boolean)) {
+  // `totals: false` turns it off: a sheet meant to be FILLED IN and uploaded
+  // back (the import template) must not carry a "Total" row that would be read
+  // as one more line of data.
+  if (opts.totals !== false && rows.length > 0 && summable.some(Boolean)) {
     const first = HEADER_ROW + 1;
     const last = HEADER_ROW + rows.length;
     const foot = sheet.addRow([]);
@@ -306,7 +314,7 @@ async function writeSheet(wb, sheetName, columns, rows, anchors) {
  * a formula cell, it costs nothing extra. `extraSheets` are written one after
  * another (the streaming writer needs each sheet committed before the next).
  */
-async function writeStreaming(res, sheetName, columns, rows, extraSheets = []) {
+async function writeStreaming(res, sheetName, columns, rows, extraSheets = [], opts = {}) {
   const chunks = [];
   const sink = new PassThrough();
   sink.on('data', (c) => chunks.push(c));
@@ -316,7 +324,7 @@ async function writeStreaming(res, sheetName, columns, rows, extraSheets = []) {
     useStyles: true,
   });
   const anchors = [];
-  await writeSheet(wb, sheetName, columns, rows, anchors);
+  await writeSheet(wb, sheetName, columns, rows, anchors, opts);
   for (const s of extraSheets) {
     await writeSheet(wb, s.name, s.columns, s.rows, anchors);
   }
@@ -420,7 +428,8 @@ async function injectLogo(buf, anchors) {
  * `=IMAGE("<url>", 1)`. See the block at the top of this file.
  */
 app.post('/export', async (req, res) => {
-  const { filename, sheetName, columns, rows, extraSheets } = req.body || {};
+  // `totals` (optional, default true): false omits the summary row.
+  const { filename, sheetName, columns, rows, extraSheets, totals } = req.body || {};
 
   if (!Array.isArray(columns) || !Array.isArray(rows)) {
     return res
@@ -449,7 +458,7 @@ app.post('/export', async (req, res) => {
             s && Array.isArray(s.columns) && s.columns.length && Array.isArray(s.rows),
         )
       : [];
-    await writeStreaming(res, sheetName, columns, rows, extras);
+    await writeStreaming(res, sheetName, columns, rows, extras, { totals: totals !== false });
   } catch (err) {
     console.error('[exporter] failed:', err);
     // Once streaming has begun the headers are already sent, so a mid-stream
@@ -576,7 +585,7 @@ function parseCsv(text) {
 
 app.post(
   '/parse',
-  express.raw({ type: '*/*', limit: '25mb' }),
+  express.raw({ type: '*/*', limit: '25mb', inflate: false }), // see express.json above
   async (req, res) => {
     const format = String(req.query.format || '').toLowerCase();
     const buf = req.body;
@@ -589,7 +598,12 @@ app.post(
       let grid;
 
       if (format === 'csv') {
-        grid = parseCsv(buf.toString('utf8'));
+        // Row numbers carried explicitly, same as the xlsx branch, so skipping
+        // leading blank lines below cannot shift what the report points at.
+        grid = parseCsv(buf.toString('utf8')).map((r, i) => {
+          r.sheetRow = i + 1;
+          return r;
+        });
       } else {
         const wb = new ExcelJS.Workbook();
         await wb.xlsx.load(buf);
@@ -614,6 +628,19 @@ app.post(
           cells.sheetRow = rowNumber;
           grid.push(cells);
         });
+      }
+
+      // ▲ THE HEADER IS THE FIRST ROW WITH CONTENT, not row 1.
+      //
+      // Our own template (see `writeLogoBand`) opens with a branded logo band:
+      // rows 1..LOGO_ROWS are STYLED but empty cells, and `includeEmpty: false`
+      // still returns them because a styled cell is a cell. Taking row 1 as the
+      // header made "download the template, fill it, upload it" fail with "no
+      // column headings". Merchants also routinely leave a title or a blank line
+      // above their headings. Leading rows blank in every cell are skipped;
+      // `sheetRow` keeps every reported row number true to the file.
+      while (grid.length && grid[0].every((c) => String(c || '').trim() === '')) {
+        grid.shift();
       }
 
       if (grid.length === 0) {

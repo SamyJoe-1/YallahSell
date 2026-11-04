@@ -499,6 +499,8 @@ export class StoreOrderInput {
   @Field() @IsString() @MaxLength(60) storeSlug!: string;
   /** Minted once per checkout form; see `landing_order_keys`. */
   @Field() @IsUUID('4') idempotencyKey!: string;
+  /** 103 — Cloudflare Turnstile token; required when the challenge is on. */
+  @Field({ nullable: true }) @IsOptional() @IsString() @MaxLength(2048) captchaToken?: string;
   @Field() @IsString() @MinLength(2) @MaxLength(120) fullName!: string;
   @Field() @IsString() @MaxLength(6) phoneCode!: string;
   @Field() @IsString() @MaxLength(32) phone!: string;
@@ -582,6 +584,8 @@ export class StoreRowModel {
   @Field(() => String, { nullable: true }) publicUrl?: string | null;
   @Field(() => Int) livePages!: number;
   @Field(() => Int) pendingPages!: number;
+  /** 103 — open public abuse reports on this store. */
+  @Field(() => Int) openReports!: number;
   @Field() createdAt!: string;
 }
 
@@ -618,7 +622,11 @@ export class StoreDomainModel {
   /** A sentence for the seller (what is missing), when not active. */
   @Field(() => String, { nullable: true }) lastError?: string | null;
   @Field(() => String, { nullable: true }) checkedAt?: string | null;
+  /** 103 — when DNS TXT ownership was proven. Null = not proven yet. */
   @Field(() => String, { nullable: true }) verifiedAt?: string | null;
+  /** 103 — the ownership TXT record to add: full name + value. */
+  @Field() txtName!: string;
+  @Field() txtValue!: string;
   /** The CNAME record's Name, as typed at his DNS provider (`www`, `shop`, `@`). */
   @Field() recordName!: string;
   /** Root domain — most registrars refuse a CNAME there; the UI says so. */

@@ -8,6 +8,7 @@ import { OrderCreateService } from '../orders/order-create.service';
 import { OrderItemsService } from '../orders/order-items.service';
 import { LandingPublicService } from './landing.public.service';
 import { LandingFunnelService } from './landing.funnel.service';
+import { LandingGuardService } from './landing.guard.service';
 import { readOffers, totalFor } from './landing.offers';
 import type { StoreOrderInput, StoreOrderResultModel } from './landing.store.models';
 
@@ -50,6 +51,7 @@ export class LandingStoreCheckoutService {
     private readonly items: OrderItemsService,
     private readonly pub: LandingPublicService,
     private readonly funnel: LandingFunnelService,
+    private readonly guard: LandingGuardService,
   ) {}
 
   async submit(input: StoreOrderInput, ip: string | null): Promise<StoreOrderResultModel> {
@@ -62,6 +64,7 @@ export class LandingStoreCheckoutService {
     // Rate limited on the first page, like the single-page form: per IP and
     // per page, failing open on a Redis outage (see `rateLimit`).
     await this.pub.rateLimit(input.items[0].landingPageId, ip);
+    await this.guard.assertHuman(input.captchaToken, ip);
 
     const ids = [...new Set(input.items.map((i) => i.landingPageId))];
     const pages = await this.db.landingPage.findMany({
@@ -107,6 +110,10 @@ export class LandingStoreCheckoutService {
         group: `${page.market}|${page.feeProfileId ?? ''}`,
       });
     }
+
+    // 103 — blocklist + per-phone daily cap, AFTER every validation above so a
+    // malformed request never burns a real customer's daily allowance.
+    await this.guard.assertPhoneAllowed(store.merchantId, input.phoneCode, input.phone);
 
     const groups = new Map<string, Line[]>();
     for (const l of lines) groups.set(l.group, [...(groups.get(l.group) ?? []), l]);

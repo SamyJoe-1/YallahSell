@@ -941,6 +941,8 @@ export interface StoreRow {
   publicUrl?: string | null;
   livePages: number;
   pendingPages: number;
+  /** 103 — open public abuse reports. */
+  openReports: number;
   createdAt: string;
 }
 
@@ -949,7 +951,7 @@ export async function fetchStores(q: URLSearchParams): Promise<TablePage<StoreRo
   const res = await gql<{ stores: { rows: StoreRow[]; pageInfo: TablePage<StoreRow>["pageInfo"] } }>(
     `query Stores($page: Int, $perPage: Int, $search: String, $active: Boolean) {
        stores(page: $page, perPage: $perPage, search: $search, active: $active) {
-         rows { merchantId merchantName slug name logoUrl brandColor active publicUrl livePages pendingPages createdAt }
+         rows { merchantId merchantName slug name logoUrl brandColor active publicUrl livePages pendingPages openReports createdAt }
          pageInfo { page perPage total totalPages from to clamped }
        }
      }`,
@@ -974,7 +976,11 @@ export interface StoreDomain {
   sslStatus: string | null;
   lastError: string | null;
   checkedAt: string | null;
+  /** 103 — when DNS TXT ownership was proven (null = not yet). */
   verifiedAt: string | null;
+  /** 103 — the ownership TXT record: full name + value. */
+  txtName: string;
+  txtValue: string;
   /** The CNAME record's Name as typed at the DNS provider (`www`, `shop`, `@`). */
   recordName: string;
   apex: boolean;
@@ -989,7 +995,7 @@ export interface StoreDomainInfo {
 }
 
 const DOMAIN_FIELDS = `enabled subdomainUrl cnameTarget homeUrl
-  domain { hostname status sslStatus lastError checkedAt verifiedAt recordName apex }`;
+  domain { hostname status sslStatus lastError checkedAt verifiedAt txtName txtValue recordName apex }`;
 
 export async function fetchStoreDomain(merchantId?: string): Promise<StoreDomainInfo> {
   const res = await gql<{ storeDomain: StoreDomainInfo }>(
@@ -1025,4 +1031,102 @@ export async function removeStoreDomain(merchantId?: string): Promise<StoreDomai
     { auth: true },
   );
   return res.removeStoreDomain;
+}
+
+/* ── 103 — phone blocklist + abuse reports ────────────────────────────────── */
+
+export interface BlockedPhone {
+  id: string;
+  merchantId: string | null;
+  phone: string;
+  reason: string | null;
+  createdAt: string;
+}
+
+export async function fetchBlockedPhones(p: {
+  merchantId?: string;
+  platform?: boolean;
+  search?: string;
+  page?: number;
+}): Promise<{ rows: BlockedPhone[]; pageInfo: TablePage<BlockedPhone>["pageInfo"] }> {
+  const res = await gql<{
+    blockedPhones: { rows: BlockedPhone[]; pageInfo: TablePage<BlockedPhone>["pageInfo"] };
+  }>(
+    `query BlockedPhones($merchantId: String, $platform: Boolean, $search: String, $page: Int) {
+       blockedPhones(merchantId: $merchantId, platform: $platform, search: $search, page: $page, perPage: 25) {
+         rows { id merchantId phone reason createdAt }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    {
+      merchantId: p.merchantId || undefined,
+      platform: p.platform ?? false,
+      search: p.search || undefined,
+      page: p.page ?? 1,
+    },
+    { auth: true },
+  );
+  return res.blockedPhones;
+}
+
+export async function blockPhone(input: {
+  merchantId?: string;
+  platform?: boolean;
+  phoneCode: string;
+  phone: string;
+  reason?: string;
+}): Promise<void> {
+  await gql<{ blockPhone: boolean }>(
+    `mutation BlockPhone($input: BlockPhoneInput!) { blockPhone(input: $input) }`,
+    { input: { ...input, merchantId: input.merchantId || undefined, platform: input.platform ?? false } },
+    { auth: true },
+  );
+}
+
+export async function unblockPhone(id: string): Promise<void> {
+  await gql<{ unblockPhone: boolean }>(
+    `mutation UnblockPhone($id: ID!) { unblockPhone(id: $id) }`,
+    { id },
+    { auth: true },
+  );
+}
+
+export interface StoreAbuseReport {
+  id: string;
+  storeSlug: string;
+  storeName: string;
+  merchantId: string;
+  reason: string;
+  details: string | null;
+  contact: string | null;
+  status: "open" | "closed";
+  createdAt: string;
+}
+
+export async function fetchStoreAbuseReports(p: {
+  merchantId?: string;
+  status?: "open" | "closed";
+  page?: number;
+}): Promise<{ rows: StoreAbuseReport[]; pageInfo: TablePage<StoreAbuseReport>["pageInfo"] }> {
+  const res = await gql<{
+    storeAbuseReports: { rows: StoreAbuseReport[]; pageInfo: TablePage<StoreAbuseReport>["pageInfo"] };
+  }>(
+    `query StoreAbuseReports($merchantId: String, $status: StoreAbuseStatus, $page: Int) {
+       storeAbuseReports(merchantId: $merchantId, status: $status, page: $page, perPage: 25) {
+         rows { id storeSlug storeName merchantId reason details contact status createdAt }
+         pageInfo { page perPage total totalPages from to clamped }
+       }
+     }`,
+    { merchantId: p.merchantId || undefined, status: p.status, page: p.page ?? 1 },
+    { auth: true },
+  );
+  return res.storeAbuseReports;
+}
+
+export async function closeStoreAbuseReport(id: string): Promise<void> {
+  await gql<{ closeStoreAbuseReport: boolean }>(
+    `mutation CloseStoreAbuseReport($id: ID!) { closeStoreAbuseReport(id: $id) }`,
+    { id },
+    { auth: true },
+  );
 }

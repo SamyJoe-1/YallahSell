@@ -172,6 +172,16 @@ services:
       # that gets the certificate + writes the nginx block (deploy/store-domains).
       STORE_CNAME_TARGET: ${STORE_CNAME_TARGET:-}
       STORE_QUEUE_DIR: ${STORE_QUEUE_DIR:-}
+
+      # 103 store security. TURNSTILE_SECRET_KEY turns the bot challenge ON for
+      # every public order / report form (pair with the products-frontend
+      # NEXT_PUBLIC_TURNSTILE_SITE_KEY build arg). CLOUDFLARE_IPS adds extra
+      # CIDRs to the built-in Cloudflare list that may set CF-Connecting-IP.
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      CLOUDFLARE_IPS: ${CLOUDFLARE_IPS:-}
+      MEDIA_QUOTA_MB: ${MEDIA_QUOTA_MB:-}
+      MEDIA_MIN_FREE_MB: ${MEDIA_MIN_FREE_MB:-}
+      LEAD_RETENTION_DAYS: ${LEAD_RETENTION_DAYS:-}
     volumes:
       - ${STORE_QUEUE_HOST_DIR:-/var/lib/store-domains}:/store-domains
       # All three hold state the container itself must not own. Without the
@@ -280,6 +290,8 @@ services:
         # match the dashboard's arg or the shared cookie is not shared.
         NEXT_PUBLIC_PREFS_COOKIE_DOMAIN: ${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN:-}
         META_PIXEL_ID: ${META_PIXEL_ID:-}
+        # 103 — Cloudflare Turnstile site key (public). Empty = no widget.
+        NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
     image: clickshare/products-frontend:${TAG:-latest}
     restart: unless-stopped
     init: true

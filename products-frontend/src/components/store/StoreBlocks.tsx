@@ -156,6 +156,12 @@ export function StoreFooter({ store, copy }: { store: Store; copy: StoreCopy }) 
             <li>
               <Link href={`${base}/checkout`}>{copy.checkout}</Link>
             </li>
+            <li>
+              <Link href={`${base}/privacy`}>{copy.privacy}</Link>
+            </li>
+            <li>
+              <Link href={`${base}/report`} rel="nofollow">{copy.report}</Link>
+            </li>
           </ul>
         </div>
         <div>

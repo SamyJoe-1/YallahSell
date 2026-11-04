@@ -965,6 +965,27 @@ input BannerInput {
   startsAt: String
 }
 
+input BlockPhoneInput {
+  merchantId: String
+  phone: String!
+  phoneCode: String!
+  platform: Boolean! = false
+  reason: String
+}
+
+type BlockedPhone {
+  createdAt: String!
+  id: ID!
+  merchantId: String
+  phone: String!
+  reason: String
+}
+
+type BlockedPhoneList {
+  pageInfo: AdminPageInfo!
+  rows: [BlockedPhone!]!
+}
+
 type BlogAdConfigModel {
   adsenseClient: String
   slots: [BlogAdSlotPublicModel!]!
@@ -2429,6 +2450,7 @@ input LandingOfferInput {
 
 input LandingOrderInput {
   address: String!
+  captchaToken: String
   city: String!
   fullName: String!
   idempotencyKey: String!
@@ -2949,6 +2971,7 @@ type Mutation {
   Call-centre correction. Refused once the order has entered logistics — use resetOrder, which unwinds stock and money properly.
   """
   backToPending(orderId: ID!): Boolean!
+  blockPhone(input: BlockPhoneInput!): Boolean!
 
   """
   "Refund" — BULK ONLY. For delivered, PAID orders: posts a negative `refund` wallet transaction mirroring the payout (the payout itself is untouched), moves the order to `returned` and puts its stock back — one transaction per order, all or nothing. Per-order: `moved` (refunded), `skipped` (not delivered / not paid / already refunded), `failed`.
@@ -2974,6 +2997,7 @@ type Mutation {
   checkStoreDomain(merchantId: String): StoreDomainInfo!
   clearAppLogs(input: ClearAppLogsInput!): Int!
   clearPerfLogs: Int!
+  closeStoreAbuseReport(id: ID!): Boolean!
   completeMyProfile(input: CompleteProfileInput!): OkResult!
   connectStoreDomain(input: ConnectStoreDomainInput!): StoreDomainInfo!
   convertLandingLead(id: ID!): LandingLeadConvert!
@@ -3156,6 +3180,7 @@ type Mutation {
   removeOrderItem(itemId: ID!): Boolean!
   removeStoreDomain(merchantId: String): StoreDomainInfo!
   reopenLandingPage(id: ID!): LandingRow!
+  reportStore(input: ReportStoreInput!): Boolean!
 
   """
   Generate a structured PDF of the current report (every figure, every row). xlsx is produced client-side.
@@ -3269,6 +3294,7 @@ type Mutation {
   Advance one legal edge. Refusals are errors; `stockWarnings` carries the low-stock SKUs a successful dispatch left behind.
   """
   transitionOrder(input: TransitionOrderInput!): OrderTransitionResult!
+  unblockPhone(id: ID!): Boolean!
   updateAppSetting(input: UpdateAppSettingInput!): AppSettingModel!
   updateMyProfile(input: SaveProfileInput!): ID!
   updateMyTimezone(input: UpdateUserTimezoneInput!): OkResult!
@@ -4856,6 +4882,7 @@ type Query {
   adminPermissions(dateFrom: String, datePreset: DatePreset! = all, dateTo: String, dir: SortDir! = desc, group: String, ids: [ID!], page: Int! = 1, perPage: Int! = 25, search: String, sort: String): AdminPermissionPage!
   adminProductForm(productId: Int): AdminProductFormData!
   adminProductHeader(productId: Int!): AdminProductHeader!
+  adminProductMerchants(limit: Int, search: String): [AdminMerchantOption!]!
   adminProductPrivateLink(productId: Int!): String!
   adminProductStatus(productId: Int!): ProductStatusModel!
   adminProductStock(productId: Int!): [AdminStockSku!]!
@@ -4912,6 +4939,7 @@ type Query {
   Compact bank-account list for the payment dialog picker. `userId` is honoured only for staff.
   """
   bankAccountOptions(userId: ID): [BankAccountOptionModel!]!
+  blockedPhones(merchantId: String, page: Int! = 1, perPage: Int! = 25, platform: Boolean! = false, search: String): BlockedPhoneList!
   blogAdConfig: BlogAdConfigModel!
   blogAdminAdSlots: [BlogAdminSlotModel!]!
   blogAdminCategories: [BlogAdminCategoryModel!]!
@@ -5362,6 +5390,7 @@ type Query {
   """
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   store(slug: String!): Store
+  storeAbuseReports(merchantId: String, page: Int! = 1, perPage: Int! = 25, status: StoreAbuseStatus): StoreAbuseReportList!
   storeDomain(merchantId: String): StoreDomainInfo!
   storeHost(host: String!): StoreHost
   storePreview(merchantId: String): Store!
@@ -5564,6 +5593,14 @@ type ReportProductModel {
   slug: String
   storefront: String
   thumbnail: String
+}
+
+input ReportStoreInput {
+  captchaToken: String
+  contact: String
+  details: String
+  reason: String!
+  storeSlug: String!
 }
 
 type ReportSummaryModel {
@@ -6177,6 +6214,28 @@ type Store {
   whatsapp: String
 }
 
+type StoreAbuseReport {
+  contact: String
+  createdAt: String!
+  details: String
+  id: ID!
+  merchantId: String!
+  reason: String!
+  status: StoreAbuseStatus!
+  storeName: String!
+  storeSlug: String!
+}
+
+type StoreAbuseReportList {
+  pageInfo: AdminPageInfo!
+  rows: [StoreAbuseReport!]!
+}
+
+enum StoreAbuseStatus {
+  closed
+  open
+}
+
 input StoreCategoriesInput {
   categories: [StoreCategoryPrefInput!]!
   merchantId: String
@@ -6204,6 +6263,8 @@ type StoreDomain {
   recordName: String!
   sslStatus: String
   status: String!
+  txtName: String!
+  txtValue: String!
   verifiedAt: String
 }
 
@@ -6278,6 +6339,7 @@ type StoreOffer {
 
 input StoreOrderInput {
   address: String!
+  captchaToken: String
   city: String!
   fullName: String!
   idempotencyKey: String!
@@ -6354,6 +6416,7 @@ type StoreRow {
   merchantId: String!
   merchantName: String
   name: String!
+  openReports: Int!
   pendingPages: Int!
   publicUrl: String
   slug: String!

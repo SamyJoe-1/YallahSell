@@ -5,7 +5,7 @@
 # port differ.
 # ─────────────────────────────────────────────────────────────────────────────
 
-ARG NODE_VERSION=22-bookworm-slim
+ARG NODE_VERSION=22.23.4-bookworm-slim
 
 # ── Stage 1: dependencies ────────────────────────────────────────────────────
 FROM node:${NODE_VERSION} AS deps
@@ -42,6 +42,10 @@ ENV NEXT_PUBLIC_PREFS_COOKIE_DOMAIN=${NEXT_PUBLIC_PREFS_COOKIE_DOMAIN}
 # Platform Meta pixel id (empty = disabled); static pages bake it in at build.
 ARG META_PIXEL_ID=
 ENV META_PIXEL_ID=${META_PIXEL_ID}
+# 103 — Cloudflare Turnstile site key (public, inlined at build). Empty = the
+# order forms render no challenge; the backend secret must then be empty too.
+ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=
+ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=${NEXT_PUBLIC_TURNSTILE_SITE_KEY}
 
 ENV NEXT_TELEMETRY_DISABLED=1 \
     NODE_ENV=production

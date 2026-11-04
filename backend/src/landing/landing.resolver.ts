@@ -9,6 +9,14 @@ import { LandingService } from './landing.service';
 import { LandingLeadsService } from './landing.leads.service';
 import { LandingStoreService } from './landing.store.service';
 import { LandingStoreDomainService } from './landing.store-domain.service';
+import { LandingSafetyService } from './landing.safety.service';
+import {
+  BlockPhoneInput,
+  BlockedPhoneArgs,
+  BlockedPhoneListModel,
+  StoreAbuseReportArgs,
+  StoreAbuseReportListModel,
+} from './landing.safety.models';
 import {
   ConnectStoreDomainInput,
   SaveStoreInput,
@@ -73,6 +81,7 @@ export class LandingResolver {
     private readonly leads: LandingLeadsService,
     private readonly stores: LandingStoreService,
     private readonly domains: LandingStoreDomainService,
+    private readonly safety: LandingSafetyService,
   ) {}
 
   /* ── 083 — duplicate, abandoned checkouts, store ───────────────────────── */
@@ -209,6 +218,41 @@ export class LandingResolver {
   @Permissions('landing-pages.viewAll')
   storesList(@Args() args: StoreListArgs, @CurrentUser() me: AuthContextUser): Promise<StoreListModel> {
     return this.stores.list(args, me.id);
+  }
+
+  /* ── 103 — phone blocklist + abuse reports ────────────────────────────── */
+
+  @Query(() => BlockedPhoneListModel)
+  @Permissions('landing-pages.view')
+  blockedPhones(@Args() args: BlockedPhoneArgs, @CurrentUser() me: AuthContextUser): Promise<BlockedPhoneListModel> {
+    return this.safety.blockedPhones(args, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  blockPhone(@Args('input') input: BlockPhoneInput, @CurrentUser() me: AuthContextUser): Promise<boolean> {
+    return this.safety.block(input, me.id);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.manage')
+  unblockPhone(@Args('id', { type: () => ID }) id: string, @CurrentUser() me: AuthContextUser): Promise<boolean> {
+    return this.safety.unblock(id, me.id);
+  }
+
+  @Query(() => StoreAbuseReportListModel)
+  @Permissions('landing-pages.review')
+  storeAbuseReports(@Args() args: StoreAbuseReportArgs): Promise<StoreAbuseReportListModel> {
+    return this.safety.reports(args);
+  }
+
+  @Mutation(() => Boolean)
+  @Permissions('landing-pages.review')
+  closeStoreAbuseReport(
+    @Args('id', { type: () => ID }) id: string,
+    @CurrentUser() me: AuthContextUser,
+  ): Promise<boolean> {
+    return this.safety.closeReport(id, me.id);
   }
 
   /** Staff kill switch — the same trust as taking a landing page off the web. */

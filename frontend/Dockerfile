@@ -7,7 +7,7 @@
 # and Next emits a minimal server.js.
 # ─────────────────────────────────────────────────────────────────────────────
 
-ARG NODE_VERSION=22-bookworm-slim
+ARG NODE_VERSION=22.23.4-bookworm-slim
 
 # ── Stage 1: dependencies ────────────────────────────────────────────────────
 FROM node:${NODE_VERSION} AS deps

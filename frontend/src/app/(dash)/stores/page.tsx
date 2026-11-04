@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchStores, setStoreActive, type StoreRow } from "@/lib/api/landing";
+import { StoreSafetyPanel } from "@/components/store-hub/StoreSafetyPanel";
 
 /**
  * Stores (staff) — every merchant's store, the same table as every other
@@ -82,6 +83,13 @@ export default function StoresPage() {
           ) : (
             <Pill tone="warning">{t("lp.status.pending")}</Pill>
           ),
+      },
+      {
+        // 103 — open public abuse reports; triaged in the panel below.
+        key: "reports",
+        label: t("hub.report.col"),
+        secondary: true,
+        render: (r) => (r.openReports ? <Pill tone="danger">{r.openReports}</Pill> : <Num>0</Num>),
       },
       {
         key: "created",
@@ -189,6 +197,7 @@ export default function StoresPage() {
           setRefreshKey((k) => k + 1);
         }}
       />
+      <StoreSafetyPanel />
     </>
   );
 }

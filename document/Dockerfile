@@ -11,7 +11,7 @@
 # depends on the API is unavailable at exactly the moment it is most wanted.
 # ─────────────────────────────────────────────────────────────────────────────
 
-ARG NODE_VERSION=22-bookworm-slim
+ARG NODE_VERSION=22.23.4-bookworm-slim
 
 # ── Stage 1: dependencies ────────────────────────────────────────────────────
 FROM node:${NODE_VERSION} AS deps

@@ -314,7 +314,8 @@ try {
     storeSlug: STORE,
     fullName: 'Store Smoke',
     phoneCode: geo.defaultPhoneCode,
-    phone: '55523987',
+    // 103 — fresh per run: the per-phone daily cap would otherwise trip re-runs.
+    phone: `5${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`,
     city: geo.cities[0],
     address: '1 Smoke Street',
   };

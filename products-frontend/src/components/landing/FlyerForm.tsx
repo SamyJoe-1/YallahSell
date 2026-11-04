@@ -18,6 +18,7 @@ import {
   useLeadCapture,
 } from "./order-client";
 import { OfferPicker } from "./OfferPicker";
+import { TurnstileBox, useTurnstile } from "@/components/security/Turnstile";
 
 /**
  * The flyer template's order form — deliberately smaller than `OrderForm`.
@@ -49,6 +50,7 @@ export function FlyerForm({
   const keyFor = useIdempotencyKey();
   const capture = useLeadCapture(page, keyFor, sku, qty);
   const router = useRouter();
+  const bot = useTurnstile(page.locale);
   const hasOffers = page.offers.length > 0 && Boolean(sku);
 
   const unit = sku?.price;
@@ -84,8 +86,10 @@ export function FlyerForm({
     setState("sending");
     setFailure(null);
     try {
+      const captchaToken = await bot.handle.token();
       const result = await submitLandingOrder({
         landingPageId: page.id,
+        captchaToken,
         skuCode: sku?.code ?? "",
         quantity: qty,
         fullName: get("fullName"),
@@ -108,6 +112,7 @@ export function FlyerForm({
       });
     } catch (err) {
       setState("idle");
+      bot.handle.reset();
       setFailure(err instanceof Error && err.message ? err.message : copy.orderFailed);
     }
   }
@@ -265,6 +270,7 @@ export function FlyerForm({
           </div>
         </div>
 
+        <TurnstileBox boxRef={bot.ref} />
         {failure ? <p className="lp-err" role="alert">{failure}</p> : null}
 
         <button

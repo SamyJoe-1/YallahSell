@@ -1551,8 +1551,68 @@ model MerchantStore {
   updatedAt   DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
   /// 090 — the seller's own domain (one per store). See the migration.
   domain      StoreDomain?
+  abuseReports StoreAbuseReport[]
 
   @@map("merchant_stores")
+}
+
+/// 103 — public "Report this store". Staff triage on /stores.
+model StoreAbuseReport {
+  id        BigInt               @id @default(autoincrement()) @db.UnsignedBigInt
+  storeId   BigInt               @map("store_id") @db.UnsignedBigInt
+  reason    StoreAbuseReason
+  details   String?              @db.VarChar(1000)
+  contact   String?              @db.VarChar(160)
+  ip        String?              @db.VarChar(45)
+  status    StoreAbuseStatus     @default(open)
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamp(0)
+  store     MerchantStore        @relation(fields: [storeId], references: [id], onDelete: Cascade, onUpdate: Restrict, map: "fk_sar_store")
+
+  @@index([storeId, status, createdAt], map: "idx_sar_store")
+  @@map("store_abuse_reports")
+}
+
+enum StoreAbuseReason {
+  phishing
+  counterfeit
+  scam
+  illegal
+  other
+
+  @@map("store_abuse_reports_reason")
+}
+
+enum StoreAbuseStatus {
+  open
+  closed
+
+  @@map("store_abuse_reports_status")
+}
+
+/// 103 — phones a seller (merchantId) or the platform (NULL) refuses COD
+/// orders from. `scopeKey` is generated: IFNULL(merchant_id, 0).
+model BlockedPhone {
+  id         BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  merchantId BigInt?   @map("merchant_id") @db.UnsignedBigInt
+  scopeKey   BigInt    @default(dbgenerated()) @map("scope_key") @db.UnsignedBigInt
+  phone      String    @db.VarChar(24)
+  reason     String?   @db.VarChar(200)
+  createdBy  BigInt?   @map("created_by") @db.UnsignedBigInt
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+
+  @@unique([phone, scopeKey], map: "uq_bp_phone_scope")
+  @@index([scopeKey, createdAt], map: "idx_bp_scope")
+  @@map("blocked_phones")
+}
+
+/// 103 — per-user upload bytes (disk quota).
+model MediaUsage {
+  userId    BigInt   @id @map("user_id") @db.UnsignedBigInt
+  bytes     BigInt   @default(0) @db.UnsignedBigInt
+  files     Int      @default(0) @db.UnsignedInt
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@map("media_usage")
 }
 
 /// 090 — a store on the seller's own hostname (`shop.brand.com`). See
@@ -1562,6 +1622,8 @@ model StoreDomain {
   storeId    BigInt            @unique(map: "uq_sd_store") @map("store_id") @db.UnsignedBigInt
   hostname   String            @unique(map: "uq_sd_host") @db.VarChar(253)
   cfId       String?           @map("cf_id") @db.VarChar(64)
+  /// 103 — DNS TXT ownership token (`_yallahsell.<host>`).
+  verifyToken String?          @map("verify_token") @db.Char(32)
   status     StoreDomainStatus @default(pending)
   sslStatus  String?           @map("ssl_status") @db.VarChar(32)
   lastError  String?           @map("last_error") @db.VarChar(300)

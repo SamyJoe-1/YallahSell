@@ -41,6 +41,23 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       /**
+       * 103 — baseline hardening on every page EXCEPT the editor preview
+       * (which sets its own frame-ancestors below). No other site may frame a
+       * store (clickjacking a checkout), the browser may not MIME-sniff, and
+       * powerful device APIs are off. A full `script-src` CSP is NOT set: seller
+       * ad pixels (Meta/TikTok/Snap/...) inject their own scripts by design.
+       */
+      {
+        source: "/((?!s/preview).*)",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+        ],
+      },
+      /**
        * 088 — only the dashboard may frame the store editor's live preview
        * (the page itself also ignores messages from anyone else).
        */

@@ -398,6 +398,13 @@ export class LandingOrderInput {
   @IsUUID('4')
   idempotencyKey!: string;
 
+  /** 103 — Cloudflare Turnstile token; required when the challenge is on. */
+  @Field({ nullable: true })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  captchaToken?: string;
+
   /** Ad attribution, verbatim from the query string. Stored in `extra_json`. */
   @Field(() => [LandingUtmInput], { nullable: true })
   @IsOptional()
