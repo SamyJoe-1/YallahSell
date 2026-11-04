@@ -3444,14 +3444,3 @@
   pointer-events: none;
   white-space: nowrap;
 }
-
-/* ── 104 — the page's SECTIONS live in one centred container ──────────────
-   Zooming far out (or a very wide monitor) stretched full-bleed section bands
-   (heroes, sliders, banners, product rows) and pulled the layout apart. The
-   content area — every section between the header and the footer — is now
-   capped at 1600px and centred. The header/navbar, announcement bar and
-   footer stay FULL WIDTH, as designed. The editor's live preview is exempt. */
-.st:not([data-preview]) .st-main {
-  max-width: 1600px;
-  margin-inline: auto;
-}

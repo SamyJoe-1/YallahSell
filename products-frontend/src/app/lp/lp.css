@@ -82,7 +82,7 @@
   that one class before paint, so a `prefers-color-scheme` query here would
   apply the OS preference twice and beat a visitor who chose light.
 */
-.dark .lp {
+.dark .lp:not(.lp-store) {
   --lp-bg: #081013;
   --lp-card: #101f24;
   --lp-sunk: #0b191d;
@@ -1597,4 +1597,20 @@ html:has(.lp-ed) {
   color: inherit;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* 104 — LANDING-PAGE MODE: the page renders inside a store, so the STORE'S
+   theme dresses it, exactly like the store's own pages: its brand + button
+   colours (the --st-* tokens the store frame sets from the chosen theme and
+   colours), its typeface, and its light look (stores are light-only, so the
+   visitor's dark mode does not apply here). Change the store's theme or
+   colours and its landing pages follow. */
+.st .lp.lp-store {
+  --lp-brand: var(--st-brand);
+  --lp-brand-deep: color-mix(in srgb, var(--st-brand) 78%, #000);
+  --lp-brand-tint: color-mix(in srgb, var(--st-brand) 12%, #fff);
+  --lp-cta: var(--st-btn);
+  --lp-cta-hi: color-mix(in srgb, var(--st-btn) 86%, #fff);
+  --lp-bg: color-mix(in srgb, var(--st-brand) 5%, #fff);
+  font-family: inherit;
 }

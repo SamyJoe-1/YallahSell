@@ -29,6 +29,7 @@ import {
   type StoreSettings,
 } from "@/lib/api/landing";
 import { Step2Product, Step4Details } from "@/components/landing/LandingWizard";
+import { TemplateGallery } from "@/components/landing/TemplateGallery";
 import {
   ContentEditor,
   contentValid,
@@ -49,8 +50,9 @@ const PICKER_SHOWN = 18;
  * title, photos, quantity offers and description blocks. Everything about the
  * STORE — brand, theme, colours, pixels, trust strip, reviews, wording,
  * WhatsApp, which merchant — is managed once in the store itself, so it is
- * never asked here. The merchant is the store's owner; the template / locale
- * a landing page needs underneath are inherited (new) or kept (edit).
+ * never asked here. The merchant is the store's owner; the page LAYOUT
+ * (Card / Poster / Editorial) is picked here (104); the locale is inherited
+ * (new) or kept (edit).
  *
  * Picking a product fetches the server-composed seed and fills the whole form.
  */
@@ -488,6 +490,17 @@ export function StoreProductForm({
         </div>
       ) : (
         <>
+          {/* The page layout, chosen right here in the store: Card, Poster
+              (your full-width ad images stacked, each tapping to the order
+              form) or Editorial. Poster uses the photos below as its banners. */}
+          <section className="flex flex-col gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">{t("lp.step.template")}</h3>
+              <p className="text-xs text-[var(--text-muted)]">{t("lp.step.template.hint")}</p>
+            </div>
+            <TemplateGallery value={template} onChange={setTemplate} thumbnail={images[0]?.url ?? null} title={title} />
+          </section>
+
           <Step4Details
             hideBrand
             t={t}

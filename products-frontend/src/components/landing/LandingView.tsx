@@ -31,7 +31,9 @@ export function LandingView({ page, storeHref }: { page: LandingPage; storeHref?
 
   return (
     <>
-      <ThemeStyle id={domId} theme={page.theme} />
+      {/* Inside a store (landing-page mode) the STORE's theme dresses the
+          page — see `.lp-store` in lp.css — so the page's own palette is off. */}
+      {storeHref ? null : <ThemeStyle id={domId} theme={page.theme} />}
 
       {/*
         The seller's ad pixels (041). A client component that renders nothing:
@@ -56,7 +58,7 @@ export function LandingView({ page, storeHref }: { page: LandingPage; storeHref?
       */}
       <div
         id={domId}
-        className={`lp${page.template === "editorial" ? " lp-ed" : ""}`}
+        className={`lp${page.template === "editorial" ? " lp-ed" : ""}${storeHref ? " lp-store" : ""}`}
         dir={dir}
         lang={page.locale}
       >
