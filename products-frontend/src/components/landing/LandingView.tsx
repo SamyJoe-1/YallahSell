@@ -1,3 +1,7 @@
+// The landing recipes travel WITH the component: it also renders inside the
+// store route (landing-page mode, 104), which is outside app/lp/ and so does
+// not get app/lp/layout.tsx's import. Without this the page is unstyled.
+import "@/app/lp/lp.css";
 import { SITE } from "@/lib/site";
 import type { LandingPage } from "@/lib/landing";
 import { landingCopy, landingDir } from "@/lib/landing.copy";
