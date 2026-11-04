@@ -16,6 +16,7 @@ import {
 import { readPixels } from './landing.pixels';
 import { readOffers, totalFor } from './landing.offers';
 import { LandingFunnelService } from './landing.funnel.service';
+import { StoreBillingService } from '../store-billing/store-billing.service';
 import { LandingGuardService, type Visitor } from './landing.guard.service';
 import {
   LandingOrderInput,
@@ -88,6 +89,7 @@ export class LandingPublicService {
     private readonly storefront: StorefrontPublisherService,
     private readonly funnel: LandingFunnelService,
     private readonly guard: LandingGuardService,
+    private readonly billing: StoreBillingService,
   ) {}
 
   /* ══════════════════════════════════════════════════════════════════════
@@ -434,6 +436,8 @@ export class LandingPublicService {
           data: { orderId },
         }),
       ]);
+      // 105 — queue the order for the hourly store-fee run (never throws).
+      void this.billing.enqueue(page.merchantId, orderId);
     } catch (e) {
       // RELEASE THE CLAIM. A claim with no order means "that submission
       // failed", and leaving it standing would refuse the customer's genuine

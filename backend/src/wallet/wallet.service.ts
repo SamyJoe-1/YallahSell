@@ -1100,8 +1100,16 @@ export class WalletService {
          AND exchange_rate > 0
        GROUP BY currency_code`;
     const byCur = new Map<string, { amount: Prisma.Decimal; base: Prisma.Decimal }>();
+    // 105: store fees are plain wallet rows (no order), always USD.
+    const storeFees = await this.db.walletTxn.aggregate({
+      where: { userId, kind: 'store_fee', status: 'approved' },
+      _sum: { grossBase: true },
+    });
+    const sf = (storeFees._sum.grossBase ?? ZERO).negated();
+    if (!sf.isZero()) byCur.set('USD', { amount: sf, base: sf });
     for (const r of rows) {
-      byCur.set(r.currency_code, { amount: new D(r.amount ?? 0).negated(), base: new D(r.base_amount ?? 0).negated() });
+      const prev = byCur.get(r.currency_code) ?? { amount: ZERO, base: ZERO };
+      byCur.set(r.currency_code, { amount: prev.amount.add(new D(r.amount ?? 0).negated()), base: prev.base.add(new D(r.base_amount ?? 0).negated()) });
     }
     for (const r of ops) {
       const cur = byCur.get(r.currency_code) ?? { amount: ZERO, base: ZERO };
@@ -1420,7 +1428,8 @@ export class WalletService {
             : (m?.status ?? null),
       codAmount: m?.cod ?? null,
       primaryTotal: m?.primary ?? null,
-      feesTotal: m?.fees ?? null,
+      feesTotal:
+        r.kind === 'store_fee' ? r.grossBase.negated().toFixed(2) : (m?.fees ?? null),
       // Export-only: the integration's own order number (NULL for in-house
       // orders). Not a GraphQL field — the sheet reads it straight off the row.
       orderReference: m?.reference ?? null,
@@ -1468,6 +1477,7 @@ export class WalletService {
     orderStatus: string | null = null,
     sourceUserId: string | null = null,
   ): string {
+    if (kind === 'store_fee') return 'Store fee';
     if (kind === 'commission') {
       return `Affiliate commission — order #${orderId ?? '—'} (merchant #${sourceUserId ?? '—'})`;
     }

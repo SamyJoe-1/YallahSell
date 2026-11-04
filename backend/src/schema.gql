@@ -3282,6 +3282,7 @@ type Mutation {
   setStoreActive(active: Boolean!, merchantId: String!): Boolean!
   setStoreCategories(input: StoreCategoriesInput!): Boolean!
   setStorePages(input: StorePagesInput!): Boolean!
+  setStorePlan(input: SetStorePlanInput!): Boolean!
   setStoreProtection(input: StoreProtectionInput!): StoreSettings!
 
   """
@@ -5414,6 +5415,7 @@ type Query {
   stockSkus(filter: StockReportFilterInput!, query: StockSkuQueryArgs): StockSkuPageModel!
   store(slug: String!): Store
   storeAbuseReports(merchantId: String, page: Int! = 1, perPage: Int! = 25, status: StoreAbuseStatus): StoreAbuseReportList!
+  storeBilling(merchantId: String): StoreBilling!
   storeDomain(merchantId: String): StoreDomainInfo!
   storeHost(host: String!): StoreHost
   storePreview(merchantId: String): Store!
@@ -5892,6 +5894,12 @@ input SetPrimaryTotalInput {
   total: String!
 }
 
+input SetStorePlanInput {
+  amount: String
+  merchantId: String!
+  plan: String!
+}
+
 input SetUserRolesInput {
   primaryRoleId: ID
   roleIds: [ID!]!
@@ -6261,6 +6269,31 @@ type StoreAbuseReportList {
 enum StoreAbuseStatus {
   closed
   open
+}
+
+type StoreBilling {
+  amount: String!
+  charges: [StoreBillingCharge!]!
+  freePerDay: Int!
+  monthFees: String!
+  nextChargeAt: DateTime
+  plan: String!
+  rate: String!
+  startedAt: DateTime
+  todayFree: Int!
+  todayOrders: Int!
+  totalFees: String!
+}
+
+type StoreBillingCharge {
+  amount: String!
+  createdAt: DateTime!
+  freeOrders: Int!
+  id: String!
+  kind: String!
+  note: String!
+  orders: Int!
+  plan: String!
 }
 
 input StoreCategoriesInput {
@@ -6906,7 +6939,7 @@ type WalletTxnFeeLine {
 }
 
 """
-order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant.
+order = one order settlement; adjustment = manual correction; payout = cash-out (reserved); refund = the negative mirror of a refunded payout; commission = the referring affiliate per-order credit for a referred merchant; store_fee = a store subscription / over-quota order fee.
 """
 enum WalletTxnKind {
   adjustment
@@ -6914,6 +6947,7 @@ enum WalletTxnKind {
   order
   payout
   refund
+  store_fee
 }
 
 type WalletTxnLedgerLine {

@@ -32,6 +32,7 @@ import { QsIntegrationModule } from './qs-integration/qs-integration.module';
 import { CustomPlatformModule } from './custom-platform/custom-platform.module';
 import { ApiAccessModule } from './api-access/api-access.module';
 import { LandingModule } from './landing/landing.module';
+import { StoreBillingModule } from './store-billing/store-billing.module';
 import { BlogModule } from './blog/blog.module';
 import { OrdersModule } from './orders/orders.module';
 import { PricingModule } from './pricing/pricing.module';
@@ -107,6 +108,7 @@ import { DateTimeScalar } from './common/graphql/date-time.scalar';
     CustomPlatformModule,
     ApiAccessModule,
     LandingModule,
+    StoreBillingModule,
     BlogModule,
     OrdersModule,
     PricingModule,

@@ -8,6 +8,7 @@ import { OrderCreateService } from '../orders/order-create.service';
 import { OrderItemsService } from '../orders/order-items.service';
 import { LandingPublicService } from './landing.public.service';
 import { LandingFunnelService } from './landing.funnel.service';
+import { StoreBillingService } from '../store-billing/store-billing.service';
 import { LandingGuardService, type Visitor } from './landing.guard.service';
 import { readOffers, totalFor } from './landing.offers';
 import type { StoreOrderInput, StoreOrderResultModel } from './landing.store.models';
@@ -52,6 +53,7 @@ export class LandingStoreCheckoutService {
     private readonly pub: LandingPublicService,
     private readonly funnel: LandingFunnelService,
     private readonly guard: LandingGuardService,
+    private readonly billing: StoreBillingService,
   ) {}
 
   async submit(input: StoreOrderInput, visitor: Visitor): Promise<StoreOrderResultModel> {
@@ -204,6 +206,8 @@ export class LandingStoreCheckoutService {
           }),
         ]);
         orderIds.push(created.id);
+        // 105 — queue for the hourly store-fee run (never throws).
+        void this.billing.enqueue(store.merchantId, orderId);
 
         // Each page's funnel gets its own share of the revenue.
         const perPage = new Map<string, Prisma.Decimal>();

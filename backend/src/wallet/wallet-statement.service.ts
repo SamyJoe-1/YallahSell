@@ -615,6 +615,7 @@ export function statementFilter(args: WalletTxnListArgs): StatementFilter {
       ],
       [WalletTxnKindGql.payout]: ['withdrawal', 'invoice_payment'],
       [WalletTxnKindGql.adjustment]: ['reset', 'adjustment'],
+      [WalletTxnKindGql.store_fee]: ['store_fee'],
     };
     and.push({ event: { in: events[args.kind] ?? [] } });
     labels.push(`Kind: ${args.kind}`);
@@ -666,6 +667,8 @@ export function describe(l: {
       return `Refunded ${order}`;
     case 'status_change':
       return `Status of ${order}: ${l.note ?? 'changed'}`;
+    case 'store_fee':
+      return l.note ?? 'Store fee';
     case 'withdrawal':
       return 'Withdrawn Request';
     case 'invoice_payment':

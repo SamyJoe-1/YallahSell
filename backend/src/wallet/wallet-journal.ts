@@ -9,6 +9,7 @@ export interface JournalEntry {
     | 'order_reversed'
     | 'order_refunded'
     | 'commission'
+    | 'store_fee'
     | 'status_change'
     | 'withdrawal'
     | 'invoice_payment'

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Check, ExternalLink, Power, Store as StoreIcon } from "lucide-react";
+import { Check, ExternalLink, Power, Receipt, Store as StoreIcon } from "lucide-react";
 import { DataTable } from "@/components/table/DataTable";
 import { DateCell, Num, Pill } from "@/components/table/cells";
 import type { Column, FilterDef } from "@/components/table/types";
@@ -12,6 +12,7 @@ import { useI18n } from "@/lib/i18n";
 import { notify } from "@/lib/notify";
 import { friendlyMessage } from "@/lib/useResource";
 import { fetchStores, setStoreActive, type StoreRow } from "@/lib/api/landing";
+import { PlanDialog } from "@/components/store-hub/SubscriptionTab";
 import { StoreSafetyPanel } from "@/components/store-hub/StoreSafetyPanel";
 
 /**
@@ -24,6 +25,7 @@ export default function StoresPage() {
   const { t } = useI18n();
   const router = useAppRouter();
   const toggle = useRowDialog<StoreRow>();
+  const plan = useRowDialog<StoreRow>();
   const [refreshKey, setRefreshKey] = React.useState(0);
 
   const columns: Array<Column<StoreRow>> = React.useMemo(
@@ -153,6 +155,14 @@ export default function StoresPage() {
             onSelect: (r) => window.open(r.publicUrl!, "_blank", "noopener,noreferrer"),
           },
           {
+            key: "subscription",
+            label: t("hub.tab.subscription"),
+            icon: <Receipt className="h-4 w-4" />,
+            tone: "primary",
+            onSelect: plan.show,
+            permission: "landing-pages.review",
+          },
+          {
             // In review → one click to approve (puts it on the web).
             key: "approve",
             label: t("act.approve"),
@@ -197,6 +207,15 @@ export default function StoresPage() {
           setRefreshKey((k) => k + 1);
         }}
       />
+      {plan.row ? (
+        <PlanDialog
+          merchantId={plan.row.merchantId}
+          storeName={plan.row.name}
+          open={plan.open}
+          onClose={plan.close}
+          onSaved={() => setRefreshKey((k) => k + 1)}
+        />
+      ) : null}
       <StoreSafetyPanel />
     </>
   );

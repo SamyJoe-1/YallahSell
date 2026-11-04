@@ -533,6 +533,46 @@ export class WalletWriteService {
   // ───────────────────────────────────────────────────────────────────────────
 
   /**
+   * 105 — charge a store fee: one `store_fee` wallet_txn (negative, no order),
+   * the Available balance goes down and the journal records why. Runs inside
+   * the caller's transaction. `note` is the human reason shown in the grid.
+   */
+  async chargeStoreFee(
+    tx: Tx,
+    p: { userId: bigint; amountBase: Prisma.Decimal; note: string },
+  ): Promise<bigint> {
+    if (p.amountBase.lte(0)) throw AppException.validation('A fee must be positive.');
+    const signed = p.amountBase.negated();
+    const row = await tx.walletTxn.create({
+      data: {
+        userId: p.userId,
+        kind: 'store_fee',
+        grossBase: signed,
+        grossSrc: signed,
+        currencyCode: 'USD',
+        status: 'approved',
+        note: p.note.slice(0, 500),
+        decidedAt: new Date(),
+      },
+      select: { id: true },
+    });
+    await this.applyRollupDelta(tx, p.userId, { withdrawn: signed }, {
+      event: 'store_fee',
+      walletTxnId: row.id,
+      deltaSrc: signed,
+      currencyCode: 'USD',
+      note: p.note.slice(0, 255),
+    });
+    return row.id;
+  }
+
+  /** Drop the cached cards after a store-fee commit. */
+  async afterStoreFee(userId: bigint): Promise<void> {
+    await this.cache.bumpVersion(`walletfees:${userId}`);
+    await this.cache.del(walletOverviewKey(userId));
+  }
+
+  /**
    * Approve / hold / reject one settled transaction.
    *
    *   approved  feeds Withdrawn Balance (card 2)

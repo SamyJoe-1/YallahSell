@@ -52,6 +52,8 @@ import { StoreDomainProvisioner } from './store-domain.provisioner';
  * beside the products and SKUs they reference) and PrismaService (the merchant
  * lookup, which crosses into the auth tables) are injectable here.
  */
+import { StoreBillingModule } from '../store-billing/store-billing.module';
+
 @Module({
   imports: [
     CacheModule,
@@ -61,6 +63,7 @@ import { StoreDomainProvisioner } from './store-domain.provisioner';
     OrdersModule,
     PricingModule,
     StorefrontModule,
+    StoreBillingModule,
   ],
   providers: [
     LandingResolver,

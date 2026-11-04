@@ -1184,3 +1184,56 @@ export async function fetchAbuseBlocks(p: { merchantId?: string; all?: boolean; 
 export async function liftAbuseBlock(id: string): Promise<void> {
   await gql<{ liftAbuseBlock: boolean }>(`mutation LiftAbuseBlock($id: ID!) { liftAbuseBlock(id: $id) }`, { id }, { auth: true });
 }
+
+/* ── 105 — store billing (subscription + fees) ─────────────────────────────── */
+
+export interface StoreBillingCharge {
+  id: string;
+  kind: "orders" | "monthly";
+  plan: string;
+  amount: string;
+  orders: number;
+  freeOrders: number;
+  note: string;
+  createdAt: string;
+}
+
+export interface StoreBilling {
+  plan: "default" | "per_order" | "monthly";
+  amount: string;
+  rate: string;
+  nextChargeAt?: string | null;
+  startedAt?: string | null;
+  freePerDay: number;
+  todayOrders: number;
+  todayFree: number;
+  monthFees: string;
+  totalFees: string;
+  charges: StoreBillingCharge[];
+}
+
+export async function fetchStoreBilling(merchantId?: string): Promise<StoreBilling> {
+  const res = await gql<{ storeBilling: StoreBilling }>(
+    `query StoreBilling($merchantId: String) {
+       storeBilling(merchantId: $merchantId) {
+         plan amount rate nextChargeAt startedAt freePerDay todayOrders todayFree monthFees totalFees
+         charges { id kind plan amount orders freeOrders note createdAt }
+       }
+     }`,
+    { merchantId: merchantId || undefined },
+    { auth: true },
+  );
+  return res.storeBilling;
+}
+
+export async function setStorePlan(
+  merchantId: string,
+  plan: "default" | "per_order" | "monthly",
+  amount?: string,
+): Promise<void> {
+  await gql<{ setStorePlan: boolean }>(
+    `mutation SetStorePlan($input: SetStorePlanInput!) { setStorePlan(input: $input) }`,
+    { input: { merchantId, plan, amount } },
+    { auth: true },
+  );
+}

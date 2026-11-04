@@ -2597,6 +2597,7 @@ enum WalletTxnKind {
   payout
   refund
   commission
+  store_fee
 
   @@map("wallet_txn_kind")
 }
@@ -3667,4 +3668,58 @@ enum AbuseMode {
   challenge
 
   @@map("abuse_blocks_mode")
+}
+
+/// 105 — a merchant's store plan. No row = default (10 free/day, then 0.01).
+model StoreSubscription {
+  merchantId   BigInt    @id @map("merchant_id") @db.UnsignedBigInt
+  plan         StorePlan
+  amount       Decimal   @db.Decimal(10, 4)
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamp(0)
+  nextChargeAt DateTime? @map("next_charge_at") @db.Timestamp(0)
+  setBy        BigInt?   @map("set_by") @db.UnsignedBigInt
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  @@index([plan, nextChargeAt], map: "idx_ss_due")
+  @@map("store_subscriptions")
+}
+
+/// 105 — history of store fees charged (orders overage or monthly period).
+model StoreFeeCharge {
+  id          BigInt       @id @default(autoincrement()) @db.UnsignedBigInt
+  merchantId  BigInt       @map("merchant_id") @db.UnsignedBigInt
+  kind        StoreFeeKind
+  plan        StoreFeePlan
+  amount      Decimal      @db.Decimal(12, 4)
+  orders      Int          @default(0) @db.UnsignedInt
+  freeOrders  Int          @default(0) @map("free_orders") @db.UnsignedInt
+  rate        Decimal?     @db.Decimal(10, 4)
+  walletTxnId BigInt?      @map("wallet_txn_id") @db.UnsignedBigInt
+  note        String       @db.VarChar(500)
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamp(0)
+
+  @@index([merchantId, createdAt, id], map: "idx_sfc_merchant")
+  @@map("store_fee_charges")
+}
+
+enum StorePlan {
+  per_order
+  monthly
+
+  @@map("store_subscriptions_plan")
+}
+
+enum StoreFeeKind {
+  orders
+  monthly
+
+  @@map("store_fee_charges_kind")
+}
+
+enum StoreFeePlan {
+  standard @map("default")
+  per_order
+  monthly
+
+  @@map("store_fee_charges_plan")
 }

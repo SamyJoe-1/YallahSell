@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   Package,
   Palette,
+  Receipt,
   Settings,
   ShoppingCart,
 } from "lucide-react";
@@ -29,9 +30,10 @@ import { CategoriesTab } from "./CategoriesTab";
 import { StoreEditor } from "./StoreEditor";
 import { SettingsTab } from "./SettingsTab";
 import { DomainTab } from "./DomainTab";
+import { SubscriptionTab } from "./SubscriptionTab";
 
-export type HubTab = "overview" | "products" | "categories" | "abandoned" | "design" | "domain" | "settings";
-const TABS: HubTab[] = ["overview", "products", "categories", "abandoned", "design", "domain", "settings"];
+export type HubTab = "overview" | "products" | "categories" | "abandoned" | "design" | "domain" | "subscription" | "settings";
+const TABS: HubTab[] = ["overview", "products", "categories", "abandoned", "design", "domain", "subscription", "settings"];
 
 /**
  * Stores → My Store: ONE screen for everything a seller does with his shop —
@@ -152,6 +154,7 @@ export function StoreHub({
               { key: "abandoned", label: t("hub.tab.abandoned"), icon: ShoppingCart, badge: s.stats.openLeads || undefined },
               { key: "design", label: t("hub.tab.design"), icon: Palette },
               { key: "domain", label: t("hub.tab.domain"), icon: Globe },
+              { key: "subscription", label: t("hub.tab.subscription"), icon: Receipt },
               { key: "settings", label: t("hub.tab.settings"), icon: Settings },
             ]}
           />
@@ -165,6 +168,7 @@ export function StoreHub({
           {tab === "design" ? (
             <StoreEditor key={`d${version}`} s={s} merchantId={mid} onSaved={saved} onClose={() => go("overview")} />
           ) : null}
+          {tab === "subscription" ? <SubscriptionTab merchantId={mid} /> : null}
           {tab === "domain" ? <DomainTab merchantId={mid} /> : null}
           {tab === "settings" ? (
             <SettingsTab
